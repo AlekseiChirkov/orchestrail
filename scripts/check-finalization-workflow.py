@@ -1657,6 +1657,224 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         self.assertIn('prior', ' '.join(prior['trust_limitations']))
         self.assertEqual('unverified', prior['outcomes']['deployment'])
 
+    STACK_PULL_REQUESTS = ('https://github.com/fixture-org/product/pull/201',
+                           'https://github.com/fixture-org/product/pull/202',
+                           'https://github.com/fixture-org/product/pull/203')
+    NOT_MERGE_ONLY = 'head is not a merge-only first-parent descendant of the recorded tip'
+
+    def stack_branches(self) -> tuple[str, str]:
+        """Return to the baseline and cut two stacked leaves above the delivery tip."""
+        self.git(self.repo, 'reset', '--hard', self.base)
+        tips = []
+        for branch, start, name in (('feat/next', self.tip, 'next'), ('feat/third', 'feat/next', 'third')):
+            self.git(self.repo, 'checkout', '-b', branch, start)
+            (self.repo / name).write_text(name + ' stack leaf\n')
+            self.git(self.repo, 'add', name)
+            self.git(self.repo, 'commit', '-m', 'feat: add ' + name + ' stack leaf')
+            tips.append(self.git(self.repo, 'rev-parse', 'HEAD'))
+        self.git(self.repo, 'checkout', 'main')
+        return tips[0], tips[1]
+
+    def detached_merge(self, onto: str, other: str) -> str:
+        """Merge without moving any local branch, as a hosted stack merge does."""
+        self.git(self.repo, 'checkout', '--detach', onto)
+        self.git(self.repo, 'merge', '--no-ff', other, '-m', 'merge: integrate stacked work')
+        merge = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'checkout', 'main')
+        return merge
+
+    def integrate(self, head: str) -> str:
+        self.git(self.repo, 'merge', '--no-ff', head, '-m', 'merge: integrate delivery')
+        return self.git(self.repo, 'rev-parse', 'HEAD')
+
+    def write_stack_state(self, next_tip: str, third_tip: str) -> None:
+        self.write_state(extra='  pr: ' + self.STACK_PULL_REQUESTS[0] + '\n')
+        leaves = ''.join(
+            f'T-0{number} | Stack leaf {number} | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+            f'  branch: {branch}\n  base_branch: {base_branch}\n  base_commit: {base_commit}\n'
+            f'  commits: {tip}\n  pr: {self.STACK_PULL_REQUESTS[number - 1]}\n'
+            for number, branch, base_branch, base_commit, tip in (
+                (2, 'feat/next', 'feat/delivery', self.tip, next_tip),
+                (3, 'feat/third', 'feat/next', next_tip, third_tip)))
+        path = self.task / 'state.md'
+        path.write_text(path.read_text().replace('## Solution Design', leaves + '## Solution Design', 1))
+        with (self.task / 'plan.md').open('a') as stream:
+            stream.write('| T-02 | Stack leaf 2 | T-01 | reviewed |\n| T-03 | Stack leaf 3 | T-02 | reviewed |\n')
+
+    def stack_receipt(self, index: int, head: str, merge: str | None, state: str = 'MERGED') -> dict:
+        head_ref, base_ref = (('feat/delivery', 'main'), ('feat/next', 'feat/delivery'),
+                              ('feat/third', 'feat/next'))[index]
+        merged = state == 'MERGED'
+        return {'url': self.STACK_PULL_REQUESTS[index], 'repository': str(self.repo), 'head_ref': head_ref,
+                'head_sha': head, 'base_ref': base_ref, 'state': state,
+                'merge_commit': merge if merged else None,
+                'merged_at': datetime.now(timezone.utc).isoformat() if merged else None}
+
+    def put_stack_evidence(self, receipts: list[dict], *, verified: bool, **fields: object) -> None:
+        attestations = [self.final_verification_receipt()] if verified else []
+        self.put_evidence(pull_requests=receipts, attestations=attestations, **fields)
+
+    def merged_stack(self, *, verified: bool) -> dict:
+        """Three leaves merged one pull request at a time, the lowest into integration."""
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        lower = self.detached_merge(self.tip, upper)
+        integration = self.integrate(lower)
+        self.write_stack_state(next_tip, third_tip)
+        if verified:
+            self.record_verification(third_tip)
+        self.put_stack_evidence([self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                                 self.stack_receipt(2, third_tip, upper)], verified=verified)
+        return {'next': next_tip, 'third': third_tip, 'upper': upper, 'lower': lower, 'integration': integration}
+
+    def stack_merge_heads(self, result: dict) -> dict[str, object]:
+        return {candidate['branch']: candidate.get('stack_merge_heads')
+                for candidate in result['repositories'][0]['candidates']}
+
+    def refused_head(self, result: dict, *fragments: str) -> None:
+        self.blocked(result, 'pr-head-mismatch')
+        failure = result['failures'][0]
+        self.assertEqual('pr-head-mismatch', failure['check'], result)
+        for fragment in fragments:
+            self.assertIn(fragment, failure['reason'], result)
+
+    def test_verified_stack_merge_heads_are_accepted_and_reported(self) -> None:
+        stack = self.merged_stack(verified=True)
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual({'ancestry'}, {candidate['integration_method']
+                                        for candidate in result['repositories'][0]['candidates']})
+        self.assertEqual({
+            'feat/delivery': [{'source': 'pull-request', 'reference': self.STACK_PULL_REQUESTS[0],
+                               'head_sha': stack['lower'], 'chain_merges': [stack['lower']],
+                               'brought_in': ['feat/next', 'feat/third']}],
+            'feat/next': [{'source': 'pull-request', 'reference': self.STACK_PULL_REQUESTS[1],
+                           'head_sha': stack['upper'], 'chain_merges': [stack['upper']],
+                           'brought_in': ['feat/third']}],
+            'feat/third': [],
+        }, self.stack_merge_heads(result))
+
+    def test_stack_merge_head_with_unrecorded_commit_is_refused_naming_it(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        self.git(self.repo, 'checkout', '--detach', upper)
+        (self.repo / 'unrecorded').write_text('unrecorded work\n')
+        self.git(self.repo, 'add', 'unrecorded')
+        self.git(self.repo, 'commit', '-m', 'feat: add unrecorded work')
+        unrecorded = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'checkout', 'main')
+        lower = self.detached_merge(self.tip, unrecorded)
+        integration = self.integrate(lower)
+        self.write_stack_state(next_tip, third_tip)
+        self.record_verification(third_tip)
+        self.put_stack_evidence([self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                                 self.stack_receipt(2, third_tip, upper)], verified=True)
+        self.refused_head(self.call(), 'unrecorded commit ' + unrecorded)
+
+    def test_octopus_head_is_refused_as_not_merge_only(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        tree = self.git(self.repo, 'rev-parse', third_tip + '^{tree}')
+        octopus = self.git(self.repo, 'commit-tree', '-p', self.tip, '-p', next_tip, '-p', third_tip,
+                           '-m', 'merge: integrate three leaves', tree)
+        integration = self.integrate(octopus)
+        self.write_stack_state(next_tip, third_tip)
+        self.record_verification(third_tip)
+        self.put_stack_evidence([self.stack_receipt(0, octopus, integration), self.stack_receipt(1, upper, octopus),
+                                 self.stack_receipt(2, third_tip, upper)], verified=True)
+        self.refused_head(self.call(), self.NOT_MERGE_ONLY)
+
+    def test_stack_merge_head_outside_integration_is_refused(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        integration = self.integrate(self.tip)
+        upper = self.detached_merge(next_tip, third_tip)
+        lower = self.detached_merge(self.tip, upper)
+        self.write_stack_state(next_tip, third_tip)
+        self.record_verification(third_tip)
+        self.put_stack_evidence([self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                                 self.stack_receipt(2, third_tip, upper)], verified=True)
+        self.refused_head(self.call(), 'head is not reachable from integration')
+
+    def test_closed_pull_request_with_stack_merge_head_is_refused(self) -> None:
+        stack = self.merged_stack(verified=True)
+        self.put_stack_evidence([self.stack_receipt(0, stack['lower'], None, state='CLOSED'),
+                                 self.stack_receipt(1, stack['upper'], stack['lower']),
+                                 self.stack_receipt(2, stack['third'], stack['upper'])], verified=True)
+        self.refused_head(self.call(), 'pull request is not merged')
+
+    def test_mixed_stack_reports_only_the_advanced_head(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        first = self.integrate(self.tip)
+        upper = self.detached_merge(next_tip, third_tip)
+        integration = self.integrate(upper)
+        self.write_stack_state(next_tip, third_tip)
+        self.record_verification(third_tip)
+        self.put_stack_evidence([self.stack_receipt(0, self.tip, first), self.stack_receipt(1, upper, integration),
+                                 self.stack_receipt(2, third_tip, upper)], verified=True)
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual({
+            'feat/delivery': [],
+            'feat/next': [{'source': 'pull-request', 'reference': self.STACK_PULL_REQUESTS[1],
+                           'head_sha': upper, 'chain_merges': [upper], 'brought_in': ['feat/third']}],
+            'feat/third': [],
+        }, self.stack_merge_heads(result))
+
+    def test_pre_review_keeps_refusing_an_advanced_open_head(self) -> None:
+        next_tip, third_tip = self.stack_branches()
+        upper = self.detached_merge(next_tip, third_tip)
+        lower = self.detached_merge(self.tip, upper)
+        self.write_stack_state(next_tip, third_tip)
+        self.record_verification(third_tip)
+        self.put_stack_evidence([self.stack_receipt(0, lower, None, state='OPEN'),
+                                 self.stack_receipt(1, next_tip, None, state='OPEN'),
+                                 self.stack_receipt(2, third_tip, None, state='OPEN')], verified=False)
+        self.blocked(self.call('pre-review'), 'pr-head-mismatch')
+
+    def test_unverified_stack_leaves_heads_unchecked_and_reports_none(self) -> None:
+        self.merged_stack(verified=False)
+        before = (self.task / 'state.md').read_bytes()
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual({'feat/delivery': [], 'feat/next': [], 'feat/third': []}, self.stack_merge_heads(result))
+        self.assertEqual(before, (self.task / 'state.md').read_bytes())
+        for candidate in result['repositories'][0]['candidates']:
+            self.assertEqual(candidate['original_commits'][-1], candidate['original_tip'])
+
+    def metadata_stack(self) -> dict:
+        """Stack whose top leaf carries a committed task metadata commit below the merges."""
+        next_tip, third_tip = self.stack_branches()
+        self.write_stack_state(next_tip, third_tip)
+        self.record_verification(third_tip)
+        self.git(self.repo, 'checkout', '--detach', third_tip)
+        self.git(self.repo, 'add', '-f', str((self.task / 'state.md').relative_to(self.root)))
+        self.git(self.repo, 'commit', '-m', 'docs: record validation evidence')
+        metadata = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'checkout', 'main')
+        upper = self.detached_merge(next_tip, metadata)
+        lower = self.detached_merge(self.tip, upper)
+        integration = self.integrate(lower)
+        receipts = [self.stack_receipt(0, lower, integration), self.stack_receipt(1, upper, lower),
+                    self.stack_receipt(2, metadata, upper)]
+        return {'third': third_tip, 'metadata': metadata, 'lower': lower, 'receipts': receipts}
+
+    def test_metadata_commit_without_delivery_head_is_unrecorded_for_lower_leaves(self) -> None:
+        stack = self.metadata_stack()
+        self.put_stack_evidence(stack['receipts'], verified=True)
+        result = self.call()
+        self.refused_head(result, stack['lower'], 'unrecorded commit ' + stack['metadata'])
+        self.assertIn(self.STACK_PULL_REQUESTS[0], result['failures'][0]['reason'])
+
+    def test_metadata_commit_bound_as_delivery_head_is_recorded_history(self) -> None:
+        stack = self.metadata_stack()
+        self.git(self.repo, 'branch', '-f', 'feat/third', stack['metadata'])
+        self.put_stack_evidence(stack['receipts'], verified=True, delivery_heads=[
+            {'repository': '.', 'branch': 'feat/third', 'head_sha': stack['metadata']}])
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        candidates = {candidate['branch']: candidate for candidate in result['repositories'][0]['candidates']}
+        self.assertEqual(stack['metadata'], candidates['feat/third']['original_tip'])
+
 
 class InstructionContracts(unittest.TestCase):
     def test_public_interface_is_one_explicit_finalization_phase(self) -> None:

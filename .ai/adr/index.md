@@ -54,3 +54,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0042 | Declare verified Claude Code worker, messaging, worktree and Git capabilities | Accepted | 2026-12-08 | [0042-claude-capability-declaration.md](0042-claude-capability-declaration.md) |
 | 0043 | macOS 26 host baseline without GNU coreutils, physical temporary directory at entry, portability guard for shipped shell code, Linux-only test runner | Accepted | 2026-12-10 | [0043-task-031-macos-host-baseline.md](0043-task-031-macos-host-baseline.md) |
 | 0044 | Project-defined parent task directories and source-based lookup | Accepted | 2026-12-10 | [0044-project-task-directory-names.md](0044-project-task-directory-names.md) |
+| 0045 | Accept stack-merge heads in finalization and verify their leases independently in the hook (amends ADR-0025) | Provisional | 2026-12-10 | [0045-task-032-stack-merge-finalization.md](0045-task-032-stack-merge-finalization.md) |

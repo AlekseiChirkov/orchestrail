@@ -2,7 +2,7 @@
 
 ## Source
 
-- **Defect record (input file):** `.ai/tasks/todo/fix-02-finalization-stacked-merge-heads/state.md`,
+- **Defect record (input file):** `.ai/tasks/completed/fix-02-finalization-stacked-merge-heads/state.md`,
   written 2026-12-05 after `/phase-finalize` of the test suite optimization task blocked on the
   owner's request "complete the finalization". Its key statements, quoted:
   - description: "the finalization inspection rejects a stacked delivery that was merged one pull
@@ -35,7 +35,7 @@
 ### How the defect arises
 
 The stack contract leaves the merge strategy and its timing to the human
-(`rules/contract-git-branches.md:83-86`). When a stack is merged top-down with hosted merge
+(`rules/contract-git-branches.md:84-87`). When a stack is merged top-down with hosted merge
 commits, each pull request is merged into its own base branch first, so every lower branch,
 and the hosted head of its pull request, moves to the merge commit of the pull request above
 it before the lower pull request itself is merged.
@@ -62,18 +62,18 @@ Verified on this repository on 2026-12-05 with `git log` and `git rev-list`:
 ### Where the helper and the hook refuse
 
 - `check_pr_head` requires the receipt's `head_ref` (hosted `headRefName`) to equal the branch
-  and its `head_sha` (hosted `headRefOid`) to equal the candidate's original tip (`scripts/finalization_evidence.py:1020-1024`). `assess` applies it to
+  and its `head_sha` (hosted `headRefOid`) to equal the candidate's original tip (`scripts/finalization_evidence.py:1570-1574`). `assess` applies it to
   every actual pull request receipt whenever a Final Verification record exists
-  (`scripts/finalization_evidence.py:1189-1191`), which yields `pr-head-mismatch`.
+  (`scripts/finalization_evidence.py:1732-1734`), which yields `pr-head-mismatch`.
 - `assess` takes the live remote tip as the expected remote tip when no journal exists and
-  refuses unless it equals the original tip (`scripts/finalization_evidence.py:1161-1172`), which
+  refuses unless it equals the original tip (`scripts/finalization_evidence.py:1704-1715`), which
   yields `remote-tip-changed` with the reason "has unrelated work". With a journal, the
-  journal's `expected_remote_tip` is binding (`scripts/finalization_evidence.py:1163-1171`).
+  journal's `expected_remote_tip` is binding (`scripts/finalization_evidence.py:1706-1714`).
 - The integration proof is ancestry of every original commit; only when that fails is
   `verify_merged_pull` used, which also requires an exact head
-  (`scripts/finalization_evidence.py:581-587`, `:1192-1199`).
+  (`scripts/finalization_evidence.py:1077-1083`, `:1735-1742`).
 - The remote deletion action leases the expected remote tip
-  (`scripts/finalization_evidence.py:1222-1225`).
+  (`scripts/finalization_evidence.py:1765-1768`).
 - The git-rails hook accepts a planned remote deletion only when the candidate's
   `expected_remote_tip` equals its original tip and the planned action's `expected_tip` equals the
   original tip (`hooks/git_rails.py:3407-3417`); its pull request path also requires an exact head
@@ -82,7 +82,7 @@ Verified on this repository on 2026-12-05 with `git log` and `git rev-list`:
   (`scripts/finalization_recovery.py:29-41`), and the hook binds exactly those tips
   (`hooks/git_rails.py:3369-3373`).
 - Pre-review, which runs before merging, requires each pull request to be `OPEN` with the exact
-  head and the remote branch at the exact tip (`scripts/finalization_evidence.py:1059-1064`).
+  head and the remote branch at the exact tip (`scripts/finalization_evidence.py:1609-1614`).
 
 ### Consequence
 
@@ -91,7 +91,7 @@ the recorded `commits:` and `pr` fields must not be rewritten (original Git audi
 stays with `/spec-run` and `/restack`, `rules/contract-git-finalization.md:31`; ADR-0025
 Consequences keep original Git records unchanged), and the hosted head of a merged pull request
 can no longer change. The test suite optimization task is deferred for exactly this reason
-(`.ai/memory/state.md:21`).
+(`.ai/memory/state.md:25`).
 
 ## Goal
 
@@ -130,8 +130,8 @@ are.
 - A lower branch fast-forwarded to an upper branch without a merge commit.
 - Merge commits with more than two parents (octopus merges).
 - A local branch that was moved to a merge commit; `branch-tip-changed` stays
-  (`scripts/finalization_evidence.py:998-1001`).
-- Any change to pre-review (`scripts/finalization_evidence.py:1027-1076`).
+  (`scripts/finalization_evidence.py:1548-1551`).
+- Any change to pre-review (`scripts/finalization_evidence.py:1577-1626`).
 - Verifying the content of merge commits (for example a conflict resolution inside a merge).
 - Rewriting or supplementing the recorded `commits:`, `base_commit:`, `pr:` or `delivery_heads`
   data, and changing a journal's already bound `expected_remote_tip`.
@@ -148,18 +148,18 @@ are.
 | Owner | Invokes `/finalization`; approves or rejects hook asks; merges pull requests on the hosting service. |
 | Finalization helper (`scripts/phase-finalize.py` with `scripts/finalization_evidence.py`) | Reads task state, local Git and pull request receipts; applies C-1; returns plans and journals. Never mutates project Git state (`scripts/phase-finalize.py:4-6`). |
 | Git-rails hook (`hooks/git_rails.py`) | Decides the planned deletion commands from the bound journal and local read-only Git only; never trusts a receipt alone (`rules/contract-git-finalization.md:16-24`). |
-| Hosting service | Source of pull request receipts: `gh pr view` or the public REST read in production (`scripts/finalization_evidence.py:518-533`), controlled fixture receipts in tests (`scripts/finalization_evidence.py:542-547`). |
-| Test suites | `scripts/check-phase-finalize.py`, `scripts/check-finalization-safety.py`, `scripts/check-finalization-workflow.py`, run by the test runner and the sync preflight (`scripts/sync.sh:66-69`). |
+| Hosting service | Source of pull request receipts: `gh pr view` or the public REST read in production (`scripts/finalization_evidence.py:1014-1029`), controlled fixture receipts in tests (`scripts/finalization_evidence.py:1038-1043`). |
+| Test suites | `scripts/check-phase-finalize.py`, `scripts/check-finalization-safety.py`, `scripts/check-finalization-workflow.py`, run by the test runner and the sync preflight (`scripts/sync.sh:69-72`). |
 
 ## Terminology
 
 | Term | Definition | Source |
 |---|---|---|
-| Candidate | One recorded delivery branch of the task in one repository, with its merged member records. | `scripts/finalization_evidence.py:809-848` (existing) |
-| Original tip | The candidate's last recorded commit, or its bound delivery head when one exists. | `scripts/finalization_evidence.py:829`, `:846`, `:990-997` (existing) |
-| Integration tip | The integration commit the assessment uses: the advertised remote integration tip when a fast-forward refresh is planned, otherwise the local integration branch tip. In the hook: the journal's `integration.tip`, which must equal the local integration branch. | `scripts/finalization_evidence.py:1108-1141`, `:1153`; `hooks/git_rails.py:3377-3380` (existing) |
-| Receipt `head_ref`, `head_sha`, `state` | The helper's names for the hosted `headRefName`, `headRefOid` and pull request state; controlled fixture receipts use the same names. | `scripts/finalization_evidence.py:568-573`; `scripts/check-phase-finalize.py:933` (existing) |
-| Other recorded tips (of a candidate) | The original tips of all other candidates of the same task in the same repository. | New |
+| Candidate | One recorded delivery branch of the task in one repository, with its merged member records. | `scripts/finalization_evidence.py:1315-1354` (existing) |
+| Original tip | The candidate's last recorded commit, or its bound delivery head when one exists. | `scripts/finalization_evidence.py:1335`, `:1352`, `:1540-1547` (existing) |
+| Integration tip | The integration commit the assessment uses: the advertised remote integration tip when a fast-forward refresh is planned, otherwise the local integration branch tip. In the hook: the journal's `integration.tip`, which must equal the local integration branch. | `scripts/finalization_evidence.py:1658-1691`, `:1696`; `hooks/git_rails.py:3377-3380` (existing) |
+| Receipt `head_ref`, `head_sha`, `state` | The helper's names for the hosted `headRefName`, `headRefOid` and pull request state; controlled fixture receipts use the same names. | `scripts/finalization_evidence.py:1064-1069`; `scripts/check-phase-finalize.py:941` (existing) |
+| Other recorded tips (of a candidate) | The original tips of all other candidates of the same task in the same repository. Withdrawn fix leaves are not candidates and contribute no tip (`scripts/finalization_evidence.py:1478-1488`). | New |
 | Advanced head | A receipt `head_sha`, a live remote branch tip, or a journal-bound `expected_remote_tip` of a candidate that differs from the candidate's original tip. | New |
 | Chain merge | A commit on the first-parent path from an advanced head down to, but excluding, the original tip. | New |
 | Unrecorded commit | A commit reachable from an advanced head but neither from the candidate's original tip nor from any of its other recorded tips. | New |
@@ -177,7 +177,7 @@ stack-merge head. "Head" without qualification means the advanced head under eva
 
 - **REQ-01** THE finalization helper SHALL evaluate an advanced head against C-1 using only
   local read-only Git reads through its existing read allowlist
-  (`scripts/finalization_evidence.py:51-64`), the candidate's original tip, the other recorded
+  (`scripts/finalization_evidence.py:55-68`), the candidate's original tip, the other recorded
   tips and the integration tip.
 - **REQ-02** THE finalization helper SHALL compute the other recorded tips from the candidates of
   the same repository entry only, so that a candidate of another repository of a
@@ -193,10 +193,10 @@ stack-merge head. "Head" without qualification means the advanced head under eva
   is `MERGED` and `head_sha` is a stack-merge head of the candidate.
 - **REQ-04** IF a receipt checked under REQ-03 is not `MERGED` or its `head_sha` fails C-1,
   THEN THE finalization helper SHALL refuse with `pr-head-mismatch` and a reason that keeps the
-  existing text (`scripts/finalization_evidence.py:1023-1024`) followed by `; ` and the C-2 phrase
+  existing text (`scripts/finalization_evidence.py:1573-1574`) followed by `; ` and the C-2 phrase
   of the first failed condition.
 - **REQ-05** WHILE no Final Verification record exists, THE finalization helper SHALL leave pull
-  request heads unchecked as today (`scripts/finalization_evidence.py:1189`) and SHALL add no
+  request heads unchecked as today (`scripts/finalization_evidence.py:1732`) and SHALL add no
   pull request entry to `stack_merge_heads`.
 - **REQ-06** WHEN pre-review runs, THE finalization helper SHALL keep requiring an `OPEN` pull
   request whose `head_sha` equals the original tip and a remote branch at the original tip,
@@ -217,7 +217,7 @@ stack-merge head. "Head" without qualification means the advanced head under eva
   original tip, WHEN the live remote tip equals that binding or is absent, THE finalization helper
   SHALL keep the binding if it satisfies C-1 conditions 2 to 6 at this assessment, and otherwise
   SHALL refuse with `remote-tip-changed` and the reason of REQ-08. (This replaces, for that case
-  only, the existing refusal at `scripts/finalization_evidence.py:1172`, which every command after
+  only, the existing refusal at `scripts/finalization_evidence.py:1715`, which every command after
   `prepare` reaches through `assess`, `scripts/phase-finalize.py:614`, `:633`.)
 
 ### Plan, recovery and records
@@ -237,7 +237,7 @@ stack-merge head. "Head" without qualification means the advanced head under eva
   field `stack_merge_heads` (DM-1), with one entry per accepted stack-merge head and an empty list
   when there is none.
 - **REQ-24** THE finalization helper SHALL determine `integration_method` by the existing rule
-  (`scripts/finalization_evidence.py:1192-1199`) for candidates with stack-merge heads.
+  (`scripts/finalization_evidence.py:1735-1742`) for candidates with stack-merge heads.
 - **REQ-13** THE finalization helper SHALL derive `original_tip`, `original_commits`,
   `expected_tip` and `pr` of every candidate from the recorded state and bound delivery heads
   only.
@@ -275,7 +275,7 @@ stack-merge head. "Head" without qualification means the advanced head under eva
   `stack_merge_heads` and the hook's additional duty.
 - **REQ-19** THE change SHALL add a decision record, indexed in `.ai/adr/index.md`, that amends
   ADR-0025 for stack-merge heads and leases.
-- **REQ-27** THE finalization paragraph of `.ai/memory/architecture.md:505` SHALL mention
+- **REQ-27** THE finalization paragraph of `.ai/memory/architecture.md:555` SHALL mention
   stack-merge heads.
 - **REQ-20** THE committed coverage baseline `scripts/test-coverage-baseline.json` SHALL contain
   every test identity added by this change together with every identity it held before
@@ -285,7 +285,7 @@ stack-merge head. "Head" without qualification means the advanced head under eva
 
 ### DM-1 `stack_merge_heads` (new candidate field)
 
-Every candidate object produced by `assess` (`scripts/finalization_evidence.py:1176-1199`)
+Every candidate object produced by `assess` (`scripts/finalization_evidence.py:1719-1742`)
 carries `stack_merge_heads`, a list in this order: the remote entry first when present, then
 pull request entries in the order of the candidate's `pr_receipts`.
 
@@ -309,9 +309,9 @@ lacks the field; the next authorized command rebinds the fresh assessment, which
 
 | Field | Existing definition | Change |
 |---|---|---|
-| Candidate `expected_remote_tip` | Live remote tip at first observation, otherwise the journal binding (`scripts/finalization_evidence.py:1170`) | May now be a stack-merge tip, not only the original tip or absent |
-| Remote deletion action `expected_tip` | `expected_remote_tip` (`scripts/finalization_evidence.py:1222-1225`) | Unchanged formula; may now differ from the candidate's original tip |
-| Candidate `expected_tip`, `recovery_command`; `recovery_actions[].tips` | Original tip (`scripts/finalization_evidence.py:1176-1179`, `scripts/finalization_recovery.py:33`) | Unchanged |
+| Candidate `expected_remote_tip` | Live remote tip at first observation, otherwise the journal binding (`scripts/finalization_evidence.py:1713`) | May now be a stack-merge tip, not only the original tip or absent |
+| Remote deletion action `expected_tip` | `expected_remote_tip` (`scripts/finalization_evidence.py:1765-1768`) | Unchanged formula; may now differ from the candidate's original tip |
+| Candidate `expected_tip`, `recovery_command`; `recovery_actions[].tips` | Original tip (`scripts/finalization_evidence.py:1719-1722`, `scripts/finalization_recovery.py:33`) | Unchanged |
 
 ## Contracts & Interfaces
 
@@ -331,7 +331,7 @@ condition holds, checked in this order:
    `git rev-list --topo-order --parents <H> --not <original tip> <other recorded tips…>`.
 6. H is an ancestor of, or equal to, the integration tip.
 
-The receipt `head_ref` check (`scripts/finalization_evidence.py:1021-1022`) stays first and
+The receipt `head_ref` check (`scripts/finalization_evidence.py:1571-1572`) stays first and
 unchanged for pull request heads. C-1 is evaluated afresh on every assessment.
 
 ### C-2 Failure phrases
@@ -374,7 +374,7 @@ Changed: `scripts/finalization_evidence.py`, `hooks/git_rails.py`, the header of
 |---|---|---|
 | Read-only hook | A hook decision leaves every project file and Git object unchanged. | The safety suite's `decision` helper asserts unchanged bytes on every call (`scripts/check-finalization-safety.py:78-82`); AC-11 uses it. |
 | Hook time | At most 4 + N added Git reads per evaluation and 2 × (4 + N) per push decision (REQ-28, A-19); each read within `GIT_READ_SECONDS = 2.0` and the decision within `WALL_CLOCK_SECONDS = 5.0` (`hooks/git_rails.py:61`, `:4139`). No new limit is introduced. A read that times out denies with `limit-exceeded` (`hooks/git_rails.py:4060-4063`). | AC-23 counts the reads; AC-22 covers a failed read. |
-| Helper Git access | No Git subcommand is added to the helper's read allowlist (`scripts/finalization_evidence.py:53-54`); no network read is added. | Diff review; the existing internal-read-policy refusal. |
+| Helper Git access | No Git subcommand is added to the helper's read allowlist (`scripts/finalization_evidence.py:57-58`); no network read is added. | Diff review; the existing internal-read-policy refusal. |
 | Runtime environment | Python 3.11+ standard library (`scripts/phase-finalize.py:2`); Git features limited to `rev-list`, `rev-parse` and `merge-base --is-ancestor`, already used by the helper. | Existing suites under both reference interpreters (ADR-0040 Decision 3). |
 | Test-suite ceiling | A full `bash scripts/run-tests.sh` run stays within the 900 s ceiling of ADR-0040 and its coverage comparison passes against the regenerated baseline. | AC-16. |
 
@@ -403,7 +403,7 @@ Changed: `scripts/finalization_evidence.py`, `hooks/git_rails.py`, the header of
 | Journal bound a stack-merge tip; live remote still at it | Binding kept after C-1 conditions 2 to 6 pass; remote entry still reported | REQ-21 |
 | Journal bound a stack-merge tip; remote later deleted | Binding kept; remote deletion postcondition satisfied as today (`scripts/phase-finalize.py:327-331`); remote entry still reported | REQ-21 |
 | Remote moved between assessment and deletion | Server-side lease refuses the push; `record` reports cleanup incomplete as today | REQ-10 |
-| Local branch moved to a merge commit | `branch-tip-changed` unchanged (`scripts/finalization_evidence.py:998-1001`) | REQ-13 |
+| Local branch moved to a merge commit | `branch-tip-changed` unchanged (`scripts/finalization_evidence.py:1548-1551`) | REQ-13 |
 | Pull request receipt read unavailable | Existing `pr-authority-unverified` | REQ-03 |
 | Journal tampered to lease a non-stack commit (digest recomputed) | Hook grants no exception | REQ-14, REQ-15 |
 | Journal tampered to add a fake candidate whose tip the lease brings in (digest recomputed) | Not detected by conditions 4 and 5; see Risks and A-17 | REQ-14 |
@@ -419,19 +419,19 @@ Fixture F-1, built in a disposable repository with the existing `FinalizationChe
 `feat/next` cut from `t1` (T-02, one commit, tip `t2`) and `feat/third` cut from `t2` (T-03, one
 commit, tip `t3`), each recorded with `branch`, `base_branch`, `base_commit` and `commits`; then,
 on detached heads so that the local `feat/*` branches stay at their original tips (otherwise the
-existing `branch-tip-changed` check refuses first, `scripts/finalization_evidence.py:998-1001`), a
+existing `branch-tip-changed` check refuses first, `scripts/finalization_evidence.py:1548-1551`), a
 `--no-ff` merge of `t3` onto `t2` (merge `m3`, first parent `t2`), a `--no-ff` merge of `m3` onto
 `t1` (merge `m2`, first parent `t1`, second parent `m3`) and a `--no-ff` merge of `m2` into `main`.
 Variants below build their merges the same way and never move a local `feat/*` branch unless
 they say so. Fake pull request receipts in the controlled-fixture evidence
-(`scripts/finalization_evidence.py:542-547`), with the receipt fields `head_ref`, `head_sha`,
-`base_ref`, `state`, `merge_commit` and `merged_at` (`scripts/check-phase-finalize.py:933`):
+(`scripts/finalization_evidence.py:1038-1043`), with the receipt fields `head_ref`, `head_sha`,
+`base_ref`, `state`, `merge_commit` and `merged_at` (`scripts/check-phase-finalize.py:941`):
 T-01 head `m2` base `main`, T-02 head `m3` base `feat/delivery`, T-03 head `t3` base `feat/next`,
 all `MERGED` with dated `merged_at` and a reachable merge commit. "With a Final Verification
 record" means the task state carries a `verification-record` as written by `record_verification`
 (`scripts/check-finalization-workflow.py:86-100`) and the evidence carries the attestation built
 by `final_verification_receipt` (`scripts/check-finalization-workflow.py:445-453`), which
-`assess` requires once such a record exists (`scripts/finalization_evidence.py:1245-1248`). "With
+`assess` requires once such a record exists (`scripts/finalization_evidence.py:1788-1791`). "With
 remote" means a bare `origin` with `HEAD` at `main`, holding `main` and each stack branch at its
 last merge tip (`feat/delivery` at `m2`, `feat/next` at `m3`, `feat/third` at `t3`). "The phrase
 of condition k" is the C-2 phrase.
@@ -451,7 +451,7 @@ criteria are checked on the delivered tree.
   Fails today with `pr-head-mismatch`.
 - **AC-02** (REQ-07, REQ-10, REQ-11, REQ-12, REQ-23) RED — Given F-1 with remote and no journal,
   when `prepare` runs through the fixture's `prepare` helper
-  (`scripts/check-phase-finalize.py:432-438`), then the remote deletion commands lease `m2`, `m3`
+  (`scripts/check-phase-finalize.py:440-446`), then the remote deletion commands lease `m2`, `m3`
   and `t3` for the three branches, each remote deletion action's `expected_tip` equals that lease,
   every candidate's `expected_tip` and `recovery_command` name its original tip,
   `recovery_actions[0].tips` equals `[t1, t2, t3]`, and T-01's `stack_merge_heads` contains a
@@ -494,7 +494,7 @@ criteria are checked on the delivered tree.
   then the status is `ready`, only T-02 has a `stack_merge_heads` entry and T-01 and T-03 have
   `[]`. Fails today with `pr-head-mismatch`.
 - **AC-10** (REQ-02, REQ-08, REQ-22) RED — Given the two-repository fixture
-  (`scripts/check-phase-finalize.py:1645-1670`) extended with a bare `origin` for `client` whose
+  (`scripts/check-phase-finalize.py:1653-1678`) extended with a bare `origin` for `client` whose
   `HEAD` is `main`, a commit `s` fetched from `service` that is the `service` candidate's original
   tip, a detached `--no-ff` merge `mc` of `s` onto the `client` candidate's tip (local
   `feat/client` unchanged), `client`'s `main` integrating `mc` and the remote `feat/client` at
@@ -555,7 +555,7 @@ criteria are checked on the delivered tree.
   reason contains `m2` and `unrecorded commit <d>`;
   (b) with the local `feat/third` moved to `d` and the evidence entry
   `{"repository": ".", "branch": "feat/third", "head_sha": d}`
-  (`scripts/finalization_evidence.py:945-958`, `:990-997`), the status is `ready` and T-03's
+  (`scripts/finalization_evidence.py:1495-1508`, `:1540-1547`), the status is `ready` and T-03's
   `original_tip` is `d`. Part (a) fails today on the missing phrase; part (b) fails today with
   `pr-head-mismatch`.
 - **AC-20** (REQ-08) RED — Given F-1 with remote where `feat/delivery` on `origin` was moved, from
@@ -563,7 +563,7 @@ criteria are checked on the delivered tree.
   `inspect` runs, then it is blocked with `remote-tip-changed` whose reason contains
   `head object is unavailable`. Fails today on the missing phrase.
 - **AC-21** (REQ-21, REQ-12) RED — Given F-1 with remote after `prepare` (fixture helper,
-  `scripts/check-phase-finalize.py:432-438`): (a) when `record` runs with the remote unchanged, the
+  `scripts/check-phase-finalize.py:440-446`): (a) when `record` runs with the remote unchanged, the
   status is `recorded`, the `feat/delivery` remote deletion receipt is unsatisfied, and T-01's
   `stack_merge_heads` still contains the `remote` entry for `m2`; (b) when the fixture then
   deletes `refs/heads/feat/delivery` on `origin` directly and `record` runs, the status is
@@ -662,12 +662,12 @@ criteria are checked on the delivered tree.
 - A-03 | Squash, rebase and fast-forward integration of an upper branch into a lower one | Resolved: refused; recorded hashes are pre-merge hashes (`rules/contract-git-publication.md:59`) and squash integration keeps its separate exact-head path | Source: orchestrator brief; `rules/contract-git-publication.md:59` | Reversible: yes
 - A-04 | Verification of merge-commit content | Resolved: not verified; the head must be integrated, so deletion loses nothing | Source: best practice, smallest reversible choice; ADR-0025 Consequences (cleanup must not lose objects) | Reversible: yes
 - A-05 | Recovery for a stack-merge tip | Resolved: recovery packs and commands keep original tips only; the stack-merge tip stays reachable from the protected integration branch, and the hook re-establishes condition 6 at decision time | Source: ADR-0025 Consequences ("preserve original Git objects"); `scripts/finalization_recovery.py:29-41`; `hooks/git_rails.py:3377-3380` | Reversible: yes
-- A-06 | A journal bound before the remote advanced | Resolved: the binding is kept and a moved remote is refused | Source: `scripts/finalization_evidence.py:1163-1172`; ADR-0025 Consequences | Reversible: yes
+- A-06 | A journal bound before the remote advanced | Resolved: the binding is kept and a moved remote is refused | Source: `scripts/finalization_evidence.py:1706-1715`; ADR-0025 Consequences | Reversible: yes
 - A-07 | Pre-review behavior | Resolved: unchanged; it runs before merging and must see the exact open head | Source: ADR-0031 Decision; orchestrator brief | Reversible: yes
-- A-08 | Where pull request heads are checked | Resolved: only where the check runs today, behind the Final Verification record | Source: `scripts/finalization_evidence.py:1189-1191` | Reversible: yes
+- A-08 | Where pull request heads are checked | Resolved: only where the check runs today, behind the Final Verification record | Source: `scripts/finalization_evidence.py:1732-1734` | Reversible: yes
 - A-09 | Refusal codes | Resolved: reuse `pr-head-mismatch` and `remote-tip-changed`; add descriptive phrases only | Source: orchestrator brief; principle P3 (additive contracts) | Reversible: yes
-- A-10 | Location of the failing tests | Resolved: the standalone finalization suites, not `scripts/validate-contracts.sh`, whose inventory is frozen; the project rule's "failing check in validate-contracts.sh" is met the way earlier finalization contract changes met it, with a policy-text test in the safety suite | Source: precedent `scripts/check-finalization-safety.py:320-326`; ADR-0025 Context ("The frozen validator inventory remains unchanged; new acceptance suites live in scripts"); `.ai/memory/architecture.md:505`; `.ai/principles/coding.md:70-71` (preserve the frozen inventory) | Reversible: yes
-- A-11 | How the classification is reported | Resolved: a new candidate list `stack_merge_heads`; `integration_method` stays `ancestry`: recorded commits form an ancestry chain ending at the original tip (`scripts/finalization_evidence.py:825-826`, delivery head parent at `:992-995`), so condition 6 makes every original commit an ancestor of the integration tip, which is the ancestry rule (`:1192-1194`) | Source: principle P3; citations in the resolution | Reversible: yes
+- A-10 | Location of the failing tests | Resolved: the standalone finalization suites, not `scripts/validate-contracts.sh`, whose inventory is frozen; the project rule's "failing check in validate-contracts.sh" is met the way earlier finalization contract changes met it, with a policy-text test in the safety suite | Source: precedent `scripts/check-finalization-safety.py:320-326`; ADR-0025 Context ("The frozen validator inventory remains unchanged; new acceptance suites live in scripts"); `.ai/memory/architecture.md:555`; `.ai/principles/coding.md:70-71` (preserve the frozen inventory) | Reversible: yes
+- A-11 | How the classification is reported | Resolved: a new candidate list `stack_merge_heads`; `integration_method` stays `ancestry`: recorded commits form an ancestry chain ending at the original tip (`scripts/finalization_evidence.py:1331-1332`, delivery head parent at `:1542-1545`), so condition 6 makes every original commit an ancestor of the integration tip, which is the ancestry rule (`:1735-1737`) | Source: principle P3; citations in the resolution | Reversible: yes
 - A-12 | Local branches moved to a merge commit | Resolved: out of scope; `branch-tip-changed` stays | Source: orchestrator brief scope (pull request heads and remote tips) | Reversible: yes
 - A-13 | Which integration tip the hook uses | Resolved: the journal's `integration.tip`, which the hook already requires to equal the local integration branch | Source: `hooks/git_rails.py:3377-3380` | Reversible: yes
 - A-14 | Merges that bring in only lower candidates | Resolved: they fail condition 4, because a lower candidate's tip is an ancestor of the chain merge's first parent | Source: orchestrator brief ("the stack above"); best practice | Reversible: yes
@@ -696,19 +696,19 @@ N/A — auto mode; no question was asked. The owner's only statement is recorded
   failing for its stated reason before implementation; guard clauses are asserted in the same
   tests and must hold before and after where their setup allows.
 - Implementation hints (nonbinding):
-  - H-1: the unrecorded set is one read, `git rev-list --topo-order --parents <H> --not <original tip> <other recorded tips…>`; the first-parent path is `git rev-list --first-parent --parents <original tip>..<H>`, whose last line must name the original tip as first parent. Both subcommands are already on the helper's read allowlist (`scripts/finalization_evidence.py:53-54`).
-  - H-2: in `assess`, evaluate C-1 inside the existing receipt loop (`scripts/finalization_evidence.py:1189-1191`) and at the remote checks (`:1170-1172`, including the journal-bound case of REQ-21); keep `check_pr_head` unchanged for pre-review (`:1059`).
+  - H-1: the unrecorded set is one read, `git rev-list --topo-order --parents <H> --not <original tip> <other recorded tips…>`; the first-parent path is `git rev-list --first-parent --parents <original tip>..<H>`, whose last line must name the original tip as first parent. Both subcommands are already on the helper's read allowlist (`scripts/finalization_evidence.py:57-58`).
+  - H-2: in `assess`, evaluate C-1 inside the existing receipt loop (`scripts/finalization_evidence.py:1732-1734`) and at the remote checks (`:1713-1715`, including the journal-bound case of REQ-21); keep `check_pr_head` unchanged for pre-review (`:1609`).
   - H-3: in the hook, change the remote deletion branch of `finalization_bound` (`hooks/git_rails.py:3406-3417`) so that `valid_tip` accepts `tip == original` or a verified stack-merge tip, and match the planned row's `expected_tip` against `expected_remote_tip` for remote deletions; evaluate C-1 only after the command matches that candidate's planned arguments; use `finalization_git` and `finalization_ancestor` (`hooks/git_rails.py:3231-3238`): one existence read (condition 2), the two `rev-list` reads of H-1 (conditions 3 and 5), one `git rev-list <M^2> --not <M^1>` read per chain merge intersected with the other recorded tips (condition 4) and one ancestry read (condition 6) — 4 + N reads per evaluation; the two existing call sites (`hooks/git_rails.py:2867`, `:2890`) each evaluate once, without a cache (A-19).
   - H-4: the Final Verification fixture helpers live in the workflow suite (`scripts/check-finalization-workflow.py:86-100`, `:445-453`); pull request head tests either live there or move the helpers to the shared fixture.
   - H-5: AC-23 can wrap `CORE.read_git` in the safety suite, which imports the hook core in process (`scripts/check-finalization-safety.py:37`) and decides through `CORE.decide` (`:78-82`).
-- Rejected alternatives: rewriting `commits:` or `pr:` (violates `rules/contract-git-finalization.md:31`); adding the merge heads as `delivery_heads` (that field accepts one single-parent metadata commit only, `scripts/finalization_evidence.py:990-995`); adding stack-merge tips to recovery packs (changes the pack plan bound by the hook, `hooks/git_rails.py:3369-3373`, for objects that stay reachable from the integration branch); a new refusal code (P3, A-09).
+- Rejected alternatives: rewriting `commits:` or `pr:` (violates `rules/contract-git-finalization.md:31`); adding the merge heads as `delivery_heads` (that field accepts one single-parent metadata commit only, `scripts/finalization_evidence.py:1540-1545`); adding stack-merge tips to recovery packs (changes the pack plan bound by the hook, `hooks/git_rails.py:3369-3373`, for objects that stay reachable from the integration branch); a new refusal code (P3, A-09).
 - After delivery, run `bash scripts/sync.sh` so the changed rule and hook reach the harness; the deployed hook entrypoint is the checkout (`hooks/git-rails.sh`).
 - The roadmap index `.ai/specs/README.md` lists this specification when the orchestrator schedules it.
 - After delivery, the deferred finalization of the test suite optimization task can be re-run; its pre-review evidence with delivery head `1bd1771` must be supplied.
 
 ## Readiness Checklist
 
-Evaluated 2026-12-05 (`--auto-mode`).
+Evaluated 2026-12-05 (`--auto-mode`); refreshed against current `main` on 2026-12-10.
 
 | # | Check | Result |
 |---|---|---|
@@ -722,9 +722,9 @@ Evaluated 2026-12-05 (`--auto-mode`).
 | 8 | Error, empty, boundary and concurrency cases are covered or explicitly inapplicable | PASS — edge-case table covers forged journals, deletion after binding, update-branch merges, octopus merges and read failures |
 | 9 | Every ambiguity from Step 3 is recorded as resolved or open | PASS — A-01 to A-19, Q-01 and Q-02 |
 | 10 | No blocker question remains | PASS — Q-01 and Q-02 are non-blockers |
-| 11 | Every existing-code claim has a verified path:line citation | PASS — verified by the critic in every round |
+| 11 | Every existing-code claim has a verified path:line citation | PASS — verified by the critic in every round; re-verified against current `main` on 2026-12-10 |
 | 12 | Terminology matches project domain definitions | PASS — receipt fields use the helper's normalized names; terms defined once |
 | 13 | Scope is feature-sized, plausibly 1–8 implementation subtasks | PASS — helper acceptance rule, hook verification, documentation and decision record, coverage baseline |
-| 14 | Devil's Advocate review passed: score ≥ 95/100 with no open critical or major finding | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none |
+| 14 | Devil's Advocate review passed: score ≥ 95/100 with no open critical or major finding | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none; 2026-12-10 refresh re-review: 1 round, score 98/100, open: none |
 
 Verdict: READY FOR DEVELOPMENT. Automated readiness is not sign-off; review before implementation.

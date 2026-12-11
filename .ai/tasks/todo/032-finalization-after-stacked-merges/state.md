@@ -1,0 +1,178 @@
+spec_path: .ai/specs/032-finalization-after-stacked-merges.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+
+### Goal
+→ archived to state-archive.md
+
+### Affected Parts
+→ archived to state-archive.md
+
+### Codebase Analysis
+→ archived to state-archive.md
+
+### Open Questions
+→ archived to state-archive.md
+
+### Assumptions
+- Task directory name → `032-finalization-after-stacked-merges`, the default `NNN-<slug>` of the
+  source discovery contract (no `## Task directory naming` section in `.ai/README.md`) (source:
+  `workflows/discovery.md` Step 0 item 3; spec 033).
+- Test location for pull request head criteria needing a Final Verification record → the
+  Implementer may place them in `scripts/check-finalization-workflow.py` or move the fixture
+  helpers to the shared fixture (source: spec Notes H-4).
+- flow: full — gate: 1fail 2fail 3fail 4pass (more than 3 files; new acceptance invariant; shipped
+  finalization and hook behaviour change; no schema migration — DM-1 is additive). Verified
+  delivery child: full flow is the delegated route (source: `contract-delivery → ## Child handoffs`).
+
+## Open Questions (batch)
+None
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04
+
+## Model Selection
+selection: complete
+provider: anthropic (Claude Code session; workers spawned through the sub-agent tool)
+catalog: absent (`~/.config/orchestrail/model-catalog.md`); no refresh authorized
+fallback: owner configuration `~/.config/orchestrail/model-fallback.json` (created 2026-12-09 on the owner's instruction): default `anthropic/claude-opus-5-5`, effort `high`
+support: unknown — on 2026-12-10 the sub-agent tool exposes only the aliases sonnet, opus, haiku and fable; exact identities, context windows and tool bounds not observed
+economics: no qualified comparable-task cost evidence; `cost_comparisons` empty
+actual execution identity and effort: unobserved
+note: helper `scripts/model-catalog.py --select` run per leaf on 2026-12-10 (status selected, confidence preliminary); workers run as session-default role workers without a model override unless eligibility is independently established
+- T-01 | model: `claude-opus-5-5` | confidence: preliminary | floor 5, core-invariant | scores C4 A2 V3 R4 Ver4 Crit4 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 598900f19ecaf1efaf06d5e4398fe36af7a79001afb9c6de08fb0ba19320b3f4
+  plan_row_sha256: 675a9555a31be268501ee20b45b99c0739a186f7b60dd7cf3adba077ca66b053
+- T-02 | model: `claude-opus-5-5` | confidence: preliminary | floor 5, core-invariant | scores C4 A2 V3 R4 Ver4 Crit4 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: a22efdfc0642db141428ad4603e4a42a7fc22e6a5189fb4a3b5cdfc530ec3b06
+  plan_row_sha256: 4765eda283357eda280d757a597178da2fd0a31a42333e9b9a9e2ce2a1fd5f44
+- T-03 | model: `claude-opus-5-5` | confidence: preliminary | floor 5, security and core-invariant | scores C4 A2 V3 R5 Ver4 Crit5 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 704d6d603c57340a2ede95839f48961aa4eebc1766abc81902e67875b241ccff
+  plan_row_sha256: 2a5a02faac4d2ea9b41e1a82fcf07683d3528e9cff4f4166e09abc441f063520
+- T-04 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V2 R2 Ver4 Crit2 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 67ea75781994ac5e9e8f99af80b65c87c29f4d898e63a334dcf0e902b824c3e3
+  plan_row_sha256: 413fb03d1eb73e71e49b313564dec3055a1bec63c617401aee1cfec8ec291fcd
+
+## Subtask Progress
+
+T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  branch: feat/stack-merge-pull-request-heads
+  base_branch: main
+  base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
+  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb, 4826a0559a4f71a0cfde5aa7e35cc8b294166bd8
+  pr:
+  last_action: atomic validation complete — DONE on recheck at 4826a055: all nine criteria met, source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
+  target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes: context-packet: implementer sha256:fbb7a424cebc34bcbd5037dc0d46914a056c915dca7ce30468dab48e5c4444ee
+         context-receipt: implementer packet sha256:fbb7a424cebc34bcbd5037dc0d46914a056c915dca7ce30468dab48e5c4444ee fresh epoch 1
+         tdd: integration — 10 tests (9 RED, 1 guard), AC coverage 9/9; all in scripts/check-finalization-workflow.py (WorkflowBehavior, beside record_verification and final_verification_receipt); suites need a physical TMPDIR on macOS
+         tdd: red digest — AC-01 → test_verified_stack_merge_heads_are_accepted_and_reported; AC-03 → test_stack_merge_head_with_unrecorded_commit_is_refused_naming_it; AC-05 → test_octopus_head_is_refused_as_not_merge_only; AC-07 → test_stack_merge_head_outside_integration_is_refused; AC-08 → test_closed_pull_request_with_stack_merge_head_is_refused; AC-09 → test_mixed_stack_reports_only_the_advanced_head; AC-14 (guard, passes) → test_pre_review_keeps_refusing_an_advanced_open_head; AC-15 → test_unverified_stack_leaves_heads_unchecked_and_reports_none; AC-19 → test_metadata_commit_without_delivery_head_is_unrecorded_for_lower_leaves, test_metadata_commit_bound_as_delivery_head_is_recorded_history
+         tdd: red output — 10 run, 9 FAIL (pr-head-mismatch where ready expected ×3: AC-01, AC-09, AC-19b; pr-head-mismatch without the C-2 phrase ×5: AC-03, AC-05, AC-07, AC-08, AC-19a; stack_merge_heads absent ×1: AC-15), 1 ok (AC-14 guard)
+         tdd: green output — frozen set 10/10 ok; full suites with physical TMPDIR: check-finalization-workflow 93 OK (652 s), check-phase-finalize 114 OK (343 s), check-finalization-safety 23 OK (74 s); test files byte-identical to the test commit 7a7a5089
+         impl: scripts/finalization_evidence.py — stack_merge_head (conditions 1–6, first-failure phrase; state=None skips condition 1 for remote tips) and merged_pr_head (wraps the unchanged check_pr_head, appends `; <phrase>`); assess sets stack_merge_heads=[] per candidate and appends pull-request entries in pr_receipts order; pre_review untouched
+         architecture: no update — architecture.md describes finalization_evidence.py only at module level (read-only Git/PR checks), which still holds; the stack-merge snapshot line is owned by the policy and baseline subtask; plan row and compression returned as deltas
+         fix: source-guard re-pin — tests/fixtures/validator-runtime/source_guard_exceptions.json dependency digest of scripts/finalization_evidence.py c08959f1…845fbf → 8af2e3f4…59574d (one line, entry for the state-tool helper call site); manifest digest in tests/fixtures/validator-runtime/source_guard.py e680884c…dd790b → beeb2003…149838; inventory_sha256 untouched (inventory covers tests/ and the validator only); no oracle or inventory-amendment file needed
+         fix: evidence — source_guard.py --root exit 0; validator-runtime-guard, -regressions, -production, -dynamic, -external-source-guard and validator-runtime-oracle all exit 0; full validate-contracts.sh 924 passed, 1 failed, 2 skipped — the single failure is test_public_identity_matches_exact_ledger_and_preserves_knowledge from untracked .ai/context/finalization/ (known unrelated); test_nested_validator_source_guard and test_validator_runtime_oracle PASS
+         context-packet: validator sha256:d1c4d02debe9d00f9438d7477410093839db8f247a3f40fed6f240a19499a18b
+         context-receipt: validator packet sha256:d1c4d02debe9d00f9438d7477410093839db8f247a3f40fed6f240a19499a18b stale epoch 1 — task:state.md source-changed; expanded by direct reads of the spec, task state, description and code
+         validation: NEEDS WORK — all criteria met (AC-01, AC-03 pull request clause, AC-05, AC-07, AC-08, AC-09, AC-14, AC-15, AC-19); TDD audit clean (test files unchanged since 7a7a5089; 10/10 red-digest tests pass); finalization suites 93/114/23 OK with physical TMPDIR
+         validation: important — bash scripts/validate-contracts.sh fails: test_nested_validator_source_guard and test_validator_runtime_oracle, because b61b8801 changed scripts/finalization_evidence.py, pinned as a dependency of the tests/state-tool.py:5104 entry in tests/fixtures/validator-runtime/source_guard_exceptions.json; resolution: re-pin (decision source-guard-repin, Off-limits planning error corrected 2026-12-10)
+         validation: optional — condition 2 and 4 phrases untested on the pull request path in this leaf (covered by later remote criteria); identity-ledger validator failure caused by untracked local finalization state of task 031, not this leaf
+         verification: review T-01 check none — helper-error
+         context-packet: validator sha256:2f875a9d34e177e30ded573a5a27504d875508129bcd9d91ea69113de3bc4c20
+         validation: recheck DONE — F1 resolved by 4826a055: source_guard_exceptions.json dependency digest of scripts/finalization_evidence.py = 8af2e3f4dbeac7adbad3cffd0c76c39ecaeec1f540b20f192767a4b28259574d (SHA-256 of the file at HEAD), manifest digest in source_guard.py = beeb20033f3cf9da675025e93ab7dc3085ebfe2652ad03e1952741a46c149838 (SHA-256 of the manifest), no other fixture line changed; finalization test files unchanged since 7a7a5089
+         validation: recheck evidence — source_guard.py --root exit 0; validator-runtime-oracle 26 OK; frozen set 10/10 OK (physical TMPDIR); bash -n lint pass; full validate-contracts.sh reused from the clean clone at 4826a055: 925 passed, 0 failed, 2 skipped (identity-ledger test passes there; it fails only in the working tree because of untracked .ai/context/finalization/)
+         validation: optional — condition 2 and 4 phrases untested on the pull request path in this leaf (carried; remote criteria of the next subtask cover them)
+         verification: review T-01 check none — unavailable
+
+T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-03 | Hook verification of stack-merge leases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: hooks/git_rails.py, scripts/check-finalization-safety.py
+  blocker: none
+  notes:
+
+T-04 | Stack-merge policy, decision record and baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: not-started
+  target_files: scripts/check-finalization-safety.py, rules/contract-git-finalization.md, scripts/phase-finalize.py, .ai/memory/architecture.md, scripts/test-coverage-baseline.json
+  blocker: none
+  notes:
+
+## Solution Design
+
+### Variants
+→ archived to state-archive.md
+
+### Decision
+V1 — independent helper and hook implementations of C-1, each through its component's existing read wrappers, with the hook limited to conditions 2–6 for the exact planned remote deletion of one candidate.
+adr: triggered — validation/authorization strategy and a lasting constraint (independent hook verification, original tips alone define recovery); provisional record created by `/adr-new --provisional` and promoted at task Validation.
+adr: [ADR-0045](../../../adr/0045-task-032-stack-merge-finalization.md) — Provisional 2026-12-10
+design-basis: v1 local:adr/index.md=e06963050fc4eb5a2b3d4b45e8a221fdfd9b677162be31332c4955ed6ece44a8; local:principles/architecture.md=0d3c81b3aa7c0a3bae451ddfbb9701e8e8c5bf261f5c1197b255e95118a783c8; local:principles/coding.md=b5cf4c24c7b142ec9226198cb663dfc2692881c76d2deb90fb41a29019215d93; local:principles/domain.md=3b1b094f02edb166aa2ed8ac90f6641caf14a2cb4be83ded4f6cac842656ca28; spec:032-finalization-after-stacked-merges.md=14e4321c6a8bf7b1a5e75fc3cb2476f27a68b88ee3551400f8c9dacc6e894909
+
+### Scope
+#### In
+- C-1 stack-merge rule and C-2 phrases in the finalization helper, applied to post-merge pull request heads and to remote tips (first observation and journal-bound), with `stack_merge_heads` on every post-merge candidate.
+- Remote deletion lease on a verified stack-merge tip; recovery, local deletion and candidate `expected_tip` unchanged.
+- Independent hook verification of a stack-merge lease within 4 + N added reads per evaluation.
+- Policy rule text, helper docstring, decision record, architecture snapshot, regenerated coverage baseline.
+#### Out
+- Squash, rebase, fast-forward and octopus integration; merge-content verification; pre-review changes; local branches moved to merges; new refusal codes, CLI options, hosted reads or hook network reads; `scripts/validate-contracts.sh` inventory; running the finalization of task 029.
+
+### Rejected
+→ archived to state-archive.md
+
+### Off-limits
+- Recorded `commits:`, `base_commit:`, `pr:` and `delivery_heads` data are never written or supplemented.
+- Pre-review keeps requiring an `OPEN` pull request at the exact original tip and a remote branch at the original tip.
+- `scripts/finalization_recovery.py`, recovery pack contents, recovery commands and `workflows/finalization.md` stay unchanged.
+- The frozen inventory of `scripts/validate-contracts.sh` (its check list) stays unchanged; re-pinning the source-guard dependency digests and manifest digest after a pinned dependency such as `scripts/finalization_evidence.py` changes is required maintenance, not an inventory change (amended 2026-12-10, see Decomposition Decisions in plan.md).
+- The hook reads no `stack_merge_heads`, pull request receipt or other journal classification as evidence, and makes no network read.
+- No new refusal code, CLI subcommand or option, and no new hosted-service read.
+
+### Invariants
+- Recovery plans and verified recovery packs contain only the candidates' original tips.
+- A candidate's `expected_tip`, local deletion action and `recovery_command` name its original tip.
+- A journal-bound `expected_remote_tip` is never rebound; a live remote that differs from it is refused with `remote-tip-changed`.
+- Every refusal outside the stack-merge acceptance keeps its existing code and existing reason text, with only `; <C-2 phrase>` appended where the spec requires it.
+- The hook decision leaves every project file and Git object unchanged and adds at most 4 + N Git reads per evaluation.
+- Every existing test of the three finalization suites passes unmodified.
+
+### Acceptance Criteria
+- AC-01 to AC-23 of `.ai/specs/032-finalization-after-stacked-merges.md` hold as written there, distributed as T-01 (AC-01, AC-03 pull request clause, AC-05, AC-07, AC-08, AC-09, AC-14, AC-15, AC-19), T-02 (AC-02, AC-03 remote clause, AC-04, AC-06, AC-10, AC-13, AC-20, AC-21), T-03 (AC-11, AC-12, AC-22, AC-23), T-04 (AC-17, AC-18 and the baseline part of AC-16); AC-16's full-runner gate runs at task Validation on Linux.
+
+### Autonomous Decision
+
+| Lens | V1 | V2 | V3 |
+|---|---|---|---|
+| Spec fit (REQ-14, REQ-16, REQ-28) | 5 | 3 | 1 |
+| Safety / trust boundary | 5 | 3 | 1 |
+| Simplicity (anti-overengineering) | 4 | 3 | 5 |
+| Consistency with existing patterns (`finalization_git`, helper allowlist) | 5 | 2 | 3 |
+| Reversibility | 4 | 3 | 4 |
+| Total | 23 | 14 | 14 |
+
+Winner: V1. Anti-overengineering check: no new module, no new limit, no cache; each side adds one function in an existing file. Evidence: spec C-1, REQ-14..REQ-16, REQ-28, Notes H-1..H-3; `hooks/git_rails.py:3231-3238`, `:3406-3417`; `scripts/finalization_evidence.py:55-68`, `:1713-1715`, `:1732-1734`.
+
+## Improvement Proposals (T-01)
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Add pull-request-path tests for the C-2 phrases of conditions 2 (head object is unavailable) and 4 (merge <sha> brings in no other recorded branch) in scripts/check-finalization-workflow.py; low effect because stack_merge_head is shared with the remote-tip path whose criteria cover both phrases.
