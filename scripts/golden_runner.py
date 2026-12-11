@@ -2356,6 +2356,26 @@ def _stored_experiment_manifest(directory: int) -> dict[str, JsonValue]:
     return document
 
 
+def _stored_experiment_manifest_for_update(directory: int) -> dict[str, JsonValue]:
+    document = _stored_experiment_manifest(directory)
+    tasks = document.get("tasks")
+    if not isinstance(tasks, list):
+        return document
+    # Approved workflow keys name their entry or use it as a prefix. Archived catalogs may be gone.
+    retired: set[str] = set()
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        task_id, workflow = task.get("task_id"), task.get("workflow")
+        if (isinstance(task_id, str) and isinstance(workflow, str) and re.fullmatch(r"[a-z0-9-]+", workflow)
+                and any(workflow == entry or workflow.startswith(f"{entry}-") for entry in RETIRED_WORKFLOW_ENTRIES)):
+            retired.add(task_id)
+    if retired:
+        plan = _read_experiment_object(_required_experiment_file(directory, "plan.json"), "plan.json")
+        _check_retired_plan(plan, retired)
+    return document
+
+
 def _family_experiment_layout(directory: int) -> Literal["no-experiment", "partial", "initialized"]:
     """Identify an experiment occupying the family directory using its bound inputs."""
     required = {"manifest.json", "approval.json", "experiment.json", "plan.json", "blinding.json"}
@@ -2425,7 +2445,7 @@ def attach_usage(experiment: Path, key: str, path: Path, *, source: Path = SOURC
     if not ATTEMPT_KEY.fullmatch(key):
         raise CaseInputError("invalid-attempt-key", "--attempt must be an attempt key from the experiment plan")
     with open_experiment(experiment, source=source) as directory, _open_attempt(directory, key) as attempt:
-        document = _stored_experiment_manifest(directory)
+        document = _stored_experiment_manifest_for_update(directory)
         record = _read_experiment_object(_required_experiment_file(attempt, "attempt.json"), "attempt.json")
         unit_id = record.get("unit_id")
         if not isinstance(unit_id, str) or record.get("attempt_key") != key or record.get("experiment_id") != document.get("experiment_id"):
