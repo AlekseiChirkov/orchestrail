@@ -499,3 +499,9 @@ Six reviewed pull requests are ready for the integration gate.
 - **2026-12-10 — CodeGraph project navigation specification recorded.** Added the [specification](../specs/034-codegraph-project-navigation.md) for automatic setup and graph-assisted navigation in Claude Code and Codex.
 
 - **2026-12-10 — Knowledge record repairs before the stacked-merge finalization delivery.** The closed stacked-merge defect record carried a `spec_path:` pointer to the specification it handed over to, so the delivery session took it for a second task of that specification and refused to start; like the earlier inline-code defect record it now keeps a `description.md` and no specification pointer (the handover stays in its closure). Current records no longer link to missing files: the task finalization entries point at its completed task, the macOS host decision record points at its archived task, and index entries for audit documents removed on 2026-11-06 (and the never-committed specification delivery review) are marked unavailable instead of linked. The macOS host specification is listed in the specification index.
+
+- **2026-12-11 — Legacy pipeline skill retirement specification recorded.** Added the [specification](../specs/035-retire-pipeline-skill.md) for removing the legacy command and routing autonomous delivery through `/deliver-spec`.
+
+- **2026-12-11 — Test suite optimization records archived.** Moved the specification and task record to their archive locations and updated current links. The recorded integration and pending finalization outcomes remain separate.
+
+- **2026-12-11 — Test suite optimization records returned to active locations.** The archived task lacks verified finalization evidence. Restored the [specification](../specs/029-test-suite-optimization.md) and [task record](../tasks/todo/task-029-test-suite-optimization/state.md) to their active locations. The integration, validation and historical Git evidence are preserved.
