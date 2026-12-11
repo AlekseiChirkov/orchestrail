@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 035-retire-pipeline-skill
+completed_at: 2026-12-11
+---
+
 # Retire the legacy pipeline skill
 
 ## Source
