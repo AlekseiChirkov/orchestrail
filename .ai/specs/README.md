@@ -228,4 +228,4 @@ protection, test-first order or independent review.
 
 ## Retire the legacy pipeline skill
 
-[Retire the legacy pipeline skill](035-retire-pipeline-skill.md) covers removal from active workflows and managed installations while preserving standalone phases and historical evidence.
+[Retire the legacy pipeline skill](completed/035-retire-pipeline-skill.md) covers removal from active workflows and managed installations while preserving standalone phases and historical evidence.
