@@ -293,6 +293,19 @@ class PrivateCacheTests(unittest.TestCase):
             self.assertEqual((published / INDEX).read_text(), SOURCE)
         self.assertEqual(self.builds, [published])
 
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin process observation")
+    def test_provider_completes_when_python_omits_waitid(self) -> None:
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(os.close, write_fd)
+        self.addCleanup(os.close, read_fd)
+        fixture = "print('provider fixture complete')"
+        with patch.object(os, "waitid", None, create=True):
+            stdout, stderr = cache.supervise(
+                [sys.executable, "-IB", "-c", fixture],
+                dict(os.environ), time.monotonic() + 8, 1024, read_fd,
+            )
+        self.assertEqual((bytes(stdout), bytes(stderr)), (b"provider fixture complete\n", b""))
+
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
