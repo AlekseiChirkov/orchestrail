@@ -63,13 +63,13 @@ note: helper `scripts/model-catalog.py --select` run per leaf on 2026-12-10 (sta
 
 ## Subtask Progress
 
-T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   branch: feat/stack-merge-pull-request-heads
   base_branch: main
   base_commit: 573b14a6edf58d4ce09b8987291f071a2d3508ca
-  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb
+  commits: 5d0979ab9d3b7304ab47a2eefc6446b832c728a8, 7a7a5089036799f5956e83d12b7456c2347e5d33, b61b8801f1a2d647640c35e79b54cbba24e56ecb, 4826a0559a4f71a0cfde5aa7e35cc8b294166bd8
   pr:
-  last_action: verification check NEEDS WORK — re-pin pending (was: pae-finalize done — stack-merge rule evaluation added to the finalization helper and applied to post-merge pull request heads, with stack_merge_heads on every post-merge candidate
+  last_action: atomic validation complete — DONE on recheck at 4826a055: all nine criteria met, source-guard re-pin verified (two digests), validator clean-clone 925 passed 0 failed
   target_files: scripts/finalization_evidence.py, scripts/check-finalization-workflow.py, scripts/check-phase-finalize.py
   blocker: none
   notes: context-packet: implementer sha256:fbb7a424cebc34bcbd5037dc0d46914a056c915dca7ce30468dab48e5c4444ee
@@ -88,6 +88,11 @@ T-01 | Stack-merge pull request heads | atomic-tests: green | atomic-execution: 
          validation: important — bash scripts/validate-contracts.sh fails: test_nested_validator_source_guard and test_validator_runtime_oracle, because b61b8801 changed scripts/finalization_evidence.py, pinned as a dependency of the tests/state-tool.py:5104 entry in tests/fixtures/validator-runtime/source_guard_exceptions.json; resolution: re-pin (decision source-guard-repin, Off-limits planning error corrected 2026-12-10)
          validation: optional — condition 2 and 4 phrases untested on the pull request path in this leaf (covered by later remote criteria); identity-ledger validator failure caused by untracked local finalization state of task 031, not this leaf
          verification: review T-01 check none — helper-error
+         context-packet: validator sha256:2f875a9d34e177e30ded573a5a27504d875508129bcd9d91ea69113de3bc4c20
+         validation: recheck DONE — F1 resolved by 4826a055: source_guard_exceptions.json dependency digest of scripts/finalization_evidence.py = 8af2e3f4dbeac7adbad3cffd0c76c39ecaeec1f540b20f192767a4b28259574d (SHA-256 of the file at HEAD), manifest digest in source_guard.py = beeb20033f3cf9da675025e93ab7dc3085ebfe2652ad03e1952741a46c149838 (SHA-256 of the manifest), no other fixture line changed; finalization test files unchanged since 7a7a5089
+         validation: recheck evidence — source_guard.py --root exit 0; validator-runtime-oracle 26 OK; frozen set 10/10 OK (physical TMPDIR); bash -n lint pass; full validate-contracts.sh reused from the clean clone at 4826a055: 925 passed, 0 failed, 2 skipped (identity-ledger test passes there; it fails only in the working tree because of untracked .ai/context/finalization/)
+         validation: optional — condition 2 and 4 phrases untested on the pull request path in this leaf (carried; remote criteria of the next subtask cover them)
+         verification: review T-01 check none — unavailable
 
 T-02 | Stack-merge remote tips and deletion lease | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: not-started
@@ -161,3 +166,13 @@ design-basis: v1 local:adr/index.md=e06963050fc4eb5a2b3d4b45e8a221fdfd9b677162be
 | Total | 23 | 14 | 14 |
 
 Winner: V1. Anti-overengineering check: no new module, no new limit, no cache; each side adds one function in an existing file. Evidence: spec C-1, REQ-14..REQ-16, REQ-28, Notes H-1..H-3; `hooks/git_rails.py:3231-3238`, `:3406-3417`; `scripts/finalization_evidence.py:55-68`, `:1713-1715`, `:1732-1734`.
+
+## Improvement Proposals (T-01)
+### Do Now
+None
+
+### Do Later
+None
+
+### Optional
+- Add pull-request-path tests for the C-2 phrases of conditions 2 (head object is unavailable) and 4 (merge <sha> brings in no other recorded branch) in scripts/check-finalization-workflow.py; low effect because stack_merge_head is shared with the remote-tip path whose criteria cover both phrases.
