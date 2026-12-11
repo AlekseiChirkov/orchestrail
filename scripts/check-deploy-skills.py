@@ -933,6 +933,47 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 self.assertIn(alias.name, {path.name for path in alias.parent.iterdir()})
                 self.assert_preserved_case_distinct_skill(result, skill, skill.with_name(companion.name))
 
+    def test_deploy_preserves_skill_if_its_open_directory_moves_after_digest_check(self) -> None:
+        fixture = self.fixture()
+        skill = fixture.skill("pipeline")
+        fixture.write(skill, SKILL_BYTES)
+        fixture.write(skill.with_name("notes.md"), b"Original companion\n")
+        manifest = fixture.manifest("alpha", fixture.manifest_object(skill, SKILL_BYTES, "pipeline"))
+        fixture.write(fixture.manifest_path(), fixture.manifest_bytes(manifest))
+        relocated = fixture.root / "relocated/Pipeline"
+        relocated.parent.mkdir()
+        launcher = ("-c", r"""
+from pathlib import Path
+import runpy
+import sys
+
+skill, relocated = map(Path, sys.argv[1:3])
+sys.argv = sys.argv[3:]
+
+def move_directory_after_verified_digest(frame, event, value):
+    if event != "return" or frame.f_code.co_name != "_matches_at" or frame.f_locals["path"] != skill:
+        return
+    sys.setprofile(None)
+    skill.parent.rename(relocated)
+    skill.parent.mkdir()
+    skill.write_bytes(b"Replacement skill\n")
+    skill.with_name("notes.md").write_bytes(b"Replacement companion\n")
+
+sys.setprofile(move_directory_after_verified_digest)
+runpy.run_path(sys.argv[0], run_name="__main__")
+""", str(skill), str(relocated))
+
+        result = self.deploy(fixture, launcher=launcher)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("directory changed after validation", result.stderr)
+        self.assertEqual(skill.read_bytes(), b"Replacement skill\n")
+        self.assertEqual(skill.with_name("notes.md").read_bytes(), b"Replacement companion\n")
+        self.assertEqual((relocated / "notes.md").read_bytes(), b"Original companion\n")
+        original = relocated / skill.name
+        self.assertTrue(original.is_file(), f"The moved original was removed: {original}")
+        self.assertEqual(original.read_bytes(), SKILL_BYTES)
+
     def test_first_deploy_journals_global_changes_before_replacing_targets(self) -> None:
         fixture = self.fixture()
         skill = fixture.skill("current")
