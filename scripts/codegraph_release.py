@@ -123,8 +123,6 @@ def release_lock(path: Path, deadline: float, create: bool) -> Iterator[None]:
         yield
     finally:
         os.close(fd)
-    # A successful caller returns only after the last verification and lock release.
-    remaining(deadline)
 
 
 def network_chunks(url: str, deadline: float) -> Generator[bytes, None, None]:
@@ -417,6 +415,60 @@ def existing(generation: Path, spec: Release, deadline: float) -> Path:
     return generation / "payload/bin/codegraph"
 
 
+def _provision_locked(releases: Path, spec: Release, deadline: float,
+                      allow_download: bool, fetch: Fetch | None) -> Path:
+    """Reuse or install a verified launcher while the caller holds the release lock."""
+    latest = 0
+    partials = []
+    with os.scandir(releases) as items:
+        for item in items:
+            remaining(deadline)
+            if re.fullmatch(r"generation-[0-9]{12}", item.name):
+                latest = max(latest, int(item.name[11:]))
+            elif re.fullmatch(r"\.partial-[a-z0-9_]{8}", item.name) and len(partials) < 16:
+                partials.append(Path(item.path))
+    if latest:
+        try:
+            published = releases / f"generation-{latest:012}"
+            private_directory(published)
+            return existing(published / "installed", spec, deadline)
+        except ReleaseError as error:
+            if error.reason != "integrity-failed" or not allow_download:
+                raise
+        except FileNotFoundError:
+            if not allow_download:
+                raise ReleaseError("integrity-failed") from None
+    if not allow_download:
+        raise ReleaseError("permission-denied")
+    # A killed writer leaves at most an unpublished private directory. Never
+    # delete another invocation's files, including unrecognized partial data.
+    if latest >= 999_999_999_999:
+        raise ReleaseError("integrity-failed")
+    generation = releases / f"generation-{latest + 1:012}"
+    with tempfile.TemporaryDirectory(prefix=".partial-", dir=releases) as stage:
+        staging = Path(stage)
+        archive_path = staging / "bundle.tar.gz"
+        if not recovered_archive(partials, archive_path, spec, deadline):
+            try:
+                download(spec, archive_path, deadline, fetch)
+            except (ConnectionError, ReleaseError) as error:
+                if latest and (isinstance(error, ConnectionError) or error.reason == "cli-unavailable"):
+                    raise ReleaseError("integrity-failed") from None
+                raise
+        payload = staging / "payload"
+        payload.mkdir(mode=0o700)
+        with read_private(archive_path) as bundle:
+            expected = inventory(bundle, spec, deadline, payload)
+        verify_tree(payload, expected, deadline)
+        remaining(deadline)
+        # Claim a new name exclusively. POSIX rename alone could replace an
+        # unrelated empty directory that appeared after our initial scan.
+        generation.mkdir(mode=0o700)
+        remaining(deadline)
+        staging.rename(generation / "installed")
+    return generation / "installed/payload/bin/codegraph"
+
+
 def ensure_release(cache: Path, *, deadline: float, allow_download: bool,
                    system: str | None = None, machine: str | None = None, fetch: Fetch | None = None) -> Path:
     """Return the verified launcher or raise ReleaseError carrying its protocol reason."""
@@ -428,55 +480,9 @@ def ensure_release(cache: Path, *, deadline: float, allow_download: bool,
         cache_directory(cache, allow_download)
         private_directory(releases, create=allow_download)
         with release_lock(releases / "install.lock", deadline, allow_download):
-            latest = 0
-            partials = []
-            with os.scandir(releases) as items:
-                for item in items:
-                    remaining(deadline)
-                    if re.fullmatch(r"generation-[0-9]{12}", item.name):
-                        latest = max(latest, int(item.name[11:]))
-                    elif re.fullmatch(r"\.partial-[a-z0-9_]{8}", item.name) and len(partials) < 16:
-                        partials.append(Path(item.path))
-            if latest:
-                try:
-                    published = releases / f"generation-{latest:012}"
-                    private_directory(published)
-                    return existing(published / "installed", spec, deadline)
-                except ReleaseError as error:
-                    if error.reason != "integrity-failed" or not allow_download:
-                        raise
-                except FileNotFoundError:
-                    if not allow_download:
-                        raise ReleaseError("integrity-failed") from None
-            if not allow_download:
-                raise ReleaseError("permission-denied")
-            # A killed writer leaves at most an unpublished private directory. Never
-            # delete another invocation's files, including unrecognized partial data.
-            if latest >= 999_999_999_999:
-                raise ReleaseError("integrity-failed")
-            generation = releases / f"generation-{latest + 1:012}"
-            with tempfile.TemporaryDirectory(prefix=".partial-", dir=releases) as stage:
-                staging = Path(stage)
-                archive_path = staging / "bundle.tar.gz"
-                if not recovered_archive(partials, archive_path, spec, deadline):
-                    try:
-                        download(spec, archive_path, deadline, fetch)
-                    except (ConnectionError, ReleaseError) as error:
-                        if latest and (isinstance(error, ConnectionError) or error.reason == "cli-unavailable"):
-                            raise ReleaseError("integrity-failed") from None
-                        raise
-                payload = staging / "payload"
-                payload.mkdir(mode=0o700)
-                with read_private(archive_path) as bundle:
-                    expected = inventory(bundle, spec, deadline, payload)
-                verify_tree(payload, expected, deadline)
-                remaining(deadline)
-                # Claim a new name exclusively. POSIX rename alone could replace an
-                # unrelated empty directory that appeared after our initial scan.
-                generation.mkdir(mode=0o700)
-                remaining(deadline)
-                staging.rename(generation / "installed")
-            return generation / "installed/payload/bin/codegraph"
+            launcher = _provision_locked(releases, spec, deadline, allow_download, fetch)
+        remaining(deadline)
+        return launcher
     except (subprocess.TimeoutExpired, TimeoutError):
         raise ReleaseError("timeout") from None
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, UnicodeError, zlib.error, FileExistsError):
