@@ -1,0 +1,21 @@
+.ai/tasks/todo/032-finalization-after-stacked-merges/plan.md
+  s_c642c99534cf95::t_bcddcbe89d82ae 7
+.ai/tasks/todo/032-finalization-after-stacked-merges/state.md
+  s_c642c99534cf95::t_7947a1e185447c 66,70,72,91-95,169-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa912b0390f289d3957f55b645bec782bcc0e36e",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
