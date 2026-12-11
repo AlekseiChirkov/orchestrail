@@ -1,0 +1,19 @@
+.ai/tasks/todo/032-finalization-after-stacked-merges/state.md
+  s_c642c99534cf95::t_76fefc9f6b05da 128-129,153-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91e5e9ca477445128626f9db6bbcf1e9f0b7a667",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
