@@ -1,0 +1,19 @@
+scripts/check-deploy-skills.py
+  s_c0b13d6273731c::t_948d9bf93e07e7 2211-2222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cff1a07fd0c946d357e4819a4948a9ea1ca34e6c",
+  "prompts": {},
+  "sessions": {
+    "s_c0b13d6273731c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26428-765c-7e93-ad96-5369a66b6981",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
