@@ -1,4 +1,4 @@
-spec_path: .ai/specs/034-codegraph-project-navigation.md
+spec_path: .ai/specs/completed/034-codegraph-project-navigation.md
 contract_version: 0.9.0
 flow: full
 
@@ -7,6 +7,7 @@ flow: full
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 → archived to state-archive.md
 
