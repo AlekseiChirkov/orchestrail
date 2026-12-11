@@ -12,6 +12,60 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 TMPDIR="$(bash "$SCRIPT_DIR/physical-tmpdir.sh")" || exit 2
 export TMPDIR
 
+test_retired_workflow_contract() {
+  python3 - "$REPO_ROOT" <<'PYRETIREDWORKFLOW'
+from pathlib import Path
+import re
+import runpy
+import sys
+
+root = Path(sys.argv[1])
+retired = ("pipeline", "phase-" + "pipeline")
+failures = []
+
+for name in retired:
+    if (root / "workflows" / f"{name}.md").exists():
+        failures.append(f"retired workflow source remains: {name}")
+
+delivery = (root / "workflows/deliver-spec.md").read_text()
+if "Invocation: `/deliver-spec <spec-path> [--base <branch>]`" not in delivery:
+    failures.append("the delivery command signature changed")
+
+context = runpy.run_path(str(root / "scripts/measure-context.py"))
+registry = context["condition_registry"](root)
+if set(registry["run.orchestrator"]) != {"none", "spec-run"}:
+    failures.append("active orchestrator vocabulary must contain only none and spec-run")
+
+retired_option = re.compile(r"--pipeline[ \t]+(?:" + "|".join(retired) + r")(?![\w-])")
+for source in (root / "workflows").glob("*.md"):
+    instruction = source.read_text()
+    if retired_option.search(instruction) and source.stem != "retro":
+        failures.append(f"{source.name}: retired telemetry producer remains")
+    if "Do Now applied automatically" in instruction:
+        failures.append(f"{source.name}: retired proposal event remains")
+
+finalize = (root / "workflows/execution-finalize.md").read_text()
+for expected in (
+    "keep every proposal pending",
+    "Create pending subtasks",
+    "Apply approved items now",
+    "Discard only Do Now proposals",
+):
+    if expected not in finalize:
+        failures.append(f"execution-finalize.md: missing retained proposal behavior: {expected}")
+
+if failures:
+    print("\n".join(failures))
+    sys.exit(1)
+PYRETIREDWORKFLOW
+}
+
+if [ "${1:-}" = --retired-workflow-only ]; then
+  [ "$#" -eq 1 ] || { echo 'Unexpected retirement contract argument' >&2; exit 1; }
+  test_retired_workflow_contract
+  exit $?
+fi
+
 usage_warning_acceptance() {
   local file
   for file in \
@@ -2084,6 +2138,9 @@ check "USAGE: compress-state default target matches the workflow" \
   "$(grep -q 'Default target: .\.ai/memory/state\.md' docs/USAGE.md 2>/dev/null && echo pass || echo 'docs/USAGE.md documents the wrong default target for /compress-state')"
 
 # ── Group 28: every workflow is documented somewhere reachable ────────
+check "test_retired_workflow_contract" \
+  "$(test_retired_workflow_contract && echo pass || echo 'retired command and surviving workflow contracts differ')"
+
 # A workflow that appears in no reference table is deployed but undiscoverable.
 for wf in workflows/*.md; do
   name=$(basename "$wf" .md)
@@ -5150,6 +5207,11 @@ with tempfile.TemporaryDirectory(prefix="retro-contract-") as temporary:
         data = load(SINCE="2026-08-02", PIPELINE="spec-run", PROJECT="/acme", LIMIT="2")
         assert data["files"] == [str(newest), str(selected)]
         assert data["invalid_lines"] == 2 and data["affected_runs"] == 2
+        for name, run_id in (("pipeline", "66666666"), ("phase-" + "pipeline", "77777777")):
+            archived = write(f"2026-08-10-{run_id}.jsonl", {"pipeline": name, "run_id": run_id})
+            historical = load(PIPELINE=name)
+            assert historical["status"] == "ok" and historical["files"] == [str(archived)], historical
+            assert historical["usable_records"][0]["record"]["pipeline"] == name, historical
     elif scenario == "metrics":
         clean = write("2026-08-10-11111111.jsonl", events=[dict(base, event="run-start"), step(tests="n-a", stops=0), step(tests="green", stops=2), step(), step(tests="BAD", stops=900, duration_s=900), dict(base, event="run-end", seq=5, outcome="completed", duration_s=10)])
         invalid_close = write("2026-08-10-22222222.jsonl", events=[dict(base, event="run-start"), dict(base, event="run-end", outcome="BAD", duration_s=999)])
