@@ -2,7 +2,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | Verify and provision CodeGraph releases | Platform metadata → integrity-checked installation → safe offline reuse | — | not-started |  | gpt-6.2-astra |
+| T-01 | Verify and provision CodeGraph releases | Platform metadata → integrity-checked installation → safe offline reuse | — | reviewed |  | gpt-6.2-astra |
 | T-02 | Build confined source snapshots | Root binding → file eligibility → verified source projection | T-01 | not-started |  | gpt-6.2-astra |
 | T-03 | Coordinate private index generations | Private generation ownership → Git lease → recoverable publication | T-01, T-02 | not-started |  | gpt-6.2-astra |
 | T-04 | Serve bounded graph navigation | Resolve scope and deadlines → run provider → validate and serialize evidence | T-01, T-02, T-03 | not-started |  | gpt-6.2-astra |

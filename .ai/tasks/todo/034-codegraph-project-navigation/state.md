@@ -87,15 +87,15 @@ Use a private source projection, versioned official release records, and one bou
 - The owner merged the independently published archive repair in PR #294. The new delivery starts at verified main 341b25fe739bd227446ba6cb04fd19b997cba303. The reviewed specification and its thirteen cited local sources have unchanged bytes.
 
 ## Subtask Progress
-T-01 | Verify and provision CodeGraph releases | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Discovery decomposition recorded
-  target_files: scripts/codegraph_release.py, scripts/check-codegraph-release.py, scripts/check-codegraph-release-safety.py
+T-01 | Verify and provision CodeGraph releases | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: DoD met — release provisioning and frozen fixtures independently verified
+  target_files: scripts/codegraph_release.py, scripts/check-codegraph-release.py, scripts/check-codegraph-release-safety.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/validate-contracts.sh, tests/codegraph-navigation.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/oracle.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/validator-runtime-oracle.py
   blocker: none
-  notes: none
+  notes: context-packet: implementer sha256:a36ad795f674350d53e5dbd8eaae2e2d659017eb0f90880d325aa8e09227ab02 | requested: openai/gpt-6.2-astra high | actual: unknown | tdd: integration — 13 fixture methods, all three criteria | tdd: red digest — AC-1 → test_official_identity, test_private_install_and_offline_reuse, test_malformed_bundle_members, test_inventory_authenticates_its_single_input_stream; AC-2 → test_private_install_and_offline_reuse, test_digest_and_installed_runtime_integrity, test_compressed_and_expanded_size_bounds, test_unsupported_denied_and_offline, test_foreign_cache_and_denied_write, test_inventory_authenticates_its_single_input_stream; AC-3 → test_deadline_before_and_during_download, test_contended_writer_and_waiter_reuse, test_interrupted_writer_can_retry, test_expiry_at_generation_reservation_prevents_publication, test_expiry_at_end_of_reuse_verification_returns_timeout | tdd: red output — OUTPUT ad1605aa90d80f5391789e1dd214d0d5 | sha256:fb4dd2ec912057ac0060b1f3e1cd185bf559a3ef9c8c5fc0ffc6743ab7cad1ff | exit:1 | capture:complete | tdd: red output — OUTPUT 4827dfb3a90245dd28a09b4be6ff5568 | sha256:371975efc2b58a018fc7ac3d5010a34db3d4dcc5ef5f31f73740ecc3855f7668 | exit:1 | capture:complete | tdd: green — 13/13 frozen integration and safety tests passed | tdd: green output — OUTPUT 7b0b16246829bb9cbb09867c1cc35622 | sha256:03f9e5bf5046e48000da56f12577a80bd7c68e47cec2da9fbfe1a231821d1135 | exit:0 | capture:complete | tdd: green output — OUTPUT 0d44773703fda1eef309f93731234e89 | sha256:58b6af71f2e7025157cbfc3f2e3996dd5bc3c01af01041f5f85f2c6335932a93 | exit:0 | capture:complete | tdd: supplemental checks — 13/13 frozen fixtures passed after lock-exit deadline correction | live smoke: the checksum-verified macOS arm64 release executed codegraph --version as 1.6.7 and supported verified offline reuse in disposable private storage | context-packet: validator sha256:3547c9654af187f7f47f7c623fa9018352032a54d3159062fcc76321343448c6 | Registered-group RED at frozen commit e4796f34d9b678e54f2935fcfdf9744c43f8b456 failed at the expected missing API assertions with output sha256:b5c46a0efaea86aa7acfccba7ec7359c56791746b9a95a103a9c585d39d99f0d | Independent full review at 3247d9c4a4814bcd741c5fd45c50608f1bbde856. The test used the exact runbook command from this worktree. Git status around launch and after completion reported only the existing task plan and state edits. The material tree was 8e954514a12456b0ccdda9c68f1de55473a16423. | OUTPUT de01f3eb9b8e6eb278a885fbc03c3ce9 | sha256:da39b8e025d8935fdc39b092abfb644fcd8dd86192e304af15cc960143f19e98 | exit:0 | capture:complete | 926 passed, zero failed, two optional hygiene skips | OUTPUT 824d816ae12c677e1afa6e61a6c1c419 | sha256:0e0ed28d597d57505fb7cf248af4515bc2c2c142dad765eb5e80c7750479c879 | exit:0 | capture:complete | Independent GREEN 13/13 with zero skips | OUTPUT ceb86937199327d8a1aacd08fbe0db4a | sha256:a0a25f87f71f741a620dc52dd7a9a711018189777dbef5db5bc632d8eb06eda5 | exit:0 | capture:complete | Shell lint passed with Bash 5.3. The preliminary invocation selected an unsupported Bash and failed on unchanged syntax. ShellCheck is optional and unavailable. No standalone typecheck is defined. | No critical or important findings remained. Pav-propose completed in batch. See the optional rename-boundary fixture proposal.; verification: review T-01 check none — disabled
   branch: feat/codegraph-release
   base_branch: main
   base_commit: 341b25fe739bd227446ba6cb04fd19b997cba303
-  commits: none
+  commits: 1851edaf3cc570ec9ffbd4ac4656566ad51f7822, e4796f34d9b678e54f2935fcfdf9744c43f8b456, dd10c91671a30d4748bf341003302fe5cf72189b, 5281d6d7681ed6c414151294588b55da4e23305f, 3247d9c4a4814bcd741c5fd45c50608f1bbde856
   pr: none
 
 T-02 | Build confined source snapshots | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -127,3 +127,17 @@ T-06 | Verify release and discovery evidence | atomic-tests: not-started | atomi
   target_files: scripts/check-codegraph-acceptance.py, docs/CODEGRAPH.md
   blocker: none
   notes: none
+
+## Improvement Proposals (T-01)
+
+### Do Now
+
+None.
+
+### Do Later
+
+None.
+
+### Optional
+
+Add a controlled-clock case that expires during the final rename and verifies the timeout response and persistence of the complete generation.
