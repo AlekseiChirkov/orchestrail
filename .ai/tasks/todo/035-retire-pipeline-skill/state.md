@@ -84,8 +84,8 @@ T-01 | Retire live dispatch of historical golden workflows | atomic-tests: green
   branch: feat/retire-golden-workflow-dispatch
   base_branch: main
   base_commit: 341b25fe739bd227446ba6cb04fd19b997cba303
-  commits: 338cdd309172ffa6346ed43429feb9d9d435bffc, a75f9489d5e3f0fe4e471c82cddbf29e18cfc756, e4c2df37afee5b536a0dee5ab0a5498133326ade
-  pr: none
+  commits: 338cdd309172ffa6346ed43429feb9d9d435bffc, a75f9489d5e3f0fe4e471c82cddbf29e18cfc756, e4c2df37afee5b536a0dee5ab0a5498133326ade, e3c64de67ccdf247154f2a6e8d1d9186f9434def
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/298
 
 T-02 | Retire managed legacy skill files and project links | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Decomposed during Discovery
