@@ -1,0 +1,19 @@
+scripts/check-deploy-skills.py
+  s_7430a008da8ae8::t_7c74ff9b6ad57b 1920-1923,2066-2068,2100-2210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "caf4b5afdb23c82456b4e4d8b5b5b4990ca84d41",
+  "prompts": {},
+  "sessions": {
+    "s_7430a008da8ae8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26537-5b25-7b70-88f5-cb7c02044438",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
