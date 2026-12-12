@@ -1,0 +1,19 @@
+scripts/check-phase-finalize.py
+  s_874e8003ebfc48::t_ff25a2fa297ffe 886-912
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e95bea95291e483e42272834cf2b040980193a34",
+  "prompts": {},
+  "sessions": {
+    "s_874e8003ebfc48": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a264dc-f926-7b92-b950-5735b34cc2ca",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
