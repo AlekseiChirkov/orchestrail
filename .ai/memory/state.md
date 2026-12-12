@@ -6,7 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [032-finalization-after-stacked-merges](../tasks/todo/032-finalization-after-stacked-merges/state.md) | phase: validation | status: complete | note: validated 2026-12-11 (contract 29/29 PASS, review 0 critical/0 important, full Linux runner 27/27 units, 0 coverage violations); ADR-0045 accepted; awaiting integration of draft PRs #290, #291, #292, #296 (helper pull request heads, helper remote tips and lease, hook lease verification, policy records and baseline); delivered by `/deliver-spec` to unblock the closure of task 029
 - [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
 
 
@@ -37,6 +36,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
+- [Finalization after stacked merges](../tasks/completed/032-finalization-after-stacked-merges/state.md) | integrated: 2026-12-11 | note: merged into main one pull request at a time (PRs #290, #291, #292, #296; final merge `62e40e28`), each branch carrying main by merge commits; finalized with stack-merge leases on all four remote branches; ADR-0045 accepted; unblocks the closure of task 029.
 - [CodeGraph project navigation](../tasks/completed/034-codegraph-project-navigation/state.md) | status: integrated and locally verified | note: main `3ef298584a93`. Fresh authenticated Claude Code and Codex observations remain pending under the owner-approved verification exception.
 - [Retire the legacy pipeline skill](../specs/completed/035-retire-pipeline-skill.md) | integrated: 2026-12-11 | note: merged into main at `da808656b05cf8a5d49dcf8e56e676b1224b6ce1`. Verified retirement, historical compatibility, and isolated exports for Claude and Codex.
 - [macOS native host support](../tasks/completed/task-031-macos-native-host-support/state.md) | completed: 2026-12-10 | note: integrated into main at 094f96eb through PRs #273–#287 (seven leaves, eight validation fixes); macOS 26 baseline without GNU coreutils, physical TMPDIR at entry, portability guard; `scripts/run-tests.sh` stays Linux-only (D-05); [ADR-0043](../adr/0043-task-031-macos-host-baseline.md) accepted; deferred: 5 optional issues in the task record.
