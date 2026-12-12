@@ -279,7 +279,11 @@ def classified_issue_title(value: str, *, legacy: bool) -> str:
 
 
 def require_fix_description(task: Path, identifier: str) -> None:
-    path = safe_path(task / identifier / 'description.md', task)
+    # A composite fix sibling keeps its short id while its directory adds -fix-<slug>.
+    directories = [task / identifier] if (task / identifier).is_dir() else sorted(
+        path for path in task.glob(identifier + '-fix-*') if path.is_dir())
+    require(len(directories) == 1, 'approved-fix-unresolved', f'Current fix {identifier} description is missing')
+    path = safe_path(directories[0] / 'description.md', task)
     require(path.is_file(), 'approved-fix-unresolved', f'Current fix {identifier} description is missing')
     description = text(path)
     require(all(section(description, f'## {heading}') for heading in
