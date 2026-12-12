@@ -1,0 +1,19 @@
+scripts/finalization_evidence.py
+  s_c642c99534cf95::t_02195df788b74e 282-286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbf92d6bdfbae5ed156d48d2f1e8a8f0565fc5e9",
+  "prompts": {},
+  "sessions": {
+    "s_c642c99534cf95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "49d4b19f-3105-4d0a-ad2f-9e59fb3faff8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
