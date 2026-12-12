@@ -7,6 +7,7 @@ flow: full
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 
 ### Goal
