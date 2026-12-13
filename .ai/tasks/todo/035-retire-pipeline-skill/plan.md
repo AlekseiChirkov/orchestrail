@@ -12,6 +12,7 @@
 | T-06-fix-historical-golden-attempts | Protect historical golden experiment writes | Reject evaluation and usage attachment to an experiment whose stored plan contains executable retired units. | T-05-fix-retired-skill-path-spelling | reviewed |
 | T-07-fix-retirement-verification-fixtures | Reconcile retained retirement verification fixtures | Restore disposable source dependencies and exact historical/current assertions | T-06-fix-historical-golden-attempts | reviewed |
 | T-08-fix-replaced-retired-skill-files | Preserve a replacement retired skill file | Verify file identity immediately before removal and report literal leftover filenames | T-07-fix-retirement-verification-fixtures | reviewed |
+| T-09-fix-migration-audit-uniqueness | Read the canonical migration audit entry once | Test unique receipts against the canonical audit and preserve the coverage oracle | T-07-fix-retirement-verification-fixtures, T-08-fix-replaced-retired-skill-files | reviewed |
 
 ## Execution Strategy
 
