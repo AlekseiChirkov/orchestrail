@@ -245,7 +245,7 @@ T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atom
   notes: validation DONE - criterion met; the policy statements were verified against the evidence and finalization scripts; minor findings: the suffix-less sentence should be scoped to composites with a branch, the not re-verified limitation is not mentioned, the eligibility condition of no binding is a workflow gate; verification: review T-04c check none — unavailable
 
 T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - the provisional decision record describes the implemented behavior, the architecture memory states the delivered contract in place of the planned paragraph, and the specification index row is implemented with validation pending
+  last_action: validator accuracy findings fixed in the decision record and the architecture memory; anchor tests green
   working_dir: .
   base_commit: 350f75207d20f5bb701dbecf19abcfd78096e934
   base_branch: feat/delivery-bound-evidence-policy
@@ -258,6 +258,8 @@ T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-valid
   notes: tdd: red output - Docker run of DeliveryBoundRecordsAnchorTests: Ran 3 tests, FAILED (failures=4) from the two failing tests (the architecture test has three missing anchors plus a stale planned paragraph); the decision record index row pin passes against the provisional record written at design time
   notes: tdd: green output - DeliveryBoundRecordsAnchorTests 3 of 3 pass; the instruction suite has one known oracle pin drift failure; the instruction lint is clean; the knowledge inventory ledger failure comes only from the untracked finalization context directory in the working copy
   notes: note: docs usage and pipeline readers were reviewed and need no change; the architecture text avoids naming the finalization rule because the migration audit table lists its consumers, and avoids the retired name flagged by the lint
+  notes: validation NEEDS WORK (first pass on HEAD fd893b67) - the criteria were met by tests; three important accuracy findings in the records: the single use was described as no reuse across journals while the code refuses only another task journal and lets the same task repeat it, the composite revision option was described as binding while it only prints the binding and authorization checks the commit, and the eligibility wording was undefined and incomplete; optional: the lint component row lacked the criterion check
+  notes: tdd: exempt - accuracy correction of prose records after validation (commit ede31e74); the contract level is covered by the existing anchor tests and unit, integration and smoke levels are inapplicable to prose accuracy; green output - the anchor tests pass, the instruction suite shows only the known oracle pin drift failure, the instruction lint reports no finding
 
 T-06 | Coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
