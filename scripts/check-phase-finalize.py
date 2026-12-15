@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 HELPER = Path(__file__).with_name('phase-finalize.py')
@@ -1271,6 +1271,178 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
                 'id': 'T-02', 'subject_digest': self.decision()['composites'][0]['subject_digest']}])]}))
         self.put_evidence(attestations=[self.decision()])
         self.blocked(self.call(), 'composite-incomplete')
+
+    def revision_composite(self, revision: str, *, suffix_revision: str | None = None,
+                           recorded_base: str | None = None) -> str:
+        """A branchless composite whose note binds the selected paths at the revision and names it in the suffix."""
+        import finalization_evidence as evidence
+
+        self.bound_composite(branch=False)
+        if recorded_base is not None:
+            (self.task / 'state.md').write_text(
+                self.state_text_now().replace(f'base_commit: {self.base}', f'base_commit: {recorded_base}'))
+        state = self.state_text_now()
+        indexed = {item['id']: item for item in evidence.blocks(state)}
+        binding, _ = evidence.composite_subject(self.root, self.task, state, indexed['T-02'], indexed, set(),
+                                                revision=revision)
+        self.binding = binding
+        named = revision if suffix_revision is None else suffix_revision
+        self.set_notes(self.PASSED, binding + self.SUFFIX + ' revision=' + named)
+        return binding
+
+    def revision_rows(self, revision: object, binding: str, **changes: object) -> dict:
+        digest = binding.split('subject_digest=')[1].split(' ')[0]
+        entry: dict = {'id': 'T-02', 'subject_digest': digest}
+        if revision is not None:
+            entry['revision'] = revision
+        return {'schema_version': 1, 'attestations': [self.decision(**{'composites': [entry], **changes})]}
+
+    def assert_revision_refused(self, rows: dict) -> None:
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(rows))
+
+    def test_a_branchless_composite_binding_at_a_reachable_descendant_commit_is_authorized(self) -> None:
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        binding = self.revision_composite(head)
+        rows = self.revision_rows(head, binding)
+        self.assertIsNone(self.binding_refusal(rows))
+        printed = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', head)
+        self.assertEqual(0, printed.returncode, printed.stderr)
+        self.assertEqual(binding + '\n', printed.stdout)
+        self.put_evidence(attestations=rows['attestations'])
+        self.assertEqual('ready', self.call()['status'])
+        (self.repo / 'product').write_text('edited after the decision\n')
+        self.assertIsNone(self.binding_refusal(rows))
+        self.assertEqual(printed.stdout, self.subject_cli(
+            '--composite-subject', 'T-02', '--composite-revision', head).stdout)
+        self.assertEqual('ready', self.call()['status'])
+
+    def test_a_branchless_composite_binding_at_the_delivery_tip_and_at_the_recorded_base_is_authorized(self) -> None:
+        for revision in (self.tip, self.base):
+            with self.subTest(revision=revision):
+                binding = self.revision_composite(revision)
+                self.assertIsNone(self.binding_refusal(self.revision_rows(revision, binding)))
+
+    def test_a_branchless_composite_revision_decision_defects_block_the_binding(self) -> None:
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        binding = self.revision_composite(head)
+        self.assertIsNone(self.binding_refusal(self.revision_rows(head, binding)), 'control: a valid decision')
+        for label, revision in (('no revision', None), ('abbreviated', head[:12]), ('uppercase', head.upper()),
+                                ('unknown commit', '0' * 40), ('not a commit id', 'main'),
+                                ('another commit', self.tip), ('not text', 7), ('empty', '')):
+            with self.subTest(defect=label):
+                self.assert_revision_refused(self.revision_rows(revision, binding))
+
+    def test_a_suffix_revision_that_differs_from_the_decision_blocks_the_binding(self) -> None:
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        binding = self.revision_composite(head)
+        self.assertIsNone(self.binding_refusal(self.revision_rows(head, binding)), 'control: matching revisions')
+        self.revision_composite(head, suffix_revision=self.tip)
+        self.assert_revision_refused(self.revision_rows(head, binding))
+        self.assert_revision_refused(self.revision_rows(self.tip, binding))
+        self.set_notes_text(self.state_text_now().replace(' revision=' + self.tip, ''))
+        self.assert_revision_refused(self.revision_rows(head, binding))
+
+    def test_a_commit_not_reachable_from_the_integration_branch_blocks_the_binding(self) -> None:
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        control = self.revision_composite(head)
+        self.assertIsNone(self.binding_refusal(self.revision_rows(head, control)), 'control: an integrated commit')
+        self.git(self.repo, 'checkout', '-b', 'feat/not-integrated', self.base)
+        (self.repo / 'product').write_text('delivered on a branch that is never integrated\n')
+        self.git(self.repo, 'add', 'product')
+        self.git(self.repo, 'commit', '-m', 'feat: deliver on a side branch')
+        side = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.git(self.repo, 'checkout', 'main')
+        binding = self.revision_composite(side)
+        self.assert_revision_refused(self.revision_rows(side, binding))
+
+    def test_a_commit_that_is_not_a_descendant_of_the_recorded_base_blocks_the_binding(self) -> None:
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        control = self.revision_composite(head, recorded_base=self.tip)
+        self.assertIsNone(self.binding_refusal(self.revision_rows(head, control)), 'control: a descendant of the base')
+        self.assertIsNone(self.binding_refusal(self.revision_rows(self.tip, self.revision_composite(
+            self.tip, recorded_base=self.tip))), 'control: the base itself')
+        binding = self.revision_composite(self.base, recorded_base=self.tip)
+        self.assert_revision_refused(self.revision_rows(self.base, binding))
+
+    def test_the_oldest_common_base_of_several_leaves_bounds_the_revision(self) -> None:
+        import finalization_evidence as evidence
+
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        binding = self.revision_composite(head)
+        later = (f'T-03 | Second | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+                 f'  last_action: independently reviewed\n  target_files: product\n  blocker: none\n'
+                 f'  notes: tdd: red digest — product behavior verified\n  branch: feat/delivery\n'
+                 f'  base_branch: main\n  base_commit: {self.tip}\n  commits: {self.tip} feat: deliver product\n')
+        state = self.state_text_now().replace('  children: T-01\n', '  children: T-01, T-03\n').replace(
+            '## Solution Design', later + '## Solution Design', 1)
+        (self.task / 'state.md').write_text(state)
+        (self.task / 'plan.md').write_text((self.task / 'plan.md').read_text() + '| T-03 | Second | T-01 | reviewed |\n')
+        indexed = {item['id']: item for item in evidence.blocks(state)}
+        binding, _ = evidence.composite_subject(self.root, self.task, state, indexed['T-02'], indexed, set(),
+                                                revision=self.base)
+        self.set_notes_text(state.replace('  notes: integration checks passed independently',
+                                          '  notes: integration checks passed independently; ' + self.PASSED + '; '
+                                          + binding + self.SUFFIX + ' revision=' + self.base))
+        self.binding = binding
+        self.assertIsNone(self.binding_refusal(self.revision_rows(self.base, binding)),
+                          'the oldest of the leaf bases is the lower bound')
+
+    def test_a_branchless_composite_spanning_two_repositories_is_never_authorized(self) -> None:
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        control = self.revision_composite(head)
+        self.assertIsNone(self.binding_refusal(self.revision_rows(head, control)), 'control: one owning repository')
+        source = self.root / 'service'
+        source.mkdir()
+        for name in ('.git', '.gitignore', 'baseline', 'product'):
+            (self.root / name).rename(source / name)
+        second = self.root / 'client'
+        self.init_repo(second)
+        client_base = self.git(second, 'rev-parse', 'HEAD')
+        (second / 'client').write_text('delivered\n')
+        self.git(second, 'add', 'client')
+        self.git(second, 'commit', '-m', 'feat: deliver client')
+        leaf = (f'T-03 | Client | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+                f'  last_action: independently reviewed\n  target_files: client\n  blocker: none\n'
+                f'  notes: tdd: red digest — client behavior verified\n  repo: client\n  branch: feat/client\n'
+                f'  base_branch: main\n  base_commit: {client_base}\n  commits: {client_base} feat: deliver client\n')
+        state = self.state_text_now().replace('## Phases', '## Repositories\n- repo: service | base_branch: main\n'
+                                              '- repo: client | base_branch: main\n## Phases')
+        state = state.replace('  branch: feat/delivery\n  base_branch: main\n  base_commit: ' + self.base,
+                              '  repo: service\n  branch: feat/delivery\n  base_branch: main\n  base_commit: ' + self.base, 1)
+        state = state.replace('  children: T-01\n', '  children: T-01, T-03\n').replace(
+            '## Solution Design', leaf + '## Solution Design', 1)
+        (self.task / 'state.md').write_text(state)
+        (self.task / 'plan.md').write_text((self.task / 'plan.md').read_text() + '| T-03 | Client | T-01 | reviewed |\n')
+        service_head = self.git(source, 'rev-parse', 'HEAD')
+        import finalization_evidence as evidence
+        indexed = {item['id']: item for item in evidence.blocks(state)}
+        plain, _ = evidence.composite_subject(self.root, self.task, state, indexed['T-02'], indexed, set())
+        (self.task / 'state.md').write_text(state.replace(
+            '  notes: integration checks passed independently',
+            '  notes: integration checks passed independently; ' + plain))
+        self.assertIsNone(self.binding_refusal(), 'control: the two-repository binding without a suffix')
+        (self.task / 'state.md').write_text(state.replace(
+            '  notes: integration checks passed independently',
+            '  notes: integration checks passed independently; ' + self.PASSED + '; ' + plain
+            + self.SUFFIX + ' revision=' + service_head))
+        self.assert_revision_refused(self.revision_rows(service_head, plain))
+
+    def test_a_future_observation_time_never_authorizes_a_retroactive_binding(self) -> None:
+        self.retro_composite()
+        future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat().replace('+00:00', 'Z')
+        self.assert_only_defect_blocks(self.decided(observed_at=future))
+
+    def test_a_composite_named_twice_within_one_decision_never_authorizes(self) -> None:
+        self.retro_composite()
+        digest = self.decision()['composites'][0]['subject_digest']
+        self.assert_only_defect_blocks(self.decided(composites=[
+            {'id': 'T-02', 'subject_digest': digest}, {'id': 'T-02', 'subject_digest': digest}]))
+
+    def test_two_decision_rows_with_the_same_id_never_authorize(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()), 'control: one decision row')
+        twice = {'schema_version': 1, 'attestations': [self.decision(), self.decision()]}
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(twice))
 
     def test_an_unrelated_attestation_never_authorizes_a_retroactive_binding(self) -> None:
         self.retro_composite()
