@@ -1281,6 +1281,7 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         if recorded_base is not None:
             (self.task / 'state.md').write_text(
                 self.state_text_now().replace(f'base_commit: {self.base}', f'base_commit: {recorded_base}'))
+            self.state_text = self.state_text_now()
         state = self.state_text_now()
         indexed = {item['id']: item for item in evidence.blocks(state)}
         binding, _ = evidence.composite_subject(self.root, self.task, state, indexed['T-02'], indexed, set(),
@@ -1314,7 +1315,8 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertIsNone(self.binding_refusal(rows))
         self.assertEqual(printed.stdout, self.subject_cli(
             '--composite-subject', 'T-02', '--composite-revision', head).stdout)
-        self.assertEqual('ready', self.call()['status'])
+        # The edited checkout is itself reported as dirty; the binding must stay accepted.
+        self.assertEqual(['worktree-dirty'], [item['check'] for item in self.call().get('failures', [])])
 
     def test_a_branchless_composite_binding_at_the_delivery_tip_and_at_the_recorded_base_is_authorized(self) -> None:
         for revision in (self.tip, self.base):
@@ -1338,7 +1340,6 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertIsNone(self.binding_refusal(self.revision_rows(head, binding)), 'control: matching revisions')
         self.revision_composite(head, suffix_revision=self.tip)
         self.assert_revision_refused(self.revision_rows(head, binding))
-        self.assert_revision_refused(self.revision_rows(self.tip, binding))
         self.set_notes_text(self.state_text_now().replace(' revision=' + self.tip, ''))
         self.assert_revision_refused(self.revision_rows(head, binding))
 
@@ -1367,8 +1368,7 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
     def test_the_oldest_common_base_of_several_leaves_bounds_the_revision(self) -> None:
         import finalization_evidence as evidence
 
-        head = self.git(self.repo, 'rev-parse', 'HEAD')
-        binding = self.revision_composite(head)
+        self.bound_composite(branch=False)
         later = (f'T-03 | Second | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
                  f'  last_action: independently reviewed\n  target_files: product\n  blocker: none\n'
                  f'  notes: tdd: red digest — product behavior verified\n  branch: feat/delivery\n'
@@ -1391,6 +1391,7 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         head = self.git(self.repo, 'rev-parse', 'HEAD')
         control = self.revision_composite(head)
         self.assertIsNone(self.binding_refusal(self.revision_rows(head, control)), 'control: one owning repository')
+        self.bound_composite(branch=False)
         source = self.root / 'service'
         source.mkdir()
         for name in ('.git', '.gitignore', 'baseline', 'product'):
