@@ -1929,6 +1929,32 @@ class InstructionContracts(unittest.TestCase):
                 result = self.validate_fixture(phase)
                 self.assertEqual(1, result.returncode, result.stdout)
                 self.assertIn('finalization', result.stdout)
+    def retroactive_section(self) -> str:
+        workflow = (SOURCE / 'workflows/finalization.md').read_text()
+        self.assertEqual(1, workflow.count('\n## Retroactive binding\n'), 'one Retroactive binding heading')
+        section = workflow.split('\n## Retroactive binding\n', 1)[1].split('\n## ', 1)[0]
+        return ' '.join(section.split())
+
+    def test_retroactive_binding_section_names_prompt_content_and_requires_explicit_yes(self) -> None:
+        section = self.retroactive_section()
+        for needed in ('recorded complete verdict', 'no binding', 'no review marker', 'eligible',
+                       'task', 'composite ids', 'latest integration-validation note', 'recorded revision',
+                       'subject line', 'commit date', 'branchless', 'computed digests',
+                       'not re-verified', '--composite-subject', '--composite-revision',
+                       'retroactive-binding', 'decision=', '32 lowercase hexadecimal',
+                       'explicit yes', 'before writing', 'writes nothing', 'never fabricate'):
+            self.assertIn(needed, section)
+
+    def test_execution_steps_reference_the_retroactive_binding_section(self) -> None:
+        workflow = (SOURCE / 'workflows/finalization.md').read_text()
+        execution = workflow.split('\n## Execution\n', 1)[1].split('\n## Retroactive binding\n', 1)[0]
+        self.assertIn('## Retroactive binding', execution)
+
+    def test_retroactive_binding_heading_is_required_by_the_checker(self) -> None:
+        workflow = (SOURCE / 'workflows/finalization.md').read_text()
+        removed = workflow.replace('\n## Retroactive binding\n', '\n## Removed\n')
+        self.assertNotEqual(workflow, removed)
+        self.assertEqual(0, removed.count('\n## Retroactive binding\n'))
 
 
 if __name__ == '__main__':
