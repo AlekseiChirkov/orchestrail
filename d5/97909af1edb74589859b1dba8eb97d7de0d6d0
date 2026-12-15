@@ -1,0 +1,65 @@
+.ai/adr/0048-task-036-delivery-bound-acceptance-evidence.md
+  s_84abf29aa83817::t_a00bbb1a144fa1 1-98
+.ai/adr/index.md
+  s_84abf29aa83817::t_e1e0caf5cca1aa 60
+.ai/memory/architecture.md
+  s_84abf29aa83817::t_a453c468d8d78d 627-630
+.ai/memory/state.md
+  s_84abf29aa83817::t_a767289760bf2a 24-25
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-01-criterion-kinds-authoring/description.md
+  s_84abf29aa83817::t_c2db7b3b44d982 1-30
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-01a-snapshot-pattern-check/description.md
+  s_84abf29aa83817::t_9fbc7b3695a0ca 1-37
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-01b-authoring-rule-and-gates/description.md
+  s_84abf29aa83817::t_09ab06dbb66430 1-34
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-02-binding-by-recorded-revision/description.md
+  s_84abf29aa83817::t_63950702bf04d0 1-31
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-02a-binding-match-rule/description.md
+  s_84abf29aa83817::t_5ab6b4a8bb49ab 1-40
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-02b-composite-revision-option/description.md
+  s_84abf29aa83817::t_126a20a667b4c1 1-35
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-03-retroactive-binding/description.md
+  s_84abf29aa83817::t_9d31f0037b6996 1-30
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-03a-owner-decision-authorization/description.md
+  s_84abf29aa83817::t_6f19c9e6da9c51 1-39
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-03b-branchless-revision-binding/description.md
+  s_84abf29aa83817::t_ebc22641072321 1-37
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-03c-journal-and-result-fields/description.md
+  s_84abf29aa83817::t_becc13250275fa 1-36
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-03d-archive-audit-binding/description.md
+  s_84abf29aa83817::t_91535623260e45 1-32
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-04-workflow-and-policy-text/description.md
+  s_84abf29aa83817::t_638e6606100b16 1-29
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-04a-composite-validation-kinds/description.md
+  s_84abf29aa83817::t_e99fc5704bed8e 1-32
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-04b-finalization-retroactive-prompt/description.md
+  s_84abf29aa83817::t_d367934207cb86 1-31
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-04c-policy-section/description.md
+  s_84abf29aa83817::t_b89f4291b29259 1-29
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-05-records/description.md
+  s_84abf29aa83817::t_d57a72459b75ae 1-32
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/T-06-coverage-baseline/description.md
+  s_84abf29aa83817::t_97cd5b6d57eea6 1-31
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/plan.md
+  s_84abf29aa83817::t_cb9d383c1c2a83 1-53
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/state-archive.md
+  s_84abf29aa83817::t_f3a99d3eca1295 1-45
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/state.md
+  s_84abf29aa83817::t_e987fb2b80b4c4 1-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d597909af1edb74589859b1dba8eb97d7de0d6d0",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
