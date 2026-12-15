@@ -1077,6 +1077,81 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
             with self.subTest(malformed=malformed):
                 self.assertEqual((base + malformed, None), evidence.split_binding_provenance(base + malformed))
 
+    EVIDENCE = Path(__file__).with_name('finalization_evidence.py')
+
+    def subject_cli(self, *options: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(self.EVIDENCE), str(self.task / 'state.md'), *options],
+                              capture_output=True, text=True, env=self.environment())
+
+    def assert_usage_error(self, result: subprocess.CompletedProcess) -> None:
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertEqual('', result.stdout)
+        self.assertIn('--composite-revision', result.stderr)
+        self.assertNotIn('unrecognized arguments', result.stderr)
+
+    def test_composite_revision_prints_the_binding_at_the_commit_unchanged_by_checkout_edits(self) -> None:
+        self.bound_composite(branch=False)
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        plain = self.subject_cli('--composite-subject', 'T-02')
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        first = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', head)
+        self.assertEqual(0, first.returncode, first.stderr)
+        self.assertEqual(plain.stdout, first.stdout)
+        self.assertIn('verification: integration T-02 subject_digest=sha256:', first.stdout)
+        (self.repo / 'product').write_text('edited after the commit\n')
+        edited = self.subject_cli('--composite-subject', 'T-02')
+        self.assertNotEqual(first.stdout, edited.stdout)
+        second = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', head)
+        self.assertEqual(0, second.returncode, second.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+
+    def test_composite_revision_binds_the_selected_paths_at_each_commit(self) -> None:
+        self.bound_composite(branch=False)
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        at_head = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', head)
+        self.assertEqual(0, at_head.returncode, at_head.stderr)
+        earlier = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', self.tip)
+        self.assertEqual(0, earlier.returncode, earlier.stderr)
+        self.assertEqual(at_head.stdout, earlier.stdout)
+        absent = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', self.base)
+        self.assertTrue(absent.returncode != 0 or absent.stdout != at_head.stdout, absent.stdout)
+
+    def test_composite_revision_with_surface_prints_the_snapshot_at_the_commit(self) -> None:
+        self.bound_composite(branch=False)
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        result = self.subject_cli('--composite-subject', 'T-02', '--composite-surface',
+                                  '--composite-revision', head)
+        self.assertEqual(0, result.returncode, result.stderr)
+        plain = self.subject_cli('--composite-subject', 'T-02', '--composite-revision', head)
+        self.assertEqual(json.loads(result.stdout)['binding'], plain.stdout.strip())
+
+    def test_composite_revision_is_refused_for_a_revision_bound_composite(self) -> None:
+        self.bound_composite(branch=True)
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.assert_usage_error(self.subject_cli('--composite-subject', 'T-02', '--composite-revision', head))
+
+    def test_composite_revision_is_refused_without_a_composite_subject(self) -> None:
+        self.bound_composite(branch=False)
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        self.assert_usage_error(self.subject_cli('--composite-revision', head))
+
+    def test_composite_revision_must_be_a_full_commit_known_to_the_repository(self) -> None:
+        self.bound_composite(branch=False)
+        head = self.git(self.repo, 'rev-parse', 'HEAD')
+        for bad in (head[:12], head.upper(), 'z' * 40, 'main', '0' * 40, head + '0'):
+            with self.subTest(revision=bad):
+                self.assert_usage_error(self.subject_cli('--composite-subject', 'T-02', '--composite-revision', bad))
+
+    def test_plain_composite_subject_output_is_unchanged_by_the_new_option(self) -> None:
+        self.bound_composite(branch=False)
+        plain = self.subject_cli('--composite-subject', 'T-02')
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertEqual(self.binding + '\n', plain.stdout)
+        branch_bound = self.bound_composite(branch=True)
+        plain = self.subject_cli('--composite-subject', 'T-02')
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertEqual(self.binding + '\n', plain.stdout)
+
     def test_stack_pr_merged_into_feature_is_not_integration_delivery(self) -> None:
         self.git(self.repo, 'checkout', '-b', 'feat/next', 'feat/delivery')
         (self.repo / 'next').write_text('second stack leaf\n')
