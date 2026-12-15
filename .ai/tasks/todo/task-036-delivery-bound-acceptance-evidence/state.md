@@ -186,10 +186,13 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   notes: tdd: test amended - test_the_archive_audit_finds_the_decision_among_several_journals - the fixture second journal kept the first task authorization path so journal validation correctly refused it; the fixture was given its matching authorization, assertions unchanged (commit 1f8b7f92); validator-runtime pins drift and are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings: the raw integration note match for the historical archive shortcut is redundant and ignores the fenced example convention, the fail-closed branches of the persisted lookup are untested although verified manually, a planted journal needs no snapshot or finalized status (same attested trust model); verification: review T-03d check none — unavailable
 
-[composite] T-04 | Workflow and policy text | rollup: not-started | integration-validation: not-started
+[composite] T-04 | Workflow and policy text | rollup: done | integration-validation: complete
   children: T-04a, T-04b, T-04c
   blocker: none
   notes: Type 2: S2=3, S5=3; three documents with separate readers
+  notes: integration validation passed - the criterion kinds section, the retroactive binding section and the policy section agree on commands, field names, eligibility, the three refusal reasons and the trust limitation, and every statement matches the evidence and finalization scripts; Docker: check-finalization-workflow 101 OK, check-finalization-safety 28 OK, the instruction lint reports no finding, the instruction suite shows only the known oracle pin drift failure; optional only: the policy and the two workflow sections do not cross-reference each other, the suffix-less sentence is not scoped to composites with a branch, the policy does not repeat the not re-verified limitation, and the composite validation guard treats a suffixed retroactive note as stale which is conservative
+  notes: verification: integration T-04 subject_digest=sha256:359d475b519906eb122ba22e7f49c896bb9d15f1e20853289fd242d557e7bef0 active_children=T-04a,T-04b,T-04c
+  notes: verification: review T-04 integration none — unavailable
 
 T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 69d505bd; 4 anchor tests green, TDD audit intact, lint exit 0, one known pin-drift failure in the full suite
@@ -225,11 +228,21 @@ T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution
   notes: tdd: contract - 3 tests added after the validator findings (new tests, none amended): test_retroactive_binding_names_the_exact_reader_command_and_evidence_placement, test_retroactive_binding_states_commit_choice_and_random_id_mechanism, test_retroactive_binding_section_carries_no_bold_stop_marker (guard, green on arrival); red output - two of the three failed because the command form and the commit choice text were absent from the section (commit bb9c8e47); fix commit 75d46abd; green output - check-finalization-workflow 101 OK, the instruction lint clean, the one known oracle pin drift failure
   notes: validation DONE (second pass) - the criterion is met; the reader command, the decision row kind in the attestations and the note form were verified against the evidence script; verification: review T-04b check none — unavailable
 
-T-04c | Policy section | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD bd33eb20; six policy anchor tests green, TDD audit intact, lint clean, one known pin drift failure in the full suite; the policy text matches the evidence and finalization scripts
+  working_dir: .
+  base_commit: 408331b383322c45a89dea8cd2d35ec93184429f
+  base_branch: feat/finalization-retroactive-binding-prompt
+  branch: feat/delivery-bound-evidence-policy
   target_files: rules/contract-git-finalization.md, scripts/check-lint-instructions.py
   blocker: none
   notes:
+  notes: tdd: contract - 6 tests, AC coverage 1/1
+  notes: tdd: red digest - anchor and failure reasons -> test_policy_heading_exists_once, test_policy_names_the_three_failure_reasons; policy content -> test_policy_accepts_recorded_revision_and_never_reruns_criteria, test_policy_defines_the_decision_row_and_single_use, test_policy_states_eligibility_native_exclusion_and_archive_audit; edge -> test_policy_leaves_the_deletion_rules_untouched
+  notes: tdd: red output - Docker run of DeliveryBoundEvidencePolicyAnchorTests: Ran 6 tests, FAILED (failures=25); the policy section is missing so every anchor assertion fails on an empty body; no import or collection error
+  notes: tdd: green output - the six anchor tests pass inside the instruction suite (128 tests, only the known oracle pin drift failure); the instruction lint reports no finding; check-finalization-workflow 101 OK; check-finalization-safety 28 OK
+  notes: note: the first draft exceeded the rule size limit and tripped the staged parity checks, so the section was shortened and no pin moved; no reader pointer was added in this leaf, readers of the earlier text leaves can cite the new section
+  notes: validation DONE - criterion met; the policy statements were verified against the evidence and finalization scripts; minor findings: the suffix-less sentence should be scoped to composites with a branch, the not re-verified limitation is not mentioned, the eligibility condition of no binding is a workflow gate; verification: review T-04c check none — unavailable
 
 T-05 | Records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -434,3 +447,11 @@ None
 - Put the decision row schema and the single-use rule into the canonical policy section, because the finalization script header does not document the row.
 ### Optional
 - The heading removal test only exercises a fixture string and not the checker.
+
+## Improvement Proposals (T-04c)
+### Do Now
+None
+### Do Later
+- Cite the policy from the finalization and composite validation workflow sections; scope the suffix-less sentence to composites with a branch; mention the not re-verified trust limitation.
+### Optional
+- Shorten the single-use sentence in the policy.

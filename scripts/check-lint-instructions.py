@@ -3048,5 +3048,50 @@ class CompositeValidationKindsAnchorTests(unittest.TestCase):
                 self.assertIn(anchor, guard)
 
 
+class DeliveryBoundEvidencePolicyAnchorTests(unittest.TestCase):
+    PATH = "rules/contract-git-finalization.md"
+    HEADING = "## Delivery-bound acceptance evidence"
+
+    @staticmethod
+    def flat(text: str) -> str:
+        return " ".join(text.split())
+
+    def body(self) -> str:
+        return self.flat(section(current(self.PATH), self.HEADING))
+
+    def test_policy_heading_exists_once(self) -> None:
+        text = current(self.PATH)
+        self.assertEqual(text.count("\n" + self.HEADING + "\n"), 1)
+        self.assertTrue(self.body())
+
+    def test_policy_names_the_three_failure_reasons(self) -> None:
+        for reason in ("composite-incomplete", "lacks current integration evidence",
+                       "integration evidence is stale", "retroactive binding is not authorized"):
+            with self.subTest(reason=reason):
+                self.assertIn(reason, self.body())
+
+    def test_policy_accepts_recorded_revision_and_never_reruns_criteria(self) -> None:
+        for anchor in ("recorded revision", "never re-runs", "provenance suffix"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, self.body())
+
+    def test_policy_defines_the_decision_row_and_single_use(self) -> None:
+        for anchor in ("retroactive-binding", "attestations", "project_root", "task_name",
+                       "composites", "subject_digest", "revision", "observed_at", "provenance",
+                       "single use", "retroactive_bindings"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, self.body())
+
+    def test_policy_states_eligibility_native_exclusion_and_archive_audit(self) -> None:
+        for anchor in ("integration validation passed", "review marker", "native mode",
+                       "archive audit", "fails closed"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, self.body())
+
+    def test_policy_leaves_the_deletion_rules_untouched(self) -> None:
+        self.assertIn("grants no deletion", self.body())
+        self.assertIn("\n## Finalization Git ownership\n", current(self.PATH))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
