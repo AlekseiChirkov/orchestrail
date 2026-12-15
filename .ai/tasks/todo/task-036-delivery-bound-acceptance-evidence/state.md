@@ -225,8 +225,8 @@ T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution
   notes: tdd: contract - 3 tests added after the validator findings (new tests, none amended): test_retroactive_binding_names_the_exact_reader_command_and_evidence_placement, test_retroactive_binding_states_commit_choice_and_random_id_mechanism, test_retroactive_binding_section_carries_no_bold_stop_marker (guard, green on arrival); red output - two of the three failed because the command form and the commit choice text were absent from the section (commit bb9c8e47); fix commit 75d46abd; green output - check-finalization-workflow 101 OK, the instruction lint clean, the one known oracle pin drift failure
   notes: validation DONE (second pass) - the criterion is met; the reader command, the decision row kind in the attestations and the note form were verified against the evidence script; verification: review T-04b check none — unavailable
 
-T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - the delivery-bound acceptance evidence policy section was added to the finalization rule
+T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD bd33eb20; six policy anchor tests green, TDD audit intact, lint clean, one known pin drift failure in the full suite; the policy text matches the evidence and finalization scripts
   working_dir: .
   base_commit: 408331b383322c45a89dea8cd2d35ec93184429f
   base_branch: feat/finalization-retroactive-binding-prompt
@@ -239,6 +239,7 @@ T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atom
   notes: tdd: red output - Docker run of DeliveryBoundEvidencePolicyAnchorTests: Ran 6 tests, FAILED (failures=25); the policy section is missing so every anchor assertion fails on an empty body; no import or collection error
   notes: tdd: green output - the six anchor tests pass inside the instruction suite (128 tests, only the known oracle pin drift failure); the instruction lint reports no finding; check-finalization-workflow 101 OK; check-finalization-safety 28 OK
   notes: note: the first draft exceeded the rule size limit and tripped the staged parity checks, so the section was shortened and no pin moved; no reader pointer was added in this leaf, readers of the earlier text leaves can cite the new section
+  notes: validation DONE - criterion met; the policy statements were verified against the evidence and finalization scripts; minor findings: the suffix-less sentence should be scoped to composites with a branch, the not re-verified limitation is not mentioned, the eligibility condition of no binding is a workflow gate; verification: review T-04c check none — unavailable
 
 T-05 | Records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -443,3 +444,11 @@ None
 - Put the decision row schema and the single-use rule into the canonical policy section, because the finalization script header does not document the row.
 ### Optional
 - The heading removal test only exercises a fixture string and not the checker.
+
+## Improvement Proposals (T-04c)
+### Do Now
+None
+### Do Later
+- Cite the policy from the finalization and composite validation workflow sections; scope the suffix-less sentence to composites with a branch; mention the not re-verified trust limitation.
+### Optional
+- Shorten the single-use sentence in the policy.
