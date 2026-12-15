@@ -8,6 +8,7 @@ import io
 from pathlib import Path
 import runpy
 import sys
+import types
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 fixtures = runpy.run_path(str(Path(__file__).with_name("check-codegraph-release.py")))
 release = fixtures["release"]
+release_fixtures = types.SimpleNamespace(**fixtures)
 
 
 class SequentialBytes:
@@ -31,7 +33,7 @@ class SequentialBytes:
         return self._stream.tell()
 
 
-class ReleaseSafetyTests(fixtures["ReleaseFixture"]):
+class ReleaseSafetyTests(release_fixtures.ReleaseFixture):
     def test_inventory_authenticates_its_single_input_stream(self):
         inventory = self.api("inventory")
         select = self.api("release_for")
