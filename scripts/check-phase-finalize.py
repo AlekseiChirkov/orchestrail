@@ -1131,7 +1131,10 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual('ready', result['status'], result)
         self.assertEqual([], result['retroactive_bindings'])
         self.write_state()
-        self.assertEqual([], self.call()['retroactive_bindings'])
+        (self.task / 'plan.md').write_text('## Subtasks\n| ID | Name | Depends On | Status |\n|---|---|---|---|\n| T-01 | Deliver | — | reviewed |\n')
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual([], result['retroactive_bindings'])
 
     def test_the_result_states_that_the_verdict_predates_the_binding(self) -> None:
         self.retro_composite()
