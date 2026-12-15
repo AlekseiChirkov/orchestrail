@@ -66,10 +66,13 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   notes: tdd: green output - CriterionAuthoringAnchorTests Ran 5 tests OK; full instruction suite shows only the three failures already on main; real-repository lint shows no criterion finding
   notes: validation DONE - criteria met (anchors present once, template accepted by the check; suite and lint show only findings already on main); verification: review T-01b check none — helper not used
 
-[composite] T-02 | Binding by recorded revision | rollup: not-started | integration-validation: not-started
+[composite] T-02 | Binding by recorded revision | rollup: done | integration-validation: complete
   children: T-02a, T-02b
   blocker: none
   notes: Type 2: S2=2, S5=2; matching rule and option are separate components
+  notes: integration validation passed - finalization suites 141, 95 and 28 tests green in Docker; an end-to-end probe on a branchless composite showed the binding printed at a named commit equals the matching rule result, stays identical after an unrelated commit and an edit of a selected file, is accepted with only git subprocesses, and misuse exits with usage errors
+  notes: verification: integration T-02 subject_digest=sha256:9df8536e944d8b9b52dd6605e0b5c8f318588f32d77d6cd2a7103ad70393e567 active_children=T-02a,T-02b
+  notes: verification: review T-02 integration none — unavailable
 
 T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 1e5e4a60; 134, 95 and 28 tests green in Docker, TDD audit intact (3 RED and 6 characterization pins), fail-closed on any suffixed note
@@ -87,11 +90,21 @@ T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | 
   notes: characterization: the subject digest is stable when the integration branch advances, so the subject computation was unchanged; the validator-runtime source-guard and inventory pins were not run in this leaf and are re-pinned once by a later leaf
   notes: validation DONE - optional only (the git-only test patches only the subprocess launcher; a stripped part with trailing whitespace reads as stale, which fails closed); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02a check none — unavailable
 
-T-02b | Composite revision option | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-02b | Composite revision option | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 14bbe90b; 141, 95 and 28 tests green in Docker, TDD audit intact, independent probe confirms the binding reads bytes at the commit and refuses malformed, unknown and non-commit revisions
+  working_dir: .
+  base_commit: 55fc664fd28c014dec2986cdde0152cba88da3f0
+  base_branch: feat/composite-binding-match-rule
+  branch: feat/composite-revision-option
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: unit and integration - 7 tests (6 RED plus 1 regression guard for the unchanged plain output), AC coverage 3/3
+  notes: tdd: red digest - AC-19 printed binding at a commit, stable after checkout edits -> test_composite_revision_prints_the_binding_at_the_commit_unchanged_by_checkout_edits, test_composite_revision_binds_the_selected_paths_at_each_commit, test_composite_revision_with_surface_prints_the_snapshot_at_the_commit; AC-19 refusals -> test_composite_revision_is_refused_for_a_revision_bound_composite, test_composite_revision_is_refused_without_a_composite_subject, test_composite_revision_must_be_a_full_commit_known_to_the_repository; plain output unchanged -> test_plain_composite_subject_output_is_unchanged_by_the_new_option (guard, passes before the change)
+  notes: tdd: red output - Docker run of the 7 tests: Ran 7 tests, FAILED (failures=11 counting subtests); the printing tests get exit 2 with unrecognized arguments and the refusal tests lack the option own usage error; no import or typo error; the usage-error helper was strengthened before recording RED after three refusal tests passed vacuously
+  notes: tdd: green output - Docker runs: check-phase-finalize 141 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
+  notes: validator-runtime pins drift because the evidence script digest changed; they are re-pinned once by a later leaf
+  notes: validation DONE - optional only (the absent-at-base assertion accepts either a refusal or a differing digest; refusals are helper refusals rather than argparse errors); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02b check none — unavailable
 
 [composite] T-03 | Retroactive binding | rollup: not-started | integration-validation: not-started
   children: T-03a, T-03b, T-03c, T-03d
@@ -292,3 +305,11 @@ None
 None
 ### Optional
 - Extend the git-only subprocess test to also patch os.system and the os.exec and os.spawn families.
+
+## Improvement Proposals (T-02b)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Tighten the absent-at-base assertion in the per-commit binding test to the observed outcome.

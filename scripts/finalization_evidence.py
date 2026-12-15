@@ -612,8 +612,8 @@ def native_composite_root(root: Path, state: str, items: list[dict]) -> bool:
 
 def composite_subject(root: Path, task: Path, state: str, item: dict,
                       indexed: dict[str, dict], inactive: set[str], journal: dict | None = None, *,
-                      pending_reviewed_child: str | None = None, native: bool = False
-                      ) -> tuple[str, dict]:
+                      pending_reviewed_child: str | None = None, native: bool = False,
+                      revision: str | None = None) -> tuple[str, dict]:
     from scoped_verification_engine import Repository, VerificationError, canonical, native_selected_snapshot, selected_snapshot
 
     active = composite_members(item, indexed, inactive)
@@ -636,6 +636,8 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
         assigned.setdefault(repository, []).append(leaf)
     branch = field(item['body'], 'branch')
     combined_base = field(item['body'], 'base_commit')
+    require(revision is None or (branch is None and not native), 'composite-incomplete',
+            '--composite-revision is accepted only for a branchless composite')
     require(len(assigned) == 1 or (branch is None and combined_base is None), 'composite-incomplete',
             'A composite branch and base require one owning repository')
     repositories = []
@@ -643,8 +645,12 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
         name, repo = entry['name'], Path(entry['path'])
         if name not in assigned:
             continue
-        checkout, revision = (repo, None) if native else composite_checkout(
+        checkout, tip = (repo, None) if native else composite_checkout(
             repo, branch, item, entry['base_branch'], journal)
+        if revision is not None:
+            require(commit(repo, revision) == revision, 'composite-incomplete',
+                    f'--composite-revision {revision} is not a commit of repository {name}')
+            tip = revision
         members = assigned[name]
         recorded = {combined_base} if combined_base is not None else {
             field(child['body'], 'base_commit') for child in members}
@@ -669,7 +675,7 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
             if native:
                 paths = native_selected_snapshot(checkout, task, selected, relocated_task=relocated)
             else:
-                paths = selected_snapshot(Repository(checkout), task, base, selected, revision,
+                paths = selected_snapshot(Repository(checkout), task, base, selected, tip,
                                           metadata=frozenset(metadata), relocated_task=relocated)
         except (OSError, ValueError, RuntimeError, VerificationError) as error:
             raise Refusal('composite-incomplete', f'Composite selected inputs are unavailable: {error}') from error
@@ -1884,8 +1890,14 @@ if __name__ == '__main__':
     parser.add_argument('--canonical', action='store_true')
     parser.add_argument('--composite-subject')
     parser.add_argument('--composite-surface', action='store_true')
+    parser.add_argument('--composite-revision')
     parser.add_argument('--pending-reviewed-child')
     args = parser.parse_args()
+    if args.composite_revision is not None:
+        if not args.composite_subject:
+            parser.error('--composite-revision requires --composite-subject')
+        if not re.fullmatch(r'[0-9a-f]{40}', args.composite_revision):
+            parser.error('--composite-revision must be a full 40-character lowercase hexadecimal commit')
     try:
         state_path = safe_path(args.state)
         task, state = state_path.parent, text(state_path)
@@ -1900,7 +1912,8 @@ if __name__ == '__main__':
             root = composite_root(task)
             binding, snapshot = composite_subject(root, task, state, item, indexed, inactive,
                                                   pending_reviewed_child=args.pending_reviewed_child,
-                                                  native=native_composite_root(root, state, items))
+                                                  native=native_composite_root(root, state, items),
+                                                  revision=args.composite_revision)
             if args.composite_surface:
                 print(json.dumps({'binding': binding, **snapshot}, ensure_ascii=False, sort_keys=True))
             else:
