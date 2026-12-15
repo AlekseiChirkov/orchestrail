@@ -691,6 +691,11 @@ def has_review_markers(state: str) -> bool:
                for line in visible_lines(state))
 
 
+def state_holds_review_marker(state: str) -> bool:
+    """Whether any visible line holds a review or withdrawal marker; integration bindings are not markers."""
+    return any(re.search(r'\bverification: (?:review|withdrawn) ', line) for line in visible_lines(state))
+
+
 def current_verification_state(state: str, *, canonical: bool = False) -> bool:
     check = section(state, '## Contract Check').split('### ', 1)[0]
     return canonical or field(check, 'contract-format') == 'exact' or has_review_markers(state)
@@ -705,9 +710,61 @@ def split_binding_provenance(note: str) -> tuple[str, str | None]:
     return (note[:match.start()], match.group(0)) if match else (note, None)
 
 
+PROVENANCE_DECISION = re.compile(r'decision=([0-9a-f]{32})(?: revision=([0-9a-f]{40}))?$')
+
+
+def retroactive_decision_used_elsewhere(root: Path, task: Path, decision: str) -> bool:
+    """Whether a journal of another task already holds the decision id (single use)."""
+    from finalization_archive import all_journals
+
+    try:
+        journals = all_journals(root)
+    except Refusal:
+        return True
+    for _, journal in journals:
+        rows = journal.get('retroactive_bindings', [])
+        if not isinstance(rows, list):
+            return True
+        if Path(str(journal.get('task_original', ''))).name != task.name and any(
+                isinstance(row, dict) and row.get('decision') == decision for row in rows):
+            return True
+    return False
+
+
+def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dict, entries: list[str],
+                                   binding: str, provenance: str, evidence: dict | None) -> bool:
+    """Fail-closed authorization of a suffixed binding by one valid, unused owner decision."""
+    match = PROVENANCE_DECISION.search(provenance)
+    if not match or match.group(2) is not None or field(item['body'], 'branch') is None:
+        return False
+    identifier = match.group(1)
+    rows = (evidence or {}).get('attestations', [])
+    if not isinstance(rows, list):
+        return False
+    named = [row for row in rows if isinstance(row, dict) and row.get('kind') == 'retroactive-binding'
+             and row.get('id') == identifier]
+    if len(named) != 1:
+        return False
+    row = named[0]
+    computed = binding.split('subject_digest=', 1)[1].split(' ', 1)[0]
+    composites = row.get('composites')
+    own = [entry for entry in composites if isinstance(entry, dict) and entry.get('id') == item['id']] \
+        if isinstance(composites, list) else []
+    if not (row.get('project_root') == str(root) and row.get('task_name') == task.name
+            and len(own) == 1 and own[0].get('subject_digest') == computed and 'revision' not in own[0]
+            and dated(row.get('observed_at')) and isinstance(row.get('provenance'), str)
+            and row['provenance'].strip()):
+        return False
+    validation_notes = [entry for entry in entries if entry.startswith('integration validation')]
+    if (not validation_notes or not validation_notes[-1].startswith('integration validation passed')
+            or state_holds_review_marker(state)):
+        return False
+    return not retroactive_decision_used_elsewhere(root, task, identifier)
+
+
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
-                             native: bool = False) -> None:
+                             native: bool = False, evidence: dict | None = None) -> None:
     indexed = {item['id']: item for item in items}
     for item in items:
         if not item['composite']:
@@ -725,16 +782,20 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                 f'Composite {item["id"]} latest integration review is blocked')
         bindings = [entry for entry in entries if entry.startswith('verification: integration ')]
         require(bindings, 'composite-incomplete', f'Composite {item["id"]} lacks current integration evidence')
-        binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
+        unauthorized = f'Composite {item["id"]} retroactive binding is not authorized'
         computed, provenance = split_binding_provenance(bindings[-1])
+        require(provenance is None or not native, 'composite-incomplete', unauthorized)
+        binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
         require(computed == binding,
                 'composite-incomplete', f'Composite {item["id"]} integration evidence is stale')
-        require(provenance is None, 'composite-incomplete', 'retroactive binding is not authorized')
+        require(provenance is None or retroactive_binding_authorized(
+                    root, task, state, item, entries, binding, provenance, evidence),
+                'composite-incomplete', unauthorized)
 
 
 def validation_details(state: str, task: Path, *, canonical: bool,
                        before_completion: bool, archive_audit: bool, journal: dict | None = None,
-                       local_native: bool = False) -> dict:
+                       local_native: bool = False, evidence: dict | None = None) -> dict:
     phases = section(state, '## Phases')
     for phase in ('execution', 'validation'):
         expected = 'in-progress' if before_completion and phase == 'validation' else 'complete'
@@ -807,7 +868,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             root = composite_root(task)
             native = ((before_completion or local_native) and task.parent.parts[-3:] == ('.ai', 'tasks', 'todo')
                       and native_composite_root(root, state, items))
-            check_composite_bindings(root, task, state, items, inactive, journal, native=native)
+            check_composite_bindings(root, task, state, items, inactive, journal, native=native,
+                                    evidence=evidence)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
@@ -846,10 +908,11 @@ def validation_details(state: str, task: Path, *, canonical: bool,
 
 def validation(state: str, task: Path, *, canonical: bool = False,
                before_completion: bool = False, archive_audit: bool = False, journal: dict | None = None,
-               local_native: bool = False) -> dict:
+               local_native: bool = False, evidence: dict | None = None) -> dict:
     try:
         return validation_details(state, task, canonical=canonical, before_completion=before_completion,
-                                  archive_audit=archive_audit, journal=journal, local_native=local_native)
+                                  archive_audit=archive_audit, journal=journal, local_native=local_native,
+                                  evidence=evidence)
     except Refusal as error:
         raise Refusal(error.check, f'{task / "state.md"}: {error.reason}') from error
 
@@ -1474,7 +1537,7 @@ def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str
     items = blocks(state)
     inactive = inactive_fixes(state, task, items) if flow == 'full' else set()
     if flow == 'full' and any(item['composite'] for item in items) and current_verification_state(state):
-        check_composite_bindings(root, task, state, items, inactive, journal)
+        check_composite_bindings(root, task, state, items, inactive, journal, evidence=evidence)
     if flow == 'quick':
         delivery = section(state, '## Delivery')
         if delivery:
@@ -1648,7 +1711,7 @@ def merged_pr_head(repo: Path, candidate: dict, receipt: dict, other_tips: dict[
 def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
     state = text(task / 'state.md')
     manifest(task)
-    validation_info = validation(state, task, canonical=True)
+    validation_info = validation(state, task, canonical=True, evidence=evidence)
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'])
     inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
     heads = delivery_heads(evidence, specs)
@@ -1700,7 +1763,7 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
 def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | None = None) -> dict:
     state = text(task / 'state.md')
     manifest(task)
-    validation_info = validation(state, task, journal=journal)
+    validation_info = validation(state, task, journal=journal, evidence=evidence)
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'], journal=journal)
     inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
     if journal:
