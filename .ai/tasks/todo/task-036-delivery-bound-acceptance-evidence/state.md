@@ -1,11 +1,12 @@
 spec_path: .ai/specs/036-delivery-bound-acceptance-evidence.md
 contract_version: 0.9.0
 flow: full
+base_branch: main
 
 ## Phases
 - discovery: complete
-- execution: not-started
-- validation: not-started
+- execution: complete
+- validation: complete
 
 ## Task Analysis
 
@@ -32,7 +33,7 @@ flow: full
   blocker: none
   notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
   notes: integration validation passed - instruction suite 118 of 118 OK and repository lint exit 0 with no criterion finding on the combined tree (Docker); the authoring anchors exist once (coding principles heading, readiness gate check 5, decomposition phrase); a marker fixture was accepted and an unmarked snapshot flagged; the specification and the template are scanned and pass; no interface mismatch
-  notes: verification: integration T-01 subject_digest=sha256:a9b3a353e4cb6159916b0ddedd745225170a322e446ecb059a1cb7265256fa97 active_children=T-01a,T-01b
+  notes: verification: integration T-01 subject_digest=sha256:597719be7c3a785da3af2476551a8773b991cd4bc2668bf11dfaae98e7870458 active_children=T-01a,T-01b
   notes: verification: review T-01 integration none — unavailable
 
 T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -49,6 +50,8 @@ T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complet
   notes: tdd: red digest - AC-06 -> test_unmarked_id_range_fails_with_the_item_line, test_each_snapshot_pattern_fails, test_exactly_without_an_integer_is_not_a_snapshot, test_pinned_marker_accepts_the_same_text, test_measured_marker_with_a_path_accepts_the_same_text, test_scope_selection; AC-04 -> test_malformed_markers_fail, test_marker_bounds_accept_seven_and_forty_hex_characters, test_measured_marker_without_a_path_fails; edge -> test_absent_or_empty_criteria_section_passes, test_numbered_items_and_tables_are_not_scanned, test_fences_comments_and_other_sections_are_not_scanned, test_checkbox_and_star_items_are_scanned, test_continuation_lines_belong_to_the_item, test_each_item_reports_its_own_first_line, test_crlf_input_keeps_line_numbers
   notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
   notes: validation DONE - criteria 1 and 2 met by tests, criterion 3 met by smoke (no criterion finding; lint exit 1 is the stale-name finding already on main); verification: review T-01a check none — helper not used
+  commits: 212db64c712d1b0f5a42ba5efd0a965ef07878e6, 4f85a327413ce1891e374b6c6ae9a7f0290a1210, debfc113f2096f437c0288c26b563de8733c55bc, b1966740e51a8c21a0037561e6d4a2f5d431cabe, 6bcef5e1bb9efdf5dfc0b3d987db1eb21fef60a7
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/345
 
 T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 1713ad49; 5/5 anchor tests green, TDD audit intact, test amendment legitimate (test defect, assertions unchanged)
@@ -65,13 +68,15 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   notes: tdd: test amended - test_coding_principles_define_the_criterion_kinds_once - the section helper matches only second-level headings so the third-level section was never found; the body is now extracted by the heading text, assertions unchanged (commit 5e5aa991)
   notes: tdd: green output - CriterionAuthoringAnchorTests Ran 5 tests OK; full instruction suite shows only the three failures already on main; real-repository lint shows no criterion finding
   notes: validation DONE - criteria met (anchors present once, template accepted by the check; suite and lint show only findings already on main); verification: review T-01b check none — helper not used
+  commits: 2bc5f282e33b8fb91683a13f77b98e7dbab80c49, 5e5aa9912695ba66fbd99a1a0c052da3e0a71e5f, 7851a4e8b5925be047af01c3241a57cd172d19fa, 1713ad49a238f550d880de87d01ffce9fa6bcfde, b92a02957e0c9f0d4b7bba0538f1943a7bd1a0b2, d3eabc5db250e46274b8820250fbab75953a70f2, 338970c605d5b399cecd80a20d0ef09c1065eb94
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/346
 
 [composite] T-02 | Binding by recorded revision | rollup: done | integration-validation: complete
   children: T-02a, T-02b
   blocker: none
   notes: Type 2: S2=2, S5=2; matching rule and option are separate components
   notes: integration validation passed - finalization suites 141, 95 and 28 tests green in Docker; an end-to-end probe on a branchless composite showed the binding printed at a named commit equals the matching rule result, stays identical after an unrelated commit and an edit of a selected file, is accepted with only git subprocesses, and misuse exits with usage errors
-  notes: verification: integration T-02 subject_digest=sha256:9df8536e944d8b9b52dd6605e0b5c8f318588f32d77d6cd2a7103ad70393e567 active_children=T-02a,T-02b
+  notes: verification: integration T-02 subject_digest=sha256:a752a83fde8a238ca1b36068a0f3e60734f92f07eee4aa8fc460f388e586fc66 active_children=T-02a,T-02b
   notes: verification: review T-02 integration none — unavailable
 
 T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -89,6 +94,8 @@ T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | 
   notes: tdd: green output - Docker runs: check-phase-finalize 134 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
   notes: characterization: the subject digest is stable when the integration branch advances, so the subject computation was unchanged; the validator-runtime source-guard and inventory pins were not run in this leaf and are re-pinned once by a later leaf
   notes: validation DONE - optional only (the git-only test patches only the subprocess launcher; a stripped part with trailing whitespace reads as stale, which fails closed); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02a check none — unavailable
+  commits: 29a4ad12db21ee854dbd8d836c88ea364977e65c, c4c5279ecee3ed1fe876096e31d57dcd2ae297c1, 1e5e4a604da2b2b682be0bfd1a8de9ca70cc6288, 55fc664fd28c014dec2986cdde0152cba88da3f0
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/347
 
 T-02b | Composite revision option | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 14bbe90b; 141, 95 and 28 tests green in Docker, TDD audit intact, independent probe confirms the binding reads bytes at the commit and refuses malformed, unknown and non-commit revisions
@@ -105,13 +112,15 @@ T-02b | Composite revision option | atomic-tests: green | atomic-execution: comp
   notes: tdd: green output - Docker runs: check-phase-finalize 141 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
   notes: validator-runtime pins drift because the evidence script digest changed; they are re-pinned once by a later leaf
   notes: validation DONE - optional only (the absent-at-base assertion accepts either a refusal or a differing digest; refusals are helper refusals rather than argparse errors); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02b check none — unavailable
+  commits: 6caa63e88117467c4a933f591fd8c7205dd0e96a, c43beb06f4c7e78f7c72ebec1164b53024bab1f3, 14bbe90b1655abc03f6146b580b0afd89da6c37e, bdbc7833773a4d9ef17aeee0778f138748323c08, 93838798f8dd00f651677f1894f58448252eea38
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/348
 
 [composite] T-03 | Retroactive binding | rollup: done | integration-validation: complete
   children: T-03a, T-03b, T-03c, T-03d
   blocker: none
   notes: Type 2: S2=4, S5=4; authorization, branchless validation, journal fields and archive audit are separate components
   notes: integration validation passed - Docker: the finalization suites 185, 95, 28 and 9 tests OK; an end-to-end probe on a branchless composite showed the decision accepted by inspect at a named commit, prepare persisting the binding and keeping the decision out of the attestations with the not re-verified limitation, the archive audit passing from the persisted journal after the move, a second task with the same decision id refused, and a tampered digest, an unreachable revision or a missing journal refused at inspect, prepare and the audit; no interface mismatch between the children
-  notes: verification: integration T-03 subject_digest=sha256:6b001db6a76cfd563d5d8c6ba8c8a15ea7ca677ed3e35e00516ac5d65cc1ffa3 active_children=T-03a,T-03b,T-03c,T-03d
+  notes: verification: integration T-03 subject_digest=sha256:5b1aa6dc064c448c1aff316715097b5b11c8a36668c52c2fe3c10c172e14e425 active_children=T-03a,T-03b,T-03c,T-03d
   notes: verification: review T-03 integration none — unavailable
 
 T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -131,6 +140,8 @@ T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: c
   notes: tdd: test amended - test_a_review_marker_anywhere_in_the_state_blocks_the_retroactive_binding expects the existing blocked review refusal for a blocked marker in the composite notes only, because that check refuses first; other markers unchanged (commit 3afe469d)
   notes: later leaves: the prepare step must accept the retroactive-binding evidence kind and persist the decision in the journal list; validator-runtime pins are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings recorded: three implemented refusals without a pinning test (a future observation time, a duplicated composite entry, two decision rows with one id), the review marker predicate spelling strictness equals the existing predicate, a non-object evidence argument raises instead of refusing, the note counts 22 tests while the diff adds 18; verification: review T-03a check none — unavailable
+  commits: 8ef4b62734ca579702d2528a3e95c471b873cd81, 3afe469d2a8eeb4bc052246b75e2e57d65146510, 6c1c50f0a54bb89533378b5f213e3b814ccf1369, e614d0b6189d0ce632728680e5d56e90e614e93a, 25240edc4608a16bcb1fa26974420eb5777a9477
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/349
 
 T-03b | Branchless revision binding | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 9e215f3e; 170, 95 and 28 tests green in Docker; adversarial fixtures found no acceptance path for object ids of other kinds, a side branch, a tag-only revision, a moved or deleted integration branch, a missing base, a branch-bound composite or two repositories
@@ -151,6 +162,8 @@ T-03b | Branchless revision binding | atomic-tests: green | atomic-execution: co
   notes: tdd: green output - Docker runs: check-phase-finalize 170 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
   notes: validator-runtime pins drift because the evidence script digest changed again and are re-pinned once by a later leaf; the prepare step of the finalization workflow script still rejects the new evidence kind (next leaves)
   notes: validation DONE - criteria met; no critical or important findings; the test amendments were judged legitimate (the dirty worktree line is a test defect; the removed assertion expected a refusal for a consistent suffix and decision pair, and both real mismatch directions stay pinned); optional findings recorded: several implemented refusals have no pinning test, and a missing recorded base refuses with the stale wording; verification: review T-03b check none — unavailable
+  commits: efa6776731d0e3b19e57f55117068fe510ec9287, cae9b66ee756d08a2892fd3be74d6530f54f476b, 9e786f29b2a9af548d6c8d4d7ba9c2f8b63d5629, 9e215f3ef335f730f81407e3575cf0d3a64ded1c, 7dca24538f48d4ecf9537929c51832f1f14dbb88
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/350
 
 T-03c | Journal and result fields | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 211fccd1; 179, 95, 28 and 9 tests green in Docker; TDD audit intact; a real round trip refused a second task with the same decision id and accepted the retry of the same task; the decision row cannot reach the attestations; older and newer journals validate
@@ -169,6 +182,8 @@ T-03c | Journal and result fields | atomic-tests: green | atomic-execution: comp
   notes: tdd: green output - Docker runs: check-phase-finalize 179 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK, check-delivery-closure 9 OK; check-knowledge-inventory fails identically without this change because of the untracked finalization context directory in the working copy
   notes: validator-runtime pins drift because the evidence and finalization script digests changed and are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings: the journal list overrides a fresher assessed list in the response, the persisted task name and project root are provenance only, non-object rows in a journal list are tolerated, and the single-use refusal has no end-to-end test through a second task (verified manually in Docker); verification: review T-03c check none — unavailable
+  commits: 41aa35cf1b212f90256b86415b2b8870b150532b, be0150a29024c1ba8f64230fe2150d628f1771d0, 5d6ca640f839b3d34003a5468e52025b3e6672e9, 211fccd17a3e72eed913b31af40d6de9bebca5ff, 9d86059c6787e17008c9db927123e7d8b744a4b0
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/351
 
 T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 56966e35; 185, 95, 28 and 9 tests green in Docker; adversarial fixtures found no acceptance path for forged, mismatching, reused or invalid journals; the persisted path trusts journal bytes consistent with the existing attested model
@@ -185,13 +200,15 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   notes: tdd: green output - Docker runs: check-phase-finalize 185 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK, check-delivery-closure 9 OK
   notes: tdd: test amended - test_the_archive_audit_finds_the_decision_among_several_journals - the fixture second journal kept the first task authorization path so journal validation correctly refused it; the fixture was given its matching authorization, assertions unchanged (commit 1f8b7f92); validator-runtime pins drift and are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings: the raw integration note match for the historical archive shortcut is redundant and ignores the fenced example convention, the fail-closed branches of the persisted lookup are untested although verified manually, a planted journal needs no snapshot or finalized status (same attested trust model); verification: review T-03d check none — unavailable
+  commits: 8a40301f6c3526d592d9b7864ce421a330f32030, 1f8b7f92b2e062383358bd90800e45bafd170de0, efc2086f3a535535f64ed584a863ebc112b133a5, 56966e354a2316b719120ba831f5e17cc4883cdb, d810aa04e2df4ae82d0392b5881d10e2a743c62f, b0764642a51d524be6bdee694a4c9c2e3c18b0fb
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/352
 
 [composite] T-04 | Workflow and policy text | rollup: done | integration-validation: complete
   children: T-04a, T-04b, T-04c
   blocker: none
   notes: Type 2: S2=3, S5=3; three documents with separate readers
   notes: integration validation passed - the criterion kinds section, the retroactive binding section and the policy section agree on commands, field names, eligibility, the three refusal reasons and the trust limitation, and every statement matches the evidence and finalization scripts; Docker: check-finalization-workflow 101 OK, check-finalization-safety 28 OK, the instruction lint reports no finding, the instruction suite shows only the known oracle pin drift failure; optional only: the policy and the two workflow sections do not cross-reference each other, the suffix-less sentence is not scoped to composites with a branch, the policy does not repeat the not re-verified limitation, and the composite validation guard treats a suffixed retroactive note as stale which is conservative
-  notes: verification: integration T-04 subject_digest=sha256:359d475b519906eb122ba22e7f49c896bb9d15f1e20853289fd242d557e7bef0 active_children=T-04a,T-04b,T-04c
+  notes: verification: integration T-04 subject_digest=sha256:052491ce41983ecf0ae99b5838180593f6a9272ffe04c9530df8ffe4716fd89d active_children=T-04a,T-04b,T-04c
   notes: verification: review T-04 integration none — unavailable
 
 T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -209,6 +226,8 @@ T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: com
   notes: tdd: green output - CompositeValidationKindsAnchorTests 4 of 4 pass; the instruction lint reports no finding after a retained names row was added for the fixture line introduced by an earlier leaf; check-finalization-workflow 95 OK; the full instruction suite has one failure from the validator-runtime pin drift that a later step re-pins once
   notes: note: the stale name finding of the archive audit fixture line was fixed by the orchestrator in a separate commit (b5088bd9) by recording the retained literal, as done for the delivery closure fixture
   notes: validation DONE - criteria met by workflow text and tests; the criterion kinds section cross-references the coding principles without restating it; the guard reports a matching binding as current and needs explicit owner confirmation to re-run; the retained names row is correct and minimal; optional: step 1 lacks a pinned and measured exemption clause, the cross-reference lacks the path prefix, a cosmetic line wrap; verification: review T-04a check none — unavailable
+  commits: aaf7feaa01dc1bc926450c347926341df585beb4, 48ee573bc05d7fcc66dc42d7a7ca4ebde7a241ab, b5088bd9da2bf21f243bd83c24bf43ba060b0026, 69d505bd4050ce490aa930b876d6f78eff97ba18, 15121167a67e99448ee62f0f8b2fa84ca99e1b42
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/353
 
 T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 9ab204af; 101 workflow tests and lint green, only the known oracle pin drift failure remains; both important findings fixed test-first; TDD audit intact
@@ -227,6 +246,8 @@ T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution
   notes: validation NEEDS WORK (first pass on HEAD a30d4a44) - the criterion was met; two important accuracy findings: the decision row omitted its kind and its placement in the attestations array, and the compute step named the helper without the evidence reader script and the state path argument; optional findings folded in
   notes: tdd: contract - 3 tests added after the validator findings (new tests, none amended): test_retroactive_binding_names_the_exact_reader_command_and_evidence_placement, test_retroactive_binding_states_commit_choice_and_random_id_mechanism, test_retroactive_binding_section_carries_no_bold_stop_marker (guard, green on arrival); red output - two of the three failed because the command form and the commit choice text were absent from the section (commit bb9c8e47); fix commit 75d46abd; green output - check-finalization-workflow 101 OK, the instruction lint clean, the one known oracle pin drift failure
   notes: validation DONE (second pass) - the criterion is met; the reader command, the decision row kind in the attestations and the note form were verified against the evidence script; verification: review T-04b check none — unavailable
+  commits: 55bb7fb761a6377bbf5f41bd6bc486795b5c3e42, 897a63e425a52951e1fa7ae4fc71dda21a2eedb9, a30d4a44468fb0916fa7802240f36d5852239e40, bb9c8e47270d5ffa0923b41862a00c74007c92c3, 75d46abd6ac99157a8654dcf103a952a24c3716f, 9ab204af82b05cc61549a63335efc39489e4f877, 408331b383322c45a89dea8cd2d35ec93184429f
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/354
 
 T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD bd33eb20; six policy anchor tests green, TDD audit intact, lint clean, one known pin drift failure in the full suite; the policy text matches the evidence and finalization scripts
@@ -243,6 +264,8 @@ T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atom
   notes: tdd: green output - the six anchor tests pass inside the instruction suite (128 tests, only the known oracle pin drift failure); the instruction lint reports no finding; check-finalization-workflow 101 OK; check-finalization-safety 28 OK
   notes: note: the first draft exceeded the rule size limit and tripped the staged parity checks, so the section was shortened and no pin moved; no reader pointer was added in this leaf, readers of the earlier text leaves can cite the new section
   notes: validation DONE - criterion met; the policy statements were verified against the evidence and finalization scripts; minor findings: the suffix-less sentence should be scoped to composites with a branch, the not re-verified limitation is not mentioned, the eligibility condition of no binding is a workflow gate; verification: review T-04c check none — unavailable
+  commits: 820c2e3f54e23c628a5380a2454dd7016d17e330, 96d38a02c4fdcab57fdba7956add35d1764ad40b, bd33eb20b31367e7832ded89fe9fa02e7b73913f, 6605c28f73f7a2b3586fb9e3ce522cb47ef5e4ef, 350f75207d20f5bb701dbecf19abcfd78096e934
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/355
 
 T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE (second pass) on HEAD 42bde2f0; three anchor tests green, TDD audit intact, records verified against the code and the policy text after the accuracy corrections, lint clean, one known oracle pin drift failure
@@ -261,12 +284,25 @@ T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-valid
   notes: validation NEEDS WORK (first pass on HEAD fd893b67) - the criteria were met by tests; three important accuracy findings in the records: the single use was described as no reuse across journals while the code refuses only another task journal and lets the same task repeat it, the composite revision option was described as binding while it only prints the binding and authorization checks the commit, and the eligibility wording was undefined and incomplete; optional: the lint component row lacked the criterion check
   notes: tdd: exempt - accuracy correction of prose records after validation (commit ede31e74); the contract level is covered by the existing anchor tests and unit, integration and smoke levels are inapplicable to prose accuracy; green output - the anchor tests pass, the instruction suite shows only the known oracle pin drift failure, the instruction lint reports no finding
   notes: validation DONE (second pass on HEAD 42bde2f0) - criteria met; the corrected records match the helper, the coordinator and the policy text; inventory counts verified (42 workflows, 76 rules, 18 shell files, 106 Python files); the knowledge inventory passes on a clean clone; optional: the specification index status wording is new vocabulary and was kept; verification: review T-05 check none — unavailable
+  commits: 1efef954bcd2febe89e0966062b269f0b8fc6978, f9edcfb54179862a623a128ce9e8743608914b4b, fd893b678dbde9ca80a8fc34f11f8334c4a90729, ede31e748ec03e81d12c6245bc66adb8536c4104, 42bde2f031def62c28487c2d66ef9bff4520357b, f2a664711aa3e89963ff04fa415ab30de805978d
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/356
 
-T-06 | Coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-06 | Coverage baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: validated: DONE
+  working_dir: .
+  base_commit: f2a664711aa3e89963ff04fa415ab30de805978d
+  base_branch: feat/delivery-bound-evidence-records
+  branch: feat/coverage-baseline-delivery-bound-evidence
   target_files: scripts/test-coverage-baseline.json
   blocker: none
   notes:
+  notes: tdd: smoke — runner coverage comparison is the test; data file has no failing assertion, starting evidence is 199 executed identities absent from the committed baseline
+  notes: tdd: red digest — AC-12 compare of committed baseline vs report exits 0 (new identities are not a violation until recorded); degraded image first showed 1 environment skip and 6 refused pass-to-skip losses
+  notes: tdd: red output — sequential full run on capable container: 33 passed, 0 not passed, 0 coverage violations
+  notes: tdd: green output — write-baseline with previous accepted; compare exit 0; 3479 runtime identities (3472 pass, 7 skip), 199 added, 16 approved retirements dropped; environment: git 2.45+, en_US.UTF-8, unshare --user --net, systemd user bus, non-root, pytest in a venv
+  notes: validator DONE: only the baseline changed, 199 added and 16 approved retirements removed, no lost passes, compare clean; two new platform-conditional skips recorded from the Linux run; verification: review T-06 check none — unavailable
+  commits: d223d1b36c0fc9ec2aec0949fdc97b84eeed1f63, 86c9f8e9b20998e56f28bb31a3782833a90b04c6, c96dca51779922d352efb81864ae16b85303737b, a0baea34e495e71ab087d2b22dfa6722bfddc951, 206956e94a1fd0b26736bd77ab0a7a5cbc004629, 11659476a807ea25a5fd387675cfb02fe0e68535, 9c3288f350a5c1670f907b4cffd6f1501ed51000, 11197e0cbe45f71292fb5b4ce99dc1c8b030b133, 825a4b8ab50c4d997023c53b7ab274d5e4893749
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/358
 
 
 ## Model Selection
@@ -379,6 +415,74 @@ adr: provisional — see `.ai/adr/0048-task-036-delivery-bound-acceptance-eviden
 **Anti-overengineering check:** passed — the one new structure (journal list `retroactive_bindings`) solves the current, concrete problem that the per-kind attestation dict cannot hold several single-use decisions without `source_tips`.
 **Evidence:** `.ai/principles/coding.md` (changing a contract; frozen validator inventory), `scripts/finalization_evidence.py` (`check_composite_bindings`, `composite_subject`), `scripts/phase-finalize.py` (`accept_attestations`, `response`, `prepare`), `scripts/finalization_archive.py` (journal scan), `scripts/scoped_verification_engine.py` (`selected_snapshot` revision support), specification decisions D-01 to D-03.
 
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+|---|---|
+| Every binding written in the current format keeps its meaning, including a suffix-less binding of a branchless composite compared by strict equality with the subject computed from the current checkout. | PASS: suffix-less bindings keep strict equality with the computed subject (`check_composite_bindings`, tests in `scripts/check-phase-finalize.py` for the legacy form) |
+| A retroactive binding is accepted only with a matching single-use owner decision, no review marker anywhere in the state, a latest integration-validation note that begins `integration validation passed`, and a recorded-repository task; every other case blocks with `retroactive binding is not authorized`. | PASS: `retroactive_binding_authorized` requires the single-use decision row, no review marker, a latest note beginning `integration validation passed` and a recorded repository; every other case yields `Composite <id> retroactive binding is not authorized`; the exact refusals are pinned by tests |
+| The subject of a revision-bound composite is a pure function of its recorded revision and selected paths, independent of later integration-branch commits. | PASS: `composite_subject(..., revision=)` computes the digest from the recorded revision and selected paths, so integration-branch commits do not change it (test for the unchanged digest after the branch advances) |
+| A retroactive binding is always visible as a note with a provenance suffix and is reported with a trust limitation stating that its verdict was not re-verified. | PASS: the binding note carries ` provenance=retroactive decision=<id>` and the journal response adds the not-re-verified trust limitation (`scripts/phase-finalize.py`) |
+| The snapshot check scans only `templates/spec.md` and specifications numbered 036 or higher, and never task descriptions or completed specifications. | PASS: `criterion_scope` in `scripts/lint-instructions.py` covers only `templates/spec.md` and specifications numbered 036 or higher; tests cover completed and task description paths as out of scope |
+| Every contract change starts with a failing check, then the canonical definition, then every reader, then the record. | PASS: every leaf recorded a RED observation (or a justified smoke exception for the data-file leaf) before implementation, then the record and reader updates |
+
+### Acceptance Criteria
+| Criterion | Status |
+|---|---|
+| A revision-bound composite whose last binding equals the subject computed from its recorded revision is accepted without executing any criterion, and the same digest results after the integration branch advances. | PASS: tests for a revision-bound composite accepted with an unchanged digest after the integration branch advances (AC-01, AC-20); no criterion is executed |
+| A last binding whose stripped part differs from the computed subject blocks with `composite-incomplete` and the stale reason. | PASS: stale-binding test blocks with `composite-incomplete` and `integration evidence is stale` (AC-02) |
+| The instruction lint fails an unmarked snapshot pattern or a malformed criterion marker in an in-scope specification and passes marked text and out-of-scope files. | PASS: `scripts/check-lint-instructions.py` criterion-scanner tests fail unmarked snapshots and malformed markers and pass marked and out-of-scope text (131 OK in the container) |
+| A retroactive binding with a valid owner decision is accepted, listed in `retroactive_bindings`, recorded in the journal with composite id, decision id, digest and provenance, and accompanied by the not-re-verified trust limitation. | PASS: journal tests show `retroactive_bindings` rows with composite id, decision id, digest and provenance plus the trust limitation (AC-13, AC-14) |
+| Every defect of the owner decision or of the composite's eligibility blocks with `retroactive binding is not authorized`. | PASS: refusal tests for each decision or eligibility defect return `retroactive binding is not authorized` (AC-08..AC-10, AC-18) |
+| A branchless composite binds only at an owner-named full commit reachable from the integration branch and descending from the recorded base, and `--composite-revision` prints the same digest the helper computes. | PASS: branchless revision tests (reachable, descends from base) and the `--composite-revision` equality test (AC-19) |
+| A task moved to the completed location with a retroactive binding passes the archive audit under the same rules. | PASS: archive-audit tests accept a completed-location task with a persisted retroactive binding (AC-17) |
+| The required anchors exist in the principles, workflows, policy rule, readiness gate, decomposition guidance and ADR index, and the runner's coverage comparison reports no violation. | PASS: anchors exist (coding principles `Acceptance criterion kinds`, composite-validation `Criterion kinds`, finalization `Retroactive binding`, git-finalization policy, spec template, spec-draft, decompose, ADR 0048 accepted in the index); `--compare-coverage` of the refreshed baseline reports no violation |
+
+### Off-limits
+| Constraint | Status |
+|---|---|
+| The helper starts no process other than `git` and executes no acceptance criterion at finalization. | PASS: `scripts/finalization_evidence.py` spawns only `git` through its `run`/`git` wrappers and no criterion is executed at finalization; independent validator scan found no other subprocess |
+| `scripts/validate-contracts.sh` inventory, `scripts/test-set.json` and the existing finalization test expectations are not changed or weakened. | PASS: `git diff main...HEAD` shows no change to `scripts/validate-contracts.sh` or `scripts/test-set.json`; existing finalization tests keep their expectations (check-phase-finalize 185 OK) |
+| Native-mode tasks never receive a retroactive binding. | PASS: `check_composite_bindings` rejects native mode before any other check (fail-closed test in `scripts/check-phase-finalize.py`) |
+| No existing specification, task description or archived record is edited, and `.ai/tasks/todo/task-029-*`, `.ai/context/finalization/` and `.claude/` are untouched. | PASS: the diff holds no edit of a task description, archived record, `.ai/tasks/todo/task-029-*`, `.ai/context/finalization/` or `.claude/`; existing specification rows are only extended in the index |
+| Git-rails hook behaviour and branch and pull-request deletion rules are unchanged. | PASS: no change to `hooks/` or the git-rails rules; branch and pull-request deletion rules untouched (diff stat) |
+
+## Code Review
+
+### Findings
+1. `.ai/adr/0048-task-036-delivery-bound-acceptance-evidence.md` Verification — stated that an oracle pin drift remained to be re-pinned although the pins were refreshed. Severity: important (record accuracy).
+2. `.ai/memory/state.md` — the task row still read planned only. Severity: optional.
+3. `scripts/phase-finalize.py` `bind()` does not refresh `retroactive_bindings` on an existing journal. Severity: optional (benign: the flow reaches `prepare` before any journal exists).
+4. Single use is enforced against journals only, so two tasks inspecting one decision before either runs `prepare` both pass until the second `prepare` is refused. Severity: optional.
+5. A few refusals have no pinning test and a non-object `--evidence` argument raises instead of refusing. Severity: optional.
+
+### Summary
+0 critical, 1 important, 4 optional (independent task-level validator, 2026-12-15, tip a0baea34). Every requirement and acceptance criterion is implemented and covered; invariants and off-limits hold; no forgery path was found in the retroactive binding within the trust model of the specification (unauthenticated evidence rows, as for every attestation). The five failing checks of the full contract validator are identical on main and on the delivery tip.
+
+## Issue List
+Split applied automatically under the delivery override: no approval of a code change was needed; record fixes were applied in validation finalization.
+
+### Approved
+None
+
+### Deferred
+1. ADR Verification statement on the oracle pin (important) — status: resolved in validation finalization (Verification rewritten, record promoted to Accepted).
+2. Task row in the current-state memory (optional) — status: resolved in validation finalization.
+3. `bind()` does not refresh `retroactive_bindings` on an existing journal (optional) — status: resolved as a documented limitation in the ADR consequences; revisit if a flow reaches `bind` first.
+4. Single use enforced against journals only (optional) — status: resolved as a documented limitation in the ADR consequences.
+5. Missing pinning tests for a few refusals and a raising non-object `--evidence` (optional) — status: deferred; revisit at the next change to the evidence reader.
+
+## Fix-Tasks
+
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Final Verification
+verification-record: {"observed_at":"2026-12-15T20:20:00+06:00","provenance":"Orchestrator-run suites in a throwaway Linux container on a clean clone of the delivery tip; an independent task-level validator ran the instruction and finalization suites on the previous tip","coverage":"instruction lint suite, finalization coordinator, finalization workflow, finalization safety, delivery closure and validator oracle suites on the delivery tip; the refreshed coverage baseline compared clean against the full sequential report; the complete contract validator shows the same five failing checks on main and on the tip, so it is not recorded as a passing command","source_tips":{".":"9c3288f350a5c1670f907b4cffd6f1501ed51000"},"commands":[{"argv":["python3","-B","scripts/check-lint-instructions.py","scripts/check-phase-finalize.py","scripts/check-finalization-workflow.py","scripts/check-finalization-safety.py","scripts/check-delivery-closure.py","tests/validator-runtime-oracle.py"],"exit_code":0,"stdout":"lint-instructions 131 OK; phase-finalize 185 OK; finalization-workflow 101 OK; finalization-safety 28 OK; delivery-closure 9 OK; validator-runtime-oracle 27 OK (each suite exit 0)","stderr":""}]}
+
 ## Improvement Proposals (T-01a)
 ### Do Now
 None
@@ -467,3 +571,11 @@ None
 - Cite the policy from the finalization and composite validation workflow sections; scope the suffix-less sentence to composites with a branch; mention the not re-verified trust limitation.
 ### Optional
 - Shorten the single-use sentence in the policy.
+
+## Improvement Proposals (T-06)
+### Do Now
+None
+### Do Later
+None
+### Optional
+None
