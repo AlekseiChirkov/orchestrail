@@ -87,11 +87,20 @@ T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | 
   notes: characterization: the subject digest is stable when the integration branch advances, so the subject computation was unchanged; the validator-runtime source-guard and inventory pins were not run in this leaf and are re-pinned once by a later leaf
   notes: validation DONE - optional only (the git-only test patches only the subprocess launcher; a stripped part with trailing whitespace reads as stale, which fails closed); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02a check none — unavailable
 
-T-02b | Composite revision option | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-02b | Composite revision option | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - the composite revision option was added to the composite subject command for branchless composites and threaded into the subject computation
+  working_dir: .
+  base_commit: 55fc664fd28c014dec2986cdde0152cba88da3f0
+  base_branch: feat/composite-binding-match-rule
+  branch: feat/composite-revision-option
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: unit and integration - 7 tests (6 RED plus 1 regression guard for the unchanged plain output), AC coverage 3/3
+  notes: tdd: red digest - AC-19 printed binding at a commit, stable after checkout edits -> test_composite_revision_prints_the_binding_at_the_commit_unchanged_by_checkout_edits, test_composite_revision_binds_the_selected_paths_at_each_commit, test_composite_revision_with_surface_prints_the_snapshot_at_the_commit; AC-19 refusals -> test_composite_revision_is_refused_for_a_revision_bound_composite, test_composite_revision_is_refused_without_a_composite_subject, test_composite_revision_must_be_a_full_commit_known_to_the_repository; plain output unchanged -> test_plain_composite_subject_output_is_unchanged_by_the_new_option (guard, passes before the change)
+  notes: tdd: red output - Docker run of the 7 tests: Ran 7 tests, FAILED (failures=11 counting subtests); the printing tests get exit 2 with unrecognized arguments and the refusal tests lack the option own usage error; no import or typo error; the usage-error helper was strengthened before recording RED after three refusal tests passed vacuously
+  notes: tdd: green output - Docker runs: check-phase-finalize 141 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
+  notes: validator-runtime pins drift because the evidence script digest changed; they are re-pinned once by a later leaf
 
 [composite] T-03 | Retroactive binding | rollup: not-started | integration-validation: not-started
   children: T-03a, T-03b, T-03c, T-03d
