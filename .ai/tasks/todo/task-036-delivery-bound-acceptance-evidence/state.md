@@ -208,7 +208,7 @@ T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: com
   notes: validation DONE - criteria met by workflow text and tests; the criterion kinds section cross-references the coding principles without restating it; the guard reports a matching binding as current and needs explicit owner confirmation to re-run; the retained names row is correct and minimal; optional: step 1 lacks a pinned and measured exemption clause, the cross-reference lacks the path prefix, a cosmetic line wrap; verification: review T-04a check none — unavailable
 
 T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - the retroactive binding section was added to the finalization workflow and referenced from the execution steps
+  last_action: validator findings fixed test-first - the section names the evidence reader command with the state path, the decision row kind and its placement in the attestations with the full field list, the owner choice of the commit and its later checks, and the random identifier mechanism; 101 workflow checks green
   working_dir: .
   base_commit: 15121167a67e99448ee62f0f8b2fa84ca99e1b42
   base_branch: feat/composite-validation-criterion-kinds
@@ -221,6 +221,8 @@ T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution
   notes: tdd: red output - Docker run of the three named tests of check-finalization-workflow.py: Ran 3 tests, FAILED (failures=3); the workflow has no retroactive binding section and the execution steps do not reference it; no import or collection error
   notes: tdd: green output - Docker runs: check-finalization-workflow 98 OK, the instruction lint reports no finding, the full instruction suite has the one known oracle pin drift failure identical to the baseline
   notes: note: the section carries no bold stop marker because the protected line inventory pins those lines; the invocation ends instead
+  notes: validation NEEDS WORK (first pass on HEAD a30d4a44) - the criterion was met; two important accuracy findings: the decision row omitted its kind and its placement in the attestations array, and the compute step named the helper without the evidence reader script and the state path argument; optional findings folded in
+  notes: tdd: contract - 3 tests added after the validator findings (new tests, none amended): test_retroactive_binding_names_the_exact_reader_command_and_evidence_placement, test_retroactive_binding_states_commit_choice_and_random_id_mechanism, test_retroactive_binding_section_carries_no_bold_stop_marker (guard, green on arrival); red output - two of the three failed because the command form and the commit choice text were absent from the section (commit bb9c8e47); fix commit 75d46abd; green output - check-finalization-workflow 101 OK, the instruction lint clean, the one known oracle pin drift failure
 
 T-04c | Policy section | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
