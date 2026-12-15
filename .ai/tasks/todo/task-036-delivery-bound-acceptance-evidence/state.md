@@ -167,8 +167,8 @@ T-03c | Journal and result fields | atomic-tests: green | atomic-execution: comp
   notes: validator-runtime pins drift because the evidence and finalization script digests changed and are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings: the journal list overrides a fresher assessed list in the response, the persisted task name and project root are provenance only, non-object rows in a journal list are tolerated, and the single-use refusal has no end-to-end test through a second task (verified manually in Docker); verification: review T-03c check none — unavailable
 
-T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - the archive audit rebuilds the owner decision rows from the journals of the same task and applies the same authorization, skipping only the observation time already validated at persistence; a task holding an integration binding note is verified instead of taking the historical archive shortcut
+T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 56966e35; 185, 95, 28 and 9 tests green in Docker; adversarial fixtures found no acceptance path for forged, mismatching, reused or invalid journals; the persisted path trusts journal bytes consistent with the existing attested model
   working_dir: .
   base_commit: 9d86059c6787e17008c9db927123e7d8b744a4b0
   base_branch: feat/retroactive-binding-journal-fields
@@ -181,6 +181,7 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   notes: tdd: red output - Docker run of check-phase-finalize.py: Ran 185 tests, FAILED (failures=6), exactly the new tests; each fails because the audit path has no evidence argument and no journal lookup and refuses a matching persisted decision as not authorized; no import or fixture error
   notes: tdd: green output - Docker runs: check-phase-finalize 185 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK, check-delivery-closure 9 OK
   notes: tdd: test amended - test_the_archive_audit_finds_the_decision_among_several_journals - the fixture second journal kept the first task authorization path so journal validation correctly refused it; the fixture was given its matching authorization, assertions unchanged (commit 1f8b7f92); validator-runtime pins drift and are re-pinned once by a later leaf
+  notes: validation DONE - criteria met; no critical or important findings; optional findings: the raw integration note match for the historical archive shortcut is redundant and ignores the fenced example convention, the fail-closed branches of the persisted lookup are untested although verified manually, a planted journal needs no snapshot or finalized status (same attested trust model); verification: review T-03d check none — unavailable
 
 [composite] T-04 | Workflow and policy text | rollup: not-started | integration-validation: not-started
   children: T-04a, T-04b, T-04c
@@ -384,3 +385,11 @@ None
 None
 ### Optional
 - Add an end-to-end test of the single-use refusal through a second task.
+
+## Improvement Proposals (T-03d)
+### Do Now
+None
+### Do Later
+- Replace the raw integration note match in the historical archive shortcut with a visible-lines match with a word boundary or remove it; add tests for the fail-closed branches of the persisted lookup (rows disagreeing, an invalid sibling journal, a decision reused by a second task, a duplicate composite row).
+### Optional
+- Harden the persisted path by requiring the journal task location to be under the completed tasks or its snapshot to exist and by validating the persisted row schema; make the persisted mode an explicit parameter instead of deriving it from missing evidence.
