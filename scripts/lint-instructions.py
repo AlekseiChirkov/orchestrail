@@ -95,6 +95,7 @@ SECTION = re.compile(r"/?([a-z0-9][a-z0-9-]*)(\.md)? → (#{2,3} .+)")
 NEXT_HEADING = re.compile(r" → (?=#{2,4} .)")
 RULE_SKILL = re.compile(r"rule-([a-z0-9-]+)")
 RULE_SUFFIX = re.compile(r" rules?\b")
+CODE_SPAN = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)")
 REPOSITORY_PATH = re.compile(r"(?:rules|workflows|harness|templates)/[A-Za-z0-9_./-]+")
 CHECK_DESCRIPTION = re.compile(r'(^[ \t]*check[ \t]+|(?<=[;&|])[ \t]*check[ \t]+)"(?:[^"\\]|\\.)*"')
 MIGRATION_RECORD = "docs/audits/*-rule-migration-map.md"
@@ -119,6 +120,18 @@ BARE_RULES = frozenset({
     )),
 })
 BARE_FILES = frozenset({"global" + "-claude", "codex-global" + "-AGENTS"})
+
+
+CRITERIA_HEADING = "## Acceptance Criteria"
+CRITERIA_FIRST_SPEC = 36
+CRITERION_ITEM = re.compile(r"[ ]{0,3}[-*][ \t]+(?:\[[ xX]\][ \t]+)?")
+SNAPSHOT_PATTERNS = (
+    re.compile(r"\b([A-Za-z]{1,4})-?\d+\s*(?:–|—|-|\.\.|to)\s*\1-?\d+\b"),
+    re.compile(r"\bexactly\s+\d+\b"),
+)
+CRITERION_MARKER = re.compile(r"\[(?:pinned|measured)\s*@[^\]]*\]")
+VALID_CRITERION_MARKER = re.compile(r"\[(pinned|measured) @ [0-9A-Fa-f]{7,40}\]")
+CRITERION_PATH = re.compile(r"(?<![\w/.:-])(?!\w+://)[\w.-]+(?:/[\w.-]+)*/[\w-]+\.[\w-]+")
 
 
 @dataclass(frozen=True)
@@ -288,6 +301,62 @@ def installed_source_paths(root: Path, directories: Iterable[str]) -> Iterator[P
     for path in source_paths(root, (f"{directory}/*.md" for directory in directories)):
         if not path.is_symlink():
             yield path
+
+
+def criterion_scope(root: Path) -> Iterator[Path]:
+    yield from source_paths(root, ("templates/spec.md",))
+    for path in source_paths(root, (".ai/specs/[0-9][0-9][0-9]-*.md",)):
+        if path.parent == root / ".ai" / "specs" and int(path.name[:3]) >= CRITERIA_FIRST_SPEC:
+            yield path
+
+
+def criterion_items(lines: list[str]) -> Iterator[tuple[int, str]]:
+    """Yield the first line number and joined text of each bullet in the acceptance criteria."""
+    visible = strip_markdown_comments(lines)
+    for start, end in markdown_sections(visible, CRITERIA_HEADING):
+        first = 0
+        last = 0
+        parts: list[str] = []
+        for number, line in outside_fences(visible[start:end - 1]):
+            number += start
+            continued = parts and number == last + 1 and line[:1] in (" ", "\t") and line.strip()
+            item = CRITERION_ITEM.match(line)
+            if parts and not continued:
+                yield first, " ".join(parts)
+                parts = []
+            if item and not continued:
+                first = number
+                parts = [line[item.end():]]
+            elif continued:
+                parts.append(line.strip())
+            last = number
+        if parts:
+            yield first, " ".join(parts)
+
+
+def check_criterion_item(lint: InstructionLint, path: Path, line: int, text: str) -> None:
+    relative = path.relative_to(lint.root).as_posix()
+    # A marker quoted in a code span documents the syntax; it does not mark the item.
+    markers = CRITERION_MARKER.findall(CODE_SPAN.sub(" ", text))
+    well_formed = [marker for marker in markers if VALID_CRITERION_MARKER.fullmatch(marker)]
+    remainder = text
+    for marker in markers:
+        remainder = remainder.replace(marker, " ")
+    measured_without_path = (any(marker.startswith("[measured") for marker in well_formed)
+                             and CRITERION_PATH.search(remainder) is None)
+    if len(well_formed) != len(markers) or measured_without_path:
+        lint.findings.append(f"criterion-marker {relative}:{line}: malformed criterion marker")
+    if not well_formed and any(pattern.search(remainder) for pattern in SNAPSHOT_PATTERNS):
+        lint.findings.append(f"criterion-snapshot {relative}:{line}: snapshot pattern in acceptance criterion")
+
+
+def check_acceptance_criteria(lint: InstructionLint) -> None:
+    for path in criterion_scope(lint.root):
+        text = lint.read_text(path)
+        if text is None:
+            continue
+        for line, item in criterion_items(input_lines(text)):
+            check_criterion_item(lint, path, line, item)
 
 
 def check_legacy_mentions(lint: InstructionLint) -> None:
@@ -1135,6 +1204,7 @@ def main() -> int:
     check_installed_names(lint)
     adapter_keys = check_harness_instructions(lint, commands)
     check_legacy_mentions(lint)
+    check_acceptance_criteria(lint)
     instructions = check_executable_references(lint)
     if rows is not None:
         check_usage_map(lint, rows)
