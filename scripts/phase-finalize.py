@@ -380,6 +380,19 @@ def update_postconditions(journal: dict) -> None:
     capture_indexes(journal, git)
 
 
+PREDATES = 'Composite verdict predates the retroactive binding and was not re-verified: '
+
+
+def add_retroactive_limitation(result: dict) -> None:
+    """State that a retroactively bound composite verdict was not re-verified."""
+    rows = result.get('retroactive_bindings') or []
+    if rows:
+        line = PREDATES + ', '.join(str(row['composite']) for row in rows)
+        limits = result.setdefault('trust_limitations', [])
+        if line not in limits:
+            limits.append(line)
+
+
 def accept_attestations(journal: dict, evidence: dict, task: Path) -> None:
     expected = {repo['path']: repo['integration']['tip'] for repo in journal['repositories']}
     current_hash = digest((task / 'state.md').read_bytes())
@@ -389,6 +402,8 @@ def accept_attestations(journal: dict, evidence: dict, task: Path) -> None:
     for row in evidence.get('attestations', []):
         require(isinstance(row, dict), 'attestation-invalid', 'Attestation must be an object')
         kind = row.get('kind')
+        if kind == 'retroactive-binding':
+            continue  # an owner decision for the composite binding, authorized during assessment, never an attestation
         require(kind in {'knowledge', 'audit', 'verification', 'deployment'}, 'attestation-invalid', 'Unknown attestation kind')
         if dated(row.get('observed_at')) and not receipt_is_newer(journal, kind, row):
             stale.append(str(kind) + ' evidence predates a recorded command/check attempt; a newly dated pass is required')
@@ -432,6 +447,7 @@ def accept_attestations(journal: dict, evidence: dict, task: Path) -> None:
         *(['Adopted preexisting archive: snapshots cover observed adoption bytes; earlier raw state is unavailable.'] if journal.get('adoption') else []),
     ]
     journal['trust_limitations'].extend(stale)
+    add_retroactive_limitation(journal)
     if any(journal['outcomes'].get(kind) != 'attested' for kind in ('knowledge', 'audit', 'verification')):
         journal['complete'] = False
     for kind, row in accepted.items():
@@ -544,7 +560,7 @@ def response(command: str, status: str, root: Path, task: Path, spec: Path, path
     if journal:
         for key in ('repositories', 'actions', 'outcomes', 'manifest', 'snapshot_path', 'plan_digest', 'action_receipts',
                     'validation_evidence', 'trust_limitations', 'attestations', 'action_history', 'recovery', 'recovery_actions',
-                    'operations', 'command_attempts', 'remote_rebindings'):
+                    'operations', 'command_attempts', 'remote_rebindings', 'retroactive_bindings'):
             if key in journal:
                 result[key] = journal[key]
         for key in ('knowledge_files', 'knowledge_indexes', 'knowledge_indexes_original', 'knowledge_index_history',
@@ -554,6 +570,9 @@ def response(command: str, status: str, root: Path, task: Path, spec: Path, path
         result['complete'] = journal.get('complete', False) if command == 'finish' else False
     else:
         result['plan_digest'] = plan_digest(current)
+    result['retroactive_bindings'] = [{key: row[key] for key in ('composite', 'decision', 'subject_digest')}
+                                      for row in result.get('retroactive_bindings') or []]
+    add_retroactive_limitation(result)
     if 'recovery_actions' not in result:
         result['recovery_actions'] = recovery_plan(path, result['repositories'])
     result['outcomes'].setdefault('recovery', 'required')
