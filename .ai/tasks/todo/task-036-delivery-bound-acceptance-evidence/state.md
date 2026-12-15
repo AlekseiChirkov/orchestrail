@@ -111,8 +111,8 @@ T-02b | Composite revision option | atomic-tests: green | atomic-execution: comp
   blocker: none
   notes: Type 2: S2=4, S5=4; authorization, branchless validation, journal fields and archive audit are separate components
 
-T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - evidence rows threaded through the validation checks; a separate review marker predicate; an owner decision with project, task, composite digest, latest pass note, no review marker, non-native mode and cross-journal single use authorizes a suffixed binding of a revision-bound composite; every doubtful case is refused
+T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD e614d0b6; 159, 95 and 28 tests green in Docker; TDD audit intact (three amendments judged legitimate test-defect corrections); adversarial fixtures found no acceptance path outside the tested ones
   working_dir: .
   base_commit: 93838798f8dd00f651677f1894f58448252eea38
   base_branch: feat/composite-revision-option
@@ -127,6 +127,7 @@ T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: c
   notes: tdd: green output - Docker runs: check-phase-finalize 159 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
   notes: tdd: test amended - test_a_review_marker_anywhere_in_the_state_blocks_the_retroactive_binding expects the existing blocked review refusal for a blocked marker in the composite notes only, because that check refuses first; other markers unchanged (commit 3afe469d)
   notes: later leaves: the prepare step must accept the retroactive-binding evidence kind and persist the decision in the journal list; validator-runtime pins are re-pinned once by a later leaf
+  notes: validation DONE - criteria met; no critical or important findings; optional findings recorded: three implemented refusals without a pinning test (a future observation time, a duplicated composite entry, two decision rows with one id), the review marker predicate spelling strictness equals the existing predicate, a non-object evidence argument raises instead of refusing, the note counts 22 tests while the diff adds 18; verification: review T-03a check none — unavailable
 
 T-03b | Branchless revision binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -324,3 +325,11 @@ None
 None
 ### Optional
 - Tighten the absent-at-base assertion in the per-commit binding test to the observed outcome.
+
+## Improvement Proposals (T-03a)
+### Do Now
+None
+### Do Later
+- The single-use scan reads only the journal list of retroactive bindings, so the journal leaf must persist the decision there or cover attestations too; harden the review marker predicate spelling together with the existing predicate; re-pin the validator-runtime digests once.
+### Optional
+- Pin the three untested refusals with tests; guard a non-object evidence argument; restrict the observation time to UTC offsets.
