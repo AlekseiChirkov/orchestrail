@@ -244,11 +244,23 @@ T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atom
   notes: note: the first draft exceeded the rule size limit and tripped the staged parity checks, so the section was shortened and no pin moved; no reader pointer was added in this leaf, readers of the earlier text leaves can cite the new section
   notes: validation DONE - criterion met; the policy statements were verified against the evidence and finalization scripts; minor findings: the suffix-less sentence should be scoped to composites with a branch, the not re-verified limitation is not mentioned, the eligibility condition of no binding is a workflow gate; verification: review T-04c check none — unavailable
 
-T-05 | Records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE (second pass) on HEAD 42bde2f0; three anchor tests green, TDD audit intact, records verified against the code and the policy text after the accuracy corrections, lint clean, one known oracle pin drift failure
+  working_dir: .
+  base_commit: 350f75207d20f5bb701dbecf19abcfd78096e934
+  base_branch: feat/delivery-bound-evidence-policy
+  branch: feat/delivery-bound-evidence-records
   target_files: .ai/adr/index.md, .ai/memory/architecture.md, .ai/specs/README.md, docs/USAGE.md
   blocker: none
   notes:
+  notes: tdd: contract - 3 tests, AC coverage 2/2 (2 RED, 1 characterization pin already green)
+  notes: tdd: red digest - decision record index row -> test_adr_index_holds_a_delivery_bound_row (pin, passes); records -> test_architecture_memory_describes_the_delivered_contract, test_specification_index_row_is_no_longer_marked_not_started
+  notes: tdd: red output - Docker run of DeliveryBoundRecordsAnchorTests: Ran 3 tests, FAILED (failures=4) from the two failing tests (the architecture test has three missing anchors plus a stale planned paragraph); the decision record index row pin passes against the provisional record written at design time
+  notes: tdd: green output - DeliveryBoundRecordsAnchorTests 3 of 3 pass; the instruction suite has one known oracle pin drift failure; the instruction lint is clean; the knowledge inventory ledger failure comes only from the untracked finalization context directory in the working copy
+  notes: note: docs usage and pipeline readers were reviewed and need no change; the architecture text avoids naming the finalization rule because the migration audit table lists its consumers, and avoids the retired name flagged by the lint
+  notes: validation NEEDS WORK (first pass on HEAD fd893b67) - the criteria were met by tests; three important accuracy findings in the records: the single use was described as no reuse across journals while the code refuses only another task journal and lets the same task repeat it, the composite revision option was described as binding while it only prints the binding and authorization checks the commit, and the eligibility wording was undefined and incomplete; optional: the lint component row lacked the criterion check
+  notes: tdd: exempt - accuracy correction of prose records after validation (commit ede31e74); the contract level is covered by the existing anchor tests and unit, integration and smoke levels are inapplicable to prose accuracy; green output - the anchor tests pass, the instruction suite shows only the known oracle pin drift failure, the instruction lint reports no finding
+  notes: validation DONE (second pass on HEAD 42bde2f0) - criteria met; the corrected records match the helper, the coordinator and the policy text; inventory counts verified (42 workflows, 76 rules, 18 shell files, 106 Python files); the knowledge inventory passes on a clean clone; optional: the specification index status wording is new vocabulary and was kept; verification: review T-05 check none — unavailable
 
 T-06 | Coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none

@@ -19,7 +19,7 @@
 | T-04a | Composite validation kinds | failing text tests → criterion kinds section → Guard wording | T-03 | reviewed | leaf | claude-opus-5-5 |  |
 | T-04b | Finalization retroactive prompt | failing text tests → retroactive binding section → execution reference | T-03c | reviewed | leaf | claude-opus-5-5 |  |
 | T-04c | Policy section | failing anchor test → canonical policy section → reader references | T-03c | reviewed | leaf | claude-opus-5-5 |  |
-| T-05 | Records | failing memory and index tests → ADR update → architecture memory and specification index → readers | T-01, T-04 | not-started | leaf | claude-opus-5-5 |  |
+| T-05 | Records | failing memory and index tests → ADR update → architecture memory and specification index → readers | T-01, T-04 | reviewed | leaf | claude-opus-5-5 |  |
 | T-06 | Coverage baseline | sequential run → compare → write baseline → recompare | T-01, T-02, T-03, T-04, T-05 | not-started | leaf | claude-opus-5-5 |  |
 
 ## Execution Strategy
