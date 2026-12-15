@@ -186,10 +186,13 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   notes: tdd: test amended - test_the_archive_audit_finds_the_decision_among_several_journals - the fixture second journal kept the first task authorization path so journal validation correctly refused it; the fixture was given its matching authorization, assertions unchanged (commit 1f8b7f92); validator-runtime pins drift and are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings: the raw integration note match for the historical archive shortcut is redundant and ignores the fenced example convention, the fail-closed branches of the persisted lookup are untested although verified manually, a planted journal needs no snapshot or finalized status (same attested trust model); verification: review T-03d check none — unavailable
 
-[composite] T-04 | Workflow and policy text | rollup: not-started | integration-validation: not-started
+[composite] T-04 | Workflow and policy text | rollup: done | integration-validation: complete
   children: T-04a, T-04b, T-04c
   blocker: none
   notes: Type 2: S2=3, S5=3; three documents with separate readers
+  notes: integration validation passed - the criterion kinds section, the retroactive binding section and the policy section agree on commands, field names, eligibility, the three refusal reasons and the trust limitation, and every statement matches the evidence and finalization scripts; Docker: check-finalization-workflow 101 OK, check-finalization-safety 28 OK, the instruction lint reports no finding, the instruction suite shows only the known oracle pin drift failure; optional only: the policy and the two workflow sections do not cross-reference each other, the suffix-less sentence is not scoped to composites with a branch, the policy does not repeat the not re-verified limitation, and the composite validation guard treats a suffixed retroactive note as stale which is conservative
+  notes: verification: integration T-04 subject_digest=sha256:359d475b519906eb122ba22e7f49c896bb9d15f1e20853289fd242d557e7bef0 active_children=T-04a,T-04b,T-04c
+  notes: verification: review T-04 integration none — unavailable
 
 T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 69d505bd; 4 anchor tests green, TDD audit intact, lint exit 0, one known pin-drift failure in the full suite
