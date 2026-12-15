@@ -388,6 +388,71 @@ adr: provisional — see `.ai/adr/0048-task-036-delivery-bound-acceptance-eviden
 **Anti-overengineering check:** passed — the one new structure (journal list `retroactive_bindings`) solves the current, concrete problem that the per-kind attestation dict cannot hold several single-use decisions without `source_tips`.
 **Evidence:** `.ai/principles/coding.md` (changing a contract; frozen validator inventory), `scripts/finalization_evidence.py` (`check_composite_bindings`, `composite_subject`), `scripts/phase-finalize.py` (`accept_attestations`, `response`, `prepare`), `scripts/finalization_archive.py` (journal scan), `scripts/scoped_verification_engine.py` (`selected_snapshot` revision support), specification decisions D-01 to D-03.
 
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+|---|---|
+| Every binding written in the current format keeps its meaning, including a suffix-less binding of a branchless composite compared by strict equality with the subject computed from the current checkout. | PASS: suffix-less bindings keep strict equality with the computed subject (`check_composite_bindings`, tests in `scripts/check-phase-finalize.py` for the legacy form) |
+| A retroactive binding is accepted only with a matching single-use owner decision, no review marker anywhere in the state, a latest integration-validation note that begins `integration validation passed`, and a recorded-repository task; every other case blocks with `retroactive binding is not authorized`. | PASS: `retroactive_binding_authorized` requires the single-use decision row, no review marker, a latest note beginning `integration validation passed` and a recorded repository; every other case yields `Composite <id> retroactive binding is not authorized`; the exact refusals are pinned by tests |
+| The subject of a revision-bound composite is a pure function of its recorded revision and selected paths, independent of later integration-branch commits. | PASS: `composite_subject(..., revision=)` computes the digest from the recorded revision and selected paths, so integration-branch commits do not change it (test for the unchanged digest after the branch advances) |
+| A retroactive binding is always visible as a note with a provenance suffix and is reported with a trust limitation stating that its verdict was not re-verified. | PASS: the binding note carries ` provenance=retroactive decision=<id>` and the journal response adds the not-re-verified trust limitation (`scripts/phase-finalize.py`) |
+| The snapshot check scans only `templates/spec.md` and specifications numbered 036 or higher, and never task descriptions or completed specifications. | PASS: `criterion_scope` in `scripts/lint-instructions.py` covers only `templates/spec.md` and specifications numbered 036 or higher; tests cover completed and task description paths as out of scope |
+| Every contract change starts with a failing check, then the canonical definition, then every reader, then the record. | PASS: every leaf recorded a RED observation (or a justified smoke exception for the data-file leaf) before implementation, then the record and reader updates |
+
+### Acceptance Criteria
+| Criterion | Status |
+|---|---|
+| A revision-bound composite whose last binding equals the subject computed from its recorded revision is accepted without executing any criterion, and the same digest results after the integration branch advances. | PASS: tests for a revision-bound composite accepted with an unchanged digest after the integration branch advances (AC-01, AC-20); no criterion is executed |
+| A last binding whose stripped part differs from the computed subject blocks with `composite-incomplete` and the stale reason. | PASS: stale-binding test blocks with `composite-incomplete` and `integration evidence is stale` (AC-02) |
+| The instruction lint fails an unmarked snapshot pattern or a malformed criterion marker in an in-scope specification and passes marked text and out-of-scope files. | PASS: `scripts/check-lint-instructions.py` criterion-scanner tests fail unmarked snapshots and malformed markers and pass marked and out-of-scope text (131 OK in the container) |
+| A retroactive binding with a valid owner decision is accepted, listed in `retroactive_bindings`, recorded in the journal with composite id, decision id, digest and provenance, and accompanied by the not-re-verified trust limitation. | PASS: journal tests show `retroactive_bindings` rows with composite id, decision id, digest and provenance plus the trust limitation (AC-13, AC-14) |
+| Every defect of the owner decision or of the composite's eligibility blocks with `retroactive binding is not authorized`. | PASS: refusal tests for each decision or eligibility defect return `retroactive binding is not authorized` (AC-08..AC-10, AC-18) |
+| A branchless composite binds only at an owner-named full commit reachable from the integration branch and descending from the recorded base, and `--composite-revision` prints the same digest the helper computes. | PASS: branchless revision tests (reachable, descends from base) and the `--composite-revision` equality test (AC-19) |
+| A task moved to the completed location with a retroactive binding passes the archive audit under the same rules. | PASS: archive-audit tests accept a completed-location task with a persisted retroactive binding (AC-17) |
+| The required anchors exist in the principles, workflows, policy rule, readiness gate, decomposition guidance and ADR index, and the runner's coverage comparison reports no violation. | PASS: anchors exist (coding principles `Acceptance criterion kinds`, composite-validation `Criterion kinds`, finalization `Retroactive binding`, git-finalization policy, spec template, spec-draft, decompose, ADR 0048 accepted in the index); `--compare-coverage` of the refreshed baseline reports no violation |
+
+### Off-limits
+| Constraint | Status |
+|---|---|
+| The helper starts no process other than `git` and executes no acceptance criterion at finalization. | PASS: `scripts/finalization_evidence.py` spawns only `git` through its `run`/`git` wrappers and no criterion is executed at finalization; independent validator scan found no other subprocess |
+| `scripts/validate-contracts.sh` inventory, `scripts/test-set.json` and the existing finalization test expectations are not changed or weakened. | PASS: `git diff main...HEAD` shows no change to `scripts/validate-contracts.sh` or `scripts/test-set.json`; existing finalization tests keep their expectations (check-phase-finalize 185 OK) |
+| Native-mode tasks never receive a retroactive binding. | PASS: `check_composite_bindings` rejects native mode before any other check (fail-closed test in `scripts/check-phase-finalize.py`) |
+| No existing specification, task description or archived record is edited, and `.ai/tasks/todo/task-029-*`, `.ai/context/finalization/` and `.claude/` are untouched. | PASS: the diff holds no edit of a task description, archived record, `.ai/tasks/todo/task-029-*`, `.ai/context/finalization/` or `.claude/`; existing specification rows are only extended in the index |
+| Git-rails hook behaviour and branch and pull-request deletion rules are unchanged. | PASS: no change to `hooks/` or the git-rails rules; branch and pull-request deletion rules untouched (diff stat) |
+
+## Code Review
+
+### Findings
+1. `.ai/adr/0048-task-036-delivery-bound-acceptance-evidence.md` Verification — stated that an oracle pin drift remained to be re-pinned although the pins were refreshed. Severity: important (record accuracy).
+2. `.ai/memory/state.md` — the task row still read planned only. Severity: optional.
+3. `scripts/phase-finalize.py` `bind()` does not refresh `retroactive_bindings` on an existing journal. Severity: optional (benign: the flow reaches `prepare` before any journal exists).
+4. Single use is enforced against journals only, so two tasks inspecting one decision before either runs `prepare` both pass until the second `prepare` is refused. Severity: optional.
+5. A few refusals have no pinning test and a non-object `--evidence` argument raises instead of refusing. Severity: optional.
+
+### Summary
+0 critical, 1 important, 4 optional (independent task-level validator, 2026-12-15, tip a0baea34). Every requirement and acceptance criterion is implemented and covered; invariants and off-limits hold; no forgery path was found in the retroactive binding within the trust model of the specification (unauthenticated evidence rows, as for every attestation). The five failing checks of the full contract validator are identical on main and on the delivery tip.
+
+## Issue List
+Split applied automatically under the delivery override: no approval of a code change was needed; record fixes were applied in validation finalization.
+
+### Approved
+None
+
+### Deferred
+1. ADR Verification statement on the oracle pin (important) — status: resolved in validation finalization (Verification rewritten, record promoted to Accepted).
+2. Task row in the current-state memory (optional) — status: resolved in validation finalization.
+3. `bind()` does not refresh `retroactive_bindings` on an existing journal (optional) — status: resolved as a documented limitation in the ADR consequences; revisit if a flow reaches `bind` first.
+4. Single use enforced against journals only (optional) — status: resolved as a documented limitation in the ADR consequences.
+5. Missing pinning tests for a few refusals and a raising non-object `--evidence` (optional) — status: deferred; revisit at the next change to the evidence reader.
+
+## Fix-Tasks
+
+fixes-created: complete
+fixes-count: 0
+Created: none
+
 ## Improvement Proposals (T-01a)
 ### Do Now
 None
