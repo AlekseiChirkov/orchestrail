@@ -106,10 +106,13 @@ T-02b | Composite revision option | atomic-tests: green | atomic-execution: comp
   notes: validator-runtime pins drift because the evidence script digest changed; they are re-pinned once by a later leaf
   notes: validation DONE - optional only (the absent-at-base assertion accepts either a refusal or a differing digest; refusals are helper refusals rather than argparse errors); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02b check none — unavailable
 
-[composite] T-03 | Retroactive binding | rollup: not-started | integration-validation: not-started
+[composite] T-03 | Retroactive binding | rollup: done | integration-validation: complete
   children: T-03a, T-03b, T-03c, T-03d
   blocker: none
   notes: Type 2: S2=4, S5=4; authorization, branchless validation, journal fields and archive audit are separate components
+  notes: integration validation passed - Docker: the finalization suites 185, 95, 28 and 9 tests OK; an end-to-end probe on a branchless composite showed the decision accepted by inspect at a named commit, prepare persisting the binding and keeping the decision out of the attestations with the not re-verified limitation, the archive audit passing from the persisted journal after the move, a second task with the same decision id refused, and a tampered digest, an unreachable revision or a missing journal refused at inspect, prepare and the audit; no interface mismatch between the children
+  notes: verification: integration T-03 subject_digest=sha256:6b001db6a76cfd563d5d8c6ba8c8a15ea7ca677ed3e35e00516ac5d65cc1ffa3 active_children=T-03a,T-03b,T-03c,T-03d
+  notes: verification: review T-03 integration none — unavailable
 
 T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD e614d0b6; 159, 95 and 28 tests green in Docker; TDD audit intact (three amendments judged legitimate test-defect corrections); adversarial fixtures found no acceptance path outside the tested ones
