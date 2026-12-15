@@ -953,6 +953,130 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         (self.task / 'plan.md').write_text('## Subtasks\n| ID | Name | Depends On | Status |\n|---|---|---|---|\n| T-01 | Deliver | — | reviewed |\n| T-02 | Bundle | T-01 | reviewed |\n')
         self.assertEqual('ready', self.call()['status'])
 
+    SUFFIX = ' provenance=retroactive decision=' + 'a1' * 16
+
+    def bound_composite(self, *, branch: bool = True, notes: tuple[str, ...] = ()) -> str:
+        import finalization_evidence as evidence
+
+        head = ('[composite] T-02 | Bundle | rollup: done | integration-validation: complete\n'
+                '  children: T-01\n  blocker: none\n'
+                + ('  branch: feat/delivery\n' if branch else ''))
+        self.write_state(extra=head + '  notes: integration checks passed independently\n')
+        (self.task / 'plan.md').write_text(
+            '## Subtasks\n| ID | Name | Depends On | Status |\n|---|---|---|---|\n'
+            '| T-01 | Deliver | — | reviewed |\n| T-02 | Bundle | T-01 | reviewed |\n')
+        state = self.state_text
+        items = evidence.blocks(state)
+        indexed = {item['id']: item for item in items}
+        binding, _ = evidence.composite_subject(self.root, self.task, state, indexed['T-02'], indexed, set())
+        self.binding = binding
+        return self.set_notes(*[note.replace('{binding}', binding) for note in notes])
+
+    def set_notes(self, *notes: str) -> str:
+        text = self.state_text.replace(
+            '  notes: integration checks passed independently\n',
+            '  notes: ' + '; '.join(('integration checks passed independently',) + notes) + '\n')
+        (self.task / 'state.md').write_text(text)
+        return text
+
+    def binding_refusal(self) -> str | None:
+        import finalization_evidence as evidence
+        from finalization_support import Refusal
+
+        state = (self.task / 'state.md').read_text()
+        items = evidence.blocks(state)
+        try:
+            evidence.check_composite_bindings(self.root, self.task, state, items, set())
+        except Refusal as error:
+            self.assertEqual('composite-incomplete', error.check)
+            return error.reason
+        return None
+
+    def test_revision_bound_binding_is_accepted_using_only_git_processes(self) -> None:
+        import finalization_evidence as evidence
+
+        self.bound_composite(notes=('{binding}',))
+        started: list[str] = []
+        real = subprocess.Popen
+
+        def record(arguments, *args, **kwargs):
+            started.append(os.path.basename(str(arguments[0] if isinstance(arguments, (list, tuple)) else arguments)))
+            return real(arguments, *args, **kwargs)
+
+        with mock.patch.object(subprocess, 'Popen', side_effect=record):
+            self.assertIsNone(self.binding_refusal())
+        self.assertTrue(started)
+        self.assertEqual({'git'}, set(started))
+        self.assertEqual('ready', self.call()['status'])
+
+    def test_revision_bound_digest_is_stable_when_the_integration_branch_advances(self) -> None:
+        self.bound_composite(notes=('{binding}',))
+        before = self.binding
+        (self.repo / 'later').write_text('unrelated integration work\n')
+        self.git(self.repo, 'add', 'later')
+        self.git(self.repo, 'commit', '-m', 'feat: advance integration')
+        self.bound_composite(notes=('{binding}',))
+        self.assertEqual(before, self.binding)
+        self.assertIsNone(self.binding_refusal())
+
+    def test_changed_selected_paths_or_children_make_the_binding_stale(self) -> None:
+        self.bound_composite(notes=('{binding}',))
+        state = (self.task / 'state.md').read_text()
+        (self.task / 'state.md').write_text(state.replace('target_files: product', 'target_files: baseline'))
+        self.assertEqual('Composite T-02 integration evidence is stale', self.binding_refusal())
+        self.blocked(self.call(), 'composite-incomplete')
+        (self.task / 'state.md').write_text(state)
+        self.assertIsNone(self.binding_refusal())
+        (self.task / 'state.md').write_text(state.replace('  children: T-01\n', '  children: T-01, T-03\n').replace(
+            '## Solution Design', 'T-03 | Extra | atomic-tests: green | atomic-execution: complete '
+            '| atomic-validation: complete\n  target_files: product\n  blocker: none\n  repo: .\n'
+            '## Solution Design', 1))
+        (self.task / 'plan.md').write_text((self.task / 'plan.md').read_text() + '| T-03 | Extra | T-01 | reviewed |\n')
+        self.assertEqual('Composite T-02 integration evidence is stale', self.binding_refusal())
+
+    def test_branchless_suffixless_binding_is_stale_after_a_selected_file_changes(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        self.assertIsNone(self.binding_refusal())
+        (self.repo / 'product').write_text('edited\n')
+        self.assertEqual('Composite T-02 integration evidence is stale', self.binding_refusal())
+        (self.repo / 'product').write_text('delivered\n')
+        self.assertIsNone(self.binding_refusal())
+
+    def test_missing_binding_lacks_current_integration_evidence(self) -> None:
+        self.bound_composite(notes=('verification: review T-02 integration none',))
+        self.assertEqual('Composite T-02 lacks current integration evidence', self.binding_refusal())
+
+    def test_suffixed_binding_without_authorization_is_not_accepted(self) -> None:
+        self.bound_composite(notes=('{binding}' + self.SUFFIX,))
+        self.assertEqual('retroactive binding is not authorized', self.binding_refusal())
+        self.blocked(self.call(), 'composite-incomplete')
+
+    def test_suffixed_binding_with_changed_stripped_part_is_stale(self) -> None:
+        self.bound_composite(notes=('{binding}' + self.SUFFIX,))
+        state = (self.task / 'state.md').read_text()
+        (self.task / 'state.md').write_text(state.replace('target_files: product', 'target_files: baseline'))
+        self.assertEqual('Composite T-02 integration evidence is stale', self.binding_refusal())
+
+    def test_the_last_binding_decides_between_suffixed_and_suffixless_notes(self) -> None:
+        self.bound_composite(notes=('{binding}' + self.SUFFIX, '{binding}'))
+        self.assertIsNone(self.binding_refusal())
+        self.bound_composite(notes=('{binding}', '{binding}' + self.SUFFIX))
+        self.assertEqual('retroactive binding is not authorized', self.binding_refusal())
+
+    def test_provenance_suffix_is_split_from_the_computed_binding(self) -> None:
+        import finalization_evidence as evidence
+
+        base = 'verification: integration T-02 subject_digest=sha256:' + 'b' * 64 + ' active_children=T-01'
+        revision = ' revision=' + 'c' * 40
+        self.assertEqual((base, None), evidence.split_binding_provenance(base))
+        self.assertEqual((base, self.SUFFIX), evidence.split_binding_provenance(base + self.SUFFIX))
+        self.assertEqual((base, self.SUFFIX + revision),
+                         evidence.split_binding_provenance(base + self.SUFFIX + revision))
+        for malformed in (self.SUFFIX[:-1], self.SUFFIX + ' extra', self.SUFFIX + ' revision=' + 'c' * 39,
+                          ' provenance=retroactive decision=' + 'A' * 32):
+            with self.subTest(malformed=malformed):
+                self.assertEqual((base + malformed, None), evidence.split_binding_provenance(base + malformed))
+
     def test_stack_pr_merged_into_feature_is_not_integration_delivery(self) -> None:
         self.git(self.repo, 'checkout', '-b', 'feat/next', 'feat/delivery')
         (self.repo / 'next').write_text('second stack leaf\n')

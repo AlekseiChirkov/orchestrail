@@ -690,6 +690,15 @@ def current_verification_state(state: str, *, canonical: bool = False) -> bool:
     return canonical or field(check, 'contract-format') == 'exact' or has_review_markers(state)
 
 
+BINDING_PROVENANCE = re.compile(r' provenance=retroactive decision=[0-9a-f]{32}(?: revision=[0-9a-f]{40})?$')
+
+
+def split_binding_provenance(note: str) -> tuple[str, str | None]:
+    """Split a binding note into the computed binding and its optional retroactive provenance suffix."""
+    match = BINDING_PROVENANCE.search(note)
+    return (note[:match.start()], match.group(0)) if match else (note, None)
+
+
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
                              native: bool = False) -> None:
@@ -711,8 +720,10 @@ def check_composite_bindings(root: Path, task: Path, state: str,
         bindings = [entry for entry in entries if entry.startswith('verification: integration ')]
         require(bindings, 'composite-incomplete', f'Composite {item["id"]} lacks current integration evidence')
         binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
-        require(bindings[-1] == binding,
+        computed, provenance = split_binding_provenance(bindings[-1])
+        require(computed == binding,
                 'composite-incomplete', f'Composite {item["id"]} integration evidence is stale')
+        require(provenance is None, 'composite-incomplete', 'retroactive binding is not authorized')
 
 
 def validation_details(state: str, task: Path, *, canonical: bool,
