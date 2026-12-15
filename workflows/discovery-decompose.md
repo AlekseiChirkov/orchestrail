@@ -116,7 +116,8 @@ use applies the `bootstrap-discovery` bootstrap.
    - Context adds `type: composite` and `children: T-XXa, T-XXb, …`.
    - Target files are the union of children's target files.
    - Steps contains `See children: <IDs and components>` instead of numbered steps.
-   - At least two Acceptance Criteria verify integrated output across children.
+   - At least two Acceptance Criteria verify integrated output across children; each
+     declares its kind per `.ai/principles/coding.md → ### Acceptance criterion kinds`.
    - Test Plan uses integration and/or contract scenarios executed by
      `/composite-validation`, rather than `/atomic-execution-tests`.
 5. Write top-level `plan.md` with `## Subtasks` and `## Execution Strategy`:

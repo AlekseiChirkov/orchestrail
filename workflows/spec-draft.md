@@ -309,7 +309,7 @@ Record `PASS` or `FAIL` with a concrete reason for every check:
 | 2 | Out of Scope names concrete exclusions |
 | 3 | Each REQ has a stable id and one EARS behavior |
 | 4 | Every REQ maps to ≥1 AC; every AC names ≥1 REQ |
-| 5 | Every AC is binary, observable and can guide a test before implementation |
+| 5 | Every AC is binary, observable and can guide a test before implementation, declares an invariant, pinned or measured kind, and has no unmarked snapshot pattern (`.ai/principles/coding.md → ### Acceptance criterion kinds`) |
 | 6 | Non-functional targets are measurable, reference a verifiable standard, or are explicitly N/A |
 | 7 | Data model and contracts are specified or explicitly N/A |
 | 8 | Error, empty, boundary and concurrency cases are covered or explicitly inapplicable |
