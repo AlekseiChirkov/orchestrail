@@ -27,10 +27,13 @@ flow: full
 
 ## Subtask Progress
 
-[composite] T-01 | Criterion kinds authoring | rollup: in-progress | integration-validation: not-started
+[composite] T-01 | Criterion kinds authoring | rollup: done | integration-validation: complete
   children: T-01a, T-01b
   blocker: none
   notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
+  notes: integration validation passed - instruction suite 118 of 118 OK and repository lint exit 0 with no criterion finding on the combined tree (Docker); the authoring anchors exist once (coding principles heading, readiness gate check 5, decomposition phrase); a marker fixture was accepted and an unmarked snapshot flagged; the specification and the template are scanned and pass; no interface mismatch
+  notes: verification: integration T-01 subject_digest=sha256:a9b3a353e4cb6159916b0ddedd745225170a322e446ecb059a1cb7265256fa97 active_children=T-01a,T-01b
+  notes: verification: review T-01 integration none — unavailable
 
 T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD b1966740; 16/16 tests green, TDD audit intact, 3 full-suite failures identical on clean main
