@@ -624,3 +624,7 @@ the standard-library engine `scripts/capture-output.py`; the standalone suite
   registered project. The helper is not a permission boundary.
 
 [Bounded tool output decision](../adr/0036-task-016-bounded-tool-output.md)
+
+## Delivery-bound acceptance evidence — planned (in flight)
+
+Planned, not yet implemented: finalization accepts a composite's integration binding bound to the recorded revision without running criteria; a helper option that prints the binding at an owner-named commit for branchless composites; owner-approved retroactive bindings with a provenance suffix, persisted in a journal list and reported in the helper results; and an instruction check for criterion kinds (invariant, pinned, measured). The current snapshot above stays authoritative until delivery. Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (provisional).

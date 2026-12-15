@@ -1436,6 +1436,161 @@ class InstructionMetadataTests(unittest.TestCase):
                         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected + "\n", ""))
 
 
+class AcceptanceCriterionSnapshotTests(unittest.TestCase):
+    SNAPSHOT = "snapshot pattern in acceptance criterion"
+    MALFORMED = "malformed criterion marker"
+    SPEC = ".ai/specs/040-demo.md"
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name)
+        self.root = self.workspace / "source tree"
+        self.root.mkdir()
+        self.environment = os.environ.copy()
+        for variable in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+            directory = self.workspace / variable.lower()
+            directory.mkdir()
+            self.environment[variable] = str(directory)
+
+    @staticmethod
+    def document(*items: str, heading: str = "## Acceptance Criteria", tail: str = "") -> str:
+        return "# Demo\n\n" + heading + "\n\n" + "\n".join(items) + "\n" + tail
+
+    def write(self, relative: str, contents: str) -> None:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents.encode("utf-8"))
+
+    def criterion_findings(self, relative: str | None = None) -> list[str]:
+        result = subprocess.run(
+            [sys.executable, "-I", str(CHECKER), "--root", str(self.root)],
+            cwd=self.workspace, env=self.environment, capture_output=True, text=True,
+            check=False, timeout=CHECKER_TIMEOUT,
+        )
+        self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+        lines = result.stdout.splitlines()
+        return [line for line in lines
+                if (self.SNAPSHOT in line or self.MALFORMED in line)
+                and (relative is None or f"{relative}:" in line)]
+
+    def assert_finding(self, relative: str, line: int, message: str) -> None:
+        findings = self.criterion_findings(relative)
+        self.assertTrue(any(f"{relative}:{line}: {message}" in found for found in findings),
+                        f"Expected {relative}:{line}: {message}; got {findings}")
+
+    CONTROL = ".ai/specs/099-control.md"
+
+    def assert_clean(self, relative: str | None = None) -> None:
+        # A control specification with an unmarked snapshot proves the check is active, so a
+        # clean result for the file under test cannot come from a check that never runs.
+        self.write(self.CONTROL, self.document("- It lists exactly 5 entries."))
+        self.assert_finding(self.CONTROL, 5, self.SNAPSHOT)
+        remaining = [line for line in self.criterion_findings() if f"{self.CONTROL}:" not in line]
+        self.assertEqual(remaining, [])
+
+    def test_unmarked_id_range_fails_with_the_item_line(self) -> None:
+        self.write(self.SPEC, self.document("- It prints exactly the ids U-01-U-19."))
+        self.assert_finding(self.SPEC, 5, self.SNAPSHOT)
+
+    def test_each_snapshot_pattern_fails(self) -> None:
+        for index, text in enumerate(("AC-01..AC-10 are listed", "U-01\u2013U-19 are listed",
+                                      "REQ1 to REQ9 are listed", "it has exactly 5 entries")):
+            with self.subTest(text=text):
+                relative = f".ai/specs/{41 + index}0-demo.md"
+                self.write(relative, self.document(f"- {text}"))
+                self.assert_finding(relative, 5, self.SNAPSHOT)
+
+    def test_exactly_without_an_integer_is_not_a_snapshot(self) -> None:
+        self.write(self.SPEC, self.document("- It matches exactly <integer> values and exactly one file."))
+        self.assert_clean()
+
+    def test_pinned_marker_accepts_the_same_text(self) -> None:
+        self.write(self.SPEC, self.document("- It prints exactly the ids U-01-U-19. [pinned @ abc1234]"))
+        self.assert_clean()
+
+    def test_measured_marker_with_a_path_accepts_the_same_text(self) -> None:
+        self.write(self.SPEC, self.document(
+            "- It lists exactly 5 entries. [measured @ abc1234def] see docs/analysis/record.md"))
+        self.assert_clean()
+
+    def test_measured_marker_without_a_path_fails(self) -> None:
+        self.write(self.SPEC, self.document("- The suite takes ten minutes. [measured @ abc1234]"))
+        self.assert_finding(self.SPEC, 5, self.MALFORMED)
+
+    def test_malformed_markers_fail(self) -> None:
+        for index, marker in enumerate(("[pinned @ ]", "[measured @ xyz]", "[pinned @ abc12]",
+                                        "[pinned @ " + "a" * 41 + "]", "[pinned abc1234]x [measured @]")):
+            with self.subTest(marker=marker):
+                relative = f".ai/specs/{41 + index}0-demo.md"
+                self.write(relative, self.document(f"- Something holds. {marker} docs/analysis/r.md"))
+                self.assert_finding(relative, 5, self.MALFORMED)
+
+    def test_marker_bounds_accept_seven_and_forty_hex_characters(self) -> None:
+        for index, token in enumerate(("abc1234", "ABCDEF0123456789" * 2 + "01234567")):
+            with self.subTest(token=token):
+                relative = f".ai/specs/{41 + index}0-demo.md"
+                self.write(relative, self.document(f"- exactly 3 things. [pinned @ {token}]"))
+                self.assert_clean()
+
+    def test_scope_selection(self) -> None:
+        bad = self.document("- It prints exactly the ids U-01-U-19.")
+        for relative in (".ai/specs/035-demo.md", ".ai/specs/completed/041-demo.md",
+                         ".ai/tasks/todo/task-041-demo/T-01-x/description.md", ".ai/specs/README.md"):
+            self.write(relative, bad)
+        for relative in (".ai/specs/036-demo.md", ".ai/specs/105-demo.md", "templates/spec.md"):
+            self.write(relative, bad)
+        findings = self.criterion_findings()
+        flagged = {relative for relative in (".ai/specs/035-demo.md", ".ai/specs/completed/041-demo.md",
+                                              ".ai/tasks/todo/task-041-demo/T-01-x/description.md",
+                                              ".ai/specs/README.md",
+                                              ".ai/specs/036-demo.md", ".ai/specs/105-demo.md",
+                                              "templates/spec.md")
+                   if any(f"{relative}:5:" in line for line in findings)}
+        self.assertEqual(flagged, {".ai/specs/036-demo.md", ".ai/specs/105-demo.md", "templates/spec.md"})
+
+    def test_absent_or_empty_criteria_section_passes(self) -> None:
+        self.write(self.SPEC, "# Demo\n\nexactly 5 things, U-01-U-19.\n")
+        self.write(".ai/specs/041-demo.md", self.document())
+        self.assert_clean()
+
+    def test_numbered_items_and_tables_are_not_scanned(self) -> None:
+        self.write(self.SPEC, self.document(
+            "1. It prints exactly 5 ids U-01-U-19.", "", "| id | text |", "|---|---|",
+            "| AC-1 | exactly 5 [pinned @ ] |", "", "Plain paragraph with exactly 7 things."))
+        self.assert_clean()
+
+    def test_fences_comments_and_other_sections_are_not_scanned(self) -> None:
+        self.write(self.SPEC, self.document(
+            "```", "- exactly 5 ids U-01-U-19", "```", "<!-- - exactly 6 ids -->", "- Plain item.",
+            tail="\n## Notes\n\n- exactly 9 notes U-01-U-19 [pinned @ ]\n"))
+        self.assert_clean()
+
+    def test_checkbox_and_star_items_are_scanned(self) -> None:
+        self.write(self.SPEC, self.document("* [ ] exactly 4 files", "- [x] ids AC-01..AC-04 exist"))
+        self.assert_finding(self.SPEC, 5, self.SNAPSHOT)
+        self.assert_finding(self.SPEC, 6, self.SNAPSHOT)
+
+    def test_continuation_lines_belong_to_the_item(self) -> None:
+        self.write(self.SPEC, self.document(
+            "- First item starts here", "  and exactly 5 entries continue.", "- Second ok.",
+            "- Third starts", "  with ids U-01-U-19", "  [pinned @ abc1234]"))
+        self.assert_finding(self.SPEC, 5, self.SNAPSHOT)
+        findings = self.criterion_findings(self.SPEC)
+        self.assertEqual(len(findings), 1, findings)
+
+    def test_each_item_reports_its_own_first_line(self) -> None:
+        self.write(self.SPEC, self.document("- exactly 2 a", "- fine", "- ids AC-1..AC-9"))
+        self.assert_finding(self.SPEC, 5, self.SNAPSHOT)
+        self.assert_finding(self.SPEC, 7, self.SNAPSHOT)
+        self.assertEqual(len(self.criterion_findings(self.SPEC)), 2)
+
+    def test_crlf_input_keeps_line_numbers(self) -> None:
+        text = self.document("- fine", "- exactly 5 entries").replace("\n", "\r\n")
+        self.write(self.SPEC, text)
+        self.assert_finding(self.SPEC, 6, self.SNAPSHOT)
+
+
 class GlobalInstructionGuidanceTests(unittest.TestCase):
     guidance_paths = ("rules/contract-language.md", "docs/USAGE.md")
     global_paths = ("~/.claude/CLAUDE.md", "~/.codex/AGENTS.md")

@@ -1,0 +1,255 @@
+spec_path: .ai/specs/036-delivery-bound-acceptance-evidence.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+
+→ archived to state-archive.md
+
+### Assumptions
+- Where the check lives → `scripts/lint-instructions.py` carries the check and `scripts/check-lint-instructions.py` the tests, not `scripts/validate-contracts.sh` (source: specification A-01 and D-03, `.ai/principles/coding.md → Changing a contract`).
+- Owner decision storage → evidence rows are read in `assess` and persisted in a journal list `retroactive_bindings`, not in the per-kind `attestations` dict, because `accept_attestations` keys one row per kind and demands `source_tips`; the persisted entry keeps composite id, decision id, digest, provenance (REQ-16) plus project root, task name and revision so later commands and the archive audit work without evidence (source: `scripts/phase-finalize.py` `accept_attestations`, specification Data Model single-use rule).
+- Archive audit and `inspect` without evidence → decisions are found by scanning journals under `.ai/context/finalization/*/journal.json` (source: specification Data Model single-use paragraph, `scripts/finalization_archive.py`).
+- Branchless retroactive binding → compute with `selected_snapshot(..., revision=<commit>)` (source: `scripts/scoped_verification_engine.py`).
+- Known limitation: a retroactive binding needs a journal to exist for it to persist, so `prepare` is the first persistence point and `inspect` before `prepare` reads the decision from `--evidence` only (source: specification REQ-13 and REQ-16).
+- Route reason → `flow: full` because this is a fresh verified delivery child and the gate fails on condition 1 (more than 3 files) before any inline contract is considered (source: `rules/contract-delivery.md → ## Child handoffs`).
+- flow: full — gate: 1fail 2fail 3fail 4pass (about 20 files; new invariants for criterion kinds and owner decision rule; changes behaviour of the shipped finalization helper; no schema or migration).
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-01a, T-01b, T-02, T-02a, T-02b, T-03, T-03a, T-03b, T-03c, T-03d, T-04, T-04a, T-04b, T-04c, T-05, T-06
+- composites: T-01 (T-01a, T-01b), T-02 (T-02a, T-02b), T-03 (T-03a, T-03b, T-03c, T-03d), T-04 (T-04a, T-04b, T-04c)
+
+## Subtask Progress
+
+[composite] T-01 | Criterion kinds authoring | rollup: in-progress | integration-validation: not-started
+  children: T-01a, T-01b
+  blocker: none
+  notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
+
+T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD b1966740; 16/16 tests green, TDD audit intact, 3 full-suite failures identical on clean main
+  working_dir: .
+  base_commit: d597909af1edb74589859b1dba8eb97d7de0d6d0
+  base_branch: main
+  branch: feat/acceptance-snapshot-pattern-check
+  target_files: scripts/lint-instructions.py, scripts/check-lint-instructions.py
+  blocker: none
+  notes:
+  notes: tdd: green output - AcceptanceCriterionSnapshotTests 16/16 OK in Docker; the full instruction suite shows 3 failures that are identical on pristine main (a separate fix is in flight); real-repository lint reports no criterion finding
+  notes: tdd: unit+smoke - 16 tests (24 subtest failures), AC coverage 3/3 (the real-repository false-positive criterion is checked by the lint run at implement time)
+  notes: tdd: red digest - AC-06 -> test_unmarked_id_range_fails_with_the_item_line, test_each_snapshot_pattern_fails, test_exactly_without_an_integer_is_not_a_snapshot, test_pinned_marker_accepts_the_same_text, test_measured_marker_with_a_path_accepts_the_same_text, test_scope_selection; AC-04 -> test_malformed_markers_fail, test_marker_bounds_accept_seven_and_forty_hex_characters, test_measured_marker_without_a_path_fails; edge -> test_absent_or_empty_criteria_section_passes, test_numbered_items_and_tables_are_not_scanned, test_fences_comments_and_other_sections_are_not_scanned, test_checkbox_and_star_items_are_scanned, test_continuation_lines_belong_to_the_item, test_each_item_reports_its_own_first_line, test_crlf_input_keeps_line_numbers
+  notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
+  notes: validation DONE - criteria 1 and 2 met by tests, criterion 3 met by smoke (no criterion finding; lint exit 1 is the stale-name finding already on main); verification: review T-01a check none — helper not used
+
+T-01b | Authoring rule and gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: .ai/principles/coding.md, templates/spec.md, workflows/spec-draft.md, workflows/discovery-decompose.md, scripts/check-lint-instructions.py
+  blocker: none
+  notes:
+
+[composite] T-02 | Binding by recorded revision | rollup: not-started | integration-validation: not-started
+  children: T-02a, T-02b
+  blocker: none
+  notes: Type 2: S2=2, S5=2; matching rule and option are separate components
+
+T-02a | Binding match rule | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-02b | Composite revision option | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+[composite] T-03 | Retroactive binding | rollup: not-started | integration-validation: not-started
+  children: T-03a, T-03b, T-03c, T-03d
+  blocker: none
+  notes: Type 2: S2=4, S5=4; authorization, branchless validation, journal fields and archive audit are separate components
+
+T-03a | Owner decision authorization | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-03b | Branchless revision binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-03c | Journal and result fields | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/phase-finalize.py, scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+T-03d | Archive audit binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
+  blocker: none
+  notes:
+
+[composite] T-04 | Workflow and policy text | rollup: not-started | integration-validation: not-started
+  children: T-04a, T-04b, T-04c
+  blocker: none
+  notes: Type 2: S2=3, S5=3; three documents with separate readers
+
+T-04a | Composite validation kinds | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: workflows/composite-validation.md, scripts/check-lint-instructions.py
+  blocker: none
+  notes:
+
+T-04b | Finalization retroactive prompt | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: workflows/finalization.md, scripts/check-finalization-workflow.py
+  blocker: none
+  notes:
+
+T-04c | Policy section | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: rules/contract-git-finalization.md, scripts/check-lint-instructions.py
+  blocker: none
+  notes:
+
+T-05 | Records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: .ai/adr/index.md, .ai/memory/architecture.md, .ai/specs/README.md, docs/USAGE.md
+  blocker: none
+  notes:
+
+T-06 | Coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/test-coverage-baseline.json
+  blocker: none
+  notes:
+
+
+## Model Selection
+selection: complete
+provider: anthropic (Claude Code session; workers spawned through the sub-agent tool)
+catalog: absent (`~/.config/orchestrail/model-catalog.md`); no refresh authorized
+source root: the Orchestrail checkout named by the delivery caller (`ORCHESTRAIL_HOME` was unset in this session)
+fallback: owner configuration `~/.config/orchestrail/model-fallback.json`: default `anthropic/claude-opus-5-5`, effort `high`
+support: unknown — exact identities, context windows and tool bounds of the worker tool not observed in this session
+economics: no qualified comparable-task cost evidence; `cost_comparisons` empty
+actual execution identity and effort: unobserved
+note: no model override is requested at spawn unless eligibility is independently established; composite rows stay blank
+- T-01a | model: `claude-opus-5-5` | confidence: preliminary | floor 3, no hard category | scores C3 A2 V3 R3 Ver4 Crit2 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: cb45f126374132d59642db543141c44bebb26238c9428c5b8b2eeab3098c3c7a
+  plan_row_sha256: 550b1ac45ae69cfe2af66ebf83a23be4eb694a80155506ce956f7e29ba9fd0ae
+- T-01b | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A2 V3 R2 Ver4 Crit2 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: b194efad1f88d6adbe32812a70c463a1545cc36fee51395040ee13a289d2a4f1
+  plan_row_sha256: c28b2d71949201ad66744b45a049605d8ccd7540f7202c73a1aee2a37092cc3d
+- T-02a | model: `claude-opus-5-5` | confidence: preliminary | floor 5, hard: core-invariant | scores C4 A2 V3 R4 Ver3 Crit4 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: a1e17e81e092f68cf1efaea3f93194da151d5c69ee3ed22573f1295af13100b3
+  plan_row_sha256: 5394167861a9d0208505247e5cc19b8e9d87f372cd743b67178d8084485cfd25
+- T-02b | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V2 R2 Ver4 Crit3 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: ddf238de2cd335b977606f591949b908fde01fec0ef4f822475f2b7298083e5e
+  plan_row_sha256: d0111e1ad64fc44117f1f800812e045dc67e86e23215ee4a627b7d00895959a5
+- T-03a | model: `claude-opus-5-5` | confidence: preliminary | floor 5, hard: security | scores C4 A3 V3 R5 Ver3 Crit5 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 142a58822aa5983ae3367d70e0dc32a1aa74fafe2d09d747b9ca9393d7131c0e
+  plan_row_sha256: 73210af7f1d6eaf1b4da0f253481e01f9aa4b4dbc1bd71b259829eeb347d5801
+- T-03b | model: `claude-opus-5-5` | confidence: preliminary | floor 5, hard: security | scores C4 A3 V3 R4 Ver3 Crit4 RW3 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: b7b038fc3ad9fbb2738a300b6e4b3e87178e1b94c10a38354deec85cc678c0f1
+  plan_row_sha256: 58fe5d1215563077eab14531284d9799edd478c63cffdfbd0b4f57cbbb3e0dfe
+- T-03c | model: `claude-opus-5-5` | confidence: preliminary | floor 3, no hard category | scores C3 A2 V3 R3 Ver4 Crit3 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: f972b2852fb2031124865213ea7ecfccab7c5fde7d72535ad421d63a373c3e35
+  plan_row_sha256: e91b6a434681300958bd999873ec3f2753d1924f9df2a68e634b83a968360464
+- T-03d | model: `claude-opus-5-5` | confidence: preliminary | floor 3, no hard category | scores C3 A2 V3 R3 Ver4 Crit3 RW2 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 7aa34c8c6ee5005d7ebb2cb48f4b86f3a8402f2433ef4a77f8e61ed0103f8e7a
+  plan_row_sha256: 7287c60abd943ea02d4a61b666cfd60e8dc0da4cb1ee0618f9465d9a3f07dc36
+- T-04a | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A2 V2 R2 Ver4 Crit2 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 510d04d9b19566a1461ba64dcdc46dd7fc1648fa630b7a14d6a0072fcd8508cc
+  plan_row_sha256: 44b287d461f0772ca03e8fad380ef330de0f1b6644ea62e787939295ce4d3d93
+- T-04b | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A2 V2 R2 Ver4 Crit3 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: de1ead536eb12a4ada9102d01e26de5afdb025bce53de7a9d330d21531403e60
+  plan_row_sha256: b521f24b4d731a351aa36be264178d6640ef1631c9e00067f2fefc4d7b87d3ea
+- T-04c | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A2 V2 R2 Ver4 Crit3 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 85365c580d2aad0f30d747831a1af387b8d933b1f235c7a1f37c6da5d07c3c31
+  plan_row_sha256: f7eaae92883203942ad6d89acd39ce1ee05d946ad5bc694f39a439a12e678769
+- T-05 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V3 R2 Ver4 Crit2 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 7afed782bd3bbde80c97c0a78b333f8c3f0669add8c29c482fc0e8c9686d93f3
+  plan_row_sha256: f1ca9c3e81f0afc7aa25f723ba5fc066d44566527f9c2cf34f3641f2b6fbe2b9
+- T-06 | model: `claude-opus-5-5` | confidence: preliminary | floor 2, no hard category | scores C2 A1 V2 R2 Ver3 Crit2 RW1 | reasoning: `high` (owner-configured fallback effort; support unverified) | actual: unknown
+  description_sha256: 4dd958ff7b489e8ab50aac1dc6b078bbcd44f2dcc2378348a4bace06acf2b673
+  plan_row_sha256: b47feacbb9e577b57ed5ac0d7ed60ceca90a161b6e83c0e40af7c218bcf7e3d7
+
+## Solution Design
+
+### Variants
+
+→ archived to state-archive.md
+
+### Decision
+Variant A. The recorded verdict is bound to a recorded revision; criteria are authored as invariants or explicitly marked pinned or measured; the owner decision is a dedicated evidence row persisted in the journal list `retroactive_bindings` (composite id, decision id, digest, provenance, plus project root, task name and revision so later commands and the archive audit resolve it without re-supplied evidence). The check lives in `scripts/lint-instructions.py` with tests in the standalone instruction suite, not in the frozen contract validator. The decomposition is six top-level subtasks, four of them composites, executed strictly in order.
+adr: provisional — see `.ai/adr/0048-task-036-delivery-bound-acceptance-evidence.md`
+
+### Scope
+#### In
+- Authoring rule with three criterion kinds, marker syntax, and the creation-time instruction check over the specification template and specifications numbered 036 or higher.
+- Binding acceptance by recorded revision for revision-bound composites, with distinct stale and not-authorized reasons.
+- Retroactive binding for recorded-repository composites with a recorded complete verdict, including owner decision validation, single use, review-marker rejection, owner-named commit for branchless composites, the `--composite-revision` option, result and journal fields, trust limitation and archive audit.
+- Workflow, policy, template and principle text; an ADR, architecture memory, specification index and the coverage baseline.
+#### Out
+- Closing task 029 and any edit of existing specifications, task descriptions or archived records.
+- Native-mode tasks, leaf review evidence and contract-check evidence, re-verification of measured criteria, the validator's frozen inventory, git-rails hook behaviour and deletion rules.
+
+### Rejected
+
+→ archived to state-archive.md
+
+### Off-limits
+- The helper starts no process other than `git` and executes no acceptance criterion at finalization.
+- `scripts/validate-contracts.sh` inventory, `scripts/test-set.json` and the existing finalization test expectations are not changed or weakened.
+- Native-mode tasks never receive a retroactive binding.
+- No existing specification, task description or archived record is edited, and `.ai/tasks/todo/task-029-*`, `.ai/context/finalization/` and `.claude/` are untouched.
+- Git-rails hook behaviour and branch and pull-request deletion rules are unchanged.
+
+### Invariants
+- Every binding written in the current format keeps its meaning, including a suffix-less binding of a branchless composite compared by strict equality with the subject computed from the current checkout.
+- A retroactive binding is accepted only with a matching single-use owner decision, no review marker anywhere in the state, a latest integration-validation note that begins `integration validation passed`, and a recorded-repository task; every other case blocks with `retroactive binding is not authorized`.
+- The subject of a revision-bound composite is a pure function of its recorded revision and selected paths, independent of later integration-branch commits.
+- A retroactive binding is always visible as a note with a provenance suffix and is reported with a trust limitation stating that its verdict was not re-verified.
+- The snapshot check scans only `templates/spec.md` and specifications numbered 036 or higher, and never task descriptions or completed specifications.
+- Every contract change starts with a failing check, then the canonical definition, then every reader, then the record.
+
+### Acceptance Criteria
+- A revision-bound composite whose last binding equals the subject computed from its recorded revision is accepted without executing any criterion, and the same digest results after the integration branch advances.
+- A last binding whose stripped part differs from the computed subject blocks with `composite-incomplete` and the stale reason.
+- The instruction lint fails an unmarked snapshot pattern or a malformed criterion marker in an in-scope specification and passes marked text and out-of-scope files.
+- A retroactive binding with a valid owner decision is accepted, listed in `retroactive_bindings`, recorded in the journal with composite id, decision id, digest and provenance, and accompanied by the not-re-verified trust limitation.
+- Every defect of the owner decision or of the composite's eligibility blocks with `retroactive binding is not authorized`.
+- A branchless composite binds only at an owner-named full commit reachable from the integration branch and descending from the recorded base, and `--composite-revision` prints the same digest the helper computes.
+- A task moved to the completed location with a retroactive binding passes the archive audit under the same rules.
+- The required anchors exist in the principles, workflows, policy rule, readiness gate, decomposition guidance and ADR index, and the runner's coverage comparison reports no violation.
+
+### Autonomous Decision
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| Variant A | 3 | 4 | 4 | 5 | 3 | 19 |
+| Variant B | 3 | 3 | 3 | 3 | 2 | 14 |
+| Variant C | 2 | 3 | 2 | 1 | 2 | 10 |
+
+**Winner:** Variant A — it satisfies the specification's fail-closed and no-execution targets, fits the existing journal and evidence conventions, and keeps every new rule directly testable with fixture repositories.
+**Anti-overengineering check:** passed — the one new structure (journal list `retroactive_bindings`) solves the current, concrete problem that the per-kind attestation dict cannot hold several single-use decisions without `source_tips`.
+**Evidence:** `.ai/principles/coding.md` (changing a contract; frozen validator inventory), `scripts/finalization_evidence.py` (`check_composite_bindings`, `composite_subject`), `scripts/phase-finalize.py` (`accept_attestations`, `response`, `prepare`), `scripts/finalization_archive.py` (journal scan), `scripts/scoped_verification_engine.py` (`selected_snapshot` revision support), specification decisions D-01 to D-03.
+
+## Improvement Proposals (T-01a)
+### Do Now
+None
+### Do Later
+- Authoring text: state that a measured marker needs a repository-relative path with a file extension.
+- Add an automated smoke test that runs the lint over the real repository and asserts no criterion finding.
+### Optional
+None
