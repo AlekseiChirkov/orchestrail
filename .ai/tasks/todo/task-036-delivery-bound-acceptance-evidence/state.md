@@ -4,8 +4,8 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
-- validation: not-started
+- execution: complete
+- validation: complete
 
 ## Task Analysis
 
@@ -32,7 +32,7 @@ flow: full
   blocker: none
   notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
   notes: integration validation passed - instruction suite 118 of 118 OK and repository lint exit 0 with no criterion finding on the combined tree (Docker); the authoring anchors exist once (coding principles heading, readiness gate check 5, decomposition phrase); a marker fixture was accepted and an unmarked snapshot flagged; the specification and the template are scanned and pass; no interface mismatch
-  notes: verification: integration T-01 subject_digest=sha256:a9b3a353e4cb6159916b0ddedd745225170a322e446ecb059a1cb7265256fa97 active_children=T-01a,T-01b
+  notes: verification: integration T-01 subject_digest=sha256:597719be7c3a785da3af2476551a8773b991cd4bc2668bf11dfaae98e7870458 active_children=T-01a,T-01b
   notes: verification: review T-01 integration none — unavailable
 
 T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -71,7 +71,7 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   blocker: none
   notes: Type 2: S2=2, S5=2; matching rule and option are separate components
   notes: integration validation passed - finalization suites 141, 95 and 28 tests green in Docker; an end-to-end probe on a branchless composite showed the binding printed at a named commit equals the matching rule result, stays identical after an unrelated commit and an edit of a selected file, is accepted with only git subprocesses, and misuse exits with usage errors
-  notes: verification: integration T-02 subject_digest=sha256:9df8536e944d8b9b52dd6605e0b5c8f318588f32d77d6cd2a7103ad70393e567 active_children=T-02a,T-02b
+  notes: verification: integration T-02 subject_digest=sha256:a752a83fde8a238ca1b36068a0f3e60734f92f07eee4aa8fc460f388e586fc66 active_children=T-02a,T-02b
   notes: verification: review T-02 integration none — unavailable
 
 T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -111,7 +111,7 @@ T-02b | Composite revision option | atomic-tests: green | atomic-execution: comp
   blocker: none
   notes: Type 2: S2=4, S5=4; authorization, branchless validation, journal fields and archive audit are separate components
   notes: integration validation passed - Docker: the finalization suites 185, 95, 28 and 9 tests OK; an end-to-end probe on a branchless composite showed the decision accepted by inspect at a named commit, prepare persisting the binding and keeping the decision out of the attestations with the not re-verified limitation, the archive audit passing from the persisted journal after the move, a second task with the same decision id refused, and a tampered digest, an unreachable revision or a missing journal refused at inspect, prepare and the audit; no interface mismatch between the children
-  notes: verification: integration T-03 subject_digest=sha256:6b001db6a76cfd563d5d8c6ba8c8a15ea7ca677ed3e35e00516ac5d65cc1ffa3 active_children=T-03a,T-03b,T-03c,T-03d
+  notes: verification: integration T-03 subject_digest=sha256:5b1aa6dc064c448c1aff316715097b5b11c8a36668c52c2fe3c10c172e14e425 active_children=T-03a,T-03b,T-03c,T-03d
   notes: verification: review T-03 integration none — unavailable
 
 T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
@@ -191,7 +191,7 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   blocker: none
   notes: Type 2: S2=3, S5=3; three documents with separate readers
   notes: integration validation passed - the criterion kinds section, the retroactive binding section and the policy section agree on commands, field names, eligibility, the three refusal reasons and the trust limitation, and every statement matches the evidence and finalization scripts; Docker: check-finalization-workflow 101 OK, check-finalization-safety 28 OK, the instruction lint reports no finding, the instruction suite shows only the known oracle pin drift failure; optional only: the policy and the two workflow sections do not cross-reference each other, the suffix-less sentence is not scoped to composites with a branch, the policy does not repeat the not re-verified limitation, and the composite validation guard treats a suffixed retroactive note as stale which is conservative
-  notes: verification: integration T-04 subject_digest=sha256:359d475b519906eb122ba22e7f49c896bb9d15f1e20853289fd242d557e7bef0 active_children=T-04a,T-04b,T-04c
+  notes: verification: integration T-04 subject_digest=sha256:052491ce41983ecf0ae99b5838180593f6a9272ffe04c9530df8ffe4716fd89d active_children=T-04a,T-04b,T-04c
   notes: verification: review T-04 integration none — unavailable
 
 T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
