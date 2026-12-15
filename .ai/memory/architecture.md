@@ -625,6 +625,13 @@ the standard-library engine `scripts/capture-output.py`; the standalone suite
 
 [Bounded tool output decision](../adr/0036-task-016-bounded-tool-output.md)
 
-## Delivery-bound acceptance evidence — planned (in flight)
+## Delivery-bound acceptance evidence
 
-Planned, not yet implemented: finalization accepts a composite's integration binding bound to the recorded revision without running criteria; a helper option that prints the binding at an owner-named commit for branchless composites; owner-approved retroactive bindings with a provenance suffix, persisted in a journal list and reported in the helper results; and an instruction check for criterion kinds (invariant, pinned, measured). The current snapshot above stays authoritative until delivery. Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (provisional).
+Finalization accepts a composite's recorded integration verdict only when its last binding note, with any provenance suffix removed, equals the subject computed from the recorded revision; the helper never runs a criterion and starts only `git` subprocesses. Contract surface:
+
+- `scripts/finalization_evidence.py` parses the optional provenance suffix (`provenance=retroactive decision=<id>`, plus `revision=<commit>` for a branchless composite) and matches bindings strictly or by suffix. The option `--composite-revision <full commit>` (valid only with `--composite-subject`) prints the binding of a branchless composite at an owner-named commit; the reader checks that the commit is reachable from the integration branch, descends from the recorded base and belongs to one repository. A native-mode task gains no retroactive binding.
+- A retroactive binding needs a single-use owner decision (an attestation row of kind `retroactive-binding`, with project root, task name, composites and subject digests) that is not reused across journals. Authorized decisions are persisted in the journal list `retroactive_bindings`, reported as `retroactive_bindings` in the helper and finalization coordinator results, kept out of the attestations dict, and accompanied by a trust limitation stating that the earlier verdict was not re-verified. The archive audit re-checks the persisted journal rows and fails closed.
+- Instruction check for criterion kinds: `scripts/lint-instructions.py` rejects unmarked snapshot patterns and malformed `[pinned @ <revision>]` or `[measured @ <revision>]` markers in the acceptance criteria of `templates/spec.md` and of specifications numbered 036 or higher. It lives in the standalone lint, not in the frozen validator inventory. Authoring rule: `.ai/principles/coding.md → Acceptance criterion kinds`; readers: the readiness gate, decomposition and `## Criterion kinds` in `workflows/composite-validation.md`.
+- Workflow and policy: `## Retroactive binding` in `workflows/finalization.md` and the section `## Delivery-bound acceptance evidence` of the Git finalization rule; the deletion rules are unchanged.
+
+Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (provisional).

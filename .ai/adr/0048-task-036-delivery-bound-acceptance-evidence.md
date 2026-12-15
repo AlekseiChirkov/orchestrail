@@ -12,7 +12,7 @@ Provisional
 
 - Task: 036 (`.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/`)
 - Related pull request: not recorded
-- Related files: `scripts/finalization_evidence.py`, `scripts/phase-finalize.py`, `scripts/lint-instructions.py`, `scripts/check-phase-finalize.py`, `scripts/check-lint-instructions.py`, `workflows/composite-validation.md`, `workflows/finalization.md`, `rules/contract-git-finalization.md`
+- Related files: `scripts/finalization_evidence.py`, `scripts/phase-finalize.py`, `scripts/lint-instructions.py`, `scripts/check-phase-finalize.py`, `scripts/check-lint-instructions.py`, `workflows/composite-validation.md`, `workflows/finalization.md`, `rules/contract-git-finalization.md`, `.ai/principles/coding.md`, `templates/spec.md`, `.ai/memory/architecture.md`
 
 ## Summary
 
@@ -44,16 +44,16 @@ Fail-closed finalization independent of later integration-branch commits.
 ### Decision 2: Retroactive binding with owner confirmation
 
 **What was decided:**
-A recorded-repository composite with a recorded complete verdict, no binding and no review marker may carry a binding with a provenance suffix, authorized by a single-use owner decision persisted in the journal list `retroactive_bindings`. A branchless composite needs an owner-named commit reachable from the integration branch and descending from its recorded base.
+A recorded-repository composite with a recorded complete verdict, no binding and no review marker may carry a binding with a provenance suffix (`provenance=retroactive decision=<id>`, plus `revision=<commit>` for a branchless composite), authorized by a single-use owner decision (an attestation row of kind `retroactive-binding`) that cannot be reused across journals. Authorized decisions are persisted in the journal list `retroactive_bindings` and reported under that name in the helper and coordinator results. A branchless composite is bound at an owner-named commit passed with the helper option `--composite-revision`; the commit must be reachable from the integration branch, descend from the recorded base and belong to one repository. Native-mode tasks gain no retroactive binding. The archive audit re-checks the persisted journal rows.
 
 **Why:**
-Keeps finalization fail-closed while allowing closure of tasks validated before the binding format existed. The per-kind attestation dict cannot hold several single-use decisions without `source_tips`.
+Keeps finalization fail-closed while allowing closure of tasks validated before the binding format existed. The per-kind attestations dict cannot hold several single-use decisions without `source_tips`, so the shipped design stores decisions in the journal list and keeps them out of the attestations dict.
 
 **Alternatives:**
 Decision stored as an attestation kind (rejected for the reasons above); warning-only handling (does not prevent recurrence).
 
 **Consequences:**
-A visible provenance suffix and a trust limitation record that the verdict was not re-verified.
+A visible provenance suffix and a trust limitation in the results record that the verdict was not re-verified.
 
 **Related files:**
 - `scripts/phase-finalize.py`
@@ -61,7 +61,7 @@ A visible provenance suffix and a trust limitation record that the verdict was n
 ### Decision 3: Criterion kinds enforced at creation time in the instruction suite
 
 **What was decided:**
-Criteria are invariant, pinned (`[pinned @ <revision token>]`) or measured (`[measured @ <revision token>]` with a record path); the lint rejects unmarked snapshot patterns and malformed markers in `templates/spec.md` and specifications numbered 036 or higher.
+Criteria are invariant, pinned (`[pinned @ <revision token>]`) or measured (`[measured @ <revision token>]` with a record path); the check in `scripts/lint-instructions.py` rejects unmarked snapshot patterns and malformed markers in the acceptance criteria of `templates/spec.md` and specifications numbered 036 or higher. The authoring rule is `Acceptance criterion kinds` in the coding principles; the readiness gate, decomposition and the composite-validation workflow read it.
 
 **Why:**
 The principles freeze the contract validator's inventory and direct instruction contracts to the standalone suite.
@@ -85,11 +85,11 @@ Re-verifying criteria on the recorded revision; excluding legacy tasks from the 
 
 ## Implications for Future Work
 
-Leaf review evidence and native-format bindings of branchless composites remain tree-based and may need a follow-up.
+Promotion of this record from provisional status belongs to the validation phase. Leaf review evidence and native-format bindings of branchless composites remain tree-based and may need a follow-up.
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Implemented and covered by the instruction suite and the finalization helper suites; independent validation and promotion of this record are pending. The instruction suite shows one known failure unrelated to this change (the frozen validator oracle pin drift), to be re-pinned in a later step.
 
 ## References
 
