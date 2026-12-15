@@ -109,7 +109,8 @@ or asks for approval; continue and mention the unavailable telemetry once. Read 
    or unavailable reads → **stop**: report the exact missing evidence; any fetch is a
    separately visible, targeted command, followed by fresh inspection.
 
-2. **Prepare durable recovery.** Run internal `prepare <target> --root <root> --authorize
+2. **Prepare durable recovery.** A composite blocked only for missing integration evidence follows
+   `## Retroactive binding`. Run internal `prepare <target> --root <root> --authorize
    --expected-revision absent|<actual-journal-sha256>` (plus existing evidence if supplied).
    Invocation supplies `--authorize` only for this task. Reuse the returned stable journal
    path and actual revision on every subsequent write. `recovery-required` is incomplete:
@@ -240,3 +241,32 @@ and deployment independently. State fresh versus reused evidence and optional to
 limitations. Announce complete only after helper `finish` returns `complete: true` and the
 persisted `finalization: complete` marker verifies. Otherwise name the blocker, preserved
 resources, exact recovery commands and `/finalization <same-target>` rerun. Then **stop**.
+
+## Retroactive binding
+
+Applies only when the helper blocks a composite with `composite-incomplete` because it lacks
+current integration evidence and the composite is eligible: a recorded complete verdict, no binding
+note and no review marker. A native-mode task, a composite with a binding or marker, and any other
+blocker never reach this prompt.
+
+1. **Compute.** Run the helper with `--composite-subject <id>` for each eligible composite. For a
+   branchless composite also pass `--composite-revision <full 40-character commit>` naming the
+   commit to bind. Read the computed digests from its output; never compute them by hand.
+2. **Ask the owner.** Show the task, the composite ids, the latest integration-validation note of
+   each, the recorded revision (for a branchless composite, the commit to bind with its subject
+   line and commit date), and the computed digests. State that the earlier verdict is not
+   re-verified: the binding only attaches the current subject to the recorded verdict.
+3. **Require an explicit yes.** Accept only an explicit yes from the owner in this invocation,
+   given before writing any decision row or state note.
+   Anything else, or silence, means the workflow stops and writes nothing. It never fabricates a
+   decision, infers consent or reuses an earlier one.
+4. **Write after yes.** Only then generate a fresh random 32 lowercase hexadecimal decision id and
+   add to the evidence file a `retroactive-binding` row with `id`, `project_root`, `task_name`,
+   `composites` (each `id`, `subject_digest` and, for a branchless composite, `revision`),
+   `observed_at` (ISO-8601 UTC) and `provenance`. Append the state note
+   `verification: integration <id> subject_digest=<digest> active_children=<ids> provenance=retroactive decision=<decision id>`
+   plus ` revision=<full commit>` for a branchless composite. Rerun `prepare` or `inspect` with
+   the evidence and continue at Execution step 2.
+
+Report each decision id written, or that none was written. If the owner declined, the invocation
+ends here with the blocker and the same rerun command reported.
