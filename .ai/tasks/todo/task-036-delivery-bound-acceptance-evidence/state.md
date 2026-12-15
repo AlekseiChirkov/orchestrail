@@ -207,11 +207,23 @@ T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: com
   notes: note: the stale name finding of the archive audit fixture line was fixed by the orchestrator in a separate commit (b5088bd9) by recording the retained literal, as done for the delivery closure fixture
   notes: validation DONE - criteria met by workflow text and tests; the criterion kinds section cross-references the coding principles without restating it; the guard reports a matching binding as current and needs explicit owner confirmation to re-run; the retained names row is correct and minimal; optional: step 1 lacks a pinned and measured exemption clause, the cross-reference lacks the path prefix, a cosmetic line wrap; verification: review T-04a check none — unavailable
 
-T-04b | Finalization retroactive prompt | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 9ab204af; 101 workflow tests and lint green, only the known oracle pin drift failure remains; both important findings fixed test-first; TDD audit intact
+  working_dir: .
+  base_commit: 15121167a67e99448ee62f0f8b2fa84ca99e1b42
+  base_branch: feat/composite-validation-criterion-kinds
+  branch: feat/finalization-retroactive-binding-prompt
   target_files: workflows/finalization.md, scripts/check-finalization-workflow.py
   blocker: none
   notes:
+  notes: tdd: contract - 3 tests, AC coverage 1/1
+  notes: tdd: red digest - prompt content and explicit yes -> test_retroactive_binding_section_names_prompt_content_and_requires_explicit_yes, test_execution_steps_reference_the_retroactive_binding_section; edge -> test_retroactive_binding_heading_is_required_by_the_checker
+  notes: tdd: red output - Docker run of the three named tests of check-finalization-workflow.py: Ran 3 tests, FAILED (failures=3); the workflow has no retroactive binding section and the execution steps do not reference it; no import or collection error
+  notes: tdd: green output - Docker runs: check-finalization-workflow 98 OK, the instruction lint reports no finding, the full instruction suite has the one known oracle pin drift failure identical to the baseline
+  notes: note: the section carries no bold stop marker because the protected line inventory pins those lines; the invocation ends instead
+  notes: validation NEEDS WORK (first pass on HEAD a30d4a44) - the criterion was met; two important accuracy findings: the decision row omitted its kind and its placement in the attestations array, and the compute step named the helper without the evidence reader script and the state path argument; optional findings folded in
+  notes: tdd: contract - 3 tests added after the validator findings (new tests, none amended): test_retroactive_binding_names_the_exact_reader_command_and_evidence_placement, test_retroactive_binding_states_commit_choice_and_random_id_mechanism, test_retroactive_binding_section_carries_no_bold_stop_marker (guard, green on arrival); red output - two of the three failed because the command form and the commit choice text were absent from the section (commit bb9c8e47); fix commit 75d46abd; green output - check-finalization-workflow 101 OK, the instruction lint clean, the one known oracle pin drift failure
+  notes: validation DONE (second pass) - the criterion is met; the reader command, the decision row kind in the attestations and the note form were verified against the evidence script; verification: review T-04b check none — unavailable
 
 T-04c | Policy section | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -414,3 +426,11 @@ None
 None
 ### Optional
 - Add a one-clause pointer in step 1 that pinned and measured criteria follow the criterion kinds section; write the cross-reference with the principles path prefix; re-flow the hard line wrap.
+
+## Improvement Proposals (T-04b)
+### Do Now
+None
+### Do Later
+- Put the decision row schema and the single-use rule into the canonical policy section, because the finalization script header does not document the row.
+### Optional
+- The heading removal test only exercises a fixture string and not the checker.

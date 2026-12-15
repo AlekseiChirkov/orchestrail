@@ -109,7 +109,8 @@ or asks for approval; continue and mention the unavailable telemetry once. Read 
    or unavailable reads → **stop**: report the exact missing evidence; any fetch is a
    separately visible, targeted command, followed by fresh inspection.
 
-2. **Prepare durable recovery.** Run internal `prepare <target> --root <root> --authorize
+2. **Prepare durable recovery.** A composite blocked only for missing integration evidence follows
+   `## Retroactive binding`. Run internal `prepare <target> --root <root> --authorize
    --expected-revision absent|<actual-journal-sha256>` (plus existing evidence if supplied).
    Invocation supplies `--authorize` only for this task. Reuse the returned stable journal
    path and actual revision on every subsequent write. `recovery-required` is incomplete:
@@ -240,3 +241,35 @@ and deployment independently. State fresh versus reused evidence and optional to
 limitations. Announce complete only after helper `finish` returns `complete: true` and the
 persisted `finalization: complete` marker verifies. Otherwise name the blocker, preserved
 resources, exact recovery commands and `/finalization <same-target>` rerun. Then **stop**.
+
+## Retroactive binding
+
+Applies only when the helper blocks a composite with `composite-incomplete` because it lacks
+current integration evidence and the composite is eligible: a recorded complete verdict, no binding
+note and no review marker. A native-mode task, a composite with a binding or marker, and any other
+blocker never reach this prompt.
+
+1. **Compute.** Resolve `SOURCE_ROOT` as in `## Context Bootstrap`, then for each eligible composite run
+   `python3 -B "$SOURCE_ROOT/scripts/finalization_evidence.py" "<task-directory>/state.md" --composite-subject <composite-id>`.
+   For a branchless composite add `--composite-revision <full commit>`: the owner chooses the commit
+   to bind, and the reader later checks that it descends from the recorded base and is reachable from
+   the integration branch; a branchless composite must span one owning repository. Read the computed
+   digests from the output; never compute them by hand.
+2. **Ask the owner.** Show the task, the composite ids, the latest integration-validation note of
+   each, the recorded revision (for a branchless composite, the commit to bind with its subject
+   line and commit date), and the computed digests. State that the earlier verdict is not
+   re-verified: the binding only attaches the current subject to the recorded verdict.
+3. **Require an explicit yes.** Accept only an explicit yes from the owner in this invocation,
+   given before writing any decision row or state note. Anything else, or silence, means the
+   workflow writes nothing. It never fabricates a decision, infers consent or reuses an earlier one.
+4. **Write after yes.** Only then generate a fresh random 32 lowercase hexadecimal decision id, for
+   example `python3 -c "import secrets; print(secrets.token_hex(16))"`. Add to the `attestations`
+   array of the evidence JSON a row with `"kind": "retroactive-binding"` and the fields `id` (the
+   decision id), `project_root`, `task_name`, `composites` (each `id`, `subject_digest` and, for a
+   branchless composite, `revision`), `observed_at` (ISO-8601 UTC) and `provenance`. Append the state note
+   `verification: integration <id> subject_digest=<digest> active_children=<ids> provenance=retroactive decision=<decision id>`
+   plus ` revision=<full commit>` for a branchless composite. Rerun `prepare` or `inspect` with
+   the evidence and continue at Execution step 2.
+
+Report each decision id written, or that none was written. If the owner declined, the invocation
+ends here with the blocker and the same rerun command reported.
