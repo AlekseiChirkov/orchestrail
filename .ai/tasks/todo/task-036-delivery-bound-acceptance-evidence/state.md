@@ -1,6 +1,7 @@
 spec_path: .ai/specs/036-delivery-bound-acceptance-evidence.md
 contract_version: 0.9.0
 flow: full
+base_branch: main
 
 ## Phases
 - discovery: complete
@@ -452,6 +453,9 @@ None
 fixes-created: complete
 fixes-count: 0
 Created: none
+
+## Final Verification
+verification-record: {"observed_at":"2026-12-15T20:20:00+06:00","provenance":"Orchestrator-run suites in a throwaway Linux container on a clean clone of the delivery tip; an independent task-level validator ran the instruction and finalization suites on the previous tip","coverage":"instruction lint suite, finalization coordinator, finalization workflow, finalization safety, delivery closure and validator oracle suites on the delivery tip; the refreshed coverage baseline compared clean against the full sequential report; the complete contract validator shows the same five failing checks on main and on the tip, so it is not recorded as a passing command","source_tips":{".":"9c3288f350a5c1670f907b4cffd6f1501ed51000"},"commands":[{"argv":["python3","-B","scripts/check-lint-instructions.py","scripts/check-phase-finalize.py","scripts/check-finalization-workflow.py","scripts/check-finalization-safety.py","scripts/check-delivery-closure.py","tests/validator-runtime-oracle.py"],"exit_code":0,"stdout":"lint-instructions 131 OK; phase-finalize 185 OK; finalization-workflow 101 OK; finalization-safety 28 OK; delivery-closure 9 OK; validator-runtime-oracle 27 OK (each suite exit 0)","stderr":""}]}
 
 ## Improvement Proposals (T-01a)
 ### Do Now
