@@ -1956,6 +1956,25 @@ class InstructionContracts(unittest.TestCase):
         self.assertNotEqual(workflow, removed)
         self.assertEqual(0, removed.count('\n## Retroactive binding\n'))
 
+    def test_retroactive_binding_names_the_exact_reader_command_and_evidence_placement(self) -> None:
+        section = self.retroactive_section()
+        for needed in ('python3 -B "$SOURCE_ROOT/scripts/finalization_evidence.py" "<task-directory>/state.md" --composite-subject <composite-id>',
+                       '--composite-revision <full commit>',
+                       '"kind": "retroactive-binding"', '`attestations` array',
+                       '`id`', '`project_root`', '`task_name`', '`composites`', '`subject_digest`',
+                       '`revision`', '`observed_at`', '`provenance`'):
+            self.assertIn(needed, section)
+
+    def test_retroactive_binding_states_commit_choice_and_random_id_mechanism(self) -> None:
+        section = self.retroactive_section()
+        for needed in ('the owner chooses the commit', 'descends from the recorded base',
+                       'reachable from the integration branch', 'one owning repository',
+                       'secrets.token_hex(16)'):
+            self.assertIn(needed, section)
+
+    def test_retroactive_binding_section_carries_no_bold_stop_marker(self) -> None:
+        self.assertNotIn('**stop**', self.retroactive_section())
+
 
 if __name__ == '__main__':
     suite = unittest.TestSuite()
