@@ -2955,5 +2955,58 @@ class MigrationEvidenceContract(unittest.TestCase):
                 self.assertNotRegex(current(path), r"\b(?:phase|phase-atomic|pae|pav)-\*")
 
 
+class CriterionAuthoringAnchorTests(unittest.TestCase):
+    CODING = ".ai/principles/coding.md"
+    HEADING = "### Acceptance criterion kinds"
+    GATE = ("workflows/spec-draft.md", "no unmarked snapshot pattern")
+    GUIDANCE = ("workflows/discovery-decompose.md", "declares its kind")
+    MARKER = re.compile(r"\[(?:pinned|measured) @ [0-9A-Fa-f]{7,40}\]")
+
+    @staticmethod
+    def flat(text: str) -> str:
+        return " ".join(text.split())
+
+    @classmethod
+    def has_anchor(cls, text: str, anchor: str) -> bool:
+        return cls.flat(anchor) in cls.flat(text)
+
+    def test_anchor_matching_survives_line_wrapping_and_detects_removal(self) -> None:
+        self.assertTrue(self.has_anchor("the gate has no unmarked\nsnapshot pattern left", self.GATE[1]))
+        self.assertFalse(self.has_anchor("the gate has no snapshot pattern left", self.GATE[1]))
+
+    def test_coding_principles_define_the_criterion_kinds_once(self) -> None:
+        text = current(self.CODING)
+        self.assertEqual(text.count(self.HEADING), 1)
+        body = section(text, self.HEADING)
+        for term in ("invariant", "pinned", "measured", "[pinned @ <hex>]", "[measured @ <hex>]",
+                     "repository-relative", "file extension", "creation"):
+            with self.subTest(term=term):
+                self.assertIn(term, body)
+
+    def test_spec_draft_gate_requires_no_unmarked_snapshot_pattern(self) -> None:
+        path, anchor = self.GATE
+        self.assertTrue(self.has_anchor(current(path), anchor))
+
+    def test_decompose_composite_guidance_requires_declared_kind(self) -> None:
+        path, anchor = self.GUIDANCE
+        self.assertTrue(self.has_anchor(current(path), anchor))
+
+    def test_template_has_a_marker_example_the_check_accepts(self) -> None:
+        template = current("templates/spec.md")
+        criteria = section(template, "## Acceptance Criteria")
+        self.assertRegex(criteria, self.MARKER)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            (root / "templates").mkdir(parents=True)
+            (root / "templates/spec.md").write_bytes(template.encode("utf-8"))
+            environment = {**os.environ, "HOME": directory, "XDG_CONFIG_HOME": directory,
+                           "XDG_STATE_HOME": directory}
+            result = subprocess.run([sys.executable, "-I", str(CHECKER), "--root", str(root)],
+                                    cwd=directory, env=environment, capture_output=True, text=True,
+                                    check=False, timeout=CHECKER_TIMEOUT)
+        findings = [line for line in result.stdout.splitlines() if line.startswith("criterion-")]
+        self.assertEqual(findings, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
