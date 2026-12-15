@@ -111,11 +111,22 @@ T-02b | Composite revision option | atomic-tests: green | atomic-execution: comp
   blocker: none
   notes: Type 2: S2=4, S5=4; authorization, branchless validation, journal fields and archive audit are separate components
 
-T-03a | Owner decision authorization | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - evidence rows threaded through the validation checks; a separate review marker predicate; an owner decision with project, task, composite digest, latest pass note, no review marker, non-native mode and cross-journal single use authorizes a suffixed binding of a revision-bound composite; every doubtful case is refused
+  working_dir: .
+  base_commit: 93838798f8dd00f651677f1894f58448252eea38
+  base_branch: feat/composite-revision-option
+  branch: feat/retroactive-binding-authorization
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: unit+integration - 22 new tests, AC coverage 4/4
+  notes: tdd: red digest - AC-08 -> test_a_matching_owner_decision_authorizes_the_retroactive_binding, test_the_decision_is_threaded_through_validation_and_its_details; AC-09 -> test_a_missing_decision_blocks_the_retroactive_binding, test_every_decision_defect_blocks_the_retroactive_binding, test_a_decision_in_a_row_that_is_not_an_object_never_authorizes, test_an_unrelated_attestation_never_authorizes_a_retroactive_binding, test_a_native_mode_task_never_receives_a_retroactive_binding, test_the_latest_integration_validation_note_must_be_a_pass, test_a_decision_id_used_by_another_tasks_journal_blocks_the_binding, test_a_decision_id_used_by_another_completed_task_blocks_the_binding, test_a_branchless_composite_decision_without_a_revision_is_not_authorized; AC-10 -> test_a_review_marker_anywhere_in_the_state_blocks_the_retroactive_binding, test_the_review_marker_predicate_excludes_integration_bindings_and_keeps_the_old_one; retry -> test_the_same_tasks_journal_may_repeat_the_decision_id, test_the_same_tasks_journal_after_its_move_to_the_completed_location_may_repeat_the_decision, test_other_journals_that_do_not_hold_the_decision_id_do_not_block; edge -> test_two_composites_where_one_is_unauthorized_name_the_unauthorized_one, test_each_nested_composite_needs_its_own_integration_validation_note
+  notes: tdd: red output - Docker run of check-phase-finalize.py: Ran 158 tests, FAILED (failures=2, errors=43); unexpected evidence keyword in three functions, missing review marker predicate, and the two amended assertions failing on the reason text; each negative test first asserts a positive control so none passes vacuously
+  notes: tdd: test amended - test_suffixed_binding_without_authorization_is_not_accepted and test_the_last_binding_decides_between_suffixed_and_suffixless_notes now expect the reason naming the composite (Composite T-02 retroactive binding is not authorized), as every other helper reason names its composite; still exact equality, recorded before implementation
+  notes: tdd: green output - Docker runs: check-phase-finalize 159 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
+  notes: tdd: test amended - test_a_review_marker_anywhere_in_the_state_blocks_the_retroactive_binding expects the existing blocked review refusal for a blocked marker in the composite notes only, because that check refuses first; other markers unchanged (commit 3afe469d)
+  notes: later leaves: the prepare step must accept the retroactive-binding evidence kind and persist the decision in the journal list; validator-runtime pins are re-pinned once by a later leaf
 
 T-03b | Branchless revision binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
