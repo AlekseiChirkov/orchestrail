@@ -979,14 +979,16 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         (self.task / 'state.md').write_text(text)
         return text
 
-    def binding_refusal(self) -> str | None:
+    def binding_refusal(self, rows: dict | None = None, **options: object) -> str | None:
         import finalization_evidence as evidence
         from finalization_support import Refusal
 
         state = (self.task / 'state.md').read_text()
         items = evidence.blocks(state)
+        if rows is not None:
+            options['evidence'] = rows
         try:
-            evidence.check_composite_bindings(self.root, self.task, state, items, set())
+            evidence.check_composite_bindings(self.root, self.task, state, items, set(), **options)
         except Refusal as error:
             self.assertEqual('composite-incomplete', error.check)
             return error.reason
@@ -1048,7 +1050,7 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
 
     def test_suffixed_binding_without_authorization_is_not_accepted(self) -> None:
         self.bound_composite(notes=('{binding}' + self.SUFFIX,))
-        self.assertEqual('retroactive binding is not authorized', self.binding_refusal())
+        self.assertEqual('Composite T-02 retroactive binding is not authorized', self.binding_refusal())
         self.blocked(self.call(), 'composite-incomplete')
 
     def test_suffixed_binding_with_changed_stripped_part_is_stale(self) -> None:
@@ -1061,7 +1063,267 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.bound_composite(notes=('{binding}' + self.SUFFIX, '{binding}'))
         self.assertIsNone(self.binding_refusal())
         self.bound_composite(notes=('{binding}', '{binding}' + self.SUFFIX))
-        self.assertEqual('retroactive binding is not authorized', self.binding_refusal())
+        self.assertEqual('Composite T-02 retroactive binding is not authorized', self.binding_refusal())
+
+    DECISION = 'a1' * 16
+    NOT_AUTHORIZED = 'retroactive binding is not authorized'
+    PASSED = 'integration validation passed — fixture checks on the combined tree'
+
+    def retro_composite(self, *, branch: bool = True, passed: tuple[str, ...] = (PASSED,)) -> None:
+        self.bound_composite(branch=branch, notes=(*passed, '{binding}' + self.SUFFIX))
+
+    def decision(self, **changes: object) -> dict:
+        digest = self.binding.split('subject_digest=')[1].split(' ')[0]
+        row = {'kind': 'retroactive-binding', 'id': self.DECISION, 'project_root': str(self.root),
+               'task_name': self.task.name, 'composites': [{'id': 'T-02', 'subject_digest': digest}],
+               'observed_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+               'provenance': 'owner confirmed the retroactive binding in the session'}
+        row.update(changes)
+        return row
+
+    def decided(self, **changes: object) -> dict:
+        return {'schema_version': 1, 'attestations': [self.decision(**changes)]}
+
+    def write_journal(self, name: str, ids: tuple[str, ...], *, location: str = 'todo') -> Path:
+        from finalization_archive import identity, journal_path
+
+        original = self.root / '.ai/tasks/todo' / name
+        current = self.root / '.ai/tasks' / location / name
+        key = identity(self.root, original)
+        path = journal_path(self.root, key)
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            'schema_version': 1, 'project_root': str(self.root), 'id': key, 'task_original': str(original),
+            'task_current': str(current), 'spec_original': str(self.spec), 'spec_current': str(self.spec),
+            'snapshot_path': str(path.parent / 'snapshot'), 'repositories': [], 'actions': [],
+            'authorization': {'invocation': 'phase-finalize', 'task_path': str(original), 'cleanup': True},
+            'retroactive_bindings': [{'composite': 'T-02', 'decision': identifier,
+                                      'subject_digest': 'sha256:' + 'e' * 64} for identifier in ids]}))
+        return path
+
+    def assert_only_defect_blocks(self, defect: object, **options: object) -> None:
+        """The same fixture is accepted with a valid decision, so the named defect is the sole cause."""
+        self.assertIsNone(self.binding_refusal(self.decided(), **options), 'control: a valid decision is accepted')
+        refusal = self.binding_refusal(defect, **options) if isinstance(defect, dict) else None
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, refusal)
+
+    def test_a_matching_owner_decision_authorizes_the_retroactive_binding(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.assertEqual('ready', self.call()['status'])
+
+    def test_the_decision_is_threaded_through_validation_and_its_details(self) -> None:
+        import finalization_evidence as evidence
+        from finalization_support import Refusal
+
+        self.retro_composite()
+        state = (self.task / 'state.md').read_text()
+        rows = self.decided()
+        for function in (evidence.validation, evidence.validation_details):
+            with self.subTest(function=function.__name__):
+                function(state, self.task, canonical=False, before_completion=False, archive_audit=False, evidence=rows)
+                with self.assertRaises(Refusal) as refused:
+                    function(state, self.task, canonical=False, before_completion=False, archive_audit=False)
+                self.assertIn(self.NOT_AUTHORIZED, refused.exception.reason)
+
+    def test_a_missing_decision_blocks_the_retroactive_binding(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        for rows in (None, {'schema_version': 1, 'attestations': []}):
+            with self.subTest(rows=rows):
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(rows))
+        self.put_evidence(attestations=[])
+        result = self.call()
+        self.blocked(result, 'composite-incomplete')
+        self.assertIn(self.NOT_AUTHORIZED, [item['reason'] for item in result['failures']][0])
+
+    def test_every_decision_defect_blocks_the_retroactive_binding(self) -> None:
+        self.retro_composite()
+        digest = self.decision()['composites'][0]['subject_digest']
+        defects = {
+            'other task name': {'task_name': 'task-other'},
+            'task name by location': {'task_name': '.ai/tasks/todo/' + self.task.name},
+            'other project root': {'project_root': str(self.root / 'elsewhere')},
+            'other composite': {'composites': [{'id': 'T-09', 'subject_digest': digest}]},
+            'different digest': {'composites': [{'id': 'T-02', 'subject_digest': 'sha256:' + '0' * 64}]},
+            'no composites': {'composites': []},
+            'composites not a list': {'composites': {'id': 'T-02', 'subject_digest': digest}},
+            'other kind': {'kind': 'knowledge'},
+            'uppercase id': {'id': self.DECISION.upper()},
+            'other id': {'id': 'b2' * 16},
+            'short id': {'id': self.DECISION[:-1]},
+            'empty provenance': {'provenance': '   '},
+            'missing provenance': {'provenance': None},
+            'undated observation': {'observed_at': 'yesterday'},
+            'observation without a zone': {'observed_at': '2026-01-01T00:00:00'},
+        }
+        for label, changes in defects.items():
+            with self.subTest(defect=label):
+                self.assert_only_defect_blocks(self.decided(**changes))
+
+    def test_a_decision_in_a_row_that_is_not_an_object_never_authorizes(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        for junk in ('text', 7, None, ['retroactive-binding']):
+            with self.subTest(junk=junk):
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED,
+                                 self.binding_refusal({'schema_version': 1, 'attestations': [junk]}))
+
+    def test_a_native_mode_task_never_receives_a_retroactive_binding(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided(), native=False), 'control: recorded repository mode')
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided(), native=True))
+
+    def test_the_latest_integration_validation_note_must_be_a_pass(self) -> None:
+        for label, notes in {
+            'needs work after a pass': (self.PASSED, 'integration validation NEEDS WORK — criterion unmet'),
+            'due after a pass': (self.PASSED, 'integration validation due (description holds ## Acceptance Criteria)'),
+            'only needs work': ('integration validation NEEDS WORK — criterion unmet',),
+            'no integration validation note': (),
+            'a pass that does not begin the note': ('children passed; the integration validation passed later',),
+        }.items():
+            with self.subTest(label=label):
+                self.retro_composite(passed=notes)
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+        self.retro_composite(passed=('integration validation NEEDS WORK — criterion unmet', self.PASSED))
+        self.assertIsNone(self.binding_refusal(self.decided()), 'a later pass supersedes an earlier failure')
+
+    def test_a_review_marker_anywhere_in_the_state_blocks_the_retroactive_binding(self) -> None:
+        import finalization_evidence as evidence
+
+        self.retro_composite()
+        control = self.state_text_now()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        for marker in ('verification: review T-02 integration none — blocked',
+                       'verification: review T-02 integration none', 'verification: withdrawn T-02 integration none'):
+            with self.subTest(marker=marker, place='composite notes'):
+                self.set_notes_text(control.replace('integration validation passed', marker + '; integration validation passed', 1))
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+            with self.subTest(marker=marker, place='leaf notes'):
+                self.set_notes_text(control.replace('notes: tdd: red digest', 'notes: ' + marker + '; tdd: red digest', 1))
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+        self.set_notes_text(control)
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.assertFalse(evidence.state_holds_review_marker(control))
+
+    def state_text_now(self) -> str:
+        return (self.task / 'state.md').read_text()
+
+    def set_notes_text(self, text: str) -> None:
+        (self.task / 'state.md').write_text(text)
+
+    def test_the_review_marker_predicate_excludes_integration_bindings_and_keeps_the_old_one(self) -> None:
+        import finalization_evidence as evidence
+
+        binding = 'verification: integration T-02 subject_digest=sha256:' + 'b' * 64 + ' active_children=T-01'
+        for text, review, legacy in (
+                ('  notes: ' + binding, False, True),
+                ('  notes: verification: review T-02 integration none', True, True),
+                ('  notes: verification: withdrawn T-02 integration none', True, True),
+                ('  notes: integration validation passed', False, False),
+                ('  notes: verification: reviewer notes', False, False),
+                ('  notes: x; verification: integration T-02 y; verification: review T-02 z', True, True)):
+            with self.subTest(text=text):
+                self.assertEqual(review, evidence.state_holds_review_marker(text))
+                self.assertEqual(legacy, evidence.has_review_markers(text))
+
+    def test_a_decision_id_used_by_another_tasks_journal_blocks_the_binding(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.write_journal('task-other', (self.DECISION,))
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+        self.put_evidence(attestations=[self.decision()])
+        self.blocked(self.call(), 'composite-incomplete')
+
+    def test_a_decision_id_used_by_another_completed_task_blocks_the_binding(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.write_journal('task-other', ('c3' * 16, self.DECISION), location='completed')
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+
+    def test_the_same_tasks_journal_may_repeat_the_decision_id(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.write_journal(self.task.name, (self.DECISION,))
+        self.assertIsNone(self.binding_refusal(self.decided()), 'a retried finalization repeats its decision')
+
+    def test_the_same_tasks_journal_after_its_move_to_the_completed_location_may_repeat_the_decision(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.write_journal(self.task.name, (self.DECISION,), location='completed')
+        self.assertIsNone(self.binding_refusal(self.decided()))
+
+    def test_other_journals_that_do_not_hold_the_decision_id_do_not_block(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        self.write_journal('task-other', ('c3' * 16,))
+        self.assertIsNone(self.binding_refusal(self.decided()))
+
+    def test_a_branchless_composite_decision_without_a_revision_is_not_authorized(self) -> None:
+        self.retro_composite(branch=False)
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal({
+            'schema_version': 1, 'attestations': [self.decision(composites=[{
+                'id': 'T-02', 'subject_digest': self.decision()['composites'][0]['subject_digest']}])]}))
+        self.put_evidence(attestations=[self.decision()])
+        self.blocked(self.call(), 'composite-incomplete')
+
+    def test_an_unrelated_attestation_never_authorizes_a_retroactive_binding(self) -> None:
+        self.retro_composite()
+        self.assertIsNone(self.binding_refusal(self.decided()))
+        rows = {'schema_version': 1, 'attestations': [{
+            'kind': 'knowledge', 'task_path': str(self.task), 'observed_at': '2026-01-01T00:00:00Z',
+            'provenance': 'independent fixture reviewer', 'result': 'pass'}]}
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(rows))
+
+    def two_composites(self, second_suffix: str) -> None:
+        import finalization_evidence as evidence
+
+        leaf = (f'T-03 | Second | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+                f'  last_action: independently reviewed\n  target_files: product\n  blocker: none\n'
+                f'  notes: tdd: red digest — product behavior verified\n  branch: feat/delivery\n'
+                f'  base_branch: main\n  base_commit: {self.base}\n  commits: {self.tip} feat: deliver product\n')
+        composites = ''.join(
+            f'[composite] {name} | Bundle | rollup: done | integration-validation: complete\n'
+            f'  children: {child}\n  blocker: none\n  branch: feat/delivery\n  notes: @{name}@\n'
+            for name, child in (('T-02', 'T-01'), ('T-04', 'T-03')))
+        self.write_state(extra=leaf + composites)
+        (self.task / 'plan.md').write_text(
+            '## Subtasks\n| ID | Name | Depends On | Status |\n|---|---|---|---|\n| T-01 | Deliver | — | reviewed |\n'
+            '| T-02 | Bundle | T-01 | reviewed |\n| T-03 | Second | — | reviewed |\n| T-04 | Other | T-03 | reviewed |\n')
+        state = self.state_text
+        items = evidence.blocks(state)
+        indexed = {item['id']: item for item in items}
+        bindings = {name: evidence.composite_subject(self.root, self.task, state, indexed[name], indexed, set())[0]
+                    for name in ('T-02', 'T-04')}
+        self.binding = bindings['T-02']
+        for name, binding in bindings.items():
+            note = self.PASSED + '; ' + binding + (self.SUFFIX if name == 'T-02' else second_suffix)
+            state = state.replace(f'@{name}@', note)
+        (self.task / 'state.md').write_text(state)
+        self.digests = {name: binding.split('subject_digest=')[1].split(' ')[0] for name, binding in bindings.items()}
+
+    def rows_for(self, *names: str) -> dict:
+        base = self.decision()
+        return {'schema_version': 1, 'attestations': [
+            {**base, 'id': self.DECISION if name == 'T-02' else 'b2' * 16,
+             'composites': [{'id': name, 'subject_digest': self.digests[name]}]} for name in names]}
+
+    def test_two_composites_where_one_is_unauthorized_name_the_unauthorized_one(self) -> None:
+        self.two_composites(' provenance=retroactive decision=' + 'b2' * 16)
+        self.assertIsNone(self.binding_refusal(self.rows_for('T-02', 'T-04')), 'control: both authorized')
+        self.assertEqual('Composite T-04 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.rows_for('T-02')))
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.rows_for('T-04')))
+
+    def test_each_nested_composite_needs_its_own_integration_validation_note(self) -> None:
+        self.two_composites(' provenance=retroactive decision=' + 'b2' * 16)
+        control = self.state_text_now()
+        self.assertIsNone(self.binding_refusal(self.rows_for('T-02', 'T-04')))
+        (self.task / 'state.md').write_text(control.replace(
+            self.PASSED, 'integration validation NEEDS WORK — criterion unmet', 2).replace(
+            'integration validation NEEDS WORK — criterion unmet', self.PASSED, 1))
+        self.assertEqual('Composite T-04 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.rows_for('T-02', 'T-04')))
 
     def test_provenance_suffix_is_split_from_the_computed_binding(self) -> None:
         import finalization_evidence as evidence
