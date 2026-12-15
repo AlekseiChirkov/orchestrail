@@ -1199,7 +1199,10 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
                        'verification: review T-02 integration none', 'verification: withdrawn T-02 integration none'):
             with self.subTest(marker=marker, place='composite notes'):
                 self.set_notes_text(control.replace('integration validation passed', marker + '; integration validation passed', 1))
-                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
+                # A blocked integration review is refused earlier, by its own existing check.
+                expected = ('Composite T-02 latest integration review is blocked' if marker.endswith('blocked')
+                            else 'Composite T-02 ' + self.NOT_AUTHORIZED)
+                self.assertEqual(expected, self.binding_refusal(self.decided()))
             with self.subTest(marker=marker, place='leaf notes'):
                 self.set_notes_text(control.replace('notes: tdd: red digest', 'notes: ' + marker + '; tdd: red digest', 1))
                 self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(self.decided()))
