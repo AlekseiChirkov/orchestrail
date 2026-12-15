@@ -129,11 +129,25 @@ T-03a | Owner decision authorization | atomic-tests: green | atomic-execution: c
   notes: later leaves: the prepare step must accept the retroactive-binding evidence kind and persist the decision in the journal list; validator-runtime pins are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings recorded: three implemented refusals without a pinning test (a future observation time, a duplicated composite entry, two decision rows with one id), the review marker predicate spelling strictness equals the existing predicate, a non-object evidence argument raises instead of refusing, the note counts 22 tests while the diff adds 18; verification: review T-03a check none — unavailable
 
-T-03b | Branchless revision binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-03b | Branchless revision binding | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 9e215f3e; 170, 95 and 28 tests green in Docker; adversarial fixtures found no acceptance path for object ids of other kinds, a side branch, a tag-only revision, a moved or deleted integration branch, a missing base, a branch-bound composite or two repositories
+  working_dir: .
+  base_commit: 25240edc4608a16bcb1fa26974420eb5777a9477
+  base_branch: feat/retroactive-binding-authorization
+  branch: feat/branchless-revision-binding
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: integration - 12 new tests (9 RED, 3 characterization pins), AC coverage 4/4
+  notes: tdd: red digest - accept at a reachable descendant commit, stable after a checkout edit, printed digest equal -> test_a_branchless_composite_binding_at_a_reachable_descendant_commit_is_authorized; accept at the delivery tip and at the recorded base -> test_a_branchless_composite_binding_at_the_delivery_tip_and_at_the_recorded_base_is_authorized; refusals -> test_a_branchless_composite_revision_decision_defects_block_the_binding, test_a_suffix_revision_that_differs_from_the_decision_blocks_the_binding, test_a_commit_not_reachable_from_the_integration_branch_blocks_the_binding, test_a_commit_that_is_not_a_descendant_of_the_recorded_base_blocks_the_binding; one owning repository -> test_a_branchless_composite_spanning_two_repositories_is_never_authorized; oldest common base -> test_the_oldest_common_base_of_several_leaves_bounds_the_revision; characterization pins -> test_a_future_observation_time_never_authorizes_a_retroactive_binding, test_a_composite_named_twice_within_one_decision_never_authorizes, test_two_decision_rows_with_the_same_id_never_authorize
+  notes: tdd: red output - Docker run of check-phase-finalize.py: Ran 170 tests, FAILED (failures=9); each failing test first asserts a valid branchless revision-bound decision is accepted and gets the not authorized reason or the stale reason; no import or typo error; the 3 pins pass against unchanged code
+  notes: tdd: characterize - 3 tests pin the existing refusals of a future observation time, a composite named twice within one decision and two decision rows with one id, verified passing before the change
+  notes: tdd: test amended - test_a_branchless_composite_binding_at_a_reachable_descendant_commit_is_authorized - the final inspect after editing product in the checkout is blocked only by the unrelated worktree-dirty check, so the line asserts that it is the only failure and the composite binding stays accepted (commit cae9b66e)
+  notes: tdd: test amended - test_a_suffix_revision_that_differs_from_the_decision_blocks_the_binding - removed one assertion that expected a refusal for a suffix and a decision both naming the delivery tip, which is a consistent valid pair; the real mismatch cases are kept
+  notes: tdd: test amended - fixture only - the composite fixture kept a stale state text so a recorded-base replacement was lost, and two tests started from a state that already held an earlier suffixed note so the last binding was the old one; no refusal expectation changed
+  notes: tdd: green output - Docker runs: check-phase-finalize 170 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
+  notes: validator-runtime pins drift because the evidence script digest changed again and are re-pinned once by a later leaf; the prepare step of the finalization workflow script still rejects the new evidence kind (next leaves)
+  notes: validation DONE - criteria met; no critical or important findings; the test amendments were judged legitimate (the dirty worktree line is a test defect; the removed assertion expected a refusal for a consistent suffix and decision pair, and both real mismatch directions stay pinned); optional findings recorded: several implemented refusals have no pinning test, and a missing recorded base refuses with the stale wording; verification: review T-03b check none — unavailable
 
 T-03c | Journal and result fields | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -333,3 +347,11 @@ None
 - The single-use scan reads only the journal list of retroactive bindings, so the journal leaf must persist the decision there or cover attestations too; harden the review marker predicate spelling together with the existing predicate; re-pin the validator-runtime digests once.
 ### Optional
 - Pin the three untested refusals with tests; guard a non-object evidence argument; restrict the observation time to UTC offsets.
+
+## Improvement Proposals (T-03b)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Add pinning tests for the implemented refusals that no test pins: blob, tree and tag ids, a missing recorded base or integration branch, the integration branch moved or deleted, a branch-bound composite carrying a revision, and a revision present in two repositories.

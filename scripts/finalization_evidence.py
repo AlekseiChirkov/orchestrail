@@ -731,11 +731,31 @@ def retroactive_decision_used_elsewhere(root: Path, task: Path, decision: str) -
     return False
 
 
+def revision_in_integration(root: Path, state: str, leaves: list[dict], snapshot: dict, revision: str) -> bool:
+    """Whether the revision is a commit of the one owning repository, integrated and not older than the base."""
+    if not SHA.fullmatch(revision) or len(snapshot['repositories']) != 1:
+        return False
+    entry = snapshot['repositories'][0]
+    owners = [spec for spec in repository_specs(root, state, leaves, require_base=False)
+              if spec['name'] == entry['name']]
+    if len(owners) != 1 or entry['base'] is None or owners[0]['base_branch'] is None:
+        return False
+    repo = Path(owners[0]['path'])
+    integration = commit(repo, 'refs/heads/' + valid_branch(repo, owners[0]['base_branch']))
+    return (integration is not None and commit(repo, revision) == revision
+            and ancestor(repo, revision, integration) and ancestor(repo, entry['base'], revision))
+
+
 def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dict, entries: list[str],
-                                   binding: str, provenance: str, evidence: dict | None) -> bool:
+                                   binding: str, provenance: str, evidence: dict | None, *,
+                                   snapshot: dict | None = None, leaves: list[dict] | None = None) -> bool:
     """Fail-closed authorization of a suffixed binding by one valid, unused owner decision."""
     match = PROVENANCE_DECISION.search(provenance)
-    if not match or match.group(2) is not None or field(item['body'], 'branch') is None:
+    if not match:
+        return False
+    revision = match.group(2)
+    branchless = field(item['body'], 'branch') is None
+    if branchless != (revision is not None):
         return False
     identifier = match.group(1)
     rows = (evidence or {}).get('attestations', [])
@@ -751,7 +771,8 @@ def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dic
     own = [entry for entry in composites if isinstance(entry, dict) and entry.get('id') == item['id']] \
         if isinstance(composites, list) else []
     if not (row.get('project_root') == str(root) and row.get('task_name') == task.name
-            and len(own) == 1 and own[0].get('subject_digest') == computed and 'revision' not in own[0]
+            and len(own) == 1 and own[0].get('subject_digest') == computed
+            and own[0].get('revision') == revision
             and dated(row.get('observed_at')) and isinstance(row.get('provenance'), str)
             and row['provenance'].strip()):
         return False
@@ -759,6 +780,12 @@ def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dic
     if (not validation_notes or not validation_notes[-1].startswith('integration validation passed')
             or state_holds_review_marker(state)):
         return False
+    if revision is not None:
+        try:
+            if snapshot is None or leaves is None or not revision_in_integration(root, state, leaves, snapshot, revision):
+                return False
+        except Refusal:
+            return False
     return not retroactive_decision_used_elsewhere(root, task, identifier)
 
 
@@ -785,11 +812,21 @@ def check_composite_bindings(root: Path, task: Path, state: str,
         unauthorized = f'Composite {item["id"]} retroactive binding is not authorized'
         computed, provenance = split_binding_provenance(bindings[-1])
         require(provenance is None or not native, 'composite-incomplete', unauthorized)
-        binding, _ = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
+        pinned = PROVENANCE_DECISION.search(provenance) if provenance else None
+        revision = pinned.group(2) if pinned else None
+        if revision is not None:
+            try:
+                binding, snapshot = composite_subject(root, task, state, item, indexed, inactive, journal,
+                                                      native=native, revision=revision)
+            except Refusal as error:
+                raise Refusal('composite-incomplete', unauthorized) from error
+        else:
+            binding, snapshot = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
         require(computed == binding,
                 'composite-incomplete', f'Composite {item["id"]} integration evidence is stale')
         require(provenance is None or retroactive_binding_authorized(
-                    root, task, state, item, entries, binding, provenance, evidence),
+                    root, task, state, item, entries, binding, provenance, evidence, snapshot=snapshot,
+                    leaves=composite_leaves(item, indexed, inactive)),
                 'composite-incomplete', unauthorized)
 
 
