@@ -1,0 +1,25 @@
+.ai/adr/0048-task-036-delivery-bound-acceptance-evidence.md
+  s_84abf29aa83817::t_5b112689c84c7e 5,92,96
+.ai/adr/index.md
+  s_84abf29aa83817::t_68135e2fcaf275 60
+.ai/memory/state.md
+  s_84abf29aa83817::t_080c0e5df4c322 24
+.ai/specs/README.md
+  s_84abf29aa83817::t_f3a9a7b088618c 152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "206956e94a1fd0b26736bd77ab0a7a5cbc004629",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
