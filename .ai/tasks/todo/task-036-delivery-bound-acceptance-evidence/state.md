@@ -207,11 +207,20 @@ T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: com
   notes: note: the stale name finding of the archive audit fixture line was fixed by the orchestrator in a separate commit (b5088bd9) by recording the retained literal, as done for the delivery closure fixture
   notes: validation DONE - criteria met by workflow text and tests; the criterion kinds section cross-references the coding principles without restating it; the guard reports a matching binding as current and needs explicit owner confirmation to re-run; the retained names row is correct and minimal; optional: step 1 lacks a pinned and measured exemption clause, the cross-reference lacks the path prefix, a cosmetic line wrap; verification: review T-04a check none — unavailable
 
-T-04b | Finalization retroactive prompt | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-04b | Finalization retroactive prompt | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - the retroactive binding section was added to the finalization workflow and referenced from the execution steps
+  working_dir: .
+  base_commit: 15121167a67e99448ee62f0f8b2fa84ca99e1b42
+  base_branch: feat/composite-validation-criterion-kinds
+  branch: feat/finalization-retroactive-binding-prompt
   target_files: workflows/finalization.md, scripts/check-finalization-workflow.py
   blocker: none
   notes:
+  notes: tdd: contract - 3 tests, AC coverage 1/1
+  notes: tdd: red digest - prompt content and explicit yes -> test_retroactive_binding_section_names_prompt_content_and_requires_explicit_yes, test_execution_steps_reference_the_retroactive_binding_section; edge -> test_retroactive_binding_heading_is_required_by_the_checker
+  notes: tdd: red output - Docker run of the three named tests of check-finalization-workflow.py: Ran 3 tests, FAILED (failures=3); the workflow has no retroactive binding section and the execution steps do not reference it; no import or collection error
+  notes: tdd: green output - Docker runs: check-finalization-workflow 98 OK, the instruction lint reports no finding, the full instruction suite has the one known oracle pin drift failure identical to the baseline
+  notes: note: the section carries no bold stop marker because the protected line inventory pins those lines; the invocation ends instead
 
 T-04c | Policy section | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
