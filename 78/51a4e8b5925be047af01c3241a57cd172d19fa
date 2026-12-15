@@ -1,0 +1,33 @@
+.ai/principles/coding.md
+  s_9609c126e0ae5b::t_e896b7b7838541 69-85
+templates/spec.md
+  s_84abf29aa83817::t_3ff9f56adb1327 13-18
+workflows/discovery-decompose.md
+  s_84abf29aa83817::t_a8489d9461df4d 119-120
+workflows/spec-draft.md
+  s_84abf29aa83817::t_778cf8bd17168a 312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7851a4e8b5925be047af01c3241a57cd172d19fa",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_9609c126e0ae5b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa44761e-4694-474d-91f0-7b8e5a89b7af",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
