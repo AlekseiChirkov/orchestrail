@@ -883,6 +883,33 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual(['T-01', 'T-02'],
                          [member['leaf'] for member in result['repositories'][0]['candidates'][0]['members']])
 
+    def test_composite_fix_sibling_resolves_its_suffixed_description_directory(self) -> None:
+        self.write_state(extra=(
+            '[composite] T-02 | Bundle | rollup: done | integration-validation: complete\n'
+            '  children: T-01, T-03\n  blocker: none\n  notes: integration checks passed independently\n'
+            'T-03 | Repair seam | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n'
+            f'  branch: feat/delivery\n  base_commit: {self.base}\n  commits: {self.tip}\n'))
+        (self.task / 'plan.md').write_text(
+            '## Subtasks\n| ID | Name | Depends On | Status |\n|---|---|---|---|\n'
+            '| T-01 | Deliver | — | reviewed |\n| T-02 | Bundle | T-01 | reviewed |\n| T-03 | Repair seam | T-01 | reviewed |\n')
+        sibling = self.task / 'T-03-fix-seam'
+        sibling.mkdir()
+        (sibling / 'description.md').write_text(''.join(
+            f'## {heading}\n{heading} of the seam repair.\n'
+            for heading in ('Goal', 'Context', 'Scope', 'Steps', 'Acceptance Criteria', 'Test Plan')))
+        text = self.state_text.replace(
+            '## Fix-Tasks\nfixes-created: complete\nfixes-count: 0\nCreated: none\n',
+            '## Integration Issues (T-02)\n### Approved\n1. Seam fails\n    Reason: fixed by T-03\n### Deferred\nNone\n'
+            '## Fix-Tasks\n### Fix Classification\n'
+            '| Issue | Severity | Grouping | Branch |\n|---|---|---|---|\n'
+            '| #1 Seam fails | important | dedicated | T-03 |\n'
+            'fixes-created: complete\nfixes-count: 1\nCreated: T-03\n')
+        (self.task / 'state.md').write_text(text)
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        sibling.rename(self.task / 'T-03-seam')
+        self.blocked(self.call(), 'approved-fix-unresolved')
+
     def test_fix_directory_rejects_unreviewed_progress_or_plan(self) -> None:
         value = self.fix_inventory(status='done')
         (self.task / 'state.md').write_text(value)
