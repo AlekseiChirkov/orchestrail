@@ -47,11 +47,20 @@ T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complet
   notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
   notes: validation DONE - criteria 1 and 2 met by tests, criterion 3 met by smoke (no criterion finding; lint exit 1 is the stale-name finding already on main); verification: review T-01a check none — helper not used
 
-T-01b | Authoring rule and gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - added the criterion kinds section, the readiness gate and decomposition phrases and a template marker example; 5/5 anchor tests green
+  working_dir: .
+  base_commit: 6bcef5e1bb9efdf5dfc0b3d987db1eb21fef60a7
+  base_branch: feat/acceptance-snapshot-pattern-check
+  branch: feat/acceptance-criterion-authoring-rule
   target_files: .ai/principles/coding.md, templates/spec.md, workflows/spec-draft.md, workflows/discovery-decompose.md, scripts/check-lint-instructions.py
   blocker: none
   notes:
+  notes: tdd: contract - 5 tests (4 RED, 1 helper self-test green by design), AC coverage 2/2 (the suite and lint check is verified at implement time)
+  notes: tdd: red digest - AC1 -> test_coding_principles_define_the_criterion_kinds_once, test_spec_draft_gate_requires_no_unmarked_snapshot_pattern, test_decompose_composite_guidance_requires_declared_kind, test_template_has_a_marker_example_the_check_accepts; edge -> test_anchor_matching_survives_line_wrapping_and_detects_removal
+  notes: tdd: red output - Docker run of check-lint-instructions.py CriterionAuthoringAnchorTests: Ran 5 tests, FAILED (failures=4); each failure is a missing anchor or marker example, not an import error; RED commit follows this record
+  notes: tdd: test amended - test_coding_principles_define_the_criterion_kinds_once - the section helper matches only second-level headings so the third-level section was never found; the body is now extracted by the heading text, assertions unchanged (commit 5e5aa991)
+  notes: tdd: green output - CriterionAuthoringAnchorTests Ran 5 tests OK; full instruction suite shows only the three failures already on main; real-repository lint shows no criterion finding
 
 [composite] T-02 | Binding by recorded revision | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b
