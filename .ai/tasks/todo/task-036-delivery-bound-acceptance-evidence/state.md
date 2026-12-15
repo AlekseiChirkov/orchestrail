@@ -191,8 +191,8 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   blocker: none
   notes: Type 2: S2=3, S5=3; three documents with separate readers
 
-T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - added a criterion kinds section and a matching-binding guard statement to the composite validation workflow
+T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 69d505bd; 4 anchor tests green, TDD audit intact, lint exit 0, one known pin-drift failure in the full suite
   working_dir: .
   base_commit: b0764642a51d524be6bdee694a4c9c2e3c18b0fb
   base_branch: feat/retroactive-binding-archive-audit
@@ -205,6 +205,7 @@ T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: com
   notes: tdd: red output - Docker run of CompositeValidationKindsAnchorTests: Ran 4 tests, FAILED (failures=9); the criterion kinds section and the guard phrases are absent, not an import error; the no-restate test gained a non-empty-body assertion before RED because it passed vacuously against the missing section
   notes: tdd: green output - CompositeValidationKindsAnchorTests 4 of 4 pass; the instruction lint reports no finding after a retained names row was added for the fixture line introduced by an earlier leaf; check-finalization-workflow 95 OK; the full instruction suite has one failure from the validator-runtime pin drift that a later step re-pins once
   notes: note: the stale name finding of the archive audit fixture line was fixed by the orchestrator in a separate commit (b5088bd9) by recording the retained literal, as done for the delivery closure fixture
+  notes: validation DONE - criteria met by workflow text and tests; the criterion kinds section cross-references the coding principles without restating it; the guard reports a matching binding as current and needs explicit owner confirmation to re-run; the retained names row is correct and minimal; optional: step 1 lacks a pinned and measured exemption clause, the cross-reference lacks the path prefix, a cosmetic line wrap; verification: review T-04a check none — unavailable
 
 T-04b | Finalization retroactive prompt | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -405,3 +406,11 @@ None
 - Replace the raw integration note match in the historical archive shortcut with a visible-lines match with a word boundary or remove it; add tests for the fail-closed branches of the persisted lookup (rows disagreeing, an invalid sibling journal, a decision reused by a second task, a duplicate composite row).
 ### Optional
 - Harden the persisted path by requiring the journal task location to be under the completed tasks or its snapshot to exist and by validating the persisted row schema; make the persisted mode an explicit parameter instead of deriving it from missing evidence.
+
+## Improvement Proposals (T-04a)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Add a one-clause pointer in step 1 that pinned and measured criteria follow the criterion kinds section; write the cross-reference with the principles path prefix; re-flow the hard line wrap.
