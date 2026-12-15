@@ -1,0 +1,21 @@
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_84abf29aa83817::t_b0bba264c686a2 1783,2310,2315,2424,2429,2434,2581,2586,2591,2958,2963,2968,2973
+tests/validator-runtime-oracle.py
+  s_84abf29aa83817::t_542f3e3d6d10b3 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d223d1b36c0fc9ec2aec0949fdc97b84eeed1f63",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
