@@ -1,0 +1,19 @@
+rules/contract-git-finalization.md
+  s_44e63bbaa511c6::t_a90b219d7b2420 41-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96d38a02c4fdcab57fdba7956add35d1764ad40b",
+  "prompts": {},
+  "sessions": {
+    "s_44e63bbaa511c6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a9154af3af9787477",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
