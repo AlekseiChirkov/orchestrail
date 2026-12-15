@@ -748,8 +748,13 @@ def revision_in_integration(root: Path, state: str, leaves: list[dict], snapshot
 
 def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dict, entries: list[str],
                                    binding: str, provenance: str, evidence: dict | None, *,
-                                   snapshot: dict | None = None, leaves: list[dict] | None = None) -> bool:
-    """Fail-closed authorization of a suffixed binding by one valid, unused owner decision."""
+                                   snapshot: dict | None = None, leaves: list[dict] | None = None,
+                                   persisted: bool = False) -> bool:
+    """Fail-closed authorization of a suffixed binding by one valid, unused owner decision.
+
+    Persisted decisions come from a finalization journal, which recorded the observation time
+    when it accepted them, so only that time check is skipped for them.
+    """
     match = PROVENANCE_DECISION.search(provenance)
     if not match:
         return False
@@ -773,7 +778,7 @@ def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dic
     if not (row.get('project_root') == str(root) and row.get('task_name') == task.name
             and len(own) == 1 and own[0].get('subject_digest') == computed
             and own[0].get('revision') == revision
-            and dated(row.get('observed_at')) and isinstance(row.get('provenance'), str)
+            and (persisted or dated(row.get('observed_at'))) and isinstance(row.get('provenance'), str)
             and row['provenance'].strip()):
         return False
     validation_notes = [entry for entry in entries if entry.startswith('integration validation')]
@@ -787,6 +792,33 @@ def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dic
         except Refusal:
             return False
     return not retroactive_decision_used_elsewhere(root, task, identifier)
+
+
+def persisted_decisions(root: Path, task: Path) -> dict:
+    """Decision rows rebuilt from the journals of this task; any unreadable journal yields no decision."""
+    from finalization_archive import all_journals
+
+    try:
+        journals = all_journals(root)
+    except Refusal:
+        return {'attestations': []}
+    grouped: dict[str, dict] = {}
+    for _, journal in journals:
+        rows = journal.get('retroactive_bindings', [])
+        if Path(str(journal.get('task_original', ''))).name != task.name or not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get('decision'), str):
+                continue
+            entry = grouped.setdefault(row['decision'], {
+                'kind': 'retroactive-binding', 'id': row['decision'], 'project_root': row.get('project_root'),
+                'task_name': row.get('task_name'), 'provenance': row.get('provenance'), 'composites': []})
+            if (entry['project_root'], entry['task_name'], entry['provenance']) != (
+                    row.get('project_root'), row.get('task_name'), row.get('provenance')):
+                entry['id'] = None
+            entry['composites'].append({'id': row.get('composite'), 'subject_digest': row.get('subject_digest'),
+                                        'revision': row.get('revision')})
+    return {'attestations': [entry for entry in grouped.values() if entry['id'] is not None]}
 
 
 def accepted_binding_row(root: Path, task: Path, item: dict, binding: str, provenance: str,
@@ -804,7 +836,8 @@ def accepted_binding_row(root: Path, task: Path, item: dict, binding: str, prove
 
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
-                             native: bool = False, evidence: dict | None = None) -> list[dict]:
+                             native: bool = False, evidence: dict | None = None,
+                             persisted: bool = False) -> list[dict]:
     """Verify every composite binding; return the rows of the authorized retroactive ones."""
     indexed = {item['id']: item for item in items}
     accepted: list[dict] = []
@@ -841,7 +874,7 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                 'composite-incomplete', f'Composite {item["id"]} integration evidence is stale')
         require(provenance is None or retroactive_binding_authorized(
                     root, task, state, item, entries, binding, provenance, evidence, snapshot=snapshot,
-                    leaves=composite_leaves(item, indexed, inactive)),
+                    leaves=composite_leaves(item, indexed, inactive), persisted=persisted),
                 'composite-incomplete', unauthorized)
         if provenance is not None:
             accepted.append(accepted_binding_row(root, task, item, binding, provenance, evidence))
@@ -917,6 +950,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             archive_audit and task.parent.parts[-3:] == ('.ai', 'tasks', 'completed')
             and finalization_markers == ['- finalization: complete']
             and not has_review_markers(state)
+            and not re.search(r'verification: integration ', state)
         )
         inactive = set() if historical_archive else inactive_fixes(state, task, items)
         if not historical_archive and any(item['composite'] for item in items) and current_verification_state(
@@ -924,8 +958,11 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             root = composite_root(task)
             native = ((before_completion or local_native) and task.parent.parts[-3:] == ('.ai', 'tasks', 'todo')
                       and native_composite_root(root, state, items))
+            persisted = archive_audit and evidence is None
             retroactive = check_composite_bindings(root, task, state, items, inactive, journal,
-                                                   native=native, evidence=evidence)
+                                                   native=native,
+                                                   evidence=persisted_decisions(root, task) if persisted else evidence,
+                                                   persisted=persisted)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')

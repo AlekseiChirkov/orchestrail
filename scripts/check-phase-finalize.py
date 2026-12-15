@@ -1358,6 +1358,108 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.write_journal(self.task.name, (self.DECISION,), location='completed')
         self.assertIsNone(self.binding_refusal(self.decided()))
 
+    def archived_retroactive(self, *, marker: bool = False) -> None:
+        """A task with a retroactive binding note, moved to the completed location."""
+        self.retro_composite()
+        text = self.state_text_now()
+        if marker:
+            text = text.replace('- validation: complete\n', '- validation: complete\n- finalization: complete\n', 1)
+        (self.task / 'state.md').write_text(text)
+        destination = self.root / '.ai/tasks/completed' / self.task.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        self.task.rename(destination)
+        self.task = destination
+
+    def persisted_row(self, **changes: object) -> dict:
+        row = {'composite': 'T-02', 'decision': self.DECISION,
+               'subject_digest': self.binding.split('subject_digest=')[1].split(' ')[0],
+               'provenance': 'owner confirmed the retroactive binding in the session', 'revision': None,
+               'project_root': str(self.root), 'task_name': self.task.name}
+        row.update(changes)
+        return row
+
+    def archive_journal(self, name: str, rows: list[dict]) -> Path:
+        path = self.write_journal(name, (), location='completed')
+        document = json.loads(path.read_text())
+        document['retroactive_bindings'] = rows
+        path.write_text(json.dumps(document))
+        return path
+
+    def audit_refusal(self) -> str | None:
+        import finalization_evidence as evidence
+        from finalization_support import Refusal
+
+        try:
+            evidence.validation((self.task / 'state.md').read_text(), self.task, canonical=False,
+                                before_completion=False, archive_audit=True)
+        except Refusal as error:
+            return error.reason
+        return None
+
+    def test_the_archive_audit_accepts_a_moved_task_with_its_persisted_decision(self) -> None:
+        self.archived_retroactive()
+        self.assertIn(self.NOT_AUTHORIZED, self.audit_refusal() or '', 'control: no journal yet')
+        self.archive_journal(self.task.name, [self.persisted_row()])
+        self.assertIsNone(self.audit_refusal())
+
+    def test_the_archive_audit_accepts_a_finalized_task_with_its_persisted_decision(self) -> None:
+        self.archived_retroactive(marker=True)
+        self.archive_journal(self.task.name, [self.persisted_row()])
+        self.assertIsNone(self.audit_refusal())
+        self.assertIn(self.NOT_AUTHORIZED, self.without_journals() or '')
+
+    def without_journals(self) -> str | None:
+        import shutil
+
+        shutil.rmtree(self.root / '.ai/context/finalization')
+        return self.audit_refusal()
+
+    def test_the_archive_audit_refuses_a_binding_without_a_journal(self) -> None:
+        self.archived_retroactive(marker=True)
+        self.assertIn(self.NOT_AUTHORIZED, self.audit_refusal() or '')
+        self.archive_journal(self.task.name, [self.persisted_row()])
+        self.assertIsNone(self.audit_refusal(), 'control: the matching decision is accepted')
+
+    def test_the_archive_audit_refuses_every_mismatching_persisted_decision(self) -> None:
+        self.archived_retroactive(marker=True)
+        self.archive_journal(self.task.name, [self.persisted_row()])
+        self.assertIsNone(self.audit_refusal(), 'control: the matching decision is accepted')
+        import shutil
+        shutil.rmtree(self.root / '.ai/context/finalization')
+        for changes in ({'task_name': 'task-other'}, {'project_root': '/elsewhere'},
+                        {'subject_digest': 'sha256:' + 'f' * 64}, {'decision': 'b2' * 16},
+                        {'revision': 'c' * 40}, {'composite': 'T-09'}):
+            with self.subTest(changes=changes):
+                self.archive_journal(self.task.name, [self.persisted_row(**changes)])
+                self.assertIn(self.NOT_AUTHORIZED, self.audit_refusal() or '')
+                import shutil
+                shutil.rmtree(self.root / '.ai/context/finalization')
+
+    def test_the_archive_audit_ignores_a_journal_naming_another_task(self) -> None:
+        self.archived_retroactive(marker=True)
+        self.archive_journal(self.task.name, [self.persisted_row()])
+        self.assertIsNone(self.audit_refusal(), 'control: the matching decision is accepted')
+        import shutil
+        shutil.rmtree(self.root / '.ai/context/finalization')
+        self.archive_journal('task-other', [self.persisted_row(task_name='task-other')])
+        self.assertIn(self.NOT_AUTHORIZED, self.audit_refusal() or '')
+
+    def test_the_archive_audit_finds_the_decision_among_several_journals(self) -> None:
+        self.archived_retroactive(marker=True)
+        self.archive_journal(self.task.name, [self.persisted_row()])
+        from finalization_archive import identity, journal_path
+        other = journal_path(self.root, identity(self.root, self.root / '.ai/tasks/todo/task-other'))
+        other.parent.mkdir(parents=True)
+        document = json.loads(next((self.root / '.ai/context/finalization').glob(f'*/journal.json')).read_text())
+        document.update({'id': identity(self.root, self.root / '.ai/tasks/todo/task-other'),
+                         'task_original': str(self.root / '.ai/tasks/todo/task-other'),
+                         'task_current': str(self.root / '.ai/tasks/completed/task-other'),
+                         'snapshot_path': str(other.parent / 'snapshot'), 'retroactive_bindings': [],
+                         'authorization': {'invocation': 'phase-finalize', 'cleanup': True,
+                                           'task_path': str(self.root / '.ai/tasks/todo/task-other')}})
+        other.write_text(json.dumps(document))
+        self.assertIsNone(self.audit_refusal())
+
     def test_other_journals_that_do_not_hold_the_decision_id_do_not_block(self) -> None:
         self.retro_composite()
         self.assertIsNone(self.binding_refusal(self.decided()))
