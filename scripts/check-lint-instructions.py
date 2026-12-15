@@ -3093,5 +3093,30 @@ class DeliveryBoundEvidencePolicyAnchorTests(unittest.TestCase):
         self.assertIn("\n## Finalization Git ownership\n", current(self.PATH))
 
 
+class DeliveryBoundRecordsAnchorTests(unittest.TestCase):
+    @staticmethod
+    def flat(text: str) -> str:
+        return " ".join(text.split())
+
+    def test_adr_index_holds_a_delivery_bound_row(self) -> None:
+        rows = [line for line in current(".ai/adr/index.md").splitlines()
+                if line.startswith("| ") and "delivery-bound" in line.lower()]
+        self.assertTrue(rows)
+
+    def test_architecture_memory_describes_the_delivered_contract(self) -> None:
+        text = self.flat(current(".ai/memory/architecture.md"))
+        for anchor in ("--composite-revision", "retroactive_bindings", "criterion kind"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, text)
+        self.assertNotIn("Planned, not yet implemented: finalization accepts", text)
+
+    def test_specification_index_row_is_no_longer_marked_not_started(self) -> None:
+        rows = [line for line in current(".ai/specs/README.md").splitlines()
+                if "036-delivery-bound-acceptance-evidence.md" in line]
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn("Not started", rows[0])
+        self.assertIn("--composite-revision", self.flat(rows[0]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
