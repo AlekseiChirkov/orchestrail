@@ -789,10 +789,25 @@ def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dic
     return not retroactive_decision_used_elsewhere(root, task, identifier)
 
 
+def accepted_binding_row(root: Path, task: Path, item: dict, binding: str, provenance: str,
+                         evidence: dict | None) -> dict:
+    """The persisted description of one authorized retroactive binding."""
+    match = PROVENANCE_DECISION.search(provenance)
+    identifier = match.group(1)
+    decision = next(row for row in (evidence or {}).get('attestations', [])
+                    if isinstance(row, dict) and row.get('kind') == 'retroactive-binding' and row.get('id') == identifier)
+    return {'composite': item['id'], 'decision': identifier,
+            'subject_digest': binding.split('subject_digest=', 1)[1].split(' ', 1)[0],
+            'provenance': decision['provenance'], 'revision': match.group(2),
+            'project_root': str(root), 'task_name': task.name}
+
+
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
-                             native: bool = False, evidence: dict | None = None) -> None:
+                             native: bool = False, evidence: dict | None = None) -> list[dict]:
+    """Verify every composite binding; return the rows of the authorized retroactive ones."""
     indexed = {item['id']: item for item in items}
+    accepted: list[dict] = []
     for item in items:
         if not item['composite']:
             continue
@@ -828,6 +843,9 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                     root, task, state, item, entries, binding, provenance, evidence, snapshot=snapshot,
                     leaves=composite_leaves(item, indexed, inactive)),
                 'composite-incomplete', unauthorized)
+        if provenance is not None:
+            accepted.append(accepted_binding_row(root, task, item, binding, provenance, evidence))
+    return accepted
 
 
 def validation_details(state: str, task: Path, *, canonical: bool,
@@ -879,6 +897,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             'issue-decision-incomplete', 'Open decisions remain')
     empty = {'none', '(none)', '—', '-'}
     native = False
+    retroactive: list[dict] = []
     if flow == 'full':
         fixes = section(state, '## Fix-Tasks')
         require(field(fixes, 'fixes-created') == 'complete', 'validation-evidence-missing', 'Fix creation is incomplete')
@@ -905,8 +924,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             root = composite_root(task)
             native = ((before_completion or local_native) and task.parent.parts[-3:] == ('.ai', 'tasks', 'todo')
                       and native_composite_root(root, state, items))
-            check_composite_bindings(root, task, state, items, inactive, journal, native=native,
-                                    evidence=evidence)
+            retroactive = check_composite_bindings(root, task, state, items, inactive, journal,
+                                                   native=native, evidence=evidence)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
@@ -940,7 +959,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
                                          native=native)
     return {'flow': flow, 'source': 'recorded task contract/review/TDD evidence; no tests rerun',
             'fresh_tests': False, 'requires_final_receipt': bool(verification) or not legacy,
-            'recorded_verification': verification}
+            'recorded_verification': verification, 'retroactive_bindings': retroactive}
 
 
 def validation(state: str, task: Path, *, canonical: bool = False,
@@ -1749,6 +1768,7 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
     state = text(task / 'state.md')
     manifest(task)
     validation_info = validation(state, task, canonical=True, evidence=evidence)
+    validation_info.pop('retroactive_bindings', None)
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'])
     inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
     heads = delivery_heads(evidence, specs)
@@ -1801,6 +1821,7 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
     state = text(task / 'state.md')
     manifest(task)
     validation_info = validation(state, task, journal=journal, evidence=evidence)
+    retroactive_bindings = validation_info.pop('retroactive_bindings', [])
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'], journal=journal)
     inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
     if journal:
@@ -1972,6 +1993,7 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                 'validation-evidence-missing', 'Canonical Final Verification requires dated task/state/source-bound successful command receipts and coverage')
         validation_info['source'] = 'recorded contract/review/TDD and independent source-bound final verification receipt; no tests rerun'
     result = {'repositories': repositories, 'actions': actions, 'validation_evidence': validation_info,
+              'retroactive_bindings': retroactive_bindings,
               'delivery_heads': evidence.get('delivery_heads', []),
             'outcomes': {'validation': 'complete', 'integration': 'complete', 'checkout': 'complete' if not any(a['kind'] in {'checkout', 'refresh'} for a in actions) else 'incomplete',
                          'cleanup': 'incomplete' if any(a['kind'].endswith('delete') for a in actions) else 'complete', 'knowledge': 'unverified', 'archival': 'incomplete',
