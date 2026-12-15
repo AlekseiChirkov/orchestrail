@@ -244,11 +244,20 @@ T-04c | Policy section | atomic-tests: green | atomic-execution: complete | atom
   notes: note: the first draft exceeded the rule size limit and tripped the staged parity checks, so the section was shortened and no pin moved; no reader pointer was added in this leaf, readers of the earlier text leaves can cite the new section
   notes: validation DONE - criterion met; the policy statements were verified against the evidence and finalization scripts; minor findings: the suffix-less sentence should be scoped to composites with a branch, the not re-verified limitation is not mentioned, the eligibility condition of no binding is a workflow gate; verification: review T-04c check none — unavailable
 
-T-05 | Records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - the provisional decision record describes the implemented behavior, the architecture memory states the delivered contract in place of the planned paragraph, and the specification index row is implemented with validation pending
+  working_dir: .
+  base_commit: 350f75207d20f5bb701dbecf19abcfd78096e934
+  base_branch: feat/delivery-bound-evidence-policy
+  branch: feat/delivery-bound-evidence-records
   target_files: .ai/adr/index.md, .ai/memory/architecture.md, .ai/specs/README.md, docs/USAGE.md
   blocker: none
   notes:
+  notes: tdd: contract - 3 tests, AC coverage 2/2 (2 RED, 1 characterization pin already green)
+  notes: tdd: red digest - decision record index row -> test_adr_index_holds_a_delivery_bound_row (pin, passes); records -> test_architecture_memory_describes_the_delivered_contract, test_specification_index_row_is_no_longer_marked_not_started
+  notes: tdd: red output - Docker run of DeliveryBoundRecordsAnchorTests: Ran 3 tests, FAILED (failures=4) from the two failing tests (the architecture test has three missing anchors plus a stale planned paragraph); the decision record index row pin passes against the provisional record written at design time
+  notes: tdd: green output - DeliveryBoundRecordsAnchorTests 3 of 3 pass; the instruction suite has one known oracle pin drift failure; the instruction lint is clean; the knowledge inventory ledger failure comes only from the untracked finalization context directory in the working copy
+  notes: note: docs usage and pipeline readers were reviewed and need no change; the architecture text avoids naming the finalization rule because the migration audit table lists its consumers, and avoids the retired name flagged by the lint
 
 T-06 | Coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
