@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/plan.md
+  s_84abf29aa83817::t_0551c234b54adf 19
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/state.md
+  s_84abf29aa83817::t_4f3655a43ae733 194-195,208,409-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "15121167a67e99448ee62f0f8b2fa84ca99e1b42",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
