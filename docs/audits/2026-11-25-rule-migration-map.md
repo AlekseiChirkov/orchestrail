@@ -312,6 +312,7 @@ The deployment entry point changes were independently reviewed on 2026-11-25 at 
 | `scripts/audit-instructions.py` | `DISCOVERY_RULE = "rules/phase-discovery.md"` | The accepted audit records the historical source tree and its original reader grammar. |
 | `scripts/check-audit-instructions.py` | `PHASE_DISCOVERY = "rules/phase-discovery.md"` | The accepted audit records the historical source tree and its original reader grammar. |
 | `scripts/check-audit-instructions.py` | `ALWAYS_SECTIONED = ("rules/phase-atomic-execution.md", "rules/phase-discovery.md")` | The accepted audit records the historical source tree and its original reader grammar. |
+| `scripts/check-delivery-closure.py` | `             "authorization": {"invocation": "phase-finalize", "task_path": str(self.old), "cleanup": True}, ` | Keep the historical invocation value accepted by the journal and its fixture. |
 | `scripts/check-finalization-safety.py` | `         (project / '.windsurf/workflows/phase-discovery.md').write_text('preserve local copy\n') ` | The fixture verifies that the retired harness object remains untouched. |
 | `scripts/check-finalization-safety.py` | `         header = ast.get_docstring(ast.parse((SOURCE / 'scripts/phase-finalize.py').read_text())) or '' ` | The source path identifies the finalization coordinator, whose filename stays stable. |
 | `scripts/check-inventory-amendment.py` | `     {"kind": "file", "old": "workflows/PIPELINE.md", "new": ["docs/PIPELINE.md"]}, ` | The isolated amendment fixture tests historical source keys and obsolete map spellings. |
