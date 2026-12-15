@@ -5,7 +5,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Type | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------|------| --- | --- |
 | T-01 | Criterion kinds authoring | (children: T-01a, T-01b) | — | not-started | composite |  |  |
-| T-01a | Snapshot pattern check | failing check tests → scope and item extractor → patterns and marker grammar → repository false-positive run | — | not-started | leaf | claude-opus-5-5 |  |
+| T-01a | Snapshot pattern check | failing check tests → scope and item extractor → patterns and marker grammar → repository false-positive run | — | done | leaf | claude-opus-5-5 |  |
 | T-01b | Authoring rule and gates | failing anchor tests → coding principles section → readiness gate and decomposition guidance → template | T-01a | not-started | leaf | claude-opus-5-5 |  |
 | T-02 | Binding by recorded revision | (children: T-02a, T-02b) | — | not-started | composite |  |  |
 | T-02a | Binding match rule | characterization tests → suffix parser → stripped comparison and reasons → git-only subprocess test | — | not-started | leaf | claude-opus-5-5 |  |

@@ -27,16 +27,21 @@ flow: full
 
 ## Subtask Progress
 
-[composite] T-01 | Criterion kinds authoring | rollup: not-started | integration-validation: not-started
+[composite] T-01 | Criterion kinds authoring | rollup: in-progress | integration-validation: not-started
   children: T-01a, T-01b
   blocker: none
   notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
 
-T-01a | Snapshot pattern check | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - criterion scanner added to the instruction lint (two exact findings, scope and marker grammar); 16 frozen tests green, real-repository lint has no criterion finding
+  working_dir: .
+  base_commit: d597909af1edb74589859b1dba8eb97d7de0d6d0
+  base_branch: main
+  branch: feat/acceptance-snapshot-pattern-check
   target_files: scripts/lint-instructions.py, scripts/check-lint-instructions.py
   blocker: none
   notes:
+  notes: tdd: green output - AcceptanceCriterionSnapshotTests 16/16 OK in Docker; the full instruction suite shows 3 failures that are identical on pristine main (a separate fix is in flight); real-repository lint reports no criterion finding
 
 T-01b | Authoring rule and gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
