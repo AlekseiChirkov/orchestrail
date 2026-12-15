@@ -249,21 +249,24 @@ current integration evidence and the composite is eligible: a recorded complete 
 note and no review marker. A native-mode task, a composite with a binding or marker, and any other
 blocker never reach this prompt.
 
-1. **Compute.** Run the helper with `--composite-subject <id>` for each eligible composite. For a
-   branchless composite also pass `--composite-revision <full 40-character commit>` naming the
-   commit to bind. Read the computed digests from its output; never compute them by hand.
+1. **Compute.** Resolve `SOURCE_ROOT` as in `## Context Bootstrap`, then for each eligible composite run
+   `python3 -B "$SOURCE_ROOT/scripts/finalization_evidence.py" "<task-directory>/state.md" --composite-subject <composite-id>`.
+   For a branchless composite add `--composite-revision <full commit>`: the owner chooses the commit
+   to bind, and the reader later checks that it descends from the recorded base and is reachable from
+   the integration branch; a branchless composite must span one owning repository. Read the computed
+   digests from the output; never compute them by hand.
 2. **Ask the owner.** Show the task, the composite ids, the latest integration-validation note of
    each, the recorded revision (for a branchless composite, the commit to bind with its subject
    line and commit date), and the computed digests. State that the earlier verdict is not
    re-verified: the binding only attaches the current subject to the recorded verdict.
 3. **Require an explicit yes.** Accept only an explicit yes from the owner in this invocation,
-   given before writing any decision row or state note.
-   Anything else, or silence, means the workflow stops and writes nothing. It never fabricates a
-   decision, infers consent or reuses an earlier one.
-4. **Write after yes.** Only then generate a fresh random 32 lowercase hexadecimal decision id and
-   add to the evidence file a `retroactive-binding` row with `id`, `project_root`, `task_name`,
-   `composites` (each `id`, `subject_digest` and, for a branchless composite, `revision`),
-   `observed_at` (ISO-8601 UTC) and `provenance`. Append the state note
+   given before writing any decision row or state note. Anything else, or silence, means the
+   workflow writes nothing. It never fabricates a decision, infers consent or reuses an earlier one.
+4. **Write after yes.** Only then generate a fresh random 32 lowercase hexadecimal decision id, for
+   example `python3 -c "import secrets; print(secrets.token_hex(16))"`. Add to the `attestations`
+   array of the evidence JSON a row with `"kind": "retroactive-binding"` and the fields `id` (the
+   decision id), `project_root`, `task_name`, `composites` (each `id`, `subject_digest` and, for a
+   branchless composite, `revision`), `observed_at` (ISO-8601 UTC) and `provenance`. Append the state note
    `verification: integration <id> subject_digest=<digest> active_children=<ids> provenance=retroactive decision=<decision id>`
    plus ` revision=<full commit>` for a branchless composite. Rerun `prepare` or `inspect` with
    the evidence and continue at Execution step 2.
