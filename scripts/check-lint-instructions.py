@@ -3010,5 +3010,43 @@ class CriterionAuthoringAnchorTests(unittest.TestCase):
         self.assertEqual(findings, [])
 
 
+class CompositeValidationKindsAnchorTests(unittest.TestCase):
+    PATH = "workflows/composite-validation.md"
+    HEADING = "## Criterion kinds"
+
+    @staticmethod
+    def flat(text: str) -> str:
+        return " ".join(text.split())
+
+    def test_criterion_kinds_section_exists_once_after_the_guard(self) -> None:
+        text = current(self.PATH)
+        self.assertEqual(text.count("\n" + self.HEADING + "\n"), 1)
+        self.assertLess(text.index("\n## Guard\n"), text.index("\n" + self.HEADING + "\n"))
+        self.assertLess(text.index("\n" + self.HEADING + "\n"), text.index("\n## Step 1"))
+
+    def test_criterion_kinds_state_revision_and_record_verification(self) -> None:
+        body = self.flat(section(current(self.PATH), self.HEADING))
+        for anchor in ("pinned criteria are verified at their stated revision",
+                       "measured criteria by their cited record",
+                       "neither is re-run on the current tree",
+                       "reported unmet",
+                       "Acceptance criterion kinds"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, body)
+
+    def test_criterion_kinds_do_not_restate_the_definition(self) -> None:
+        body = section(current(self.PATH), self.HEADING)
+        self.assertTrue(body.strip())
+        self.assertNotIn("[pinned @", body)
+        self.assertNotIn("[measured @", body)
+
+    def test_guard_reports_a_matching_binding_as_current(self) -> None:
+        guard = self.flat(section(current(self.PATH), "## Guard"))
+        for anchor in ("a matching binding reports integration as current",
+                       "explicit owner confirmation"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, guard)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

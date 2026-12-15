@@ -120,6 +120,9 @@ reviewed plan rows. Completion and delivery require all reviewed plan rows to be
    For a complete result with missing or stale current-tree evidence, preserve the old
    record and select step 1 after the remaining Guard checks. The confirmation below
    applies to a complete result whose evidence matches the combined tree and active children.
+   - If `integration-validation: complete` and the evidence matches, a matching binding reports
+     integration as current: report that the combined tree and active children are current.
+     Re-running the criteria needs explicit owner confirmation, and nothing is re-run without it.
    - If `integration-validation: complete` → **stop**: "Integration validation already complete. Re-running will overwrite. Confirm? (yes/no)" Wait for explicit confirmation.
    - If `integration-validation: in-progress` or `failed` → rerun the integration check against current evidence; reuse recorded decisions and existing fix siblings rather than recreating them.
    - If `integration-validation: not-started` or absent → start from step 1.
@@ -128,6 +131,17 @@ reviewed plan rows. Completion and delivery require all reviewed plan rows to be
    means a member of the derived active set.
    - For each active child: check `atomic-validation: complete` in its leaf block.
    - If any child is NOT `complete` → **stop**: "Integration validation cannot run: child T-XXb is not yet reviewed (atomic-validation: <current status>). Complete all children first."
+
+---
+
+## Criterion kinds
+
+Read each integration criterion by its declared kind, defined in the coding principles under
+`### Acceptance criterion kinds`. Apply these rules: pinned criteria are verified at their
+stated revision and measured criteria by their cited record, and neither is re-run on the
+current tree. A measured
+record absent at its stated revision leaves that criterion reported unmet. Invariant
+criteria are checked against the combined current tree as in step 1.
 
 ---
 
