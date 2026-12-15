@@ -149,11 +149,22 @@ T-03b | Branchless revision binding | atomic-tests: green | atomic-execution: co
   notes: validator-runtime pins drift because the evidence script digest changed again and are re-pinned once by a later leaf; the prepare step of the finalization workflow script still rejects the new evidence kind (next leaves)
   notes: validation DONE - criteria met; no critical or important findings; the test amendments were judged legitimate (the dirty worktree line is a test defect; the removed assertion expected a refusal for a consistent suffix and decision pair, and both real mismatch directions stay pinned); optional findings recorded: several implemented refusals have no pinning test, and a missing recorded base refuses with the stale wording; verification: review T-03b check none — unavailable
 
-T-03c | Journal and result fields | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-03c | Journal and result fields | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - retroactive bindings are listed in the helper result and persisted in a dedicated journal list with provenance, project and task; the decision stays out of the attestations; the not re-verified limitation is reported
+  working_dir: .
+  base_commit: 7dca24538f48d4ecf9537929c51832f1f14dbb88
+  base_branch: feat/branchless-revision-binding
+  branch: feat/retroactive-binding-journal-fields
   target_files: scripts/phase-finalize.py, scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: unit+integration - 9 tests, AC coverage 3/3
+  notes: tdd: red digest - result and listing -> test_inspect_lists_an_accepted_retroactive_binding, test_inspect_reports_an_empty_list_without_a_retroactive_binding; journal persistence -> test_prepare_persists_the_binding_with_its_provenance_and_keeps_the_decision_out_of_attestations, test_the_persisted_binding_is_what_the_single_use_scan_reads, test_a_later_command_still_reports_the_binding_from_the_journal, test_repeated_prepare_keeps_one_journal_entry_per_binding; trust limitation -> test_the_result_states_that_the_verdict_predates_the_binding; edge -> test_a_decision_next_to_other_attestations_does_not_weaken_their_checks, test_a_journal_without_the_field_stays_valid_and_reports_an_empty_list
+  notes: tdd: red output - Docker run of the 9 new tests: Ran 9 tests, FAILED (failures=1, errors=8); the result lacks the new fields, prepare rejects the decision kind as an unknown attestation kind, and the single-use scan finds no persisted list; no import or fixture error; the six existing authorization tests still pass
+  notes: tdd: test amended - test_inspect_reports_an_empty_list_without_a_retroactive_binding - the fixture rewrote the state without the composite but left the plan listing it, so the helper rightly blocked on an unreviewed plan scope; the fixture now rewrites the plan too and asserts ready; the empty-list assertion is unchanged (commit be0150a2); one test was also renamed before RED was recorded
+  notes: implementation - the composite checks return the rows of authorized retroactive bindings; the result lists composite, decision and digest; the journal persists composite, decision, digest, provenance, revision, project root and task name in a dedicated list; the decision kind is skipped by the attestation acceptance without weakening other kinds; the not re-verified limitation is added; the archive validation needed no change because it ignores unknown optional fields
+  notes: tdd: green output - Docker runs: check-phase-finalize 179 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK, check-delivery-closure 9 OK; check-knowledge-inventory fails identically without this change because of the untracked finalization context directory in the working copy
+  notes: validator-runtime pins drift because the evidence and finalization script digests changed and are re-pinned once by a later leaf
 
 T-03d | Archive audit binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
