@@ -42,6 +42,9 @@ T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complet
   blocker: none
   notes:
   notes: tdd: green output - AcceptanceCriterionSnapshotTests 16/16 OK in Docker; the full instruction suite shows 3 failures that are identical on pristine main (a separate fix is in flight); real-repository lint reports no criterion finding
+  notes: tdd: unit+smoke - 16 tests (24 subtest failures), AC coverage 3/3 (the real-repository false-positive criterion is checked by the lint run at implement time)
+  notes: tdd: red digest - AC-06 -> test_unmarked_id_range_fails_with_the_item_line, test_each_snapshot_pattern_fails, test_exactly_without_an_integer_is_not_a_snapshot, test_pinned_marker_accepts_the_same_text, test_measured_marker_with_a_path_accepts_the_same_text, test_scope_selection; AC-04 -> test_malformed_markers_fail, test_marker_bounds_accept_seven_and_forty_hex_characters, test_measured_marker_without_a_path_fails; edge -> test_absent_or_empty_criteria_section_passes, test_numbered_items_and_tables_are_not_scanned, test_fences_comments_and_other_sections_are_not_scanned, test_checkbox_and_star_items_are_scanned, test_continuation_lines_belong_to_the_item, test_each_item_reports_its_own_first_line, test_crlf_input_keeps_line_numbers
+  notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
 
 T-01b | Authoring rule and gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
