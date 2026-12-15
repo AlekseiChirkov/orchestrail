@@ -1,0 +1,19 @@
+.ai/tasks/todo/task-036-delivery-bound-acceptance-evidence/state.md
+  s_82ada865872141::t_183fb40500ede4 4,457-459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11197e0cbe45f71292fb5b4ce99dc1c8b030b133",
+  "prompts": {},
+  "sessions": {
+    "s_82ada865872141": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7da9506c-524b-49f4-82a5-0c2f0f3e361d",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
