@@ -1,0 +1,19 @@
+workflows/finalization.md
+  s_43e3edd05e9d6f::t_28c7023eee4f0e 112-113,244-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "897a63e425a52951e1fa7ae4fc71dda21a2eedb9",
+  "prompts": {},
+  "sessions": {
+    "s_43e3edd05e9d6f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-af740985f60c50213",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
