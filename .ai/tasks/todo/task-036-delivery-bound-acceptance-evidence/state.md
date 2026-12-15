@@ -47,8 +47,8 @@ T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complet
   notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
   notes: validation DONE - criteria 1 and 2 met by tests, criterion 3 met by smoke (no criterion finding; lint exit 1 is the stale-name finding already on main); verification: review T-01a check none — helper not used
 
-T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - added the criterion kinds section, the readiness gate and decomposition phrases and a template marker example; 5/5 anchor tests green
+T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 1713ad49; 5/5 anchor tests green, TDD audit intact, test amendment legitimate (test defect, assertions unchanged)
   working_dir: .
   base_commit: 6bcef5e1bb9efdf5dfc0b3d987db1eb21fef60a7
   base_branch: feat/acceptance-snapshot-pattern-check
@@ -61,6 +61,7 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   notes: tdd: red output - Docker run of check-lint-instructions.py CriterionAuthoringAnchorTests: Ran 5 tests, FAILED (failures=4); each failure is a missing anchor or marker example, not an import error; RED commit follows this record
   notes: tdd: test amended - test_coding_principles_define_the_criterion_kinds_once - the section helper matches only second-level headings so the third-level section was never found; the body is now extracted by the heading text, assertions unchanged (commit 5e5aa991)
   notes: tdd: green output - CriterionAuthoringAnchorTests Ran 5 tests OK; full instruction suite shows only the three failures already on main; real-repository lint shows no criterion finding
+  notes: validation DONE - criteria met (anchors present once, template accepted by the check; suite and lint show only findings already on main); verification: review T-01b check none — helper not used
 
 [composite] T-02 | Binding by recorded revision | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b
@@ -262,3 +263,11 @@ None
 - Add an automated smoke test that runs the lint over the real repository and asserts no criterion finding.
 ### Optional
 None
+
+## Improvement Proposals (T-01b)
+### Do Now
+None
+### Do Later
+- Update the readers of the acceptance-criteria contract in docs/PIPELINE.md and docs/USAGE.md to mention the criterion kinds.
+### Optional
+- Reword the first bullet of the criterion kinds section in the coding principles for parallel phrasing.
