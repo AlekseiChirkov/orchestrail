@@ -1454,7 +1454,9 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         document.update({'id': identity(self.root, self.root / '.ai/tasks/todo/task-other'),
                          'task_original': str(self.root / '.ai/tasks/todo/task-other'),
                          'task_current': str(self.root / '.ai/tasks/completed/task-other'),
-                         'snapshot_path': str(other.parent / 'snapshot'), 'retroactive_bindings': []})
+                         'snapshot_path': str(other.parent / 'snapshot'), 'retroactive_bindings': [],
+                         'authorization': {'invocation': 'phase-finalize', 'cleanup': True,
+                                           'task_path': str(self.root / '.ai/tasks/todo/task-other')}})
         other.write_text(json.dumps(document))
         self.assertIsNone(self.audit_refusal())
 
