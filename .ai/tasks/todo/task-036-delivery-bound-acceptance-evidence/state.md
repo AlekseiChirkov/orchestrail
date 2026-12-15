@@ -87,8 +87,8 @@ T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | 
   notes: characterization: the subject digest is stable when the integration branch advances, so the subject computation was unchanged; the validator-runtime source-guard and inventory pins were not run in this leaf and are re-pinned once by a later leaf
   notes: validation DONE - optional only (the git-only test patches only the subprocess launcher; a stripped part with trailing whitespace reads as stale, which fails closed); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02a check none — unavailable
 
-T-02b | Composite revision option | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - the composite revision option was added to the composite subject command for branchless composites and threaded into the subject computation
+T-02b | Composite revision option | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 14bbe90b; 141, 95 and 28 tests green in Docker, TDD audit intact, independent probe confirms the binding reads bytes at the commit and refuses malformed, unknown and non-commit revisions
   working_dir: .
   base_commit: 55fc664fd28c014dec2986cdde0152cba88da3f0
   base_branch: feat/composite-binding-match-rule
@@ -101,6 +101,7 @@ T-02b | Composite revision option | atomic-tests: green | atomic-execution: comp
   notes: tdd: red output - Docker run of the 7 tests: Ran 7 tests, FAILED (failures=11 counting subtests); the printing tests get exit 2 with unrecognized arguments and the refusal tests lack the option own usage error; no import or typo error; the usage-error helper was strengthened before recording RED after three refusal tests passed vacuously
   notes: tdd: green output - Docker runs: check-phase-finalize 141 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
   notes: validator-runtime pins drift because the evidence script digest changed; they are re-pinned once by a later leaf
+  notes: validation DONE - optional only (the absent-at-base assertion accepts either a refusal or a differing digest; refusals are helper refusals rather than argparse errors); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02b check none — unavailable
 
 [composite] T-03 | Retroactive binding | rollup: not-started | integration-validation: not-started
   children: T-03a, T-03b, T-03c, T-03d
@@ -301,3 +302,11 @@ None
 None
 ### Optional
 - Extend the git-only subprocess test to also patch os.system and the os.exec and os.spawn families.
+
+## Improvement Proposals (T-02b)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Tighten the absent-at-base assertion in the per-commit binding test to the observed outcome.
