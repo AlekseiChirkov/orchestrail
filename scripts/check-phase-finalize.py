@@ -1113,6 +1113,104 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertIsNone(self.binding_refusal(self.decided()))
         self.assertEqual('ready', self.call()['status'])
 
+    PREDATES = 'predates the retroactive binding and was not re-verified'
+
+    def accepted_binding_row(self, result: dict) -> dict:
+        return {'composite': 'T-02', 'decision': self.DECISION, 'subject_digest': self.binding.split('subject_digest=')[1].split(' ')[0]}
+
+    def test_inspect_lists_an_accepted_retroactive_binding(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual([self.accepted_binding_row(result)], result['retroactive_bindings'])
+
+    def test_inspect_reports_an_empty_list_without_a_retroactive_binding(self) -> None:
+        self.bound_composite(notes=('{binding}',))
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        self.assertEqual([], result['retroactive_bindings'])
+        self.write_state()
+        self.assertEqual([], self.call()['retroactive_bindings'])
+
+    def test_the_result_states_that_the_verdict_predates_the_binding(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        limits = self.call()['trust_limitations']
+        self.assertTrue(any(self.PREDATES in line for line in limits), limits)
+        self.bound_composite(notes=('{binding}',))
+        self.assertFalse(any('predates' in line for line in self.call().get('trust_limitations', [])))
+
+    def test_prepare_persists_the_binding_with_its_provenance_and_keeps_the_decision_out_of_attestations(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        result = self.prepare()
+        self.assertEqual([self.accepted_binding_row(result)], result['retroactive_bindings'])
+        self.assertTrue(any(self.PREDATES in line for line in result['trust_limitations']), result['trust_limitations'])
+        journal = json.loads(Path(result['journal_path']).read_text())
+        rows = journal['retroactive_bindings']
+        self.assertEqual(1, len(rows), rows)
+        self.assertEqual(self.accepted_binding_row(result), {key: rows[0].get(key) for key in ('composite', 'decision', 'subject_digest')})
+        self.assertEqual('owner confirmed the retroactive binding in the session', rows[0]['provenance'])
+        self.assertEqual(str(self.root), rows[0]['project_root'])
+        self.assertEqual(self.task.name, rows[0]['task_name'])
+        self.assertNotIn('retroactive-binding', journal.get('attestations', {}))
+        self.assertNotIn(self.DECISION, json.dumps(journal.get('attestations', {})))
+
+    def test_the_persisted_binding_is_what_the_single_use_scan_reads(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        self.prepare()
+        self.assertTrue(self.single_use('task-other'))
+        self.assertFalse(self.single_use(self.task.name))
+
+    def single_use(self, name: str) -> bool:
+        import finalization_evidence as evidence
+
+        return evidence.retroactive_decision_used_elsewhere(self.root, self.root / '.ai/tasks/todo' / name, self.DECISION)
+
+    def test_a_later_command_still_reports_the_binding_from_the_journal(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        prepared = self.prepare()
+        again = self.call()
+        self.assertEqual(prepared['retroactive_bindings'], again['retroactive_bindings'])
+        self.assertTrue(any(self.PREDATES in line for line in again['trust_limitations']), again)
+        recorded = self.checkpoint('record', prepared)
+        self.assertEqual(prepared['retroactive_bindings'], recorded['retroactive_bindings'], recorded)
+        self.assertNotIn('retroactive-binding', recorded['attestations'])
+        self.assertTrue(any(self.PREDATES in line for line in recorded['trust_limitations']), recorded)
+
+    def test_a_decision_next_to_other_attestations_does_not_weaken_their_checks(self) -> None:
+        self.retro_composite()
+        bad = {'kind': 'knowledge', 'observed_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+               'source_tips': {}, 'task_path': 'elsewhere', 'result': 'pass', 'provenance': 'not bound to the task'}
+        self.put_evidence(attestations=[self.decision(), bad])
+        prepared = self.prepare()
+        recorded = self.checkpoint('record', prepared)
+        self.assertNotIn('knowledge', recorded.get('attestations', {}), recorded)
+        self.assertEqual('unverified', recorded['outcomes']['knowledge'])
+
+    def test_a_journal_without_the_field_stays_valid_and_reports_an_empty_list(self) -> None:
+        self.bound_composite(notes=('{binding}',))
+        prepared = self.prepare()
+        path = Path(prepared['journal_path'])
+        journal = json.loads(path.read_text())
+        journal.pop('retroactive_bindings', None)
+        path.write_text(json.dumps(journal))
+        again = self.call()
+        self.assertEqual('ready', again['status'], again)
+        self.assertEqual([], again['retroactive_bindings'])
+
+    def test_repeated_prepare_keeps_one_journal_entry_per_binding(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        first = self.prepare()
+        again = self.call('prepare', args=('--authorize', '--expected-revision', first['revision']))
+        self.assertIn(again['status'], {'prepared', 'recovery-required'}, again)
+        journal = json.loads(Path(first['journal_path']).read_text())
+        self.assertEqual(1, len(journal['retroactive_bindings']))
+
     def test_the_decision_is_threaded_through_validation_and_its_details(self) -> None:
         import finalization_evidence as evidence
         from finalization_support import Refusal
