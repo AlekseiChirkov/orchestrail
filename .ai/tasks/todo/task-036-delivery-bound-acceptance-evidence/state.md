@@ -149,8 +149,8 @@ T-03b | Branchless revision binding | atomic-tests: green | atomic-execution: co
   notes: validator-runtime pins drift because the evidence script digest changed again and are re-pinned once by a later leaf; the prepare step of the finalization workflow script still rejects the new evidence kind (next leaves)
   notes: validation DONE - criteria met; no critical or important findings; the test amendments were judged legitimate (the dirty worktree line is a test defect; the removed assertion expected a refusal for a consistent suffix and decision pair, and both real mismatch directions stay pinned); optional findings recorded: several implemented refusals have no pinning test, and a missing recorded base refuses with the stale wording; verification: review T-03b check none — unavailable
 
-T-03c | Journal and result fields | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - retroactive bindings are listed in the helper result and persisted in a dedicated journal list with provenance, project and task; the decision stays out of the attestations; the not re-verified limitation is reported
+T-03c | Journal and result fields | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 211fccd1; 179, 95, 28 and 9 tests green in Docker; TDD audit intact; a real round trip refused a second task with the same decision id and accepted the retry of the same task; the decision row cannot reach the attestations; older and newer journals validate
   working_dir: .
   base_commit: 7dca24538f48d4ecf9537929c51832f1f14dbb88
   base_branch: feat/branchless-revision-binding
@@ -165,6 +165,7 @@ T-03c | Journal and result fields | atomic-tests: green | atomic-execution: comp
   notes: implementation - the composite checks return the rows of authorized retroactive bindings; the result lists composite, decision and digest; the journal persists composite, decision, digest, provenance, revision, project root and task name in a dedicated list; the decision kind is skipped by the attestation acceptance without weakening other kinds; the not re-verified limitation is added; the archive validation needed no change because it ignores unknown optional fields
   notes: tdd: green output - Docker runs: check-phase-finalize 179 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK, check-delivery-closure 9 OK; check-knowledge-inventory fails identically without this change because of the untracked finalization context directory in the working copy
   notes: validator-runtime pins drift because the evidence and finalization script digests changed and are re-pinned once by a later leaf
+  notes: validation DONE - criteria met; no critical or important findings; optional findings: the journal list overrides a fresher assessed list in the response, the persisted task name and project root are provenance only, non-object rows in a journal list are tolerated, and the single-use refusal has no end-to-end test through a second task (verified manually in Docker); verification: review T-03c check none — unavailable
 
 T-03d | Archive audit binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -366,3 +367,11 @@ None
 None
 ### Optional
 - Add pinning tests for the implemented refusals that no test pins: blob, tree and tag ids, a missing recorded base or integration branch, the integration branch moved or deleted, a branch-bound composite carrying a revision, and a revision present in two repositories.
+
+## Improvement Proposals (T-03c)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Add an end-to-end test of the single-use refusal through a second task.
