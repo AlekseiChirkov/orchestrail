@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -89,11 +89,11 @@ Re-verifying criteria on the recorded revision; excluding legacy tasks from the 
 
 ## Implications for Future Work
 
-Promotion of this record from provisional status belongs to the validation phase. Leaf review evidence and native-format bindings of branchless composites remain tree-based and may need a follow-up.
+This record was promoted to Accepted by the task validation. A retroactive decision becomes durable at the first `prepare` of a task (an existing journal is not refreshed with it), and single use is enforced against journals only, so two tasks inspecting one decision before either prepares both pass until the second `prepare` is refused. Leaf review evidence and native-format bindings of branchless composites remain tree-based and may need a follow-up.
 
 ## Verification
 
-Implemented and covered by the instruction suite and the finalization helper suites; independent validation and promotion of this record are pending. The instruction suite shows one known failure unrelated to this change (the frozen validator oracle pin drift), to be re-pinned in a later step.
+Implemented and covered by the instruction suite and the finalization helper suites. Independent task validation found every requirement and acceptance criterion implemented and tested, with no critical or important defect; the validator oracle and source guard pins were refreshed for the reviewed evidence script.
 
 ## References
 
