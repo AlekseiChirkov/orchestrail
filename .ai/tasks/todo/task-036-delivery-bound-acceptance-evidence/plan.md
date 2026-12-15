@@ -14,7 +14,7 @@
 | T-03a | Owner decision authorization | failing authorization tests → review-marker predicate → evidence plumbing → decision validation and single use | T-02a | reviewed | leaf | claude-opus-5-5 |  |
 | T-03b | Branchless revision binding | failing commit tests → reachability and ancestry → subject at commit and suffix revision | T-02b, T-03a | reviewed | leaf | claude-opus-5-5 |  |
 | T-03c | Journal and result fields | failing field tests → result field → journal persistence → trust limitation | T-03a | reviewed | leaf | claude-opus-5-5 |  |
-| T-03d | Archive audit binding | failing audit tests → journal lookup in audit → shared rules | T-03c | not-started | leaf | claude-opus-5-5 |  |
+| T-03d | Archive audit binding | failing audit tests → journal lookup in audit → shared rules | T-03c | done | leaf | claude-opus-5-5 |  |
 | T-04 | Workflow and policy text | (children: T-04a, T-04b, T-04c) | T-03 | not-started | composite |  |  |
 | T-04a | Composite validation kinds | failing text tests → criterion kinds section → Guard wording | T-03 | not-started | leaf | claude-opus-5-5 |  |
 | T-04b | Finalization retroactive prompt | failing text tests → retroactive binding section → execution reference | T-03c | not-started | leaf | claude-opus-5-5 |  |

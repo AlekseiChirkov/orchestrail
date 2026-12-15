@@ -167,11 +167,20 @@ T-03c | Journal and result fields | atomic-tests: green | atomic-execution: comp
   notes: validator-runtime pins drift because the evidence and finalization script digests changed and are re-pinned once by a later leaf
   notes: validation DONE - criteria met; no critical or important findings; optional findings: the journal list overrides a fresher assessed list in the response, the persisted task name and project root are provenance only, non-object rows in a journal list are tolerated, and the single-use refusal has no end-to-end test through a second task (verified manually in Docker); verification: review T-03c check none — unavailable
 
-T-03d | Archive audit binding | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - the archive audit rebuilds the owner decision rows from the journals of the same task and applies the same authorization, skipping only the observation time already validated at persistence; a task holding an integration binding note is verified instead of taking the historical archive shortcut
+  working_dir: .
+  base_commit: 9d86059c6787e17008c9db927123e7d8b744a4b0
+  base_branch: feat/retroactive-binding-journal-fields
+  branch: feat/retroactive-binding-archive-audit
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: integration - 6 tests, AC coverage 2/2; each test opens with a positive control so none passes vacuously
+  notes: tdd: red digest - archive acceptance -> test_the_archive_audit_accepts_a_moved_task_with_its_persisted_decision, test_the_archive_audit_accepts_a_finalized_task_with_its_persisted_decision, test_the_archive_audit_finds_the_decision_among_several_journals; refusal -> test_the_archive_audit_refuses_a_binding_without_a_journal, test_the_archive_audit_refuses_every_mismatching_persisted_decision, test_the_archive_audit_ignores_a_journal_naming_another_task
+  notes: tdd: red output - Docker run of check-phase-finalize.py: Ran 185 tests, FAILED (failures=6), exactly the new tests; each fails because the audit path has no evidence argument and no journal lookup and refuses a matching persisted decision as not authorized; no import or fixture error
+  notes: tdd: green output - Docker runs: check-phase-finalize 185 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK, check-delivery-closure 9 OK
+  notes: tdd: test amended - test_the_archive_audit_finds_the_decision_among_several_journals - the fixture second journal kept the first task authorization path so journal validation correctly refused it; the fixture was given its matching authorization, assertions unchanged (commit 1f8b7f92); validator-runtime pins drift and are re-pinned once by a later leaf
 
 [composite] T-04 | Workflow and policy text | rollup: not-started | integration-validation: not-started
   children: T-04a, T-04b, T-04c
