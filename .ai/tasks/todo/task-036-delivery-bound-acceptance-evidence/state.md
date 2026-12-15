@@ -66,10 +66,13 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   notes: tdd: green output - CriterionAuthoringAnchorTests Ran 5 tests OK; full instruction suite shows only the three failures already on main; real-repository lint shows no criterion finding
   notes: validation DONE - criteria met (anchors present once, template accepted by the check; suite and lint show only findings already on main); verification: review T-01b check none — helper not used
 
-[composite] T-02 | Binding by recorded revision | rollup: not-started | integration-validation: not-started
+[composite] T-02 | Binding by recorded revision | rollup: done | integration-validation: complete
   children: T-02a, T-02b
   blocker: none
   notes: Type 2: S2=2, S5=2; matching rule and option are separate components
+  notes: integration validation passed - finalization suites 141, 95 and 28 tests green in Docker; an end-to-end probe on a branchless composite showed the binding printed at a named commit equals the matching rule result, stays identical after an unrelated commit and an edit of a selected file, is accepted with only git subprocesses, and misuse exits with usage errors
+  notes: verification: integration T-02 subject_digest=sha256:9df8536e944d8b9b52dd6605e0b5c8f318588f32d77d6cd2a7103ad70393e567 active_children=T-02a,T-02b
+  notes: verification: review T-02 integration none — unavailable
 
 T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD 1e5e4a60; 134, 95 and 28 tests green in Docker, TDD audit intact (3 RED and 6 characterization pins), fail-closed on any suffixed note
