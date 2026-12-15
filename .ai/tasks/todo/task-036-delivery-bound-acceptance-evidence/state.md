@@ -32,8 +32,8 @@ flow: full
   blocker: none
   notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
 
-T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - criterion scanner added to the instruction lint (two exact findings, scope and marker grammar); 16 frozen tests green, real-repository lint has no criterion finding
+T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD b1966740; 16/16 tests green, TDD audit intact, 3 full-suite failures identical on clean main
   working_dir: .
   base_commit: d597909af1edb74589859b1dba8eb97d7de0d6d0
   base_branch: main
@@ -45,6 +45,7 @@ T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complet
   notes: tdd: unit+smoke - 16 tests (24 subtest failures), AC coverage 3/3 (the real-repository false-positive criterion is checked by the lint run at implement time)
   notes: tdd: red digest - AC-06 -> test_unmarked_id_range_fails_with_the_item_line, test_each_snapshot_pattern_fails, test_exactly_without_an_integer_is_not_a_snapshot, test_pinned_marker_accepts_the_same_text, test_measured_marker_with_a_path_accepts_the_same_text, test_scope_selection; AC-04 -> test_malformed_markers_fail, test_marker_bounds_accept_seven_and_forty_hex_characters, test_measured_marker_without_a_path_fails; edge -> test_absent_or_empty_criteria_section_passes, test_numbered_items_and_tables_are_not_scanned, test_fences_comments_and_other_sections_are_not_scanned, test_checkbox_and_star_items_are_scanned, test_continuation_lines_belong_to_the_item, test_each_item_reports_its_own_first_line, test_crlf_input_keeps_line_numbers
   notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
+  notes: validation DONE - criteria 1 and 2 met by tests, criterion 3 met by smoke (no criterion finding; lint exit 1 is the stale-name finding already on main); verification: review T-01a check none — helper not used
 
 T-01b | Authoring rule and gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -243,3 +244,12 @@ adr: provisional — see `.ai/adr/0048-task-036-delivery-bound-acceptance-eviden
 **Winner:** Variant A — it satisfies the specification's fail-closed and no-execution targets, fits the existing journal and evidence conventions, and keeps every new rule directly testable with fixture repositories.
 **Anti-overengineering check:** passed — the one new structure (journal list `retroactive_bindings`) solves the current, concrete problem that the per-kind attestation dict cannot hold several single-use decisions without `source_tips`.
 **Evidence:** `.ai/principles/coding.md` (changing a contract; frozen validator inventory), `scripts/finalization_evidence.py` (`check_composite_bindings`, `composite_subject`), `scripts/phase-finalize.py` (`accept_attestations`, `response`, `prepare`), `scripts/finalization_archive.py` (journal scan), `scripts/scoped_verification_engine.py` (`selected_snapshot` revision support), specification decisions D-01 to D-03.
+
+## Improvement Proposals (T-01a)
+### Do Now
+None
+### Do Later
+- Authoring text: state that a measured marker needs a repository-relative path with a file extension.
+- Add an automated smoke test that runs the lint over the real repository and asserts no criterion finding.
+### Optional
+None
