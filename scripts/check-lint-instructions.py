@@ -2977,7 +2977,9 @@ class CriterionAuthoringAnchorTests(unittest.TestCase):
     def test_coding_principles_define_the_criterion_kinds_once(self) -> None:
         text = current(self.CODING)
         self.assertEqual(text.count(self.HEADING), 1)
-        body = section(text, self.HEADING)
+        body = re.search(r"(?ms)^" + re.escape(self.HEADING) + r"\n(.*?)(?=^#{1,3} |\Z)", text)
+        self.assertIsNotNone(body)
+        body = body.group(1)
         for term in ("invariant", "pinned", "measured", "[pinned @ <hex>]", "[measured @ <hex>]",
                      "repository-relative", "file extension", "creation"):
             with self.subTest(term=term):
