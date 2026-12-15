@@ -290,8 +290,8 @@ T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-valid
 T-06 | Coverage baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: validated: DONE
   working_dir: .
-  base_commit: 86c9f8e9b20998e56f28bb31a3782833a90b04c6
-  base_branch: fix/validator-runtime-pins-evidence-scripts
+  base_commit: f2a664711aa3e89963ff04fa415ab30de805978d
+  base_branch: feat/delivery-bound-evidence-records
   branch: feat/coverage-baseline-delivery-bound-evidence
   target_files: scripts/test-coverage-baseline.json
   blocker: none
@@ -301,7 +301,7 @@ T-06 | Coverage baseline | atomic-tests: green | atomic-execution: complete | at
   notes: tdd: red output — sequential full run on capable container: 33 passed, 0 not passed, 0 coverage violations
   notes: tdd: green output — write-baseline with previous accepted; compare exit 0; 3479 runtime identities (3472 pass, 7 skip), 199 added, 16 approved retirements dropped; environment: git 2.45+, en_US.UTF-8, unshare --user --net, systemd user bus, non-root, pytest in a venv
   notes: validator DONE: only the baseline changed, 199 added and 16 approved retirements removed, no lost passes, compare clean; two new platform-conditional skips recorded from the Linux run; verification: review T-06 check none — unavailable
-  commits: c96dca51779922d352efb81864ae16b85303737b, a0baea34e495e71ab087d2b22dfa6722bfddc951, 206956e94a1fd0b26736bd77ab0a7a5cbc004629, 11659476a807ea25a5fd387675cfb02fe0e68535, 9c3288f350a5c1670f907b4cffd6f1501ed51000, 11197e0cbe45f71292fb5b4ce99dc1c8b030b133
+  commits: d223d1b36c0fc9ec2aec0949fdc97b84eeed1f63, 86c9f8e9b20998e56f28bb31a3782833a90b04c6, c96dca51779922d352efb81864ae16b85303737b, a0baea34e495e71ab087d2b22dfa6722bfddc951, 206956e94a1fd0b26736bd77ab0a7a5cbc004629, 11659476a807ea25a5fd387675cfb02fe0e68535, 9c3288f350a5c1670f907b4cffd6f1501ed51000, 11197e0cbe45f71292fb5b4ce99dc1c8b030b133, 825a4b8ab50c4d997023c53b7ab274d5e4893749
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/358
 
 
