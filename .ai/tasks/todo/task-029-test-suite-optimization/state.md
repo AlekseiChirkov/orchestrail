@@ -1257,10 +1257,13 @@ None
 ## Integration Issues (T-04)
 
 ### Approved
-1. controller-step unit fails under scripts/run-tests.sh — the packet-read test asserts a fixed 8192-byte bound while the four trailing packet lines grow with the absolute root length; fixed by T-04c (test correction deriving the bound from the fixture's trailing lines); Priority: important
+1. controller-step unit fails under scripts/run-tests.sh
+    Reason: the packet-read test asserts a fixed 8192-byte bound while the four trailing packet lines grow with the absolute root length; fixed by T-04c (test correction deriving the bound from the fixture's trailing lines); Priority: important
+    Reason: fixed by T-04c (reviewed); integration re-check 2026-12-04 passed under 3.12.16 and 3.14.4
 ### Deferred
 None
-Resolution: item 1 fixed by T-04c (reviewed); integration re-check 2026-12-04 passed under 3.12.16 and 3.14.4
+
+## Deferred
 - 720 s planning target (AC-41, revised by spec D-07): the plan predicts 786.8 s (3.12.16) and 821.8 s (3.14); follow-up: the reserve levers of the decision record (injected clocks or a faster git-rails group, shared setup in the inventory amendment suite, single-pass validator scanners) [source: issues]
 - `scripts/run-tests.py:2915` exit 2 after units ran when the committed baseline is unreadable is undocumented in the exit tables [source: issues]
 - `scripts/check-run-tests.py:3079` 5 s signal-stop bound (AC-31) is the suite's one non-watchdog time bound; revisit on an observed flake [source: issues]
@@ -1519,10 +1522,12 @@ contract-format: exact
 Split applied automatically under the /spec-run override (owner decision): critical and important approved, optional deferred and recorded.
 
 ### Approved
-1. AC-41 planned makespan above 720 s without an approved divergence (important) — `docs/analysis/2026-12-04-test-suite-baseline.md:2017`: the recalibrated budget table predicts 786.8 s (3.12.16) and 821.8 s (3.14) at default jobs, above AC-41's 720 s; ADR 0037 Decision 8 records the overshoot as a consequence, but no approved divergence exists.
+1. AC-41 planned makespan above 720 s without an approved divergence
+    Reason: important — `docs/analysis/2026-12-04-test-suite-baseline.md:2017`: the recalibrated budget table predicts 786.8 s (3.12.16) and 821.8 s (3.14) at default jobs, above AC-41's 720 s; ADR 0037 Decision 8 records the overshoot as a consequence, but no approved divergence exists.
    resolution: first recorded as an approved divergence, then, because the finalization contract admits no failed criterion, resolved by revising the planned-makespan clause (spec D-07; Assumptions "AC-41 planned-makespan revision"; Solution Design AC-41 amended). No product or record file change: the baseline record already states the predictions against the 720 s target and the reserve levers (`## Decision point`).
 
-7. main advanced to 9ed114f during review, and the merged tree failed the runner and main's own instruction suites (important) — found at integration on 2026-12-05.
+7. main advanced to 9ed114f during review, and the merged tree failed the runner and main's own instruction suites
+    Reason: important — found at integration on 2026-12-05.
    resolution: fix-task T-11-fix-main-integration (Assumptions "Integration with the advanced main" and following; owner approval of the two macOS-only skips on 2026-12-05).
 
 ### Deferred
@@ -1540,11 +1545,12 @@ Also retained as already recorded: the re-measurement reused the first series' w
 | Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
 |-------|----------|--------|--------|--------|--------|----------|--------|
 | #1 AC-41 planned makespan above 720 s without an approved divergence | important | pass | pass | pass | pass | shared | T-10-fix-planned-makespan-bound |
-| #7 integration with the advanced main | important | pass | pass | pass | pass | dedicated | T-11-fix-main-integration |
+| #7 main advanced to 9ed114f during review, and the merged tree failed the runner and main's own instruction suites | important | pass | pass | pass | pass | dedicated | T-11-fix-main-integration |
+| #1 controller-step unit fails under scripts/run-tests.sh | important | pass | pass | pass | pass | dedicated | T-04c |
 
 fixes-created: complete
-fixes-count: 2
-Created: T-10-fix-planned-makespan-bound, T-11-fix-main-integration
+fixes-count: 3
+Created: T-04c, T-10-fix-planned-makespan-bound, T-11-fix-main-integration
 
 ## Spec Sync
 
