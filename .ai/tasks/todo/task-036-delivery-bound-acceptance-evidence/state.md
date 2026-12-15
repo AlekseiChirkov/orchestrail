@@ -71,11 +71,20 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   blocker: none
   notes: Type 2: S2=2, S5=2; matching rule and option are separate components
 
-T-02a | Binding match rule | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - the composite binding check strips the retroactive provenance suffix before comparing; a suffixed note is refused as not authorized until authorization exists; a suffix-less binding keeps strict equality
+  working_dir: .
+  base_commit: 338970c605d5b399cecd80a20d0ef09c1065eb94
+  base_branch: feat/acceptance-criterion-authoring-rule
+  branch: feat/composite-binding-match-rule
   target_files: scripts/finalization_evidence.py, scripts/check-phase-finalize.py
   blocker: none
   notes:
+  notes: tdd: integration - 9 tests (3 RED, 6 characterization pins), AC coverage 5/5
+  notes: tdd: red digest - AC-01 -> test_revision_bound_binding_is_accepted_using_only_git_processes; AC-02 -> test_revision_bound_digest_is_stable_when_the_integration_branch_advances; AC-03 -> test_changed_selected_paths_or_children_make_the_binding_stale, test_suffixed_binding_with_changed_stripped_part_is_stale; AC-20 -> test_branchless_suffixless_binding_is_stale_after_a_selected_file_changes; AC-11 -> existing suites unchanged; edge -> test_missing_binding_lacks_current_integration_evidence, test_suffixed_binding_without_authorization_is_not_accepted, test_the_last_binding_decides_between_suffixed_and_suffixless_notes, test_provenance_suffix_is_split_from_the_computed_binding
+  notes: tdd: red output - Docker run of the 9 tests: Ran 9 tests, FAILED (failures=2, errors=1); the failures expect the not-authorized reason and get the stale reason, the error is the missing suffix splitter; no import or typo error
+  notes: tdd: green output - Docker runs: check-phase-finalize 134 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
+  notes: characterization: the subject digest is stable when the integration branch advances, so the subject computation was unchanged; the validator-runtime source-guard and inventory pins were not run in this leaf and are re-pinned once by a later leaf
 
 T-02b | Composite revision option | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
