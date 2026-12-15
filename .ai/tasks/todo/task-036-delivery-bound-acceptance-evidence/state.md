@@ -191,11 +191,20 @@ T-03d | Archive audit binding | atomic-tests: green | atomic-execution: complete
   blocker: none
   notes: Type 2: S2=3, S5=3; three documents with separate readers
 
-T-04a | Composite validation kinds | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-04a | Composite validation kinds | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done - added a criterion kinds section and a matching-binding guard statement to the composite validation workflow
+  working_dir: .
+  base_commit: b0764642a51d524be6bdee694a4c9c2e3c18b0fb
+  base_branch: feat/retroactive-binding-archive-audit
+  branch: feat/composite-validation-criterion-kinds
   target_files: workflows/composite-validation.md, scripts/check-lint-instructions.py
   blocker: none
   notes:
+  notes: tdd: contract - 4 tests, AC coverage 2/2
+  notes: tdd: red digest - section and verification wording -> test_criterion_kinds_section_exists_once_after_the_guard, test_criterion_kinds_state_revision_and_record_verification, test_criterion_kinds_do_not_restate_the_definition; guard wording -> test_guard_reports_a_matching_binding_as_current
+  notes: tdd: red output - Docker run of CompositeValidationKindsAnchorTests: Ran 4 tests, FAILED (failures=9); the criterion kinds section and the guard phrases are absent, not an import error; the no-restate test gained a non-empty-body assertion before RED because it passed vacuously against the missing section
+  notes: tdd: green output - CompositeValidationKindsAnchorTests 4 of 4 pass; the instruction lint reports no finding after a retained names row was added for the fixture line introduced by an earlier leaf; check-finalization-workflow 95 OK; the full instruction suite has one failure from the validator-runtime pin drift that a later step re-pins once
+  notes: note: the stale name finding of the archive audit fixture line was fixed by the orchestrator in a separate commit (b5088bd9) by recording the retained literal, as done for the delivery closure fixture
 
 T-04b | Finalization retroactive prompt | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
