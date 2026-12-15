@@ -11,7 +11,7 @@
 | T-02a | Binding match rule | characterization tests → suffix parser → stripped comparison and reasons → git-only subprocess test | — | reviewed | leaf | claude-opus-5-5 |  |
 | T-02b | Composite revision option | failing CLI tests → option and usage errors → subject at commit | T-02a | reviewed | leaf | claude-opus-5-5 |  |
 | T-03 | Retroactive binding | (children: T-03a, T-03b, T-03c, T-03d) | T-02 | not-started | composite |  |  |
-| T-03a | Owner decision authorization | failing authorization tests → review-marker predicate → evidence plumbing → decision validation and single use | T-02a | not-started | leaf | claude-opus-5-5 |  |
+| T-03a | Owner decision authorization | failing authorization tests → review-marker predicate → evidence plumbing → decision validation and single use | T-02a | reviewed | leaf | claude-opus-5-5 |  |
 | T-03b | Branchless revision binding | failing commit tests → reachability and ancestry → subject at commit and suffix revision | T-02b, T-03a | not-started | leaf | claude-opus-5-5 |  |
 | T-03c | Journal and result fields | failing field tests → result field → journal persistence → trust limitation | T-03a | not-started | leaf | claude-opus-5-5 |  |
 | T-03d | Archive audit binding | failing audit tests → journal lookup in audit → shared rules | T-03c | not-started | leaf | claude-opus-5-5 |  |
