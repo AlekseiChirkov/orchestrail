@@ -71,8 +71,8 @@ T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: compl
   blocker: none
   notes: Type 2: S2=2, S5=2; matching rule and option are separate components
 
-T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done - the composite binding check strips the retroactive provenance suffix before comparing; a suffixed note is refused as not authorized until authorization exists; a suffix-less binding keeps strict equality
+T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 1e5e4a60; 134, 95 and 28 tests green in Docker, TDD audit intact (3 RED and 6 characterization pins), fail-closed on any suffixed note
   working_dir: .
   base_commit: 338970c605d5b399cecd80a20d0ef09c1065eb94
   base_branch: feat/acceptance-criterion-authoring-rule
@@ -85,6 +85,7 @@ T-02a | Binding match rule | atomic-tests: green | atomic-execution: complete | 
   notes: tdd: red output - Docker run of the 9 tests: Ran 9 tests, FAILED (failures=2, errors=1); the failures expect the not-authorized reason and get the stale reason, the error is the missing suffix splitter; no import or typo error
   notes: tdd: green output - Docker runs: check-phase-finalize 134 OK, check-finalization-workflow 95 OK, check-finalization-safety 28 OK
   notes: characterization: the subject digest is stable when the integration branch advances, so the subject computation was unchanged; the validator-runtime source-guard and inventory pins were not run in this leaf and are re-pinned once by a later leaf
+  notes: validation DONE - optional only (the git-only test patches only the subprocess launcher; a stripped part with trailing whitespace reads as stale, which fails closed); validator-runtime pin drift is expected and re-pinned by a later leaf; verification: review T-02a check none — unavailable
 
 T-02b | Composite revision option | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
@@ -283,3 +284,11 @@ None
 - Update the readers of the acceptance-criteria contract in docs/PIPELINE.md and docs/USAGE.md to mention the criterion kinds.
 ### Optional
 - Reword the first bullet of the criterion kinds section in the coding principles for parallel phrasing.
+
+## Improvement Proposals (T-02a)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Extend the git-only subprocess test to also patch os.system and the os.exec and os.spawn families.

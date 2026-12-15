@@ -8,7 +8,7 @@
 | T-01a | Snapshot pattern check | failing check tests → scope and item extractor → patterns and marker grammar → repository false-positive run | — | reviewed | leaf | claude-opus-5-5 |  |
 | T-01b | Authoring rule and gates | failing anchor tests → coding principles section → readiness gate and decomposition guidance → template | T-01a | reviewed | leaf | claude-opus-5-5 |  |
 | T-02 | Binding by recorded revision | (children: T-02a, T-02b) | — | not-started | composite |  |  |
-| T-02a | Binding match rule | characterization tests → suffix parser → stripped comparison and reasons → git-only subprocess test | — | done | leaf | claude-opus-5-5 |  |
+| T-02a | Binding match rule | characterization tests → suffix parser → stripped comparison and reasons → git-only subprocess test | — | reviewed | leaf | claude-opus-5-5 |  |
 | T-02b | Composite revision option | failing CLI tests → option and usage errors → subject at commit | T-02a | not-started | leaf | claude-opus-5-5 |  |
 | T-03 | Retroactive binding | (children: T-03a, T-03b, T-03c, T-03d) | T-02 | not-started | composite |  |  |
 | T-03a | Owner decision authorization | failing authorization tests → review-marker predicate → evidence plumbing → decision validation and single use | T-02a | not-started | leaf | claude-opus-5-5 |  |
