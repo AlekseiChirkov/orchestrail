@@ -262,11 +262,20 @@ T-05 | Records | atomic-tests: green | atomic-execution: complete | atomic-valid
   notes: tdd: exempt - accuracy correction of prose records after validation (commit ede31e74); the contract level is covered by the existing anchor tests and unit, integration and smoke levels are inapplicable to prose accuracy; green output - the anchor tests pass, the instruction suite shows only the known oracle pin drift failure, the instruction lint reports no finding
   notes: validation DONE (second pass on HEAD 42bde2f0) - criteria met; the corrected records match the helper, the coordinator and the policy text; inventory counts verified (42 workflows, 76 rules, 18 shell files, 106 Python files); the knowledge inventory passes on a clean clone; optional: the specification index status wording is new vocabulary and was kept; verification: review T-05 check none — unavailable
 
-T-06 | Coverage baseline | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-06 | Coverage baseline | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: validated: DONE
+  working_dir: .
+  base_commit: 86c9f8e9b20998e56f28bb31a3782833a90b04c6
+  base_branch: fix/validator-runtime-pins-evidence-scripts
+  branch: feat/coverage-baseline-delivery-bound-evidence
   target_files: scripts/test-coverage-baseline.json
   blocker: none
   notes:
+  notes: tdd: smoke — runner coverage comparison is the test; data file has no failing assertion, starting evidence is 199 executed identities absent from the committed baseline
+  notes: tdd: red digest — AC-12 compare of committed baseline vs report exits 0 (new identities are not a violation until recorded); degraded image first showed 1 environment skip and 6 refused pass-to-skip losses
+  notes: tdd: red output — sequential full run on capable container: 33 passed, 0 not passed, 0 coverage violations
+  notes: tdd: green output — write-baseline with previous accepted; compare exit 0; 3479 runtime identities (3472 pass, 7 skip), 199 added, 16 approved retirements dropped; environment: git 2.45+, en_US.UTF-8, unshare --user --net, systemd user bus, non-root, pytest in a venv
+  notes: validator DONE: only the baseline changed, 199 added and 16 approved retirements removed, no lost passes, compare clean; two new platform-conditional skips recorded from the Linux run; verification: review T-06 check none — unavailable
 
 
 ## Model Selection
@@ -467,3 +476,11 @@ None
 - Cite the policy from the finalization and composite validation workflow sections; scope the suffix-less sentence to composites with a branch; mention the not re-verified trust limitation.
 ### Optional
 - Shorten the single-use sentence in the policy.
+
+## Improvement Proposals (T-06)
+### Do Now
+None
+### Do Later
+None
+### Optional
+None
