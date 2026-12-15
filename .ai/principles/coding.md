@@ -66,6 +66,23 @@ of a codebase whose language is instructional markdown plus bash.
 - A concept has exactly one canonical definition. If two files must mention it, one of
   them says "canonical definition: `file → ## Section`".
 
+### Acceptance criterion kinds
+Every acceptance criterion is one of three kinds, so a criterion cannot silently freeze a
+count or an id range that later work changes. This is the canonical definition.
+- **Invariant** — an invariant criterion states a property that stays true as the code evolves. It carries no marker and
+  no snapshot pattern: no id range (`U-01-U-19`, `AC-01..AC-10`), no `exactly <integer>`
+  quantity.
+- **Pinned** — a value deliberately fixed at one revision. Marker `[pinned @ <hex>]`, where
+  `<hex>` is the 7 to 40 hex digit commit the value was observed at.
+- **Measured** — a value read from a recorded result. Marker `[measured @ <hex>]`, and the
+  same item names the record by a repository-relative path with a file extension, for
+  example `.ai/records/result.json`.
+- Place the marker inside the criterion item. A marker quoted in a code span documents the
+  syntax and does not mark the item.
+- Scope of the check: at creation time `scripts/lint-instructions.py` flags an unmarked
+  snapshot pattern and a malformed marker in `templates/spec.md` and in specifications
+  numbered 036 and later; earlier specifications are not rewritten.
+
 ### Changing a contract
 1. Write and observe the failing check first. Preserve the frozen inventory of
    `scripts/validate-contracts.sh`. For independently verified instruction or

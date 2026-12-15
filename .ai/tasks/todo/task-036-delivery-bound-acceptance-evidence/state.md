@@ -27,10 +27,13 @@ flow: full
 
 ## Subtask Progress
 
-[composite] T-01 | Criterion kinds authoring | rollup: in-progress | integration-validation: not-started
+[composite] T-01 | Criterion kinds authoring | rollup: done | integration-validation: complete
   children: T-01a, T-01b
   blocker: none
   notes: Type 2: S2=2, S5=2; the check and the authoring text are separate components
+  notes: integration validation passed - instruction suite 118 of 118 OK and repository lint exit 0 with no criterion finding on the combined tree (Docker); the authoring anchors exist once (coding principles heading, readiness gate check 5, decomposition phrase); a marker fixture was accepted and an unmarked snapshot flagged; the specification and the template are scanned and pass; no interface mismatch
+  notes: verification: integration T-01 subject_digest=sha256:a9b3a353e4cb6159916b0ddedd745225170a322e446ecb059a1cb7265256fa97 active_children=T-01a,T-01b
+  notes: verification: review T-01 integration none — unavailable
 
 T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: pav-close done - validation DONE on HEAD b1966740; 16/16 tests green, TDD audit intact, 3 full-suite failures identical on clean main
@@ -47,11 +50,21 @@ T-01a | Snapshot pattern check | atomic-tests: green | atomic-execution: complet
   notes: tdd: red output - Docker run of check-lint-instructions.py AcceptanceCriterionSnapshotTests: Ran 16 tests, FAILED (failures=24); every failure is a missing lint finding (got []), not an import or collection error; RED commit 212db64c
   notes: validation DONE - criteria 1 and 2 met by tests, criterion 3 met by smoke (no criterion finding; lint exit 1 is the stale-name finding already on main); verification: review T-01a check none — helper not used
 
-T-01b | Authoring rule and gates | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-01b | Authoring rule and gates | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done - validation DONE on HEAD 1713ad49; 5/5 anchor tests green, TDD audit intact, test amendment legitimate (test defect, assertions unchanged)
+  working_dir: .
+  base_commit: 6bcef5e1bb9efdf5dfc0b3d987db1eb21fef60a7
+  base_branch: feat/acceptance-snapshot-pattern-check
+  branch: feat/acceptance-criterion-authoring-rule
   target_files: .ai/principles/coding.md, templates/spec.md, workflows/spec-draft.md, workflows/discovery-decompose.md, scripts/check-lint-instructions.py
   blocker: none
   notes:
+  notes: tdd: contract - 5 tests (4 RED, 1 helper self-test green by design), AC coverage 2/2 (the suite and lint check is verified at implement time)
+  notes: tdd: red digest - AC1 -> test_coding_principles_define_the_criterion_kinds_once, test_spec_draft_gate_requires_no_unmarked_snapshot_pattern, test_decompose_composite_guidance_requires_declared_kind, test_template_has_a_marker_example_the_check_accepts; edge -> test_anchor_matching_survives_line_wrapping_and_detects_removal
+  notes: tdd: red output - Docker run of check-lint-instructions.py CriterionAuthoringAnchorTests: Ran 5 tests, FAILED (failures=4); each failure is a missing anchor or marker example, not an import error; RED commit follows this record
+  notes: tdd: test amended - test_coding_principles_define_the_criterion_kinds_once - the section helper matches only second-level headings so the third-level section was never found; the body is now extracted by the heading text, assertions unchanged (commit 5e5aa991)
+  notes: tdd: green output - CriterionAuthoringAnchorTests Ran 5 tests OK; full instruction suite shows only the three failures already on main; real-repository lint shows no criterion finding
+  notes: validation DONE - criteria met (anchors present once, template accepted by the check; suite and lint show only findings already on main); verification: review T-01b check none — helper not used
 
 [composite] T-02 | Binding by recorded revision | rollup: not-started | integration-validation: not-started
   children: T-02a, T-02b
@@ -253,3 +266,11 @@ None
 - Add an automated smoke test that runs the lint over the real repository and asserts no criterion finding.
 ### Optional
 None
+
+## Improvement Proposals (T-01b)
+### Do Now
+None
+### Do Later
+- Update the readers of the acceptance-criteria contract in docs/PIPELINE.md and docs/USAGE.md to mention the criterion kinds.
+### Optional
+- Reword the first bullet of the criterion kinds section in the coding principles for parallel phrasing.
