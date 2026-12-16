@@ -1,0 +1,21 @@
+.ai/specs/037-persisted-composite-bindings.md
+  s_84abf29aa83817::t_b61276477760c0 1-25
+.ai/specs/README.md
+  s_84abf29aa83817::t_946e96bf38dfed 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "18c30401e193574975464999b985a897f87e8a84",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
