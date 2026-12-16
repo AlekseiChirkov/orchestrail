@@ -1,0 +1,27 @@
+.ai/memory/architecture.md
+  s_84abf29aa83817::t_e7237d76d6563e 638
+.ai/memory/progress.md
+  s_84abf29aa83817::t_07342b9b257a3d 524-525
+.ai/memory/state.md
+  s_84abf29aa83817::t_bc4d74ae18f77f 26
+.ai/specs/README.md
+  s_84abf29aa83817::t_ace015ce4d00e6 149,152
+.ai/tasks/completed/task-036-delivery-bound-acceptance-evidence/state.md
+  s_84abf29aa83817::t_16842fe6fd38e7 1,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c197ae3dad2f75f13427e720d5b8f933768b8a82",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
