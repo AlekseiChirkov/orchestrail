@@ -2,7 +2,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------| --- | --- |
-| T-01 | Record the refined contract | roadmap entry → state line → progress entry → run existing checks | — | not-started | claude-opus-5-5 |  |
+| T-01 | Record the refined contract | roadmap entry → state line → progress entry → run existing checks | — | reviewed | claude-opus-5-5 |  |
 
 ## Execution Strategy
 Single leaf, executed sequentially under the stacked-branch model. Shared files
