@@ -1,0 +1,19 @@
+.ai/specs/033-project-task-directory-names.md
+  s_0d9dba1ff523d4::t_2fb1a3c4728f0f 3-39,46-197,200-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8416c5a8a418f6efe744a9b63c8663d6b8ad051e",
+  "prompts": {},
+  "sessions": {
+    "s_0d9dba1ff523d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f1062da-1543-49a8-9dab-ff6cfba62d62",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
