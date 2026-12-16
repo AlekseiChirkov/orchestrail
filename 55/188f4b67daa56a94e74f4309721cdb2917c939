@@ -1,0 +1,25 @@
+.ai/memory/progress.md
+  s_0d9dba1ff523d4::t_6231c4defae173 528-529
+.ai/memory/state.md
+  s_0d9dba1ff523d4::t_c85ba8dd4c1a96 41
+.ai/tasks/todo/033-project-task-directory-names/plan.md
+  s_0d9dba1ff523d4::t_2592f0b1195c0e 5
+.ai/tasks/todo/033-project-task-directory-names/state.md
+  s_0d9dba1ff523d4::t_fc1a74ff4ef44d 7-8,87,91-92,95-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55188f4b67daa56a94e74f4309721cdb2917c939",
+  "prompts": {},
+  "sessions": {
+    "s_0d9dba1ff523d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f1062da-1543-49a8-9dab-ff6cfba62d62",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
