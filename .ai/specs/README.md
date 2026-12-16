@@ -223,7 +223,7 @@ protection, test-first order or independent review.
 
 ## Project task directory conventions
 
-[Project-defined task directory names](033-project-task-directory-names.md) covers Discovery, bug fixes, delivery and historical phase inspection.
+[Project-defined task directory names](033-project-task-directory-names.md) is refined with numbered requirements and acceptance criteria covering Discovery, bug fixes, delivery and historical phase inspection; two non-blocking open questions remain recorded in the specification.
 
 ## CodeGraph project navigation
 
