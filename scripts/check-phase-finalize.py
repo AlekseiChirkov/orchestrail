@@ -1214,6 +1214,11 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         journal = json.loads(Path(first['journal_path']).read_text())
         self.assertEqual(1, len(journal['retroactive_bindings']))
 
+    def commit_product(self, content: str) -> None:
+        (self.repo / 'product').write_text(content)
+        self.git(self.repo, 'add', 'product')
+        self.git(self.repo, 'commit', '-m', 'feat: change the selected file')
+
     def journal_of(self, prepared: dict) -> tuple[Path, dict]:
         path = Path(prepared['journal_path'])
         return path, json.loads(path.read_text())
@@ -1221,13 +1226,15 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
     def test_post_prepare_phases_use_the_binding_verified_at_prepare(self) -> None:
         self.bound_composite(branch=False, notes=('{binding}',))
         prepared = self.prepare()
-        (self.repo / 'product').write_text('edited after prepare\n')
+        self.commit_product('edited after prepare\n')
         self.assertEqual('ready', self.call()['status'])
+        self.commit_product('delivered\n')
         prior = self.attested(self.clean_actions(prepared))
         archived = self.checkpoint('archive', prior)
         self.assertEqual('archived', archived['status'], archived)
         completed = self.checkpoint('finish', archived)
         self.assertEqual('complete', completed['status'], completed)
+        self.commit_product('edited again after completion\n')
         again = self.call(target=Path(completed['resolution']['task_path']))
         self.assertEqual('ready', again['status'], again)
 
@@ -1241,7 +1248,7 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
 
     def test_before_prepare_a_stale_digest_is_still_refused(self) -> None:
         self.bound_composite(branch=False, notes=('{binding}',))
-        (self.repo / 'product').write_text('edited before prepare\n')
+        self.commit_product('edited before prepare\n')
         self.blocked(self.call(), 'composite-incomplete')
         self.blocked(self.call('prepare', args=('--authorize', '--expected-revision', 'absent')),
                      'composite-incomplete')
@@ -1254,7 +1261,7 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         journal['composite_bindings'][0]['binding'] = journal['composite_bindings'][0]['binding'].replace(
             'subject_digest=sha256:', 'subject_digest=sha256:0', 1)
         path.write_text(json.dumps(journal))
-        (self.repo / 'product').write_text('edited after prepare\n')
+        self.commit_product('edited after prepare\n')
         self.blocked(self.call(), 'composite-incomplete')
 
     def test_a_completed_retroactively_bound_task_reinspects_without_evidence(self) -> None:
