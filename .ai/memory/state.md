@@ -8,7 +8,7 @@ of every session. Updated after every phase transition.
 
 - [Risk-based testing methods](../specs/038-testing-method-integration.md) | status: specified | note: project opt-in, candidate-bound acceptance and an InvestAI comparison are specified. Implementation is pending.
 
-- [Project-defined task directory names](../specs/033-project-task-directory-names.md) | implemented and verified locally | harness deployment pending.
+- [Project-defined task directory names](../specs/033-project-task-directory-names.md) | refined and independently reviewed | numbered requirements and acceptance criteria recorded; two non-blocking open questions remain; harness deployment pending.
 
 
 
