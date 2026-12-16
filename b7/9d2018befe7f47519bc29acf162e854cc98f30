@@ -1,0 +1,19 @@
+scripts/finalization_evidence.py
+  s_84abf29aa83817::t_a5cfb9f03c0672 837-855,859-865,887-902,921-922,976,1008,1042-1043,1853,1907,2079
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b79d2018befe7f47519bc29acf162e854cc98f30",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
