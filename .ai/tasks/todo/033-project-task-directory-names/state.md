@@ -89,6 +89,7 @@ T-01 | Record the refined contract | atomic-tests: n-a | atomic-execution: compl
   base_branch: main
   base_commit: 0553269f6e11304ecdd41c97c5079518034bf0ee
   commits: 20a38627 docs(specs): refine project-defined task directory names, c66f29dbf7cf3c0098b0f9ee0e57bfabd989394f docs(specs): record the refined task directory naming specification, cb5bdff97a81ef5c45db48114536a15c89124641 docs(records): plan the task directory naming delivery, 55188f4b67daa56a94e74f4309721cdb2917c939 docs(records): close the task directory naming delivery
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/367
   last_action: atomic validation complete — DONE (all five criteria met, no findings); implementation complete — three records updated; check-spec-draft passes; validate-contracts shows only failures in the completed record of an earlier task, untouched here
   target_files: .ai/specs/README.md, .ai/memory/state.md, .ai/memory/progress.md
   blocker: none
