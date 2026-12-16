@@ -1,0 +1,21 @@
+scripts/check-phase-finalize.py
+  s_84abf29aa83817::t_acae782d2f1fb0 1303-1335
+scripts/finalization_evidence.py
+  s_84abf29aa83817::t_90d970be0e2189 846-847,895-897,902-904,906
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e3cc1de4d5df40cdeebd73d4a4d20a01c020bf8",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
