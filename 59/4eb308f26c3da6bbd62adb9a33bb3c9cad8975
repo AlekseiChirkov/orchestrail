@@ -1,0 +1,25 @@
+.ai/memory/progress.md
+  s_84abf29aa83817::t_d585ee9b650995 522-523
+.ai/memory/state.md
+  s_84abf29aa83817::t_8848e88c71a4c8 9-10
+.ai/specs/038-testing-method-integration.md
+  s_84abf29aa83817::t_db75f3048a7cdc 1-510
+.ai/specs/README.md
+  s_84abf29aa83817::t_4b7e9ce1205776 154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "594eb308f26c3da6bbd62adb9a33bb3c9cad8975",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
