@@ -69,5 +69,9 @@ archival. Its single use is enforced: a decision id found in a journal of anothe
 the same task may repeat it. Accepted bindings are listed in `retroactive_bindings` of
 `inspect` and `prepare`.
 
+`prepare` persists each verified binding in the journal list `composite_bindings`; later
+commands for that task accept a note equal to it, and a matching `retroactive_bindings` row
+replaces the decision evidence, instead of re-hashing the changed tree. A mismatch fails closed.
+
 The archive audit applies the same rules to persisted journal rows. Anything else fails
 closed. This policy grants no deletion authority.

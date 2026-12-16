@@ -1214,6 +1214,125 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         journal = json.loads(Path(first['journal_path']).read_text())
         self.assertEqual(1, len(journal['retroactive_bindings']))
 
+    def commit_product(self, content: str) -> None:
+        (self.repo / 'product').write_text(content)
+        self.git(self.repo, 'add', 'product')
+        self.git(self.repo, 'commit', '-m', 'feat: change the selected file')
+
+    def journal_of(self, prepared: dict) -> tuple[Path, dict]:
+        path = Path(prepared['journal_path'])
+        return path, json.loads(path.read_text())
+
+    def test_post_prepare_phases_use_the_binding_verified_at_prepare(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        prepared = self.prepare()
+        self.commit_product('edited after prepare\n')
+        self.assertEqual('ready', self.call()['status'])
+        self.commit_product('delivered\n')
+        prior = self.attested(self.clean_actions(prepared))
+        archived = self.checkpoint('archive', prior)
+        self.assertEqual('archived', archived['status'], archived)
+        completed = self.checkpoint('finish', archived)
+        self.assertEqual('complete', completed['status'], completed)
+        self.commit_product('edited again after completion\n')
+        again = self.call(target=Path(completed['resolution']['task_path']))
+        self.assertEqual('ready', again['status'], again)
+
+    def test_the_binding_is_persisted_at_prepare_with_the_digest_of_the_notes(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        _, journal = self.journal_of(self.prepare())
+        rows = journal.get('composite_bindings')
+        self.assertIsInstance(rows, list, journal.keys())
+        self.assertEqual([{'composite': 'T-02', 'binding': self.binding}], [
+            {key: row.get(key) for key in ('composite', 'binding')} for row in rows])
+
+    def test_before_prepare_a_stale_digest_is_still_refused(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        self.commit_product('edited before prepare\n')
+        self.blocked(self.call(), 'composite-incomplete')
+        self.blocked(self.call('prepare', args=('--authorize', '--expected-revision', 'absent')),
+                     'composite-incomplete')
+
+    def test_a_tampered_persisted_binding_is_refused(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        prepared = self.prepare()
+        path, journal = self.journal_of(prepared)
+        self.assertIn('composite_bindings', journal)
+        journal['composite_bindings'][0]['binding'] = journal['composite_bindings'][0]['binding'].replace(
+            'subject_digest=sha256:', 'subject_digest=sha256:0', 1)
+        path.write_text(json.dumps(journal))
+        self.commit_product('edited after prepare\n')
+        self.blocked(self.call(), 'composite-incomplete')
+
+    def test_a_completed_retroactively_bound_task_reinspects_without_evidence(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        prepared = self.prepare()
+        self.put_evidence()
+        again = self.call()
+        self.assertEqual('ready', again['status'], again)
+        self.assertEqual(prepared['retroactive_bindings'], again['retroactive_bindings'])
+        prior = self.attested(self.clean_actions(prepared))
+        archived = self.checkpoint('archive', prior)
+        self.assertEqual('archived', archived['status'], archived)
+        completed = self.checkpoint('finish', archived)
+        self.assertEqual('complete', completed['status'], completed)
+        self.put_evidence()
+        final = self.call(target=Path(completed['resolution']['task_path']))
+        self.assertEqual('ready', final['status'], final)
+        self.assertEqual(prepared['retroactive_bindings'], final['retroactive_bindings'])
+
+    def test_without_a_journal_and_without_evidence_a_retroactive_binding_is_refused(self) -> None:
+        self.retro_composite()
+        self.put_evidence()
+        result = self.call()
+        self.blocked(result, 'composite-incomplete')
+        self.assertIn('Composite T-02 ' + self.NOT_AUTHORIZED, json.dumps(result['failures']))
+
+    def test_a_persisted_retroactive_row_must_match_the_digest_in_the_notes(self) -> None:
+        self.retro_composite()
+        self.put_evidence(attestations=[self.decision()])
+        prepared = self.prepare()
+        path, journal = self.journal_of(prepared)
+        journal['retroactive_bindings'][0]['subject_digest'] = 'sha256:' + '0' * 64
+        path.write_text(json.dumps(journal))
+        self.put_evidence()
+        result = self.call()
+        self.blocked(result, 'composite-incomplete')
+
+    def test_a_persisted_retroactive_binding_cannot_become_a_plain_note(self) -> None:
+        self.retro_composite()
+        digest = self.binding.split('subject_digest=')[1].split(' ')[0]
+        plain = self.state_text_now().replace(self.SUFFIX, '')
+        self.set_notes_text(plain)
+        stored = {'composite': 'T-02', 'binding': self.binding, 'retroactive': True}
+        row = {'composite': 'T-02', 'decision': self.DECISION, 'subject_digest': digest, 'revision': None,
+               'provenance': 'owner confirmed the retroactive binding in the session'}
+        for label, journal in {'flagged row': {'composite_bindings': [stored]},
+                               'retroactive row': {'composite_bindings': [{**stored, 'retroactive': False}],
+                                                   'retroactive_bindings': [row]}}.items():
+            with self.subTest(label=label):
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(journal=journal))
+
+    def test_a_persisted_retroactive_binding_still_needs_a_passing_validation_note(self) -> None:
+        self.retro_composite(passed=('integration validation NEEDS WORK — criterion unmet',))
+        digest = self.binding.split('subject_digest=')[1].split(' ')[0]
+        row = {'composite': 'T-02', 'decision': self.DECISION, 'subject_digest': digest, 'revision': None,
+               'provenance': 'owner confirmed the retroactive binding in the session'}
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED,
+                         self.binding_refusal(journal={'retroactive_bindings': [row]}))
+
+    def test_a_malformed_retroactive_note_is_refused_not_crashed(self) -> None:
+        self.bound_composite(notes=())
+        self.set_notes('verification: integration passed' + self.SUFFIX)
+        self.assertEqual('Composite T-02 integration evidence is stale', self.binding_refusal())
+
+    def test_a_note_edited_after_prepare_differs_from_the_persisted_binding(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        stored = {'composite': 'T-02', 'binding': self.binding.replace('subject_digest=sha256:', 'subject_digest=sha256:0', 1)}
+        self.assertEqual('Composite T-02 persisted binding differs from its recorded integration evidence',
+                         self.binding_refusal(journal={'composite_bindings': [stored]}))
+
     def test_the_decision_is_threaded_through_validation_and_its_details(self) -> None:
         import finalization_evidence as evidence
         from finalization_support import Refusal
