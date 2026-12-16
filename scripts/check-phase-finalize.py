@@ -1300,6 +1300,39 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         result = self.call()
         self.blocked(result, 'composite-incomplete')
 
+    def test_a_persisted_retroactive_binding_cannot_become_a_plain_note(self) -> None:
+        self.retro_composite()
+        digest = self.binding.split('subject_digest=')[1].split(' ')[0]
+        plain = self.state_text_now().replace(self.SUFFIX, '')
+        self.set_notes_text(plain)
+        stored = {'composite': 'T-02', 'binding': self.binding, 'retroactive': True}
+        row = {'composite': 'T-02', 'decision': self.DECISION, 'subject_digest': digest, 'revision': None,
+               'provenance': 'owner confirmed the retroactive binding in the session'}
+        for label, journal in {'flagged row': {'composite_bindings': [stored]},
+                               'retroactive row': {'composite_bindings': [{**stored, 'retroactive': False}],
+                                                   'retroactive_bindings': [row]}}.items():
+            with self.subTest(label=label):
+                self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED, self.binding_refusal(journal=journal))
+
+    def test_a_persisted_retroactive_binding_still_needs_a_passing_validation_note(self) -> None:
+        self.retro_composite(passed=('integration validation NEEDS WORK — criterion unmet',))
+        digest = self.binding.split('subject_digest=')[1].split(' ')[0]
+        row = {'composite': 'T-02', 'decision': self.DECISION, 'subject_digest': digest, 'revision': None,
+               'provenance': 'owner confirmed the retroactive binding in the session'}
+        self.assertEqual('Composite T-02 ' + self.NOT_AUTHORIZED,
+                         self.binding_refusal(journal={'retroactive_bindings': [row]}))
+
+    def test_a_malformed_retroactive_note_is_refused_not_crashed(self) -> None:
+        self.bound_composite(notes=())
+        self.set_notes('verification: integration passed' + self.SUFFIX)
+        self.assertEqual('Composite T-02 integration evidence is stale', self.binding_refusal())
+
+    def test_a_note_edited_after_prepare_differs_from_the_persisted_binding(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        stored = {'composite': 'T-02', 'binding': self.binding.replace('subject_digest=sha256:', 'subject_digest=sha256:0', 1)}
+        self.assertEqual('Composite T-02 persisted binding differs from its recorded integration evidence',
+                         self.binding_refusal(journal={'composite_bindings': [stored]}))
+
     def test_the_decision_is_threaded_through_validation_and_its_details(self) -> None:
         import finalization_evidence as evidence
         from finalization_support import Refusal

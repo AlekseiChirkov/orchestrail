@@ -843,7 +843,8 @@ def journal_rows(journal: dict | None, key: str) -> list[dict]:
 def persisted_retroactive_row(journal: dict | None, item: dict, binding: str, provenance: str) -> dict | None:
     """The journal row that authorized this retroactive binding at prepare time, when it still matches the notes."""
     match = PROVENANCE_DECISION.search(provenance)
-    if not match or (field(item['body'], 'branch') is None) != (match.group(2) is not None):
+    if (not match or 'subject_digest=' not in binding
+            or (field(item['body'], 'branch') is None) != (match.group(2) is not None)):
         return None
     digest_value = binding.split('subject_digest=', 1)[1].split(' ', 1)[0]
     rows = [row for row in journal_rows(journal, 'retroactive_bindings')
@@ -891,12 +892,18 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                     f'Composite {item["id"]} persisted binding differs from its recorded integration evidence')
         recorded = None if provenance is None else persisted_retroactive_row(journal, item, computed, provenance)
         if provenance is None and stored:
+            require(not stored[0].get('retroactive') and not any(
+                        row.get('composite') == item['id'] for row in journal_rows(journal, 'retroactive_bindings')),
+                    'composite-incomplete', unauthorized)
             if verified is not None:
                 verified.append(dict(stored[0]))
             continue
         if provenance is not None and recorded is not None:
+            validation_notes = [entry for entry in entries if entry.startswith('integration validation')]
+            require(validation_notes and validation_notes[-1].startswith('integration validation passed')
+                    and not state_holds_review_marker(state), 'composite-incomplete', unauthorized)
             if verified is not None:
-                verified.append({'composite': item['id'], 'binding': computed})
+                verified.append({'composite': item['id'], 'binding': computed, 'retroactive': True})
             accepted.append(dict(recorded))
             continue
         require(provenance is None or not stored, 'composite-incomplete', unauthorized)
