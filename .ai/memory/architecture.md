@@ -635,4 +635,4 @@ Finalization accepts a composite's recorded integration verdict only when its la
 - Instruction check for criterion kinds: `scripts/lint-instructions.py` rejects unmarked snapshot patterns and malformed `[pinned @ <revision>]` or `[measured @ <revision>]` markers in the acceptance criteria of `templates/spec.md` and of specifications numbered 036 or higher. It lives in the standalone lint, not in the frozen validator inventory. Authoring rule: `.ai/principles/coding.md → Acceptance criterion kinds`; readers: the readiness gate, decomposition and `## Criterion kinds` in `workflows/composite-validation.md`.
 - Workflow and policy: `## Retroactive binding` in `workflows/finalization.md` and the section `## Delivery-bound acceptance evidence` of the Git finalization rule; the deletion rules are unchanged.
 
-Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (provisional).
+Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (accepted).

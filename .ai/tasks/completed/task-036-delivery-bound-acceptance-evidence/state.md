@@ -1,4 +1,4 @@
-spec_path: .ai/specs/036-delivery-bound-acceptance-evidence.md
+spec_path: .ai/specs/completed/036-delivery-bound-acceptance-evidence.md
 contract_version: 0.9.0
 flow: full
 base_branch: main
@@ -8,6 +8,7 @@ base_branch: main
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 
 → archived to state-archive.md
