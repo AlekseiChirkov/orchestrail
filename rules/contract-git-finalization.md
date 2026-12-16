@@ -69,15 +69,9 @@ archival. Its single use is enforced: a decision id found in a journal of anothe
 the same task may repeat it. Accepted bindings are listed in `retroactive_bindings` of
 `inspect` and `prepare`.
 
-`prepare` verifies each composite binding once and persists the verified binding of every
-composite in the journal list `composite_bindings`. Every later command for a task with a
-journal (record, knowledge, archive, finish and inspect, including of the archived task) accepts a
-composite only when its last note still carries that persisted binding, instead of
-recomputing a digest from a tree that archival and knowledge updates have changed, and reads a
-retroactive decision from the journal row in `retroactive_bindings` when it matches the note's
-digest, so no evidence is needed to re-inspect. A journal binding that differs from the note,
-or a retroactive row that does not match it, is not accepted. Before `prepare` and without a
-journal the binding is verified as above.
+`prepare` persists each verified binding in the journal list `composite_bindings`; later
+commands for that task accept a note equal to it, and a matching `retroactive_bindings` row
+replaces the decision evidence, instead of re-hashing the changed tree. A mismatch fails closed.
 
 The archive audit applies the same rules to persisted journal rows. Anything else fails
 closed. This policy grants no deletion authority.
