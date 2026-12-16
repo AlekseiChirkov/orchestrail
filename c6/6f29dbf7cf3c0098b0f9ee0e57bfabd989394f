@@ -1,0 +1,23 @@
+.ai/memory/progress.md
+  s_0d9dba1ff523d4::t_68ed0f01ee6559 526-527
+.ai/memory/state.md
+  s_0d9dba1ff523d4::t_1a266fded886ba 11
+.ai/specs/README.md
+  s_0d9dba1ff523d4::t_003b947329cf43 226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c66f29dbf7cf3c0098b0f9ee0e57bfabd989394f",
+  "prompts": {},
+  "sessions": {
+    "s_0d9dba1ff523d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f1062da-1543-49a8-9dab-ff6cfba62d62",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
