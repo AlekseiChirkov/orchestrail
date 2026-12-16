@@ -1,0 +1,19 @@
+.ai/tasks/todo/033-project-task-directory-names/state.md
+  s_0d9dba1ff523d4::t_dab6103fb5bfeb 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9a9d178eaa3215c66d4a36dff6c783d85275515",
+  "prompts": {},
+  "sessions": {
+    "s_0d9dba1ff523d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f1062da-1543-49a8-9dab-ff6cfba62d62",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
