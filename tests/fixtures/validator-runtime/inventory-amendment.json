@@ -1780,7 +1780,7 @@
             },
             {
               "path": "scripts/finalization_evidence.py",
-              "sha256": "7b747c2c6352282b98dacb5072fbfa78dc4c0f8a19e66f0c5fff0e672a106b18",
+              "sha256": "782e54f44a3d0f52ebc36616481c41deabc1e4a19425780cf156579793d1c8a0",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2307,12 +2307,12 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1535,
+                "line": 1579,
                 "line_sha256": "1e45c84cbddd3292e570cb5694291d36e55558e4b444275bfdba2ad44bcca98b"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1556,
+                "line": 1600,
                 "line_sha256": "6db5b3e0ed43093d9db4663a940213ab68f122e7c88ddd0051461b6585629b75"
               }
             ],
@@ -2421,17 +2421,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1104,
+                "line": 1148,
                 "line_sha256": "842dd98a213d2fc9e0918072132f8dadfffccb0359c9808e8f284fce158dc9ec"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1264,
+                "line": 1308,
                 "line_sha256": "076d4151041a78f3b91f5f621b696587748949cb4d51ebd28e5c02c3c8209d90"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2017,
+                "line": 2063,
                 "line_sha256": "3ab536aad4bb9047d54202cd9cb2bf204fbcebe679f9708998b76d525325070f"
               },
               {
@@ -2578,17 +2578,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1088,
+                "line": 1132,
                 "line_sha256": "3b6eb33a44c9f912c13ea89f766075bc1725bdc8f4148da210ebab5f9993e8b0"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1107,
+                "line": 1151,
                 "line_sha256": "375a32ac60c14690ae5bf2abe71f1425f97fe8f8c34b3200b434df10f91fe7ec"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1396,
+                "line": 1440,
                 "line_sha256": "2f8a9a8642ef3e0046596c4fc350a60e98f3f57c09d09b4b952fcf7cdfa64e0b"
               },
               {
@@ -2960,17 +2960,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1170,
+                "line": 1214,
                 "line_sha256": "89c84f8551b21e99e3268f529f3d53d3d537f7e4a24492fc6f0b2b90f6bea6cd"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1646,
+                "line": 1690,
                 "line_sha256": "50fcd678599a4c79094d9f461d165f0011c274312b55fe8682f3f2735e119d90"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1985,
+                "line": 2031,
                 "line_sha256": "6651436a8572ce6a8000402df4974ce591f482d60d75fe68e554bb6cf9df1f19"
               },
               {
@@ -3075,23 +3075,23 @@
           "name": "BUGFIX: the reproduction becomes the failing test"
         },
         "value": {
-          "expression": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, \u2026 \u2014 at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/workflow-globals.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md must define state_receipts: on exactly one anchored line and state that a block without it is valid \u2014 otherwise the tool-managed field has no canonical definition')\"",
+          "expression": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, … — at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/workflow-globals.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md must define state_receipts: on exactly one anchored line and state that a block without it is valid — otherwise the tool-managed field has no canonical definition')\"",
           "name": "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid"
         }
       },
       {
         "after": {
-          "expression": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, \u2026 \u2014 at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/workflow-globals.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md must define state_receipts: on exactly one anchored line and state that a block without it is valid \u2014 otherwise the tool-managed field has no canonical definition')\"",
+          "expression": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, … — at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/workflow-globals.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md must define state_receipts: on exactly one anchored line and state that a block without it is valid — otherwise the tool-managed field has no canonical definition')\"",
           "name": "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid"
         },
         "value": {
-          "expression": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'workflow-reference.md Protected Sections Contract does not protect state_receipts: lines \u2014 /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
+          "expression": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'workflow-reference.md Protected Sections Contract does not protect state_receipts: lines — /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
           "name": "RECEIPTS: the Protected Sections Contract protects state_receipts: lines"
         }
       },
       {
         "after": {
-          "expression": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'workflow-reference.md Protected Sections Contract does not protect state_receipts: lines \u2014 /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
+          "expression": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'workflow-reference.md Protected Sections Contract does not protect state_receipts: lines — /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
           "name": "RECEIPTS: the Protected Sections Contract protects state_receipts: lines"
         },
         "value": {
@@ -3403,7 +3403,7 @@
       "name": "pd-analyze references architecture.md"
     },
     {
-      "expression": "\"$([ -n \"$(safety_rails_vocabulary_values)\" ] && echo pass || echo \"git-flow.md \u2192 ## Safety rails must contain exactly one line '$SAFETY_RAILS_VOCABULARY'\")\"",
+      "expression": "\"$([ -n \"$(safety_rails_vocabulary_values)\" ] && echo pass || echo \"git-flow.md → ## Safety rails must contain exactly one line '$SAFETY_RAILS_VOCABULARY'\")\"",
       "name": "SAFETY: git-flow defines the Enforcement vocabulary on one anchored line"
     }
   ],
@@ -16987,8 +16987,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/contract-state-files.md 2>/dev/null | grep -qF '## Integration Issues' && echo pass || echo 'contract-state-files Protected Sections Contract does not protect ## Integration Issues (T-XX) \u2014 /compress-state may delete the approve/defer decision before the D8 step reads it')\"",
-      "before": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qF '## Integration Issues' && echo pass || echo 'workflow-reference Protected Sections Contract does not protect ## Integration Issues (T-XX) \u2014 /compress-state may delete the approve/defer decision before the D8 step reads it')\"",
+      "after": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/contract-state-files.md 2>/dev/null | grep -qF '## Integration Issues' && echo pass || echo 'contract-state-files Protected Sections Contract does not protect ## Integration Issues (T-XX) — /compress-state may delete the approve/defer decision before the D8 step reads it')\"",
+      "before": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qF '## Integration Issues' && echo pass || echo 'workflow-reference Protected Sections Contract does not protect ## Integration Issues (T-XX) — /compress-state may delete the approve/defer decision before the D8 step reads it')\"",
       "key": "APPROVE: the recorded decision section is compression-protected",
       "target": "result"
     },
@@ -17017,20 +17017,20 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep 'Vertical re-sliced' docs/PIPELINE.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'PIPELINE.md Type 3 row missing producer role \u2014 may have regressed to client/server')\"",
-      "before": "\"$(grep 'Vertical re-sliced' workflows/PIPELINE.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'PIPELINE.md Type 3 row missing producer role \u2014 may have regressed to client/server')\"",
+      "after": "\"$(grep 'Vertical re-sliced' docs/PIPELINE.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'PIPELINE.md Type 3 row missing producer role — may have regressed to client/server')\"",
+      "before": "\"$(grep 'Vertical re-sliced' workflows/PIPELINE.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'PIPELINE.md Type 3 row missing producer role — may have regressed to client/server')\"",
       "key": "C-1: PIPELINE.md Type 3 description uses producer not client",
       "target": "result"
     },
     {
-      "after": "\"$(grep -A5 'When Type 3 applies' rules/protocol-subtask-classifier.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'protocol-subtask-classifier.md Type 3 rule missing producer role \u2014 may have regressed to client/server')\"",
-      "before": "\"$(grep -A5 'When Type 3 applies' rules/workflow-reference.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'workflow-reference.md Type 3 rule missing producer role \u2014 may have regressed to client/server')\"",
+      "after": "\"$(grep -A5 'When Type 3 applies' rules/protocol-subtask-classifier.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'protocol-subtask-classifier.md Type 3 rule missing producer role — may have regressed to client/server')\"",
+      "before": "\"$(grep -A5 'When Type 3 applies' rules/workflow-reference.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'workflow-reference.md Type 3 rule missing producer role — may have regressed to client/server')\"",
       "key": "C-1: workflow-reference Type 3 rule uses producer not client/server",
       "target": "result"
     },
     {
-      "after": "\"$(grep -l 'downward' workflows/discovery-decompose.md rules/protocol-subtask-classifier.md 2>/dev/null | grep -q '.' && echo 'collision rule contains wrong-direction shift (downward) \u2014 behavioral regression' || echo pass)\"",
-      "before": "\"$(grep -l 'downward' workflows/pd-decompose.md rules/workflow-reference.md 2>/dev/null | grep -q '.' && echo 'collision rule contains wrong-direction shift (downward) \u2014 behavioral regression' || echo pass)\"",
+      "after": "\"$(grep -l 'downward' workflows/discovery-decompose.md rules/protocol-subtask-classifier.md 2>/dev/null | grep -q '.' && echo 'collision rule contains wrong-direction shift (downward) — behavioral regression' || echo pass)\"",
+      "before": "\"$(grep -l 'downward' workflows/pd-decompose.md rules/workflow-reference.md 2>/dev/null | grep -q '.' && echo 'collision rule contains wrong-direction shift (downward) — behavioral regression' || echo pass)\"",
       "key": "C-2: neither collision-rule source uses wrong-direction shift ('downward')",
       "target": "result"
     },
@@ -17053,8 +17053,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'defect in the change' rules/contract-tdd-characterization.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-characterization.md no longer states that a failing pinned test is a defect in the change \u2014 editing the test would become the path of least resistance')\"",
-      "before": "\"$(grep -qi 'defect in the change' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md no longer states that a failing pinned test is a defect in the change \u2014 editing the test would become the path of least resistance')\"",
+      "after": "\"$(grep -qi 'defect in the change' rules/contract-tdd-characterization.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-characterization.md no longer states that a failing pinned test is a defect in the change — editing the test would become the path of least resistance')\"",
+      "before": "\"$(grep -qi 'defect in the change' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md no longer states that a failing pinned test is a defect in the change — editing the test would become the path of least resistance')\"",
       "key": "CHAR: a pinned test that turns red blames the change, not the test",
       "target": "result"
     },
@@ -17065,8 +17065,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases atomic-tests vocabulary line does not list pinned \u2014 the status atomic-execution-tests writes would be undefined')\"",
-      "before": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals atomic-tests vocabulary line does not list pinned \u2014 the status pae-tests writes would be undefined')\"",
+      "after": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases atomic-tests vocabulary line does not list pinned — the status atomic-execution-tests writes would be undefined')\"",
+      "before": "\"$(grep -qE 'Status values for .atomic-tests.:.*[|] .pinned. [|]' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals atomic-tests vocabulary line does not list pinned — the status pae-tests writes would be undefined')\"",
       "key": "CHAR: workflow-globals lists pinned in the atomic-tests vocabulary",
       "target": "result"
     },
@@ -17077,8 +17077,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned \u2014 atomic-execution-finalize could not map it to a plan.md status')\"",
-      "before": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned \u2014 pae-finalize could not map it to a plan.md status')\"",
+      "after": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned — atomic-execution-finalize could not map it to a plan.md status')\"",
+      "before": "\"$(grep -qE '^[|] .red. / .pinned. / .n-a.' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'the Status Translation Table has no row covering pinned — pae-finalize could not map it to a plan.md status')\"",
       "key": "CHAR: workflow-reference translates pinned to a plan.md status",
       "target": "result"
     },
@@ -17089,14 +17089,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'confirmed the pack fresh' rules/contract-workflow-context.md 2>/dev/null && echo pass || echo 'contract-phases allows reading the context pack without requiring a freshness check \u2014 a stale pack would let an agent work against a superseded principle')\"",
-      "before": "\"$(grep -qi 'confirmed the pack fresh' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals allows reading the context pack without requiring a freshness check \u2014 a stale pack would let an agent work against a superseded principle')\"",
+      "after": "\"$(grep -qi 'confirmed the pack fresh' rules/contract-workflow-context.md 2>/dev/null && echo pass || echo 'contract-phases allows reading the context pack without requiring a freshness check — a stale pack would let an agent work against a superseded principle')\"",
+      "before": "\"$(grep -qi 'confirmed the pack fresh' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals allows reading the context pack without requiring a freshness check — a stale pack would let an agent work against a superseded principle')\"",
       "key": "CTXPACK: workflow-globals permits the substitution only when fresh",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-workflow-context.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'contract-phases does not record that deploying an always_on rule as a skill changes its trigger semantics \u2014 the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
-      "before": "\"$(tr '\\n' ' ' < rules/workflow-globals.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'workflow-globals does not record that deploying an always_on rule as a skill changes its trigger semantics \u2014 the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-workflow-context.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'contract-phases does not record that deploying an always_on rule as a skill changes its trigger semantics — the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
+      "before": "\"$(tr '\\n' ' ' < rules/workflow-globals.md 2>/dev/null | tr -s ' ' | grep -q 'A skill is model-invoked, not always-on' && echo pass || echo 'workflow-globals does not record that deploying an always_on rule as a skill changes its trigger semantics — the reason the always-on essentials stay in global-claude/AGENTS.md')\"",
       "key": "DEPLOY: workflow-globals states that a skill is model-invoked, not always-on",
       "target": "result"
     },
@@ -17119,14 +17119,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'checklist, not a judgement call' rules/protocol-quick-flow-gate.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist \u2014 the exact bound in condition 1 loses the rule it serves')\"",
-      "before": "\"$(grep -q 'checklist, not a judgement call' rules/quick-flow.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist \u2014 the exact bound in condition 1 loses the rule it serves')\"",
+      "after": "\"$(grep -q 'checklist, not a judgement call' rules/protocol-quick-flow-gate.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist — the exact bound in condition 1 loses the rule it serves')\"",
+      "before": "\"$(grep -q 'checklist, not a judgement call' rules/quick-flow.md 2>/dev/null && echo pass || echo 'quick-flow no longer states that the gate is a checklist — the exact bound in condition 1 loses the rule it serves')\"",
       "key": "GATE: quick-flow still calls the gate a checklist",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'sole reader is .\\?/retro' rules/contract-run-log.md 2>/dev/null && echo pass || echo 'rules/contract-run-log.md no longer states that /retro is the only reader \u2014 a pipeline reading its own telemetry mid-run would make behaviour depend on history')\"",
-      "before": "\"$(grep -qi 'sole reader is .\\?/retro' rules/run-log.md 2>/dev/null && echo pass || echo 'rules/run-log.md no longer states that /retro is the only reader \u2014 a pipeline reading its own telemetry mid-run would make behaviour depend on history')\"",
+      "after": "\"$(grep -qi 'sole reader is .\\?/retro' rules/contract-run-log.md 2>/dev/null && echo pass || echo 'rules/contract-run-log.md no longer states that /retro is the only reader — a pipeline reading its own telemetry mid-run would make behaviour depend on history')\"",
+      "before": "\"$(grep -qi 'sole reader is .\\?/retro' rules/run-log.md 2>/dev/null && echo pass || echo 'rules/run-log.md no longer states that /retro is the only reader — a pipeline reading its own telemetry mid-run would make behaviour depend on history')\"",
       "key": "LOG: retro is the only declared reader",
       "target": "result"
     },
@@ -17137,8 +17137,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'never hand-write' rules/procedure-run-log.md 2>/dev/null && echo pass || echo 'rules/procedure-run-log.md no longer forbids hand-written log lines \u2014 durations would become model guesses and the metrics store worthless')\"",
-      "before": "\"$(grep -qi 'never hand-write' rules/run-log.md 2>/dev/null && echo pass || echo 'rules/run-log.md no longer forbids hand-written log lines \u2014 durations would become model guesses and the metrics store worthless')\"",
+      "after": "\"$(grep -qi 'never hand-write' rules/procedure-run-log.md 2>/dev/null && echo pass || echo 'rules/procedure-run-log.md no longer forbids hand-written log lines — durations would become model guesses and the metrics store worthless')\"",
+      "before": "\"$(grep -qi 'never hand-write' rules/run-log.md 2>/dev/null && echo pass || echo 'rules/run-log.md no longer forbids hand-written log lines — durations would become model guesses and the metrics store worthless')\"",
       "key": "LOG: run-log forbids model-written log lines",
       "target": "result"
     },
@@ -17167,14 +17167,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'contract-phases.*Protected Sections' workflows/compress-state.md 2>/dev/null && echo 'compress-state.md still references contract-phases for Protected Sections \u2014 regression' || echo pass)\"",
-      "before": "\"$(grep -q 'workflow-globals.*Protected Sections' workflows/compress-state.md 2>/dev/null && echo 'compress-state.md still references workflow-globals for Protected Sections \u2014 regression' || echo pass)\"",
+      "after": "\"$(grep -q 'contract-phases.*Protected Sections' workflows/compress-state.md 2>/dev/null && echo 'compress-state.md still references contract-phases for Protected Sections — regression' || echo pass)\"",
+      "before": "\"$(grep -q 'workflow-globals.*Protected Sections' workflows/compress-state.md 2>/dev/null && echo 'compress-state.md still references workflow-globals for Protected Sections — regression' || echo pass)\"",
       "key": "M-2: compress-state does not reference workflow-globals for Protected Sections",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'contract-state-files.*Protected Sections\\|contract-state-files \u2192 ## Protected' workflows/compress-state.md 2>/dev/null && echo pass || echo 'compress-state.md does not reference contract-state-files for Protected Sections Contract')\"",
-      "before": "\"$(grep -q 'workflow-reference.*Protected Sections\\|workflow-reference \u2192 ## Protected' workflows/compress-state.md 2>/dev/null && echo pass || echo 'compress-state.md does not reference workflow-reference for Protected Sections Contract')\"",
+      "after": "\"$(grep -q 'contract-state-files.*Protected Sections\\|contract-state-files → ## Protected' workflows/compress-state.md 2>/dev/null && echo pass || echo 'compress-state.md does not reference contract-state-files for Protected Sections Contract')\"",
+      "before": "\"$(grep -q 'workflow-reference.*Protected Sections\\|workflow-reference → ## Protected' workflows/compress-state.md 2>/dev/null && echo pass || echo 'compress-state.md does not reference workflow-reference for Protected Sections Contract')\"",
       "key": "M-2: compress-state references workflow-reference for Protected Sections",
       "target": "result"
     },
@@ -17209,8 +17209,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-git-publication.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'contract-git-flow.md no longer states that a PR is a draft for the duration of the run \u2014 the stack could shift under the run while later subtasks are still being built')\"",
-      "before": "\"$(tr '\\n' ' ' < rules/git-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'git-flow.md no longer states that a PR is a draft for the duration of the run \u2014 the stack could shift under the run while later subtasks are still being built')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-git-publication.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'contract-git-flow.md no longer states that a PR is a draft for the duration of the run — the stack could shift under the run while later subtasks are still being built')\"",
+      "before": "\"$(tr '\\n' ' ' < rules/git-flow.md 2>/dev/null | tr -s ' ' | grep -qE 'State during the run\\*\\* = draft' && echo pass || echo 'git-flow.md no longer states that a PR is a draft for the duration of the run — the stack could shift under the run while later subtasks are still being built')\"",
       "key": "ORCH: PRs are draft during the run",
       "target": "result"
     },
@@ -17221,8 +17221,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^\\| .test: ' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the separate RED commit row \u2014 the evidence tests came first')\"",
-      "before": "\"$(grep -qE '^\\| .test: ' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md missing the separate RED commit row \u2014 the evidence tests came first')\"",
+      "after": "\"$(grep -qE '^\\| .test: ' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the separate RED commit row — the evidence tests came first')\"",
+      "before": "\"$(grep -qE '^\\| .test: ' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md missing the separate RED commit row — the evidence tests came first')\"",
       "key": "ORCH: RED gets its own commit",
       "target": "result"
     },
@@ -17257,8 +17257,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'strictly sequential' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must declare execution strictly sequential \u2014 Subtask Progress has no locking')\"",
-      "before": "\"$(grep -qi 'strictly sequential' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md must declare execution strictly sequential \u2014 Subtask Progress has no locking')\"",
+      "after": "\"$(grep -qi 'strictly sequential' rules/contract-orchestration.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must declare execution strictly sequential — Subtask Progress has no locking')\"",
+      "before": "\"$(grep -qi 'strictly sequential' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md must declare execution strictly sequential — Subtask Progress has no locking')\"",
       "key": "ORCH: execution is declared strictly sequential",
       "target": "result"
     },
@@ -17269,8 +17269,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -iE 'git add -A' rules/contract-git-flow.md 2>/dev/null | grep -qi 'forbidden' && echo pass || echo 'contract-git-flow.md must state git add -A is FORBIDDEN \u2014 only intentional, authorized paths may be staged')\"",
-      "before": "\"$(grep -iE 'git add -A' rules/git-flow.md 2>/dev/null | grep -qi 'forbidden' && echo pass || echo 'git-flow.md must state git add -A is FORBIDDEN \u2014 only intentional, authorized paths may be staged')\"",
+      "after": "\"$(grep -iE 'git add -A' rules/contract-git-flow.md 2>/dev/null | grep -qi 'forbidden' && echo pass || echo 'contract-git-flow.md must state git add -A is FORBIDDEN — only intentional, authorized paths may be staged')\"",
+      "before": "\"$(grep -iE 'git add -A' rules/git-flow.md 2>/dev/null | grep -qi 'forbidden' && echo pass || echo 'git-flow.md must state git add -A is FORBIDDEN — only intentional, authorized paths may be staged')\"",
       "key": "ORCH: git add -A forbidden in git-flow",
       "target": "result"
     },
@@ -17293,8 +17293,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/contract-git-branches.md 2>/dev/null && echo 'contract-git-flow.md still shows an identifier-based branch template \u2014 regression' || echo pass)\"",
-      "before": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/git-flow.md 2>/dev/null && echo 'git-flow.md still shows an identifier-based branch template \u2014 regression' || echo pass)\"",
+      "after": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/contract-git-branches.md 2>/dev/null && echo 'contract-git-flow.md still shows an identifier-based branch template — regression' || echo pass)\"",
+      "before": "\"$(grep -qE 'task/<NN>|/T-XX-' rules/git-flow.md 2>/dev/null && echo 'git-flow.md still shows an identifier-based branch template — regression' || echo pass)\"",
       "key": "ORCH: no T-XX-shaped branch template survives in git-flow",
       "target": "result"
     },
@@ -17341,14 +17341,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$SPECRUN_FLAT_GATE\" | grep -q 'Then \\*\\*stop and wait\\*\\*' && echo pass || echo 'spec-run.md batch gate no longer stops and waits \u2014 class-B questions are reserved for the human by contract-orchestration and no agent, arbiter included, may answer them')\"",
-      "before": "\"$(printf '%s' \"$SPECRUN_FLAT_GATE\" | grep -q 'Then \\*\\*stop and wait\\*\\*' && echo pass || echo 'spec-run.md batch gate no longer stops and waits \u2014 class-B questions are reserved for the human by orchestration and no agent, arbiter included, may answer them')\"",
+      "after": "\"$(printf '%s' \"$SPECRUN_FLAT_GATE\" | grep -q 'Then \\*\\*stop and wait\\*\\*' && echo pass || echo 'spec-run.md batch gate no longer stops and waits — class-B questions are reserved for the human by contract-orchestration and no agent, arbiter included, may answer them')\"",
+      "before": "\"$(printf '%s' \"$SPECRUN_FLAT_GATE\" | grep -q 'Then \\*\\*stop and wait\\*\\*' && echo pass || echo 'spec-run.md batch gate no longer stops and waits — class-B questions are reserved for the human by orchestration and no agent, arbiter included, may answer them')\"",
       "key": "ORCH: the batch gate actually stops and waits for the human",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'separate agent' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must require a separate Validator agent \u2014 A-prime collapsed into A')\"",
-      "before": "\"$(grep -q 'separate agent' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md must require a separate Validator agent \u2014 A-prime collapsed into A')\"",
+      "after": "\"$(grep -q 'separate agent' rules/contract-orchestration-roles.md 2>/dev/null && echo pass || echo 'contract-orchestration.md must require a separate Validator agent — A-prime collapsed into A')\"",
+      "before": "\"$(grep -q 'separate agent' rules/orchestration.md 2>/dev/null && echo pass || echo 'orchestration.md must require a separate Validator agent — A-prime collapsed into A')\"",
       "key": "ORCH: validator is a separate agent from the implementer",
       "target": "result"
     },
@@ -17359,14 +17359,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(awk '/^## Protected Sections Contract/,/^## .ai\\/memory\\/state.md Entry Format/' rules/contract-state-files.md 2>/dev/null | grep -qF \"$sec\" && echo pass || echo \"contract-state-files.md Protected Sections Contract does not protect $sec \u2014 /compress-state may delete it before its reader runs\")\"",
-      "before": "\"$(awk '/^## Protected Sections Contract/,/^## .ai\\/memory\\/state.md Entry Format/' rules/workflow-reference.md 2>/dev/null | grep -qF \"$sec\" && echo pass || echo \"workflow-reference.md Protected Sections Contract does not protect $sec \u2014 /compress-state may delete it before its reader runs\")\"",
+      "after": "\"$(awk '/^## Protected Sections Contract/,/^## .ai\\/memory\\/state.md Entry Format/' rules/contract-state-files.md 2>/dev/null | grep -qF \"$sec\" && echo pass || echo \"contract-state-files.md Protected Sections Contract does not protect $sec — /compress-state may delete it before its reader runs\")\"",
+      "before": "\"$(awk '/^## Protected Sections Contract/,/^## .ai\\/memory\\/state.md Entry Format/' rules/workflow-reference.md 2>/dev/null | grep -qF \"$sec\" && echo pass || echo \"workflow-reference.md Protected Sections Contract does not protect $sec — /compress-state may delete it before its reader runs\")\"",
       "key": "PROT: '$sec' is in the Protected Sections Contract",
       "target": "result"
     },
     {
-      "after": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/contract-state-files.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'contract-state-files.md Protected Sections Contract does not protect state_receipts: lines \u2014 /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
-      "before": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'workflow-reference.md Protected Sections Contract does not protect state_receipts: lines \u2014 /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
+      "after": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/contract-state-files.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'contract-state-files.md Protected Sections Contract does not protect state_receipts: lines — /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
+      "before": "\"$(awk '/^## Protected Sections Contract/,/^## Multi-Phase Spec Rules/' rules/workflow-reference.md 2>/dev/null | grep -qE '^- `state_receipts:` lines' && echo pass || echo 'workflow-reference.md Protected Sections Contract does not protect state_receipts: lines — /compress-state could drop the receipts that make a repeated state-tool write idempotent')\"",
       "key": "RECEIPTS: the Protected Sections Contract protects state_receipts: lines",
       "target": "result"
     },
@@ -17377,14 +17377,14 @@
       "target": "result"
     },
     {
-      "after": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, \u2026 \u2014 at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/contract-phases.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases.md must define state_receipts: on exactly one anchored line and state that a block without it is valid \u2014 otherwise the tool-managed field has no canonical definition')\"",
-      "before": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, \u2026 \u2014 at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/workflow-globals.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md must define state_receipts: on exactly one anchored line and state that a block without it is valid \u2014 otherwise the tool-managed field has no canonical definition')\"",
+      "after": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, … — at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/contract-phases.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/contract-phases.md 2>/dev/null && echo pass || echo 'contract-phases.md must define state_receipts: on exactly one anchored line and state that a block without it is valid — otherwise the tool-managed field has no canonical definition')\"",
+      "before": "\"$([ \"$(grep -cxF 'Tool-managed field state_receipts: <operation_id>#<16-hex digest>, … — at most 20 entries, oldest first; written only by scripts/state-tool.py; never edited or removed by hand or by /compress-state.' rules/workflow-globals.md 2>/dev/null)\" = 1 ] && grep -qF 'a block without a `state_receipts:` line is valid' rules/workflow-globals.md 2>/dev/null && echo pass || echo 'workflow-globals.md must define state_receipts: on exactly one anchored line and state that a block without it is valid — otherwise the tool-managed field has no canonical definition')\"",
       "key": "RECEIPTS: workflow-globals defines state_receipts: on one anchored line and keeps blocks without it valid",
       "target": "result"
     },
     {
-      "after": "\"$(grep -rn 'contract-phases' rules/*.md workflows/*.md principles/*.md docs/USAGE.md 2>/dev/null | grep -q \"$section\" && echo \"a file cites 'contract-phases' for '$section', which lives in contract-state-files \u2014 the reference does not resolve\" || echo pass)\"",
-      "before": "\"$(grep -rn 'workflow-globals' rules/*.md workflows/*.md principles/*.md docs/USAGE.md 2>/dev/null | grep -q \"$section\" && echo \"a file cites 'workflow-globals' for '$section', which lives in workflow-reference \u2014 the reference does not resolve\" || echo pass)\"",
+      "after": "\"$(grep -rn 'contract-phases' rules/*.md workflows/*.md principles/*.md docs/USAGE.md 2>/dev/null | grep -q \"$section\" && echo \"a file cites 'contract-phases' for '$section', which lives in contract-state-files — the reference does not resolve\" || echo pass)\"",
+      "before": "\"$(grep -rn 'workflow-globals' rules/*.md workflows/*.md principles/*.md docs/USAGE.md 2>/dev/null | grep -q \"$section\" && echo \"a file cites 'workflow-globals' for '$section', which lives in workflow-reference — the reference does not resolve\" || echo pass)\"",
       "key": "REF: '$section' is not cited as living in workflow-globals",
       "target": "result"
     },
@@ -17401,14 +17401,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'See .protocol-discovery-conduct.md \u2192 ## Execution Modes' rules/protocol-discovery-conduct.md 2>/dev/null && echo 'rules/protocol-discovery-conduct.md points at itself for ## Execution Modes \u2014 that section lives in the workflow' || echo pass)\"",
-      "before": "\"$(grep -q 'See .phase-discovery.md \u2192 ## Execution Modes' rules/phase-discovery.md 2>/dev/null && echo 'rules/phase-discovery.md points at itself for ## Execution Modes \u2014 that section lives in the workflow' || echo pass)\"",
+      "after": "\"$(grep -q 'See .protocol-discovery-conduct.md → ## Execution Modes' rules/protocol-discovery-conduct.md 2>/dev/null && echo 'rules/protocol-discovery-conduct.md points at itself for ## Execution Modes — that section lives in the workflow' || echo pass)\"",
+      "before": "\"$(grep -q 'See .phase-discovery.md → ## Execution Modes' rules/phase-discovery.md 2>/dev/null && echo 'rules/phase-discovery.md points at itself for ## Execution Modes — that section lives in the workflow' || echo pass)\"",
       "key": "REF: rules/phase-discovery does not point at itself for ## Execution Modes",
       "target": "result"
     },
     {
-      "after": "\"$([ \"$(grep -cF 'Never wrap or rephrase a denied command to evade the check.' \"$SAFETY_RAILS_RULE\" 2>/dev/null)\" = 1 ] && safety_rails_section | grep -qF 'Never wrap or rephrase a denied command to evade the check.' && echo pass || echo \"contract-git-flow.md \u2192 ## Safety rails must state once: 'Never wrap or rephrase a denied command to evade the check.'\")\"",
-      "before": "\"$([ \"$(grep -cF 'Never wrap or rephrase a denied command to evade the check.' \"$SAFETY_RAILS_RULE\" 2>/dev/null)\" = 1 ] && safety_rails_section | grep -qF 'Never wrap or rephrase a denied command to evade the check.' && echo pass || echo \"git-flow.md \u2192 ## Safety rails must state once: 'Never wrap or rephrase a denied command to evade the check.'\")\"",
+      "after": "\"$([ \"$(grep -cF 'Never wrap or rephrase a denied command to evade the check.' \"$SAFETY_RAILS_RULE\" 2>/dev/null)\" = 1 ] && safety_rails_section | grep -qF 'Never wrap or rephrase a denied command to evade the check.' && echo pass || echo \"contract-git-flow.md → ## Safety rails must state once: 'Never wrap or rephrase a denied command to evade the check.'\")\"",
+      "before": "\"$([ \"$(grep -cF 'Never wrap or rephrase a denied command to evade the check.' \"$SAFETY_RAILS_RULE\" 2>/dev/null)\" = 1 ] && safety_rails_section | grep -qF 'Never wrap or rephrase a denied command to evade the check.' && echo pass || echo \"git-flow.md → ## Safety rails must state once: 'Never wrap or rephrase a denied command to evade the check.'\")\"",
       "key": "SAFETY: a denied command is never wrapped or rephrased to evade the check",
       "target": "result"
     },
@@ -17419,14 +17419,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(owner_approval_protocol_has 'A `hook: ask` row grants no right' && echo pass || echo \"contract-git-flow.md \u2192 ### Owner approval protocol must state that a hook: ask row grants no right beyond its Policy\")\"",
-      "before": "\"$(owner_approval_protocol_has 'A `hook: ask` row grants no right' && echo pass || echo \"git-flow.md \u2192 ### Owner approval protocol must state that a hook: ask row grants no right beyond its Policy\")\"",
+      "after": "\"$(owner_approval_protocol_has 'A `hook: ask` row grants no right' && echo pass || echo \"contract-git-flow.md → ### Owner approval protocol must state that a hook: ask row grants no right beyond its Policy\")\"",
+      "before": "\"$(owner_approval_protocol_has 'A `hook: ask` row grants no right' && echo pass || echo \"git-flow.md → ### Owner approval protocol must state that a hook: ask row grants no right beyond its Policy\")\"",
       "key": "SAFETY: an Enforcement of hook: ask grants no right beyond the Policy column",
       "target": "result"
     },
     {
-      "after": "\"$(safety_rails_has 'a rule that needs the protected set denies with `default-branch-unknown`' && echo pass || echo \"contract-git-flow.md \u2192 ## Safety rails must say a rule that needs the protected set denies with default-branch-unknown when the target remote's default branch is unknown\")\"",
-      "before": "\"$(safety_rails_has 'a rule that needs the protected set denies with `default-branch-unknown`' && echo pass || echo \"git-flow.md \u2192 ## Safety rails must say a rule that needs the protected set denies with default-branch-unknown when the target remote's default branch is unknown\")\"",
+      "after": "\"$(safety_rails_has 'a rule that needs the protected set denies with `default-branch-unknown`' && echo pass || echo \"contract-git-flow.md → ## Safety rails must say a rule that needs the protected set denies with default-branch-unknown when the target remote's default branch is unknown\")\"",
+      "before": "\"$(safety_rails_has 'a rule that needs the protected set denies with `default-branch-unknown`' && echo pass || echo \"git-flow.md → ## Safety rails must say a rule that needs the protected set denies with default-branch-unknown when the target remote's default branch is unknown\")\"",
       "key": "SAFETY: an unknown default branch of the target remote denies every rule that needs the protected set",
       "target": "result"
     },
@@ -17437,8 +17437,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(safety_rails_enforcement_complete && echo pass || echo \"contract-git-flow.md \u2192 ## Safety rails needs the header '$SAFETY_RAILS_HEADER' and one vocabulary value per row; offending rows: $(safety_rails_offending_rows | head -n 3 | tr '\\n' ' ')\")\"",
-      "before": "\"$(safety_rails_enforcement_complete && echo pass || echo \"git-flow.md \u2192 ## Safety rails needs the header '$SAFETY_RAILS_HEADER' and one vocabulary value per row; offending rows: $(safety_rails_offending_rows | head -n 3 | tr '\\n' ' ')\")\"",
+      "after": "\"$(safety_rails_enforcement_complete && echo pass || echo \"contract-git-flow.md → ## Safety rails needs the header '$SAFETY_RAILS_HEADER' and one vocabulary value per row; offending rows: $(safety_rails_offending_rows | head -n 3 | tr '\\n' ' ')\")\"",
+      "before": "\"$(safety_rails_enforcement_complete && echo pass || echo \"git-flow.md → ## Safety rails needs the header '$SAFETY_RAILS_HEADER' and one vocabulary value per row; offending rows: $(safety_rails_offending_rows | head -n 3 | tr '\\n' ' ')\")\"",
       "key": "SAFETY: every Safety rails row has exactly one Enforcement value from the vocabulary",
       "target": "result"
     },
@@ -17455,8 +17455,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(protected_set_defined && echo pass || echo \"contract-git-flow.md \u2192 ## Safety rails must define, on one line starting '$PROTECTED_SET_PREFIX', the target remote's default branch, main, master, release/* and the git config orchestrail.protectedBranch patterns\")\"",
-      "before": "\"$(protected_set_defined && echo pass || echo \"git-flow.md \u2192 ## Safety rails must define, on one line starting '$PROTECTED_SET_PREFIX', the target remote's default branch, main, master, release/* and the git config orchestrail.protectedBranch patterns\")\"",
+      "after": "\"$(protected_set_defined && echo pass || echo \"contract-git-flow.md → ## Safety rails must define, on one line starting '$PROTECTED_SET_PREFIX', the target remote's default branch, main, master, release/* and the git config orchestrail.protectedBranch patterns\")\"",
+      "before": "\"$(protected_set_defined && echo pass || echo \"git-flow.md → ## Safety rails must define, on one line starting '$PROTECTED_SET_PREFIX', the target remote's default branch, main, master, release/* and the git config orchestrail.protectedBranch patterns\")\"",
       "key": "SAFETY: git-flow defines the protected branch set on one anchored line",
       "target": "result"
     },
@@ -17479,26 +17479,26 @@
       "target": "result"
     },
     {
-      "after": "\"$(owner_approval_protocol_has 'Approval covers that one execution only' 'A rejection is final for that operation' 'do not retry or rephrase the command' && echo pass || echo \"contract-git-flow.md \u2192 ### Owner approval protocol must limit approval to one execution and make a rejection final without retry or rephrasing\")\"",
-      "before": "\"$(owner_approval_protocol_has 'Approval covers that one execution only' 'A rejection is final for that operation' 'do not retry or rephrase the command' && echo pass || echo \"git-flow.md \u2192 ### Owner approval protocol must limit approval to one execution and make a rejection final without retry or rephrasing\")\"",
+      "after": "\"$(owner_approval_protocol_has 'Approval covers that one execution only' 'A rejection is final for that operation' 'do not retry or rephrase the command' && echo pass || echo \"contract-git-flow.md → ### Owner approval protocol must limit approval to one execution and make a rejection final without retry or rephrasing\")\"",
+      "before": "\"$(owner_approval_protocol_has 'Approval covers that one execution only' 'A rejection is final for that operation' 'do not retry or rephrase the command' && echo pass || echo \"git-flow.md → ### Owner approval protocol must limit approval to one execution and make a rejection final without retry or rephrasing\")\"",
       "key": "SAFETY: owner approval covers one execution and a rejection is final",
       "target": "result"
     },
     {
-      "after": "\"$(owner_approval_protocol_has 'explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it' && echo pass || echo \"contract-git-flow.md \u2192 ### Owner approval protocol must require the exact command, the rail, the reason, the possible loss and the undo before an ask operation\")\"",
-      "before": "\"$(owner_approval_protocol_has 'explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it' && echo pass || echo \"git-flow.md \u2192 ### Owner approval protocol must require the exact command, the rail, the reason, the possible loss and the undo before an ask operation\")\"",
+      "after": "\"$(owner_approval_protocol_has 'explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it' && echo pass || echo \"contract-git-flow.md → ### Owner approval protocol must require the exact command, the rail, the reason, the possible loss and the undo before an ask operation\")\"",
+      "before": "\"$(owner_approval_protocol_has 'explain in chat: the exact command, which rail it crosses, why it is needed, what can be lost, and how to undo it' && echo pass || echo \"git-flow.md → ### Owner approval protocol must require the exact command, the rail, the reason, the possible loss and the undo before an ask operation\")\"",
       "key": "SAFETY: owner approval starts with an explanation in chat before the command",
       "target": "result"
     },
     {
-      "after": "\"$(owner_approval_protocol_has '`owner-approval-unavailable`' 'give the owner the explanation and the exact command' '`! <command>`' 'or gives other instructions' && echo pass || echo \"contract-git-flow.md \u2192 ### Owner approval protocol must stop on owner-approval-unavailable and let the owner run the command outside the agent or give other instructions\")\"",
-      "before": "\"$(owner_approval_protocol_has '`owner-approval-unavailable`' 'give the owner the explanation and the exact command' '`! <command>`' 'or gives other instructions' && echo pass || echo \"git-flow.md \u2192 ### Owner approval protocol must stop on owner-approval-unavailable and let the owner run the command outside the agent or give other instructions\")\"",
+      "after": "\"$(owner_approval_protocol_has '`owner-approval-unavailable`' 'give the owner the explanation and the exact command' '`! <command>`' 'or gives other instructions' && echo pass || echo \"contract-git-flow.md → ### Owner approval protocol must stop on owner-approval-unavailable and let the owner run the command outside the agent or give other instructions\")\"",
+      "before": "\"$(owner_approval_protocol_has '`owner-approval-unavailable`' 'give the owner the explanation and the exact command' '`! <command>`' 'or gives other instructions' && echo pass || echo \"git-flow.md → ### Owner approval protocol must stop on owner-approval-unavailable and let the owner run the command outside the agent or give other instructions\")\"",
       "key": "SAFETY: owner approval unavailable stops and hands the command to the owner",
       "target": "result"
     },
     {
-      "after": "\"$(safety_rails_has 'or denies it with `owner-approval-unavailable` where no person can be prompted' && echo pass || echo \"contract-git-flow.md \u2192 ## Safety rails intro must say hook: ask denies with owner-approval-unavailable where no person can be prompted\")\"",
-      "before": "\"$(safety_rails_has 'or denies it with `owner-approval-unavailable` where no person can be prompted' && echo pass || echo \"git-flow.md \u2192 ## Safety rails intro must say hook: ask denies with owner-approval-unavailable where no person can be prompted\")\"",
+      "after": "\"$(safety_rails_has 'or denies it with `owner-approval-unavailable` where no person can be prompted' && echo pass || echo \"contract-git-flow.md → ## Safety rails intro must say hook: ask denies with owner-approval-unavailable where no person can be prompted\")\"",
+      "before": "\"$(safety_rails_has 'or denies it with `owner-approval-unavailable` where no person can be prompted' && echo pass || echo \"git-flow.md → ## Safety rails intro must say hook: ask denies with owner-approval-unavailable where no person can be prompted\")\"",
       "key": "SAFETY: the Enforcement intro says a hook ask denies where no person can be prompted",
       "target": "result"
     },
@@ -17551,8 +17551,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(safety_rails_has 'The rules check no read-only or unlisted operation' 'the hook still denies any git or gh command it cannot verify' 'while the project registry or the hook runtime is unusable' 'harness capability record' && echo pass || echo \"contract-git-flow.md \u2192 ## Safety rails must say the rules check no read-only or unlisted operation while the hook still denies unverifiable forms and every relevant command while the registry or runtime is unusable, pointing at the harness capability record\")\"",
-      "before": "\"$(safety_rails_has 'The rules check no read-only or unlisted operation' 'the hook still denies any git or gh command it cannot verify' 'while the project registry or the hook runtime is unusable' 'harness capability record' && echo pass || echo \"git-flow.md \u2192 ## Safety rails must say the rules check no read-only or unlisted operation while the hook still denies unverifiable forms and every relevant command while the registry or runtime is unusable, pointing at the harness capability record\")\"",
+      "after": "\"$(safety_rails_has 'The rules check no read-only or unlisted operation' 'the hook still denies any git or gh command it cannot verify' 'while the project registry or the hook runtime is unusable' 'harness capability record' && echo pass || echo \"contract-git-flow.md → ## Safety rails must say the rules check no read-only or unlisted operation while the hook still denies unverifiable forms and every relevant command while the registry or runtime is unusable, pointing at the harness capability record\")\"",
+      "before": "\"$(safety_rails_has 'The rules check no read-only or unlisted operation' 'the hook still denies any git or gh command it cannot verify' 'while the project registry or the hook runtime is unusable' 'harness capability record' && echo pass || echo \"git-flow.md → ## Safety rails must say the rules check no read-only or unlisted operation while the hook still denies unverifiable forms and every relevant command while the registry or runtime is unusable, pointing at the harness capability record\")\"",
       "key": "SAFETY: unlisted operations are ungoverned, yet the hook still denies unverifiable forms and an unusable registry or runtime",
       "target": "result"
     },
@@ -17569,20 +17569,20 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$DELTA_CLAUSE\" | grep -q 'composite-validation' && echo pass || echo 'rules/contract-orchestration.md ## Shared-file discipline does not list /composite-validation, although the Validator reaches it and it writes four shared artifacts \u2014 the table claims to cover every such case')\"",
-      "before": "\"$(printf '%s' \"$DELTA_CLAUSE\" | grep -q 'phase-composite-validation' && echo pass || echo 'rules/orchestration.md ## Shared-file discipline does not list /phase-composite-validation, although the Validator reaches it and it writes four shared artifacts \u2014 the table claims to cover every such case')\"",
+      "after": "\"$(printf '%s' \"$DELTA_CLAUSE\" | grep -q 'composite-validation' && echo pass || echo 'rules/contract-orchestration.md ## Shared-file discipline does not list /composite-validation, although the Validator reaches it and it writes four shared artifacts — the table claims to cover every such case')\"",
+      "before": "\"$(printf '%s' \"$DELTA_CLAUSE\" | grep -q 'phase-composite-validation' && echo pass || echo 'rules/orchestration.md ## Shared-file discipline does not list /phase-composite-validation, although the Validator reaches it and it writes four shared artifacts — the table claims to cover every such case')\"",
       "key": "SHARED: orchestration names phase-composite-validation in the delta-return table",
       "target": "result"
     },
     {
-      "after": "\"$([ -n \"$DELTA_CLAUSE\" ] && echo pass || echo 'rules/contract-orchestration.md has no delta-return clause \u2014 every shared-file write instruction in a sub-agent workflow is then a flat contradiction')\"",
-      "before": "\"$([ -n \"$DELTA_CLAUSE\" ] && echo pass || echo 'rules/orchestration.md has no delta-return clause \u2014 every shared-file write instruction in a sub-agent workflow is then a flat contradiction')\"",
+      "after": "\"$([ -n \"$DELTA_CLAUSE\" ] && echo pass || echo 'rules/contract-orchestration.md has no delta-return clause — every shared-file write instruction in a sub-agent workflow is then a flat contradiction')\"",
+      "before": "\"$([ -n \"$DELTA_CLAUSE\" ] && echo pass || echo 'rules/orchestration.md has no delta-return clause — every shared-file write instruction in a sub-agent workflow is then a flat contradiction')\"",
       "key": "SHARED: orchestration still has a delta-return clause",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'contract-orchestration no longer states that a composite rollup row is not any single sub-agent own row \u2014 the carve-out would then appear to license the Validator writing it')\"",
-      "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'orchestration no longer states that a composite rollup row is not any single sub-agent own row \u2014 the carve-out would then appear to license the Validator writing it')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-state.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'contract-orchestration no longer states that a composite rollup row is not any single sub-agent own row — the carve-out would then appear to license the Validator writing it')\"",
+      "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'composite.s rollup row is not' && echo pass || echo 'orchestration no longer states that a composite rollup row is not any single sub-agent own row — the carve-out would then appear to license the Validator writing it')\"",
       "key": "SHARED: the composite block is excluded from the own-progress-block carve-out",
       "target": "result"
     },
@@ -17605,8 +17605,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$WFR_FLAT\" | grep -q 'Add a .### Description Amendments. section to the task-level .state.md' && echo pass || echo 'contract-state-files no longer routes spec content changes into state.md \u2014 the carve-out for the completion marker would then read as general permission to edit specs')\"",
-      "before": "\"$(printf '%s' \"$WFR_FLAT\" | grep -q 'Add a .### Description Amendments. section to the task-level .state.md' && echo pass || echo 'workflow-reference no longer routes spec content changes into state.md \u2014 the carve-out for the completion marker would then read as general permission to edit specs')\"",
+      "after": "\"$(printf '%s' \"$WFR_FLAT\" | grep -q 'Add a .### Description Amendments. section to the task-level .state.md' && echo pass || echo 'contract-state-files no longer routes spec content changes into state.md — the carve-out for the completion marker would then read as general permission to edit specs')\"",
+      "before": "\"$(printf '%s' \"$WFR_FLAT\" | grep -q 'Add a .### Description Amendments. section to the task-level .state.md' && echo pass || echo 'workflow-reference no longer routes spec content changes into state.md — the carve-out for the completion marker would then read as general permission to edit specs')\"",
       "key": "SPEC: content changes still go to state.md, not the spec",
       "target": "result"
     },
@@ -17623,14 +17623,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(for v in not-started red pinned green n-a failed; do grep -q \"$v\" scripts/validate-task.sh || exit 1; done && echo pass || echo 'scripts/validate-task.sh does not accept every atomic-tests value defined in contract-phases \u2014 a legal status would be reported as a contract failure')\"",
-      "before": "\"$(for v in not-started red pinned green n-a failed; do grep -q \"$v\" scripts/validate-task.sh || exit 1; done && echo pass || echo 'scripts/validate-task.sh does not accept every atomic-tests value defined in workflow-globals \u2014 a legal status would be reported as a contract failure')\"",
+      "after": "\"$(for v in not-started red pinned green n-a failed; do grep -q \"$v\" scripts/validate-task.sh || exit 1; done && echo pass || echo 'scripts/validate-task.sh does not accept every atomic-tests value defined in contract-phases — a legal status would be reported as a contract failure')\"",
+      "before": "\"$(for v in not-started red pinned green n-a failed; do grep -q \"$v\" scripts/validate-task.sh || exit 1; done && echo pass || echo 'scripts/validate-task.sh does not accept every atomic-tests value defined in workflow-globals — a legal status would be reported as a contract failure')\"",
       "key": "TASKVAL: the validator accepts the full atomic-tests vocabulary",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-roles.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'contract-orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on \u2014 the two files disagree on the sequence')\"",
-      "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on \u2014 the two files disagree on the sequence')\"",
+      "after": "\"$(tr '\\n' ' ' < rules/contract-orchestration-roles.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'contract-orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on — the two files disagree on the sequence')\"",
+      "before": "\"$(tr '\\n' ' ' < rules/orchestration.md 2>/dev/null | tr -s ' ' | grep -q 'pauses once, at RED' && echo pass || echo 'orchestration ### Implementer does not mention the RED pause spec-run 4.2 depends on — the two files disagree on the sequence')\"",
       "key": "TDD-GIT: orchestration Implementer section names the RED pause",
       "target": "result"
     },
@@ -17641,8 +17641,8 @@
       "target": "result"
     },
     {
-      "after": "\"$([ -n \"$ORCH_IMPL_ROW\" ] && ! printf '%s' \"$ORCH_IMPL_ROW\" | grep -qi 'git' && printf '%s' \"$ORCH_IMPL_ROW\" | grep -q 'code, tests' && echo pass || echo 'contract-orchestration ## Roles Implementer row is missing, or now claims the Implementer writes git \u2014 spec-run 4.2 gives every commit to the orchestrator')\"",
-      "before": "\"$([ -n \"$ORCH_IMPL_ROW\" ] && ! printf '%s' \"$ORCH_IMPL_ROW\" | grep -qi 'git' && printf '%s' \"$ORCH_IMPL_ROW\" | grep -q 'code, tests' && echo pass || echo 'orchestration ## Roles Implementer row is missing, or now claims the Implementer writes git \u2014 spec-run 4.2 gives every commit to the orchestrator')\"",
+      "after": "\"$([ -n \"$ORCH_IMPL_ROW\" ] && ! printf '%s' \"$ORCH_IMPL_ROW\" | grep -qi 'git' && printf '%s' \"$ORCH_IMPL_ROW\" | grep -q 'code, tests' && echo pass || echo 'contract-orchestration ## Roles Implementer row is missing, or now claims the Implementer writes git — spec-run 4.2 gives every commit to the orchestrator')\"",
+      "before": "\"$([ -n \"$ORCH_IMPL_ROW\" ] && ! printf '%s' \"$ORCH_IMPL_ROW\" | grep -qi 'git' && printf '%s' \"$ORCH_IMPL_ROW\" | grep -q 'code, tests' && echo pass || echo 'orchestration ## Roles Implementer row is missing, or now claims the Implementer writes git — spec-run 4.2 gives every commit to the orchestrator')\"",
       "key": "TDD-GIT: orchestration Roles table still keeps git out of the Implementer",
       "target": "result"
     },
@@ -17653,14 +17653,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$SPECRUN_FLAT\" | grep -q 'atomic-tests: n-a' && printf '%s' \"$SPECRUN_FLAT\" | grep -q 'single implementation commit' && echo pass || echo 'spec-run.md step 4.2 does not carry the atomic-tests: n-a exception \u2014 contract-git-flow allows a single commit only in that case')\"",
-      "before": "\"$(printf '%s' \"$SPECRUN_FLAT\" | grep -q 'atomic-tests: n-a' && printf '%s' \"$SPECRUN_FLAT\" | grep -q 'single implementation commit' && echo pass || echo 'spec-run.md step 4.2 does not carry the atomic-tests: n-a exception \u2014 git-flow allows a single commit only in that case')\"",
+      "after": "\"$(printf '%s' \"$SPECRUN_FLAT\" | grep -q 'atomic-tests: n-a' && printf '%s' \"$SPECRUN_FLAT\" | grep -q 'single implementation commit' && echo pass || echo 'spec-run.md step 4.2 does not carry the atomic-tests: n-a exception — contract-git-flow allows a single commit only in that case')\"",
+      "before": "\"$(printf '%s' \"$SPECRUN_FLAT\" | grep -q 'atomic-tests: n-a' && printf '%s' \"$SPECRUN_FLAT\" | grep -q 'single implementation commit' && echo pass || echo 'spec-run.md step 4.2 does not carry the atomic-tests: n-a exception — git-flow allows a single commit only in that case')\"",
       "key": "TDD-GIT: the n-a case still yields a single implementation commit",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/contract-tdd-tests.md 2>/dev/null && grep -qE '^tdd: none \u2014' rules/contract-tdd-tests.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-tests.md no longer mandates the tdd: none \u2014 <...> justification record, so an n-a subtask can be closed with no reason for /atomic-validation-check to audit')\"",
-      "before": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/tdd.md 2>/dev/null && grep -qE '^tdd: none \u2014' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md no longer mandates the tdd: none \u2014 <...> justification record, so an n-a subtask can be closed with no reason for /pav-check to audit')\"",
+      "after": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/contract-tdd-tests.md 2>/dev/null && grep -qE '^tdd: none —' rules/contract-tdd-tests.md 2>/dev/null && echo pass || echo 'rules/contract-tdd-tests.md no longer mandates the tdd: none — <...> justification record, so an n-a subtask can be closed with no reason for /atomic-validation-check to audit')\"",
+      "before": "\"$(grep -qE 'Justification record \\(mandatory when .none.\\)' rules/tdd.md 2>/dev/null && grep -qE '^tdd: none —' rules/tdd.md 2>/dev/null && echo pass || echo 'rules/tdd.md no longer mandates the tdd: none — <...> justification record, so an n-a subtask can be closed with no reason for /pav-check to audit')\"",
       "key": "TDD: 'none' level requires justification",
       "target": "result"
     },
@@ -17707,8 +17707,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'tdd: test amended' rules/contract-tdd-green.md 2>/dev/null && grep -q 'tdd: test amended' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/contract-tdd-green.md or workflows/atomic-execution-implement.md \u2014 an amendment could then be made with no audit line for /atomic-validation-check to find')\"",
-      "before": "\"$(grep -q 'tdd: test amended' rules/tdd.md 2>/dev/null && grep -q 'tdd: test amended' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/tdd.md or workflows/pae-implement.md \u2014 an amendment could then be made with no audit line for /pav-check to find')\"",
+      "after": "\"$(grep -q 'tdd: test amended' rules/contract-tdd-green.md 2>/dev/null && grep -q 'tdd: test amended' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/contract-tdd-green.md or workflows/atomic-execution-implement.md — an amendment could then be made with no audit line for /atomic-validation-check to find')\"",
+      "before": "\"$(grep -q 'tdd: test amended' rules/tdd.md 2>/dev/null && grep -q 'tdd: test amended' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'the tdd: test amended record is missing from rules/tdd.md or workflows/pae-implement.md — an amendment could then be made with no audit line for /pav-check to find')\"",
       "key": "TDD: tdd rule and pae-implement agree that weakening needs a recorded amendment",
       "target": "result"
     },
@@ -17725,9 +17725,9 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked \u2192 blocked row')\"",
-      "before": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked \u2192 blocked row')\"",
-      "key": "Translation table: blocked \u2192 blocked row",
+      "after": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked → blocked row')\"",
+      "before": "\"$(grep -qE \"^\\| \\`blocked\\` +\\| +\\`blocked\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the blocked → blocked row')\"",
+      "key": "Translation table: blocked → blocked row",
       "target": "result"
     },
     {
@@ -17743,15 +17743,15 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed \u2192 blocked row')\"",
-      "before": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed \u2192 blocked row')\"",
-      "key": "Translation table: failed \u2192 blocked row",
+      "after": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed → blocked row')\"",
+      "before": "\"$(grep -qE \"^\\| \\`failed\\` +\\| +\\`blocked\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the failed → blocked row')\"",
+      "key": "Translation table: failed → blocked row",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped \u2192 not-reached row')\"",
-      "before": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped \u2192 not-reached row')\"",
-      "key": "Translation table: skipped \u2192 not-reached row",
+      "after": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/contract-state-progress.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped → not-reached row')\"",
+      "before": "\"$(grep -qE \"^\\| \\`skipped\\` +\\| +\\`not-reached\\`\" rules/workflow-reference.md 2>/dev/null && echo pass || echo 'Status Translation Table missing the skipped → not-reached row')\"",
+      "key": "Translation table: skipped → not-reached row",
       "target": "result"
     },
     {
@@ -17791,8 +17791,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'S2 \u2265 2' rules/protocol-subtask-classifier.md 2>/dev/null && echo pass || echo 'protocol-subtask-classifier.md missing Type 2 rule (S2 >= 2 AND S5 >= 2)')\"",
-      "before": "\"$(grep -q 'S2 \u2265 2' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'workflow-reference.md missing Type 2 rule (S2 >= 2 AND S5 >= 2)')\"",
+      "after": "\"$(grep -q 'S2 ≥ 2' rules/protocol-subtask-classifier.md 2>/dev/null && echo pass || echo 'protocol-subtask-classifier.md missing Type 2 rule (S2 >= 2 AND S5 >= 2)')\"",
+      "before": "\"$(grep -q 'S2 ≥ 2' rules/workflow-reference.md 2>/dev/null && echo pass || echo 'workflow-reference.md missing Type 2 rule (S2 >= 2 AND S5 >= 2)')\"",
       "key": "workflow-reference has Type 2 nesting rule (S2>=2 AND S5>=2)",
       "target": "result"
     },
@@ -17857,8 +17857,8 @@
       "target": "result"
     },
     {
-      "after": "\"$([ -z \"$ADR_STATUS_BAD\" ] && echo pass || echo \"an ADR index row writes Status as lowercase 'accepted' while /validation-finalize appends 'Accepted' \u2014 one column cannot carry two vocabularies: $(printf '%s' \"$ADR_STATUS_BAD\" | head -2 | tr '\\n' ' ')\")\"",
-      "before": "\"$([ -z \"$ADR_STATUS_BAD\" ] && echo pass || echo \"an ADR index row writes Status as lowercase 'accepted' while /pv-finalize appends 'Accepted' \u2014 one column cannot carry two vocabularies: $(printf '%s' \"$ADR_STATUS_BAD\" | head -2 | tr '\\n' ' ')\")\"",
+      "after": "\"$([ -z \"$ADR_STATUS_BAD\" ] && echo pass || echo \"an ADR index row writes Status as lowercase 'accepted' while /validation-finalize appends 'Accepted' — one column cannot carry two vocabularies: $(printf '%s' \"$ADR_STATUS_BAD\" | head -2 | tr '\\n' ' ')\")\"",
+      "before": "\"$([ -z \"$ADR_STATUS_BAD\" ] && echo pass || echo \"an ADR index row writes Status as lowercase 'accepted' while /pv-finalize appends 'Accepted' — one column cannot carry two vocabularies: $(printf '%s' \"$ADR_STATUS_BAD\" | head -2 | tr '\\n' ' ')\")\"",
       "key": "ADR: no index row uses the lowercase Status value",
       "target": "result"
     },
@@ -17875,8 +17875,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'validation-finalize' workflows/adr-new.md 2>/dev/null && echo pass || echo 'adr-new.md does not point at validation-finalize for the ADR template and index schema \u2014 a second schema would corrupt the index')\"",
-      "before": "\"$(grep -q 'pv-finalize' workflows/adr-new.md 2>/dev/null && echo pass || echo 'adr-new.md does not point at pv-finalize for the ADR template and index schema \u2014 a second schema would corrupt the index')\"",
+      "after": "\"$(grep -q 'validation-finalize' workflows/adr-new.md 2>/dev/null && echo pass || echo 'adr-new.md does not point at validation-finalize for the ADR template and index schema — a second schema would corrupt the index')\"",
+      "before": "\"$(grep -q 'pv-finalize' workflows/adr-new.md 2>/dev/null && echo pass || echo 'adr-new.md does not point at pv-finalize for the ADR template and index schema — a second schema would corrupt the index')\"",
       "key": "ADRNEW: it defers to pv-finalize for the schema",
       "target": "result"
     },
@@ -17887,20 +17887,20 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'provisional' workflows/validation-finalize.md 2>/dev/null && echo pass || echo 'validation-finalize.md does not check for a provisional ADR before allocating a new number \u2014 a task would end with two ADRs describing one decision')\"",
-      "before": "\"$(grep -qi 'provisional' workflows/pv-finalize.md 2>/dev/null && echo pass || echo 'pv-finalize.md does not check for a provisional ADR before allocating a new number \u2014 a task would end with two ADRs describing one decision')\"",
+      "after": "\"$(grep -qi 'provisional' workflows/validation-finalize.md 2>/dev/null && echo pass || echo 'validation-finalize.md does not check for a provisional ADR before allocating a new number — a task would end with two ADRs describing one decision')\"",
+      "before": "\"$(grep -qi 'provisional' workflows/pv-finalize.md 2>/dev/null && echo pass || echo 'pv-finalize.md does not check for a provisional ADR before allocating a new number — a task would end with two ADRs describing one decision')\"",
       "key": "ADRNEW: pv-finalize promotes a provisional ADR instead of duplicating it",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Approve every .critical. and .important. failure' && echo pass || echo 'composite-validation.md adds a user prompt with no autonomous branch \u2014 /pipeline and /spec-run reach it through /atomic-validation-close and would stop undeclared')\"",
-      "before": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Approve every .critical. and .important. failure' && echo pass || echo 'phase-composite-validation.md adds a user prompt with no autonomous branch \u2014 /phase-pipeline and /spec-run reach it through /pav-close and would stop undeclared')\"",
+      "after": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Approve every .critical. and .important. failure' && echo pass || echo 'composite-validation.md adds a user prompt with no autonomous branch — /pipeline and /spec-run reach it through /atomic-validation-close and would stop undeclared')\"",
+      "before": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Approve every .critical. and .important. failure' && echo pass || echo 'phase-composite-validation.md adds a user prompt with no autonomous branch — /phase-pipeline and /spec-run reach it through /pav-close and would stop undeclared')\"",
       "key": "APPROVE: an autonomous caller has a declared rule instead of a stop",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '### Approved' \"$CCV\" 2>/dev/null && grep -q '### Deferred' \"$CCV\" 2>/dev/null && echo pass || echo 'composite-validation.md refers to approved fixes but writes no ### Approved / ### Deferred split \u2014 the gate cannot be evaluated')\"",
-      "before": "\"$(grep -q '### Approved' \"$CCV\" 2>/dev/null && grep -q '### Deferred' \"$CCV\" 2>/dev/null && echo pass || echo 'phase-composite-validation.md refers to approved fixes but writes no ### Approved / ### Deferred split \u2014 the gate cannot be evaluated')\"",
+      "after": "\"$(grep -q '### Approved' \"$CCV\" 2>/dev/null && grep -q '### Deferred' \"$CCV\" 2>/dev/null && echo pass || echo 'composite-validation.md refers to approved fixes but writes no ### Approved / ### Deferred split — the gate cannot be evaluated')\"",
+      "before": "\"$(grep -q '### Approved' \"$CCV\" 2>/dev/null && grep -q '### Deferred' \"$CCV\" 2>/dev/null && echo pass || echo 'phase-composite-validation.md refers to approved fixes but writes no ### Approved / ### Deferred split — the gate cannot be evaluated')\"",
       "key": "APPROVE: phase-composite-validation produces the approval it references",
       "target": "result"
     },
@@ -17917,8 +17917,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '\\*\\*Stop. Do not auto-advance.\\*\\*' \"$CCV\" 2>/dev/null && echo pass || echo 'composite-validation.md lost its closing Stop \u2014 an approval gate that then auto-advances defeats the point')\"",
-      "before": "\"$(grep -q '\\*\\*Stop. Do not auto-advance.\\*\\*' \"$CCV\" 2>/dev/null && echo pass || echo 'phase-composite-validation.md lost its closing Stop \u2014 an approval gate that then auto-advances defeats the point')\"",
+      "after": "\"$(grep -q '\\*\\*Stop. Do not auto-advance.\\*\\*' \"$CCV\" 2>/dev/null && echo pass || echo 'composite-validation.md lost its closing Stop — an approval gate that then auto-advances defeats the point')\"",
+      "before": "\"$(grep -q '\\*\\*Stop. Do not auto-advance.\\*\\*' \"$CCV\" 2>/dev/null && echo pass || echo 'phase-composite-validation.md lost its closing Stop — an approval gate that then auto-advances defeats the point')\"",
       "key": "APPROVE: the workflow still refuses to auto-advance after creating siblings",
       "target": "result"
     },
@@ -17929,8 +17929,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(awk '/set .discovery: complete./{s=NR} /Run .\\/discovery-archive/{a=NR} END{exit !(s && a && s < a)}' workflows/discovery-finalize.md 2>/dev/null && echo pass || echo 'discovery-finalize.md invokes /discovery-archive before setting discovery: complete \u2014 discovery-archive Guard step 2 stops, so archiving is unreachable')\"",
-      "before": "\"$(awk '/set .discovery: complete./{s=NR} /Run .\\/pd-archive/{a=NR} END{exit !(s && a && s < a)}' workflows/pd-finalize.md 2>/dev/null && echo pass || echo 'pd-finalize.md invokes /pd-archive before setting discovery: complete \u2014 pd-archive Guard step 2 stops, so archiving is unreachable')\"",
+      "after": "\"$(awk '/set .discovery: complete./{s=NR} /Run .\\/discovery-archive/{a=NR} END{exit !(s && a && s < a)}' workflows/discovery-finalize.md 2>/dev/null && echo pass || echo 'discovery-finalize.md invokes /discovery-archive before setting discovery: complete — discovery-archive Guard step 2 stops, so archiving is unreachable')\"",
+      "before": "\"$(awk '/set .discovery: complete./{s=NR} /Run .\\/pd-archive/{a=NR} END{exit !(s && a && s < a)}' workflows/pd-finalize.md 2>/dev/null && echo pass || echo 'pd-finalize.md invokes /pd-archive before setting discovery: complete — pd-archive Guard step 2 stops, so archiving is unreachable')\"",
       "key": "ARCH: pd-finalize sets discovery: complete BEFORE invoking /pd-archive",
       "target": "result"
     },
@@ -17941,14 +17941,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep 'Execution Strategy.*states\\|states.*ordering' workflows/discovery-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'discovery-decompose.md Execution Strategy template uses client/server \u2014 regression')\"",
-      "before": "\"$(grep 'Execution Strategy.*states\\|states.*ordering' workflows/pd-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'pd-decompose.md Execution Strategy template uses client/server \u2014 regression')\"",
+      "after": "\"$(grep 'Execution Strategy.*states\\|states.*ordering' workflows/discovery-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'discovery-decompose.md Execution Strategy template uses client/server — regression')\"",
+      "before": "\"$(grep 'Execution Strategy.*states\\|states.*ordering' workflows/pd-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'pd-decompose.md Execution Strategy template uses client/server — regression')\"",
       "key": "C-1: pd-decompose Execution Strategy template uses producer not client",
       "target": "result"
     },
     {
-      "after": "\"$(grep -A20 'When Type 3 re-slicing is selected' workflows/discovery-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'discovery-decompose.md Type 3 instruction missing producer role \u2014 may have regressed to client/server')\"",
-      "before": "\"$(grep -A20 'When Type 3 re-slicing is selected' workflows/pd-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'pd-decompose.md Type 3 instruction missing producer role \u2014 may have regressed to client/server')\"",
+      "after": "\"$(grep -A20 'When Type 3 re-slicing is selected' workflows/discovery-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'discovery-decompose.md Type 3 instruction missing producer role — may have regressed to client/server')\"",
+      "before": "\"$(grep -A20 'When Type 3 re-slicing is selected' workflows/pd-decompose.md 2>/dev/null | grep -q 'producer' && echo pass || echo 'pd-decompose.md Type 3 instruction missing producer role — may have regressed to client/server')\"",
       "key": "C-1: pd-decompose Type 3 instruction uses producer not client",
       "target": "result"
     },
@@ -17983,14 +17983,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -A10 'Depth-2 cap constraint' workflows/atomic-execution-implement.md 2>/dev/null | grep -qF 'T-\\d+[a-z]' && echo 'depth-2 check still uses raw regex ID pattern \u2014 regression' || echo pass)\"",
-      "before": "\"$(grep -A10 'Depth-2 cap constraint' workflows/pae-implement.md 2>/dev/null | grep -qF 'T-\\d+[a-z]' && echo 'depth-2 check still uses raw regex ID pattern \u2014 regression' || echo pass)\"",
+      "after": "\"$(grep -A10 'Depth-2 cap constraint' workflows/atomic-execution-implement.md 2>/dev/null | grep -qF 'T-\\d+[a-z]' && echo 'depth-2 check still uses raw regex ID pattern — regression' || echo pass)\"",
+      "before": "\"$(grep -A10 'Depth-2 cap constraint' workflows/pae-implement.md 2>/dev/null | grep -qF 'T-\\d+[a-z]' && echo 'depth-2 check still uses raw regex ID pattern — regression' || echo pass)\"",
       "key": "C-3: pae-implement tripwire does not rely on letter-suffix ID pattern",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^ +- .pinned. . characterization mode' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'atomic-execution-implement TDD gate has no pinned branch \u2014 a characterized subtask would hit the not-started stop and never be implementable')\"",
-      "before": "\"$(grep -qE '^ +- .pinned. . characterization mode' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'pae-implement TDD gate has no pinned branch \u2014 a characterized subtask would hit the not-started stop and never be implementable')\"",
+      "after": "\"$(grep -qE '^ +- .pinned. . characterization mode' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'atomic-execution-implement TDD gate has no pinned branch — a characterized subtask would hit the not-started stop and never be implementable')\"",
+      "before": "\"$(grep -qE '^ +- .pinned. . characterization mode' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'pae-implement TDD gate has no pinned branch — a characterized subtask would hit the not-started stop and never be implementable')\"",
       "key": "CHAR: pae-implement gates on pinned",
       "target": "result"
     },
@@ -18007,21 +18007,21 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'admission check' workflows/atomic-execution-tests.md 2>/dev/null && echo pass || echo 'atomic-execution-tests.md does not gate --characterize on the three conditions in tdd \u2014 the mode would become a softer path around RED')\"",
-      "before": "\"$(grep -qi 'admission check' workflows/pae-tests.md 2>/dev/null && echo pass || echo 'pae-tests.md does not gate --characterize on the three conditions in tdd \u2014 the mode would become a softer path around RED')\"",
+      "after": "\"$(grep -qi 'admission check' workflows/atomic-execution-tests.md 2>/dev/null && echo pass || echo 'atomic-execution-tests.md does not gate --characterize on the three conditions in tdd — the mode would become a softer path around RED')\"",
+      "before": "\"$(grep -qi 'admission check' workflows/pae-tests.md 2>/dev/null && echo pass || echo 'pae-tests.md does not gate --characterize on the three conditions in tdd — the mode would become a softer path around RED')\"",
       "key": "CHAR: pae-tests verifies the three admission conditions",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < workflows/atomic-validation-check.md 2>/dev/null | tr -s ' ' | grep -qE '.pinned. reaching validation' && echo pass || echo 'atomic-validation-check has no branch for a subtask still marked pinned at validation \u2014 an unfinished characterized change would pass unnoticed')\"",
-      "before": "\"$(tr '\\n' ' ' < workflows/pav-check.md 2>/dev/null | tr -s ' ' | grep -qE '.pinned. reaching validation' && echo pass || echo 'pav-check has no branch for a subtask still marked pinned at validation \u2014 an unfinished characterized change would pass unnoticed')\"",
+      "after": "\"$(tr '\\n' ' ' < workflows/atomic-validation-check.md 2>/dev/null | tr -s ' ' | grep -qE '.pinned. reaching validation' && echo pass || echo 'atomic-validation-check has no branch for a subtask still marked pinned at validation — an unfinished characterized change would pass unnoticed')\"",
+      "before": "\"$(tr '\\n' ' ' < workflows/pav-check.md 2>/dev/null | tr -s ' ' | grep -qE '.pinned. reaching validation' && echo pass || echo 'pav-check has no branch for a subtask still marked pinned at validation — an unfinished characterized change would pass unnoticed')\"",
       "key": "CHAR: pav-check handles a subtask arriving still pinned",
       "target": "result"
     },
     {
       "after": "\"$(grep -q 'children:' \"$reader\" 2>/dev/null && grep -qE '^ *children: T-XXa' workflows/discovery-decompose.md 2>/dev/null && echo pass || echo \"$reader and workflows/discovery-decompose.md disagree on the composite children field name\")\"",
       "before": "\"$(grep -q 'children:' \"$reader\" 2>/dev/null && grep -qE '^ *children: T-XXa' workflows/pd-decompose.md 2>/dev/null && echo pass || echo \"$reader and workflows/pd-decompose.md disagree on the composite children field name\")\"",
-      "key": "COMPOSITE: $(basename $reader) reads children: \u2014 the field pd-decompose writes",
+      "key": "COMPOSITE: $(basename $reader) reads children: — the field pd-decompose writes",
       "target": "result"
     },
     {
@@ -18037,32 +18037,32 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never reset a block whose' && printf '%s' \"$PD_UPSERT\" | grep -q 'beyond `not-started`' && echo pass || echo 'discovery-decompose.md ## Subtask Progress step does not forbid resetting a status already beyond not-started \u2014 a re-run wipes recorded progress')\"",
-      "before": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never reset a block whose' && printf '%s' \"$PD_UPSERT\" | grep -q 'beyond `not-started`' && echo pass || echo 'pd-decompose.md ## Subtask Progress step does not forbid resetting a status already beyond not-started \u2014 a re-run wipes recorded progress')\"",
+      "after": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never reset a block whose' && printf '%s' \"$PD_UPSERT\" | grep -q 'beyond `not-started`' && echo pass || echo 'discovery-decompose.md ## Subtask Progress step does not forbid resetting a status already beyond not-started — a re-run wipes recorded progress')\"",
+      "before": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never reset a block whose' && printf '%s' \"$PD_UPSERT\" | grep -q 'beyond `not-started`' && echo pass || echo 'pd-decompose.md ## Subtask Progress step does not forbid resetting a status already beyond not-started — a re-run wipes recorded progress')\"",
       "key": "COMPOSITE: pd-decompose re-run never resets a status past not-started",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never write a duplicate block' && echo pass || echo 'discovery-decompose.md ## Subtask Progress step has no no-duplicate-block rule \u2014 a re-run appends a second block for the same T-XX')\"",
-      "before": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never write a duplicate block' && echo pass || echo 'pd-decompose.md ## Subtask Progress step has no no-duplicate-block rule \u2014 a re-run appends a second block for the same T-XX')\"",
+      "after": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never write a duplicate block' && echo pass || echo 'discovery-decompose.md ## Subtask Progress step has no no-duplicate-block rule — a re-run appends a second block for the same T-XX')\"",
+      "before": "\"$(printf '%s' \"$PD_UPSERT\" | grep -qi 'never write a duplicate block' && echo pass || echo 'pd-decompose.md ## Subtask Progress step has no no-duplicate-block rule — a re-run appends a second block for the same T-XX')\"",
       "key": "COMPOSITE: pd-decompose upserts by ID (no duplicate block)",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE '^ *children: T-XXa' workflows/discovery-decompose.md 2>/dev/null && echo pass || echo 'discovery-decompose.md writes no children: line \u2014 execution-execute and composite-validation both read that field')\"",
-      "before": "\"$(grep -qE '^ *children: T-XXa' workflows/pd-decompose.md 2>/dev/null && echo pass || echo 'pd-decompose.md writes no children: line \u2014 pe-execute and phase-composite-validation both read that field')\"",
+      "after": "\"$(grep -qE '^ *children: T-XXa' workflows/discovery-decompose.md 2>/dev/null && echo pass || echo 'discovery-decompose.md writes no children: line — execution-execute and composite-validation both read that field')\"",
+      "before": "\"$(grep -qE '^ *children: T-XXa' workflows/pd-decompose.md 2>/dev/null && echo pass || echo 'pd-decompose.md writes no children: line — pe-execute and phase-composite-validation both read that field')\"",
       "key": "COMPOSITE: pd-decompose writes children: in the block it creates",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Initialise `## Subtask Progress`' workflows/discovery-decompose.md 2>/dev/null && echo pass || echo 'discovery-decompose.md does not initialise ## Subtask Progress \u2014 the composite and leaf blocks every pe-*/pae-*/pav-* reader depends on have no writer')\"",
-      "before": "\"$(grep -q 'Initialise `## Subtask Progress`' workflows/pd-decompose.md 2>/dev/null && echo pass || echo 'pd-decompose.md does not initialise ## Subtask Progress \u2014 the composite and leaf blocks every pe-*/pae-*/pav-* reader depends on have no writer')\"",
+      "after": "\"$(grep -q 'Initialise `## Subtask Progress`' workflows/discovery-decompose.md 2>/dev/null && echo pass || echo 'discovery-decompose.md does not initialise ## Subtask Progress — the composite and leaf blocks every pe-*/pae-*/pav-* reader depends on have no writer')\"",
+      "before": "\"$(grep -q 'Initialise `## Subtask Progress`' workflows/pd-decompose.md 2>/dev/null && echo pass || echo 'pd-decompose.md does not initialise ## Subtask Progress — the composite and leaf blocks every pe-*/pae-*/pav-* reader depends on have no writer')\"",
       "key": "COMPOSITE: pd-decompose writes the ## Subtask Progress section",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PE_FLAT\" | grep -q 'the trigger never fired. Record the composite as .composite-stalled.' && echo pass || echo 'execution-execute.md does not record composite-stalled in its verify branch \u2014 a composite whose trigger never fired leaves no trace in the Execution Report')\"",
-      "before": "\"$(printf '%s' \"$PE_FLAT\" | grep -q 'the trigger never fired. Record the composite as .composite-stalled.' && echo pass || echo 'pe-execute.md does not record composite-stalled in its verify branch \u2014 a composite whose trigger never fired leaves no trace in the Execution Report')\"",
+      "after": "\"$(printf '%s' \"$PE_FLAT\" | grep -q 'the trigger never fired. Record the composite as .composite-stalled.' && echo pass || echo 'execution-execute.md does not record composite-stalled in its verify branch — a composite whose trigger never fired leaves no trace in the Execution Report')\"",
+      "before": "\"$(printf '%s' \"$PE_FLAT\" | grep -q 'the trigger never fired. Record the composite as .composite-stalled.' && echo pass || echo 'pe-execute.md does not record composite-stalled in its verify branch — a composite whose trigger never fired leaves no trace in the Execution Report')\"",
       "key": "COMPOSITE: pe-execute records composite-stalled when the trigger never fired",
       "target": "result"
     },
@@ -18115,8 +18115,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qi 'Do not open a second run' workflows/pipeline.md 2>/dev/null && echo pass || echo 'pipeline.md does not forbid opening a second run when it invokes the phase workflows \u2014 one pipeline run would then be split across four files')\"",
-      "before": "\"$(grep -qi 'Do not open a second run' workflows/phase-pipeline.md 2>/dev/null && echo pass || echo 'phase-pipeline.md does not forbid opening a second run when it invokes the phase workflows \u2014 one pipeline run would then be split across four files')\"",
+      "after": "\"$(grep -qi 'Do not open a second run' workflows/pipeline.md 2>/dev/null && echo pass || echo 'pipeline.md does not forbid opening a second run when it invokes the phase workflows — one pipeline run would then be split across four files')\"",
+      "before": "\"$(grep -qi 'Do not open a second run' workflows/phase-pipeline.md 2>/dev/null && echo pass || echo 'phase-pipeline.md does not forbid opening a second run when it invokes the phase workflows — one pipeline run would then be split across four files')\"",
       "key": "LOG: phase-pipeline keeps a single run across its child phases",
       "target": "result"
     },
@@ -18139,8 +18139,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'writes \\*\\*no files at all\\*\\*' workflows/discovery-select-model.md 2>/dev/null && echo 'discovery-select-model.md still claims it writes no files \u2014 contradicts the Model column' || echo pass)\"",
-      "before": "\"$(grep -q 'writes \\*\\*no files at all\\*\\*' workflows/pd-select-model.md 2>/dev/null && echo 'pd-select-model.md still claims it writes no files \u2014 contradicts the Model column' || echo pass)\"",
+      "after": "\"$(grep -q 'writes \\*\\*no files at all\\*\\*' workflows/discovery-select-model.md 2>/dev/null && echo 'discovery-select-model.md still claims it writes no files — contradicts the Model column' || echo pass)\"",
+      "before": "\"$(grep -q 'writes \\*\\*no files at all\\*\\*' workflows/pd-select-model.md 2>/dev/null && echo 'pd-select-model.md still claims it writes no files — contradicts the Model column' || echo pass)\"",
       "key": "ORCH: pd-select-model no longer claims it writes no files",
       "target": "result"
     },
@@ -18151,8 +18151,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q \"$child\" && echo pass || echo \"workflows/$child.md waits for a user outside its Guard, and pipeline.md ## Pipeline Overrides neither overrides that step nor lists it as a declared stop \u2014 the autonomy claim is false for this path\")\"",
-      "before": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q \"$child\" && echo pass || echo \"workflows/$child.md waits for a user outside its Guard, and phase-pipeline.md ## Pipeline Overrides neither overrides that step nor lists it as a declared stop \u2014 the autonomy claim is false for this path\")\"",
+      "after": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q \"$child\" && echo pass || echo \"workflows/$child.md waits for a user outside its Guard, and pipeline.md ## Pipeline Overrides neither overrides that step nor lists it as a declared stop — the autonomy claim is false for this path\")\"",
+      "before": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q \"$child\" && echo pass || echo \"workflows/$child.md waits for a user outside its Guard, and phase-pipeline.md ## Pipeline Overrides neither overrides that step nor lists it as a declared stop — the autonomy claim is false for this path\")\"",
       "key": "PIPE: $child can stop for a user and is named in the Pipeline Overrides region",
       "target": "result"
     },
@@ -18163,8 +18163,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'execution-finalize' && printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'option 2' && echo pass || echo 'pipeline.md does not auto-answer execution-finalize step 5 \u2014 the run stops mid-Execution on the batched Do Now prompt')\"",
-      "before": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'pe-finalize' && printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'option 2' && echo pass || echo 'phase-pipeline.md does not auto-answer pe-finalize step 5 \u2014 the run stops mid-Execution on the batched Do Now prompt')\"",
+      "after": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'execution-finalize' && printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'option 2' && echo pass || echo 'pipeline.md does not auto-answer execution-finalize step 5 — the run stops mid-Execution on the batched Do Now prompt')\"",
+      "before": "\"$(printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'pe-finalize' && printf '%s' \"$PIPE_OVERRIDE_REGION\" | grep -q 'option 2' && echo pass || echo 'phase-pipeline.md does not auto-answer pe-finalize step 5 — the run stops mid-Execution on the batched Do Now prompt')\"",
       "key": "PIPE: pe-finalize step 5 is answered by the pipeline, not waited on",
       "target": "result"
     },
@@ -18181,8 +18181,8 @@
       "target": "result"
     },
     {
-      "after": "\"$([ \"$PIPE_DELEGATES\" = yes ] || [ \"$PIPE_RESTATES\" = yes ] && echo pass || echo 'pipeline.md neither delegates to discovery Step 0 nor carries the -p<N> derivation and the prefix-collision stop \u2014 a multi-phase spec gets a non-phased task directory')\"",
-      "before": "\"$([ \"$PIPE_DELEGATES\" = yes ] || [ \"$PIPE_RESTATES\" = yes ] && echo pass || echo 'phase-pipeline.md neither delegates to phase-discovery Step 0 nor carries the -p<N> derivation and the prefix-collision stop \u2014 a multi-phase spec gets a non-phased task directory')\"",
+      "after": "\"$([ \"$PIPE_DELEGATES\" = yes ] || [ \"$PIPE_RESTATES\" = yes ] && echo pass || echo 'pipeline.md neither delegates to discovery Step 0 nor carries the -p<N> derivation and the prefix-collision stop — a multi-phase spec gets a non-phased task directory')\"",
+      "before": "\"$([ \"$PIPE_DELEGATES\" = yes ] || [ \"$PIPE_RESTATES\" = yes ] && echo pass || echo 'phase-pipeline.md neither delegates to phase-discovery Step 0 nor carries the -p<N> derivation and the prefix-collision stop — a multi-phase spec gets a non-phased task directory')\"",
       "key": "PIPE: phase-pipeline delegates task-directory naming to phase-discovery Step 0",
       "target": "result"
     },
@@ -18205,14 +18205,14 @@
       "target": "result"
     },
     {
-      "after": "\"$([ -n \"$PIPE_OVERRIDE_REGION\" ] && echo pass || echo 'pipeline.md has no ## Pipeline Overrides region \u2014 nothing declares which stops the autonomous run suspends')\"",
-      "before": "\"$([ -n \"$PIPE_OVERRIDE_REGION\" ] && echo pass || echo 'phase-pipeline.md has no ## Pipeline Overrides region \u2014 nothing declares which stops the autonomous run suspends')\"",
+      "after": "\"$([ -n \"$PIPE_OVERRIDE_REGION\" ] && echo pass || echo 'pipeline.md has no ## Pipeline Overrides region — nothing declares which stops the autonomous run suspends')\"",
+      "before": "\"$([ -n \"$PIPE_OVERRIDE_REGION\" ] && echo pass || echo 'phase-pipeline.md has no ## Pipeline Overrides region — nothing declares which stops the autonomous run suspends')\"",
       "key": "PIPE: the Pipeline Overrides region exists",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PEF_FLAT\" | grep -q 'integration-validation: failed' && echo pass || echo 'execution-finalize.md no longer carries the composite integration-validation: failed stop that pipeline declares \u2014 the declared-stops table names a step that is gone')\"",
-      "before": "\"$(printf '%s' \"$PEF_FLAT\" | grep -q 'integration-validation: failed' && echo pass || echo 'pe-finalize.md no longer carries the composite integration-validation: failed stop that phase-pipeline declares \u2014 the declared-stops table names a step that is gone')\"",
+      "after": "\"$(printf '%s' \"$PEF_FLAT\" | grep -q 'integration-validation: failed' && echo pass || echo 'execution-finalize.md no longer carries the composite integration-validation: failed stop that pipeline declares — the declared-stops table names a step that is gone')\"",
+      "before": "\"$(printf '%s' \"$PEF_FLAT\" | grep -q 'integration-validation: failed' && echo pass || echo 'pe-finalize.md no longer carries the composite integration-validation: failed stop that phase-pipeline declares — the declared-stops table names a step that is gone')\"",
       "key": "PIPE: the stop pe-finalize declares still exists in pe-finalize",
       "target": "result"
     },
@@ -18223,20 +18223,20 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '## Contract (quick)' workflows/discovery-analyze.md 2>/dev/null && echo pass || echo 'discovery-analyze.md does not write ## Contract (quick) \u2014 the quick tier would have no contract at all')\"",
-      "before": "\"$(grep -q '## Contract (quick)' workflows/pd-analyze.md 2>/dev/null && echo pass || echo 'pd-analyze.md does not write ## Contract (quick) \u2014 the quick tier would have no contract at all')\"",
+      "after": "\"$(grep -q '## Contract (quick)' workflows/discovery-analyze.md 2>/dev/null && echo pass || echo 'discovery-analyze.md does not write ## Contract (quick) — the quick tier would have no contract at all')\"",
+      "before": "\"$(grep -q '## Contract (quick)' workflows/pd-analyze.md 2>/dev/null && echo pass || echo 'pd-analyze.md does not write ## Contract (quick) — the quick tier would have no contract at all')\"",
       "key": "QUICK: pd-analyze writes the quick contract",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE '.flow: quick. \u2014 skip this step' && echo pass || echo 'discovery-finalize.md invokes /discovery-archive on the quick tier, although quick-flow lists discovery-archive among the steps that tier skips and there are no Variants or Rejected sections to archive')\"",
-      "before": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE '.flow: quick. \u2014 skip this step' && echo pass || echo 'pd-finalize.md invokes /pd-archive on the quick tier, although quick-flow lists pd-archive among the steps that tier skips and there are no Variants or Rejected sections to archive')\"",
+      "after": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE '.flow: quick. — skip this step' && echo pass || echo 'discovery-finalize.md invokes /discovery-archive on the quick tier, although quick-flow lists discovery-archive among the steps that tier skips and there are no Variants or Rejected sections to archive')\"",
+      "before": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE '.flow: quick. — skip this step' && echo pass || echo 'pd-finalize.md invokes /pd-archive on the quick tier, although quick-flow lists pd-archive among the steps that tier skips and there are no Variants or Rejected sections to archive')\"",
       "key": "QUICK: pd-finalize does not archive on the quick tier",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE 'Exception \u2014 .flow: quick' && echo pass || echo 'discovery-finalize.md Guard stops when ## Solution Design \u2192 ### Decision is missing \u2014 the quick tier never writes it, so Discovery can never be marked complete')\"",
-      "before": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE 'Exception \u2014 .flow: quick' && echo pass || echo 'pd-finalize.md Guard stops when ## Solution Design \u2192 ### Decision is missing \u2014 the quick tier never writes it, so Discovery can never be marked complete')\"",
+      "after": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE 'Exception — .flow: quick' && echo pass || echo 'discovery-finalize.md Guard stops when ## Solution Design → ### Decision is missing — the quick tier never writes it, so Discovery can never be marked complete')\"",
+      "before": "\"$(printf '%s' \"$PDF_FLAT\" | grep -qE 'Exception — .flow: quick' && echo pass || echo 'pd-finalize.md Guard stops when ## Solution Design → ### Decision is missing — the quick tier never writes it, so Discovery can never be marked complete')\"",
       "key": "QUICK: pd-finalize does not require ## Solution Design on the quick tier",
       "target": "result"
     },
@@ -18247,20 +18247,20 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '## Contract (quick)' workflows/discovery-finalize.md 2>/dev/null && echo pass || echo 'discovery-finalize.md skips the ## Solution Design check on the quick tier but verifies nothing in its place \u2014 a quick task could reach discovery: complete with no contract at all')\"",
-      "before": "\"$(grep -q '## Contract (quick)' workflows/pd-finalize.md 2>/dev/null && echo pass || echo 'pd-finalize.md skips the ## Solution Design check on the quick tier but verifies nothing in its place \u2014 a quick task could reach discovery: complete with no contract at all')\"",
+      "after": "\"$(grep -q '## Contract (quick)' workflows/discovery-finalize.md 2>/dev/null && echo pass || echo 'discovery-finalize.md skips the ## Solution Design check on the quick tier but verifies nothing in its place — a quick task could reach discovery: complete with no contract at all')\"",
+      "before": "\"$(grep -q '## Contract (quick)' workflows/pd-finalize.md 2>/dev/null && echo pass || echo 'pd-finalize.md skips the ## Solution Design check on the quick tier but verifies nothing in its place — a quick task could reach discovery: complete with no contract at all')\"",
       "key": "QUICK: pd-finalize verifies the quick contract instead",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$PEF_FLAT\" | grep -qE 'If .flow: quick., there are no T-XX' && echo pass || echo 'execution-finalize.md stops when ## Execution Report is missing \u2014 /execution-execute never runs on the quick tier, so execution can never be marked complete')\"",
-      "before": "\"$(printf '%s' \"$PEF_FLAT\" | grep -qE 'If .flow: quick., there are no T-XX' && echo pass || echo 'pe-finalize.md stops when ## Execution Report is missing \u2014 /pe-execute never runs on the quick tier, so execution can never be marked complete')\"",
+      "after": "\"$(printf '%s' \"$PEF_FLAT\" | grep -qE 'If .flow: quick., there are no T-XX' && echo pass || echo 'execution-finalize.md stops when ## Execution Report is missing — /execution-execute never runs on the quick tier, so execution can never be marked complete')\"",
+      "before": "\"$(printf '%s' \"$PEF_FLAT\" | grep -qE 'If .flow: quick., there are no T-XX' && echo pass || echo 'pe-finalize.md stops when ## Execution Report is missing — /pe-execute never runs on the quick tier, so execution can never be marked complete')\"",
       "key": "QUICK: pe-finalize does not require ## Execution Report on the quick tier",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '## TDD (quick)' workflows/execution-finalize.md 2>/dev/null && echo pass || echo 'execution-finalize.md skips the ## Execution Report read on the quick tier but reads no substitute \u2014 nothing then verifies the quick task ever reached GREEN')\"",
-      "before": "\"$(grep -q '## TDD (quick)' workflows/pe-finalize.md 2>/dev/null && echo pass || echo 'pe-finalize.md skips the ## Execution Report read on the quick tier but reads no substitute \u2014 nothing then verifies the quick task ever reached GREEN')\"",
+      "after": "\"$(grep -q '## TDD (quick)' workflows/execution-finalize.md 2>/dev/null && echo pass || echo 'execution-finalize.md skips the ## Execution Report read on the quick tier but reads no substitute — nothing then verifies the quick task ever reached GREEN')\"",
+      "before": "\"$(grep -q '## TDD (quick)' workflows/pe-finalize.md 2>/dev/null && echo pass || echo 'pe-finalize.md skips the ## Execution Report read on the quick tier but reads no substitute — nothing then verifies the quick task ever reached GREEN')\"",
       "key": "QUICK: pe-finalize reads the quick GREEN record in its place",
       "target": "result"
     },
@@ -18283,14 +18283,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q '## Contract (quick)' workflows/validation-contract.md 2>/dev/null && echo pass || echo 'validation-contract.md reads only ## Solution Design \u2014 a quick task has no such section, so the contract check would find nothing')\"",
-      "before": "\"$(grep -q '## Contract (quick)' workflows/pv-contract.md 2>/dev/null && echo pass || echo 'pv-contract.md reads only ## Solution Design \u2014 a quick task has no such section, so the contract check would find nothing')\"",
+      "after": "\"$(grep -q '## Contract (quick)' workflows/validation-contract.md 2>/dev/null && echo pass || echo 'validation-contract.md reads only ## Solution Design — a quick task has no such section, so the contract check would find nothing')\"",
+      "before": "\"$(grep -q '## Contract (quick)' workflows/pv-contract.md 2>/dev/null && echo pass || echo 'pv-contract.md reads only ## Solution Design — a quick task has no such section, so the contract check would find nothing')\"",
       "key": "QUICK: pv-contract reads the contract from ## Contract (quick) on the quick tier",
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'Exception \u2014 .flow: quick' workflows/validation-finalize.md 2>/dev/null && echo pass || echo 'validation-finalize.md Guard stops when ## Fix-Tasks is missing \u2014 on flow: quick that section is never written, so validation can never be finalized')\"",
-      "before": "\"$(grep -q 'Exception \u2014 .flow: quick' workflows/pv-finalize.md 2>/dev/null && echo pass || echo 'pv-finalize.md Guard stops when ## Fix-Tasks is missing \u2014 on flow: quick that section is never written, so validation can never be finalized')\"",
+      "after": "\"$(grep -q 'Exception — .flow: quick' workflows/validation-finalize.md 2>/dev/null && echo pass || echo 'validation-finalize.md Guard stops when ## Fix-Tasks is missing — on flow: quick that section is never written, so validation can never be finalized')\"",
+      "before": "\"$(grep -q 'Exception — .flow: quick' workflows/pv-finalize.md 2>/dev/null && echo pass || echo 'pv-finalize.md Guard stops when ## Fix-Tasks is missing — on flow: quick that section is never written, so validation can never be finalized')\"",
       "key": "QUICK: pv-finalize does not require ## Fix-Tasks on the quick tier",
       "target": "result"
     },
@@ -18301,8 +18301,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(sed -n '1,5p' workflows/atomic-execution.md | grep -q 'using its plan.md' && echo 'atomic-execution.md frontmatter still names a T-XX plan.md \u2014 that file does not exist in this structure' || echo pass)\"",
-      "before": "\"$(sed -n '1,5p' workflows/phase-atomic-execution.md | grep -q 'using its plan.md' && echo 'phase-atomic-execution.md frontmatter still names a T-XX plan.md \u2014 that file does not exist in this structure' || echo pass)\"",
+      "after": "\"$(sed -n '1,5p' workflows/atomic-execution.md | grep -q 'using its plan.md' && echo 'atomic-execution.md frontmatter still names a T-XX plan.md — that file does not exist in this structure' || echo pass)\"",
+      "before": "\"$(sed -n '1,5p' workflows/phase-atomic-execution.md | grep -q 'using its plan.md' && echo 'phase-atomic-execution.md frontmatter still names a T-XX plan.md — that file does not exist in this structure' || echo pass)\"",
       "key": "REF: phase-atomic-execution description names description.md, not a T-XX plan.md",
       "target": "result"
     },
@@ -18331,8 +18331,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < workflows/atomic-validation-propose.md 2>/dev/null | tr -s ' ' | grep -q 'Write this line in every mode' && echo pass || echo 'atomic-validation-propose.md does not require its last_action: marker in every mode and regardless of whether proposals were found \u2014 the marker is then as unreliable as the section it replaces')\"",
-      "before": "\"$(tr '\\n' ' ' < workflows/pav-propose.md 2>/dev/null | tr -s ' ' | grep -q 'Write this line in every mode' && echo pass || echo 'pav-propose.md does not require its last_action: marker in every mode and regardless of whether proposals were found \u2014 the marker is then as unreliable as the section it replaces')\"",
+      "after": "\"$(tr '\\n' ' ' < workflows/atomic-validation-propose.md 2>/dev/null | tr -s ' ' | grep -q 'Write this line in every mode' && echo pass || echo 'atomic-validation-propose.md does not require its last_action: marker in every mode and regardless of whether proposals were found — the marker is then as unreliable as the section it replaces')\"",
+      "before": "\"$(tr '\\n' ' ' < workflows/pav-propose.md 2>/dev/null | tr -s ' ' | grep -q 'Write this line in every mode' && echo pass || echo 'pav-propose.md does not require its last_action: marker in every mode and regardless of whether proposals were found — the marker is then as unreliable as the section it replaces')\"",
       "key": "RESUME: pav-propose writes it unconditionally, not only when proposals exist",
       "target": "result"
     },
@@ -18355,44 +18355,44 @@
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < workflows/atomic-execution-finalize.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) \u2014 do not write the file' && echo pass || echo 'atomic-execution-finalize.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
-      "before": "\"$(tr '\\n' ' ' < workflows/pae-finalize.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) \u2014 do not write the file' && echo pass || echo 'pae-finalize.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
+      "after": "\"$(tr '\\n' ' ' < workflows/atomic-execution-finalize.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) — do not write the file' && echo pass || echo 'atomic-execution-finalize.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
+      "before": "\"$(tr '\\n' ' ' < workflows/pae-finalize.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) — do not write the file' && echo pass || echo 'pae-finalize.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
       "key": "SHARED: pae-finalize step 2 names its orchestrated-mode behaviour",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < workflows/atomic-validation-close.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) \u2014 do not write the file' && echo pass || echo 'atomic-validation-close.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
-      "before": "\"$(tr '\\n' ' ' < workflows/pav-close.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) \u2014 do not write the file' && echo pass || echo 'pav-close.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
+      "after": "\"$(tr '\\n' ' ' < workflows/atomic-validation-close.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) — do not write the file' && echo pass || echo 'atomic-validation-close.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
+      "before": "\"$(tr '\\n' ' ' < workflows/pav-close.md 2>/dev/null | tr -s ' ' | grep -q 'Orchestrated mode (./spec-run.) — do not write the file' && echo pass || echo 'pav-close.md step 2 does not say what to do under /spec-run, where writing plan.md is forbidden')\"",
       "key": "SHARED: pav-close step 2 names its orchestrated-mode behaviour",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Orchestrated mode (./spec-run.) \u2014 do not write the shared files' && echo pass || echo 'composite-validation.md does not say what to do under /spec-run, where the Validator reaches it and where writing plan.md, the composite block, and a D8 sibling is forbidden')\"",
-      "before": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Orchestrated mode (./spec-run.) \u2014 do not write the shared files' && echo pass || echo 'phase-composite-validation.md does not say what to do under /spec-run, where the Validator reaches it and where writing plan.md, the composite block, and a D8 sibling is forbidden')\"",
+      "after": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Orchestrated mode (./spec-run.) — do not write the shared files' && echo pass || echo 'composite-validation.md does not say what to do under /spec-run, where the Validator reaches it and where writing plan.md, the composite block, and a D8 sibling is forbidden')\"",
+      "before": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'Orchestrated mode (./spec-run.) — do not write the shared files' && echo pass || echo 'phase-composite-validation.md does not say what to do under /spec-run, where the Validator reaches it and where writing plan.md, the composite block, and a D8 sibling is forbidden')\"",
       "key": "SHARED: phase-composite-validation names its orchestrated-mode behaviour",
       "target": "result"
     },
     {
-      "after": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'In orchestrated mode this whole step is returned as a delta' && echo pass || echo 'composite-validation.md step 3 creates a directory and plan.md rows with no orchestrated-mode route \u2014 a sub-agent would be instructed to do what shared-file discipline forbids')\"",
-      "before": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'In orchestrated mode this whole step is returned as a delta' && echo pass || echo 'phase-composite-validation.md step 3 creates a directory and plan.md rows with no orchestrated-mode route \u2014 a sub-agent would be instructed to do what shared-file discipline forbids')\"",
+      "after": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'In orchestrated mode this whole step is returned as a delta' && echo pass || echo 'composite-validation.md step 3 creates a directory and plan.md rows with no orchestrated-mode route — a sub-agent would be instructed to do what shared-file discipline forbids')\"",
+      "before": "\"$(printf '%s' \"$CCV_FLAT\" | grep -q 'In orchestrated mode this whole step is returned as a delta' && echo pass || echo 'phase-composite-validation.md step 3 creates a directory and plan.md rows with no orchestrated-mode route — a sub-agent would be instructed to do what shared-file discipline forbids')\"",
       "key": "SHARED: the D8 sibling creation is routed as a delta in orchestrated mode",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Set .Slice. field to the capability name in each leaf.s .## Context' workflows/discovery-decompose.md 2>/dev/null && echo 'discovery-decompose.md writes a Slice field into ## Context, which is not one of the six sections, is not verified by discovery-finalize, and is read by nothing \u2014 the grouping lives in the plan.md Slice column' || echo pass)\"",
-      "before": "\"$(grep -qE 'Set .Slice. field to the capability name in each leaf.s .## Context' workflows/pd-decompose.md 2>/dev/null && echo 'pd-decompose.md writes a Slice field into ## Context, which is not one of the six sections, is not verified by pd-finalize, and is read by nothing \u2014 the grouping lives in the plan.md Slice column' || echo pass)\"",
+      "after": "\"$(grep -qE 'Set .Slice. field to the capability name in each leaf.s .## Context' workflows/discovery-decompose.md 2>/dev/null && echo 'discovery-decompose.md writes a Slice field into ## Context, which is not one of the six sections, is not verified by discovery-finalize, and is read by nothing — the grouping lives in the plan.md Slice column' || echo pass)\"",
+      "before": "\"$(grep -qE 'Set .Slice. field to the capability name in each leaf.s .## Context' workflows/pd-decompose.md 2>/dev/null && echo 'pd-decompose.md writes a Slice field into ## Context, which is not one of the six sections, is not verified by pd-finalize, and is read by nothing — the grouping lives in the plan.md Slice column' || echo pass)\"",
       "key": "SLICE: pd-decompose does not write a Slice field into description.md",
       "target": "result"
     },
     {
-      "after": "\"$(tr '\\n' ' ' < workflows/discovery-decompose.md 2>/dev/null | tr -s ' ' | grep -q 'Record the capability name in the .Slice. \\*\\*column\\*\\*' && echo pass || echo 'discovery-decompose.md no longer says where the Type 3 capability name is recorded \u2014 the Slice column would be left empty while the Protected Sections Contract protects its values')\"",
-      "before": "\"$(tr '\\n' ' ' < workflows/pd-decompose.md 2>/dev/null | tr -s ' ' | grep -q 'Record the capability name in the .Slice. \\*\\*column\\*\\*' && echo pass || echo 'pd-decompose.md no longer says where the Type 3 capability name is recorded \u2014 the Slice column would be left empty while the Protected Sections Contract protects its values')\"",
+      "after": "\"$(tr '\\n' ' ' < workflows/discovery-decompose.md 2>/dev/null | tr -s ' ' | grep -q 'Record the capability name in the .Slice. \\*\\*column\\*\\*' && echo pass || echo 'discovery-decompose.md no longer says where the Type 3 capability name is recorded — the Slice column would be left empty while the Protected Sections Contract protects its values')\"",
+      "before": "\"$(tr '\\n' ' ' < workflows/pd-decompose.md 2>/dev/null | tr -s ' ' | grep -q 'Record the capability name in the .Slice. \\*\\*column\\*\\*' && echo pass || echo 'pd-decompose.md no longer says where the Type 3 capability name is recorded — the Slice column would be left empty while the Protected Sections Contract protects its values')\"",
       "key": "SLICE: pd-decompose records the capability in the plan.md Slice column",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Run ./spec-sync <task-directory>.' workflows/validation-finalize.md 2>/dev/null && echo pass || echo 'validation-finalize.md carries no /spec-sync invocation line, although spec-sync documents itself as being called from there \u2014 a doc promise the workflow does not keep. A mention in prose is not a call.')\"",
-      "before": "\"$(grep -qE 'Run ./spec-sync <task-directory>.' workflows/pv-finalize.md 2>/dev/null && echo pass || echo 'pv-finalize.md carries no /spec-sync invocation line, although spec-sync documents itself as being called from there \u2014 a doc promise the workflow does not keep. A mention in prose is not a call.')\"",
+      "after": "\"$(grep -qE 'Run ./spec-sync <task-directory>.' workflows/validation-finalize.md 2>/dev/null && echo pass || echo 'validation-finalize.md carries no /spec-sync invocation line, although spec-sync documents itself as being called from there — a doc promise the workflow does not keep. A mention in prose is not a call.')\"",
+      "before": "\"$(grep -qE 'Run ./spec-sync <task-directory>.' workflows/pv-finalize.md 2>/dev/null && echo pass || echo 'pv-finalize.md carries no /spec-sync invocation line, although spec-sync documents itself as being called from there — a doc promise the workflow does not keep. A mention in prose is not a call.')\"",
       "key": "SPECSYNC: pv-finalize invokes it",
       "target": "result"
     },
@@ -18409,14 +18409,14 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'Preserve .atomic-tests:. as set by' workflows/atomic-execution-finalize.md 2>/dev/null && grep -qiE 'never remove or downgrade it' workflows/atomic-execution-finalize.md 2>/dev/null && echo pass || echo 'atomic-execution-finalize.md step 1 no longer instructs preserving atomic-tests without removing or downgrading it \u2014 the TDD audit trail can be dropped at finalization')\"",
-      "before": "\"$(grep -qE 'Preserve .atomic-tests:. as set by' workflows/pae-finalize.md 2>/dev/null && grep -qiE 'never remove or downgrade it' workflows/pae-finalize.md 2>/dev/null && echo pass || echo 'pae-finalize.md step 1 no longer instructs preserving atomic-tests without removing or downgrading it \u2014 the TDD audit trail can be dropped at finalization')\"",
+      "after": "\"$(grep -qE 'Preserve .atomic-tests:. as set by' workflows/atomic-execution-finalize.md 2>/dev/null && grep -qiE 'never remove or downgrade it' workflows/atomic-execution-finalize.md 2>/dev/null && echo pass || echo 'atomic-execution-finalize.md step 1 no longer instructs preserving atomic-tests without removing or downgrading it — the TDD audit trail can be dropped at finalization')\"",
+      "before": "\"$(grep -qE 'Preserve .atomic-tests:. as set by' workflows/pae-finalize.md 2>/dev/null && grep -qiE 'never remove or downgrade it' workflows/pae-finalize.md 2>/dev/null && echo pass || echo 'pae-finalize.md step 1 no longer instructs preserving atomic-tests without removing or downgrading it — the TDD audit trail can be dropped at finalization')\"",
       "key": "TDD: pae-finalize preserves atomic-tests",
       "target": "result"
     },
     {
-      "after": "\"$(grep -qE 'RED test set may not be weakened|may not be weakened' workflows/atomic-execution-implement.md 2>/dev/null && grep -qE 'Do not delete, rename, comment out, or mark' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'atomic-execution-implement.md no longer states that the RED test set may not be weakened, or lost the concrete list of forbidden edits \u2014 the frozen-contract rule is then unenforceable')\"",
-      "before": "\"$(grep -qE 'RED test set may not be weakened|may not be weakened' workflows/pae-implement.md 2>/dev/null && grep -qE 'Do not delete, rename, comment out, or mark' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'pae-implement.md no longer states that the RED test set may not be weakened, or lost the concrete list of forbidden edits \u2014 the frozen-contract rule is then unenforceable')\"",
+      "after": "\"$(grep -qE 'RED test set may not be weakened|may not be weakened' workflows/atomic-execution-implement.md 2>/dev/null && grep -qE 'Do not delete, rename, comment out, or mark' workflows/atomic-execution-implement.md 2>/dev/null && echo pass || echo 'atomic-execution-implement.md no longer states that the RED test set may not be weakened, or lost the concrete list of forbidden edits — the frozen-contract rule is then unenforceable')\"",
+      "before": "\"$(grep -qE 'RED test set may not be weakened|may not be weakened' workflows/pae-implement.md 2>/dev/null && grep -qE 'Do not delete, rename, comment out, or mark' workflows/pae-implement.md 2>/dev/null && echo pass || echo 'pae-implement.md no longer states that the RED test set may not be weakened, or lost the concrete list of forbidden edits — the frozen-contract rule is then unenforceable')\"",
       "key": "TDD: pae-implement forbids weakening the RED set",
       "target": "result"
     },
@@ -18433,8 +18433,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'tdd: red digest' workflows/atomic-execution-tests.md 2>/dev/null && echo pass || echo 'atomic-execution-tests.md does not write the AC\u2192test-name RED digest into notes: \u2014 atomic-execution-implement and atomic-validation-check read a line nothing writes')\"",
-      "before": "\"$(grep -q 'tdd: red digest' workflows/pae-tests.md 2>/dev/null && echo pass || echo 'pae-tests.md does not write the AC\u2192test-name RED digest into notes: \u2014 pae-implement and pav-check read a line nothing writes')\"",
+      "after": "\"$(grep -q 'tdd: red digest' workflows/atomic-execution-tests.md 2>/dev/null && echo pass || echo 'atomic-execution-tests.md does not write the AC→test-name RED digest into notes: — atomic-execution-implement and atomic-validation-check read a line nothing writes')\"",
+      "before": "\"$(grep -q 'tdd: red digest' workflows/pae-tests.md 2>/dev/null && echo pass || echo 'pae-tests.md does not write the AC→test-name RED digest into notes: — pae-implement and pav-check read a line nothing writes')\"",
       "key": "TDD: pae-tests persists the RED digest to notes:",
       "target": "result"
     },
@@ -18445,8 +18445,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(awk '/Run child workflows in order/,/atomic-execution-finalize/' workflows/atomic-execution.md 2>/dev/null | grep -n 'atomic-execution-tests\\|atomic-execution-implement' | head -2 | head -1 | grep -q 'atomic-execution-tests' && echo pass || echo 'atomic-execution.md lists atomic-execution-implement before atomic-execution-tests \u2014 TDD order regression')\"",
-      "before": "\"$(awk '/Run child workflows in order/,/pae-finalize/' workflows/phase-atomic-execution.md 2>/dev/null | grep -n 'pae-tests\\|pae-implement' | head -2 | head -1 | grep -q 'pae-tests' && echo pass || echo 'phase-atomic-execution.md lists pae-implement before pae-tests \u2014 TDD order regression')\"",
+      "after": "\"$(awk '/Run child workflows in order/,/atomic-execution-finalize/' workflows/atomic-execution.md 2>/dev/null | grep -n 'atomic-execution-tests\\|atomic-execution-implement' | head -2 | head -1 | grep -q 'atomic-execution-tests' && echo pass || echo 'atomic-execution.md lists atomic-execution-implement before atomic-execution-tests — TDD order regression')\"",
+      "before": "\"$(awk '/Run child workflows in order/,/pae-finalize/' workflows/phase-atomic-execution.md 2>/dev/null | grep -n 'pae-tests\\|pae-implement' | head -2 | head -1 | grep -q 'pae-tests' && echo pass || echo 'phase-atomic-execution.md lists pae-implement before pae-tests — TDD order regression')\"",
       "key": "TDD: pae-tests runs before pae-implement in orchestrator",
       "target": "result"
     },
@@ -18469,8 +18469,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'all six sections' workflows/discovery-finalize.md 2>/dev/null && echo pass || echo 'discovery-finalize.md still verifies five sections \u2014 ## Test Plan not enforced')\"",
-      "before": "\"$(grep -q 'all six sections' workflows/pd-finalize.md 2>/dev/null && echo pass || echo 'pd-finalize.md still verifies five sections \u2014 ## Test Plan not enforced')\"",
+      "after": "\"$(grep -q 'all six sections' workflows/discovery-finalize.md 2>/dev/null && echo pass || echo 'discovery-finalize.md still verifies five sections — ## Test Plan not enforced')\"",
+      "before": "\"$(grep -q 'all six sections' workflows/pd-finalize.md 2>/dev/null && echo pass || echo 'pd-finalize.md still verifies five sections — ## Test Plan not enforced')\"",
       "key": "TDD: pd-finalize checks six sections not five",
       "target": "result"
     },
@@ -18505,8 +18505,8 @@
       "target": "result"
     },
     {
-      "after": "\"$(grep -q 'tdd: none \u2014' workflows/atomic-execution-tests.md 2>/dev/null && grep -qE 'n-a. \u2192 verify the justification|unjustified' workflows/atomic-validation-check.md 2>/dev/null && echo pass || echo 'the tdd: none justification line is written by no workflow or audited by none \u2014 /atomic-execution-tests must write it and /atomic-validation-check must check it')\"",
-      "before": "\"$(grep -q 'tdd: none \u2014' workflows/pae-tests.md 2>/dev/null && grep -qE 'n-a. \u2192 verify the justification|unjustified' workflows/pav-check.md 2>/dev/null && echo pass || echo 'the tdd: none justification line is written by no workflow or audited by none \u2014 /pae-tests must write it and /pav-check must check it')\"",
+      "after": "\"$(grep -q 'tdd: none —' workflows/atomic-execution-tests.md 2>/dev/null && grep -qE 'n-a. → verify the justification|unjustified' workflows/atomic-validation-check.md 2>/dev/null && echo pass || echo 'the tdd: none justification line is written by no workflow or audited by none — /atomic-execution-tests must write it and /atomic-validation-check must check it')\"",
+      "before": "\"$(grep -q 'tdd: none —' workflows/pae-tests.md 2>/dev/null && grep -qE 'n-a. → verify the justification|unjustified' workflows/pav-check.md 2>/dev/null && echo pass || echo 'the tdd: none justification line is written by no workflow or audited by none — /pae-tests must write it and /pav-check must check it')\"",
       "key": "TDD: the none-justification line has a writer and an auditor",
       "target": "result"
     },
@@ -18677,7 +18677,7 @@
     {
       "target": "result",
       "key": "DEPLOY: scripts/sync.sh deploys every rule as a Claude Code rule-* skill",
-      "before": "\"$(awk '/^# \u2500\u2500 3c\\./,/^# \u2500\u2500 4\\./' scripts/sync.sh 2>/dev/null | grep -q 'for file in \"$RULES\"/\\*\\.md' && awk '/^# \u2500\u2500 3c\\./,/^# \u2500\u2500 4\\./' scripts/sync.sh 2>/dev/null | grep -q 'cp \"$file\" ~/.claude/skills/$skill_name/SKILL.md' && echo pass || echo 'scripts/sync.sh has no step that copies every rules/*.md to ~/.claude/skills/rule-<name>/SKILL.md \u2014 every \"load the <rule> rule\" instruction is unreachable in Claude Code')\"",
+      "before": "\"$(awk '/^# ── 3c\\./,/^# ── 4\\./' scripts/sync.sh 2>/dev/null | grep -q 'for file in \"$RULES\"/\\*\\.md' && awk '/^# ── 3c\\./,/^# ── 4\\./' scripts/sync.sh 2>/dev/null | grep -q 'cp \"$file\" ~/.claude/skills/$skill_name/SKILL.md' && echo pass || echo 'scripts/sync.sh has no step that copies every rules/*.md to ~/.claude/skills/rule-<name>/SKILL.md — every \"load the <rule> rule\" instruction is unreachable in Claude Code')\"",
       "after": "\"$(grep -qF 'deploy --from \"$ROOT\" --hook-result \"$HOOK_INSTALL_RESULT\"' scripts/sync.sh && grep -qxF 'adapter:claude' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/claude/deploy.env')\"",
       "requirement": "REQ-05",
       "reason": "Verify all rule-prefixed filenames and source bytes in the declared adapter target after an actual deployment."
@@ -18685,7 +18685,7 @@
     {
       "target": "result",
       "key": "DEPLOY: scripts/sync.sh deploys every rule as a Codex rule-* skill",
-      "before": "\"$(awk '/^# \u2500\u2500 4d\\./,/^# \u2500\u2500 5\\./' scripts/sync.sh 2>/dev/null | grep -q 'for file in \"$RULES\"/\\*\\.md' && awk '/^# \u2500\u2500 4d\\./,/^# \u2500\u2500 5\\./' scripts/sync.sh 2>/dev/null | grep -q 'cp \"$file\" ~/.codex/skills/$skill_name/SKILL.md' && echo pass || echo 'scripts/sync.sh has no step that copies every rules/*.md to ~/.codex/skills/rule-<name>/SKILL.md \u2014 every \"load the <rule> rule\" instruction is unreachable in Codex')\"",
+      "before": "\"$(awk '/^# ── 4d\\./,/^# ── 5\\./' scripts/sync.sh 2>/dev/null | grep -q 'for file in \"$RULES\"/\\*\\.md' && awk '/^# ── 4d\\./,/^# ── 5\\./' scripts/sync.sh 2>/dev/null | grep -q 'cp \"$file\" ~/.codex/skills/$skill_name/SKILL.md' && echo pass || echo 'scripts/sync.sh has no step that copies every rules/*.md to ~/.codex/skills/rule-<name>/SKILL.md — every \"load the <rule> rule\" instruction is unreachable in Codex')\"",
       "after": "\"$(grep -qF 'deploy --from \"$ROOT\" --hook-result \"$HOOK_INSTALL_RESULT\"' scripts/sync.sh && grep -qxF 'adapter:codex' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/codex/deploy.env')\"",
       "requirement": "REQ-05",
       "reason": "Verify all rule-prefixed filenames and source bytes in the declared adapter target after an actual deployment."
@@ -18740,7 +18740,7 @@
     },
     {
       "after": "\"$(grep -qxF 'A reference to rule `<name>` resolves to skill `rule-<name>` on every supported harness.' rules/contract-phases.md 2>/dev/null && grep -qF \"$section\" \"$section_source\" 2>/dev/null && echo pass || echo \"rules/contract-phases.md lacks the canonical resolution line or $section_source no longer defines '$section'\")\"",
-      "before": "\"$(grep -qF \"$section\" rules/workflow-reference.md 2>/dev/null && echo pass || echo \"rules/workflow-reference.md no longer defines '$section' \u2014 every workflow citing it now dangles\")\"",
+      "before": "\"$(grep -qF \"$section\" rules/workflow-reference.md 2>/dev/null && echo pass || echo \"rules/workflow-reference.md no longer defines '$section' — every workflow citing it now dangles\")\"",
       "key": "REF: workflow-reference actually defines '$section'",
       "reason": "Verify the canonical resolution line and each exact heading on its declared split owner.",
       "requirement": "REQ-14",
@@ -19027,8 +19027,8 @@
       "target": "scheduler"
     },
     {
-      "after": "\"$(grep -Fq 'NNN-<slug>-p<N>' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/bugfix.md && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory \u2014 pipeline delegates to a rule that is gone')\"",
-      "before": "\"$(grep -q 'task-<spec-basename>-p<N>' workflows/phase-discovery.md 2>/dev/null && echo pass || echo 'phase-discovery.md Step 0.4b no longer derives the -p<N> task directory \u2014 phase-pipeline delegates to a rule that is gone')\"",
+      "after": "\"$(grep -Fq 'NNN-<slug>-p<N>' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/discovery.md && grep -Fq '## Task directory naming' workflows/bugfix.md && echo pass || echo 'discovery.md Step 0.4b no longer derives the -p<N> task directory — pipeline delegates to a rule that is gone')\"",
+      "before": "\"$(grep -q 'task-<spec-basename>-p<N>' workflows/phase-discovery.md 2>/dev/null && echo pass || echo 'phase-discovery.md Step 0.4b no longer derives the -p<N> task directory — phase-pipeline delegates to a rule that is gone')\"",
       "key": "PIPE: phase-discovery Step 0.4b still derives the -p<N> suffix",
       "target": "result",
       "requirement": "REQ-TASK-NAMING",
