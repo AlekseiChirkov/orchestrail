@@ -1,0 +1,27 @@
+.ai/memory/architecture.md
+  s_84abf29aa83817::t_b88024da1e3567 634
+.ai/memory/progress.md
+  s_84abf29aa83817::t_3f4e820ec11c7b 520-521
+.ai/specs/README.md
+  s_84abf29aa83817::t_f2dab67d690d68 153
+rules/contract-git-finalization.md
+  s_84abf29aa83817::t_ae574517e46db0 72-81
+workflows/finalization.md
+  s_84abf29aa83817::t_c289930eb9e04f 274-276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c86fabdc777b2876d4f326ab04979e721a1a4459",
+  "prompts": {},
+  "sessions": {
+    "s_84abf29aa83817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f029d-7ffb-4208-92b7-83aa4208a9d4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
