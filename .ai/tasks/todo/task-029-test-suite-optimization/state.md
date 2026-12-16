@@ -1613,8 +1613,7 @@ Divergences recorded as pinned or measured criteria (not re-run on the current t
 - T-01 criterion 3 (`--list` prints exactly the ids U-01–U-19) is a snapshot [pinned @ 6ca28cf6]: it held at the
   T-01 integration validation (19 units); the later fix-task units raised the definition to 26 units at the
   pinned revision, and main now defines 33. The growth is an accepted divergence, not a failure.
-- T-04 criterion 1 (both units pass under CPython 3.12.16 and 3.14) is a delivery-time measurement
-  [measured @ 6ca28cf6]: the retained runs are the `OUTPUT 74d231728efe101f3aa454254c05a094` and
+- T-04 criterion 1 (both units pass under CPython 3.12.16 and 3.14) is a delivery-time measurement [measured @ 6ca28cf6]: the retained runs are the `OUTPUT 74d231728efe101f3aa454254c05a094` and
   `OUTPUT 64c489b9cf0bf379e171afc53e7f3955` captures in the T-04 integration note.
 - T-07 criteria 1 and 2 (AC-55 job-count equality; contract-validator wall and peak RSS at 4 slots) are
   delivery-time measurements [measured @ 6ca28cf6]: the retained records are the captures cited in the T-07
