@@ -834,11 +834,35 @@ def accepted_binding_row(root: Path, task: Path, item: dict, binding: str, prove
             'project_root': str(root), 'task_name': task.name}
 
 
+def journal_rows(journal: dict | None, key: str) -> list[dict]:
+    """The dictionary rows of one journal list; anything else yields no rows."""
+    rows = journal.get(key) if isinstance(journal, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def persisted_retroactive_row(journal: dict | None, item: dict, binding: str, provenance: str) -> dict | None:
+    """The journal row that authorized this retroactive binding at prepare time, when it still matches the notes."""
+    match = PROVENANCE_DECISION.search(provenance)
+    if not match or (field(item['body'], 'branch') is None) != (match.group(2) is not None):
+        return None
+    digest_value = binding.split('subject_digest=', 1)[1].split(' ', 1)[0]
+    rows = [row for row in journal_rows(journal, 'retroactive_bindings')
+            if row.get('composite') == item['id'] and row.get('decision') == match.group(1)
+            and row.get('subject_digest') == digest_value and row.get('revision') == match.group(2)
+            and isinstance(row.get('provenance'), str) and row['provenance'].strip()]
+    return rows[0] if len(rows) == 1 else None
+
+
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
                              native: bool = False, evidence: dict | None = None,
-                             persisted: bool = False) -> list[dict]:
-    """Verify every composite binding; return the rows of the authorized retroactive ones."""
+                             persisted: bool = False, verified: list[dict] | None = None) -> list[dict]:
+    """Verify every composite binding; return the rows of the authorized retroactive ones.
+
+    A binding that the journal recorded as verified at prepare is not re-derived from the
+    current tree, which finalization itself changes; the notes must still carry that exact
+    binding. Bindings verified here are appended to ``verified`` for the journal to persist.
+    """
     indexed = {item['id']: item for item in items}
     accepted: list[dict] = []
     for item in items:
@@ -860,6 +884,22 @@ def check_composite_bindings(root: Path, task: Path, state: str,
         unauthorized = f'Composite {item["id"]} retroactive binding is not authorized'
         computed, provenance = split_binding_provenance(bindings[-1])
         require(provenance is None or not native, 'composite-incomplete', unauthorized)
+        stored = [row for row in journal_rows(journal, 'composite_bindings') if row.get('composite') == item['id']]
+        require(len(stored) <= 1, 'composite-incomplete', f'Composite {item["id"]} has ambiguous persisted bindings')
+        if stored:
+            require(stored[0].get('binding') == computed, 'composite-incomplete',
+                    f'Composite {item["id"]} persisted binding differs from its recorded integration evidence')
+        recorded = None if provenance is None else persisted_retroactive_row(journal, item, computed, provenance)
+        if provenance is None and stored:
+            if verified is not None:
+                verified.append(dict(stored[0]))
+            continue
+        if provenance is not None and recorded is not None:
+            if verified is not None:
+                verified.append({'composite': item['id'], 'binding': computed})
+            accepted.append(dict(recorded))
+            continue
+        require(provenance is None or not stored, 'composite-incomplete', unauthorized)
         pinned = PROVENANCE_DECISION.search(provenance) if provenance else None
         revision = pinned.group(2) if pinned else None
         if revision is not None:
@@ -878,6 +918,8 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                 'composite-incomplete', unauthorized)
         if provenance is not None:
             accepted.append(accepted_binding_row(root, task, item, binding, provenance, evidence))
+        if verified is not None:
+            verified.append({'composite': item['id'], 'binding': computed})
     return accepted
 
 
@@ -931,6 +973,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
     empty = {'none', '(none)', '—', '-'}
     native = False
     retroactive: list[dict] = []
+    verified: list[dict] = []
     if flow == 'full':
         fixes = section(state, '## Fix-Tasks')
         require(field(fixes, 'fixes-created') == 'complete', 'validation-evidence-missing', 'Fix creation is incomplete')
@@ -962,7 +1005,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             retroactive = check_composite_bindings(root, task, state, items, inactive, journal,
                                                    native=native,
                                                    evidence=persisted_decisions(root, task) if persisted else evidence,
-                                                   persisted=persisted)
+                                                   persisted=persisted, verified=verified)
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
@@ -996,7 +1039,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
                                          native=native)
     return {'flow': flow, 'source': 'recorded task contract/review/TDD evidence; no tests rerun',
             'fresh_tests': False, 'requires_final_receipt': bool(verification) or not legacy,
-            'recorded_verification': verification, 'retroactive_bindings': retroactive}
+            'recorded_verification': verification, 'retroactive_bindings': retroactive,
+            'composite_bindings': verified}
 
 
 def validation(state: str, task: Path, *, canonical: bool = False,
@@ -1806,6 +1850,7 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
     manifest(task)
     validation_info = validation(state, task, canonical=True, evidence=evidence)
     validation_info.pop('retroactive_bindings', None)
+    validation_info.pop('composite_bindings', None)
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'])
     inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
     heads = delivery_heads(evidence, specs)
@@ -1859,6 +1904,7 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
     manifest(task)
     validation_info = validation(state, task, journal=journal, evidence=evidence)
     retroactive_bindings = validation_info.pop('retroactive_bindings', [])
+    composite_bindings = validation_info.pop('composite_bindings', [])
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'], journal=journal)
     inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
     if journal:
@@ -2030,7 +2076,7 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                 'validation-evidence-missing', 'Canonical Final Verification requires dated task/state/source-bound successful command receipts and coverage')
         validation_info['source'] = 'recorded contract/review/TDD and independent source-bound final verification receipt; no tests rerun'
     result = {'repositories': repositories, 'actions': actions, 'validation_evidence': validation_info,
-              'retroactive_bindings': retroactive_bindings,
+              'retroactive_bindings': retroactive_bindings, 'composite_bindings': composite_bindings,
               'delivery_heads': evidence.get('delivery_heads', []),
             'outcomes': {'validation': 'complete', 'integration': 'complete', 'checkout': 'complete' if not any(a['kind'] in {'checkout', 'refresh'} for a in actions) else 'incomplete',
                          'cleanup': 'incomplete' if any(a['kind'].endswith('delete') for a in actions) else 'complete', 'knowledge': 'unverified', 'archival': 'incomplete',
