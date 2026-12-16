@@ -1,0 +1,23 @@
+.ai/memory/state.md
+  s_0d9dba1ff523d4::t_8a8ff1b79b6f8a 41
+.ai/specs/README.md
+  s_0d9dba1ff523d4::t_42d45727c9afe8 226
+.ai/tasks/completed/033-project-task-directory-names/state.md
+  s_0d9dba1ff523d4::t_9876b75c214da3 1,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42c82815b797e26e8f453dd4705ef8d16bbc420a",
+  "prompts": {},
+  "sessions": {
+    "s_0d9dba1ff523d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f1062da-1543-49a8-9dab-ff6cfba62d62",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
