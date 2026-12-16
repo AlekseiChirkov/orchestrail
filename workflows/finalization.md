@@ -271,5 +271,8 @@ blocker never reach this prompt.
    plus ` revision=<full commit>` for a branchless composite. Rerun `prepare` or `inspect` with
    the evidence and continue at Execution step 2.
 
+After `prepare` the helper relies on the bindings it persisted in the journal, so later commands and
+a re-inspection of the archived task need neither the decision row nor an unchanged tree.
+
 Report each decision id written, or that none was written. If the owner declined, the invocation
 ends here with the blocker and the same rerun command reported.
