@@ -1,0 +1,19 @@
+MASTER_PRD.md
+  s_4805f53dd73c5e::t_c02f16df48ed2f 1-1440
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a6ba369dfc6cc8e14fe5d351fac0db30ded196f",
+  "prompts": {},
+  "sessions": {
+    "s_4805f53dd73c5e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78b1486c-1267-491d-86e0-498b0cd0d630",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
