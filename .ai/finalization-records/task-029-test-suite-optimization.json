@@ -1,0 +1,50 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "b747caf71104096d0203c7c1c82160be8ae7dc99445b35b825896e625df118ae",
+  "origin": "exported",
+  "recorded_at": "2026-12-17T11:39:42.356663+00:00",
+  "retroactive_bindings": [
+    {
+      "composite": "T-01",
+      "decision": "acc2cdefb0313f7e5b7eab4eaa481dfb",
+      "provenance": "The owner decided in the session on 2026-12-15 to close task 029 with retroactive binding and delegated the choice of the recommended revision, the merge commit of the last delivery pull request (6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd, pull request 261 merged 2026-12-05); the earlier integration verdicts are not re-verified.",
+      "revision": "6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd",
+      "subject_digest": "sha256:958f69aa2600c55933a06063bf9d1d3917449d918d7112a8ac1c29141567895d",
+      "task_name": "task-029-test-suite-optimization"
+    },
+    {
+      "composite": "T-02",
+      "decision": "acc2cdefb0313f7e5b7eab4eaa481dfb",
+      "provenance": "The owner decided in the session on 2026-12-15 to close task 029 with retroactive binding and delegated the choice of the recommended revision, the merge commit of the last delivery pull request (6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd, pull request 261 merged 2026-12-05); the earlier integration verdicts are not re-verified.",
+      "revision": "6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd",
+      "subject_digest": "sha256:537a9f98e7caf84a0cf99c97ad554242c321fde5c10ee72390c156706a768552",
+      "task_name": "task-029-test-suite-optimization"
+    },
+    {
+      "composite": "T-04",
+      "decision": "acc2cdefb0313f7e5b7eab4eaa481dfb",
+      "provenance": "The owner decided in the session on 2026-12-15 to close task 029 with retroactive binding and delegated the choice of the recommended revision, the merge commit of the last delivery pull request (6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd, pull request 261 merged 2026-12-05); the earlier integration verdicts are not re-verified.",
+      "revision": "6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd",
+      "subject_digest": "sha256:a483cb6b7f7f77de52f93fa389beb2891997bbafc47740d62167b5b57d4155e5",
+      "task_name": "task-029-test-suite-optimization"
+    },
+    {
+      "composite": "T-07",
+      "decision": "acc2cdefb0313f7e5b7eab4eaa481dfb",
+      "provenance": "The owner decided in the session on 2026-12-15 to close task 029 with retroactive binding and delegated the choice of the recommended revision, the merge commit of the last delivery pull request (6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd, pull request 261 merged 2026-12-05); the earlier integration verdicts are not re-verified.",
+      "revision": "6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd",
+      "subject_digest": "sha256:76bbc92bde66d3a1f1de88d8ac972baf81331026a19872fe8a0d51ab953a1c63",
+      "task_name": "task-029-test-suite-optimization"
+    },
+    {
+      "composite": "T-09",
+      "decision": "acc2cdefb0313f7e5b7eab4eaa481dfb",
+      "provenance": "The owner decided in the session on 2026-12-15 to close task 029 with retroactive binding and delegated the choice of the recommended revision, the merge commit of the last delivery pull request (6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd, pull request 261 merged 2026-12-05); the earlier integration verdicts are not re-verified.",
+      "revision": "6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd",
+      "subject_digest": "sha256:39fca383cc03d75bff98cb53aa7919b22f984460eaaf23635189891c837b2b71",
+      "task_name": "task-029-test-suite-optimization"
+    }
+  ],
+  "schema_version": 1,
+  "task_name": "task-029-test-suite-optimization"
+}
