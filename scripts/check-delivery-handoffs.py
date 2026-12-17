@@ -684,7 +684,8 @@ class HandoffTests(unittest.TestCase):
             controller.accept_finalization(final)
 
             changes = controller.begin_closure(integrated)
-            expected = {'.ai/specs/completed/change.md', self.spec}
+            expected = {'.ai/specs/completed/change.md', self.spec,
+                        '.ai/finalization-records/task-change.json'}
             self.assertEqual(expected, {change.path for change in changes})
             branch = 'docs/close-delivery'
             controller.reserve_closure_branch(branch, integrated)
