@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -313,14 +314,255 @@ class RecordFinishChecks(_BaseFixture):
         self.assertEqual(before, self.record_file().read_bytes())
         self.assertEqual(sha(before), again['finalization_record']['sha256'])
 
+EVIDENCE = SCRIPTS / 'finalization_evidence.py'
+
+
+class RecordBackedValidatorChecks(_BaseFixture):
+    """Integration level: the validator entry point on disposable completed and active tasks."""
+
+    def finalize(self, *, retro: bool = False) -> None:
+        """Run the real helper to completion; the record is written by finish."""
+        if retro:
+            head = self.git(self.repo, 'rev-parse', 'HEAD')
+            self.binding = self.revision_composite(head)
+            rows = self.revision_rows(head, self.binding)
+            self.put_evidence(attestations=rows['attestations'])
+        else:
+            self.bound_composite(branch=False, notes=('{binding}',))
+        prepared = self.prepare()
+        if retro:
+            self.put_evidence()
+        archived = self.checkpoint('archive', self.attested(self.clean_actions(prepared)))
+        self.assertEqual('archived', archived['status'], archived)
+        completed = self.checkpoint('finish', archived)
+        self.assertEqual('complete', completed['status'], completed)
+
+    def clone(self) -> Path:
+        """A copy of the project at another absolute root that has no local journals."""
+        target = Path(self.root.parent) / (self.root.name + '-clone')
+        shutil.copytree(self.root, target, symlinks=True)
+        self.addCleanup(shutil.rmtree, target, True)
+        shutil.rmtree(target / '.ai/context/finalization')
+        return target
+
+    def state_of(self, root: Path) -> Path:
+        return root / '.ai/tasks/completed' / self.task.name / 'state.md'
+
+    def record_of(self, root: Path) -> Path:
+        return root / RECORD_DIR / (self.task.name + '.json')
+
+    def edit_record(self, root: Path, change) -> None:
+        document = json.loads(self.record_of(root).read_text())
+        change(document)
+        self.record_of(root).write_text(json.dumps(document, indent=2, sort_keys=True) + '\n')
+
+    def edit_tree(self, root: Path) -> None:
+        (root / 'product').write_text('changed after completion\n')
+        self.git(root, 'add', 'product')
+        self.git(root, 'commit', '-m', 'feat: change the selected file')
+
+    def validate(self, state: Path) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, '-B', str(EVIDENCE), str(state)], cwd='/', text=True,
+                              capture_output=True, env=self.environment())
+
+    def passes(self, state: Path) -> None:
+        result = self.validate(state)
+        self.assertEqual((0, '', ''), (result.returncode, result.stdout, result.stderr), result.stderr)
+
+    def refused(self, state: Path, *reasons: str) -> None:
+        result = self.validate(state)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn('composite-incomplete', result.stderr)
+        for reason in reasons:
+            self.assertIn(reason, result.stderr)
+
+    def details(self, state: Path) -> dict:
+        import finalization_evidence as evidence
+
+        return evidence.validation(state.read_text(), state.parent, archive_audit=True)
+
+    def flag_composite_row(self, document: dict) -> None:
+        document['composite_bindings'] = [dict(row, retroactive=True) for row in document['composite_bindings']]
+
+    def test_record_completed_task_validates_from_another_root_without_a_journal(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        self.assertFalse((clone / '.ai/context/finalization').exists())
+        self.passes(self.state_of(clone))
+        self.edit_tree(clone)
+        self.passes(self.state_of(clone))
+
+    def test_record_rows_are_the_only_source_of_unsuffixed_bindings(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        self.edit_tree(clone)
+        self.assertEqual('record', self.details(self.state_of(clone))['row_sources']['composite_bindings'])
+        self.edit_record(clone, lambda document: document['composite_bindings'][0].update(
+            binding=document['composite_bindings'][0]['binding'].replace('subject_digest=sha256:', 'subject_digest=sha256:0', 1)))
+        self.refused(self.state_of(clone))
+
+    def test_record_is_read_once_per_validator_run(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        import finalization_record as module
+
+        with mock.patch.object(module, 'read_record', wraps=module.read_record) as reader:
+            self.details(self.state_of(clone))
+        self.assertEqual(1, reader.call_count)
+
+    def test_record_unreadable_records_are_refused_by_name(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        self.edit_tree(clone)
+        self.passes(self.state_of(clone))
+        original = self.record_of(clone).read_text()
+        document = json.loads(original)
+        for label, content in (('unparseable', '{ not json'), ('empty', ''),
+                               ('unknown schema', json.dumps(dict(document, schema_version=2))),
+                               ('foreign task', json.dumps(dict(document, task_name='task-other'))),
+                               ('unknown field', json.dumps(dict(document, extra=1)))):
+            with self.subTest(label):
+                self.record_of(clone).write_text(content)
+                self.refused(self.state_of(clone), 'record is unreadable')
+        self.record_of(clone).write_text(original)
+        self.passes(self.state_of(clone))
+
+    def test_record_differing_or_unusable_composite_rows_are_refused(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        self.edit_tree(clone)
+        self.passes(self.state_of(clone))
+        original = self.record_of(clone).read_text()
+        row = json.loads(original)['composite_bindings'][0]
+        cases = {
+            'binding differs from the notes': lambda d: d['composite_bindings'][0].update(
+                binding=row['binding'].replace('subject_digest=sha256:', 'subject_digest=sha256:0', 1)),
+            'empty rows': lambda d: d.update(composite_bindings=[]),
+            'row for another composite': lambda d: d['composite_bindings'][0].update(composite='T-09'),
+            'duplicate rows': lambda d: d['composite_bindings'].append(dict(row)),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                self.record_of(clone).write_text(original)
+                self.edit_record(clone, change)
+                self.refused(self.state_of(clone))
+
+    def test_record_without_record_or_journal_adds_the_missing_record_reason(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        self.record_of(clone).unlink()
+        self.edit_tree(clone)
+        self.refused(self.state_of(clone), 'integration evidence is stale', 'no persisted record exists')
+
+    def test_record_flagged_composite_row_is_checked_through_its_retroactive_row(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.edit_record(clone, self.flag_composite_row)
+        state = self.state_of(clone)
+        self.passes(state)
+        sources = self.details(state)['row_sources']
+        self.assertEqual({'composite_bindings': 'record', 'retroactive_decisions': 'record'},
+                         {key: sources[key] for key in ('composite_bindings', 'retroactive_decisions')})
+        self.edit_tree(clone)
+        self.passes(state)
+        original = self.record_of(clone).read_text()
+        cases = {
+            'retroactive row removed': lambda d: d.update(retroactive_bindings=[]),
+            'decision differs': lambda d: d['retroactive_bindings'][0].update(decision='b2' * 16),
+            'digest differs': lambda d: d['retroactive_bindings'][0].update(subject_digest='sha256:' + '0' * 64),
+            'row names another task': lambda d: d['retroactive_bindings'][0].update(task_name='task-other'),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                self.record_of(clone).write_text(original)
+                self.edit_record(clone, change)
+                self.refused(state)
+
+    def test_record_as_written_by_finish_for_a_first_time_retroactive_binding_validates(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        document = json.loads(self.record_of(clone).read_text())
+        self.assertFalse(any(row.get('retroactive') for row in document['composite_bindings']))
+        self.assertEqual(1, len(document['retroactive_bindings']))
+        state = self.state_of(clone)
+        self.passes(state)
+        sources = self.details(state)['row_sources']
+        self.assertEqual({'composite_bindings': 'record', 'retroactive_decisions': 'record'},
+                         {key: sources[key] for key in ('composite_bindings', 'retroactive_decisions')})
+        self.edit_tree(clone)
+        self.passes(state)
+
+    def test_record_note_suffix_without_a_matching_retroactive_row_is_refused(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        state = self.state_of(clone)
+        self.passes(state)
+        original = self.record_of(clone).read_text()
+        for label, change in (('unflagged row', lambda d: d.update(retroactive_bindings=[])),
+                              ('flagged row', lambda d: (self.flag_composite_row(d), d.update(retroactive_bindings=[])))):
+            with self.subTest(label):
+                self.record_of(clone).write_text(original)
+                self.edit_record(clone, change)
+                self.refused(state)
+
+    def test_record_flagged_row_is_never_handed_to_the_check_as_a_persisted_composite_row(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.edit_record(clone, self.flag_composite_row)
+        import finalization_evidence as evidence
+        from finalization_support import Refusal
+
+        seen: list[dict | None] = []
+        original = evidence.check_composite_bindings
+
+        def observing(*args, **kwargs):
+            seen.append(args[5] if len(args) > 5 else kwargs.get('journal'))
+            return original(*args, **kwargs)
+
+        with mock.patch.object(evidence, 'check_composite_bindings', observing):
+            try:
+                self.details(self.state_of(clone))
+            except Refusal:
+                pass
+        self.assertEqual(1, len(seen))
+        self.assertIsInstance(seen[0], dict)
+        self.assertEqual([], seen[0]['composite_bindings'])
+        self.assertNotIn('retroactive_bindings', seen[0])
+
+    def test_record_active_task_ignores_a_stray_record_and_keeps_its_message(self) -> None:
+        """Characterization: this already holds and must keep holding."""
+        self.bound_composite(branch=False, notes=('{binding}',))
+        self.commit_product('edited before completion\n')
+        state = self.task / 'state.md'
+        before = self.validate(state)
+        self.assertEqual(1, before.returncode, before.stderr)
+        self.assertIn('Composite T-02 integration evidence is stale', before.stderr)
+        import finalization_record as module
+
+        module.write_record(self.root, module.build_record(
+            self.task.name, 'finish', 'f' * 64, [{'composite': 'T-02', 'binding': self.binding}], []))
+        after = self.validate(state)
+        self.assertEqual((before.returncode, before.stdout, before.stderr),
+                         (after.returncode, after.stdout, after.stderr))
+
+    def test_record_active_task_names_the_tree_as_its_source(self) -> None:
+        self.bound_composite(branch=False, notes=('{binding}',))
+        import finalization_record as module
+
+        module.write_record(self.root, module.build_record(
+            self.task.name, 'finish', 'f' * 64, [{'composite': 'T-02', 'binding': self.binding}], []))
+        state = self.task / 'state.md'
+        self.assertEqual('tree', self.details(state)['row_sources']['composite_bindings'])
+
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     """Only this suite's own classes and tests; the inherited fixture suite is not re-run."""
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(RecordModuleChecks))
-    for name in loader.getTestCaseNames(RecordFinishChecks):
-        if name in RecordFinishChecks.__dict__:
-            suite.addTest(RecordFinishChecks(name))
+    for case in (RecordFinishChecks, RecordBackedValidatorChecks):
+        for name in loader.getTestCaseNames(case):
+            if name in case.__dict__:
+                suite.addTest(case(name))
     return suite
 
 
