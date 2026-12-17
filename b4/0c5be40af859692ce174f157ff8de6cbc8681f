@@ -1,0 +1,35 @@
+.ai/adr/0049-finalization-record-trust-model.md
+  s_39c0f907f0a353::t_e6d12fe78daa77 1-47
+.ai/adr/index.md
+  s_39c0f907f0a353::t_9c7c245822b5ec 61
+.ai/memory/architecture.md
+  s_39c0f907f0a353::t_fd7f9d21ef18f8 24,568-569,638
+docs/USAGE.md
+  s_39c0f907f0a353::t_1377adc48ea949 1020
+rules/contract-git-finalization-evidence.md
+  s_39c0f907f0a353::t_907145705747fe 1-41
+rules/contract-git-finalization.md
+  s_39c0f907f0a353::t_f73157063034af 42,44-49,51-54,56-62,64-66,68-69,71
+scripts/check-lint-instructions.py
+  s_39c0f907f0a353::t_820a1ae737a317 1241,1959,3052,3093
+workflows/deliver-spec.md
+  s_39c0f907f0a353::t_dfd16d301f13c5 14
+workflows/finalization.md
+  s_39c0f907f0a353::t_22cfa5628dd3b5 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b40c5be40af859692ce174f157ff8de6cbc8681f",
+  "prompts": {},
+  "sessions": {
+    "s_39c0f907f0a353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2272e787-a3de-4106-bc26-4923a4387ac5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
