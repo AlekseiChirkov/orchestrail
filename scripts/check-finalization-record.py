@@ -752,12 +752,249 @@ class RecordBackedRetroactiveGuards(RecordBackedRetroactiveChecks):
         self.refused(self.state_of(clone))
 
 
+HELPER = SCRIPTS / 'phase-finalize.py'
+
+
+class RecordExportChecks(RecordBackedRetroactiveChecks):
+    """Integration level: the real export subcommand on disposable completed tasks.
+
+    A completed task without a record is produced by running the real helper to completion
+    and then removing the record it wrote; the named journal is the one the helper stored.
+    The exported journal_revision is the SHA-256 of the named journal file's bytes.
+    """
+
+    def prepare_export(self, *, retro: bool = False) -> tuple[Path, bytes, dict]:
+        """Complete the task, drop its record, and return the journal path, bytes and old record."""
+        self.finalize(retro=retro)
+        journal, _ = self.journal_of(self.root)
+        old = json.loads(self.record_of(self.root).read_text())
+        self.record_of(self.root).unlink()
+        return journal, journal.read_bytes(), old
+
+    def completed(self) -> Path:
+        return self.root / '.ai/tasks/completed' / self.task.name
+
+    def export(self, journal: Path | str, *, authorize: bool = True, root: Path | None = None,
+               target: Path | None = None) -> tuple[int, dict]:
+        command = [sys.executable, '-B', str(HELPER), 'export-record', str(target or self.completed()),
+                   '--root', str(root or self.root), '--journal', str(journal)]
+        if authorize:
+            command.append('--authorize')
+        result = subprocess.run(command, cwd='/', text=True, capture_output=True, env=self.environment())
+        try:
+            return result.returncode, json.loads(result.stdout)
+        except ValueError:
+            self.fail(f'export-record must return JSON: exit {result.returncode}: {result.stderr}: {result.stdout}')
+
+    def assert_refused(self, outcome: tuple[int, dict], *reasons: str, check: str | None = None) -> None:
+        code, response = outcome
+        self.assertEqual(1, code, response)
+        self.assertEqual('blocked', response['status'], response)
+        text = json.dumps(response['failures'])
+        for reason in reasons:
+            self.assertIn(reason, text)
+        if check is not None:
+            self.assertIn(check, [item['check'] for item in response['failures']], response)
+
+    def assert_nothing_written(self, root: Path | None = None) -> None:
+        directory = (root or self.root) / RECORD_DIR
+        self.assertEqual([], sorted(p.name for p in directory.iterdir()) if directory.is_dir() else [])
+
+    def git_state(self) -> tuple[str, str, str]:
+        return (self.git(self.repo, 'for-each-ref'), self.git(self.repo, 'ls-files', '-s'),
+                self.git(self.repo, 'rev-parse', 'HEAD'))
+
+    def test_export_writes_an_exported_record_whose_rows_equal_the_journal_and_the_notes(self) -> None:
+        journal, data, old = self.prepare_export()
+        tree = {str(p.relative_to(self.completed())): p.read_bytes() for p in sorted(self.completed().rglob('*')) if p.is_file()}
+        code, response = self.export(journal)
+        self.assertEqual((0, 'exported'), (code, response['status']), response)
+        document = json.loads(self.record_of(self.root).read_text())
+        self.assertEqual('exported', document['origin'])
+        self.assertEqual(self.task.name, document['task_name'])
+        self.assertEqual(old['composite_bindings'], document['composite_bindings'])
+        self.assertEqual(old['retroactive_bindings'], document['retroactive_bindings'])
+        self.assertEqual(sha(data), document['journal_revision'], 'the revision is the digest of the named journal file bytes')
+        self.assertEqual(data, journal.read_bytes(), 'the journal is only read')
+        self.assertEqual(tree, {str(p.relative_to(self.completed())): p.read_bytes()
+                                for p in sorted(self.completed().rglob('*')) if p.is_file()})
+        self.assertEqual([self.record_of(self.root).name], sorted(p.name for p in self.record_of(self.root).parent.iterdir()))
+
+    def test_export_of_a_retroactive_task_validates_from_a_clone_without_journals(self) -> None:
+        journal, _, old = self.prepare_export(retro=True)
+        code, response = self.export(journal)
+        self.assertEqual((0, 'exported'), (code, response['status']), response)
+        document = json.loads(self.record_of(self.root).read_text())
+        self.assertEqual(old['retroactive_bindings'], document['retroactive_bindings'])
+        self.assertNotIn('project_root', self.record_of(self.root).read_text())
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+        self.assertEqual('record', self.details(self.state_of(clone))['row_sources']['composite_bindings'])
+
+    def test_export_of_a_plain_task_validates_from_a_clone_without_journals(self) -> None:
+        journal, _, _ = self.prepare_export()
+        self.assertEqual(0, self.export(journal)[0])
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+        self.edit_tree(clone)
+        self.passes(self.state_of(clone))
+
+    def test_export_output_names_the_untracked_path_and_runs_no_git_write(self) -> None:
+        journal, _, _ = self.prepare_export()
+        (self.root / 'scratch.txt').write_text('unrelated local work\n')
+        (self.root / '.gitignore').write_text('evidence.json\n')  # the fixture ignores the whole .ai directory
+        before = self.git_state()
+        code, response = self.export(journal)
+        self.assertEqual((0, 'exported'), (code, response['status']), response)
+        field = response['finalization_record']
+        self.assertEqual({'path', 'sha256'}, set(field))
+        self.assertEqual(self.record_of(self.root).resolve(), (self.root / field['path']).resolve())
+        self.assertEqual(sha(self.record_of(self.root).read_bytes()), field['sha256'])
+        self.assertEqual([field['path']], response['untracked_files'])
+        listed = self.git(self.repo, 'status', '--porcelain', '--untracked-files=all')
+        self.assertIn('?? ' + field['path'], listed.splitlines())
+        self.assertEqual(before, self.git_state())
+        self.assertEqual('unrelated local work\n', (self.root / 'scratch.txt').read_text())
+
+    def test_export_second_run_with_identical_rows_is_a_no_op(self) -> None:
+        journal, _, _ = self.prepare_export()
+        self.assertEqual(0, self.export(journal)[0])
+        before = self.record_of(self.root).read_bytes()
+        code, response = self.export(journal)
+        self.assertEqual((0, 'unchanged'), (code, response['status']), response)
+        self.assertEqual(before, self.record_of(self.root).read_bytes())
+        self.assertEqual(sha(before), response['finalization_record']['sha256'])
+        self.assertEqual([], response.get('untracked_files', []))
+
+    def test_export_keeps_an_existing_record_with_identical_rows_unchanged(self) -> None:
+        journal, data, old = self.prepare_export()
+        import finalization_record as module
+
+        module.write_record(self.root, old)
+        before = self.record_of(self.root).read_bytes()
+        code, response = self.export(journal)
+        self.assertEqual((0, 'unchanged'), (code, response['status']), response)
+        self.assertEqual(before, self.record_of(self.root).read_bytes())
+        self.assertEqual('finish', json.loads(before)['origin'])
+
+    def test_export_refuses_when_an_existing_record_holds_different_rows(self) -> None:
+        journal, _, _ = self.prepare_export()
+        import finalization_record as module
+
+        module.write_record(self.root, module.build_record(
+            self.task.name, 'finish', 'f' * 64, [{'composite': 'T-02', 'binding': 'other'}], []))
+        before = self.record_of(self.root).read_bytes()
+        self.assert_refused(self.export(journal), 'immutable')
+        self.assertEqual(before, self.record_of(self.root).read_bytes())
+
+    def test_export_refuses_a_journal_of_another_task_and_writes_nothing(self) -> None:
+        journal, data, _ = self.prepare_export()
+        foreign = json.loads(data)
+        foreign['task_original'] = str(self.root / '.ai/tasks/todo/task-other')
+        copy = self.root / '.ai/foreign-journal.json'
+        copy.write_text(json.dumps(foreign))
+        self.assert_refused(self.export(copy), 'another task')
+        self.assert_nothing_written()
+
+    def test_export_refuses_an_incomplete_journal_and_writes_nothing(self) -> None:
+        journal, _, _ = self.prepare_export()
+        self.edit_journal(self.root, lambda d: d.update(complete=False))
+        self.assert_refused(self.export(journal), 'not complete')
+        self.assert_nothing_written()
+        self.edit_journal(self.root, lambda d: d.pop('complete'))
+        self.assert_refused(self.export(journal), 'not complete')
+        self.assert_nothing_written()
+
+    def test_export_refuses_a_journal_without_rows_and_writes_nothing(self) -> None:
+        journal, _, _ = self.prepare_export()
+        self.edit_journal(self.root, lambda d: d.update(composite_bindings=[], retroactive_bindings=[]))
+        self.assert_refused(self.export(journal), 'no composite or retroactive rows')
+        self.assert_nothing_written()
+        self.edit_journal(self.root, lambda d: (d.pop('composite_bindings'), d.pop('retroactive_bindings')))
+        self.assert_refused(self.export(journal), 'no composite or retroactive rows')
+        self.assert_nothing_written()
+
+    def test_export_requires_the_owner_authorization_flag(self) -> None:
+        journal, _, _ = self.prepare_export()
+        self.assert_refused(self.export(journal, authorize=False), check='authorization-required')
+        self.assert_nothing_written()
+
+    def test_export_refuses_rows_that_differ_from_the_task_notes(self) -> None:
+        journal, data, _ = self.prepare_export()
+        row = json.loads(data)['composite_bindings'][0]
+        cases = {
+            'binding differs': lambda d: d['composite_bindings'][0].update(
+                binding=row['binding'].replace('subject_digest=sha256:', 'subject_digest=sha256:0', 1)),
+            'row for another composite': lambda d: d['composite_bindings'][0].update(composite='T-09'),
+            'duplicate rows': lambda d: d['composite_bindings'].append(dict(row)),
+            'extra retroactive row': lambda d: d.update(retroactive_bindings=[
+                {'composite': 'T-02', 'decision': 'b' * 32, 'subject_digest': 'sha256:' + 'c' * 64,
+                 'revision': None, 'provenance': 'owner confirmed the binding', 'task_name': self.task.name}]),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                journal.write_bytes(data)
+                self.edit_journal(self.root, change)
+                self.assert_refused(self.export(journal), check='composite-incomplete')
+                self.assert_nothing_written()
+
+    def test_export_refuses_retroactive_rows_that_differ_from_the_task_notes(self) -> None:
+        journal, data, _ = self.prepare_export(retro=True)
+        cases = {
+            'digest differs': lambda d: d['retroactive_bindings'][0].update(subject_digest='sha256:' + '0' * 64),
+            'decision differs': lambda d: d['retroactive_bindings'][0].update(decision='b2' * 16),
+            'row removed': lambda d: d.update(retroactive_bindings=[]),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                journal.write_bytes(data)
+                self.edit_journal(self.root, change)
+                self.assert_refused(self.export(journal), check='composite-incomplete')
+                self.assert_nothing_written()
+
+    def test_export_refuses_an_unreadable_or_missing_journal(self) -> None:
+        self.prepare_export()
+        broken = self.root / '.ai/broken-journal.json'
+        for label, content in (('unparseable', b'{ not json'), ('empty', b''), ('not an object', b'[]')):
+            with self.subTest(label):
+                broken.write_bytes(content)
+                self.assert_refused(self.export(broken))
+                self.assert_nothing_written()
+        self.assert_refused(self.export(self.root / '.ai/no-such-journal.json'))
+        self.assert_refused(self.export(self.root / '.ai'))
+        self.assert_nothing_written()
+
+    def test_export_refuses_a_journal_outside_the_project_root(self) -> None:
+        journal, data, _ = self.prepare_export()
+        with tempfile.TemporaryDirectory(prefix='export-outside-') as outside:
+            copy = Path(outside) / 'journal.json'
+            copy.write_bytes(data)
+            self.assert_refused(self.export(copy))
+        self.assert_nothing_written()
+
+    def test_export_refuses_a_target_that_is_not_a_completed_task(self) -> None:
+        journal, _, _ = self.prepare_export()
+        self.assert_refused(self.export(journal, target=self.root / '.ai/tasks/completed/task-missing'))
+        self.assert_refused(self.export(journal, target=self.root / '.ai/tasks/todo/task-delivery'))
+        self.assert_nothing_written()
+
+    def test_export_never_writes_through_a_symlinked_record_directory(self) -> None:
+        journal, _, _ = self.prepare_export()
+        with tempfile.TemporaryDirectory(prefix='export-redirect-') as outside:
+            directory = self.root / RECORD_DIR
+            if directory.is_dir():
+                directory.rmdir()
+            directory.symlink_to(outside, target_is_directory=True)
+            self.assert_refused(self.export(journal))
+            self.assertEqual([], list(Path(outside).iterdir()))
+
+
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     """Only this suite's own classes and tests; the inherited fixture suite is not re-run."""
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(RecordModuleChecks))
     for case in (RecordFinishChecks, RecordBackedValidatorChecks, RecordBackedRetroactiveChecks,
-                 RecordBackedRetroactiveGuards):
+                 RecordBackedRetroactiveGuards, RecordExportChecks):
         for name in loader.getTestCaseNames(case):
             if name in case.__dict__:
                 suite.addTest(case(name))
