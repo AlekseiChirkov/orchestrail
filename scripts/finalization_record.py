@@ -100,6 +100,8 @@ def write_record(root: Path, record: dict) -> Written:
     """Create the record atomically and exclusively, or confirm an existing one with equal rows."""
     require(valid(record), CHECK, 'Record to write is malformed')
     path = record_path(root, record['task_name'])
+    if path.parent.is_symlink() or path.parent.parent.is_symlink():
+        raise Refusal(CHECK, f'Record directory is a symbolic link: {path.parent}')
     if path.is_symlink() or path.is_dir():
         raise Refusal(CHECK, f'Record path is a symbolic link or directory: {path}')
     if path.exists():
