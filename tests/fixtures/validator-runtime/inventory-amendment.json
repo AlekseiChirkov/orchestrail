@@ -1745,7 +1745,7 @@
             },
             {
               "path": "scripts/check-codegraph-navigation.py",
-              "sha256": "164c61b46a120cd2d33df97df2cedcecde4e73d2b974665f269d285e304bd496",
+              "sha256": "b2097a8f632c3e5b7ddf6234b5bf0ab054c714a68b7c2395c31d215e0b43ae7f",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -1780,7 +1780,7 @@
             },
             {
               "path": "scripts/finalization_evidence.py",
-              "sha256": "5bd712d5245431f800f01feca924f87a5fe1cbc464473a6b03c784e65b3e528d",
+              "sha256": "665cc05982bdd3e3c251fb3c3b94bebe3f68e8d8ca4a249a0141c1b8c6573947",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -1791,6 +1791,11 @@
             {
               "path": "scripts/finalization_outputs.py",
               "sha256": "03dc4ccd389271fe0532ed7b3f31c432c732fdc9c53160e96490847ddc614132",
+              "provenance": "static import or dynamic target candidate"
+            },
+            {
+              "path": "scripts/finalization_record.py",
+              "sha256": "e862fae0a70c48dd7cc7bf1037bdea9b985478a71ea9503d8360430a2885e56d",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2074,47 +2079,47 @@
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 311,
+                "line": 312,
                 "line_sha256": "282f9daa58157e3add54444a9ce5d561cbfa587edead3030a3fc676fe7dedf55"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 318,
+                "line": 319,
                 "line_sha256": "d4980194e4e6fd28e65731ec5241ae7d43db97743e163246b78ae3327650ba5a"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 330,
+                "line": 331,
                 "line_sha256": "83e2e4c55cf2c641eaed4950652c8d45eb814c93c5e05b0389a26be1f7dab99d"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 336,
+                "line": 337,
                 "line_sha256": "3d7c9c178b471476b4b17a1f7a54fd224757b6227ab5d0d17e74770f2ec89c7a"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 376,
+                "line": 377,
                 "line_sha256": "0a0451073baa1530d2c83d44248cae17e65535ee1a5d26852a3ba1452c1371a7"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 392,
+                "line": 393,
                 "line_sha256": "282f9daa58157e3add54444a9ce5d561cbfa587edead3030a3fc676fe7dedf55"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 416,
+                "line": 417,
                 "line_sha256": "e337d17d1bb8141e00a2445fef56229856c4718c2b902531c2122306b12a6c7d"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 418,
+                "line": 419,
                 "line_sha256": "510b3aa7e33727613df69aa25191cfcd35db97a74e99b13b8f0c6a3a2df2722c"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 424,
+                "line": 425,
                 "line_sha256": "25ea56b4b86843fcf133d526a30c6b58b66f120967c209ce26e063e09e09f4f4"
               },
               {
@@ -2238,6 +2243,16 @@
                 "line_sha256": "44348a444e457996104bec9281a5378d9bbe65604eb2c2b5a9374005a7415007"
               },
               {
+                "path": "scripts/finalization_record.py",
+                "line": 109,
+                "line_sha256": "2341805f31cbd3e205d06e03ef094f6017d6fc0bc54e2a69b8b9a97b6c233098"
+              },
+              {
+                "path": "scripts/finalization_record.py",
+                "line": 114,
+                "line_sha256": "44348a444e457996104bec9281a5378d9bbe65604eb2c2b5a9374005a7415007"
+              },
+              {
                 "path": "scripts/finalization_support.py",
                 "line": 242,
                 "line_sha256": "44348a444e457996104bec9281a5378d9bbe65604eb2c2b5a9374005a7415007"
@@ -2307,12 +2322,12 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1586,
+                "line": 1788,
                 "line_sha256": "1e45c84cbddd3292e570cb5694291d36e55558e4b444275bfdba2ad44bcca98b"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1607,
+                "line": 1809,
                 "line_sha256": "6db5b3e0ed43093d9db4663a940213ab68f122e7c88ddd0051461b6585629b75"
               }
             ],
@@ -2349,12 +2364,12 @@
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 371,
+                "line": 372,
                 "line_sha256": "4d38633b5722c808898c4230101981c5ce913005c8531a4eb40756b38ecc5795"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 373,
+                "line": 374,
                 "line_sha256": "a827b55ac9b768b3876602f4e82afdf1a1c3b2451b158f0fbd9ceaa63e15e154"
               },
               {
@@ -2421,17 +2436,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1155,
+                "line": 1357,
                 "line_sha256": "842dd98a213d2fc9e0918072132f8dadfffccb0359c9808e8f284fce158dc9ec"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1315,
+                "line": 1517,
                 "line_sha256": "076d4151041a78f3b91f5f621b696587748949cb4d51ebd28e5c02c3c8209d90"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2070,
+                "line": 2272,
                 "line_sha256": "3ab536aad4bb9047d54202cd9cb2bf204fbcebe679f9708998b76d525325070f"
               },
               {
@@ -2533,7 +2548,7 @@
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 360,
+                "line": 361,
                 "line_sha256": "e557a5bf0cb226a35e16d2027d6fd2bec9840db7476d0ab520a420f4cf5c75c9"
               },
               {
@@ -2578,17 +2593,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1139,
+                "line": 1341,
                 "line_sha256": "3b6eb33a44c9f912c13ea89f766075bc1725bdc8f4148da210ebab5f9993e8b0"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1158,
+                "line": 1360,
                 "line_sha256": "375a32ac60c14690ae5bf2abe71f1425f97fe8f8c34b3200b434df10f91fe7ec"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1447,
+                "line": 1649,
                 "line_sha256": "2f8a9a8642ef3e0046596c4fc350a60e98f3f57c09d09b4b952fcf7cdfa64e0b"
               },
               {
@@ -2720,32 +2735,32 @@
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 302,
+                "line": 303,
                 "line_sha256": "93157339db8aa9d34adc67f844b7aa6626b538e5f7e39d4a6032318879280fec"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 349,
+                "line": 350,
                 "line_sha256": "3b0ece9e0b33dc15bd3f74a141bc97b9ae3ba0f40b41879f5db83f893fb8580b"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 350,
+                "line": 351,
                 "line_sha256": "41d85a0b69581fc5e018952df58e7d6778ccb2d8ca3aa96c9488025dc2877068"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 351,
+                "line": 352,
                 "line_sha256": "210b5f82291e15f8c8fea99f0e00ed4aa00fcb9cff0cccddd8d7521e0b3224d8"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 356,
+                "line": 357,
                 "line_sha256": "18644b562490f378eb66a366cdd9c78b1ade7e2eb8765dc257ea47e4bfd4c502"
               },
               {
                 "path": "scripts/check-codegraph-navigation.py",
-                "line": 368,
+                "line": 369,
                 "line_sha256": "fc333ebb95a4f112e8e6e3e91d9cf8f892fcdb92d7bed783d2db282aec189a74"
               },
               {
@@ -2960,17 +2975,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1221,
+                "line": 1423,
                 "line_sha256": "89c84f8551b21e99e3268f529f3d53d3d537f7e4a24492fc6f0b2b90f6bea6cd"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1697,
+                "line": 1899,
                 "line_sha256": "50fcd678599a4c79094d9f461d165f0011c274312b55fe8682f3f2735e119d90"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2038,
+                "line": 2240,
                 "line_sha256": "6651436a8572ce6a8000402df4974ce591f482d60d75fe68e554bb6cf9df1f19"
               },
               {
