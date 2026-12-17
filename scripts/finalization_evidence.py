@@ -713,9 +713,12 @@ def split_binding_provenance(note: str) -> tuple[str, str | None]:
 PROVENANCE_DECISION = re.compile(r'decision=([0-9a-f]{32})(?: revision=([0-9a-f]{40}))?$')
 
 
-def retroactive_decision_used_elsewhere(root: Path, task: Path, decision: str) -> bool:
-    """Whether a journal of another task already holds the decision id (single use)."""
+def retroactive_decision_used_elsewhere(root: Path, task: Path, decision: str, *, records: bool = False) -> bool:
+    """Whether a journal (and, for record-backed checks, a record) of another task already holds the decision id."""
     from finalization_archive import all_journals
+
+    if records and other_record_holds_decision(root, task, decision):
+        return True
 
     try:
         journals = all_journals(root)
@@ -727,6 +730,28 @@ def retroactive_decision_used_elsewhere(root: Path, task: Path, decision: str) -
             return True
         if Path(str(journal.get('task_original', ''))).name != task.name and any(
                 isinstance(row, dict) and row.get('decision') == decision for row in rows):
+            return True
+    return False
+
+
+def other_record_holds_decision(root: Path, task: Path, decision: str) -> bool:
+    """Whether the record of any other task holds the decision id; an unreadable record fails closed."""
+    import finalization_record
+
+    directory = Path(root) / finalization_record.RECORD_DIR
+    try:
+        names = sorted(directory.glob('*.json')) if directory.is_dir() else []
+    except OSError:
+        return True
+    for path in names:
+        if path.name.startswith('.') or path.stem == task.name:
+            continue
+        try:
+            document = cached_record(path, path.stem)
+        except Refusal:
+            return True
+        if any(isinstance(row, dict) and row.get('decision') == decision
+               for row in document['retroactive_bindings']):
             return True
     return False
 
@@ -749,7 +774,7 @@ def revision_in_integration(root: Path, state: str, leaves: list[dict], snapshot
 def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dict, entries: list[str],
                                    binding: str, provenance: str, evidence: dict | None, *,
                                    snapshot: dict | None = None, leaves: list[dict] | None = None,
-                                   persisted: bool = False) -> bool:
+                                   persisted: bool = False, records: bool = False) -> bool:
     """Fail-closed authorization of a suffixed binding by one valid, unused owner decision.
 
     Persisted decisions come from a finalization journal, which recorded the observation time
@@ -791,7 +816,7 @@ def retroactive_binding_authorized(root: Path, task: Path, state: str, item: dic
                 return False
         except Refusal:
             return False
-    return not retroactive_decision_used_elsewhere(root, task, identifier)
+    return not retroactive_decision_used_elsewhere(root, task, identifier, records=records)
 
 
 def persisted_decisions(root: Path, task: Path) -> dict:
@@ -864,13 +889,10 @@ RECORD_READS: dict[tuple[str, int, int], dict] = {}
 RECORD_REFUSAL = 'composite-incomplete'
 
 
-def completed_record(root: Path, task: Path) -> dict | None:
-    """The record of a completed task, read once per file state; None when no record exists."""
+def cached_record(path: Path, task_name: str) -> dict:
+    """One record, read once per file state."""
     import finalization_record
 
-    path = finalization_record.record_path(root, task.name)
-    if not (path.exists() or path.is_symlink()):
-        return None
     try:
         status = path.stat()
     except OSError as error:
@@ -878,10 +900,71 @@ def completed_record(root: Path, task: Path) -> dict | None:
     key = (str(path), status.st_mtime_ns, status.st_size)
     if key not in RECORD_READS:
         try:
-            RECORD_READS[key] = finalization_record.read_record(path, task.name)[0]
+            RECORD_READS[key] = finalization_record.read_record(path, task_name)[0]
         except Refusal as error:
             raise Refusal(RECORD_REFUSAL, error.reason) from error
     return RECORD_READS[key]
+
+
+def completed_record(root: Path, task: Path) -> dict | None:
+    """The record of a completed task, read once per file state; None when no record exists."""
+    import finalization_record
+
+    path = finalization_record.record_path(root, task.name)
+    if not (path.exists() or path.is_symlink()):
+        return None
+    return cached_record(path, task.name)
+
+
+def with_cause(reason: str, cause: str | None) -> str:
+    """The reason with its probed cause appended when one was found."""
+    return reason if cause is None else f'{reason}: {cause}'
+
+
+def journal_record_conflict(root: Path, task: Path, document: dict) -> None:
+    """Refuse when a local journal of the task holds retroactive rows that differ from the record's rows."""
+    import finalization_record
+    from finalization_archive import all_journals
+
+    try:
+        journals = all_journals(root)
+    except Refusal:
+        return
+
+    def rows(values: list) -> set[str]:
+        return {json.dumps({key: value for key, value in row.items() if key != 'project_root'}, sort_keys=True)
+                for row in values if isinstance(row, dict)}
+
+    for path, journal in journals:
+        if Path(str(journal.get('task_original', ''))).name != task.name:
+            continue
+        held = journal.get('retroactive_bindings')
+        if not isinstance(held, list) or not held:
+            continue
+        if rows(held) != rows(document['retroactive_bindings']):
+            raise Refusal(RECORD_REFUSAL, 'Retroactive rows of the journal ' + str(path)
+                          + ' differ from the record ' + str(finalization_record.record_path(root, task.name)))
+
+
+def retroactive_cause(root: Path, task: Path, state: str, leaves: list[dict], revision: str | None,
+                      decision: str | None) -> str | None:
+    """The named cause of a refused record-backed retroactive row, probed apart from the unchanged predicate."""
+    if revision is not None and SHA.fullmatch(revision):
+        try:
+            owners = {(spec['path'], spec['base_branch'])
+                      for spec in repository_specs(root, state, leaves, require_base=False)}
+            if len(owners) == 1:
+                path, base = next(iter(owners))
+                repo = Path(path)
+                if commit(repo, revision) != revision:
+                    return f'commit {revision} is not in the checkout'
+                if base is None or commit(repo, 'refs/heads/' + valid_branch(repo, base)) is None:
+                    return f'base branch {base} is missing from the checkout'
+        except Refusal:
+            pass
+    if decision is not None and retroactive_decision_used_elsewhere(root, task, decision, records=True):
+        return f'decision {decision} is already used by another task'
+    return None
 
 
 def record_composite_journal(items: list[dict], document: dict) -> dict:
@@ -931,7 +1014,8 @@ def record_decisions(root: Path, document: dict) -> dict:
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
                              native: bool = False, evidence: dict | None = None,
-                             persisted: bool = False, verified: list[dict] | None = None) -> list[dict]:
+                             persisted: bool = False, verified: list[dict] | None = None,
+                             record_backed: bool = False) -> list[dict]:
     """Verify every composite binding; return the rows of the authorized retroactive ones.
 
     A binding that the journal recorded as verified at prepare is not re-derived from the
@@ -987,15 +1071,20 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                 binding, snapshot = composite_subject(root, task, state, item, indexed, inactive, journal,
                                                       native=native, revision=revision)
             except Refusal as error:
-                raise Refusal('composite-incomplete', unauthorized) from error
+                cause = retroactive_cause(root, task, state, composite_leaves(item, indexed, inactive), revision,
+                                          pinned.group(1)) if record_backed else None
+                raise Refusal('composite-incomplete', with_cause(unauthorized, cause)) from error
         else:
             binding, snapshot = composite_subject(root, task, state, item, indexed, inactive, journal, native=native)
         require(computed == binding,
                 'composite-incomplete', f'Composite {item["id"]} integration evidence is stale')
-        require(provenance is None or retroactive_binding_authorized(
-                    root, task, state, item, entries, binding, provenance, evidence, snapshot=snapshot,
-                    leaves=composite_leaves(item, indexed, inactive), persisted=persisted),
-                'composite-incomplete', unauthorized)
+        leaves = composite_leaves(item, indexed, inactive)
+        if provenance is not None and not retroactive_binding_authorized(
+                root, task, state, item, entries, binding, provenance, evidence, snapshot=snapshot,
+                leaves=leaves, persisted=persisted, records=record_backed):
+            cause = retroactive_cause(root, task, state, leaves, revision, pinned.group(1)) \
+                if record_backed and pinned else None
+            raise Refusal('composite-incomplete', with_cause(unauthorized, cause))
         if provenance is not None:
             accepted.append(accepted_binding_row(root, task, item, binding, provenance, evidence))
         if verified is not None:
@@ -1091,6 +1180,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             if document is not None:
                 journal = record_composite_journal(items, document)
                 decisions = record_decisions(root, document)
+                journal_record_conflict(root, task, document)
                 sources['composite_bindings'] = sources['retroactive_decisions'] = 'record'
             elif persisted:
                 sources['retroactive_decisions'] = 'journal'
@@ -1099,7 +1189,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
                                                        native=native,
                                                        evidence=decisions if document is not None else (
                                                            persisted_decisions(root, task) if persisted else evidence),
-                                                       persisted=persisted, verified=verified)
+                                                       persisted=persisted, verified=verified,
+                                                       record_backed=document is not None)
             except Refusal as error:
                 if missing_record and error.check == 'composite-incomplete':
                     raise Refusal(error.check, error.reason + '; no persisted record exists') from error
