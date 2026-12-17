@@ -158,9 +158,11 @@ marked retroactive binding that keeps finalization fail-closed.
   ` provenance=retroactive decision=[0-9a-f]{32}(?: revision=[0-9a-f]{40})?$`; the text before
   it is the computed binding (five space-separated tokens). `revision=` appears only for a
   branchless composite.
-- Owner decision (new evidence row passed in `--evidence` attestations and copied into the
-  journal's `attestations` by `prepare`, the same channel as existing attestations,
-  `scripts/finalization_evidence.py:1853`):
+- Owner decision (new evidence row passed in `--evidence` attestations; `prepare` does not copy it
+  into the journal's `attestations` dict, which keys one row per kind and demands `source_tips`,
+  but persists its fields in the journal list `retroactive_bindings`, whose entries carry the
+  composite id, decision id, digest and provenance plus the project root, the task name and, for a
+  branchless composite, the revision; see the Change Log, delta D-1):
   `{"kind": "retroactive-binding", "id": <32 lowercase hexadecimal characters>, "project_root": <absolute path>,
   "task_name": <task directory name>,
   "composites": [{"id": <composite id>, "subject_digest": "sha256:<hex>", "revision": <full commit, branchless composites only>}],
@@ -326,7 +328,7 @@ marked retroactive binding that keeps finalization fail-closed.
 - A-02 | Which files the snapshot check scans | Resolved: `templates/spec.md` and specifications numbered 036 or higher | Source: owner decision of 2026-12-15 (check at creation plus marked exceptions) and the need not to fail on existing specifications | Reversible: yes
 - A-03 | Snapshot pattern definition | Resolved: the two patterns of the Terminology table; other phrasings are left to the readiness gate | Source: best practice, smallest reversible check | Reversible: yes
 - A-04 | Revision token form | Resolved: hexadecimal, 7 to 40 characters | Source: revisions recorded in task state use short and full ids | Reversible: yes
-- A-05 | Where the owner decision is stored | Resolved: an evidence attestation row copied into the journal | Source: `scripts/finalization_evidence.py:1853` | Reversible: yes
+- A-05 | Where the owner decision is stored | Resolved: an evidence row passed in `--evidence`, persisted in the journal list `retroactive_bindings` and not in the per-kind `attestations` dict (revised 2026-12-17, delta D-1) | Source: `scripts/finalization_evidence.py:1853` | Reversible: yes
 - A-06 | Native-mode tasks | Resolved: excluded; their digest hashes the working tree, so no revision binding exists | Source: `scripts/finalization_evidence.py:600-604`, `scripts/scoped_verification_engine.py:481-490` | Reversible: yes
 - A-08 | Branchless composites and native-format bindings | Resolved: native-format bindings of branchless composites keep their tree-based subject and are not changed here; only retroactive bindings gain an explicit revision | Source: `scripts/finalization_evidence.py:539-540` | Reversible: yes
 - A-07 | Next ADR number | Resolved: the next unused number after 0047 at delivery time | Source: `.ai/adr/index.md` | Reversible: yes
@@ -356,6 +358,12 @@ marked retroactive binding that keeps finalization fail-closed.
 - Implementation hint: write the characterization test for REQ-02 before any helper change; if it fails, the subject computation must change before REQ-01 can hold.
 - Implementation hint: new tests join the coverage baseline through the runner's baseline procedure.
 - Task 029 is the first consumer. Its composites are branchless, so the owner names a commit for each (the integrated main commit recorded for its delivery is the natural candidate); they then receive retroactive bindings after the owner approves them, and its snapshot or measurement criteria are recorded in the task as pinned or measured, not re-run.
+
+## Change Log
+
+| Date | Task | Delta | Class | Edit | Source |
+|---|---|---|---|---|---|
+| 2026-12-17 | task-036-delivery-bound-acceptance-evidence | D-1 | implemented-differently | Data Model owner decision paragraph and A-05 revised: the decision is persisted in the journal list `retroactive_bindings` (entries add project root, task name and revision) instead of being copied into the journal `attestations` dict; REQ-16, REQ-13 and single-use semantics unchanged | Task state `### Assumptions` (owner decision storage) and `### Decision` (adr 0048); implementation in `scripts/phase-finalize.py` (retroactive-binding rows skipped by `accept_attestations`) and `scripts/finalization_evidence.py` (`record_decisions`) |
 
 ## Readiness Checklist
 

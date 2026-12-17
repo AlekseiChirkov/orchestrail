@@ -580,3 +580,9 @@ None
 None
 ### Optional
 None
+
+## Spec Sync
+sync: complete
+synced_at: 2026-12-17T17:43:28+06:00
+deltas: 1 (implemented-differently: 1, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/completed/036-delivery-bound-acceptance-evidence.md
