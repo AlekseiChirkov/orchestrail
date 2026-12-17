@@ -1017,7 +1017,7 @@ in top-level rules; no historical or optional reference substitutes for these ob
 | Family | Scoped owners |
 |---|---|
 | Phase control | `contract-phase-control` remains always-on. `contract-workflow-context`, `contract-execution-control`, `contract-flow-tiers` and `contract-finalization-state` apply at their declared workflow boundaries. |
-| Git operations | `contract-git-branches`, `contract-git-commits`, `contract-git-publication`, `contract-git-repositories`, `contract-git-finalization` and `contract-git-enforcement` define the unchanged operation contracts. |
+| Git operations | `contract-git-branches`, `contract-git-commits`, `contract-git-publication`, `contract-git-repositories`, `contract-git-finalization`, `contract-git-finalization-evidence` and `contract-git-enforcement` define the unchanged operation contracts. |
 | Logging | `procedure-run-log`, `contract-run-log-routing`, `contract-run-log-values`, `contract-run-log-writes`, `contract-run-log-intervals` and `procedure-run-log-lint` separate caller routing from producer and historical-reader behavior. `contract-hook-evidence` and `contract-hook-ownership` preserve native evidence and checkpoint ownership. |
 | Task state | `contract-task-description`, `contract-task-plan`, `contract-state-progress`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` and `contract-spec-phases` define descriptions, plans and progress. `contract-project-files` and `contract-project-state` cover project knowledge. |
 | Model requests | `contract-model-selection` loads `contract-model-guidance`, `contract-model-reasoning` and `contract-task-plan` before resolving supported requests. |

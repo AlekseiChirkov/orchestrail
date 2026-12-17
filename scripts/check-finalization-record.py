@@ -214,7 +214,7 @@ class RecordFinishChecks(_BaseFixture):
 
     def test_record_is_written_before_the_completion_marker_appears(self) -> None:
         archived = self.finish_ready()
-        phase = load('phase_finalize_under_test', 'phase-finalize.py')
+        phase = load('phase_finalize_under_test', _fixtures.HELPER.name)
         import finalization_record as module
 
         journal = json.loads(Path(archived['journal_path']).read_text())
@@ -234,7 +234,7 @@ class RecordFinishChecks(_BaseFixture):
 
     def test_record_rows_come_from_the_journal_without_the_project_root(self) -> None:
         archived = self.finish_ready()
-        phase = load('phase_finalize_rows', 'phase-finalize.py')
+        phase = load('phase_finalize_rows', _fixtures.HELPER.name)
         journal = json.loads(Path(archived['journal_path']).read_text())
         journal['composite_bindings'] = [dict(COMPOSITE[0])]
         journal['retroactive_bindings'] = [dict(RETRO[0], task_name=self.task.name, project_root=str(self.root))]
@@ -741,7 +741,7 @@ class RecordBackedRetroactiveGuards(RecordBackedRetroactiveChecks):
             'task_current': str(original), 'spec_original': str(root / '.ai/specs/delivery.md'),
             'spec_current': str(root / '.ai/specs/delivery.md'), 'snapshot_path': str(path.parent / 'snapshot'),
             'repositories': [], 'actions': [],
-            'authorization': {'invocation': 'phase-finalize', 'task_path': str(original), 'cleanup': True},
+            'authorization': {'invocation': _fixtures.HELPER.stem, 'task_path': str(original), 'cleanup': True},
             'retroactive_bindings': [{'composite': 'T-02', 'decision': self.record_row_decision(root),
                                       'subject_digest': 'sha256:' + 'e' * 64}]}))
 
@@ -752,7 +752,7 @@ class RecordBackedRetroactiveGuards(RecordBackedRetroactiveChecks):
         self.refused(self.state_of(clone))
 
 
-HELPER = SCRIPTS / 'phase-finalize.py'
+HELPER = _fixtures.HELPER
 
 
 class RecordExportChecks(RecordBackedRetroactiveChecks):
@@ -989,12 +989,66 @@ class RecordExportChecks(RecordBackedRetroactiveChecks):
             self.assertEqual([], list(Path(outside).iterdir()))
 
 
+REPO = SCRIPTS.parent
+
+
+class RecordDocumentationChecks(unittest.TestCase):
+    """Smoke level: the record is defined once in the rule, decided in an indexed record, and inventoried."""
+
+    ADR = REPO / '.ai/adr/0049-finalization-record-trust-model.md'
+
+    def rule(self) -> str:
+        return (REPO / 'rules/contract-git-finalization.md').read_text(encoding='utf-8')
+
+    def test_doc_rule_defines_the_record_once_under_one_heading(self) -> None:
+        headings = re.findall(r'(?m)^## Finalization record\s*$', self.rule())
+        self.assertEqual(len(headings), 1, 'the rule must hold exactly one record definition section')
+
+    def test_doc_rule_section_states_path_precedence_active_task_and_export_gate(self) -> None:
+        text = self.rule()
+        match = re.search(r'(?ms)^## Finalization record\s*$(.*?)(?=^## |\Z)', text)
+        self.assertIsNotNone(match, 'record definition section is missing')
+        section = match.group(1)
+        for needle in ('.ai/finalization-records/<task-name>.json', 'immutable', 'journal',
+                       'retroactive', 'active', '--authorize', 'closure'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, section)
+        self.assertLess(section.lower().index('record'), section.lower().index('journal'))
+
+    def test_doc_rule_text_carries_no_planning_identifier(self) -> None:
+        text = self.rule()
+        self.assertIsNone(re.search(r'\bT-\d{2}\b|\bADR-\d{4}\b|\.ai/tasks/|\bspec(?:ification)? 0\d\d\b', text))
+
+    def test_doc_adr_exists_with_required_sections_and_is_indexed_once(self) -> None:
+        self.assertTrue(self.ADR.is_file(), 'the trust-model decision record is missing')
+        body = self.ADR.read_text(encoding='utf-8')
+        for heading in ('Context', 'Decision', 'Alternatives', 'Consequences'):
+            with self.subTest(heading=heading):
+                self.assertRegex(body, r'(?mi)^##+ .*' + heading)
+        index = (REPO / '.ai/adr/index.md').read_text(encoding='utf-8')
+        rows = [line for line in index.splitlines() if '0049-finalization-record-trust-model.md' in line]
+        self.assertEqual(len(rows), 1, 'the index must hold exactly one line for the decision record')
+        self.assertRegex(rows[0], r'^\| 0049 \| .+ \| Accepted \| \d{4}-\d{2}-\d{2} \| \[')
+
+    def test_doc_architecture_names_the_record_module_and_the_record_path(self) -> None:
+        text = (REPO / '.ai/memory/architecture.md').read_text(encoding='utf-8')
+        self.assertIn('scripts/finalization_record.py', text)
+        self.assertIn('.ai/finalization-records/', text)
+
+    def test_doc_architecture_inventory_matches_the_script_counts(self) -> None:
+        text = (REPO / '.ai/memory/architecture.md').read_text(encoding='utf-8')
+        counts = re.search(r'(\d+) shell and (\d+) Python files', text)
+        self.assertIsNotNone(counts)
+        actual = [len(list((REPO / 'scripts').glob(pattern))) for pattern in ('*.sh', '*.py')]
+        self.assertEqual([int(value) for value in counts.groups()], actual)
+
+
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     """Only this suite's own classes and tests; the inherited fixture suite is not re-run."""
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(RecordModuleChecks))
     for case in (RecordFinishChecks, RecordBackedValidatorChecks, RecordBackedRetroactiveChecks,
-                 RecordBackedRetroactiveGuards, RecordExportChecks):
+                 RecordBackedRetroactiveGuards, RecordExportChecks, RecordDocumentationChecks):
         for name in loader.getTestCaseNames(case):
             if name in case.__dict__:
                 suite.addTest(case(name))

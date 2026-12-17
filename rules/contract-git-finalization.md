@@ -39,39 +39,33 @@ This narrow verified exception takes precedence over the deletion and unverified
 fallback rows below. The planned temporary child-branch exception is a separate feature.
 Original Git audit-field ownership remains with `/spec-run` and `/restack`.
 
-## Delivery-bound acceptance evidence
+## Finalization record
 
-Finalization accepts integration evidence bound to the recorded revision and never
-re-runs an acceptance criterion; the helper starts only `git` subprocesses. A composite
-with `branch:` has a recorded revision (its combined tip, or its delivery commits once
-integrated), so later integration commits leave its subject digest unchanged.
+A finalization record is the one tracked copy of a task's persisted binding rows, at
+`.ai/finalization-records/<task-name>.json` outside the archived task directory, so a
+completed task validates the same way in any checkout. Fields: `schema_version` (1),
+`task_name`, `origin` (`finish` or `exported`), `journal_revision` and `recorded_at`
+(informational), `composite_bindings` (`{composite, binding[, retroactive]}`) and
+`retroactive_bindings` (journal decision rows without `project_root`).
 
-The last `verification: integration <id>` note decides. Without a provenance suffix it
-must equal the binding computed from the recorded revision; with the suffix
-` provenance=retroactive decision=<id>[ revision=<full commit>]` the preceding text must
-equal that binding and an owner decision must authorize it. A later suffix-less note
-supersedes a retroactive one. Blocks use `composite-incomplete` with the reason
-`lacks current integration evidence` (no binding), `integration evidence is stale`
-(digest differs) or `retroactive binding is not authorized`.
+`finish` writes the record before the completion marker and fails, leaving the marker
+unset, when the write fails. A record is immutable: equal rows leave the bytes unchanged,
+different rows are refused; creation is atomic and never replaces a file. The helper
+reports the path as untracked and runs no Git write.
 
-Retroactive binding needs `integration-validation: complete`, `rollup: done`, a latest note
-beginning `integration validation passed`, no binding of its own, no review marker
-(`verification: review` or `verification: withdrawn`) anywhere in the state, and an owner
-decision. A task in native mode is never eligible. A composite without `branch:` also needs
-a decision naming a full commit reachable from the integration branch and equal to or
-descending from its recorded base, and exactly one owning repository.
+For a completed task the record supplies composite bindings and retroactive decisions;
+without one the journal does; with neither a binding fails with "no persisted record
+exists". A recorded binding is not re-derived from the tree. A recorded retroactive row is
+checked at its pinned revision, its `task_name` equals the directory name and no machine
+path is compared; a decision id held by another task is refused, and a local journal whose
+retroactive rows differ from the record's is refused naming both. Rows must equal the last
+integration note. An unreadable record is refused. An active task ignores any record.
 
-The decision is an `attestations` row of the evidence JSON, written after owner
-confirmation: `{"kind": "retroactive-binding", "id": <32 hex>, "project_root", "task_name",
-"composites": [{"id", "subject_digest", "revision"}], "observed_at", "provenance"}`;
-`revision` only without `branch:`. It binds the project root and task name, so it survives
-archival. Its single use is enforced: a decision id found in a journal of another task name is rejected;
-the same task may repeat it. Accepted bindings are listed in `retroactive_bindings` of
-`inspect` and `prepare`.
+`export-record <task> --root <root> --journal <path> --authorize` writes an `exported`
+record from an earlier journal; the owner's `--authorize` attests the journal is genuine.
+It refuses another task's or incomplete journal, no rows, or rows differing from the notes.
 
-`prepare` persists each verified binding in the journal list `composite_bindings`; later
-commands for that task accept a note equal to it, and a matching `retroactive_bindings` row
-replaces the decision evidence, instead of re-hashing the changed tree. A mismatch fails closed.
+Delivery closure takes the record path and SHA-256 from the `finalization_record` field of the
+`finish` result, adds the file and refuses on a digest mismatch.
 
-The archive audit applies the same rules to persisted journal rows. Anything else fails
-closed. This policy grants no deletion authority.
+Integration evidence bound to the recorded revision: `contract-git-finalization-evidence`.
