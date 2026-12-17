@@ -1,0 +1,26 @@
+{
+  "composite_bindings": [
+    {
+      "binding": "verification: integration T-01 subject_digest=sha256:86bbaf67c69c1b49e3754f526badc87592498a60e401cc760f07057ecfed7583 active_children=T-01a,T-01b",
+      "composite": "T-01"
+    },
+    {
+      "binding": "verification: integration T-02 subject_digest=sha256:6fc0fca5bc0c6635ebf686d846ea480e3ef2fae1f6cc85fb4187c79ecf123608 active_children=T-02a,T-02b",
+      "composite": "T-02"
+    },
+    {
+      "binding": "verification: integration T-03 subject_digest=sha256:2cf23f6728925aac51e36a3b2b5f913dd765d6a13aa8bf7fab654fbe54d58c13 active_children=T-03a,T-03b,T-03c,T-03d",
+      "composite": "T-03"
+    },
+    {
+      "binding": "verification: integration T-04 subject_digest=sha256:7af992aeeda0422bab2754127a9b5bb1846fc84e290246314f2d5d05a0816656 active_children=T-04a,T-04b,T-04c",
+      "composite": "T-04"
+    }
+  ],
+  "journal_revision": "352d8e2794d2f5bc350b41bfccb1debb03fe551c0be3f02d867d63d144e9c335",
+  "origin": "exported",
+  "recorded_at": "2026-12-17T11:40:11.054548+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "task-036-delivery-bound-acceptance-evidence"
+}
