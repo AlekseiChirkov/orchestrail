@@ -1,0 +1,23 @@
+.ai/memory/progress.md
+  s_39c0f907f0a353::t_d4747f20608372 530-531
+.ai/memory/state.md
+  s_39c0f907f0a353::t_f036a92079ee07 41
+.ai/specs/039-reproducible-completed-task-verification.md
+  s_39c0f907f0a353::t_73cb08f1df68a0 1-6,238-239,261,266-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45e4a7da838861624f87e77f9de76a17abf6e658",
+  "prompts": {},
+  "sessions": {
+    "s_39c0f907f0a353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2272e787-a3de-4106-bc26-4923a4387ac5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
