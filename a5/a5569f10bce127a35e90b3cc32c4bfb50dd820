@@ -1,0 +1,21 @@
+.ai/finalization-records/task-029-test-suite-optimization.json
+  s_39c0f907f0a353::t_55b42c75e9ae8c 1-50
+.ai/finalization-records/task-036-delivery-bound-acceptance-evidence.json
+  s_39c0f907f0a353::t_e7bd346d86dcb6 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5a5569f10bce127a35e90b3cc32c4bfb50dd820",
+  "prompts": {},
+  "sessions": {
+    "s_39c0f907f0a353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2272e787-a3de-4106-bc26-4923a4387ac5",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
