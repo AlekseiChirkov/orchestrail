@@ -9,6 +9,7 @@ Recovery verification initializes/writes only disposable isolated temporary Git 
 CLI (one JSON object on stdout, exit 0 success / 1 blocked / 2 usage):
   phase-finalize.py inspect TARGET --root ROOT [--evidence JSON] [--relocation-evidence FILE] [--dry-run]
   pre-review TARGET --root ROOT [--evidence JSON]
+  export-record COMPLETED_TASK --root ROOT --journal FILE --authorize   (record for an earlier task)
   inspect ARCHIVED_TASK --root ROOT --completed-phase-history [--dry-run]
   phase-finalize.py prepare|attempt|record|knowledge|archive|finish TARGET --root ROOT
       [--evidence JSON] --authorize --expected-revision absent|SHA256 [--dry-run]
@@ -280,6 +281,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 from pathlib import Path
 import re
 import sys
@@ -553,6 +555,42 @@ def finish(journal: dict, root: Path, task: Path, spec: Path) -> None:
     return written
 
 
+def export_record(root: Path, task: Path, journal_file: Path) -> dict:
+    """Write an exported record for a completed task from the rows of the named journal."""
+    from finalization_evidence import unused_record_rows, validation
+
+    require(task.parent == root / '.ai/tasks/completed' and task.is_dir() and (task / 'state.md').is_file(),
+            'task-invalid', 'Export needs a completed task directory under the project root')
+    journal_file = Path(journal_file)
+    if not journal_file.is_absolute():
+        journal_file = root / journal_file
+    journal_file = safe_path(journal_file, root)
+    require(journal_file.is_file(), 'journal-unreadable', f'Journal is not a readable file: {journal_file}')
+    data = journal_file.read_bytes()
+    try:
+        journal = json.loads(data)
+    except ValueError as error:
+        raise Refusal('journal-unreadable', f'Journal is not valid JSON: {journal_file}: {error}') from error
+    require(isinstance(journal, dict), 'journal-unreadable', f'Journal is not an object: {journal_file}')
+    require(Path(str(journal.get('task_original', ''))).name == task.name, 'journal-foreign',
+            f'Journal belongs to another task: {journal.get("task_original")}')
+    require(journal.get('complete') is True, 'journal-incomplete', 'Journal is not complete')
+    composite, retroactive = finalization_record.rows_from_journal(journal)
+    require(composite or retroactive, 'journal-rows-missing',
+            'Journal holds no composite or retroactive rows to export')
+    record = finalization_record.build_record(task.name, 'exported', finalization_record.journal_revision(data),
+                                              composite, retroactive)
+    # The rows must satisfy the validator's row checks against the task's notes before anything is written.
+    validation(text(task / 'state.md'), task, archive_audit=True, record=record)
+    unused = unused_record_rows(text(task / 'state.md'), record)
+    require(not unused, 'composite-incomplete', 'Journal rows not used by the task notes: ' + ', '.join(unused))
+    written = finalization_record.write_record(root, record)
+    relative = str(written.path.relative_to(root))
+    return {'schema_version': 1, 'command': 'export-record', 'status': 'exported' if written.created else 'unchanged',
+            'failures': [], 'finalization_record': {'path': relative, 'sha256': written.sha256},
+            'untracked_files': [relative] if written.created else []}
+
+
 def response(command: str, status: str, root: Path, task: Path, spec: Path, path: Path,
              current: dict, journal: dict | None = None, receipts: list[str] | None = None) -> dict:
     original_task = Path(journal['task_original']) if journal else root / '.ai/tasks/todo' / task.name if task.parent.name == 'completed' else task
@@ -631,6 +669,11 @@ def reconcile_knowledge_input(command: str, dry_run: bool, root: Path, task: Pat
 def execute(args: argparse.Namespace) -> dict:
     root = safe_path(Path(args.root))
     require(root.is_dir(), 'root-invalid', 'Explicit project root does not exist')
+    if args.command == 'export-record':
+        require(args.authorize, 'authorization-required', 'export-record requires --authorize from the owner')
+        require(args.journal is not None, 'journal-required', 'export-record requires --journal')
+        target = Path(args.target)
+        return export_record(root, safe_path(target if target.is_absolute() else root / target, root), Path(args.journal))
     selected = Path(args.target)
     if args.completed_phase_history:
         require(args.command == 'inspect' and not args.authorize and args.expected_revision is None,
@@ -757,13 +800,14 @@ def execute(args: argparse.Namespace) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('inspect', 'pre-review', 'prepare', 'attempt', 'record', 'knowledge', 'archive', 'finish'))
+    parser.add_argument('command', choices=('inspect', 'pre-review', 'prepare', 'attempt', 'record', 'knowledge', 'archive', 'finish', 'export-record'))
     parser.add_argument('target')
     parser.add_argument('--root', required=True)
     parser.add_argument('--evidence')
     parser.add_argument('--relocation-evidence', action='append')
     parser.add_argument('--completed-phase-history', action='store_true')
     parser.add_argument('--authorize', action='store_true')
+    parser.add_argument('--journal')
     parser.add_argument('--expected-revision')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()

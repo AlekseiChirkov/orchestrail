@@ -995,6 +995,23 @@ def record_composite_journal(items: list[dict], document: dict) -> dict:
     return {'composite_bindings': kept}
 
 
+def unused_record_rows(state: str, document: dict) -> list[str]:
+    """Rows of a record that no composite's latest integration note uses; they are never accepted silently."""
+    unsuffixed: set[str] = set()
+    suffixed: set[str] = set()
+    for item in blocks(state):
+        if not item['composite']:
+            continue
+        bindings = [entry for entry in note_entries(item) if entry.startswith('verification: integration ')]
+        if bindings:
+            (unsuffixed if split_binding_provenance(bindings[-1])[1] is None else suffixed).add(item['id'])
+    unused = [f'composite row {row.get("composite")}' for row in document['composite_bindings']
+              if row.get('composite') not in unsuffixed | suffixed]
+    unused += [f'retroactive row {row.get("composite")}' for row in document['retroactive_bindings']
+               if row.get('composite') not in suffixed]
+    return unused
+
+
 def record_decisions(root: Path, document: dict) -> dict:
     """Decision rows of a record, in the shape that persisted_decisions returns."""
     grouped: dict[str, dict] = {}
@@ -1094,7 +1111,8 @@ def check_composite_bindings(root: Path, task: Path, state: str,
 
 def validation_details(state: str, task: Path, *, canonical: bool,
                        before_completion: bool, archive_audit: bool, journal: dict | None = None,
-                       local_native: bool = False, evidence: dict | None = None) -> dict:
+                       local_native: bool = False, evidence: dict | None = None,
+                       record: dict | None = None) -> dict:
     phases = section(state, '## Phases')
     for phase in ('execution', 'validation'):
         expected = 'in-progress' if before_completion and phase == 'validation' else 'complete'
@@ -1174,7 +1192,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             persisted = archive_audit and evidence is None
             completed = (archive_audit and journal is None and evidence is None
                          and task.parent.parts[-3:] == ('.ai', 'tasks', 'completed'))
-            document = completed_record(root, task) if completed else None
+            document = (record if record is not None else completed_record(root, task)) if completed else None
             missing_record = completed and document is None
             decisions = None
             if document is not None:
@@ -1234,11 +1252,13 @@ def validation_details(state: str, task: Path, *, canonical: bool,
 
 def validation(state: str, task: Path, *, canonical: bool = False,
                before_completion: bool = False, archive_audit: bool = False, journal: dict | None = None,
-               local_native: bool = False, evidence: dict | None = None) -> dict:
+               local_native: bool = False, evidence: dict | None = None,
+               record: dict | None = None) -> dict:
+    """Validate a task's recorded evidence; `record` stands in for the stored record of a completed task."""
     try:
         return validation_details(state, task, canonical=canonical, before_completion=before_completion,
                                   archive_audit=archive_audit, journal=journal, local_native=local_native,
-                                  evidence=evidence)
+                                  evidence=evidence, record=record)
     except Refusal as error:
         raise Refusal(error.check, f'{task / "state.md"}: {error.reason}') from error
 
