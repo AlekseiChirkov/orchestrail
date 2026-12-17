@@ -854,6 +854,80 @@ def persisted_retroactive_row(journal: dict | None, item: dict, binding: str, pr
     return rows[0] if len(rows) == 1 else None
 
 
+def note_entries(item: dict) -> list[str]:
+    """The trimmed note entries of one progress block, in the order they were written."""
+    notes = re.findall(r'^  notes:([^\n]*)((?:\n {4}[^\n]*)*)', item['body'], re.M)
+    return [entry.strip() for header, body in notes for entry in re.split(r'[;\n]', header + body)]
+
+
+RECORD_READS: dict[tuple[str, int, int], dict] = {}
+RECORD_REFUSAL = 'composite-incomplete'
+
+
+def completed_record(root: Path, task: Path) -> dict | None:
+    """The record of a completed task, read once per file state; None when no record exists."""
+    import finalization_record
+
+    path = finalization_record.record_path(root, task.name)
+    if not (path.exists() or path.is_symlink()):
+        return None
+    try:
+        status = path.stat()
+    except OSError as error:
+        raise Refusal(RECORD_REFUSAL, f'record is unreadable: {path}: {error}') from error
+    key = (str(path), status.st_mtime_ns, status.st_size)
+    if key not in RECORD_READS:
+        try:
+            RECORD_READS[key] = finalization_record.read_record(path, task.name)[0]
+        except Refusal as error:
+            raise Refusal(RECORD_REFUSAL, error.reason) from error
+    return RECORD_READS[key]
+
+
+def record_composite_journal(items: list[dict], document: dict) -> dict:
+    """A journal holding only the record's unsuffixed composite rows.
+
+    A composite whose latest note names a retroactive decision is checked through that
+    decision only: its composite row is left out and a missing decision row is refused.
+    A composite without a decision never falls back to the current tree.
+    """
+    rows = [row for row in document['composite_bindings'] if isinstance(row, dict)]
+    retroactive = [row for row in document['retroactive_bindings'] if isinstance(row, dict)]
+    kept: list[dict] = []
+    for item in items:
+        if not item['composite']:
+            continue
+        bindings = [entry for entry in note_entries(item) if entry.startswith('verification: integration ')]
+        if not bindings:
+            continue
+        _, provenance = split_binding_provenance(bindings[-1])
+        own = [row for row in rows if row.get('composite') == item['id']]
+        if provenance is not None:
+            require(any(row.get('composite') == item['id'] for row in retroactive), 'composite-incomplete',
+                    f'Composite {item["id"]} retroactive binding is not authorized')
+            continue
+        require(own and not any(row.get('retroactive') for row in own), 'composite-incomplete',
+                f'Composite {item["id"]} has no unsuffixed binding in its record')
+        kept.extend(own)
+    return {'composite_bindings': kept}
+
+
+def record_decisions(root: Path, document: dict) -> dict:
+    """Decision rows of a record, in the shape that persisted_decisions returns."""
+    grouped: dict[str, dict] = {}
+    for row in document['retroactive_bindings']:
+        if not isinstance(row, dict) or not isinstance(row.get('decision'), str):
+            continue
+        entry = grouped.setdefault(row['decision'], {
+            'kind': 'retroactive-binding', 'id': row['decision'], 'project_root': str(root),
+            'task_name': row.get('task_name'), 'provenance': row.get('provenance'), 'composites': []})
+        if (entry['task_name'], entry['provenance']) != (row.get('task_name'), row.get('provenance')):
+            entry['id'] = None
+        entry['composites'].append({'id': row.get('composite'), 'subject_digest': row.get('subject_digest'),
+                                    'revision': row.get('revision')})
+    return {'attestations': [entry for entry in grouped.values() if entry['id'] is not None]}
+
+
 def check_composite_bindings(root: Path, task: Path, state: str,
                              items: list[dict], inactive: set[str], journal: dict | None = None, *,
                              native: bool = False, evidence: dict | None = None,
@@ -874,8 +948,7 @@ def check_composite_bindings(root: Path, task: Path, state: str,
                 'composite-incomplete', f'Composite {item["id"]} integration has not passed')
         require(field(item['body'], 'blocker') == 'none', 'composite-incomplete',
                 f'Composite {item["id"]} has an unresolved integration blocker')
-        notes = re.findall(r'^  notes:([^\n]*)((?:\n {4}[^\n]*)*)', item['body'], re.M)
-        entries = [entry.strip() for header, body in notes for entry in re.split(r'[;\n]', header + body)]
+        entries = note_entries(item)
         review_prefix = f'verification: review {item["id"]} integration '
         latest_review = next((entry for entry in reversed(entries) if entry.startswith(review_prefix)), None)
         require(latest_review != review_prefix + 'none — blocked', 'composite-incomplete',
@@ -981,6 +1054,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
     native = False
     retroactive: list[dict] = []
     verified: list[dict] = []
+    sources = {'composite_bindings': 'tree', 'retroactive_decisions': 'journal'}
     if flow == 'full':
         fixes = section(state, '## Fix-Tasks')
         require(field(fixes, 'fixes-created') == 'complete', 'validation-evidence-missing', 'Fix creation is incomplete')
@@ -1009,10 +1083,27 @@ def validation_details(state: str, task: Path, *, canonical: bool,
             native = ((before_completion or local_native) and task.parent.parts[-3:] == ('.ai', 'tasks', 'todo')
                       and native_composite_root(root, state, items))
             persisted = archive_audit and evidence is None
-            retroactive = check_composite_bindings(root, task, state, items, inactive, journal,
-                                                   native=native,
-                                                   evidence=persisted_decisions(root, task) if persisted else evidence,
-                                                   persisted=persisted, verified=verified)
+            completed = (archive_audit and journal is None and evidence is None
+                         and task.parent.parts[-3:] == ('.ai', 'tasks', 'completed'))
+            document = completed_record(root, task) if completed else None
+            missing_record = completed and document is None
+            decisions = None
+            if document is not None:
+                journal = record_composite_journal(items, document)
+                decisions = record_decisions(root, document)
+                sources['composite_bindings'] = sources['retroactive_decisions'] = 'record'
+            elif persisted:
+                sources['retroactive_decisions'] = 'journal'
+            try:
+                retroactive = check_composite_bindings(root, task, state, items, inactive, journal,
+                                                       native=native,
+                                                       evidence=decisions if document is not None else (
+                                                           persisted_decisions(root, task) if persisted else evidence),
+                                                       persisted=persisted, verified=verified)
+            except Refusal as error:
+                if missing_record and error.check == 'composite-incomplete':
+                    raise Refusal(error.check, error.reason + '; no persisted record exists') from error
+                raise
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)
         progress_plan_ids = {identifier: fix_plan_ids.get(identifier, identifier) for identifier in indexed}
         require(items, 'validation-evidence-missing', 'Full flow has no progress evidence')
@@ -1047,7 +1138,7 @@ def validation_details(state: str, task: Path, *, canonical: bool,
     return {'flow': flow, 'source': 'recorded task contract/review/TDD evidence; no tests rerun',
             'fresh_tests': False, 'requires_final_receipt': bool(verification) or not legacy,
             'recorded_verification': verification, 'retroactive_bindings': retroactive,
-            'composite_bindings': verified}
+            'composite_bindings': verified, 'row_sources': sources}
 
 
 def validation(state: str, task: Path, *, canonical: bool = False,
