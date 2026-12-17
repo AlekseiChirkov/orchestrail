@@ -555,11 +555,209 @@ class RecordBackedValidatorChecks(_BaseFixture):
         self.assertEqual('tree', self.details(state)['row_sources']['composite_bindings'])
 
 
+class RecordBackedRetroactiveChecks(RecordBackedValidatorChecks):
+    """Integration level: retroactive rows of a completed task are authorized through the record."""
+
+    OTHER = 'task-other'
+
+    def other_record(self, root: Path, decision: str | None = None, name: str | None = None) -> Path:
+        import finalization_record as module
+
+        row = dict(json.loads(self.record_of(root).read_text())['retroactive_bindings'][0],
+                   task_name=name or self.OTHER)
+        if decision is not None:
+            row['decision'] = decision
+        module.write_record(root, module.build_record(name or self.OTHER, 'finish', 'f' * 64, [], [row]))
+        return module.record_path(root, name or self.OTHER)
+
+    def journal_of(self, root: Path) -> tuple[Path, dict]:
+        from finalization_archive import all_journals
+
+        found = [(path, document) for path, document in all_journals(root)
+                 if Path(document['task_original']).name == self.task.name]
+        self.assertEqual(1, len(found), found)
+        return found[0]
+
+    def edit_journal(self, root: Path, change) -> None:
+        path, document = self.journal_of(root)
+        change(document)
+        path.write_text(json.dumps(document))
+
+    def set_revision(self, root: Path, revision: str) -> None:
+        """Pin the note suffix and the record row to the same revision."""
+        state = self.state_of(root)
+        text = state.read_text()
+        old = json.loads(self.record_of(root).read_text())['retroactive_bindings'][0]['revision']
+        self.assertIn(old, text)
+        state.write_text(text.replace(old, revision))
+        self.edit_record(root, lambda d: d['retroactive_bindings'][0].update(revision=revision))
+
+    def test_retro_record_row_of_a_clean_clone_is_authorized(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+
+    def test_retro_decision_id_held_by_another_tasks_record_is_refused_naming_the_cause(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+        decision = json.loads(self.record_of(clone).read_text())['retroactive_bindings'][0]['decision']
+        self.other_record(clone)
+        self.refused(self.state_of(clone), decision, 'another task')
+
+    def test_retro_decision_id_held_by_another_record_is_refused_in_the_primary_checkout_too(self) -> None:
+        self.finalize(retro=True)
+        self.other_record(self.root)
+        self.refused(self.state_of(self.root), 'another task')
+
+    def test_retro_other_record_with_a_different_decision_does_not_block(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.other_record(clone, decision='c3' * 16)
+        self.passes(self.state_of(clone))
+
+    def test_retro_unreadable_record_of_another_task_fails_closed(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.other_record(clone)
+        self.record_of(clone).with_name(self.OTHER + '.json').write_text('{ not json')
+        self.refused(self.state_of(clone))
+
+    def test_retro_commit_missing_from_the_clone_is_refused_naming_the_commit(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        missing = '0' * 40
+        self.set_revision(clone, missing)
+        self.refused(self.state_of(clone), missing, 'commit')
+
+    def test_retro_base_branch_missing_from_the_clone_is_refused_naming_the_branch(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+        self.git(clone, 'branch', '-m', 'main', 'trunk')
+        self.refused(self.state_of(clone), 'base branch', 'main')
+
+    def test_retro_journal_with_differing_retroactive_rows_is_refused_naming_both_sources(self) -> None:
+        self.finalize(retro=True)
+        state = self.state_of(self.root)
+        self.passes(state)
+        for label, change in (
+                ('provenance differs', lambda d: d['retroactive_bindings'][0].update(provenance='another provenance')),
+                ('digest differs', lambda d: d['retroactive_bindings'][0].update(subject_digest='sha256:' + '0' * 64)),
+                ('extra row', lambda d: d['retroactive_bindings'].append(dict(d['retroactive_bindings'][0], decision='d4' * 16)))):
+            with self.subTest(label):
+                path, original = self.journal_of(self.root)
+                self.edit_journal(self.root, change)
+                self.refused(state, 'journal', 'record')
+                path.write_text(json.dumps(original))
+        self.passes(state)
+
+    def test_retro_naive_synthesis_is_not_used_so_journal_rows_never_stand_in_for_the_record(self) -> None:
+        """The decision rows reach the check through the evidence argument only."""
+        self.finalize(retro=True)
+        clone = self.clone()
+        import finalization_evidence as evidence
+
+        seen: list[dict | None] = []
+        original = evidence.check_composite_bindings
+
+        def observing(*args, **kwargs):
+            seen.append(kwargs.get('evidence'))
+            return original(*args, **kwargs)
+
+        with mock.patch.object(evidence, 'check_composite_bindings', observing):
+            self.details(self.state_of(clone))
+        self.assertEqual(1, len(seen))
+        self.assertEqual([self.record_row_decision(clone)], [row['id'] for row in seen[0]['attestations']])
+
+    def record_row_decision(self, root: Path) -> str:
+        return json.loads(self.record_of(root).read_text())['retroactive_bindings'][0]['decision']
+
+    def test_retro_other_records_are_read_once_per_run_and_only_for_retroactive_tasks(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.other_record(clone, decision='c3' * 16)
+        self.other_record(clone, decision='c4' * 16, name='task-third')
+        import finalization_record as module
+
+        with mock.patch.object(module, 'read_record', wraps=module.read_record) as reader:
+            self.details(self.state_of(clone))
+            self.details(self.state_of(clone))
+        self.assertEqual(3, reader.call_count, 'one read of the own record and of each other record')
+
+    def test_retro_task_without_retroactive_rows_never_reads_another_record(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        import finalization_record as module
+
+        module.write_record(clone, module.build_record(self.OTHER, 'finish', 'f' * 64, [], []))
+        with mock.patch.object(module, 'read_record', wraps=module.read_record) as reader:
+            self.details(self.state_of(clone))
+        self.assertEqual(1, reader.call_count)
+
+
+class RecordBackedRetroactiveGuards(RecordBackedRetroactiveChecks):
+    """Characterization: behavior that already holds and must keep holding; these pass before the change."""
+
+    def test_guard_digest_derived_at_the_pinned_revision_that_differs_from_the_note_is_refused(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+        document = json.loads(self.record_of(clone).read_text())
+        digest = document['retroactive_bindings'][0]['subject_digest']
+        bogus = 'sha256:' + '0' * 64
+        state = self.state_of(clone)
+        state.write_text(state.read_text().replace(digest.split(':', 1)[1], '0' * 64))
+        self.edit_record(clone, lambda d: d['retroactive_bindings'][0].update(subject_digest=bogus))
+        self.refused(state)
+
+    def test_guard_journal_without_retroactive_rows_does_not_conflict(self) -> None:
+        self.finalize(retro=True)
+        self.edit_journal(self.root, lambda d: d.update(retroactive_bindings=[]))
+        self.passes(self.state_of(self.root))
+
+    def test_guard_journal_rows_differing_only_in_project_root_do_not_conflict(self) -> None:
+        self.finalize(retro=True)
+        self.edit_journal(self.root, lambda d: [row.update(project_root='/another/machine')
+                                                for row in d['retroactive_bindings']])
+        self.passes(self.state_of(self.root))
+
+    def test_guard_decision_id_held_by_another_tasks_journal_is_refused(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.passes(self.state_of(clone))
+        self.write_other_journal(clone)
+        self.refused(self.state_of(clone))
+
+    def write_other_journal(self, root: Path) -> None:
+        from finalization_archive import identity, journal_path
+
+        original = root / '.ai/tasks/todo' / self.OTHER
+        key = identity(root, original)
+        path = journal_path(root, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            'schema_version': 1, 'project_root': str(root), 'id': key, 'task_original': str(original),
+            'task_current': str(original), 'spec_original': str(root / '.ai/specs/delivery.md'),
+            'spec_current': str(root / '.ai/specs/delivery.md'), 'snapshot_path': str(path.parent / 'snapshot'),
+            'repositories': [], 'actions': [],
+            'authorization': {'invocation': 'phase-finalize', 'task_path': str(original), 'cleanup': True},
+            'retroactive_bindings': [{'composite': 'T-02', 'decision': self.record_row_decision(root),
+                                      'subject_digest': 'sha256:' + 'e' * 64}]}))
+
+    def test_guard_duplicate_retroactive_rows_in_the_record_are_refused(self) -> None:
+        self.finalize(retro=True)
+        clone = self.clone()
+        self.edit_record(clone, lambda d: d['retroactive_bindings'].append(dict(d['retroactive_bindings'][0])))
+        self.refused(self.state_of(clone))
+
+
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     """Only this suite's own classes and tests; the inherited fixture suite is not re-run."""
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(RecordModuleChecks))
-    for case in (RecordFinishChecks, RecordBackedValidatorChecks):
+    for case in (RecordFinishChecks, RecordBackedValidatorChecks, RecordBackedRetroactiveChecks,
+                 RecordBackedRetroactiveGuards):
         for name in loader.getTestCaseNames(case):
             if name in case.__dict__:
                 suite.addTest(case(name))
