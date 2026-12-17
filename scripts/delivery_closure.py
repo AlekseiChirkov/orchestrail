@@ -103,6 +103,27 @@ def accepted_finish(root: Path, result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def add_record(root: Path, tree: dict[str, FileIdentity], proposed: dict[str, "Change"],
+               record: Any, task_name: str) -> None:
+    """Add the task's untracked finalization record after proving its reported digest."""
+    expected = f".ai/finalization-records/{task_name}.json"
+    if not isinstance(record, dict) or record.get("path") != expected:
+        raise Blocked(f"finalization record is not at its canonical path: {expected}")
+    path = root / expected
+    if path.is_symlink() or not path.is_file():
+        raise Blocked(f"finalization record is missing or not a regular file: {expected}")
+    if file_digest(path) != record.get("sha256"):
+        raise Blocked(f"finalization record digest differs from the accepted result: {expected}")
+    if git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--", expected):
+        raise Blocked(f"finalization record destination is ignored: {expected}")
+    blob = git(root, "hash-object", "--no-filters", "--", expected)
+    identity = tree.get(expected)
+    if identity is None:
+        proposed[expected] = Change(expected, None, ("100644", blob))
+    elif identity[1] != blob:
+        raise Blocked(f"finalization record differs from the tracked record: {expected}")
+
+
 def closure_delta(root: Path, base: str, finish: dict[str, Any]) -> tuple[Change, ...]:
     """Compute exact eligible paths from a host-accepted Finalization result."""
     if (finish.get("command") != "finish" or finish.get("status") != "complete"
@@ -190,6 +211,9 @@ def closure_delta(root: Path, base: str, finish: dict[str, Any]) -> tuple[Change
         blob = git(root, "hash-object", "--no-filters", "--", path)
         if blob != identity[1]:
             proposed[path] = Change(path, identity, (identity[0], blob))
+    record = finish.get("finalization_record")
+    if record is not None:
+        add_record(root, tree, proposed, record, PurePosixPath(new).name)
     foreign = set(dirty) - proposed.keys()
     if foreign:
         raise Blocked(f"foreign tracked closure path: {min(foreign)}")

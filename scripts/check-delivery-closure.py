@@ -157,6 +157,116 @@ class ClosureTests(unittest.TestCase):
         with self.assertRaisesRegex(Blocked, "marker"):
             closure_delta(self.root, self.tip, self.report)
 
+    RECORD = ".ai/finalization-records/example.json"
+
+    def archived_with_record(self, content: str = '{"schema_version": 1}\n') -> str:
+        """Archive the task and write an untracked record; return its project-relative path."""
+        self.old.rename(self.new)
+        path = self.root / self.RECORD
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        self.report["finalization_record"] = {"path": self.RECORD, "sha256": self.digest(content)}
+        return self.RECORD
+
+    def test_record_path_is_listed_as_an_addition(self) -> None:
+        record = self.archived_with_record()
+        delta = closure_delta(self.root, self.tip, self.report)
+        added, = (change for change in delta if change.path == record)
+        self.assertIsNone(added.before)
+        self.assertEqual(added.after, ("100644", self.git("hash-object", "--no-filters", "--", record)))
+        self.assertEqual({change.path for change in delta}, {
+            self.relative(self.old / "state.md"), self.relative(self.new / "state.md"), record,
+        })
+        self.git("add", "--", *(change.path for change in delta))
+        verify_staged(self.root, self.tip, delta)
+
+    def test_record_with_a_different_digest_blocks(self) -> None:
+        record = self.archived_with_record()
+        (self.root / record).write_text('{"schema_version": 1, "changed": true}\n')
+        with self.assertRaisesRegex(Blocked, "finalization record"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_missing_record_file_blocks(self) -> None:
+        record = self.archived_with_record()
+        (self.root / record).unlink()
+        with self.assertRaisesRegex(Blocked, "finalization record"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_result_without_the_field_lists_no_record_path(self) -> None:
+        record = self.archived_with_record()
+        del self.report["finalization_record"]
+        delta = closure_delta(self.root, self.tip, self.report)
+        self.assertNotIn(record, {change.path for change in delta})
+
+    def test_record_outside_the_record_directory_blocks(self) -> None:
+        self.archived_with_record()
+        stray = self.root / ".ai/memory/stray-record.json"
+        stray.write_text("{}\n")
+        self.report["finalization_record"] = {
+            "path": self.relative(stray), "sha256": self.digest("{}\n"),
+        }
+        with self.assertRaisesRegex(Blocked, "finalization record"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_record_for_a_different_task_name_blocks(self) -> None:
+        self.archived_with_record()
+        other = self.root / ".ai/finalization-records/other.json"
+        other.write_text("{}\n")
+        self.report["finalization_record"] = {
+            "path": self.relative(other), "sha256": self.digest("{}\n"),
+        }
+        with self.assertRaisesRegex(Blocked, "finalization record"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_symlinked_record_blocks(self) -> None:
+        record = self.archived_with_record()
+        target = self.root / "record-target.json"
+        target.write_text('{"schema_version": 1}\n')
+        (self.root / record).unlink()
+        (self.root / record).symlink_to(target)
+        with self.assertRaisesRegex(Blocked, "finalization record"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_ignored_record_destination_blocks(self) -> None:
+        self.archived_with_record()
+        (self.root / ".git/info/exclude").write_text(".ai/finalization-records/\n")
+        with self.assertRaisesRegex(Blocked, "ignored"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_foreign_tracked_edit_still_blocks_beside_a_record(self) -> None:
+        self.archived_with_record()
+        (self.root / "foreign").write_text("foreign change\n")
+        with self.assertRaisesRegex(Blocked, "foreign"):
+            closure_delta(self.root, self.tip, self.report)
+
+    def test_unrelated_untracked_file_is_not_added_beside_a_record(self) -> None:
+        record = self.archived_with_record()
+        (self.root / "unrelated.txt").write_text("stray\n")
+        delta = closure_delta(self.root, self.tip, self.report)
+        self.assertIn(record, {change.path for change in delta})
+        self.assertNotIn("unrelated.txt", {change.path for change in delta})
+
+    def commit_record(self, content: str) -> None:
+        path = self.root / self.RECORD
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        self.git("add", "--", self.RECORD)
+        self.git("commit", "-qm", "Track a record")
+        self.tip = self.git("rev-parse", "HEAD")
+
+    def test_record_already_tracked_with_identical_bytes_adds_no_change(self) -> None:
+        content = '{"schema_version": 1}\n'
+        self.commit_record(content)
+        record = self.archived_with_record(content)
+        delta = closure_delta(self.root, self.tip, self.report)
+        self.assertNotIn(record, {change.path for change in delta})
+
+    def test_record_already_tracked_with_different_bytes_blocks(self) -> None:
+        self.commit_record('{"schema_version": 1, "older": true}\n')
+        self.archived_with_record()
+        with self.assertRaisesRegex(Blocked, "finalization record"):
+            closure_delta(self.root, self.tip, self.report)
+
     def test_mismatched_staged_bytes_block(self) -> None:
         self.old.rename(self.new)
         delta = closure_delta(self.root, self.tip, self.report)
