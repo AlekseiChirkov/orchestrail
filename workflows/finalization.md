@@ -10,6 +10,7 @@ loads:
     - path: rules/contract-git-branches.md
     - path: rules/contract-git-enforcement.md
     - path: rules/contract-git-finalization.md
+    - path: rules/contract-git-finalization-evidence.md
     - path: rules/contract-phases.md
     - path: rules/contract-run-log-routing.md
     - path: rules/contract-run-log-values.md

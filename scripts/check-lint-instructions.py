@@ -1238,7 +1238,7 @@ class InstructionMetadataTests(unittest.TestCase):
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
-                "contract-delivery", CODEGRAPH_RULE,
+                "contract-delivery", CODEGRAPH_RULE, "contract-git-finalization-evidence",
                 *sorted(split_targets - set(ALWAYS_LOADED_RULES)),
             ),
         }
@@ -1956,7 +1956,7 @@ class RuleSourceMigration(unittest.TestCase):
             "contract-loads", "contract-reports", "contract-context", "contract-output",
             "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
             "contract-delta-operations", "contract-delta-policy", "contract-delivery",
-            "contract-verification", CODEGRAPH_RULE,
+            "contract-verification", CODEGRAPH_RULE, "contract-git-finalization-evidence",
         }
         self.assertTrue(renamed_rules.isdisjoint(native_rules), sorted(renamed_rules & native_rules))
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")}, renamed_rules | native_rules)
@@ -3049,7 +3049,7 @@ class CompositeValidationKindsAnchorTests(unittest.TestCase):
 
 
 class DeliveryBoundEvidencePolicyAnchorTests(unittest.TestCase):
-    PATH = "rules/contract-git-finalization.md"
+    PATH = "rules/contract-git-finalization-evidence.md"
     HEADING = "## Delivery-bound acceptance evidence"
 
     @staticmethod
@@ -3090,7 +3090,7 @@ class DeliveryBoundEvidencePolicyAnchorTests(unittest.TestCase):
 
     def test_policy_leaves_the_deletion_rules_untouched(self) -> None:
         self.assertIn("grants no deletion", self.body())
-        self.assertIn("\n## Finalization Git ownership\n", current(self.PATH))
+        self.assertIn("\n## Finalization Git ownership\n", current("rules/contract-git-finalization.md"))
 
 
 class DeliveryBoundRecordsAnchorTests(unittest.TestCase):

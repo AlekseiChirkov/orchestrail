@@ -11,6 +11,7 @@ loads:
     - path: rules/contract-git-flow.md
     - path: rules/contract-git-publication.md
     - path: rules/contract-git-finalization.md
+    - path: rules/contract-git-finalization-evidence.md
     - path: rules/protocol-autonomous-decision.md
     - path: rules/procedure-run-log.md
 ---
