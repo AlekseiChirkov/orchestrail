@@ -182,6 +182,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("codegraph-cache", "unittest", ("{python}", "-I", "scripts/check-codegraph-cache.py"), ()),
     ("codegraph-navigation", "unittest", ("{python}", "-I", "scripts/check-codegraph-navigation.py"), ()),
     ("codegraph-acceptance-tests", "unittest", ("{python}", "-I", "scripts/check-codegraph-acceptance-tests.py"), ()),
+    ("finalization-record", "unittest", ("{python}", "scripts/check-finalization-record.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS

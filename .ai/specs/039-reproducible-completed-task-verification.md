@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: task-039-reproducible-completed-task-verification
+completed_at: 2026-12-17
+---
+
 # Reproducible verification of completed tasks
 
 ## Source
@@ -229,7 +235,8 @@ Existing journal lists keep their shape. A task with no record keeps its current
 
 ## Open Questions
 
-None.
+- OQ-1 (proposed by spec-sync 2026-12-17; source: task-039 state, T-08 known limitation): REQ-16 says the implementation shall confirm that `integrity()` still passes after the `## Spec Sync` edit of task 036. The delivered run recorded that the local journal integrity sub-checks (original state hash, spec hash) report a change after the edit, which the edit itself causes; the journal has no consumer after archival. Decide whether REQ-16 should be amended to drop or narrow that confirmation, or whether the journal should be refreshed.
+- OQ-2 (proposed by spec-sync 2026-12-17; source: task-039 state, T-04 proposal): `export-record` refuses a journal that holds surplus rows beyond the notes, which is stricter than REQ-15 and REQ-14. Decide whether to keep this as an approved requirement or relax it.
 
 ## Notes
 
@@ -251,8 +258,15 @@ READY FOR DEVELOPMENT (automated readiness is not sign-off; review before implem
 | 7 | Data model and contracts are specified | PASS — record schema, subcommand and failure vocabulary |
 | 8 | Error, empty, boundary and concurrency cases covered | PASS — edge-case table |
 | 9 | Every ambiguity is recorded as resolved or open | PASS — A-01 to A-11, D-01, D-02 |
-| 10 | No blocker question remains | PASS — Open Questions: None |
+| 10 | No blocker question remains | PASS — OQ-1 and OQ-2 are non-blocking reconciliation questions |
 | 11 | Every existing-code claim has a verified path:line citation | PASS — verified by the reviewer and by the author |
 | 12 | Terminology matches project domain definitions | PASS — Terminology table |
 | 13 | Scope is feature-sized, plausibly 1-8 subtasks | PASS — six subtasks plus sub-item 3b listed in Decisions |
 | 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 96/100, critic: sub-agent, open: F-11 (minor, cosmetic ordering) |
+
+## Change Log
+
+| Date | Task | Delta | Edit | Source |
+|---|---|---|---|---|
+| 2026-12-17 | task-039-reproducible-completed-task-verification | D-1 (REQ-16, implemented-differently, unapproved) | Proposed OQ-1; requirement text unchanged | task state, T-08 known limitation |
+| 2026-12-17 | task-039-reproducible-completed-task-verification | D-2 (REQ-14/REQ-15, implemented-beyond, unapproved) | Proposed OQ-2; requirement text unchanged | task state, T-04 proposal |

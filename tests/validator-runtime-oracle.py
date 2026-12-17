@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "8c1934590641975dd33cd168c66d9c621acf8b080134bc86ccd395c81ec1488c"
+AMENDMENT_SHA256 = "9e29c500feb217f9c695186827a1863162282d7bf9c2a31dfb87b89b0c7d2df3"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
 APPROVED_PATHS = frozenset({
@@ -115,6 +115,7 @@ ADDED_RESOURCE_PATHS = {
         "scripts/finalization_evidence.py",
         "scripts/finalization_knowledge.py",
         "scripts/finalization_outputs.py",
+        "scripts/finalization_record.py",
         "scripts/finalization_support.py",
         "scripts/scoped_verification_engine.py",
     }),
