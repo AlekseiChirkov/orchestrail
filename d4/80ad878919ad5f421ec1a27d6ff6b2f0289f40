@@ -1,0 +1,21 @@
+.ai/specs/039-reproducible-completed-task-verification.md
+  s_0d9dba1ff523d4::t_10fdd4c2f13be0 1-252
+.ai/specs/README.md
+  s_0d9dba1ff523d4::t_b7d07ccdd40f88 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d480ad878919ad5f421ec1a27d6ff6b2f0289f40",
+  "prompts": {},
+  "sessions": {
+    "s_0d9dba1ff523d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f1062da-1543-49a8-9dab-ff6cfba62d62",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
