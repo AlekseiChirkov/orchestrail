@@ -350,7 +350,7 @@ Created: none
 - [source: issues] 2. Stale temporary file after a hard kill — optional; automatic split.
 - [source: issues] 3. Broad no-persisted-record suffix and path-keyed read cache — optional; automatic split.
 - [source: issues] 4. Export strictness and rule text gaps — optional; automatic split (see also OQ-2 in the spec).
-- [source: issues] 5. Coverage baseline not regenerated — optional; owner decision D-baseline-deferred, regenerate on a reference Linux host.
+- [source: issues] 5. Coverage baseline not regenerated — optional; closed as won't do by the owner on 2026-12-17 (was: owner decision D-baseline-deferred, regenerate on a reference Linux host).
 - [source: issues] 6. Pre-existing macOS failures — optional; reproduce on base 830af89d, not introduced by this change.
 
 ## Final Verification
