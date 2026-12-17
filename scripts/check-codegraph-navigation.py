@@ -280,8 +280,9 @@ class NavigationContract(unittest.TestCase):
         (self.root / "other.py").write_text("value = 'excluded'\n")
         try:
             (self.root / os.fsdecode(b"bad-\xff.py")).write_bytes(b"value = 1\n")
-        except PermissionError as error:
-            if sys.platform != "darwin" or error.errno != errno.EPERM:
+        except OSError as error:
+            # macOS refuses names that are not valid UTF-8: EPERM on some volumes, EILSEQ on others.
+            if sys.platform != "darwin" or error.errno not in (errno.EPERM, errno.EILSEQ):
                 raise
         self.scope["exclude"] = ["other.py"]
         self.outcome("ensure", "ready", root=alias)
