@@ -294,6 +294,7 @@ from finalization_attempts import observe_operations, record_attempt, receipt_is
 from finalization_archive import (apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
                                   pointer_plans, resolve, snapshot, spec_eligible)
 from finalization_evidence import assess, commit, evidence_file, git, pre_review, process, remote_refs
+import finalization_record
 from finalization_history import inspect_completed_phase
 from finalization_recovery import check_verified, prepare_recovery, recovery_plan
 from finalization_knowledge import (capture as capture_knowledge, capture_indexes, changes as knowledge_changes,
@@ -538,6 +539,9 @@ def finish(journal: dict, root: Path, task: Path, spec: Path) -> None:
     for plan in journal.get('archive_intent', {}).get('current_links', []):
         require(digest((root / plan['path']).read_bytes()) == plan['after_sha256'], 'current-link-changed', 'Current links no longer match archive receipt')
     integrity(root, task, spec, journal)
+    record = finalization_record.build_record(task.name, 'finish', finalization_record.journal_revision(encoded(journal)),
+                                              *finalization_record.rows_from_journal(journal))
+    written = finalization_record.write_record(root, record)
     state_path = task / 'state.md'
     value = text(state_path)
     updated = edit_current_state(value, phase='complete')
@@ -546,6 +550,7 @@ def finish(journal: dict, root: Path, task: Path, spec: Path) -> None:
     require(re.search(r'^- finalization: complete$', section(text(state_path), '## Phases'), re.M), 'required-operation-incomplete', 'Finalization phase marker was not persisted')
     integrity(root, task, spec, journal)
     journal['complete'] = True
+    return written
 
 
 def response(command: str, status: str, root: Path, task: Path, spec: Path, path: Path,
@@ -737,11 +742,17 @@ def execute(args: argparse.Namespace) -> dict:
                     'knowledge-unverified', 'Dated independent reconciliation and audit evidence are required')
         if args.command == 'archive':
             task, spec = archive(journal, path, root, task, spec)
-        elif args.command == 'finish':
-            finish(journal, root, task, spec)
+        written = None
+        if args.command == 'finish':
+            written = finish(journal, root, task, spec)
         receipts = store(journal, path, root)
         status = 'complete' if args.command == 'finish' else 'archived' if args.command == 'archive' else 'recorded'
-        return response(args.command, status, root, task, spec, path, current, journal, receipts)
+        result = response(args.command, status, root, task, spec, path, current, journal, receipts)
+        if written is not None:
+            relative = str(written.path.relative_to(root))
+            result['finalization_record'] = {'path': relative, 'sha256': written.sha256}
+            result['untracked_files'] = [relative]
+        return result
 
 
 def main() -> int:

@@ -37,7 +37,7 @@ A completed, finalized task is verified the same way in every checkout — fresh
 - Deploying the harness (`scripts/sync.sh` is not changed).
 - Changing which composites are eligible for a retroactive binding, or the review-marker rule of specification 036.
 - Relaxing, skipping or narrowing `test_completed_task_directories_still_conform`, or any check on active tasks.
-- Hand-editing integration notes, decisions or `## Spec Sync` text of any completed task.
+- Hand-editing integration notes, decisions or `## Spec Sync` text of any completed task, other than the section written by the `/spec-sync` run under REQ-16.
 - Persisting any evidence other than composite bindings and retroactive-binding decisions.
 - Changing the finalization-path behavior that specification 037 delivered.
 
@@ -65,25 +65,25 @@ A completed, finalized task is verified the same way in every checkout — fresh
 - REQ-01: THE SYSTEM SHALL store each finalization record at `.ai/finalization-records/<task-name>.json`, outside the archived task directory.
 - REQ-02: WHEN `phase-finalize.py finish` has passed its integrity checks for a task, THE SYSTEM SHALL write the record before it sets `- finalization: complete`.
 - REQ-03: IF writing the record fails, THEN `finish` SHALL fail and leave the completion marker unset.
-- REQ-04: THE SYSTEM SHALL keep a record immutable: a second write with identical content leaves the bytes unchanged and a second write with different content is refused.
+- REQ-04: THE SYSTEM SHALL keep a record immutable: a second write whose `task_name`, `composite_bindings` and `retroactive_bindings` equal the stored ones leaves the bytes unchanged, including the original `recorded_at`, `journal_revision` and `origin`, and a second write whose rows differ is refused. THE SYSTEM SHALL create the file atomically (temporary file in the same directory, then exclusive link or rename that never replaces an existing record).
 - REQ-05: WHEN the validator path verifies a completed task and a record exists for it, THE SYSTEM SHALL take its persisted composite bindings from the record's `composite_bindings` rows and its persisted retroactive decisions from the record's `retroactive_bindings` rows.
 - REQ-21: WHEN the validator path checks an unsuffixed binding of a completed task that has a record, THE SYSTEM SHALL NOT re-derive the binding from the current tree.
 - REQ-22: WHEN the validator path checks a record-backed retroactive binding, THE SYSTEM SHALL derive the binding at the row's pinned revision and require it to equal the note's digest (`scripts/finalization_evidence.py:912-921`).
 - REQ-23: WHEN a record's `composite_bindings` row carries `retroactive: true`, THE SYSTEM SHALL omit that row from the composite bindings it supplies and SHALL check the composite through the matching `retroactive_bindings` row only.
 - REQ-06: WHEN the validator path checks a record-backed retroactive row, THE SYSTEM SHALL require the row's `task_name` to equal the task directory name and SHALL NOT compare any machine path.
 - REQ-07: WHEN the validator path checks a record-backed retroactive row, THE SYSTEM SHALL refuse a decision id that another task's record or any local journal of another task already holds.
-- REQ-08: WHEN a record-backed retroactive row names a revision, THE SYSTEM SHALL require that commit to be reachable from the owning repository's recorded base branch and to descend from the composite's recorded base, and SHALL refuse with a reason naming the missing commit or branch when the checkout lacks either.
-- REQ-09: IF a local journal of the task holds retroactive decision rows and the record's `retroactive_bindings` rows for that task differ from them, THEN THE SYSTEM SHALL refuse with `composite-incomplete` naming both sources.
+- REQ-08: WHEN a record-backed retroactive row names a revision, THE SYSTEM SHALL apply the existing `revision_in_integration` check (`scripts/finalization_evidence.py:734-746`) unchanged: the single owning repository, its `base_branch` from the task's `state.md` and the composite's snapshot base `entry['base']`; a composite with several owning repositories is refused as today. The predicate stays unchanged; the caller adds the diagnostic by probing the revision and the base branch separately when it returns false, and THE SYSTEM SHALL refuse with a reason naming the missing commit or branch when the checkout lacks either.
+- REQ-09: IF a local journal of the task holds retroactive decision rows and the record's `retroactive_bindings` rows for that task differ from them, THEN THE SYSTEM SHALL refuse with `composite-incomplete` naming both sources. The comparison treats each side as an unordered set of rows without the journal's `project_root`; a journal with no retroactive rows does not conflict, and journal composite rows are not compared with the record (the record supplies them).
 - REQ-10: IF a completed task has composite bindings but neither a record nor a journal, THEN THE SYSTEM SHALL refuse with the existing reason and add "no persisted record exists".
 - REQ-11: WHILE a task is active, THE SYSTEM SHALL ignore any record and keep re-deriving and refusing stale digests as before.
 - REQ-12: IF a record row's binding differs from the binding in the task's last integration note, or a retroactive row's digest or decision differs from the note's provenance suffix, THEN THE SYSTEM SHALL refuse with `composite-incomplete`.
 - REQ-13: WHEN the owner runs the export subcommand for a completed task that has no record, THE SYSTEM SHALL write a record with `origin: exported` built only from the explicitly named journal's rows.
 - REQ-14: IF the named journal's `task_original` basename differs from the task name, or `complete` is not true, or it holds no composite or retroactive rows, THEN THE SYSTEM SHALL write nothing and exit 1 with the reason.
 - REQ-15: THE SYSTEM SHALL write an exported record only when its rows already satisfy REQ-12 against the task's notes.
-- REQ-16: THE SYSTEM SHALL contain a `## Spec Sync` section in task 036 whose fields (`sync`, `synced_at`, `deltas`, `spec`) were produced by one completed `/spec-sync` run, recording any delta that run found.
+- REQ-16: WHEN the owner's `/spec-sync` run for task 036 completes, THE SYSTEM SHALL hold a `## Spec Sync` section in task 036 with the fields `sync`, `synced_at`, `deltas` and `spec` that this run wrote, recording any delta it found. Editing the archived `state.md` for this purpose is permitted; the implementation shall confirm that `integrity()` (`scripts/finalization_archive.py:155`) still passes afterwards.
 - REQ-17: IF the `/spec-sync` run for task 036 finds a failed acceptance criterion, THEN THE SYSTEM SHALL stop and report it without writing the section.
 - REQ-19: WHEN `finish` or `export-record` writes a record, THE SYSTEM SHALL report its path as an untracked file for the owner to commit and SHALL run no Git write command; the record is written whether or not the working tree is otherwise dirty.
-- REQ-20: WHEN delivery closure derives its eligible paths for a finalized task, THE SYSTEM SHALL include the task's record path, taking the path and its SHA-256 from the accepted `finish` output, so that the record reaches the integration branch with the archive move; closure SHALL refuse when the file's digest differs from that value.
+- REQ-20: WHEN delivery closure derives its eligible paths for a finalized task, THE SYSTEM SHALL include the task's record path as an addition, taking the path and its SHA-256 from the `finalization_record` field of the accepted `finish` result, so that the record reaches the integration branch with the archive move; closure SHALL refuse when the file's digest differs from that value. A `finish` result without the field adds no record path.
 - REQ-18: THE SYSTEM SHALL define the record, its precedence and the active-task rule once in `rules/contract-git-finalization.md` and record the trust-model change in a new ADR indexed in `.ai/adr/index.md`.
 
 ## Data Model
@@ -95,8 +95,8 @@ New file `.ai/finalization-records/<task-name>.json` (tracked, additive):
 | `schema_version` | integer | `1` |
 | `task_name` | string | Basename of the archived task directory |
 | `origin` | string | `finish` or `exported` |
-| `journal_revision` | string | 64-hex SHA-256 of the journal bytes the rows came from; format-checked only |
-| `recorded_at` | string | ISO-8601 with timezone, not in the future |
+| `journal_revision` | string | 64-hex SHA-256 of the journal bytes the rows came from, hashed after the integrity checks pass; informational, format-checked only |
+| `recorded_at` | string | ISO-8601 with timezone, not in the future; informational |
 | `composite_bindings` | array | Rows `{composite, binding[, retroactive]}` as in the journal (`scripts/finalization_evidence.py:2086`) |
 | `retroactive_bindings` | array | Rows `{composite, decision, subject_digest, revision, provenance, task_name}`; the journal's `project_root` is not stored |
 
@@ -104,7 +104,8 @@ Existing journal lists keep their shape. A task with no record keeps its current
 
 ## Contracts & Interfaces
 
-- `finish` output names the record path; if the record write fails, `finish` fails (REQ-03).
+- `finish` output names the record path and carries `finalization_record: {path, sha256}`; `closure_delta` (`scripts/delivery_closure.py:106`) reads it, adds the path as an addition `Change(path, None, blob)` after the digest check, and treats a result without the field as having no record. If the record write fails, `finish` fails (REQ-03).
+- A record that is unparseable, has an unknown `schema_version` or a `task_name` other than its directory name is refused by the validator with `composite-incomplete` and the reason "record is unreadable".
 - The validator prints which source supplied each row class: composite bindings come from `record` or `tree` (re-derived); retroactive decisions come from `record` or `journal`.
 - Export is a new `phase-finalize.py` subcommand `export-record <task> --root <root> --journal <path> --authorize`; `--authorize` is passed by the owner and attests that the named journal is the genuine one for the task. It exits 1 with a reason when REQ-14 conditions hold, and 0 with the written path otherwise.
 - Failure vocabulary stays `composite-incomplete` with the existing reasons plus: "no persisted record exists", "journal and record rows differ", "revision is not present in this checkout".
@@ -116,7 +117,7 @@ Existing journal lists keep their shape. A task with no record keeps its current
 | Reproducibility | The validator gives the same verdict for a completed task in a clone with no journal directory and in the primary checkout | Acceptance test validates tasks 029 and 036 in a temporary clone that lacks `.ai/context/finalization` |
 | Immutability | A record cannot be changed after creation | REQ-04 test |
 | Compatibility | `scripts/check-phase-finalize.py`, `scripts/check-finalization-safety.py` and `scripts/check-finalization-workflow.py` pass without edits to their existing assertions | Run the three scripts |
-| Cost | One extra file read per completed task; no time bound is set because existing validator runs are dominated by acceptance suites, not by this read | Inspection of the implementation: exactly one file read per completed task |
+| Cost | One record read per completed task, plus one read of each other record only when the task has retroactive rows (single-use scan, REQ-07), cached per validator run: at most N+1 record reads for N records | Inspection of the implementation and a read-count test |
 | Language | Record, rule text and ADR are English | `validate-task.sh` language check (`scripts/validate-task.sh:296-299`) |
 
 ## Edge Cases & Failure Modes
@@ -137,25 +138,27 @@ Existing journal lists keep their shape. A task with no record keeps its current
 | Export with `complete: false` or no rows | Write nothing, exit 1 | REQ-14 |
 | Export run twice | Second run is a no-op if identical, refused if different | REQ-04 |
 | Record write fails inside `finish` | Marker not set; rerun reconciles | REQ-03 |
-| Concurrent `finish` for one task | The helper's existing journal lock serializes; the second write follows REQ-04 | REQ-04 |
+| Concurrent `finish` or `export-record` for one task | Atomic exclusive creation (REQ-04): one writer creates the file, the other follows the identical-rows or refusal rule; the validator never sees a partial file | REQ-04 |
+| Rerun after a failed write, or a second export | Rows equal: bytes unchanged, original `recorded_at` kept | REQ-04 |
+| Record unreadable or unknown `schema_version` | Refuse as "record is unreadable" | REQ-12 |
 | `/spec-sync` for 036 finds a failed criterion | Stop and report | REQ-17 |
 
 ## Acceptance Criteria
 
 - AC-01 (REQ-01, REQ-02, REQ-03): Given a task finished by the helper, when `finish` returns, then `.ai/finalization-records/<task-name>.json` exists, it was written before the marker line appeared, the archived task directory holds no new file and `integrity()` passes; given a forced write failure, then the marker is not set.
-- AC-02 (REQ-04): Given an existing record, when a write with different rows is attempted, then it is refused and the file bytes are unchanged; with identical rows the bytes are unchanged.
+- AC-02 (REQ-04): Given an existing record, when a write with different rows is attempted, then it is refused and the file bytes are unchanged; with identical rows the bytes are unchanged; given two concurrent creations, then exactly one file results and it is complete; given an unreadable record or an unknown `schema_version`, then no write replaces it.
 - AC-03 (REQ-05, REQ-06, REQ-21): Given a completed task with a record whose rows equal its notes, and no journal, when `validate-task.sh` runs from a different absolute root than the original, then the check "Validation evidence conforms to the finalization contract" passes, and it still passes after a file selected by one of its composites is changed in the clone, which proves an unsuffixed binding is not re-derived from the tree.
 - AC-14 (REQ-23): Given a completed task whose record holds a composite row with `retroactive: true` and its matching retroactive row, when `validate-task.sh` runs with no journal, then that check passes; given the matching retroactive row removed, then it fails with `composite-incomplete`.
-- AC-13 (REQ-12): Given a completed task with a record in which one binding, digest or decision differs from the notes, when `validate-task.sh` runs, then that check fails with `composite-incomplete`.
+- AC-13 (REQ-12): Given a completed task with a record in which one binding, digest or decision differs from the notes, when `validate-task.sh` runs, then that check fails with `composite-incomplete`; given an unparseable record or an unknown `schema_version`, then it fails with "record is unreadable".
 - AC-04 (REQ-07, REQ-08, REQ-22): Given a record-backed retroactive row, when its decision id also appears in another task's record, or its revision is missing from the clone, or the binding derived at the pinned revision differs from the note's digest, then the check fails naming the cause; otherwise it passes.
 - AC-05 (REQ-09, REQ-10): Given a journal and a record whose retroactive decision rows differ, then the check fails naming both; given neither, then it fails with the existing reason plus "no persisted record exists".
 - AC-06 (REQ-11): Given an active task with a stale composite digest and a stray record, when the validator runs, then it fails with the same message as before this change.
 - AC-07 (REQ-13, REQ-14, REQ-15): Given a completed task without a record and its genuine journal, when `export-record` runs with `--authorize`, then a record with `origin: exported` is written only if its rows equal the notes; given a journal of another task, an incomplete journal or one without rows, then nothing is written and the exit code is 1.
 - AC-08 (REQ-13, REQ-15): Given the exported records for tasks 029 and 036, when `bash scripts/validate-task.sh` runs for each in a temporary clone of this repository that has local branch `main` checked out (the base branch recorded in both states) and no `.ai/context/finalization`, then the output has no `[FAIL] Validation evidence conforms to the finalization contract` line for either.
-- AC-09 (REQ-16, REQ-17): Given task 036 after a completed `/spec-sync`, then `scripts/validate-task.sh` reports no `[FAIL] the spec was reconciled after validation` line for it; given a failed criterion, then no `## Spec Sync` section is written and the defect is reported.
+- AC-09 (REQ-16, REQ-17; manual gate, verified after the owner's `/spec-sync` run for 036): Given task 036 after a completed `/spec-sync`, then `scripts/validate-task.sh` reports no `[FAIL] the spec was reconciled after validation` line for it; given a failed criterion, then no `## Spec Sync` section is written and the defect is reported.
 - AC-10 (REQ-18): Given the change, then `rules/contract-git-finalization.md` contains one definition of the record and `bash scripts/validate-contracts.sh` passes the instruction-lint and ADR-index checks.
-- AC-12 (REQ-19, REQ-20): Given `finish` or `export-record` has written a record, then its output names the path, `git status` lists it as untracked, and no Git write command ran; given a finalized task, then the closure delta lists the record path as an addition with the digest reported by `finish`, and closure is refused when the file's digest differs.
-- AC-11 (all): Given the completed change, when `bash scripts/validate-contracts.sh` runs, then `test_state_tool_acceptance` passes.
+- AC-12 (REQ-19, REQ-20): Given `finish` or `export-record` has written a record, then its output names the path, `git status` lists it as untracked, and no Git write command ran; given a finalized task, then the closure delta lists the record path as an addition with the digest reported by `finish`, and closure is refused when the file's digest differs; given a `finish` result without `finalization_record`, then the delta lists no record path.
+- AC-11 (all REQ; names `test_completed_task_directories_still_conform` among the tests it runs): Given the completed change, when `bash scripts/validate-contracts.sh` runs, then `test_state_tool_acceptance` passes.
 
 ## Traceability
 
@@ -184,6 +187,7 @@ Existing journal lists keep their shape. A task with no record keeps its current
 | REQ-21 | AC-03, AC-08 |
 | REQ-23 | AC-14 |
 | REQ-22 | AC-04, AC-08 |
+| all | AC-11 |
 
 ## Risks
 
@@ -205,6 +209,8 @@ Existing journal lists keep their shape. A task with no record keeps its current
 - A-06 | Gap: whether `project_root` is kept in records | Resolved: dropped; the row's `task_name` binds it to the task, because a machine path cannot hold in another checkout | Source: best practice | Reversible: yes
 - A-08 | Gap: whether the revision in task 029's retroactive rows is reachable in a clone | Resolved: revision `6ca28cf6e4dca31b2ca988ee7e020b0f5105b9dd` is an ancestor of `main` in this repository (checked 2026-12-17) and both task states record `base_branch: main` | Source: `git merge-base --is-ancestor` and task states | Reversible: yes
 - A-09 | Gap: whether `/spec-sync` accepts a task under `completed/` | Resolved: `workflows/spec-sync.md` states no location restriction (its only archive reference is following archive pointers, line 46) and task 036's `spec_path:` already points into `.ai/specs/completed/`; a refusal at run time is still a stop-and-report under REQ-16 | Source: `workflows/spec-sync.md`, `.ai/tasks/completed/task-036-delivery-bound-acceptance-evidence/state.md:1` | Reversible: yes
+- A-10 | Gap: authority to export task 036's journal | Resolved: A-04 covers task 029 only; the `--authorize` run for task 036 needs a fresh owner decision at delivery time, and the delivery parent stops there if it has none | Source: A-04 scope | Reversible: yes
+- A-11 | Gap: whether 036's journal rows equal its notes | Resolved: not verified when drafting; REQ-15 refuses the export if they differ and the Risks row covers it | Source: review finding | Reversible: yes
 - A-07 | Gap: tracking of the new directory | Resolved: tracked, like `.ai/tasks/completed` (`git ls-files` lists it); no ignore rule matches `.ai/finalization-records/` | Source: direct check 2026-12-17 | Reversible: yes
 
 ## Decisions
@@ -244,9 +250,9 @@ READY FOR DEVELOPMENT (automated readiness is not sign-off; review before implem
 | 6 | Non-functional targets are measurable or N/A | PASS — five attributes, each with a verification |
 | 7 | Data model and contracts are specified | PASS — record schema, subcommand and failure vocabulary |
 | 8 | Error, empty, boundary and concurrency cases covered | PASS — edge-case table |
-| 9 | Every ambiguity is recorded as resolved or open | PASS — A-01 to A-09, D-01, D-02 |
+| 9 | Every ambiguity is recorded as resolved or open | PASS — A-01 to A-11, D-01, D-02 |
 | 10 | No blocker question remains | PASS — Open Questions: None |
 | 11 | Every existing-code claim has a verified path:line citation | PASS — verified by the reviewer and by the author |
 | 12 | Terminology matches project domain definitions | PASS — Terminology table |
-| 13 | Scope is feature-sized, plausibly 1-8 subtasks | PASS — seven subtasks listed in Decisions |
-| 14 | Devil's Advocate review passed | PASS — Review: 7 rounds, score 97/100, critic: sub-agent, open: none |
+| 13 | Scope is feature-sized, plausibly 1-8 subtasks | PASS — six subtasks plus sub-item 3b listed in Decisions |
+| 14 | Devil's Advocate review passed | PASS — Review: 3 rounds, score 96/100, critic: sub-agent, open: F-11 (minor, cosmetic ordering) |
