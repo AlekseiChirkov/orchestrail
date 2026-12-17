@@ -6,6 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+- [Reproducible verification of completed tasks](../tasks/todo/task-039-reproducible-completed-task-verification/state.md) | phase: discovery | status: complete | note: plan ready, 9 subtasks; owner decisions recorded; execution in progress under delivery.
 - [Risk-based testing methods](../specs/038-testing-method-integration.md) | status: specified | note: project opt-in, candidate-bound acceptance and an InvestAI comparison are specified. Implementation is pending.
 
 
