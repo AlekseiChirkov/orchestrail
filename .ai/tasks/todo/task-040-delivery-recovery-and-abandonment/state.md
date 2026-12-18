@@ -48,8 +48,8 @@ T-01 | Discover unresolved deliveries | atomic-tests: green | atomic-execution: 
   last_action: pav-close done — DoD met 4/4 AC; 34/34 state checks and git, handoffs, host, workflows checks pass; closure check has macOS temp-directory cleanup errors in untouched code; snapshot helper amendment judged non-weakening
   branch: feat/discover-unresolved-deliveries
   base_branch: main
-  base_commit: a577d0d0
-  commits: 41acd34e (test), 6ca8ab65 (feat)
+  base_commit: a577d0d02825a5aafd35ba117a300adb8740c40c
+  commits: 41acd34e0952789bf5b6c13ac2812ea5d36e9410, 6ca8ab6536678ad616e60d4210e7a80e5264d5d9, bbe5f078872cc4234fd07a5533ff10614a49c82e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/386
   target_files: scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-state.py
   blocker: none
@@ -66,9 +66,9 @@ T-02 | Abandonment disposition | atomic-tests: green | atomic-execution: complet
   last_action: pav-close done — DoD met 5/5 AC; 47/47 state checks pass; frozen-test amendment judged non-weakening
   branch: feat/record-delivery-abandonment
   base_branch: feat/discover-unresolved-deliveries
-  base_commit: bbe5f078
-  commits: 11cd156b (test), 0bf8d163 (feat)
-  pr: https://github.com/AlekseiChirkov/orchestrail/pull/387s added in delivery_state.py
+  base_commit: bbe5f078872cc4234fd07a5533ff10614a49c82e
+  commits: 11cd156b1f1cf7fd29cebb096bdd05598e0fe306, 0bf8d163e85e5758e0d757e4c2332cee7ee89208, 84768239b367bad118a9313234ea490fe1d44064
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/387
   target_files: scripts/delivery_state.py, scripts/check-delivery-state.py
   blocker: none
   notes: tdd: unit+integration — 13 tests, AC coverage 5/5
@@ -84,8 +84,8 @@ T-03 | Recovery lease and effect reconciliation | atomic-tests: green | atomic-e
   last_action: pav-close done — DoD met 3/3 AC; state 57 and handoffs 24 checks pass apart from the intermittent macOS temp-directory teardown flake; the single frozen-test amendment (sorted listing) judged a genuine test bug; recovery reuses the writer lock and calls no provider
   branch: feat/reconcile-delivery-recovery
   base_branch: feat/record-delivery-abandonment
-  base_commit: 84768239
-  commits: 7f6c64de (test), 0b67d648 (feat)
+  base_commit: 84768239b367bad118a9313234ea490fe1d44064
+  commits: 7f6c64def858ec5e5f3f3ce8c724c27324840617, 0b67d648ca0d8e13c39cc86fa5f9d37c00528d79, e1e8689595e9a13970631e953b25c9e121a5fd28
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/388
   target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py
   blocker: none
@@ -103,8 +103,8 @@ T-04 | Integrated change evidence | atomic-tests: green | atomic-execution: comp
   last_action: pav-close done — DoD met 4/4 AC; git 19, handoffs 33 checks pass; frozen-test amendment (rebase fixture) judged a genuine test bug; verify_integrated, verify_moved_path and reconcile_external_integration prove external integration read-only and fail closed
   branch: feat/prove-integrated-delivery-changes
   base_branch: feat/reconcile-delivery-recovery
-  base_commit: e1e86895
-  commits: 452edaa2 (test), 26134462 (feat)
+  base_commit: e1e8689595e9a13970631e953b25c9e121a5fd28
+  commits: 452edaa2a76819d0cb47b65eb503df31942b65ea, 261344621d69e518ad9c4dc960f09714d5827314, 6425a655d0dc9e7c7b72fdc9c8ee2185e2d4e7ed
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/389
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/check-delivery-git.py, scripts/check-delivery-handoffs.py
   blocker: none
@@ -123,8 +123,8 @@ T-05 | Recovery session and continuation | atomic-tests: green | atomic-executio
   last_action: pav-close done — DoD met 4/4 AC; handoffs 52 tests (RecoverySessionTests 19/19) with only macOS teardown flakes; git, host, workflows, state OK; RED set intact, added observations test judged acceptable
   branch: feat/resume-delivery-after-recovery
   base_branch: feat/prove-integrated-delivery-changes
-  base_commit: 6425a655
-  commits: 5af3b4f7 (test), 1f3b663d (feat)
+  base_commit: 6425a655d0dc9e7c7b72fdc9c8ee2185e2d4e7ed
+  commits: 5af3b4f77b5032de625d2896fed03045be335518, 1f3b663d233de56b446178d46f574a4f2894fa23, 9570c86b0568c8add7eacd6fc174ef0df6e1388e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/390
   target_files: scripts/delivery-session.py, scripts/delivery_controller.py, scripts/delivery_state.py, scripts/check-delivery-handoffs.py
   blocker: none
@@ -142,8 +142,8 @@ T-06 | Authority contract and workflow | atomic-tests: green | atomic-execution:
   last_action: pav-close done — DoD met 4/4 AC; delivery workflow checks 13/13; lint shows only the 3 baseline failures that also fail on the unmodified base; tiering suite not runnable on this host (its subprocesses require Python 3.11)
   branch: docs/delivery-recovery-authority
   base_branch: feat/resume-delivery-after-recovery
-  base_commit: 9570c86b
-  commits: a7d84c7d (test), 2e1afaf9 (docs), 81f56038 (test), 289e0f47 (docs)
+  base_commit: 9570c86b0568c8add7eacd6fc174ef0df6e1388e
+  commits: a7d84c7d5802e85f8f4a27981feb775e8228a1ea, 2e1afaf974e842dfa4860076b52c674785a63a8e, 81f560387293b34df585722ccd8e5ec5edac4f6a, 289e0f4732a37e7520553211afe6b7d6bc0a769d, 6ca3477beadbf486ad39ddb372a7e348f6565e5d
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/391
   target_files: rules/contract-delivery.md, workflows/deliver-spec.md, scripts/check-delivery-workflows.py
   blocker: none
@@ -158,8 +158,8 @@ T-07 | End-to-end acceptance and records | atomic-tests: green | atomic-executio
   last_action: pav-close done — DoD met 3/3 AC; handoffs 60 OK on the clean run (RecoveryAcceptanceTests 8), workflows 16, git 19, host 12 and validate-task 19/0 pass; state and closure show only the intermittent macOS teardown flake; one-line controller fix judged correct and non-weakening
   branch: test/delivery-recovery-acceptance
   base_branch: docs/delivery-recovery-authority
-  base_commit: 6ca3477b
-  commits: 2c1d1b1b (test), cef29cd0 (test), 81422964 (test), d49fbb82 (fix), d6b39ddb (docs)
+  base_commit: 6ca3477beadbf486ad39ddb372a7e348f6565e5d
+  commits: 2c1d1b1b7fd4d9336c040dd327e37f976df7ba1b, cef29cd01e90c2b059e36ddbff5d9b61ab0a1373, 81422964815eda747fa01ba48381f81a78570d5a, d49fbb8282489e6cb8a5ae839a294864d0af75ab, d6b39ddbe63de6732daca9fe4e6a3265a8964201, 1ce363ee7faf3b4e0bb6d914f255235a3494acfb, f972a2df3ab7a6a89b533ca650d50c0894907794
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/392
   target_files: scripts/check-delivery-handoffs.py, scripts/check-delivery-workflows.py, scripts/delivery_controller.py, .ai/adr/0050-delivery-recovery-and-abandonment.md, .ai/adr/index.md, .ai/memory/architecture.md, .ai/context/runbook.md
   blocker: none
