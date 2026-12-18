@@ -798,5 +798,187 @@ class AbandonmentDispositionTests(unittest.TestCase):
         self.assertEqual(load_record(path), good)
 
 
+class RecoveryLeaseTests(unittest.TestCase):
+    """Recovery binds the exact persisted identity under the one exclusive writer lease."""
+
+    setUp = AbandonmentDispositionTests.setUp
+    git = AbandonmentDispositionTests.git
+    key = staticmethod(AbandonmentDispositionTests.key)
+    identity = AbandonmentDispositionTests.identity
+    put = AbandonmentDispositionTests.put
+    snapshot = AbandonmentDispositionTests.snapshot
+    expected_digest = staticmethod(AbandonmentDispositionTests.expected_digest)
+
+    def recover(self, identity: dict | None = None, **changes: object):
+        from delivery_state import recover
+
+        identity = self.identity() if identity is None else identity
+        arguments = {"base": identity["base"], "origin": ORIGIN, "repository_id": identity["repository_id"]}
+        arguments.update(changes)
+        return recover(self.root, self.key(identity), **arguments)
+
+    def test_recovery_binds_the_exact_persisted_identity_and_keeps_the_request_separate(self) -> None:
+        identity = {**self.identity(), "run": "first-attempt"}
+        path = self.put(identity)
+        durable = path.read_bytes()
+        requested = {"spec": OTHER, "base": "main"}
+        recovery = self.recover(identity, requested=requested)
+        self.assertEqual(recovery.binding.identity, identity)
+        self.assertEqual(recovery.binding.key, self.key(identity))
+        self.assertEqual(recovery.binding.spec, SPEC)
+        self.assertEqual(recovery.binding.base, "dev")
+        self.assertEqual(recovery.binding.run, "first-attempt")
+        self.assertEqual(recovery.requested, requested)
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_recovery_does_not_need_the_spec_file_or_a_clean_checkout(self) -> None:
+        self.put(self.identity())
+        self.spec.unlink()
+        (self.root / "stray").write_text("untracked\n")
+        self.assertEqual(self.recover().binding.identity, self.identity())
+
+    def test_a_different_repository_origin_or_base_is_refused_without_a_write(self) -> None:
+        path = self.put(self.identity())
+        durable, before = path.read_bytes(), self.snapshot()
+        cases = {
+            "repository ID": ({"repository_id": 13}, "repository ID"),
+            "missing repository ID": ({"repository_id": None}, "repository ID"),
+            "origin": ({"origin": "https://github.com/example/other"}, "origin"),
+            "base": ({"base": "main"}, "target"),
+        }
+        for label, (changes, message) in cases.items():
+            with self.subTest(label=label), self.assertRaisesRegex(Blocked, message):
+                self.recover(**changes)
+        self.assertEqual(path.read_bytes(), durable)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_an_unknown_malformed_or_ambiguous_record_is_refused_without_a_write(self) -> None:
+        from delivery_state import recover
+
+        identity = self.identity()
+        with self.assertRaisesRegex(Blocked, "no delivery record"):
+            self.recover()
+        for unsafe in ("../escape", "x" * 63, "G" * 64, "", "a/b"):
+            with self.subTest(key=unsafe), self.assertRaisesRegex(Blocked, "key"):
+                recover(self.root, unsafe, base="dev", origin=ORIGIN, repository_id=12)
+        path = self.put(identity)
+        path.write_text("{ not json")
+        with self.assertRaisesRegex(Blocked, path.name):
+            self.recover()
+        other = self.put(self.identity(OTHER))
+        other.rename(path)
+        with self.assertRaisesRegex(Blocked, "identity differs"):
+            self.recover()
+        path.unlink()
+        before = self.snapshot()
+        foreign = self.put(identity, root=str(self.root / "elsewhere"))
+        with self.assertRaisesRegex(Blocked, "checkout"):
+            self.recover()
+        foreign.unlink()
+        self.assertEqual(self.snapshot(), {**before})
+
+    def test_an_abandoned_record_cannot_be_recovered(self) -> None:
+        path = self.put(self.identity())
+        record = json.loads(path.read_text())
+        with Lease(bind(self.root, SPEC, "dev", ORIGIN, self.tip, repository_id=12)) as lease:
+            lease.abandon("the evidence is gone", {
+                "action": "abandon", "record_digest": self.expected_digest(record), "reason": "the evidence is gone"})
+        durable = path.read_bytes()
+        with self.assertRaisesRegex(Blocked, "abandoned"):
+            self.recover()
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_the_recovery_lease_reads_the_record_and_never_creates_one(self) -> None:
+        from delivery_state import RecoveryLease
+
+        path = self.put(self.identity())
+        recovery = self.recover()
+        with RecoveryLease(recovery) as lease:
+            self.assertEqual(lease.binding, recovery.binding)
+            self.assertEqual(lease.read()["intent"], {"operation": "finalize"})
+        durable = path.read_bytes()
+        path.unlink()
+        with self.assertRaisesRegex(Blocked, "no delivery record"):
+            with RecoveryLease(recovery):
+                self.fail("the recovery lease created a record")
+        self.assertFalse(list(self.directory.glob("*.json")))
+        path.write_bytes(durable)
+
+    def test_a_second_holder_is_refused_by_the_lock_and_nothing_is_written(self) -> None:
+        from delivery_state import RecoveryLease, WriterLease
+
+        path = self.put(self.identity())
+        durable, before = path.read_bytes(), self.snapshot()
+        recovery = self.recover()
+        with RecoveryLease(recovery):
+            self.assertEqual(self.recover().binding, recovery.binding)
+            for label, contender in (
+                ("recovery lease", lambda: RecoveryLease(recovery)),
+                ("delivery lease", lambda: Lease(recovery.binding)),
+                ("standalone writer", lambda: WriterLease(recovery.binding.common_dir)),
+            ):
+                with self.subTest(holder=label), self.assertRaisesRegex(Blocked, "already active"):
+                    with contender():
+                        self.fail("a second holder entered the lease")
+        self.assertEqual(path.read_bytes(), durable)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_recovering_one_record_is_not_blocked_by_another_unresolved_record(self) -> None:
+        from delivery_state import RecoveryLease
+
+        first = self.put(self.identity())
+        second = self.put(self.identity(OTHER))
+        durable = (first.read_bytes(), second.read_bytes())
+        for identity in (self.identity(), self.identity(OTHER)):
+            with self.subTest(spec=identity["spec"]):
+                recovery = self.recover(identity)
+                with RecoveryLease(recovery) as lease:
+                    self.assertEqual(lease.read()["identity"], identity)
+        self.assertEqual((first.read_bytes(), second.read_bytes()), durable)
+
+    def test_an_interrupted_write_keeps_the_record_and_a_replay_succeeds_once(self) -> None:
+        from delivery_state import RecoveryLease
+
+        path = self.put(self.identity(), stage="integration", intent={"operation": "merge"})
+        recovery = self.recover()
+        operation = {"stage": "integration", "action": "merge", "number": 5}
+        with RecoveryLease(recovery) as lease:
+            lease.provider_pending(operation, True)
+        pending = path.read_bytes()
+        with RecoveryLease(recovery) as lease, mock.patch("delivery_state.os.replace", side_effect=OSError("crash")):
+            with self.assertRaises(OSError):
+                lease.provider_pending(operation, False)
+        self.assertEqual(path.read_bytes(), pending)
+        self.assertEqual(sorted(entry.name for entry in self.directory.iterdir()), ["lock", path.name])
+        with RecoveryLease(recovery) as lease:
+            self.assertTrue(lease.provider_pending(operation))
+            lease.provider_pending(operation, False)
+            self.assertFalse(lease.provider_pending(operation))
+        resolved = path.read_bytes()
+        with RecoveryLease(recovery) as lease:
+            lease.provider_pending(operation, False)
+        self.assertEqual(json.loads(path.read_text())["pending_provider_effects"], {})
+        self.assertEqual(json.loads(resolved)["receipts"], json.loads(path.read_text())["receipts"])
+
+    def test_retry_deadlines_and_pending_effects_survive_a_restart(self) -> None:
+        from delivery_state import RecoveryLease
+
+        operation = {"stage": "integration", "action": "merge", "number": 5}
+        key = Lease.provider_key(operation)
+        other = {**operation, "number": 6}
+        path = self.put(
+            self.identity(), stage="integration", intent={"operation": "merge"},
+            pending_provider_effects={key: operation, Lease.provider_key(other): other},
+            provider_retry_deadlines={key: 4102444800.0},
+        )
+        durable = path.read_bytes()
+        with RecoveryLease(self.recover()) as lease:
+            self.assertEqual(lease.provider_retry_deadline(operation), 4102444800.0)
+            self.assertEqual(lease.provider_retry_deadline(other), 0.0)
+            self.assertTrue(lease.provider_pending(operation))
+            self.assertTrue(lease.provider_pending(other))
+        self.assertEqual(path.read_bytes(), durable)
+
+
 if __name__ == "__main__":
     unittest.main()

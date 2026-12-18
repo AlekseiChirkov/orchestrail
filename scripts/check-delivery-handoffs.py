@@ -769,6 +769,191 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(controller.reconcile_publication(receipt, live), live)
             self.assertEqual(lease.read()["stage"], "complete")
 
+    ORIGIN_URL = "https://github.com/example/repo"
+
+    def record_path(self) -> Path:
+        return self.root / ".git/orchestrail-delivery" / f"{self.binding.key}.json"
+
+    def interrupted_second_pull(self, *, merge: bool) -> dict:
+        """Leave the second pull request's provider effect pending after the lease closes."""
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            first = self.prepare_integrated(controller, stack_size=2)
+            plan = controller.next_merge(first)
+            original = plan.entry.pull
+            controller.begin_merge(plan, self.git("rev-parse", f"{original.head}^{{tree}}"))
+            self.begin_publication(controller, original, first)
+            retargeted = replace(original, base="dev")
+            observed = retargeted
+            if merge:
+                controller.reconcile_publication(retargeted, first)
+                self.begin_publication(controller, retargeted, first)
+                self.git("merge", "--no-ff", "-qm", "Merge second pull", original.branch)
+                merged = self.git("rev-parse", "HEAD")
+                observed = replace(retargeted, state="merged", merge_commit=merged,
+                                   merged_at="2026-12-04T03:00:02Z")
+            return {"first": first, "original": original, "retargeted": retargeted, "observed": observed,
+                    "live": self.git("rev-parse", "HEAD") if merge else first}
+
+    def recovery_lease(self):
+        from delivery_state import RecoveryLease, recover
+
+        recovery = recover(self.root, self.binding.key, base="dev", origin=self.ORIGIN_URL, repository_id=17,
+                           requested={"spec": ".ai/specs/other.md", "base": "main"})
+        return recovery, RecoveryLease(recovery)
+
+    def test_recovery_without_authoritative_evidence_stays_blocked_and_names_what_is_missing(self) -> None:
+        state = self.interrupted_second_pull(merge=True)
+        durable = self.record_path().read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            contradicting = (
+                ("no observation", None, {}),
+                ("unknown outcome", state["retargeted"], {"outcome": "unknown"}),
+                ("not yet merged", replace(state["observed"], state="open", merge_commit=None, merged_at=None), {}),
+                ("another head", replace(state["observed"], head="f" * 40), {}),
+            )
+            for label, observed, options in contradicting:
+                with self.subTest(label=label):
+                    report = controller.reconcile_recovered(observed, state["live"], **options)
+                    self.assertEqual(report["status"], "blocked")
+                    self.assertEqual(report["identity"], self.binding.identity)
+                    self.assertEqual(report["stage"], "integration")
+                    self.assertTrue(report["unmet_evidence"])
+                    self.assertTrue(all(isinstance(row, str) and row for row in report["unmet_evidence"]))
+                    self.assertIn("pull request #2", " ".join(report["unmet_evidence"]))
+                    self.assertTrue(report["next_action"])
+                    self.assertEqual(self.record_path().read_bytes(), durable)
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            self.assertEqual(controller.recovery_report()["unmet_evidence"], report["unmet_evidence"])
+
+    def test_a_resolved_effect_is_recorded_once_and_a_replay_records_nothing(self) -> None:
+        state = self.interrupted_second_pull(merge=True)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            before = lease.read()
+            result = controller.reconcile_recovered(state["observed"], state["live"])
+            self.assertEqual(result["status"], "resolved")
+            self.assertFalse(result.get("replayed", False))
+            after = lease.read()
+            self.assertEqual(after["identity"], before["identity"])
+            self.assertEqual(after["stage"], "finalization")
+            self.assertEqual(after["pending_provider_effects"], {})
+            self.assertEqual(len(after["receipts"]), len(before["receipts"]) + 1)
+            self.assertEqual(after["receipts"][-1]["evidence"]["merge_commit"], state["observed"].merge_commit)
+        resolved = self.record_path().read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            replay = Checkpoints(recovery.binding, lease).reconcile_recovered(state["observed"], state["live"])
+        self.assertEqual(replay["status"], "resolved")
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(self.record_path().read_bytes(), resolved)
+
+    def test_a_resolved_retarget_replays_without_a_second_write(self) -> None:
+        state = self.interrupted_second_pull(merge=False)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            self.assertEqual(controller.reconcile_recovered(state["observed"], state["first"])["status"], "resolved")
+            self.assertEqual(lease.read()["pending_provider_effects"], {})
+            resolved = self.record_path().read_bytes()
+            replay = controller.reconcile_recovered(state["observed"], state["first"])
+            self.assertEqual((replay["status"], replay["replayed"]), ("resolved", True))
+            self.assertEqual(self.record_path().read_bytes(), resolved)
+
+    def test_an_explicit_refusal_without_effect_is_confirmed_once_and_persists_its_deadline(self) -> None:
+        state = self.interrupted_second_pull(merge=False)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            reconciled = controller.reconcile_recovered(state["observed"], state["first"])
+            self.assertEqual(reconciled["status"], "resolved")
+            request = self.begin_publication(controller, state["retargeted"], state["first"])
+            result = controller.reconcile_recovered(
+                state["retargeted"], state["first"], outcome="transient-no-effect", retry_after=60)
+            self.assertEqual(result["status"], "unapplied")
+            record = lease.read()
+            self.assertEqual(record["pending_provider_effects"], {})
+            self.assertEqual(len(record["recovered_errors"]), 1)
+            self.assertGreater(lease.provider_retry_deadline(request["intent"]), 0)
+        durable = self.record_path().read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            with self.assertRaisesRegex(Blocked, "retry delay"):
+                self.begin_publication(controller, state["retargeted"], state["first"])
+            replay = controller.reconcile_recovered(
+                state["retargeted"], state["first"], outcome="transient-no-effect", retry_after=60)
+            self.assertEqual(replay["status"], "blocked")
+        self.assertEqual(self.record_path().read_bytes(), durable)
+
+    def test_recovery_keeps_the_original_identity_and_the_requested_target_separate(self) -> None:
+        state = self.interrupted_second_pull(merge=True)
+        recovery, lease = self.recovery_lease()
+        self.assertEqual(recovery.binding, self.binding)
+        self.assertEqual(recovery.requested, {"spec": ".ai/specs/other.md", "base": "main"})
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            controller.reconcile_recovered(state["observed"], state["live"])
+            self.assertEqual(lease.read()["identity"], self.binding.identity)
+            report = controller.recovery_report()
+            self.assertEqual(report["identity"], self.binding.identity)
+            self.assertEqual(report["requested"], {"spec": ".ai/specs/other.md", "base": "main"})
+
+    def test_ambiguous_or_malformed_pending_effects_are_refused_without_a_write(self) -> None:
+        state = self.interrupted_second_pull(merge=True)
+        path = self.record_path()
+        record = json.loads(path.read_text())
+        operation = {"stage": "integration", "action": "merge", "number": 9}
+        record["pending_provider_effects"][Lease.provider_key(operation)] = operation
+        path.write_text(json.dumps(record, sort_keys=True) + "\n")
+        durable = path.read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            report = controller.reconcile_recovered(state["observed"], state["live"])
+            self.assertEqual(report["status"], "blocked")
+            self.assertIn("2", str(len(lease.read()["pending_provider_effects"])))
+            self.assertTrue(report["next_action"])
+        self.assertEqual(path.read_bytes(), durable)
+        record["pending_provider_effects"] = {"k": "not an operation"}
+        path.write_text(json.dumps(record, sort_keys=True) + "\n")
+        durable = path.read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            report = Checkpoints(recovery.binding, lease).reconcile_recovered(state["observed"], state["live"])
+            self.assertEqual(report["status"], "blocked")
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_an_outstanding_intent_without_a_provider_effect_is_reported_not_guessed(self) -> None:
+        with Lease(self.binding) as lease:
+            Checkpoints(self.binding, lease).begin_draft()
+        durable = self.record_path().read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            report = controller.recovery_report()
+            self.assertEqual(report["stage"], "draft")
+            self.assertTrue(report["unmet_evidence"])
+            self.assertTrue(report["next_action"])
+            blocked = controller.reconcile_recovered(None, None)
+            self.assertEqual(blocked["status"], "blocked")
+        self.assertEqual(self.record_path().read_bytes(), durable)
+
+    def test_recovery_does_not_poll_before_a_scheduled_window(self) -> None:
+        state = self.interrupted_second_pull(merge=True)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            with self.assertRaisesRegex(Blocked, "schedule a reconciliation poll"):
+                controller.poll_pending()
+            controller.schedule_poll(0)
+            self.assertFalse(controller.poll_pending()["ready"])
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            self.assertEqual(state["observed"].state, "merged")
+
 
 if __name__ == "__main__":
     unittest.main()
