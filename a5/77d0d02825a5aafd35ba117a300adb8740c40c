@@ -1,0 +1,39 @@
+.ai/specs/040-delivery-recovery-and-abandonment.md
+  s_b90c21a22a6563::t_d18c0894e3536e 9,55
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-01-discover-unresolved-deliveries/description.md
+  s_b90c21a22a6563::t_f5bda046d193c0 1-37
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-02-abandonment-disposition/description.md
+  s_b90c21a22a6563::t_38981e88c01850 1-39
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-03-recovery-lease-and-effect-reconciliation/description.md
+  s_b90c21a22a6563::t_1037ab776ba5c9 1-36
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-04-integrated-change-evidence/description.md
+  s_b90c21a22a6563::t_d81999325544c6 1-37
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-05-recovery-session-and-continuation/description.md
+  s_b90c21a22a6563::t_d28e105b5bd395 1-37
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-06-authority-contract-and-workflow/description.md
+  s_b90c21a22a6563::t_bf8e01adee6fbf 1-34
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/T-07-end-to-end-acceptance-and-records/description.md
+  s_b90c21a22a6563::t_5e45f34771fb4a 1-33
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/plan.md
+  s_b90c21a22a6563::t_b7e66f3ccade3d 1-30
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/state-archive.md
+  s_b90c21a22a6563::t_d4aa0bb551ca9c 1-38
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/state.md
+  s_b90c21a22a6563::t_eadb1bfe3b3d94 1-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a577d0d02825a5aafd35ba117a300adb8740c40c",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
