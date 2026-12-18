@@ -1,0 +1,25 @@
+scripts/check-delivery-handoffs.py
+  s_b90c21a22a6563::t_7d2167bd2236aa 1656-1684
+scripts/delivery-session.py
+  s_b90c21a22a6563::t_fb0969409a6c0d 16-21,26-27,30-32,38-44,132-144,156-157,163-166,182-191,194-199,203
+scripts/delivery_controller.py
+  s_b90c21a22a6563::t_9164e081b78de8 24-25,848-929
+scripts/delivery_state.py
+  s_b90c21a22a6563::t_22000344c2955c 543,551,553-556,573,588-630,869
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f3b663d233de56b446178d46f574a4f2894fa23",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
