@@ -553,6 +553,24 @@ checks current provider rules, retains unresolved operations and scoped decision
 and verifies the results before advancing. Ordinary Finalization prepares the
 archive; a separate verified PR publishes the eligible tracked closure files.
 
+### Delivery recovery and abandonment
+
+A record left with an intent or a pending provider effect blocks later deliveries
+until it is recovered or abandoned. `scripts/delivery-session.py --inspect` (only
+`--root`) lists every unresolved record read-only, without the lease. `--recover KEY`
+(with the requested `--spec`, `--origin`, `--target-tip`, `--repository-id`, optional
+`--base` and `--run`) opens a session for that one record through `RecoveryLease`,
+which takes the same single writer lock; only `blockers`, `status`, `recover`,
+`abandon` and `recheck` run there. `recover` and `abandon` need a live authorization
+naming the key and the current record digest, `{action, record, record_digest[, reason]}`; abandonment also needs a confirmation
+`{action: abandon, record_digest, reason}` and evidence `{references, gaps}`. Stored
+records and receipts are never authority. Recovery accepts authoritative
+observations plus reachable Git objects and binds a moved spec only when the whole
+stack is proven. Abandonment is an additive versioned `abandonment` disposition in
+the same record: terminal, never complete, refused while a provider effect is
+unresolved, replayed without a write. `recheck` re-lists blockers and repeats the
+requested delivery's preflight. Decision: ADR-0050.
+
 ## CodeGraph project navigation
 
 The managed helper verifies a pinned CLI release and projects eligible sources into a
