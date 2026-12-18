@@ -32,9 +32,15 @@ the fresh local run to both identities.
 
 Resolve the Discovery destination read-only. Verify the authoritative repository
 and target tip, local branch and upstream, checked-out generation, clean starting
-index and tracked working tree. Check prior delivery records before deciding
-whether the run is fresh. On resume reconcile accepted receipts and outstanding
-intents, including original and relocated spec and task paths. A mismatched
+index and tracked working tree. Discover blockers before binding: list prior
+deliveries with `scripts/delivery-session.py --inspect --root <repository>` (no
+lease, `blockers` action). Any blocker **stops** the request: report each record
+and the choices under `contract-delivery → ## Recovery and abandonment`. Recover
+with `--recover <key> [--run <run>]` or abandon only on live owner
+authorization, then repeat the original request with `--resume`. Otherwise check
+prior delivery records before deciding whether the run is fresh. On resume
+reconcile accepted receipts and outstanding intents, including original and
+relocated spec and task paths. A mismatched
 target, unowned child run or unresolved competing effect **stops** here.
 
 Start the verified source's `scripts/delivery-session.py` in a tool session with
