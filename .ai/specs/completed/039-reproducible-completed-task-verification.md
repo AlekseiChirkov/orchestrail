@@ -86,7 +86,7 @@ A completed, finalized task is verified the same way in every checkout — fresh
 - REQ-13: WHEN the owner runs the export subcommand for a completed task that has no record, THE SYSTEM SHALL write a record with `origin: exported` built only from the explicitly named journal's rows.
 - REQ-14: IF the named journal's `task_original` basename differs from the task name, or `complete` is not true, or it holds no composite or retroactive rows, THEN THE SYSTEM SHALL write nothing and exit 1 with the reason.
 - REQ-15: THE SYSTEM SHALL write an exported record only when its rows already satisfy REQ-12 against the task's notes.
-- REQ-16: WHEN the owner's `/spec-sync` run for task 036 completes, THE SYSTEM SHALL hold a `## Spec Sync` section in task 036 with the fields `sync`, `synced_at`, `deltas` and `spec` that this run wrote, recording any delta it found. Editing the archived `state.md` for this purpose is permitted; the implementation shall confirm that `integrity()` (`scripts/finalization_archive.py:155`) still passes afterwards.
+- REQ-16: WHEN the owner's `/spec-sync` run for task 036 completes, THE SYSTEM SHALL hold a `## Spec Sync` section in task 036 with the fields `sync`, `synced_at`, `deltas` and `spec` that this run wrote, recording any delta it found. Editing the archived `state.md` for this purpose is permitted. The edit itself changes the original state hash that the machine-local journal recorded, and that journal has no consumer after archival, so no `integrity()` confirmation is required (owner decision of 2026-12-18, D-04).
 - REQ-17: IF the `/spec-sync` run for task 036 finds a failed acceptance criterion, THEN THE SYSTEM SHALL stop and report it without writing the section.
 - REQ-19: WHEN `finish` or `export-record` writes a record, THE SYSTEM SHALL report its path as an untracked file for the owner to commit and SHALL run no Git write command; the record is written whether or not the working tree is otherwise dirty.
 - REQ-20: WHEN delivery closure derives its eligible paths for a finalized task, THE SYSTEM SHALL include the task's record path as an addition, taking the path and its SHA-256 from the `finalization_record` field of the accepted `finish` result, so that the record reaches the integration branch with the archive move; closure SHALL refuse when the file's digest differs from that value. A `finish` result without the field adds no record path.
@@ -235,7 +235,7 @@ Existing journal lists keep their shape. A task with no record keeps its current
 
 ## Open Questions
 
-- OQ-1 (proposed by spec-sync 2026-12-17; source: task-039 state, T-08 known limitation): REQ-16 says the implementation shall confirm that `integrity()` still passes after the `## Spec Sync` edit of task 036. The delivered run recorded that the local journal integrity sub-checks (original state hash, spec hash) report a change after the edit, which the edit itself causes; the journal has no consumer after archival. Decide whether REQ-16 should be amended to drop or narrow that confirmation, or whether the journal should be refreshed.
+- OQ-1 (resolved 2026-12-18 by owner decision, see D-04): REQ-16 is narrowed; the `integrity()` confirmation after the `## Spec Sync` edit of task 036 is dropped.
 - OQ-2 (resolved 2026-12-18 by owner decision, see D-03): `export-record` keeps refusing a journal that holds surplus rows beyond the notes; the stricter reading of REQ-14 and REQ-15 is approved.
 
 ## Notes
@@ -271,3 +271,4 @@ READY FOR DEVELOPMENT (automated readiness is not sign-off; review before implem
 | 2026-12-17 | task-039-reproducible-completed-task-verification | D-1 (REQ-16, implemented-differently, unapproved) | Proposed OQ-1; requirement text unchanged | task state, T-08 known limitation |
 | 2026-12-17 | task-039-reproducible-completed-task-verification | D-2 (REQ-14/REQ-15, implemented-beyond, unapproved) | Proposed OQ-2; requirement text unchanged | task state, T-04 proposal |
 | 2026-12-18 | owner decision | OQ-2 resolved as D-03 (REQ-14/REQ-15, strict export approved) | OQ-2 closed; D-03 added; requirement text unchanged | owner instruction |
+| 2026-12-18 | owner decision | OQ-1 resolved as D-04 (REQ-16, confirmation clause dropped) | REQ-16 narrowed; OQ-1 closed; D-04 added | owner instruction |
