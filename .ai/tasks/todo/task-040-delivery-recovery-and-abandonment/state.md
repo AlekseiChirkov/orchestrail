@@ -119,11 +119,24 @@ T-04 | Integrated change evidence | atomic-tests: green | atomic-execution: comp
          validation: check-delivery-git.py test_verification_writes_nothing_and_calls_no_provider fails intermittently on this macOS host (a host commit hook writes refs/notes/ai during the ref snapshot); optional hardening: isolate hooks in the RepositoryCase fixture
          proposals (optional): reject merge_commit equal to the accepted tip for a later PR; replace the assert in verify_integrated with an explicit Blocked
 
-T-05 | Recovery session and continuation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-05 | Recovery session and continuation | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 4/4 AC; handoffs 52 tests (RecoverySessionTests 19/19) with only macOS teardown flakes; git, host, workflows, state OK; RED set intact, added observations test judged acceptable
+  branch: feat/resume-delivery-after-recovery
+  base_branch: feat/prove-integrated-delivery-changes
+  base_commit: 6425a655
+  commits: 5af3b4f7 (test), 1f3b663d (feat)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/390
   target_files: scripts/delivery-session.py, scripts/delivery_controller.py, scripts/delivery_state.py, scripts/check-delivery-handoffs.py
   blocker: none
-  notes:
+  notes: tdd: integration — 18 tests (RecoverySessionTests in check-delivery-handoffs.py), AC coverage 4/4
+         tdd: red digest — authorization → test_recovery_and_abandonment_need_live_authorization_naming_the_exact_record, test_a_stored_authorization_is_never_accepted, test_only_a_recovery_session_accepts_actions_on_a_prior_record; cancellation/empty reason/mismatch → test_abandonment_confirmation_is_bound_to_the_record_digest_and_reason, test_credentials_in_the_reason_or_evidence_are_refused_without_a_write; continuation → test_confirmed_abandonment_persists_never_completes_and_continues_the_requested_delivery, test_another_remaining_blocker_prevents_continuation, test_a_failed_original_preflight_prevents_continuation_until_it_passes, test_recovery_that_completes_repeats_the_original_preflight_and_continues, test_recovery_with_another_remaining_blocker_does_not_continue, test_recovery_that_completes_but_fails_the_original_preflight_does_not_continue; replay → test_replay_after_durable_abandonment_returns_the_disposition_without_confirmation_or_write, test_a_retry_before_durable_abandonment_needs_a_fresh_confirmation; edge → test_the_requested_spec_equal_to_the_abandoned_spec_needs_a_distinct_run, test_recheck_needs_no_authorization_and_writes_nothing, test_a_pending_provider_effect_blocks_abandonment_through_the_session, test_the_session_refuses_malformed_ambiguous_and_oversized_requests, test_a_missing_record_or_a_concurrent_holder_stops_the_session_before_any_action
+         tdd: green output — check-delivery-handoffs 51/51 OK; closure, git, host, workflows OK; state OK apart from known macOS teardown 'Directory not empty' flake (different test each run); validate-task.sh 19 passed 0 failed
+         tdd: no test amended
+         tdd: test added after implementation — observations path (test_externally_merged_stack_is_recovered_from_authoritative_observations); red shown by temporarily neutralizing the branch
+         architecture: no change applied (session surface only; no architecture.md edit needed)
+         tdd: test added after implementation — test_externally_merged_stack_is_recovered_from_authoritative_observations was added after the RED commit (not red-first); its red was shown by temporarily neutralizing the observations branch and reproduced by the validator; judged non-weakening, beyond the AC, no RED test touched
+         proposals (optional): remove unused `as error` in continuation(); add a test for requested spec equal to the recovered (non-abandoned) record's spec; credential scan covers abandonment text only, not recover outcome/evidence
+         verification: review T-05 check none — unavailable
 
 T-06 | Authority contract and workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
