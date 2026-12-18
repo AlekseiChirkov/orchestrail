@@ -1,0 +1,19 @@
+scripts/check-delivery-state.py
+  s_b90c21a22a6563::t_cdcef9769a0017 11,18,516-800
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11cd156b1f1cf7fd29cebb096bdd05598e0fe306",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
