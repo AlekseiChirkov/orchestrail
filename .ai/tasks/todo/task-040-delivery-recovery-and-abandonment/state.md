@@ -25,7 +25,7 @@ None.
 
 ## Decomposition
 - decomposition: complete
-- subtasks: T-01, T-02, T-03, T-04, T-05, T-06, T-07
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08
 
 ## Model Selection
 - selection: complete
@@ -172,6 +172,19 @@ T-07 | End-to-end acceptance and records | atomic-tests: green | atomic-executio
          proposals (do later): add per-persistence-boundary crash-injection acceptance; replace the copied setUp/helper attributes in RecoveryAcceptanceTests with a shared mixin
          proposals (optional): shorten runbook step 6 wording
          verification: review T-07 check none — unavailable
+
+T-08 | Keep the delivery rules within their limits | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: validation fix — rule split, oracle re-pin and validation record independently reviewed
+  branch: fix/keep-delivery-rules-within-limits
+  base_branch: test/delivery-recovery-acceptance
+  base_commit: f972a2df3ab7a6a89b533ca650d50c0894907794
+  commits: ec40c24b92197356694be2942d6e42d5c5d843c4, d45cfef416148813cf8e9c60b6ddaa9683c3b7b6, c8fcaa557ae25a021044392317fc50fd19047e62, 26c26222324fb6aab025964f45a19456b5837ce9, 8f539a52d0f038eae86010ad8e9adec70ce5d0db
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/393
+  target_files: rules/contract-delivery.md, rules/contract-delivery-recovery.md, workflows/deliver-spec.md, scripts/check-delivery-workflows.py, scripts/check-lint-instructions.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/validator-runtime-oracle.py
+  blocker: none
+  notes: tdd: unit — the rule size and own-file expectations failed first, then the rule split made them pass
+         tdd: test amended — none
+         verification: review T-08 check none — unavailable
 
 ## Execution Report
 
