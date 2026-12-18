@@ -10,7 +10,7 @@
 | T-04 | Integrated change evidence | failing evidence tests → PR and ancestry proof → moved-path binding → deleted-branch rule | T-03 | reviewed | claude-sonnet-5-5 |  |
 | T-05 | Recovery session and continuation | failing dispatcher tests → recover, abandon, recheck actions → authorization → continuation | T-04 | reviewed | claude-sonnet-5-5 |  |
 | T-06 | Authority contract and workflow | failing anchor checks → rule section → workflow Guard → lint and tiering | T-05 | reviewed | claude-sonnet-5-5 |  |
-| T-07 | End-to-end acceptance and records | failing scenario tests → ADR and index → architecture and runbook → suites | T-06 | not-started | claude-sonnet-5-5 |  |
+| T-07 | End-to-end acceptance and records | failing scenario tests → ADR and index → architecture and runbook → suites | T-06 | reviewed | claude-sonnet-5-5 |  |
 
 ## Execution Strategy
 

@@ -154,11 +154,24 @@ T-06 | Authority contract and workflow | atomic-tests: green | atomic-execution:
          fix cycle: first validation NEEDS WORK — Guard said to repeat the original request with --resume and omitted the binding arguments of --recover; fixed by commits 81f56038 (test) and 289e0f47 (docs)
          verification: review T-06 check none — unavailable
 
-T-07 | End-to-end acceptance and records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
-  target_files: scripts/check-delivery-handoffs.py, .ai/adr/0050-delivery-recovery-and-abandonment.md, .ai/adr/index.md, .ai/memory/architecture.md, .ai/context/runbook.md
+T-07 | End-to-end acceptance and records | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 3/3 AC; handoffs 60 OK on the clean run (RecoveryAcceptanceTests 8), workflows 16, git 19, host 12 and validate-task 19/0 pass; state and closure show only the intermittent macOS teardown flake; one-line controller fix judged correct and non-weakening
+  branch: test/delivery-recovery-acceptance
+  base_branch: docs/delivery-recovery-authority
+  base_commit: 6ca3477b
+  commits: 2c1d1b1b (test), cef29cd0 (test), 81422964 (test), d49fbb82 (fix), d6b39ddb (docs)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/392
+  target_files: scripts/check-delivery-handoffs.py, scripts/check-delivery-workflows.py, scripts/delivery_controller.py, .ai/adr/0050-delivery-recovery-and-abandonment.md, .ai/adr/index.md, .ai/memory/architecture.md, .ai/context/runbook.md
   blocker: none
-  notes:
+  notes: tdd: unit+integration+smoke — 8 end-to-end tests (class RecoveryAcceptanceTests in check-delivery-handoffs.py) and 3 smoke tests (class RecoveryRecordTests in check-delivery-workflows.py); AC coverage 3/3
+         tdd: red digest — AC-A → test_a_blocked_recovery_never_persists_the_relocated_spec_until_the_whole_stack_is_proven, test_a_partially_proven_stack_accepts_the_verified_prefix_but_not_the_relocated_spec (genuine RED, commit cef29cd0); AC-A composition → test_manual_integration_branch_deletion_and_archival_recover_and_resume_to_closure, test_the_recovered_delivery_resumes_the_session_through_the_command_line, test_recovery_authorized_for_one_record_never_touches_a_sibling_or_malformed_record; AC-B → test_abandoning_an_unrecoverable_record_never_completes_and_the_requested_delivery_continues, test_an_abandoned_delivery_is_terminal_across_restarts_and_rebinding, test_an_unresolved_provider_effect_blocks_abandonment_and_any_overlapping_mutation; AC-C → RecoveryRecordTests (3 tests)
+         tdd: red output — the 6 composition tests passed on arrival because earlier leaves already implemented the behavior (deliberate acceptance of existing behavior); the 2 tests above failed with spec_current persisted after a gap
+         tdd: test amended — none
+         amendment: scripts/delivery_controller.py (component of an earlier leaf) outside this leaf's original target_files — one-line fix `if relocated is not None and gap is None` so spec_current persists only with full-stack proof; defect found by acceptance
+         tdd: green output — handoffs 60 OK on the clean run, workflows 16, git 19, host 12 OK, validate-task 19 passed 0 failed 2 skipped; state and closure only intermittent macOS "Directory not empty" teardown errors, different tests on each run, passing on rerun
+         proposals (do later): add per-persistence-boundary crash-injection acceptance; replace the copied setUp/helper attributes in RecoveryAcceptanceTests with a shared mixin
+         proposals (optional): shorten runbook step 6 wording
+         verification: review T-07 check none — unavailable
 
 ## Solution Design
 
