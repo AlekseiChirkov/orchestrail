@@ -949,7 +949,7 @@ class RecoveryLeaseTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 lease.provider_pending(operation, False)
         self.assertEqual(path.read_bytes(), pending)
-        self.assertEqual(sorted(entry.name for entry in self.directory.iterdir()), ["lock", path.name])
+        self.assertEqual(sorted(entry.name for entry in self.directory.iterdir()), sorted(["lock", path.name]))
         with RecoveryLease(recovery) as lease:
             self.assertTrue(lease.provider_pending(operation))
             lease.provider_pending(operation, False)

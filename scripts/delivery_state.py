@@ -534,6 +534,56 @@ def resume(
     return binding
 
 
+@dataclass(frozen=True)
+class Recovery:
+    """The exact persisted binding plus the separately requested spec and target."""
+
+    binding: Binding
+    requested: dict[str, Any] | None = None
+
+
+RECORD_KEY = re.compile(r"[0-9a-f]{64}")
+
+
+def recover(
+    work: Path, key: str, *, base: str, origin: str, repository_id: int | None = None,
+    requested: dict[str, Any] | None = None,
+) -> Recovery:
+    """Resolve one unresolved record by its exact identity key without any write."""
+    root, common_dir, configured_origin = repository(work, origin)
+    if not isinstance(key, str) or not RECORD_KEY.fullmatch(key):
+        raise Blocked("invalid delivery record key")
+    path = common_dir / "orchestrail-delivery" / f"{key}.json"
+    if not path.is_file() and not path.is_symlink():
+        raise Blocked("no delivery record for the requested key")
+    record = load_record(path)
+    identity = record["identity"]
+    try:
+        actual = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    except (TypeError, ValueError) as error:
+        raise Blocked(f"invalid delivery record: {path.name}") from error
+    if actual != key:
+        raise Blocked(f"delivery record identity differs from its filename: {path.name}")
+    if record.get("root") != str(root):
+        raise Blocked("delivery record belongs to a different checkout")
+    if "abandonment" in record:
+        raise Blocked("the delivery was abandoned and cannot be recovered")
+    if identity.get("origin") != configured_origin:
+        raise Blocked("delivery binding has a different origin")
+    if identity.get("repository_id") != repository_id:
+        raise Blocked("delivery binding has a different authoritative repository ID")
+    if identity.get("base") != base:
+        raise Blocked("delivery binding has a different target branch")
+    try:
+        binding = Binding(
+            root, common_dir, configured_origin, identity["spec"], base, record["starting_tip"],
+            record["original_digest"], record["original_blob"], repository_id, identity.get("run"),
+        )
+    except KeyError as error:
+        raise Blocked(f"invalid delivery record: {path.name}") from error
+    return Recovery(binding, None if requested is None else dict(requested))
+
+
 class WriterLease:
     """Hold the shared exclusion lock for workflow mutations."""
 
@@ -756,3 +806,23 @@ class Lease(WriterLease):
         }
         self.write({**current, "abandonment": disposition})
         return disposition
+
+
+class RecoveryLease(Lease):
+    """Hold the writer lease for one existing record; never create or overlap."""
+
+    def __init__(self, recovery: Recovery) -> None:
+        super().__init__(recovery.binding)
+        self.recovery = recovery
+
+    def __enter__(self) -> Self:
+        WriterLease.__enter__(self)
+        try:
+            if not self.path.is_file():
+                raise Blocked("no delivery record for the recovery binding")
+            if "abandonment" in self.read():
+                raise Blocked("the delivery was abandoned and cannot be recovered")
+        except BaseException:
+            WriterLease.__exit__(self)
+            raise
+        return self

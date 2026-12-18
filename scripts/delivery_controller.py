@@ -675,3 +675,90 @@ class Checkpoints:
             raise Blocked("integrated closure delta differs from the approved PR")
         self.lease.accept("closure", {"outcome": "published", **asdict(receipt), "live_tip": live_tip})
         return merge
+
+    def recovery_report(self) -> dict[str, Any]:
+        """Name the unmet evidence and the next action for a recovered record."""
+        record = self.lease.read()
+        effects = record.get("pending_provider_effects") or {}
+        intent = record["intent"]
+        unmet: list[str] = []
+        if not isinstance(effects, dict):
+            effects = {}
+            unmet.append("a readable provider effect record")
+        for effect in effects.values():
+            if isinstance(effect, dict) and "number" in effect:
+                unmet.append(f"authoritative observation of pull request #{effect['number']} "
+                             f"for the pending {effect.get('action', 'operation')}")
+            else:
+                unmet.append("a readable provider effect record")
+        if len(effects) > 1:
+            unmet.append(f"one unambiguous pending provider effect, found {len(effects)}")
+        deadlines = record.get("provider_retry_deadlines") or {}
+        waiting = [value for value in deadlines.values() if type(value) in {int, float} and value > self.wall_clock()]
+        if waiting:
+            unmet.append(f"provider retry delay until {max(waiting)}")
+        if not effects and intent is not None:
+            unmet.append(f"established outcome of the interrupted {record['stage']} operation")
+        if len(effects) > 1 or any(not isinstance(row, dict) for row in effects.values()):
+            action = ("inspect the pending effects in the delivery record, settle each with the provider, "
+                      "then repair the record or abandon it with owner confirmation")
+        elif effects:
+            action = ("observe the pull request on the provider and reconcile with that observation, "
+                      "or confirm an explicit refusal without effect")
+        elif intent is not None:
+            action = ("verify the interrupted stage operation under this lease, "
+                      "or abandon the delivery with owner confirmation")
+        else:
+            action = "no recovery is needed"
+        recovery = getattr(self.lease, "recovery", None)
+        return {"identity": record["identity"], "requested": getattr(recovery, "requested", None),
+                "stage": record["stage"], "unmet_evidence": unmet, "next_action": action}
+
+    def blocked_recovery(self, reason: str) -> dict[str, Any]:
+        return {**self.recovery_report(), "status": "blocked", "reason": reason}
+
+    def recovered_replay(self, record: dict[str, Any], observed: Pull) -> bool:
+        """Recognize an observation that the record already accepted."""
+        if observed.state == "merged":
+            return any(
+                row.get("stage") == "integration" and isinstance(row.get("evidence"), dict)
+                and row["evidence"].get("number") == observed.number
+                and row["evidence"].get("head") == observed.head
+                and row["evidence"].get("merge_commit") == observed.merge_commit
+                for row in record["receipts"]
+            )
+        intent = record["intent"]
+        previous = intent.get("retarget") if isinstance(intent, dict) else None
+        retarget = asdict(observed)
+        retarget.pop("merge_commit")
+        retarget.pop("merged_at")
+        return bool(previous) and all(previous.get(key) == value for key, value in retarget.items())
+
+    def reconcile_recovered(
+        self, observed: Pull | None, live_tip: str | None, *, outcome: str | None = None,
+        retry_after: int | float = 0,
+    ) -> dict[str, Any]:
+        """Reconcile a recovered record fail-closed; unknown evidence changes nothing."""
+        record = self.lease.read()
+        effects = record.get("pending_provider_effects") or {}
+        if observed is None or live_tip is None:
+            return self.blocked_recovery("no authoritative provider observation was supplied")
+        if outcome is None and not effects:
+            if self.recovered_replay(record, observed):
+                return {**self.recovery_report(), "status": "resolved", "replayed": True}
+            return self.blocked_recovery("no pending provider effect matches the observation")
+        if (not isinstance(effects, dict) or len(effects) != 1
+                or not all(isinstance(row, dict) for row in effects.values())):
+            return self.blocked_recovery("the pending provider effects are ambiguous or malformed")
+        intent, = effects.values()
+        try:
+            if outcome is not None:
+                if outcome != "transient-no-effect":
+                    return self.blocked_recovery("the provider outcome is unknown")
+                self.confirm_unapplied(intent, observed, live_tip, outcome, retry_after=retry_after)
+                return {**self.recovery_report(), "status": "unapplied", "replayed": False}
+            self.reconcile_publication(observed, live_tip)
+        except Blocked as error:
+            return self.blocked_recovery(str(error))
+        return {**self.recovery_report(), "status": "resolved", "replayed": False}
+
