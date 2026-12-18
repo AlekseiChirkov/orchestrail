@@ -1,0 +1,149 @@
+spec_path: .ai/specs/040-delivery-recovery-and-abandonment.md
+contract_version: 0.9.0
+flow: full
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+
+→ archived to state-archive.md
+
+### Assumptions
+- Command syntax and receipt encoding → chosen during design, existing entry points stay compatible (source: spec A-02 and Contracts & Interfaces).
+- Owner authorization for a different record → the delivery session accepts it only as a live-owner evidence object bound to the record digest and an exact action; stored journals and receipts are never authority (source: spec Contracts & Interfaces, rules/contract-delivery.md invocation rule).
+- Abandonment confirmation bound to record digest plus reason, supplied by the live owner through the controller, replay after durability returns the existing disposition without a write (source: spec REQ-07, AC-07).
+- Tests extend the six existing registered delivery check scripts; no new registered unit (source: scripts/check-run-tests.py unit inventory, ADR-0040 frozen inventory).
+- Execution is on macOS: full validator is slow and `scripts/run-tests.sh` is Linux-only; leaf acceptance uses targeted check scripts and `bash scripts/validate-task.sh` (source: memory macos-validator-workaround, ADR-0043).
+- The prior blocked record for spec 032 has no intent or pending effect and needs no recovery for this run; it is reported by preflight discovery only (source: observed record `.git/orchestrail-delivery`).
+- flow: full — gate: 1fail 2fail 3fail 4pass (more than 3 files; new invariant that an abandoned record is terminal and never complete; changes delivery authority and persisted record format; additive schema with atomic restartable migration). Fresh verified delivery child: full flow with the explicit route reason above (source: contract-delivery Child handoffs).
+
+## Open Questions (batch)
+None.
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06, T-07
+
+## Model Selection
+- selection: complete
+- provider: anthropic
+- catalog: unavailable (~/.config/orchestrail/model-catalog.md missing); refreshed: none
+- support evidence: not observed; the worker tool exposes no exact model identifiers, so availability, context and tools are unknown (2026-12-18)
+- confidence: preliminary — configured fallback from ~/.config/orchestrail/model-fallback.json (anthropic claude-sonnet-5-5, profile by quality floor); unknowns: catalog-unlisted, harness-unavailable, quality-unknown, traits-unknown, reasoning-effort-support-unverified, cost-quality-optimality-unverified
+- actual execution identity: unknown until separately observed
+- T-01: floor 3; recommendation claude-sonnet-5-5; confidence preliminary; reasoning medium (heuristic, support unverified); description sha256:013b794ee91c6b73eee69f65ece23689fb969f264a02a39957ef6b0ea0548bcf; plan-row sha256:eee691c37ea56c505f5c5b1664f64953d674d33465d4ebc88cb2c8cdbbe5e3a8
+- T-02: floor 3; recommendation claude-sonnet-5-5; confidence preliminary; reasoning medium (heuristic, support unverified); description sha256:b85db5258c6bbea2ce0f1a25cf68bebdff151bbbf4768a6f4e60807cf733e92c; plan-row sha256:2580d6810b08625e4fa6fd24655c2ca7c8b882a4a38c3b60c018ee52ea935c30
+- T-03: floor 4; recommendation claude-sonnet-5-5; confidence preliminary; reasoning high (heuristic, support unverified); description sha256:070f2a39f2aca747791ad1f609e4618d60a5dbdaba523ee751b40edb03263c71; plan-row sha256:a2da13966fa2cd698cdd808dca5e842380df674b0b9dd7b45873ad59b547708c
+- T-04: floor 4; recommendation claude-sonnet-5-5; confidence preliminary; reasoning high (heuristic, support unverified); description sha256:a9677ea99808a0100a8672b816b82f8735137a95f3a826640c4183fb9546d8c1; plan-row sha256:d8c85f8a93f2a57c858ef2cfbe556dca411d5e5451607918afd3f703fb6fe441
+- T-05: floor 3; recommendation claude-sonnet-5-5; confidence preliminary; reasoning medium (heuristic, support unverified); description sha256:7225b92d9aa0a7dc853e283bef0de52cd3a5e85bcf98d759c673077e062f15d6; plan-row sha256:e01b29081f9253ad7e25c667319e99e190778f7dfc5d531980dd5e405464b41d
+- T-06: floor 2; recommendation claude-sonnet-5-5; confidence preliminary; reasoning low (heuristic, support unverified); description sha256:a4eeb3c164f6e14bd4cb4cc0df3c0758f76e183a70fc3a2a8233d294cf70b79f; plan-row sha256:e38c8f76ddf0102d260a93d85612632e5e6178a63c040fee2b13bd1d37accb51
+- T-07: floor 3; recommendation claude-sonnet-5-5; confidence preliminary; reasoning medium (heuristic, support unverified); description sha256:aea54f84e978684b911ac2d193013be60ac7d6aece69fc837439a65384e1d844; plan-row sha256:b55b5f0d79f06d83f30317a1a4e80631e842a34816e1a5021f10ac30945c78ee
+
+## Subtask Progress
+
+T-01 | Discover unresolved deliveries | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-state.py
+  blocker: none
+  notes:
+
+T-02 | Abandonment disposition | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/delivery_state.py, scripts/check-delivery-state.py
+  blocker: none
+  notes:
+
+T-03 | Recovery lease and effect reconciliation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py
+  blocker: none
+  notes:
+
+T-04 | Integrated change evidence | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/check-delivery-git.py, scripts/check-delivery-handoffs.py
+  blocker: none
+  notes:
+
+T-05 | Recovery session and continuation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/delivery-session.py, scripts/delivery_controller.py, scripts/delivery_state.py, scripts/check-delivery-handoffs.py
+  blocker: none
+  notes:
+
+T-06 | Authority contract and workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: rules/contract-delivery.md, workflows/deliver-spec.md, scripts/check-delivery-workflows.py
+  blocker: none
+  notes:
+
+T-07 | End-to-end acceptance and records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/check-delivery-handoffs.py, .ai/adr/0050-delivery-recovery-and-abandonment.md, .ai/adr/index.md, .ai/memory/architecture.md, .ai/context/runbook.md
+  blocker: none
+  notes:
+
+## Solution Design
+
+### Variants
+
+→ archived to state-archive.md
+
+### Decision
+Variant 1. Recovery and abandonment are additions to the record and session that already own the lease, intents and provider effects: `load_record` validates the new disposition, `WriterLease`/`Lease` stay the only lock holders, `reconcile_publication`/`confirm_unapplied`/`poll_pending` are reused for the blocking record, and the session adds strict structured actions. Owner authorization is a live-session object bound to the record digest and the exact action; stored journals and receipts are evidence only. Abandonment is a terminal disposition inside the same record, never a stage advance, so `report` can never claim `complete` for it.
+adr: deferred to T-07 — the decision record for the abandonment disposition and recovery authority is a deliverable of the final leaf and is authored there test-first, in the same delivery; a provisional record now would duplicate it and would add an untracked file to a task that makes no commits during Discovery.
+
+### Scope
+#### In
+- Read-only blocker discovery before binding (REQ-01, REQ-11).
+- Recovery lease path and fail-closed reconciliation of intents and provider effects (REQ-02, REQ-05, REQ-08, REQ-10).
+- Evidence-based integration proof, moved-path binding and the deleted-branch rule (REQ-03, REQ-04).
+- Versioned terminal abandonment disposition with replay and migration safety (REQ-06, REQ-07).
+- Session actions, owner authorization and the post-recovery recheck of all records and the original preflight (REQ-09).
+- Authority contract and workflow text, ADR, architecture and runbook updates.
+#### Out
+- Changing repository merge policy, bypassing provider protection, deleting or rewriting history.
+- Resolving ambiguous external effects by assertion.
+- A second lock, journal or state store; a new registered test unit.
+- Changes to the stage order of delivery or to the semantics of a successful `complete` record.
+
+### Rejected
+
+→ archived to state-archive.md
+
+### Off-limits
+- The exclusive writer lease and the fail-closed provider reconciliation contract are not weakened or bypassed.
+- No existing assertion in `scripts/check-delivery-*.py` is edited, removed, skipped or weakened, and the unit inventory in `scripts/check-run-tests.py` stays unchanged.
+- No helper under test performs a Git write, a push or a provider mutation.
+- `.ai/specs/040-delivery-recovery-and-abandonment.md` is not edited by the implementation.
+
+### Invariants
+- At most one writer holds the delivery lease for a Git common directory at any time.
+- An unresolved provider effect always excludes overlapping mutations and abandonment until authoritative reconciliation establishes its outcome.
+- A record in the abandoned disposition is never reported or recorded as finalization or delivery complete.
+- Existing record fields, receipts and history are preserved; the original audit identity never changes.
+- Owner confirmation is accepted only as live session evidence bound to the exact record digest, action and reason.
+
+### Acceptance Criteria
+- Given a legacy record with an intent or only pending provider effects, when another delivery starts, then its identity, target, stage, intent and provider-effect status are reported before any mutation.
+- Given authoritative matching merge evidence and verified relocated paths, when recovery runs under the lease, then the original finalization and closure gates resume with the original identity intact.
+- Given a deleted recorded branch, when integration and all remaining obligations are independently proven, then finalization resumes; when evidence is insufficient, it stays blocked and names the gap.
+- Given recovery cannot proceed and no provider outcome is uncertain, when the owner confirms the exact record with a nonempty reason, then an auditable abandoned disposition persists and completion remains false; cancellation, empty reason or mismatched confirmation changes nothing.
+- Given an unknown provider outcome or unavailable provider evidence, when recovery or abandonment is attempted, then no later overlapping mutation occurs and the record remains blocked.
+- Given recovery completes or safe abandonment succeeds with no other blocker, then the original requested delivery repeats preflight and continues; another blocker or a failed preflight prevents it.
+- Given an interruption, replay, concurrent lease holder, malformed record or ambiguous identity, then persisted evidence is preserved, no external operation is duplicated and unsafe mutations are refused; a crash before durable abandonment requires fresh confirmation and a retry after it returns the same disposition without a write.
+- Given all provider effects are resolved but non-provider evidence is unavailable, when the owner confirms abandonment of the exact record with a nonempty reason, then the abandoned disposition persists.
+
+### Autonomous Decision
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| Variant 1 | 3 | 4 | 5 | 5 | 4 | 21 |
+| Variant 2 | 2 | 3 | 2 | 3 | 2 | 12 |
+| Variant 3 | 5 | 5 | 2 | 1 | 1 | 14 |
+
+**Winner:** Variant 1 — it extends the one lock, one record validator and one reconciliation path that already exist.
+**Anti-overengineering check:** passed (one additive field, one recovery binding and four session actions for the concrete recorded scenario; no new store, lock or framework).
+**Evidence:** `.ai/principles/architecture.md` additive-contract and single-writer principles; `scripts/delivery_state.py` (`load_record`, `WriterLease.require_resolved`, `Lease.__enter__`, `resume`, `Lease.accept`); `scripts/delivery_controller.py` reconciliation and `report`; spec Contracts & Interfaces ("do not bypass the existing lock").

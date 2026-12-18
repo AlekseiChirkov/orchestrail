@@ -6,7 +6,7 @@ Owner request, translated from Russian, 2026-12-17: On starting a delivery, iden
 
 ## Context & Problem
 
-The delivery guard stops on unresolved competing effects and requires reconciliation on resume (workflows/deliver-spec.md:32). The common-directory writer lease refuses another delivery with an outstanding intent or pending provider effect (scripts/delivery_state.py:467, scripts/delivery_state.py:482). Resume binds the original identity and accepts only a verified current path (scripts/delivery_state.py:389). Delivery completion requires integrated changes, finalization and verified closure (workflows/deliver-spec.md:91, workflows/deliver-spec.md:112). An externally merged delivery with an obsolete intent can therefore block unrelated work indefinitely.
+The delivery guard stops on unresolved competing effects and requires reconciliation on resume (workflows/deliver-spec.md:35-38). The common-directory writer lease refuses another delivery with an outstanding intent or pending provider effect (scripts/delivery_state.py:467, scripts/delivery_state.py:489-491). Resume binds the original identity and accepts only a verified current path (scripts/delivery_state.py:389). Delivery completion requires integrated changes, finalization and verified closure (workflows/deliver-spec.md:92, workflows/deliver-spec.md:116-117). An externally merged delivery with an obsolete intent can therefore block unrelated work indefinitely.
 
 ## Goal
 
@@ -52,7 +52,7 @@ The delivery entry point discovers blockers before binding a new run and reports
 
 ## Non-Functional Requirements
 
-Safety: retain the existing exclusive writer lease and fail-closed provider reconciliation contract (rules/contract-delivery.md:22). Verify using concurrency and restart tests. Auditability: persisted evidence survives restart and records no credentials; verify by inspecting test records. Availability and performance: no new numeric targets are specified; provider outages must produce a recoverable blocker.
+Safety: retain the existing exclusive writer lease and fail-closed provider reconciliation contract (rules/contract-delivery.md:22-24). Verify using concurrency and restart tests. Auditability: persisted evidence survives restart and records no credentials; verify by inspecting test records. Availability and performance: no new numeric targets are specified; provider outages must produce a recoverable blocker.
 
 ## Edge Cases & Failure Modes
 
