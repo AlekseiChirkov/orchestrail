@@ -1,0 +1,31 @@
+.ai/adr/0049-finalization-record-trust-model.md
+  s_d7cb04bdecfc2c::t_a0cd4bf5dac5cf 47
+.ai/memory/progress.md
+  s_d7cb04bdecfc2c::t_a7d070a1177e62 536-537
+.ai/memory/state.md
+  s_d7cb04bdecfc2c::t_e73dd5344815c3 41
+.ai/specs/042-macos-host-test-failures.md
+  s_d7cb04bdecfc2c::t_1482735055f1be 1-160
+.ai/specs/README.md
+  s_d7cb04bdecfc2c::t_9c039daf78b428 155-156
+.ai/specs/completed/039-reproducible-completed-task-verification.md
+  s_d7cb04bdecfc2c::t_4290783d799f68 226,239,273
+.ai/tasks/completed/task-039-reproducible-completed-task-verification/state.md
+  s_d7cb04bdecfc2c::t_08f8409dc4c3b8 1,330-331,351-372,382
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "632ed896a6608f12270fa827cb8c9b89754ad93d",
+  "prompts": {},
+  "sessions": {
+    "s_d7cb04bdecfc2c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eee57543-5529-4b23-800c-0dc4fa3f84d7",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
