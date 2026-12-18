@@ -119,5 +119,21 @@ class DeliveryWorkflowTests(unittest.TestCase):
         self.assertNotIn("record digest", workflow)
 
 
+    def test_guard_repeats_the_original_request_in_its_own_form(self) -> None:
+        workflow = self.source("workflows/deliver-spec.md")
+        guard = workflow.split("## Guard\n", 1)[1].split("\n## Stage 1", 1)[0]
+        self.assertIn("its own form", guard)
+        self.assertNotIn("repeat the original request with `--resume`", guard)
+
+    def test_guard_recovery_names_binding_arguments_and_the_abandon_action(self) -> None:
+        workflow = self.source("workflows/deliver-spec.md")
+        guard = workflow.split("## Guard\n", 1)[1].split("\n## Stage 1", 1)[0]
+        self.assertIn("binding arguments", guard)
+        self.assertIn("`abandon` action", guard)
+
+    def test_a_receipt_is_never_authority_for_recovery(self) -> None:
+        self.assertIn("a receipt is never authority", self.recovery_section())
+
+
 if __name__ == "__main__":
     unittest.main()
