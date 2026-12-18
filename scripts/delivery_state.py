@@ -357,6 +357,50 @@ def load_record(path: Path) -> dict[str, Any]:
     return value
 
 
+def unresolved_deliveries(common_dir: Path) -> list[dict[str, Any]]:
+    """List every record with an intent or pending provider effect, without any write."""
+    directory = common_dir / "orchestrail-delivery"
+    entries = []
+    for path in directory.glob("*.json") if directory.is_dir() else ():
+        record = load_record(path)
+        identity = record["identity"]
+        try:
+            key = hashlib.sha256(
+                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        except (TypeError, ValueError) as error:
+            raise Blocked(f"invalid delivery record: {path.name}") from error
+        if path.name != f"{key}.json":
+            raise Blocked(f"delivery record identity differs from its filename: {path.name}")
+        effects = record.get("pending_provider_effects") or {}
+        intent = record["intent"]
+        if intent is None and not effects:
+            continue
+        entries.append({
+            "identity": {name: identity.get(name) for name in ("spec", "base", "origin", "repository_id")},
+            "stage": record["stage"],
+            "intent": None if intent is None else {
+                "operation": intent.get("operation") if isinstance(intent, dict) else None},
+            "pending_provider_effects": sorted(effects) if isinstance(effects, dict) else [],
+            "digest": file_digest(path),
+            "record": path.name,
+        })
+    return sorted(entries, key=lambda row: (
+        str(row["identity"]["spec"]), str(row["identity"]["base"]),
+        str(row["identity"]["origin"]), row["record"]))
+
+
+def describe_blocker(entry: dict[str, Any]) -> str:
+    who = entry["identity"]
+    intent = entry["intent"]["operation"] if entry["intent"] else "none"
+    return (f"{who['spec']} (target {who['base']}, stage {entry['stage']}, intent {intent}, "
+            f"pending provider effects {len(entry['pending_provider_effects'])})")
+
+
+def first_blocker(common_dir: Path, exclude: str | None = None) -> str:
+    rows = [row for row in unresolved_deliveries(common_dir) if row["record"] != exclude]
+    return f": {describe_blocker(rows[0])}" if rows else ""
+
+
 def interrupted_spec_archive(root: Path, value: dict[str, Any]) -> str | None:
     """Recognize a canonical archive alias only when Finalization recorded it."""
     if value.get("stage") != "finalization" or not isinstance(value.get("intent"), dict):
@@ -468,7 +512,8 @@ class WriterLease:
         for path in self.directory.glob("*.json"):
             record = load_record(path)
             if record['intent'] is not None or record.get('pending_provider_effects'):
-                raise Blocked("delivery has an unresolved operation in the Git common directory")
+                raise Blocked("delivery has an unresolved operation in the Git common directory"
+                              + first_blocker(self.directory.parent))
 
 
 class Lease(WriterLease):
@@ -489,7 +534,8 @@ class Lease(WriterLease):
                 if self.binding.spec in {record["identity"].get("spec"), record.get("spec_current")}:
                     raise Blocked("spec already belongs to a delivery with a different target or origin")
                 if record["intent"] is not None or record.get("pending_provider_effects"):
-                    raise Blocked("another delivery has an unresolved operation")
+                    raise Blocked("another delivery has an unresolved operation"
+                                  + first_blocker(self.directory.parent, self.path.name))
             if self.path.exists():
                 self.read()
             else:

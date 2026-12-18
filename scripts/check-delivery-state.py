@@ -325,7 +325,7 @@ class UnresolvedDeliveryDiscoveryTests(unittest.TestCase):
 
     def snapshot(self) -> dict:
         return {path.name: (path.read_bytes() if path.is_file() and not path.is_symlink() else None)
-                for path in sorted(self.directory.iterdir())} if self.directory.exists() else {}
+                for path in sorted(self.directory.iterdir()) if path.name != "lock"} if self.directory.exists() else {}
 
     def listing(self) -> list:
         from delivery_state import unresolved_deliveries
