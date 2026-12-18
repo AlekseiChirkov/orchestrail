@@ -75,5 +75,49 @@ class DeliveryWorkflowTests(unittest.TestCase):
         self.assertIn("use the permitted GitHub route in place of CLI authentication", branches)
 
 
+    def recovery_section(self) -> str:
+        rule = self.source("rules/contract-delivery.md")
+        self.assertIn("## Recovery and abandonment", rule)
+        return rule.split("## Recovery and abandonment\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_recovery_needs_live_owner_authorization_naming_the_prior_record(self) -> None:
+        section = self.recovery_section()
+        self.assertIn("A new delivery request alone does not authorize", section)
+        self.assertIn("live owner authorization", section)
+        self.assertIn("names the prior record", section)
+        self.assertIn("scoped child handoffs", section)
+        self.assertIn("record digest", section)
+        self.assertIn("excluding other writers", section)
+
+    def test_abandonment_needs_confirmation_and_reason_and_is_never_complete(self) -> None:
+        section = self.recovery_section()
+        self.assertIn("explicit live confirmation", section)
+        self.assertIn("nonempty reason", section)
+        self.assertIn("A journal assertion alone", section)
+        self.assertIn("unresolved provider effect", section)
+        self.assertIn("never complete", section)
+        self.assertIn("without a new confirmation", section)
+        self.assertIn("fresh confirmation", section)
+
+    def test_recovery_reports_blockers_before_binding_and_repeats_preflight(self) -> None:
+        section = self.recovery_section()
+        self.assertIn("before binding", section)
+        self.assertIn("identity, target, stage, intent and provider-effect status", section)
+        self.assertIn("repeats preflight", section)
+        self.assertIn("unmet evidence and next action", section)
+
+    def test_guard_discovers_blockers_before_binding_and_points_to_the_rule(self) -> None:
+        workflow = self.source("workflows/deliver-spec.md")
+        guard = workflow.split("## Guard\n", 1)[1].split("\n## Stage 1", 1)[0]
+        self.assertIn("contract-delivery → ## Recovery and abandonment", guard)
+        self.assertIn("--inspect", guard)
+        self.assertIn("--recover", guard)
+        self.assertIn("before binding", guard)
+        self.assertIn("--resume", guard)
+        self.assertLess(guard.index("--inspect"), guard.index("--resume"))
+        self.assertNotIn("nonempty reason", workflow)
+        self.assertNotIn("record digest", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
