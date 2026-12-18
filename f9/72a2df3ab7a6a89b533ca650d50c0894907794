@@ -1,0 +1,21 @@
+.ai/memory/state.md
+  s_b90c21a22a6563::t_b112940e82957f 9
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/state.md
+  s_b90c21a22a6563::t_cfa5047bd439d4 7,176-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f972a2df3ab7a6a89b533ca650d50c0894907794",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
