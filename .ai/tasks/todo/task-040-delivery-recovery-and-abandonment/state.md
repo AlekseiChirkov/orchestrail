@@ -67,7 +67,8 @@ T-02 | Abandonment disposition | atomic-tests: green | atomic-execution: complet
   branch: feat/record-delivery-abandonment
   base_branch: feat/discover-unresolved-deliveries
   base_commit: bbe5f078
-  commits: 11cd156b (test), 0bf8d163 (feat)s added in delivery_state.py
+  commits: 11cd156b (test), 0bf8d163 (feat)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/387s added in delivery_state.py
   target_files: scripts/delivery_state.py, scripts/check-delivery-state.py
   blocker: none
   notes: tdd: unit+integration — 13 tests, AC coverage 5/5
@@ -79,11 +80,24 @@ T-02 | Abandonment disposition | atomic-tests: green | atomic-execution: complet
          verification: review T-02 check none — unavailable
          proposals (do later): leaf 5 must pass allow_abandoned=True on replay and return the stored disposition WITHOUT requiring a new confirmation (spec REQ-10/AC-07; current helper needs the identical confirmation again); optional: reason/evidence strings stored verbatim, redact credential patterns at the transport layer
 
-T-03 | Recovery lease and effect reconciliation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-03 | Recovery lease and effect reconciliation | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 3/3 AC; state 57 and handoffs 24 checks pass apart from the intermittent macOS temp-directory teardown flake; the single frozen-test amendment (sorted listing) judged a genuine test bug; recovery reuses the writer lock and calls no provider
+  branch: feat/reconcile-delivery-recovery
+  base_branch: feat/record-delivery-abandonment
+  base_commit: 84768239
+  commits: 7f6c64de (test), 0b67d648 (feat)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/388
   target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py
   blocker: none
-  notes:
+  notes: tdd: unit+integration — 21 tests (13 state sub-cases/tests in RecoveryLeaseTests, 8 in HandoffTests), AC coverage 3/3
+         tdd: red digest — AC-1 → test_recovery_without_authoritative_evidence_stays_blocked_and_names_what_is_missing, test_an_outstanding_intent_without_a_provider_effect_is_reported_not_guessed, test_an_explicit_refusal_without_effect_is_confirmed_once_and_persists_its_deadline, test_recovery_does_not_poll_before_a_scheduled_window, test_retry_deadlines_and_pending_effects_survive_a_restart; AC-2 → test_a_resolved_effect_is_recorded_once_and_a_replay_records_nothing, test_a_resolved_retarget_replays_without_a_second_write, test_a_second_holder_is_refused_by_the_lock_and_nothing_is_written, test_an_unknown_malformed_or_ambiguous_record_is_refused_without_a_write, test_a_different_repository_origin_or_base_is_refused_without_a_write, test_an_abandoned_record_cannot_be_recovered, test_ambiguous_or_malformed_pending_effects_are_refused_without_a_write, test_an_interrupted_write_keeps_the_record_and_a_replay_succeeds_once, test_the_recovery_lease_reads_the_record_and_never_creates_one, test_recovering_one_record_is_not_blocked_by_another_unresolved_record; AC-3 → test_recovery_binds_the_exact_persisted_identity_and_keeps_the_request_separate, test_recovery_keeps_the_original_identity_and_the_requested_target_separate, test_recovery_does_not_need_the_spec_file_or_a_clean_checkout
+         tdd: red output — check-delivery-state.py Ran 57, 13 errors (ImportError recover/RecoveryLease); check-delivery-handoffs.py Ran 24, 8 errors (ImportError RecoveryLease)
+         tdd: test amended — RecoveryLeaseTests.test_an_interrupted_write_keeps_the_record_and_a_replay_succeeds_once — the directory listing was compared to an unsorted list while the actual listing is sorted, so a hash-led file name sorts before "lock"; the expected list is now sorted, assertion intent unchanged
+         tdd: green output — check-delivery-state.py Ran 57 OK; check-delivery-handoffs.py Ran 24 OK; git, host, workflows OK; closure check has pre-existing macOS temp-directory cleanup errors; validate-task.sh 0 failed
+         architecture: no architecture.md change applied; proposed as delta (new recovery interface)
+         design: recover(work, key, base, origin, repository_id, requested) is read-only; RecoveryLease never creates a record and is not blocked by other unresolved records; blocked reports keep unmet_evidence stable and put observation-specific text in reason
+         verification: review T-03 check none — unavailable
+         validation: check-delivery-state.py errors vary per run and are all OSError Directory not empty in temp-directory teardown (macOS host flake)
 
 T-04 | Integrated change evidence | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
