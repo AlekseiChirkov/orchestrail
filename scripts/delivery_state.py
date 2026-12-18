@@ -540,6 +540,7 @@ class Recovery:
 
     binding: Binding
     requested: dict[str, Any] | None = None
+    replay: bool = False
 
 
 RECORD_KEY = re.compile(r"[0-9a-f]{64}")
@@ -547,9 +548,12 @@ RECORD_KEY = re.compile(r"[0-9a-f]{64}")
 
 def recover(
     work: Path, key: str, *, base: str, origin: str, repository_id: int | None = None,
-    requested: dict[str, Any] | None = None,
+    requested: dict[str, Any] | None = None, replay: bool = False,
 ) -> Recovery:
-    """Resolve one unresolved record by its exact identity key without any write."""
+    """Resolve one unresolved record by its exact identity key without any write.
+
+    A replay may name a durably abandoned record, only to report its stored disposition.
+    """
     root, common_dir, configured_origin = repository(work, origin)
     if not isinstance(key, str) or not RECORD_KEY.fullmatch(key):
         raise Blocked("invalid delivery record key")
@@ -566,7 +570,7 @@ def recover(
         raise Blocked(f"delivery record identity differs from its filename: {path.name}")
     if record.get("root") != str(root):
         raise Blocked("delivery record belongs to a different checkout")
-    if "abandonment" in record:
+    if "abandonment" in record and not replay:
         raise Blocked("the delivery was abandoned and cannot be recovered")
     if identity.get("origin") != configured_origin:
         raise Blocked("delivery binding has a different origin")
@@ -581,7 +585,49 @@ def recover(
         )
     except KeyError as error:
         raise Blocked(f"invalid delivery record: {path.name}") from error
-    return Recovery(binding, None if requested is None else dict(requested))
+    return Recovery(binding, None if requested is None else dict(requested), replay)
+
+
+def recovery_for_key(work: Path, key: str, requested: dict[str, Any]) -> Recovery:
+    """Bind a recovery to the stored identity of one record, keeping the request separate."""
+    root, common_dir = working_repository(work)
+    if not isinstance(key, str) or not RECORD_KEY.fullmatch(key):
+        raise Blocked("invalid delivery record key")
+    path = common_dir / "orchestrail-delivery" / f"{key}.json"
+    if not path.is_file() and not path.is_symlink():
+        raise Blocked("no delivery record for the requested key")
+    identity = load_record(path)["identity"]
+    return recover(root, key, base=identity.get("base"), origin=str(requested["origin"]),
+                   repository_id=identity.get("repository_id"), requested=requested, replay=True)
+
+
+CREDENTIAL = re.compile(
+    r"(?i)(?:authorization\s*:|bearer\s+[a-z0-9._~+/=-]{8,}|-----begin [a-z ]*private key|"
+    r"\bgh[pousr]_[a-z0-9]{20,}|\bgithub_pat_[a-z0-9_]{20,}|\bsk-[a-z0-9_-]{16,}|\bAKIA[0-9A-Z]{16}\b|"
+    r"\b(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{6,})")
+
+
+def refuse_credentials(*values: Any) -> None:
+    """Refuse text that looks like a credential before it is stored verbatim."""
+    for value in values:
+        rows = value if isinstance(value, list) else list(value.values()) if isinstance(value, dict) else [value]
+        for row in rows:
+            if isinstance(row, (list, dict)):
+                refuse_credentials(row)
+            elif isinstance(row, str) and CREDENTIAL.search(row):
+                raise Blocked("abandonment text looks like a credential and was not stored")
+
+
+def check_authorization(record: dict[str, Any], key: str, action: str, value: Any) -> str | None:
+    """Accept only live owner evidence that names this record, its digest and the action.
+
+    Returns the authorized reason for an abandonment.
+    """
+    keys = {"action", "record", "record_digest"} | ({"reason"} if action == "abandon" else set())
+    if (not isinstance(value, dict) or set(value) != keys or value["action"] != action
+            or value["record"] != key or value["record_digest"] != record_digest(record)):
+        raise Blocked(f"{action} requires live owner authorization naming this record, its digest and the action")
+    return check_reason(value["reason"]) if action == "abandon" else None
 
 
 class WriterLease:
@@ -820,7 +866,7 @@ class RecoveryLease(Lease):
         try:
             if not self.path.is_file():
                 raise Blocked("no delivery record for the recovery binding")
-            if "abandonment" in self.read():
+            if "abandonment" in self.read() and not self.recovery.replay:
                 raise Blocked("the delivery was abandoned and cannot be recovered")
         except BaseException:
             WriterLease.__exit__(self)

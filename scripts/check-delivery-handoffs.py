@@ -1653,6 +1653,35 @@ class RecoverySessionTests(unittest.TestCase):
             self.assertEqual(result["continuation"]["status"], "blocked")
             self.assertIn("target tip", result["continuation"]["reason"])
 
+    def test_externally_merged_stack_is_recovered_from_authoritative_observations(self) -> None:
+        state = self.interrupted_integration()
+        path = self.record_path()
+        observations = [asdict(state["observed"])]
+        with self.session(tip=state["live"]) as session:
+            blocked = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                    "observations": [], "live_tip": state["live"]})
+            self.assertTrue(blocked["ok"], blocked)
+            self.assertEqual(blocked["result"]["status"], "blocked")
+            self.assertIn("pull request #2", " ".join(blocked["result"]["unmet_evidence"]))
+            self.assertNotIn("continuation", blocked["result"])
+            durable = path.read_bytes()
+            moved = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                  "observations": observations, "live_tip": state["live"],
+                                  "spec_current": ".ai/specs/moved.md"})
+            self.assertEqual(moved["result"]["status"], "blocked")
+            self.assertEqual(path.read_bytes(), durable)
+            answer = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                   "observations": observations, "live_tip": state["live"]})
+            self.assertTrue(answer["ok"], answer)
+            self.assertEqual(answer["result"]["status"], "integrated")
+            self.assertEqual(answer["result"]["continuation"]["status"], "continue")
+            self.assertEqual(self.stored()["stage"], "finalization")
+            integrated = path.read_bytes()
+            replay = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                   "observations": observations, "live_tip": state["live"]})
+            self.assertTrue(replay["result"]["replayed"])
+            self.assertEqual(path.read_bytes(), integrated)
+
     # session boundaries
 
     def test_the_session_refuses_malformed_ambiguous_and_oversized_requests(self) -> None:

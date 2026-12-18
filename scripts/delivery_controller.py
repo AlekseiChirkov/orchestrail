@@ -21,7 +21,8 @@ from delivery_git import (
     is_ancestor, paths_overlap, plan_merge, verify_integrated, verify_merge, verify_moved_path,
 )
 from delivery_state import (
-    RECORD_LIMIT, Binding, Blocked, Lease, OID, active_delivery_task, file_digest, git, reviewed_draft, specification, upstream_tip,
+    RECORD_LIMIT, Binding, Blocked, Lease, OID, active_delivery_task, bind, check_authorization, describe_blocker,
+    file_digest, git, load_record, refuse_credentials, reviewed_draft, specification, unresolved_deliveries, upstream_tip,
 )
 
 
@@ -844,3 +845,85 @@ class Checkpoints:
         if gap is not None:
             return self.blocked_external(gap, pending[len(updated["receipts"]) - len(record["receipts"]):])
         return {**self.recovery_report(), "status": "integrated", "replayed": replayed and relocated is None}
+
+    def require_recovery(self) -> Any:
+        """Prior-record actions exist only in a session opened for that exact record."""
+        recovery = getattr(self.lease, "recovery", None)
+        if recovery is None:
+            raise Blocked("this action requires a recovery session for the prior record")
+        return recovery
+
+    def continuation(self) -> dict[str, Any]:
+        """Recheck every record, then repeat the requested delivery's original preflight."""
+        requested = self.require_recovery().requested or {}
+        common_dir = self.binding.common_dir
+        blockers = unresolved_deliveries(common_dir)
+        if blockers:
+            return {"status": "blocked", "blockers": blockers,
+                    "reason": f"{len(blockers)} unresolved delivery record(s) remain: {describe_blocker(blockers[0])}",
+                    "next_action": "recover or abandon each remaining record with live owner authorization"}
+
+        def blocked(reason: str, action: str) -> dict[str, Any]:
+            return {"status": "blocked", "blockers": [], "reason": reason, "next_action": action}
+
+        try:
+            fresh = bind(self.binding.root, requested["spec"], requested["base"], requested["origin"],
+                         requested["target_tip"], repository_id=requested.get("repository_id"),
+                         run=requested.get("run"))
+        except (KeyError, TypeError) as error:
+            return blocked("the requested delivery is incomplete", "restart with the full delivery request")
+        except Blocked as error:
+            return blocked(str(error), "correct the requested delivery inputs and recheck")
+        for path in (common_dir / "orchestrail-delivery").glob("*.json"):
+            record = load_record(path)
+            if path.name == f"{fresh.key}.json" and "abandonment" in record:
+                return blocked("this delivery was abandoned; a later run needs a distinct run identity",
+                               "request the delivery again with a new run identity")
+            if (path.name != f"{fresh.key}.json" and "abandonment" not in record
+                    and fresh.spec in {record["identity"].get("spec"), record.get("spec_current")}):
+                return blocked("the requested spec already belongs to another delivery",
+                               "resume or recover that delivery instead")
+        return {"status": "continue", "blockers": [], "identity": fresh.identity}
+
+    def recover_record(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Reconcile the prior record on live owner authorization, then report continuation."""
+        self.require_recovery()
+        record = self.lease.read()
+        if "abandonment" in record:
+            raise Blocked("the delivery was abandoned and cannot be recovered")
+        check_authorization(record, self.binding.key, "recover", request.get("authorization"))
+        if "observations" in request and "observed" in request:
+            raise Blocked("supply either one observation or a list of observations, not both")
+        live_tip = request.get("live_tip")
+        if "observations" in request:
+            if not isinstance(request["observations"], list) or not all(
+                    isinstance(row, dict) for row in request["observations"]):
+                raise ValueError("observations must be a list of structured pull requests")
+            report = self.reconcile_external_integration(
+                [Pull(**row) for row in request["observations"]], live_tip, spec_current=request.get("spec_current"))
+        else:
+            observed = request.get("observed")
+            if observed is not None and not isinstance(observed, dict):
+                raise ValueError("observed must be structured")
+            report = self.reconcile_recovered(
+                None if observed is None else Pull(**observed), live_tip, outcome=request.get("outcome"),
+                retry_after=request.get("retry_after", 0))
+        if report["status"] in {"resolved", "integrated"}:
+            report["continuation"] = self.continuation()
+        return report
+
+    def abandon_record(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Abandon the prior record on exact live confirmation, or replay its durable disposition."""
+        self.require_recovery()
+        record = self.lease.read()
+        reason = check_authorization(record, self.binding.key, "abandon", request.get("authorization"))
+        stored = record.get("abandonment")
+        if stored is not None:
+            if reason != stored["reason"]:
+                raise Blocked("delivery is already abandoned with a different reason")
+            return {"status": "abandoned", "disposition": stored, "replayed": True,
+                    "continuation": self.continuation()}
+        refuse_credentials(reason, request.get("evidence"))
+        disposition = self.lease.abandon(reason, request.get("confirmation"), evidence=request.get("evidence"))
+        return {"status": "abandoned", "disposition": disposition, "replayed": False,
+                "continuation": self.continuation()}
