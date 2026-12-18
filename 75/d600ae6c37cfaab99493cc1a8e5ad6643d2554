@@ -1,0 +1,19 @@
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/state.md
+  s_f86d4a6257e1f4::t_fc35db047374e0 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75d600ae6c37cfaab99493cc1a8e5ad6643d2554",
+  "prompts": {},
+  "sessions": {
+    "s_f86d4a6257e1f4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a04e15307746d5d26",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
