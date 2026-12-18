@@ -5,7 +5,7 @@ flow: full
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: not-started
+- validation: complete
 
 ## Task Analysis
 
@@ -180,6 +180,108 @@ T-07 | End-to-end acceptance and records | atomic-tests: green | atomic-executio
 - fix cycles: T-04 amended one fixture in the frozen RED set (rebase fixture, a genuine test bug, recorded); T-06 first validation returned NEEDS WORK for inaccurate resume wording, fixed test-first; T-07 acceptance found and fixed one defect (a blocked recovery persisted the relocated spec path) in the controller of an earlier leaf, recorded as an amendment.
 - verification: targeted delivery check scripts green (state 57, git 19, host 12, workflows 16, handoffs 60) apart from the intermittent macOS temp-directory teardown error ('Directory not empty', different test each run, passes on rerun); lint shows only the three failures that also occur on the unmodified base; tiering and full validator not run on this host.
 - improvement proposals: retained pending for post-delivery review (spec-run).
+
+## Validation Fixes (pre-validation)
+
+The first contract check found two regressions caused by this delivery, both absent on `main`: `rules/contract-delivery.md` grew to 963 words against the 700-word rule limit (which also broke the user-hook installation acceptance through the context tiering check), and the validator runtime oracle pins for the delivery state directory shifted. Both were fixed test-first on `fix/keep-delivery-rules-within-limits`: ec40c24b (test: the recovery section is read from its own rule), d45cfef4 (fix: the section moved verbatim into `rules/contract-delivery-recovery.md`, pointer left, workflow loads it), c8fcaa55 (fix: line numbers, digests and one lexical port match re-pinned, source guard fingerprints refreshed). An independent read-only review passed with no blocking findings, and the full validator on that head passed (920 PASS, 0 FAIL).
+
+Correction: the earlier leaf notes said the lint and tiering failures "also occur on the unmodified base". Those comparisons used a base commit that already contained the stack's changes. Against `main` the suites are green, so those failures were real regressions, now fixed.
+
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+|-----------|--------|
+| At most one writer holds the delivery lease for a Git common directory at any time. | PASS: recovery reuses the single writer lock (`RecoveryLease` subclasses `Lease` over `WriterLease`); tests assert a second holder is refused with "already active" in the state, handoffs and acceptance suites; no second lock exists. |
+| An unresolved provider effect always excludes overlapping mutations and abandonment until authoritative reconciliation establishes its outcome. | PASS: `Lease.abandon` refuses with "provider effect" before any write; session `begin-merge` and new delivery starts are refused while an effect is pending; asserted by `test_an_unresolved_provider_effect_blocks_abandonment_and_any_overlapping_mutation` and the abandonment suite. |
+| A record in the abandoned disposition is never reported or recorded as finalization or delivery complete. | PASS: the disposition lives beside the unchanged stage; tests assert the stage is not `complete` after abandonment and across restarts. |
+| Existing record fields, receipts and history are preserved; the original audit identity never changes. | PASS: `abandon` and `reconcile_external_integration` write the whole record with unchanged identity, receipts and unknown fields; tests assert identity stays original after recovery and relocation. |
+| Owner confirmation is accepted only as live session evidence bound to the exact record digest, action and reason. | PASS: `check_authorization` and `check_confirmation` require the exact key set from the request line only; stored receipts and journals are never consulted; tests refuse stale digests, other records, other reasons and stored authorization. |
+
+### Acceptance Criteria
+| Criterion | Status |
+|-----------|--------|
+| Given a legacy record with an intent or only pending provider effects, when another delivery starts, then its identity, target, stage, intent and provider-effect status are reported before any mutation. | PASS: `unresolved_deliveries`, `--inspect` and the identity-bearing exclusion errors; `UnresolvedDeliveryDiscoveryTests` and the acceptance scenario. |
+| Given authoritative matching merge evidence and verified relocated paths, when recovery runs under the lease, then the original finalization and closure gates resume with the original identity intact. | PASS: `verify_integrated`, `verify_moved_path`, `reconcile_external_integration`; the end-to-end recorded scenario reaches `complete` through finalization and closure with the original identity. |
+| Given a deleted recorded branch, when integration and all remaining obligations are independently proven, then finalization resumes; when evidence is insufficient, it stays blocked and names the gap. | PASS: pruned-head and deleted-branch tests verify from merge commit ancestry and tree content; four blocked variants and a partial stack name the missing pull request and write nothing about relocation. |
+| Given recovery cannot proceed and no provider outcome is uncertain, when the owner confirms the exact record with a nonempty reason, then an auditable abandoned disposition persists and completion remains false; cancellation, empty reason or mismatched confirmation changes nothing. | PASS: `AbandonmentDispositionTests`, `RecoverySessionTests` and the acceptance abandonment test assert persistence, non-completion and byte-identical records for each refused form. |
+| Given an unknown provider outcome or unavailable provider evidence, when recovery or abandonment is attempted, then no later overlapping mutation occurs and the record remains blocked. | PASS: `reconcile_recovered` and `reconcile_external_integration` return blocked reports with unmet evidence and next action and no write; the acceptance test shows recheck stays blocked. |
+| Given recovery completes or safe abandonment succeeds with no other blocker, then the original requested delivery repeats preflight and continues; another blocker or a failed preflight prevents it. | PASS: `continuation()` relists every record and reruns the original bind; four session tests and the sibling-blocker acceptance test. |
+| Given an interruption, replay, concurrent lease holder, malformed record or ambiguous identity, then persisted evidence is preserved, no external operation is duplicated and unsafe mutations are refused; a crash before durable abandonment requires fresh confirmation and a retry after it returns the same disposition without a write. | PASS: replay tests assert unchanged bytes and mtime; failed `os.replace` leaves the record and requires fresh confirmation; malformed and mismatched records are refused naming the file. |
+| Given all provider effects are resolved but non-provider evidence is unavailable, when the owner confirms abandonment of the exact record with a nonempty reason, then the abandoned disposition persists. | PASS: evidence gaps are stored in the disposition; covered by the abandonment suites and the acceptance abandonment test. |
+
+### Off-limits
+| Constraint | Status |
+|------------|--------|
+| The exclusive writer lease and the fail-closed provider reconciliation contract are not weakened or bypassed. | PASS: no change to `WriterLease`; recovery goes through it; reconciliation reuses `reconcile_publication` and `confirm_unapplied`; the added behavior only blocks more. |
+| No existing assertion in `scripts/check-delivery-*.py` is edited, removed, skipped or weakened, and the unit inventory in `scripts/check-run-tests.py` stays unchanged. | PASS: `git diff main..HEAD` removes exactly one line from those scripts (an import extended with `asdict`); `scripts/check-run-tests.py` and `scripts/validate-contracts.sh` show no diff; recorded test amendments only corrected defective new fixtures. |
+| No helper under test performs a Git write, a push or a provider mutation. | PASS: the added lines in the delivery modules contain no push, commit, merge, reset, ref-update or network call; verification uses read-only Git and caller-supplied observations. |
+| `.ai/specs/040-delivery-recovery-and-abandonment.md` is not edited by the implementation. | PASS: no commit touches the spec after the plan commit; its single edit is the reviewed citation fix recorded in that commit. |
+
+### Check Findings
+- test (`bash scripts/validate-contracts.sh`, repository root): exit 0, 920 PASS, 0 FAIL, 2 skipped, run on head c8fcaa55 (full run cited from /private/tmp/claude-502/s/637627799566/scratchpad/full-validator.log; head verified unchanged before use).
+- lint (shell syntax): not applicable, no `.sh` file changed relative to `main`.
+- typecheck: undefined in the runbook (evidence gap, none required).
+- The earlier regressions (rule size, validator runtime oracle) are recorded under `## Validation Fixes (pre-validation)`; none remain.
+verification: review task contract none — unavailable
+
+## Code Review
+
+### Findings
+1. `scripts/delivery_state.py` `Lease.abandon` and `scripts/delivery_controller.py` `abandon_record` — a publication intent without a pending provider effect does not block abandonment (the specification allows abandoning a record with an outstanding intent when no provider effect is uncertain). A legacy record whose merge or retarget may have reached the provider before the effect was recorded is therefore abandonable on the owner's confirmation alone, and the disposition's evidence lists only gaps the caller supplies. Safe by design (explicit live confirmation, digest-bound), but the controller could add the outstanding intent operation to the stored evidence gaps automatically. — optional
+2. `scripts/delivery_state.py` `CREDENTIAL` — the `token|secret|password ... [=:] \S{6,}` branch also refuses harmless reasons such as `token: expired`. It fails closed and the owner can reword, but the message does not say which pattern matched. — optional
+3. `scripts/delivery_controller.py` `continuation` — `except (KeyError, TypeError) as error` leaves `error` unused. — optional
+4. `scripts/check-delivery-handoffs.py` — `RecoveryAcceptanceTests` copies `setUp` and helper attributes from other test classes instead of sharing a mixin; one session test was added after its implementation and its failure shown by disabling the branch it covers. — optional
+5. Crash injection at every persistence boundary is only partly composed end to end (replay after recovery and after abandonment are covered; a crash inside finalization or closure is covered by the earlier finalization suites, not by the acceptance scenario). — optional
+6. Evidence gap: the tiering and audit suites run on this macOS host show failures identical to `main` for the Linux-only parts, and `check-delivery-closure.py` and the state script show intermittent `Directory not empty` temp-directory teardown errors that pass on rerun; the full validator on this head passed (920 PASS, 0 FAIL). — optional
+
+### Summary
+0 critical, 0 important, 6 optional. The stack implements every requirement and criterion of the specification: read-only blocker discovery, the recovery lease under the single writer lock, fail-closed reconciliation, evidence-based integration and moved-path proof, the terminal abandonment disposition bound to digest and reason, strict live authorization, and the recheck before continuation. No finding changes behavior. The two regressions found by the first contract check are fixed and recorded under `## Validation Fixes (pre-validation)`.
+verification: review task review none — unavailable
+
+## Issue List
+
+### Approved
+None
+
+### Deferred
+1. Record the outstanding publication intent operation as an evidence gap when abandoning
+    Reason: optional; spec-run override defers optional findings; abandonment already needs explicit live confirmation bound to the digest.
+2. Name the matched credential pattern in the refusal and narrow the key-value branch
+    Reason: optional; spec-run override defers optional findings; the check fails closed.
+3. Remove the unused exception variable in `continuation`
+    Reason: optional; spec-run override defers optional findings; no behavior effect.
+4. Share the recovery session fixtures through a mixin
+    Reason: optional; spec-run override defers optional findings; test-only refactoring.
+5. Add crash injection at every persistence boundary to the acceptance scenario
+    Reason: optional; spec-run override defers optional findings; the boundaries are covered by the unit and session suites.
+6. Confirm the macOS-only suite failures and teardown flake on Linux
+    Reason: optional; environment evidence gap; the full validator passed on this head.
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Deferred
+- Record the outstanding publication intent operation as an evidence gap when abandoning [source: issues] — optional
+- Name the matched credential pattern in the refusal and narrow the key-value branch [source: issues] — optional
+- Remove the unused exception variable in `continuation` [source: issues] — optional
+- Share the recovery session fixtures through a mixin [source: issues] — optional
+- Add crash injection at every persistence boundary to the acceptance scenario [source: issues] — optional
+- Confirm the macOS-only suite failures and teardown flake on Linux [source: issues] — optional environment evidence
+
+## Final Verification
+verification-record: {"observed_at": "2026-12-18T20:55:10+00:00", "provenance": "orchestrator-run full contract validator on the stack tip after the regression fixes; the leaves and the fixes were each reviewed by separate read-only reviewer agents", "coverage": "whole delivered stack main..c8fcaa55 (delivery state, controller, git evidence and session scripts, delivery rule and its recovery rule, workflow guard, validator runtime oracle re-pin, decision record, architecture and runbook); the validator ran on the macOS host, where scripts/run-tests.sh is Linux-only and the check scripts show intermittent temp-directory teardown errors that pass on rerun", "source_tips": {".": "c8fcaa557ae25a021044392317fc50fd19047e62"}, "commands": [{"argv": ["bash", "scripts/validate-contracts.sh"], "exit_code": 0, "stdout": "Passed: 920 Failed: 0 Skipped: 2 — All required contracts valid.", "stderr": ""}]}
+earlier-attempt: the first contract check on head f972a2df found two regressions (rule size 963 > 700 words; validator runtime oracle pins) and was superseded by the fixes recorded under Validation Fixes (pre-validation)
+
+## Spec Sync
+sync: complete
+synced_at: 2026-12-18T21:00:10+00:00
+deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
+spec: .ai/specs/040-delivery-recovery-and-abandonment.md
+note: every requirement and criterion was delivered as written (spec-was-right), including the distinct run identity for a later run of an abandoned specification; no completion marker is added before integration and finalization, following the earlier delivered specs
 
 ## Solution Design
 
