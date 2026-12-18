@@ -1,4 +1,4 @@
-spec_path: .ai/specs/039-reproducible-completed-task-verification.md
+spec_path: .ai/specs/completed/039-reproducible-completed-task-verification.md
 contract_version: 0.9.0
 flow: full
 
@@ -327,6 +327,8 @@ Issue list (all optional; split recorded as automatic under the batch override: 
 None.
 
 ### Deferred
+All six items below are closed; see `## Deferred Resolution`.
+
 1. Reader follows a symlinked record file
     Reason: optional; automatic split.
 2. Stale temporary file after a hard kill
@@ -346,12 +348,28 @@ fixes-count: 0
 Created: none
 
 ## Deferred
-- [source: issues] 1. Reader follows a symlinked record file — optional; automatic split.
-- [source: issues] 2. Stale temporary file after a hard kill — optional; automatic split.
-- [source: issues] 3. Broad no-persisted-record suffix and path-keyed read cache — optional; automatic split.
-- [source: issues] 4. Export strictness and rule text gaps — optional; automatic split (see also OQ-2 in the spec).
-- [source: issues] 5. Coverage baseline not regenerated — optional; closed as won't do by the owner on 2026-12-17 (was: owner decision D-baseline-deferred, regenerate on a reference Linux host).
-- [source: issues] 6. Pre-existing macOS failures — optional; reproduce on base 830af89d, not introduced by this change.
+
+(none)
+
+## Deferred Resolution
+
+Resolved on 2026-12-18 by owner instruction ("keep the export strictness, record the old failures as
+a separate specification, keep the baseline item as won't do, fix the rest autonomously"). The six
+items formerly listed under `## Deferred` are all closed; nothing optional remains open for this task:
+
+- [1] Reader followed a symlinked record file — fixed test-first: `read_record` refuses a symbolic
+  link at the record path or at either record directory, like `write_record`.
+- [2] Stale temporary file after a hard kill — fixed test-first: a write sweeps temporary files of the
+  same record older than one hour and never touches a recent one or another record's.
+- [3] Broad no-persisted-record suffix and path-keyed read cache — fixed test-first: the suffix is
+  added only to stale-evidence refusals; the read cache is keyed on file identity, change time,
+  modification time and size, so a rewrite that restores size and modification time is read again.
+- [4] Export strictness and rule text gaps — the strictness is kept by owner decision (a journal with
+  rows the notes do not use is never exported); the rule text now states the retroactive-suffix rule,
+  the completed-task export precondition and the `row_sources` report.
+- [5] Coverage baseline not regenerated — closed as won't do by the owner on 2026-12-17; no follow-up.
+- [6] Pre-existing macOS failures — moved to its own specification (042) because they are outside this
+  task's scope.
 
 ## Final Verification
 verification-record: {"observed_at": "2026-12-17T22:32:00+06:00", "provenance": "independent task-level validator, separate from the implementers; host validator output read and the four finalization suites rerun by the validator", "coverage": "whole delivered stack on the recorded tip: record writer, record-backed composite and retroactive verification, export subcommand, closure record path, rule text and ADR, exported records of tasks 029 and 036, Spec Sync record of task 036. Full host validator was run once at this tip (917 passed, 0 failed, 2 skipped; output read, not rerun). The coverage baseline was not regenerated (owner decision D-baseline-deferred; needs a reference Linux host); spec AC-11 is the passing validator. Working tree differs from the tip only by uncommitted knowledge files (task and project state, spec change log).", "source_tips": {".": "d9bc8931571c2222cca00924c30b4a20d1e7c042"}, "commands": [{"argv": ["bash", "scripts/validate-contracts.sh"], "exit_code": 0, "stdout": "Passed: 917 Failed: 0 Skipped: 2 (recorded host run at this tip; All required contracts valid.)", "stderr": ""}, {"argv": ["python3", "-B", "scripts/check-phase-finalize.py"], "exit_code": 0, "stdout": "Ran 196 tests in 499.988s OK", "stderr": ""}, {"argv": ["python3", "-B", "scripts/check-finalization-workflow.py"], "exit_code": 0, "stdout": "Ran 101 tests in 637.221s OK", "stderr": ""}, {"argv": ["python3", "-B", "scripts/check-delivery-closure.py"], "exit_code": 0, "stdout": "Ran 21 tests OK", "stderr": ""}, {"argv": ["python3", "-B", "scripts/check-delivery-handoffs.py"], "exit_code": 0, "stdout": "Ran 16 tests in 54.658s OK", "stderr": ""}]}
@@ -361,4 +379,4 @@ earlier-failed-attempt: `python3 -B scripts/check-delivery-closure.py` failed in
 sync: complete
 synced_at: 2026-12-17T00:00:00+00:00
 deltas: 2 (implemented-differently: 1, not-implemented: 0, implemented-beyond: 1)
-spec: .ai/specs/039-reproducible-completed-task-verification.md
+spec: .ai/specs/completed/039-reproducible-completed-task-verification.md

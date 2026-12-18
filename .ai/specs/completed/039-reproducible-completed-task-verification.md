@@ -223,7 +223,7 @@ Existing journal lists keep their shape. A task with no record keeps its current
 
 - D-01 | Persist a tracked finalization record and verify completed tasks from it on the validator path | Overrides: none | Rationale: the only option that makes completed-task verification reproducible without weakening checks | Follow-up: ADR and rule text (REQ-18)
 - D-02 | Store the record outside the task directory | Overrides: none | Rationale: the archived task's file inventory is pinned by `integrity()` | Follow-up: none
-- Rejected: narrowing the test — it hides real defects such as 036's missing Spec Sync and future drift. Rejected: keeping journal-only evidence — it ties a repository-wide test to one machine. Rejected: a record inside the task directory — `finish` would refuse it.
+- D-03 | `export-record` refuses journal rows that the task notes do not use | Overrides: none | Rationale: an exported record must reflect the whole journal; a silent partial export would hide rows | Follow-up: rule text states the refusal — it hides real defects such as 036's missing Spec Sync and future drift. Rejected: keeping journal-only evidence — it ties a repository-wide test to one machine. Rejected: a record inside the task directory — `finish` would refuse it.
 - Subtask split (hint for decomposition): (1) record writer in `finish`, (2) record reader and precedence on the validator path, (3) export subcommand, (3b) record path in the closure delta (`scripts/delivery_closure.py:106-192` derives the eligible paths from the `finish` result and checks each digest), (4) rule text and ADR, (5) exports for tasks 029 and 036, (6) `/spec-sync` for task 036 as a separate gated step.
 
 ## Clarifications
@@ -236,7 +236,7 @@ Existing journal lists keep their shape. A task with no record keeps its current
 ## Open Questions
 
 - OQ-1 (proposed by spec-sync 2026-12-17; source: task-039 state, T-08 known limitation): REQ-16 says the implementation shall confirm that `integrity()` still passes after the `## Spec Sync` edit of task 036. The delivered run recorded that the local journal integrity sub-checks (original state hash, spec hash) report a change after the edit, which the edit itself causes; the journal has no consumer after archival. Decide whether REQ-16 should be amended to drop or narrow that confirmation, or whether the journal should be refreshed.
-- OQ-2 (proposed by spec-sync 2026-12-17; source: task-039 state, T-04 proposal): `export-record` refuses a journal that holds surplus rows beyond the notes, which is stricter than REQ-15 and REQ-14. Decide whether to keep this as an approved requirement or relax it.
+- OQ-2 (resolved 2026-12-18 by owner decision, see D-03): `export-record` keeps refusing a journal that holds surplus rows beyond the notes; the stricter reading of REQ-14 and REQ-15 is approved.
 
 ## Notes
 
@@ -270,3 +270,4 @@ READY FOR DEVELOPMENT (automated readiness is not sign-off; review before implem
 |---|---|---|---|---|
 | 2026-12-17 | task-039-reproducible-completed-task-verification | D-1 (REQ-16, implemented-differently, unapproved) | Proposed OQ-1; requirement text unchanged | task state, T-08 known limitation |
 | 2026-12-17 | task-039-reproducible-completed-task-verification | D-2 (REQ-14/REQ-15, implemented-beyond, unapproved) | Proposed OQ-2; requirement text unchanged | task state, T-04 proposal |
+| 2026-12-18 | owner decision | OQ-2 resolved as D-03 (REQ-14/REQ-15, strict export approved) | OQ-2 closed; D-03 added; requirement text unchanged | owner instruction |

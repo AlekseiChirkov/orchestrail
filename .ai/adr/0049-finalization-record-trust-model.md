@@ -44,4 +44,4 @@ Covered by the standalone finalization record, finalization helper and delivery 
 
 ## References
 
-- Related documents: `.ai/specs/039-reproducible-completed-task-verification.md`
+- Related documents: `.ai/specs/completed/039-reproducible-completed-task-verification.md`
