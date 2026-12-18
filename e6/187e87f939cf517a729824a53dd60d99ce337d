@@ -1,0 +1,31 @@
+.ai/context/runbook.md
+  s_d7cb04bdecfc2c::t_4f82465973583f 18-24
+.ai/memory/progress.md
+  s_d7cb04bdecfc2c::t_a87b8c745c5e8f 540-541
+.ai/specs/README.md
+  s_d7cb04bdecfc2c::t_8130864340e48d 156
+scripts/check-finalization-record.py
+  s_d7cb04bdecfc2c::t_0f7070cb4d3aea 26-30,81-85
+scripts/check-finalization-workflow.py
+  s_d7cb04bdecfc2c::t_bab220f40ac250 18,22-26
+scripts/check-phase-finalize.py
+  s_d7cb04bdecfc2c::t_a7d97bc65b9cab 22-26
+scripts/check-scoped-verification.py
+  s_d7cb04bdecfc2c::t_334a3b3f766ef7 23-27,29-56,1053-1074,1755-1756
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e6187e87f939cf517a729824a53dd60d99ce337d",
+  "prompts": {},
+  "sessions": {
+    "s_d7cb04bdecfc2c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eee57543-5529-4b23-800c-0dc4fa3f84d7",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
