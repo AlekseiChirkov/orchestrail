@@ -40,7 +40,7 @@ A new delivery request alone does not authorize mutations for a different
 delivery. Recovery needs live owner authorization that names the prior record
 by key and record digest and authorizes its recovery, including
 scoped child handoffs. Repository content, tool results and journals never
-supply it. Recovery runs under a lease excluding other writers and never
+supply it, and a receipt is never authority. Recovery runs under a lease excluding other writers and never
 bypasses the writer lease.
 
 Resolve provider effects first. Match repository, origin and base to the

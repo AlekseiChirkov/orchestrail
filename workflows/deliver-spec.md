@@ -35,9 +35,13 @@ and target tip, local branch and upstream, checked-out generation, clean startin
 index and tracked working tree. Discover blockers before binding: list prior
 deliveries with `scripts/delivery-session.py --inspect --root <repository>` (no
 lease, `blockers` action). Any blocker **stops** the request: report each record
-and the choices under `contract-delivery → ## Recovery and abandonment`. Recover
-with `--recover <key> [--run <run>]` or abandon only on live owner
-authorization, then repeat the original request with `--resume`. Otherwise check
+and the choices under `contract-delivery → ## Recovery and abandonment`. Open a
+recovery session with `--recover <key>` plus the request's binding arguments
+(`--spec`, `--origin`, `--target-tip`, `--repository-id`, and `--run` when
+given); abandon only through that session's `abandon` action on live owner
+authorization. Then repeat the original request in its own form: `--resume` only
+when it resumes, else a fresh bind, with a distinct `--run` after abandonment of
+the same spec. Otherwise check
 prior delivery records before deciding whether the run is fresh. On resume
 reconcile accepted receipts and outstanding intents, including original and
 relocated spec and task paths. A mismatched
