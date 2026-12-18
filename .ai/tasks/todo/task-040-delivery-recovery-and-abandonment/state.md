@@ -178,7 +178,7 @@ T-08 | Keep the delivery rules within their limits | atomic-tests: green | atomi
   branch: fix/keep-delivery-rules-within-limits
   base_branch: test/delivery-recovery-acceptance
   base_commit: f972a2df3ab7a6a89b533ca650d50c0894907794
-  commits: ec40c24b92197356694be2942d6e42d5c5d843c4, d45cfef416148813cf8e9c60b6ddaa9683c3b7b6, c8fcaa557ae25a021044392317fc50fd19047e62, 26c26222324fb6aab025964f45a19456b5837ce9, 8f539a52d0f038eae86010ad8e9adec70ce5d0db
+  commits: ec40c24b92197356694be2942d6e42d5c5d843c4, d45cfef416148813cf8e9c60b6ddaa9683c3b7b6, c8fcaa557ae25a021044392317fc50fd19047e62, 26c26222324fb6aab025964f45a19456b5837ce9, 8f539a52d0f038eae86010ad8e9adec70ce5d0db, 03757da45d0e80f9606033d36c7192eb76e23920, c5f960ad83bea9ae4cdbde12df08cad81ab18a5b
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/393
   target_files: rules/contract-delivery.md, rules/contract-delivery-recovery.md, workflows/deliver-spec.md, scripts/check-delivery-workflows.py, scripts/check-lint-instructions.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/validator-runtime-oracle.py
   blocker: none
