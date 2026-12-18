@@ -1,0 +1,21 @@
+rules/contract-delivery.md
+  s_b90c21a22a6563::t_9bfddb217e6818 34-67
+workflows/deliver-spec.md
+  s_b90c21a22a6563::t_63b223fe43ccf6 35-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e1afaf974e842dfa4860076b52c674785a63a8e",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
