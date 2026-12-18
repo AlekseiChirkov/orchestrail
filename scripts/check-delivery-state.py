@@ -694,13 +694,13 @@ class AbandonmentDispositionTests(unittest.TestCase):
     def test_replay_after_durability_returns_the_same_disposition_without_a_write(self) -> None:
         path, disposition = self.abandoned()
         durable = path.read_bytes()
-        with Lease(self.binding()) as lease:
+        with Lease(self.binding(), allow_abandoned=True) as lease:
             record = lease.read()
             with mock.patch("delivery_state.os.replace", side_effect=AssertionError("replay wrote")):
                 again = lease.abandon(self.REASON, self.confirmation(record))
         self.assertEqual(again, disposition)
         self.assertEqual(path.read_bytes(), durable)
-        with Lease(self.binding()) as lease:
+        with Lease(self.binding(), allow_abandoned=True) as lease:
             with mock.patch("delivery_state.os.replace", side_effect=AssertionError("conflict wrote")):
                 with self.assertRaisesRegex(Blocked, "abandon"):
                     lease.abandon("another reason", self.confirmation(record, "another reason"))
