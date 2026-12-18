@@ -8,12 +8,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 from delivery_state import Blocked, Lease, bind, child_snapshot, resume, reviewed_draft, verify_child_write
 
 
 ORIGIN = "https://github.com/example/delivery.git"
 SPEC = ".ai/specs/change.md"
+OTHER = ".ai/specs/other.md"
 
 
 class DeliveryStateTests(unittest.TestCase):
@@ -509,6 +511,291 @@ class UnresolvedDeliveryDiscoveryTests(unittest.TestCase):
         error = json.loads(result.stdout)["error"]
         self.assertIn("unresolved operation", error)
         self.assertIn(".ai/specs/other.md", error)
+
+
+class AbandonmentDispositionTests(unittest.TestCase):
+    """The terminal abandonment disposition on disposable repositories."""
+
+    REASON = "the recorded branch and its evidence are gone"
+    TIMESTAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z"
+
+    def setUp(self) -> None:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve() / "repo"
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Delivery Test")
+        self.git("config", "user.email", "delivery@example.invalid")
+        self.spec = self.root / SPEC
+        self.spec.parent.mkdir(parents=True)
+        self.spec.write_text("# Example\n\n## Goal\nDeliver example.\n\n## Acceptance Criteria\n- Pass.\n")
+        self.spec.with_name("other.md").write_text(self.spec.read_text())
+        self.git("add", "--", SPEC, OTHER)
+        self.git("commit", "-qm", "Add fixture files")
+        self.git("remote", "add", "origin", ORIGIN)
+        self.git("branch", "dev")
+        self.tip = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", self.tip)
+        self.git("branch", "--set-upstream-to=origin/dev", "dev")
+        self.directory = self.root / ".git" / "orchestrail-delivery"
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(self.root), *args], text=True, stderr=subprocess.PIPE
+        ).strip()
+
+    @staticmethod
+    def key(identity: dict) -> str:
+        data = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(data).hexdigest()
+
+    def identity(self, spec: str = SPEC, base: str = "dev") -> dict:
+        return {"origin": "example/delivery", "repository_id": 12, "spec": spec, "base": base}
+
+    def put(self, identity: dict, **changes: object) -> Path:
+        """Write a legacy-shaped record (no fields beyond the original schema)."""
+        self.directory.mkdir(mode=0o700, exist_ok=True)
+        record = {
+            "schema_version": 1, "identity": identity, "root": str(self.root),
+            "starting_tip": self.tip, "original_digest": "d" * 64, "original_blob": None,
+            "stage": "finalization", "intent": {"operation": "finalize"}, "receipts": [],
+            "pending_provider_effects": {},
+        }
+        record.update(changes)
+        path = self.directory / f"{self.key(identity)}.json"
+        path.write_text(json.dumps(record, sort_keys=True) + "\n")
+        path.chmod(0o600)
+        return path
+
+    def binding(self, **changes: object):
+        return bind(self.root, SPEC, "dev", ORIGIN, self.tip, repository_id=12, **changes)
+
+    def snapshot(self) -> dict:
+        return {path.name: (path.read_bytes() if path.is_file() and not path.is_symlink() else None)
+                for path in sorted(self.directory.iterdir()) if path.name != "lock"} if self.directory.exists() else {}
+
+    @staticmethod
+    def expected_digest(record: dict) -> str:
+        body = {name: value for name, value in record.items() if name != "abandonment"}
+        data = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        return hashlib.sha256(data).hexdigest()
+
+    def confirmation(self, record: dict, reason: str | None = None, **changes: object) -> dict:
+        value = {"action": "abandon", "record_digest": self.expected_digest(record),
+                 "reason": self.REASON if reason is None else reason}
+        value.update(changes)
+        return value
+
+    def abandoned(self, **evidence: object) -> tuple[Path, dict]:
+        """Abandon the legacy record durably and return the file and the disposition."""
+        path = self.put(self.identity())
+        with Lease(self.binding()) as lease:
+            record = lease.read()
+            disposition = lease.abandon(self.REASON, self.confirmation(record), **evidence)
+        return path, disposition
+
+    def test_record_digest_covers_the_canonical_bytes_without_the_disposition(self) -> None:
+        from delivery_state import record_digest
+
+        record = {"schema_version": 1, "stage": "draft", "intent": None, "receipts": [],
+                  "identity": self.identity()}
+        self.assertEqual(record_digest(record), self.expected_digest(record))
+        self.assertEqual(record_digest({**record, "abandonment": {"anything": 1}}), self.expected_digest(record))
+        self.assertNotEqual(record_digest({**record, "stage": "closure"}), record_digest(record))
+
+    def test_confirmed_abandonment_persists_an_auditable_disposition_and_never_completes(self) -> None:
+        path = self.put(self.identity(), receipts=[{"stage": "draft"}], custom_field="kept")
+        original = json.loads(path.read_text())
+        with Lease(self.binding()) as lease:
+            record = lease.read()
+            disposition = lease.abandon(self.REASON, self.confirmation(record))
+        stored = json.loads(path.read_text())
+        self.assertEqual(stored["abandonment"], disposition)
+        self.assertEqual({name: value for name, value in stored.items() if name != "abandonment"}, original)
+        self.assertEqual(stored["stage"], "finalization")
+        self.assertNotEqual(stored["stage"], "complete")
+        self.assertEqual(disposition["schema_version"], 1)
+        self.assertEqual(disposition["identity"], self.identity())
+        self.assertEqual(disposition["record_digest"], self.expected_digest(original))
+        self.assertEqual(disposition["reason"], self.REASON)
+        self.assertRegex(disposition["abandoned_at"], f"^{self.TIMESTAMP}$")
+        self.assertEqual(disposition["confirmation"], self.confirmation(original))
+        self.assertEqual(disposition["evidence"], {"references": [], "gaps": []})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_non_provider_evidence_gaps_and_references_are_recorded(self) -> None:
+        evidence = {"references": ["receipt:integration-1"], "gaps": ["merge evidence unavailable"]}
+        path, disposition = self.abandoned(evidence=evidence)
+        self.assertEqual(disposition["evidence"], evidence)
+        self.assertEqual(json.loads(path.read_text())["abandonment"]["evidence"], evidence)
+
+    def test_malformed_evidence_changes_nothing(self) -> None:
+        path = self.put(self.identity())
+        before = self.snapshot()
+        bad = ({"references": "one", "gaps": []}, {"references": [], "gaps": [""]},
+               {"references": [], "gaps": [3]}, {"references": []}, "gaps", {"extra": [], "references": [], "gaps": []})
+        for evidence in bad:
+            with self.subTest(evidence=evidence), Lease(self.binding()) as lease:
+                with self.assertRaisesRegex(Blocked, "evidence"):
+                    lease.abandon(self.REASON, self.confirmation(lease.read()), evidence=evidence)
+                self.assertEqual(self.snapshot(), before)
+        self.assertNotIn("abandonment", json.loads(path.read_text()))
+
+    def test_unusable_reason_or_confirmation_changes_nothing(self) -> None:
+        self.put(self.identity())
+        before = self.snapshot()
+        with Lease(self.binding()) as lease:
+            record = lease.read()
+            good = self.confirmation(record)
+            cases = {
+                "empty reason": ("", self.confirmation(record, "")),
+                "whitespace reason": ("   \n", self.confirmation(record, "   \n")),
+                "non-string reason": (None, self.confirmation(record, None)),
+                "oversized reason": ("x" * 5000, self.confirmation(record, "x" * 5000)),
+                "cancellation": (self.REASON, None),
+                "empty confirmation": (self.REASON, {}),
+                "declined": (self.REASON, {**good, "action": "cancel"}),
+                "wrong digest": (self.REASON, {**good, "record_digest": "0" * 64}),
+                "digest of another record": (
+                    self.REASON, {**good, "record_digest": self.expected_digest({**record, "stage": "closure"})}),
+                "other reason": (self.REASON, {**good, "reason": "a different reason"}),
+                "missing digest": (self.REASON, {"action": "abandon", "reason": self.REASON}),
+                "extra field": (self.REASON, {**good, "approved": True}),
+            }
+            for label, (reason, confirmation) in cases.items():
+                with self.subTest(label=label):
+                    with self.assertRaises(Blocked):
+                        lease.abandon(reason, confirmation)
+                    self.assertEqual(self.snapshot(), before)
+                    self.assertNotIn("abandonment", lease.read())
+
+    def test_pending_provider_effects_refuse_abandonment(self) -> None:
+        effects = {"b" * 64: {"stage": "integration", "action": "merge", "number": 5}}
+        self.put(self.identity(), stage="integration", pending_provider_effects=effects)
+        before = self.snapshot()
+        with Lease(self.binding()) as lease:
+            with self.assertRaisesRegex(Blocked, "provider effect"):
+                lease.abandon(self.REASON, self.confirmation(lease.read()))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_only_an_active_lease_can_abandon_and_a_concurrent_holder_is_refused(self) -> None:
+        self.put(self.identity())
+        before = self.snapshot()
+        idle = Lease(self.binding())
+        with self.assertRaisesRegex(Blocked, "lease"):
+            idle.abandon(self.REASON, {"action": "abandon", "record_digest": "0" * 64, "reason": self.REASON})
+        with Lease(self.binding()):
+            with self.assertRaisesRegex(Blocked, "active"):
+                with Lease(self.binding()):
+                    self.fail("a second holder entered")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_replay_after_durability_returns_the_same_disposition_without_a_write(self) -> None:
+        path, disposition = self.abandoned()
+        durable = path.read_bytes()
+        with Lease(self.binding()) as lease:
+            record = lease.read()
+            with mock.patch("delivery_state.os.replace", side_effect=AssertionError("replay wrote")):
+                again = lease.abandon(self.REASON, self.confirmation(record))
+        self.assertEqual(again, disposition)
+        self.assertEqual(path.read_bytes(), durable)
+        with Lease(self.binding()) as lease:
+            with mock.patch("delivery_state.os.replace", side_effect=AssertionError("conflict wrote")):
+                with self.assertRaisesRegex(Blocked, "abandon"):
+                    lease.abandon("another reason", self.confirmation(record, "another reason"))
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_crash_before_the_replace_leaves_the_record_and_requires_a_fresh_confirmation(self) -> None:
+        path = self.put(self.identity())
+        before = self.snapshot()
+        with Lease(self.binding()) as lease:
+            confirmation = self.confirmation(lease.read())
+            with mock.patch("delivery_state.os.replace", side_effect=OSError("interrupted")):
+                with self.assertRaises(OSError):
+                    lease.abandon(self.REASON, confirmation)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(sorted(entry.name for entry in self.directory.iterdir()), sorted([path.name, "lock"]))
+            self.assertNotIn("abandonment", lease.read())
+            with self.assertRaises(Blocked):
+                lease.abandon(self.REASON, None)
+            self.assertEqual(self.snapshot(), before)
+        with Lease(self.binding()) as lease:
+            self.assertNotIn("abandonment", lease.read())
+            disposition = lease.abandon(self.REASON, self.confirmation(lease.read()))
+        self.assertEqual(json.loads(path.read_text())["abandonment"], disposition)
+
+    def test_abandoned_records_no_longer_exclude_other_deliveries(self) -> None:
+        path, _ = self.abandoned()
+        durable = path.read_bytes()
+        from delivery_state import WriterLease, unresolved_deliveries
+
+        self.assertEqual(unresolved_deliveries(self.root / ".git"), [])
+        with WriterLease(self.root / ".git") as writer:
+            writer.require_resolved()
+        with Lease(bind(self.root, OTHER, "dev", ORIGIN, self.tip, repository_id=12)) as lease:
+            lease.begin("draft", {"operation": "draft"})
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_an_abandoned_record_is_never_resumed_reused_or_overwritten(self) -> None:
+        path, _ = self.abandoned()
+        durable = path.read_bytes()
+        with self.assertRaisesRegex(Blocked, "abandoned"):
+            with Lease(self.binding()):
+                self.fail("an abandoned delivery was entered again")
+        with self.assertRaisesRegex(Blocked, "abandoned"):
+            resume(self.root, SPEC, "dev", ORIGIN, self.tip, repository_id=12)
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_a_later_run_needs_a_distinct_run_identity(self) -> None:
+        path, _ = self.abandoned()
+        durable = path.read_bytes()
+        self.assertEqual(set(self.binding().identity), {"origin", "repository_id", "spec", "base"})
+        later = self.binding(run="second-attempt")
+        self.assertEqual(later.identity["run"], "second-attempt")
+        self.assertNotEqual(later.key, self.binding().key)
+        for invalid in ("", "has space", "../x", "x" * 65, 7):
+            with self.subTest(run=invalid), self.assertRaisesRegex(Blocked, "run"):
+                self.binding(run=invalid)
+        with Lease(later) as lease:
+            self.assertIsNone(lease.read()["intent"])
+            self.assertNotIn("abandonment", lease.read())
+            lease.begin("draft", {"operation": "draft"})
+        self.assertEqual(path.read_bytes(), durable)
+        self.assertTrue((self.directory / f"{later.key}.json").is_file())
+
+    def test_legacy_records_stay_readable_and_a_tampered_disposition_is_rejected(self) -> None:
+        from delivery_state import load_record
+
+        legacy = self.put(self.identity(OTHER), stage="development", intent=None)
+        self.assertNotIn("abandonment", load_record(legacy))
+        path, _ = self.abandoned()
+        legacy.unlink()
+        good = json.loads(path.read_text())
+        self.assertEqual(load_record(path)["abandonment"], good["abandonment"])
+        tampered = {
+            "digest": lambda value: value["abandonment"].update(record_digest="0" * 64),
+            "empty reason": lambda value: value["abandonment"].update(reason=""),
+            "whitespace reason": lambda value: value["abandonment"].update(reason="  "),
+            "reason differs from confirmation": lambda value: value["abandonment"].update(reason="other"),
+            "timestamp": lambda value: value["abandonment"].update(abandoned_at="yesterday"),
+            "timestamp without zone": lambda value: value["abandonment"].update(abandoned_at="2026-12-19T10:00:00"),
+            "version": lambda value: value["abandonment"].update(schema_version=2),
+            "identity": lambda value: value["abandonment"].update(identity={**self.identity(), "spec": "x"}),
+            "confirmation": lambda value: value["abandonment"].pop("confirmation"),
+            "evidence": lambda value: value["abandonment"].update(evidence={"gaps": "x", "references": []}),
+            "not an object": lambda value: value.update(abandonment="yes"),
+            "record changed afterwards": lambda value: value.update(stage="closure"),
+        }
+        for label, change in tampered.items():
+            with self.subTest(label=label):
+                value = json.loads(json.dumps(good))
+                change(value)
+                path.write_text(json.dumps(value, sort_keys=True) + "\n")
+                with self.assertRaisesRegex(Blocked, path.name):
+                    load_record(path)
+        path.write_text(json.dumps(good, sort_keys=True) + "\n")
+        self.assertEqual(load_record(path), good)
 
 
 if __name__ == "__main__":
