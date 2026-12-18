@@ -54,8 +54,10 @@ different rows are refused; creation is atomic and never replaces a file. The he
 reports the path as untracked and runs no Git write.
 
 For a completed task the record supplies composite bindings and retroactive decisions;
-without one the journal does; with neither a binding fails with "no persisted record
-exists". A recorded binding is not re-derived from the tree. A recorded retroactive row is
+without one the journal does; with neither, a binding with stale integration evidence fails with
+"no persisted record exists" appended, and any other refusal keeps its own reason. A recorded
+binding is not re-derived from the tree. A note suffix ` provenance=retroactive decision=<id>`
+needs a matching `retroactive_bindings` row. A recorded retroactive row is
 checked at its pinned revision, its `task_name` equals the directory name and no machine
 path is compared; a decision id held by another task is refused, and a local journal whose
 retroactive rows differ from the record's is refused naming both. Rows must equal the last
@@ -63,7 +65,10 @@ integration note. An unreadable record is refused. An active task ignores any re
 
 `export-record <task> --root <root> --journal <path> --authorize` writes an `exported`
 record from an earlier journal; the owner's `--authorize` attests the journal is genuine.
-It refuses another task's or incomplete journal, no rows, or rows differing from the notes.
+It needs a completed task directory and refuses another task's or incomplete journal, no rows,
+rows differing from the notes, and rows not used by the task notes (deliberately strict). Validator
+output reports `row_sources`: `composite_bindings` from `record` or `tree`, `retroactive_decisions`
+from `record` or `journal`.
 
 Delivery closure takes the record path and SHA-256 from the `finalization_record` field of the
 `finish` result, adds the file and refuses on a digest mismatch.

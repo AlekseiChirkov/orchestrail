@@ -885,19 +885,23 @@ def note_entries(item: dict) -> list[str]:
     return [entry.strip() for header, body in notes for entry in re.split(r'[;\n]', header + body)]
 
 
-RECORD_READS: dict[tuple[str, int, int], dict] = {}
+RECORD_READS: dict[tuple[str, int, int, int, int], dict] = {}
 RECORD_REFUSAL = 'composite-incomplete'
 
 
 def cached_record(path: Path, task_name: str) -> dict:
-    """One record, read once per file state."""
+    """One record, read once per file state.
+
+    The file state is its identity and change time as well as its size and modification time, so a
+    rewrite that restores the size and the modification time is still read again.
+    """
     import finalization_record
 
     try:
         status = path.stat()
     except OSError as error:
         raise Refusal(RECORD_REFUSAL, f'record is unreadable: {path}: {error}') from error
-    key = (str(path), status.st_mtime_ns, status.st_size)
+    key = (str(path), status.st_ino, status.st_ctime_ns, status.st_mtime_ns, status.st_size)
     if key not in RECORD_READS:
         try:
             RECORD_READS[key] = finalization_record.read_record(path, task_name)[0]
@@ -1210,7 +1214,8 @@ def validation_details(state: str, task: Path, *, canonical: bool,
                                                        persisted=persisted, verified=verified,
                                                        record_backed=document is not None)
             except Refusal as error:
-                if missing_record and error.check == 'composite-incomplete':
+                if (missing_record and error.check == 'composite-incomplete'
+                        and error.reason.endswith('integration evidence is stale')):
                     raise Refusal(error.check, error.reason + '; no persisted record exists') from error
                 raise
         fix_plan_ids = reviewed_fix_plan_ids(created_ids, indexed, statuses, inactive)

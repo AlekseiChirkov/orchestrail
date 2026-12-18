@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import glob
 import json
 import os
 from pathlib import Path
@@ -79,7 +80,16 @@ def _rows(document: dict) -> tuple[list[str], list[str]]:
                  for key in ('composite_bindings', 'retroactive_bindings'))
 
 
+def refuse_symlinks(path: Path) -> None:
+    """Refuse a record path or either of its directories that is a symbolic link."""
+    if path.parent.is_symlink() or path.parent.parent.is_symlink():
+        raise Refusal(CHECK, f'Record directory is a symbolic link: {path.parent}')
+    if path.is_symlink():
+        raise Refusal(CHECK, f'Record path is a symbolic link or directory: {path}')
+
+
 def read_record(path: Path, task_name: str | None = None) -> tuple[dict, bytes]:
+    refuse_symlinks(path)
     try:
         data = path.read_bytes()
         document = json.loads(data, object_pairs_hook=lambda pairs: pairs_unique(pairs))
@@ -87,6 +97,24 @@ def read_record(path: Path, task_name: str | None = None) -> tuple[dict, bytes]:
         raise Refusal(CHECK, f'record is unreadable: {path}: {error}') from error
     require(valid(document, task_name), CHECK, f'record is unreadable: {path}: unknown shape or schema_version')
     return document, data
+
+
+STALE_TEMPORARY_SECONDS = 3600
+
+
+def sweep_stale_temporaries(path: Path) -> None:
+    """Remove temporary files of this record that a killed writer left behind.
+
+    Only files named for this record and older than the threshold go; a recent one may belong to a
+    live concurrent writer, and a failed removal never blocks the write.
+    """
+    cutoff = datetime.now(timezone.utc).timestamp() - STALE_TEMPORARY_SECONDS
+    for leftover in path.parent.glob('.' + glob.escape(path.name) + '.*.tmp'):
+        try:
+            if leftover.is_file() and not leftover.is_symlink() and leftover.stat().st_mtime < cutoff:
+                leftover.unlink()
+        except OSError:
+            continue
 
 
 def _reconcile(path: Path, record: dict) -> Written:
@@ -100,13 +128,13 @@ def write_record(root: Path, record: dict) -> Written:
     """Create the record atomically and exclusively, or confirm an existing one with equal rows."""
     require(valid(record), CHECK, 'Record to write is malformed')
     path = record_path(root, record['task_name'])
-    if path.parent.is_symlink() or path.parent.parent.is_symlink():
-        raise Refusal(CHECK, f'Record directory is a symbolic link: {path.parent}')
-    if path.is_symlink() or path.is_dir():
+    refuse_symlinks(path)
+    if path.is_dir():
         raise Refusal(CHECK, f'Record path is a symbolic link or directory: {path}')
     if path.exists():
         return _reconcile(path, record)
     path.parent.mkdir(parents=True, exist_ok=True)
+    sweep_stale_temporaries(path)
     data = encoded(record)
     descriptor, name = tempfile.mkstemp(prefix='.' + path.name + '.', suffix='.tmp', dir=path.parent)
     temporary = Path(name)

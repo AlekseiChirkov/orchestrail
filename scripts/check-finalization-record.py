@@ -173,6 +173,41 @@ class RecordModuleChecks(unittest.TestCase):
             self.module.write_record(self.root, self.record())
         self.assertFalse(outside.exists())
 
+    def test_a_symlinked_record_is_refused_on_the_read_path(self) -> None:
+        outside = self.root / 'outside.json'
+        outside.write_bytes(self.module.encoded(self.record()))
+        self.path().parent.mkdir(parents=True)
+        self.path().symlink_to(outside)
+        with self.assertRaises(Exception) as caught:
+            self.module.read_record(self.path(), 'task-x')
+        self.assertIn('symbolic link', str(caught.exception))
+
+    def test_a_record_below_a_symlinked_directory_is_refused_on_the_read_path(self) -> None:
+        real = self.root / 'real-records'
+        real.mkdir()
+        (real / 'task-x.json').write_bytes(self.module.encoded(self.record()))
+        (self.root / '.ai').mkdir(exist_ok=True)
+        self.path().parent.symlink_to(real, target_is_directory=True)
+        with self.assertRaises(Exception) as caught:
+            self.module.read_record(self.path(), 'task-x')
+        self.assertIn('symbolic link', str(caught.exception))
+
+    def test_a_write_sweeps_stale_temporary_files_of_the_same_record_only(self) -> None:
+        directory = self.path().parent
+        directory.mkdir(parents=True)
+        stale = directory / '.task-x.json.abcd1234.tmp'
+        fresh = directory / '.task-x.json.live5678.tmp'
+        other = directory / '.task-y.json.abcd1234.tmp'
+        for leftover in (stale, fresh, other):
+            leftover.write_bytes(b'partial')
+        old = datetime.now(timezone.utc).timestamp() - 7 * 24 * 3600
+        for leftover in (stale, other):
+            os.utime(leftover, (old, old))
+        self.module.write_record(self.root, self.record())
+        self.assertFalse(stale.exists(), 'a stale temporary file of this record is swept')
+        self.assertTrue(fresh.exists(), 'a recent temporary file may belong to a live writer')
+        self.assertTrue(other.exists(), 'a temporary file of another record is never touched')
+
     def test_an_existing_record_is_never_replaced_by_a_rename(self) -> None:
         self.module.write_record(self.root, self.record())
         with mock.patch('os.replace', side_effect=AssertionError('replace would overwrite a record')), \
@@ -409,6 +444,36 @@ class RecordBackedValidatorChecks(_BaseFixture):
         with mock.patch.object(module, 'read_record', wraps=module.read_record) as reader:
             self.details(self.state_of(clone))
         self.assertEqual(1, reader.call_count)
+
+    def test_record_rewritten_in_place_with_restored_size_and_time_is_read_again(self) -> None:
+        self.finalize()
+        import finalization_evidence as evidence
+
+        path = self.record_of(self.root)
+        evidence.RECORD_READS.clear()
+        before = path.stat()
+        first = evidence.cached_record(path, self.task.name)
+        data = bytearray(path.read_bytes())
+        index = data.index(b'subject_digest=sha256:') + len('subject_digest=sha256:')
+        data[index] = ord('0') if data[index] != ord('0') else ord('1')
+        path.write_bytes(bytes(data))
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = path.stat()
+        self.assertEqual((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
+        second = evidence.cached_record(path, self.task.name)
+        self.assertNotEqual(first['composite_bindings'], second['composite_bindings'])
+
+    def test_record_missing_record_reason_is_added_only_to_stale_evidence_refusals(self) -> None:
+        self.finalize()
+        clone = self.clone()
+        self.record_of(clone).unlink()
+        state = self.state_of(clone)
+        self.assertIn('rollup: done', state.read_text())
+        state.write_text(state.read_text().replace('rollup: done', 'rollup: pending'))
+        result = self.validate(state)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn('integration has not passed', result.stderr)
+        self.assertNotIn('no persisted record exists', result.stderr)
 
     def test_record_unreadable_records_are_refused_by_name(self) -> None:
         self.finalize()
@@ -1014,6 +1079,17 @@ class RecordDocumentationChecks(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, section)
         self.assertLess(section.lower().index('record'), section.lower().index('journal'))
+
+    def test_doc_rule_section_states_the_suffix_rule_the_export_precondition_and_the_source_report(self) -> None:
+        match = re.search(r'(?ms)^## Finalization record\s*$(.*?)(?=^## |\Z)', self.rule())
+        self.assertIsNotNone(match, 'record definition section is missing')
+        section = ' '.join(match.group(1).split())
+        for needle in ('provenance=retroactive', 'completed task directory', 'rows not used by the task notes',
+                       'composite_bindings', 'retroactive_decisions', 'row_sources'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, section)
+        self.assertIn('no persisted record exists', section)
+        self.assertIn('stale', section)
 
     def test_doc_rule_text_carries_no_planning_identifier(self) -> None:
         text = self.rule()
