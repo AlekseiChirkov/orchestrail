@@ -19,6 +19,11 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+# Fixture projects must live under a physical path: the helpers refuse a symbolic link in it, and the
+# default temporary root of some hosts is one.
+os.environ['TMPDIR'] = os.path.realpath(tempfile.gettempdir())
+tempfile.tempdir = None
+
 HELPER = Path(__file__).with_name('phase-finalize.py')
 # Isolated mode (-I) leaves the script directory off sys.path; the in-process
 # checks import the coordinator's sibling modules, so name it explicitly.

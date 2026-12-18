@@ -20,7 +20,40 @@ import tempfile
 import unittest
 
 
+# Fixture projects must live under a physical path: the helpers refuse a symbolic link in it, and the
+# default temporary root of some hosts is one.
+os.environ['TMPDIR'] = os.path.realpath(tempfile.gettempdir())
+tempfile.tempdir = None
+
 SOURCE = Path(__file__).resolve().parents[1]
+
+
+def host_accepts_non_utf8_names() -> bool:
+    """Whether the host file system can create a file whose name is not valid UTF-8."""
+    with tempfile.TemporaryDirectory(prefix="host-probe-") as directory:
+        try:
+            with open(os.fsencode(directory) + b"/raw-\xff", "wb"):
+                pass
+        except OSError:
+            return False
+    return True
+
+
+def host_runs_unreadable_executables() -> bool:
+    """Whether the host runs a copied shell that has execute permission but no read permission."""
+    import shutil
+
+    shell = shutil.which("bash", path=os.defpath if not os.environ.get("PATH") else os.environ["PATH"])
+    if shell is None:
+        return True
+    with tempfile.TemporaryDirectory(prefix="host-probe-") as directory:
+        copy = Path(directory) / "bash"
+        shutil.copyfile(shell, copy)
+        copy.chmod(0o111)
+        try:
+            return subprocess.run([str(copy), "-c", "true"], capture_output=True, timeout=20).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
 HELPER = SOURCE / "scripts/scoped-verification.py"
 TASK = Path(".ai/tasks/todo/task-01-demo")
 DESCRIPTION = "T-01-alpha/description.md"
@@ -1017,6 +1050,28 @@ class CheckRunTests(unittest.TestCase):
                          ["vendor/nested/", "unknown", False, None]])
         self.assertEqual(receipt["inputs"]["tree_digest"], digest(canonical(sorted(expected))))
 
+    def test_unmerged_and_unreadable_paths_are_unknown(self) -> None:
+        self.command("true")
+        expected = self.tree_rows()
+        oid = self.git("rev-parse", "HEAD:src/a.py").strip()
+        index = f"0 {'0' * 40}\tsrc/a.py\n100644 {oid} 1\tsrc/a.py\n100644 {oid} 2\tsrc/a.py\n"
+        result = subprocess.run(["git", "update-index", "--index-info"], input=index.encode(),
+                                cwd=self.repo, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        unreadable = self.repo / "src/b.py"
+        unreadable.chmod(0)
+        self.addCleanup(unreadable.chmod, 0o644)
+        body, receipt = self.run_check()
+        self.assertFalse(body["reusable"])
+        self.assertIn("unknown-input:unmerged", receipt["not_reusable_reasons"])
+        self.assertIn("unknown-input:unreadable", receipt["not_reusable_reasons"])
+        self.assertNotIn("unknown-input:path-encoding", receipt["not_reusable_reasons"])
+        expected = [([row[0], "unknown", False, None] if row[0] in {"src/a.py", "src/b.py"}
+                     else row) for row in expected]
+        self.assertEqual(receipt["inputs"]["tree_digest"], digest(canonical(sorted(expected))))
+
+    @unittest.skipUnless(host_accepts_non_utf8_names(),
+                         "host limitation: the file system rejects file names that are not valid UTF-8")
     def test_unmerged_unreadable_and_non_utf8_paths_are_unknown(self) -> None:
         self.command("true")
         expected = self.tree_rows()
@@ -1697,6 +1752,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertIn("not-referenced", body["reuse_refused"])
         self.assertEqual((self.repo / "cache/launches").read_bytes(), b"xx")
 
+    @unittest.skipUnless(host_runs_unreadable_executables(),
+                         "host limitation: an executable without read permission cannot be run")
     def test_unreadable_shell_is_unknown_input_even_when_it_executes(self) -> None:
         import shutil
 

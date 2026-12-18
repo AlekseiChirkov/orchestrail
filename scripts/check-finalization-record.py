@@ -23,6 +23,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+# Fixture projects must live under a physical path: the helpers refuse a symbolic link in it, and the
+# default temporary root of some hosts is one.
+os.environ['TMPDIR'] = os.path.realpath(tempfile.gettempdir())
+tempfile.tempdir = None
+
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
@@ -72,6 +77,11 @@ class RecordModuleChecks(unittest.TestCase):
 
     def path(self) -> Path:
         return self.root / RECORD_DIR / 'task-x.json'
+
+    def test_fixture_temporary_root_is_a_physical_directory(self) -> None:
+        root = Path(tempfile.gettempdir())
+        self.assertEqual(os.path.realpath(root), str(root), 'the helpers refuse a symbolic link in a fixture path')
+        self.assertEqual(os.path.realpath(self.root), str(self.root))
 
     def test_record_path_is_outside_the_task_directory_and_named_after_the_task(self) -> None:
         self.assertEqual(self.path(), self.module.record_path(self.root, 'task-x'))

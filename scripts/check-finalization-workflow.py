@@ -15,9 +15,15 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
+# Fixture projects must live under a physical path: the helpers refuse a symbolic link in it, and the
+# default temporary root of some hosts is one.
+os.environ['TMPDIR'] = os.path.realpath(tempfile.gettempdir())
+tempfile.tempdir = None
+
 SOURCE = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('workflow_fixture', SOURCE / 'scripts/check-phase-finalize.py')
 assert spec is not None and spec.loader is not None

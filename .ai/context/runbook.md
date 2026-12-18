@@ -15,6 +15,13 @@ Notes:
   these commands. GNU coreutils and a manual `TMPDIR` export are not needed; the entry
   points resolve `TMPDIR` to its physical path themselves. `bash scripts/run-tests.sh`
   requires Linux; elsewhere it exits 3 with `ERROR: Linux is required`.
+- On macOS two cases of `python3 scripts/check-scoped-verification.py` skip with a stated host
+  limitation, probed at run time and not inferred from the platform name: the case that needs a
+  file name that is not valid UTF-8 (the file system rejects it) and the case that runs a copied
+  shell without read permission (the host cannot execute it). The unmerged and unreadable path
+  cases run on every host in a separate test. The finalization check suites resolve `TMPDIR` to
+  its physical path themselves, so a symbolic-link temporary root such as `/var/folders` needs no
+  manual export.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
