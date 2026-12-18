@@ -1908,6 +1908,47 @@ class RecoveryAcceptanceTests(unittest.TestCase):
         self.assertIn(broken.name, result.stdout)
         self.assertEqual(broken.read_text(), "{not json")
 
+    def test_a_blocked_recovery_never_persists_the_relocated_spec_until_the_whole_stack_is_proven(self) -> None:
+        pull, merge, live = self.externally_integrated()
+        path = self.record_path()
+        durable = path.read_bytes()
+        good = self.observation(pull, merge)
+        with self.session(tip=live) as session:
+            for label, observations in (
+                ("no observation", []),
+                ("another pull request only", [asdict(replace(good, number=9))]),
+                ("unreachable merge commit", [asdict(replace(good, merge_commit="e" * 40))]),
+                ("still open", [asdict(replace(good, state="open", merge_commit=None, merged_at=None))]),
+            ):
+                answer = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                       "observations": observations, "live_tip": live,
+                                       "spec_current": self.ARCHIVE})
+                self.assertEqual(answer["result"]["status"], "blocked", label)
+                self.assertEqual(path.read_bytes(), durable, label)
+                self.assertNotIn("spec_current", self.stored(), label)
+
+    def test_a_partially_proven_stack_accepts_the_verified_prefix_but_not_the_relocated_spec(self) -> None:
+        with Lease(self.binding) as lease:
+            first, second = self.develop(Checkpoints(self.binding, lease), 2)
+        merge = self.integrate(first)
+        self.git("branch", "-D", first.branch)
+        (self.root / ".ai/specs/completed").mkdir()
+        self.git("mv", self.spec, self.ARCHIVE)
+        self.git("commit", "-qm", "Archive the delivered specification")
+        live = self.advance()
+        with self.session(tip=live) as session:
+            answer = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                   "observations": [asdict(self.observation(first, merge)),
+                                                    asdict(replace(second, state="open"))],
+                                   "live_tip": live, "spec_current": self.ARCHIVE})
+            self.assertEqual(answer["result"]["status"], "blocked")
+            self.assertIn("pull request #2", " ".join(answer["result"]["unmet_evidence"]))
+            record = self.stored()
+            self.assertEqual([row["evidence"]["number"] for row in record["receipts"]
+                              if row["stage"] == "integration"], [1])
+            self.assertNotIn("spec_current", record)
+            self.assertEqual(record["stage"], "integration")
+
     # abandonment
 
     def test_abandoning_an_unrecoverable_record_never_completes_and_the_requested_delivery_continues(self) -> None:
