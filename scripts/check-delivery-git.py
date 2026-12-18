@@ -228,6 +228,7 @@ class IntegratedChangeTests(RepositoryCase):
         self.assertEqual(self.git("rev-list", "--parents", "-n", "1", squash).split(), [squash, self.start])
         self.assertEqual(verify_integrated(self.root, self.stack[0], self.merged(self.p1, squash), self.start, squash), squash)
         self.git("reset", "-q", "--hard", self.start)
+        self.commit("unrelated.txt", "Unrelated target change")
         self.git("cherry-pick", self.first)
         rebased = self.git("rev-parse", "HEAD")
         self.assertNotEqual(rebased, self.first)
