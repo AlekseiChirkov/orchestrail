@@ -138,11 +138,21 @@ T-05 | Recovery session and continuation | atomic-tests: green | atomic-executio
          proposals (optional): remove unused `as error` in continuation(); add a test for requested spec equal to the recovered (non-abandoned) record's spec; credential scan covers abandonment text only, not recover outcome/evidence
          verification: review T-05 check none — unavailable
 
-T-06 | Authority contract and workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-06 | Authority contract and workflow | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 4/4 AC; delivery workflow checks 13/13; lint shows only the 3 baseline failures that also fail on the unmodified base; tiering suite not runnable on this host (its subprocesses require Python 3.11)
+  branch: docs/delivery-recovery-authority
+  base_branch: feat/resume-delivery-after-recovery
+  base_commit: 9570c86b
+  commits: a7d84c7d (test), 2e1afaf9 (docs), 81f56038 (test), 289e0f47 (docs)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/391
   target_files: rules/contract-delivery.md, workflows/deliver-spec.md, scripts/check-delivery-workflows.py
   blocker: none
-  notes:
+  notes: tdd: contract — 7 anchor tests (4 initial, 3 from the fix cycle), AC coverage 4/4 (AC-4 by lint and tiering checks whose failures on this macOS host are identical on the unmodified base)
+         tdd: red digest — AC-1 → test_recovery_needs_live_owner_authorization_naming_the_prior_record, test_a_receipt_is_never_authority_for_recovery; AC-2 → test_abandonment_needs_confirmation_and_reason_and_is_never_complete; AC-3 → test_guard_discovers_blockers_before_binding_and_points_to_the_rule, test_recovery_reports_blockers_before_binding_and_repeats_preflight, test_guard_recovery_names_binding_arguments_and_the_abandon_action, test_guard_repeats_the_original_request_in_its_own_form
+         tdd: red output — python3 -B scripts/check-delivery-workflows.py: 4 new anchor tests failed on missing rule section and Guard text; after the validation finding 3 more failed on missing wording
+         tdd: green output — python3 -B scripts/check-delivery-workflows.py: Ran 13, OK; validate-task.sh 0 failed
+         fix cycle: first validation NEEDS WORK — Guard said to repeat the original request with --resume and omitted the binding arguments of --recover; fixed by commits 81f56038 (test) and 289e0f47 (docs)
+         verification: review T-06 check none — unavailable
 
 T-07 | End-to-end acceptance and records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
