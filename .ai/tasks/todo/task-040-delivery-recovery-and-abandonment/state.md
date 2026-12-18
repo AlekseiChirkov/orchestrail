@@ -50,6 +50,7 @@ T-01 | Discover unresolved deliveries | atomic-tests: green | atomic-execution: 
   base_branch: main
   base_commit: a577d0d0
   commits: 41acd34e (test), 6ca8ab65 (feat)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/386
   target_files: scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-state.py
   blocker: none
   notes: tdd: unit+integration — 19 tests (class UnresolvedDeliveryDiscoveryTests), AC coverage 4/4
@@ -61,11 +62,22 @@ T-01 | Discover unresolved deliveries | atomic-tests: green | atomic-execution: 
          verification: review T-01 check none — unavailable
          proposals (optional): first_blocker re-reads all records on the error path; inspect() duplicates the request loop; add an explicit no-lock-created assertion for the listing
 
-T-02 | Abandonment disposition | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-02 | Abandonment disposition | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 5/5 AC; 47/47 state checks pass; frozen-test amendment judged non-weakening
+  branch: feat/record-delivery-abandonment
+  base_branch: feat/discover-unresolved-deliveries
+  base_commit: bbe5f078
+  commits: 11cd156b (test), 0bf8d163 (feat)s added in delivery_state.py
   target_files: scripts/delivery_state.py, scripts/check-delivery-state.py
   blocker: none
-  notes:
+  notes: tdd: unit+integration — 13 tests, AC coverage 5/5
+         tdd: red digest — AC-1 → test_confirmed_abandonment_persists_an_auditable_disposition_and_never_completes, test_unusable_reason_or_confirmation_changes_nothing, test_record_digest_covers_the_canonical_bytes_without_the_disposition; AC-2 → test_non_provider_evidence_gaps_and_references_are_recorded, test_malformed_evidence_changes_nothing; AC-3 → test_pending_provider_effects_refuse_abandonment; AC-4 → test_replay_after_durability_returns_the_same_disposition_without_a_write, test_crash_before_the_replace_leaves_the_record_and_requires_a_fresh_confirmation; AC-5 → test_an_abandoned_record_is_never_resumed_reused_or_overwritten, test_a_later_run_needs_a_distinct_run_identity, test_abandoned_records_no_longer_exclude_other_deliveries; edge → test_only_an_active_lease_can_abandon_and_a_concurrent_holder_is_refused, test_legacy_records_stay_readable_and_a_tampered_disposition_is_rejected
+         tdd: red output — python3 -B scripts/check-delivery-state.py: Ran 47, 13 new tests fail (AttributeError Lease.abandon missing; ImportError record_digest missing); 34 pre-existing pass
+         tdd: test amended — AbandonmentDispositionTests.test_replay_after_durability_returns_the_same_disposition_without_a_write — the two Lease constructions now pass allow_abandoned=True; the original entered the lease on an abandoned record with default arguments, which contradicted the never-reused test that requires that same entry to be refused; assertions unchanged
+         tdd: green output — python3 -B scripts/check-delivery-state.py: Ran 47, OK; git/handoffs/host/workflows checks OK; closure check has 4 macOS temp-directory cleanup errors (Directory not empty), pre-existing; validate-task.sh: 19 passed, 0 failed
+         architecture: no architecture.md change applied; proposed as delta
+         verification: review T-02 check none — unavailable
+         proposals (do later): leaf 5 must pass allow_abandoned=True on replay and return the stored disposition WITHOUT requiring a new confirmation (spec REQ-10/AC-07; current helper needs the identical confirmation again); optional: reason/evidence strings stored verbatim, redact credential patterns at the transport layer
 
 T-03 | Recovery lease and effect reconciliation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
