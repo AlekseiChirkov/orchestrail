@@ -1,0 +1,21 @@
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/plan.md
+  s_b90c21a22a6563::t_97173ff0f460cc 13
+.ai/tasks/todo/task-040-delivery-recovery-and-abandonment/state.md
+  s_b90c21a22a6563::t_d9f8e8ac51f2af 157-164,166-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ce363ee7faf3b4e0bb6d914f255235a3494acfb",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
