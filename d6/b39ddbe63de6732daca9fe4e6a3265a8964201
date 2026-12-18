@@ -1,0 +1,25 @@
+.ai/adr/0050-delivery-recovery-and-abandonment.md
+  s_b90c21a22a6563::t_bb56678122cc16 1-53
+.ai/adr/index.md
+  s_b90c21a22a6563::t_230793e6faf4f1 62
+.ai/context/runbook.md
+  s_b90c21a22a6563::t_c3d4e87062722c 408-437
+.ai/memory/architecture.md
+  s_b90c21a22a6563::t_9f76cd715ad3a9 556-573
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6b39ddbe63de6732daca9fe4e6a3265a8964201",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
