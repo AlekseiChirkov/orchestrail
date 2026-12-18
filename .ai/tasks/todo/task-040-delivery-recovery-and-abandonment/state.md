@@ -48,8 +48,8 @@ T-01 | Discover unresolved deliveries | atomic-tests: green | atomic-execution: 
   last_action: pav-close done — DoD met 4/4 AC; 34/34 state checks and git, handoffs, host, workflows checks pass; closure check has macOS temp-directory cleanup errors in untouched code; snapshot helper amendment judged non-weakening
   branch: feat/discover-unresolved-deliveries
   base_branch: main
-  base_commit: a577d0d02825a5aafd35ba117a300adb8740c40c
-  commits: 41acd34e0952789bf5b6c13ac2812ea5d36e9410, 6ca8ab6536678ad616e60d4210e7a80e5264d5d9, bbe5f078872cc4234fd07a5533ff10614a49c82e
+  base_commit: c74bf5d1129c4f41e2085d50d0c6bf87f078058a
+  commits: a577d0d02825a5aafd35ba117a300adb8740c40c, 41acd34e0952789bf5b6c13ac2812ea5d36e9410, 6ca8ab6536678ad616e60d4210e7a80e5264d5d9, bbe5f078872cc4234fd07a5533ff10614a49c82e
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/386
   target_files: scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-state.py
   blocker: none
