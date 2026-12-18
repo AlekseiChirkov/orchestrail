@@ -955,5 +955,268 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(state["observed"].state, "merged")
 
 
+class ExternalIntegrationTests(unittest.TestCase):
+    """Recover a delivery whose pull requests were integrated outside the controller."""
+
+    setUp = HandoffTests.setUp
+    git = HandoffTests.git
+    write = HandoffTests.write
+    record_path = HandoffTests.record_path
+    recovery_lease = HandoffTests.recovery_lease
+    completed_finalization = HandoffTests.completed_finalization
+    begin_publication = HandoffTests.begin_publication
+    provider_policy = HandoffTests.provider_policy
+    ORIGIN_URL = HandoffTests.ORIGIN_URL
+    ARCHIVE = ".ai/specs/completed/change.md"
+
+    def develop(self, controller: Checkpoints, stack_size: int = 1) -> list[Pull]:
+        """Reach a verified development handoff and leave every pull request open."""
+        controller.begin_draft()
+        draft = self.root / self.spec
+        revised = draft.read_bytes() + b"\nReady revision.\n"
+        controller.begin_draft_write(hashlib.sha256(revised).hexdigest())
+        draft.write_bytes(revised)
+        controller.draft_ready({
+            "spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+            "original_digest": self.binding.original_digest,
+            "reviewed_digest": hashlib.sha256(draft.read_bytes()).hexdigest(),
+            "review_evidence": "controlled independent critique receipt",
+        })
+        controller.begin_development()
+        self.task.mkdir(parents=True, exist_ok=True)
+        (self.task / "state.md").write_text(f"spec_path: {self.spec}\n")
+        self.git("checkout", "-qb", "feature/example")
+        self.git("add", "--", self.spec)
+        self.git("commit", "-qm", "Deliver reviewed spec")
+        head = self.git("rev-parse", "HEAD")
+        pulls = [Pull("example/repo", 1, "dev", "feature/example", head, "open", False)]
+        candidates = [{
+            "pr": "https://github.com/example/repo/pull/1", "branch": "feature/example",
+            "original_tip": head, "base_commit": self.start,
+            "pr_receipt": {"state": "OPEN", "base_ref": "dev", "head_sha": head},
+        }]
+        for number in range(2, stack_size + 1):
+            predecessor = pulls[-1]
+            branch = f"feature/follow-up-{number}"
+            self.git("checkout", "-qb", branch)
+            self.write(f"follow-up-{number}", f"Follow-up change {number}.\n")
+            self.git("add", "--", f"follow-up-{number}")
+            self.git("commit", "-qm", f"Add follow-up {number}")
+            tip = self.git("rev-parse", "HEAD")
+            pulls.append(Pull("example/repo", number, predecessor.branch, branch, tip, "open", False))
+            candidates.append({
+                "pr": f"https://github.com/example/repo/pull/{number}", "branch": branch,
+                "original_tip": tip, "base_commit": predecessor.head,
+                "pr_receipt": {"state": "OPEN", "base_ref": predecessor.branch, "head_sha": tip},
+            })
+        readiness = {
+            "command": "pre-review", "status": "ready",
+            "resolution": {"task_path": str(self.task), "spec_path": str(draft)},
+            "repositories": [{"path": str(self.root), "base_branch": "dev", "candidates": candidates}],
+        }
+        controller.ready_stack(self.task, readiness, pulls)
+        return pulls
+
+    def develop_and_close(self, stack_size: int = 1) -> list[Pull]:
+        with Lease(self.binding) as lease:
+            return self.develop(Checkpoints(self.binding, lease), stack_size)
+
+    def integrate(self, pull: Pull, how: str = "merge") -> str:
+        """Integrate one pull request by hand, the way an owner does on the provider."""
+        self.git("checkout", "-q", "dev")
+        if how == "merge":
+            self.git("merge", "--no-ff", "-qm", f"Merge {pull.branch}", pull.branch)
+        else:
+            self.git("merge", "--squash", pull.branch)
+            self.git("commit", "-qm", f"Squash {pull.branch}")
+        return self.advance()
+
+    def advance(self) -> str:
+        tip = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", tip)
+        return tip
+
+    def observation(self, pull: Pull, commit: str) -> Pull:
+        return replace(pull, base="dev", state="merged", merge_commit=commit, merged_at="2026-12-05T01:00:00Z")
+
+    def receipts(self, lease: Lease) -> list[dict]:
+        return [row["evidence"] for row in lease.read()["receipts"] if row["stage"] == "integration"]
+
+    def test_manual_integration_with_a_deleted_branch_resumes_finalization_and_closure(self) -> None:
+        pull, = self.develop_and_close()
+        merge = self.integrate(pull)
+        self.git("branch", "-D", pull.branch)
+        self.assertEqual(self.git("branch", "--list", pull.branch), "")
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            report = controller.reconcile_external_integration([self.observation(pull, merge)], merge)
+            self.assertEqual((report["status"], report["stage"], report["identity"]),
+                             ("integrated", "finalization", self.binding.identity))
+            self.assertFalse(report["replayed"])
+            row, = self.receipts(lease)
+            self.assertEqual((row["number"], row["head"], row["merge_commit"], row["accepted_target"]),
+                             (1, pull.head, merge, merge))
+            self.assertEqual(lease.read()["pending_provider_effects"], {})
+            self.assertEqual(lease.read()["identity"], self.binding.identity)
+            self.completed_finalization(controller)
+            self.assertEqual(lease.read()["stage"], "closure")
+            self.assertEqual(controller.begin_closure(merge), ())
+            self.assertEqual(lease.read()["stage"], "complete")
+            self.assertEqual(lease.read()["identity"], self.binding.identity)
+
+    def test_an_interrupted_merge_with_a_pending_provider_effect_is_resolved_by_the_manual_merge(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            pull, = self.develop(controller)
+            plan = controller.next_merge(self.start)
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            self.begin_publication(controller, pull, self.start)
+        merge = self.integrate(pull)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            self.assertTrue(lease.read()["pending_provider_effects"])
+            report = Checkpoints(recovery.binding, lease).reconcile_external_integration(
+                [self.observation(pull, merge)], merge)
+            self.assertEqual((report["status"], report["stage"]), ("integrated", "finalization"))
+            self.assertEqual(lease.read()["pending_provider_effects"], {})
+            self.assertIsNone(lease.read()["intent"])
+
+    def test_archived_spec_is_bound_to_the_original_identity_and_resumes_finalization(self) -> None:
+        pull, = self.develop_and_close()
+        merge = self.integrate(pull)
+        self.git("branch", "-D", pull.branch)
+        (self.root / ".ai/specs/completed").mkdir()
+        self.git("mv", self.spec, self.ARCHIVE)
+        self.git("commit", "-qm", "Archive the delivered specification")
+        live = self.advance()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            report = controller.reconcile_external_integration(
+                [self.observation(pull, merge)], live, spec_current=self.ARCHIVE)
+            self.assertEqual((report["status"], report["stage"]), ("integrated", "finalization"))
+            record = lease.read()
+            self.assertEqual((record["spec_current"], record["identity"]), (self.ARCHIVE, self.binding.identity))
+            self.assertEqual(controller.report("Awaiting Finalization")["spec_original"], self.spec)
+            self.assertEqual(controller.report("Awaiting Finalization")["spec_current"], self.ARCHIVE)
+            controller.begin_finalization()
+            self.assertEqual(lease.read()["intent"]["task"], str(self.task))
+        origin = self.git("remote", "get-url", "origin")
+        self.assertEqual(resume(self.root, self.ARCHIVE, "dev", origin, live, repository_id=17), self.binding)
+
+    def test_a_move_without_receipt_or_history_proof_is_refused_and_nothing_is_written(self) -> None:
+        pull, = self.develop_and_close()
+        merge = self.integrate(pull)
+        (self.root / ".ai/specs/completed").mkdir()
+        (self.root / self.spec).rename(self.root / self.ARCHIVE)
+        durable = self.record_path().read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            for claimed in (self.ARCHIVE, ".ai/specs/elsewhere/change.md"):
+                with self.subTest(claimed=claimed):
+                    report = controller.reconcile_external_integration(
+                        [self.observation(pull, merge)], merge, spec_current=claimed)
+                    self.assertEqual((report["status"], report["stage"]), ("blocked", "integration"))
+                    self.assertRegex(report["reason"], "move")
+                    self.assertEqual(self.record_path().read_bytes(), durable)
+
+    def test_unavailable_or_insufficient_provider_evidence_blocks_without_any_write(self) -> None:
+        pull, = self.develop_and_close()
+        merge = self.integrate(pull)
+        self.git("branch", "-D", pull.branch)
+        durable = self.record_path().read_bytes()
+        good = self.observation(pull, merge)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            cases = (
+                ("provider unavailable", None, "observation"),
+                ("no observation for the pull request", [], "observation"),
+                ("another pull request only", [replace(good, number=9)], "observation"),
+                ("unreachable merge commit", [replace(good, merge_commit="e" * 40)], "reachable"),
+                ("conflicting head", [replace(good, head="f" * 40)], "conflict"),
+                ("closed without merge", [replace(good, state="closed", merge_commit=None, merged_at=None)], "merged"),
+                ("still open", [replace(good, state="open", merge_commit=None, merged_at=None)], "merged"),
+            )
+            for label, observed, gap in cases:
+                with self.subTest(label=label):
+                    report = controller.reconcile_external_integration(observed, merge)
+                    self.assertEqual((report["status"], report["stage"], report["identity"]),
+                                     ("blocked", "integration", self.binding.identity))
+                    self.assertRegex(report["reason"], gap)
+                    self.assertIn("pull request #1", " ".join(report["unmet_evidence"]))
+                    self.assertTrue(report["next_action"])
+                    self.assertEqual(self.record_path().read_bytes(), durable)
+            with self.assertRaisesRegex(Blocked, "incomplete"):
+                controller.begin_finalization()
+
+    def test_integrated_content_that_differs_from_the_recorded_changes_stays_blocked(self) -> None:
+        pull, = self.develop_and_close()
+        self.git("checkout", "-q", "dev")
+        self.git("merge", "-s", "ours", "-qm", "Claim the feature without its content", pull.branch)
+        claimed = self.advance()
+        durable = self.record_path().read_bytes()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            report = Checkpoints(recovery.binding, lease).reconcile_external_integration(
+                [self.observation(pull, claimed)], claimed)
+            self.assertEqual(report["status"], "blocked")
+            self.assertRegex(report["reason"], "content")
+            self.assertEqual(self.record_path().read_bytes(), durable)
+
+    def test_a_squash_integration_is_recognized_after_the_target_advanced(self) -> None:
+        pull, = self.develop_and_close()
+        squash = self.integrate(pull, "squash")
+        self.git("branch", "-D", pull.branch)
+        self.write("later.txt", "Later independent change.\n")
+        self.git("add", "--", "later.txt")
+        self.git("commit", "-qm", "Advance the target")
+        live = self.advance()
+        recovery, lease = self.recovery_lease()
+        with lease:
+            report = Checkpoints(recovery.binding, lease).reconcile_external_integration(
+                [self.observation(pull, squash)], live)
+            self.assertEqual((report["status"], report["stage"]), ("integrated", "finalization"))
+            self.assertEqual(self.receipts(lease)[0]["merge_commit"], squash)
+
+    def test_a_partially_integrated_stack_keeps_finalization_blocked_until_every_pull_is_proven(self) -> None:
+        first, second = self.develop_and_close(2)
+        merge = self.integrate(first)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            out_of_order = controller.reconcile_external_integration(
+                [replace(self.observation(second, merge), merge_commit=merge)], merge)
+            self.assertEqual(out_of_order["status"], "blocked")
+            self.assertEqual(self.receipts(lease), [])
+            report = controller.reconcile_external_integration(
+                [self.observation(first, merge), replace(second, state="open")], merge)
+            self.assertEqual((report["status"], report["stage"]), ("blocked", "integration"))
+            self.assertIn("pull request #2", " ".join(report["unmet_evidence"]))
+            self.assertEqual([row["number"] for row in self.receipts(lease)], [1])
+            with self.assertRaisesRegex(Blocked, "incomplete"):
+                controller.begin_finalization()
+            last = self.integrate(second)
+            report = controller.reconcile_external_integration(
+                [self.observation(second, last), self.observation(first, merge)], last)
+            self.assertEqual((report["status"], report["stage"]), ("integrated", "finalization"))
+            self.assertEqual([row["number"] for row in self.receipts(lease)], [1, 2])
+            self.assertEqual(self.receipts(lease)[1]["accepted_target"], last)
+
+    def test_replaying_an_accepted_integration_writes_nothing(self) -> None:
+        pull, = self.develop_and_close()
+        merge = self.integrate(pull)
+        recovery, lease = self.recovery_lease()
+        with lease:
+            controller = Checkpoints(recovery.binding, lease)
+            controller.reconcile_external_integration([self.observation(pull, merge)], merge)
+            durable = self.record_path().read_bytes()
+            report = controller.reconcile_external_integration([self.observation(pull, merge)], merge)
+            self.assertEqual((report["status"], report["replayed"]), ("integrated", True))
+            self.assertEqual(self.record_path().read_bytes(), durable)
+
+
 if __name__ == "__main__":
     unittest.main()
