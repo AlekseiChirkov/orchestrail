@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the deterministic delivery handoffs together in a disposable repository."""
 
-from dataclasses import replace
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from functools import partial
 import hashlib
 import importlib.util
@@ -1216,6 +1217,477 @@ class ExternalIntegrationTests(unittest.TestCase):
             report = controller.reconcile_external_integration([self.observation(pull, merge)], merge)
             self.assertEqual((report["status"], report["replayed"]), ("integrated", True))
             self.assertEqual(self.record_path().read_bytes(), durable)
+
+
+class RecoverySessionTests(unittest.TestCase):
+    """Recover or abandon a prior record from a session the owner authorizes explicitly."""
+
+    prepare_integrated = HandoffTests.prepare_integrated
+    interrupted_second_pull = HandoffTests.interrupted_second_pull
+    begin_publication = HandoffTests.begin_publication
+    provider_policy = HandoffTests.provider_policy
+    git = HandoffTests.git
+    write = HandoffTests.write
+    ORIGIN_URL = HandoffTests.ORIGIN_URL
+    REQUESTED = ".ai/specs/other.md"
+    REASON = "The interrupted draft cannot be recovered; the owner chose to abandon it."
+
+    def setUp(self) -> None:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.spec = ".ai/specs/change.md"
+        self.git("init", "-q", "-b", "dev")
+        self.git("config", "user.name", "Delivery Test")
+        self.git("config", "user.email", "delivery@example.invalid")
+        for name in ("change", "other", "third"):
+            self.write(f".ai/specs/{name}.md", "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
+        self.write(".ai/memory/state.md", "Initial state.\n")
+        self.git("add", "--", ".ai/specs", ".ai/memory/state.md")
+        self.git("commit", "-qm", "Add reviewed source specs")
+        self.git("remote", "add", "origin", "https://github.com/example/repo.git")
+        self.start = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", self.start)
+        self.git("branch", "--set-upstream-to=origin/dev", "dev")
+        self.binding = bind(self.root, self.spec, "dev", "https://github.com/example/repo", self.start,
+                            repository_id=17)
+        self.task = self.root / ".ai/tasks/todo/task-change"
+
+    # fixtures
+
+    def record_path(self, key: str | None = None) -> Path:
+        return self.root / ".git/orchestrail-delivery" / f"{key or self.binding.key}.json"
+
+    def stored(self, key: str | None = None) -> dict:
+        return json.loads(self.record_path(key).read_text())
+
+    def digest(self, key: str | None = None) -> str:
+        from delivery_state import record_digest
+
+        return record_digest(self.stored(key))
+
+    def stuck(self) -> None:
+        """Leave a draft intent behind, with no provider effect."""
+        with Lease(self.binding) as lease:
+            Checkpoints(self.binding, lease).begin_draft()
+
+    def plant(self, name: str) -> tuple[str, Path]:
+        """Add a second unresolved record for another spec, the way an earlier crash would."""
+        spec = f".ai/specs/{name}.md"
+        identity = {"origin": self.binding.origin, "repository_id": 17, "spec": spec, "base": "dev"}
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        path = self.record_path(key)
+        path.write_text(json.dumps({
+            "schema_version": 1, "identity": identity, "root": str(self.root), "starting_tip": self.start,
+            "original_digest": hashlib.sha256((self.root / spec).read_bytes()).hexdigest(),
+            "original_blob": None, "stage": "draft", "intent": {"operation": "planted"},
+            "receipts": [], "pending_provider_effects": {},
+        }, sort_keys=True) + "\n")
+        return key, path
+
+    def interrupted_integration(self) -> dict:
+        state = self.interrupted_second_pull(merge=True)
+        self.git("update-ref", "refs/remotes/origin/dev", state["live"])
+        return state
+
+    def authorization(self, action: str, key: str | None = None, *, reason: str | None = None,
+                      digest: str | None = None) -> dict:
+        value = {"action": action, "record": key or self.binding.key, "record_digest": digest or self.digest(key)}
+        if action == "abandon":
+            value["reason"] = self.REASON if reason is None else reason
+        return value
+
+    def confirmation(self, *, reason: str | None = None, digest: str | None = None, key: str | None = None) -> dict:
+        return {"action": "abandon", "record_digest": digest or self.digest(key),
+                "reason": self.REASON if reason is None else reason}
+
+    def abandon_request(self, **options: object) -> dict:
+        return {"action": "abandon", "authorization": self.authorization("abandon"),
+                "confirmation": self.confirmation(), "evidence": {"references": ["owner review"], "gaps": []},
+                **options}
+
+    def recover_request(self, state: dict, **options: object) -> dict:
+        return {"action": "recover", "authorization": self.authorization("recover"),
+                "observed": asdict(state["observed"]), "live_tip": state["live"], **options}
+
+    def command(self, key: str | None = None, *, spec: str | None = None, tip: str | None = None,
+                run: str | None = None) -> list[str]:
+        command = [sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                   "--root", str(self.root), "--recover", key or self.binding.key,
+                   "--spec", spec or self.REQUESTED, "--base", "dev", "--origin", "https://github.com/example/repo.git",
+                   "--target-tip", tip or self.start, "--repository-id", "17"]
+        return command if run is None else [*command, "--run", run]
+
+    @contextmanager
+    def session(self, **options: object):
+        with subprocess.Popen(self.command(**options), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            try:
+                greeting = process.stdout.readline()
+                if not greeting:
+                    process.kill()
+                    self.fail(f"the recovery session did not start: {process.stderr.read()}")
+                process.greeting = json.loads(greeting)
+
+                def send(request: object) -> dict:
+                    process.stdin.write((request if isinstance(request, str) else json.dumps(request)) + "\n")
+                    process.stdin.flush()
+                    return json.loads(process.stdout.readline())
+
+                process.send = send
+                yield process
+                process.stdin.close()
+                self.assertEqual(process.wait(timeout=10), 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    def refused(self, session, request: object, durable: bytes, path: Path, label: str = "") -> dict:
+        answer = session.send(request)
+        self.assertFalse(answer["ok"], label)
+        self.assertTrue(answer["error"], label)
+        self.assertEqual(path.read_bytes(), durable, label)
+        return answer
+
+    # authorization
+
+    def test_recovery_and_abandonment_need_live_authorization_naming_the_exact_record(self) -> None:
+        self.stuck()
+        other, _ = self.plant("third")
+        path = self.record_path()
+        durable = path.read_bytes()
+        digest = self.digest()
+        wrong = {"abandon": "recover", "recover": "abandon"}
+        for action in ("recover", "abandon"):
+            base = (self.abandon_request() if action == "abandon"
+                    else {"action": "recover", "observed": None, "live_tip": None})
+            variants = {
+                "missing": None,
+                "not an object": ["recover"],
+                "another record": self.authorization(action, other, digest=digest),
+                "no record": {k: v for k, v in self.authorization(action).items() if k != "record"},
+                "stale digest": self.authorization(action, digest="0" * 64),
+                "no digest": {k: v for k, v in self.authorization(action).items() if k != "record_digest"},
+                "the other action": {**self.authorization(action), "action": wrong[action]},
+                "unknown field": {**self.authorization(action), "stored": True},
+            }
+            if action == "abandon":
+                variants["no reason"] = {k: v for k, v in self.authorization(action).items() if k != "reason"}
+                variants["another reason"] = self.authorization(action, reason="A different reason.")
+                variants["empty reason"] = self.authorization(action, reason="")
+            with self.session() as session:
+                self.assertTrue(session.greeting["ok"])
+                for label, value in variants.items():
+                    request = {key: item for key, item in base.items() if key != "authorization"}
+                    if value is not None:
+                        request["authorization"] = value
+                    self.refused(session, request, durable, path, f"{action}: {label}")
+        self.assertNotIn("abandonment", self.stored())
+
+    def test_a_stored_authorization_is_never_accepted(self) -> None:
+        self.stuck()
+        path = self.record_path()
+        record = self.stored()
+        record["receipts"].append({"stage": "draft", "intent": None, "evidence": {
+            "authorization": {"action": "abandon", "record": self.binding.key, "reason": self.REASON}}})
+        record["intent"]["authorization"] = {"action": "abandon", "record": self.binding.key}
+        path.write_text(json.dumps(record, sort_keys=True) + "\n")
+        durable = path.read_bytes()
+        with self.session() as session:
+            request = self.abandon_request()
+            del request["authorization"]
+            self.refused(session, request, durable, path)
+            self.refused(session, {"action": "recover", "observed": None, "live_tip": None}, durable, path)
+            self.refused(session, {"action": "abandon", "reason": self.REASON,
+                                   "confirmation": self.confirmation()}, durable, path)
+
+    def test_abandonment_confirmation_is_bound_to_the_record_digest_and_reason(self) -> None:
+        self.stuck()
+        other, other_path = self.plant("third")
+        path = self.record_path()
+        durable, planted = path.read_bytes(), other_path.read_bytes()
+        digest = self.digest()
+        variants = {
+            "none": None,
+            "cancelled": {"action": "cancel", "record_digest": digest, "reason": self.REASON},
+            "another record": self.confirmation(digest=self.digest(other)),
+            "another reason": self.confirmation(reason="A different reason."),
+            "another action": {**self.confirmation(), "action": "recover"},
+            "no reason": {"action": "abandon", "record_digest": digest},
+            "extra field": {**self.confirmation(), "approved": True},
+        }
+        with self.session() as session:
+            for label, value in variants.items():
+                request = self.abandon_request()
+                if value is None:
+                    del request["confirmation"]
+                else:
+                    request["confirmation"] = value
+                self.refused(session, request, durable, path, label)
+            for label, reason in (("empty", ""), ("blank", "   \n"), ("not text", 7), ("too long", "x" * 1001)):
+                request = self.abandon_request(authorization=self.authorization("abandon", reason=reason),
+                                               confirmation=self.confirmation(reason=reason))
+                self.refused(session, request, durable, path, label)
+            for label, evidence in (("not an object", []), ("no gaps", {"references": []}),
+                                    ("blank reference", {"references": [" "], "gaps": []})):
+                self.refused(session, self.abandon_request(evidence=evidence), durable, path, label)
+        self.assertEqual(other_path.read_bytes(), planted)
+        self.assertNotIn("abandonment", self.stored())
+
+    def test_credentials_in_the_reason_or_evidence_are_refused_without_a_write(self) -> None:
+        self.stuck()
+        path = self.record_path()
+        durable = path.read_bytes()
+        secrets = ("ghp_" + "a1B2" * 9, "Authorization: Bearer abc.def.ghi", "-----BEGIN RSA PRIVATE KEY-----",
+                   "password=hunter2hunter2", "sk-" + "A1b2C3d4" * 4)
+        with self.session() as session:
+            for secret in secrets:
+                reason = f"Abandon after the owner review. {secret}"
+                request = self.abandon_request(authorization=self.authorization("abandon", reason=reason),
+                                               confirmation=self.confirmation(reason=reason))
+                answer = self.refused(session, request, durable, path, f"reason {secret}")
+                self.assertNotIn(secret, json.dumps(answer))
+                for field in ("references", "gaps"):
+                    evidence = {"references": [], "gaps": []}
+                    evidence[field] = [f"note {secret}"]
+                    answer = self.refused(session, self.abandon_request(evidence=evidence), durable, path, field)
+                    self.assertNotIn(secret, json.dumps(answer))
+        self.assertNotIn("abandonment", self.stored())
+
+    def test_only_a_recovery_session_accepts_actions_on_a_prior_record(self) -> None:
+        spec = importlib.util.spec_from_file_location("delivery_session", Path(__file__).with_name("delivery-session.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            for request in ({"action": "abandon", "authorization": {
+                                "action": "abandon", "record": self.binding.key, "record_digest": "0" * 64,
+                                "reason": self.REASON}, "confirmation": self.confirmation(digest="0" * 64)},
+                            {"action": "recover", "observed": None, "live_tip": None},
+                            {"action": "recheck"}):
+                with self.subTest(action=request["action"]):
+                    with self.assertRaisesRegex(Blocked, "recovery session"):
+                        module.dispatch(controller, request)
+            self.assertNotIn("abandonment", lease.read())
+
+    # abandonment and continuation
+
+    def test_confirmed_abandonment_persists_never_completes_and_continues_the_requested_delivery(self) -> None:
+        self.stuck()
+        with self.session() as session:
+            self.assertEqual(session.greeting["mode"], "recovery")
+            self.assertEqual(session.greeting["identity"], self.binding.identity)
+            answer = session.send(self.abandon_request())
+            self.assertTrue(answer["ok"], answer)
+            result = answer["result"]
+            self.assertEqual(result["status"], "abandoned")
+            self.assertFalse(result["replayed"])
+            stored = self.stored()
+            self.assertEqual(result["disposition"], stored["abandonment"])
+            self.assertEqual(stored["abandonment"]["reason"], self.REASON)
+            self.assertEqual(stored["abandonment"]["confirmation"], self.confirmation())
+            self.assertEqual(stored["abandonment"]["evidence"], {"references": ["owner review"], "gaps": []})
+            self.assertEqual(stored["stage"], "draft")
+            continuation = result["continuation"]
+            self.assertEqual(continuation["status"], "continue")
+            self.assertEqual(continuation["blockers"], [])
+            self.assertEqual(continuation["identity"], {
+                "origin": self.binding.origin, "repository_id": 17, "spec": self.REQUESTED, "base": "dev"})
+        with subprocess.Popen([sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                               "--root", str(self.root), "--spec", self.REQUESTED, "--base", "dev",
+                               "--origin", "https://github.com/example/repo.git", "--target-tip", self.start,
+                               "--repository-id", "17"], text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            output, _ = process.communicate("", timeout=10)
+            self.assertEqual(process.returncode, 0)
+            self.assertEqual(json.loads(output.splitlines()[0])["stage"], "draft")
+
+    def test_another_remaining_blocker_prevents_continuation(self) -> None:
+        self.stuck()
+        remaining, remaining_path = self.plant("third")
+        planted = remaining_path.read_bytes()
+        with self.session() as session:
+            result = session.send(self.abandon_request())["result"]
+            self.assertEqual(result["status"], "abandoned")
+            continuation = result["continuation"]
+            self.assertEqual(continuation["status"], "blocked")
+            self.assertEqual([row["record"] for row in continuation["blockers"]], [f"{remaining}.json"])
+            self.assertEqual(continuation["blockers"][0]["identity"]["spec"], ".ai/specs/third.md")
+            self.assertTrue(continuation["next_action"])
+            self.assertNotIn("identity", continuation)
+            self.assertEqual(session.send({"action": "recheck"})["result"], continuation)
+        self.assertEqual(remaining_path.read_bytes(), planted)
+        self.assertIn("abandonment", self.stored())
+
+    def test_a_failed_original_preflight_prevents_continuation_until_it_passes(self) -> None:
+        self.stuck()
+        with self.session() as session:
+            self.assertEqual(session.send(self.abandon_request())["result"]["continuation"]["status"], "continue")
+            (self.root / ".ai/memory/state.md").write_text("Edited after the abandonment.\n")
+            blocked = session.send({"action": "recheck"})["result"]
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertEqual(blocked["blockers"], [])
+            self.assertIn("dirty tracked path", blocked["reason"])
+            self.assertTrue(blocked["next_action"])
+            self.assertNotIn("identity", blocked)
+            self.git("checkout", "--", ".ai/memory/state.md")
+            self.assertEqual(session.send({"action": "recheck"})["result"]["status"], "continue")
+        with self.session(tip="f" * 40) as session:
+            blocked = session.send({"action": "recheck"})["result"]
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertIn("target tip", blocked["reason"])
+
+    def test_the_requested_spec_equal_to_the_abandoned_spec_needs_a_distinct_run(self) -> None:
+        self.stuck()
+        with self.session(spec=self.spec) as session:
+            result = session.send(self.abandon_request())["result"]
+            self.assertEqual(result["continuation"]["status"], "blocked")
+            self.assertIn("distinct run", result["continuation"]["reason"])
+        with self.session(spec=self.spec, run="second") as session:
+            continuation = session.send({"action": "recheck"})["result"]
+            self.assertEqual(continuation["status"], "continue")
+            self.assertEqual(continuation["identity"]["run"], "second")
+            self.assertEqual(continuation["identity"]["spec"], self.spec)
+
+    def test_recheck_needs_no_authorization_and_writes_nothing(self) -> None:
+        self.stuck()
+        path = self.record_path()
+        durable = path.read_bytes()
+        with self.session() as session:
+            result = session.send({"action": "recheck"})["result"]
+            self.assertEqual(result["status"], "blocked")
+            self.assertEqual([row["record"] for row in result["blockers"]], [path.name])
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_a_pending_provider_effect_blocks_abandonment_through_the_session(self) -> None:
+        self.interrupted_integration()
+        path = self.record_path()
+        durable = path.read_bytes()
+        self.assertTrue(self.stored()["pending_provider_effects"])
+        with self.session(tip=self.git("rev-parse", "HEAD")) as session:
+            answer = self.refused(session, self.abandon_request(), durable, path)
+            self.assertIn("provider effect", answer["error"])
+        self.assertNotIn("abandonment", self.stored())
+
+    # replay
+
+    def test_replay_after_durable_abandonment_returns_the_disposition_without_confirmation_or_write(self) -> None:
+        self.stuck()
+        path = self.record_path()
+        with self.session() as session:
+            first = session.send(self.abandon_request())["result"]
+            durable, mtime = path.read_bytes(), path.stat().st_mtime_ns
+            replay = session.send({"action": "abandon", "authorization": {
+                "action": "abandon", "record": self.binding.key, "record_digest": self.digest(),
+                "reason": self.REASON}})
+            self.assertTrue(replay["ok"], replay)
+            self.assertTrue(replay["result"]["replayed"])
+            self.assertEqual(replay["result"]["disposition"], first["disposition"])
+            self.assertEqual(replay["result"]["continuation"]["status"], "continue")
+            self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), (durable, mtime))
+        with self.session() as session:
+            self.assertTrue(session.greeting["ok"])
+            replay = session.send({"action": "abandon", "authorization": {
+                "action": "abandon", "record": self.binding.key, "record_digest": self.digest(),
+                "reason": self.REASON}})["result"]
+            self.assertEqual((replay["status"], replay["replayed"]), ("abandoned", True))
+            self.assertEqual(replay["disposition"], first["disposition"])
+            self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), (durable, mtime))
+            answer = self.refused(session, {"action": "recover", "authorization": self.authorization("recover"),
+                                            "observed": None, "live_tip": None}, durable, path)
+            self.assertIn("abandoned", answer["error"])
+
+    def test_a_retry_before_durable_abandonment_needs_a_fresh_confirmation(self) -> None:
+        self.stuck()
+        path = self.record_path()
+        durable = path.read_bytes()
+        with self.session() as session:
+            request = self.abandon_request()
+            del request["confirmation"]
+            self.refused(session, request, durable, path)
+            self.assertEqual(session.send(self.abandon_request())["result"]["status"], "abandoned")
+
+    # recovery
+
+    def test_recovery_that_completes_repeats_the_original_preflight_and_continues(self) -> None:
+        state = self.interrupted_integration()
+        live = state["live"]
+        path = self.record_path()
+        self.assertTrue(self.stored()["pending_provider_effects"])
+        with self.session(tip=live) as session:
+            self.assertEqual(session.greeting["identity"], self.binding.identity)
+            blocked = session.send(self.recover_request(state, observed=None, live_tip=None))
+            self.assertTrue(blocked["ok"])
+            self.assertEqual(blocked["result"]["status"], "blocked")
+            self.assertTrue(blocked["result"]["unmet_evidence"])
+            self.assertNotIn("continuation", blocked["result"])
+            self.assertTrue(self.stored()["pending_provider_effects"])
+            answer = session.send(self.recover_request(state))
+            self.assertTrue(answer["ok"], answer)
+            result = answer["result"]
+            self.assertEqual(result["status"], "resolved")
+            self.assertEqual(result["identity"], self.binding.identity)
+            self.assertEqual(result["requested"]["spec"], self.REQUESTED)
+            self.assertEqual(result["continuation"]["status"], "continue")
+            self.assertEqual(result["continuation"]["identity"]["spec"], self.REQUESTED)
+            durable = path.read_bytes()
+            replay = session.send({**self.recover_request(state, authorization=self.authorization("recover"))})
+            self.assertEqual((replay["result"]["status"], replay["result"]["replayed"]), ("resolved", True))
+            self.assertEqual(path.read_bytes(), durable)
+        self.assertEqual(self.stored()["stage"], "finalization")
+
+    def test_recovery_with_another_remaining_blocker_does_not_continue(self) -> None:
+        state = self.interrupted_integration()
+        remaining, _ = self.plant("third")
+        with self.session(tip=state["live"]) as session:
+            result = session.send(self.recover_request(state))["result"]
+            self.assertEqual(result["status"], "resolved")
+            self.assertEqual(result["continuation"]["status"], "blocked")
+            self.assertEqual([row["record"] for row in result["continuation"]["blockers"]], [f"{remaining}.json"])
+
+    def test_recovery_that_completes_but_fails_the_original_preflight_does_not_continue(self) -> None:
+        state = self.interrupted_integration()
+        with self.session(tip=self.start) as session:
+            result = session.send(self.recover_request(state))["result"]
+            self.assertEqual(result["status"], "resolved")
+            self.assertEqual(result["continuation"]["status"], "blocked")
+            self.assertIn("target tip", result["continuation"]["reason"])
+
+    # session boundaries
+
+    def test_the_session_refuses_malformed_ambiguous_and_oversized_requests(self) -> None:
+        state = self.interrupted_integration()
+        path = self.record_path()
+        durable = path.read_bytes()
+        with self.session(tip=state["live"]) as session:
+            for line in ("not json", "[]", '{"action":"recover","authorization":[]}', '{"action":"unknown"}',
+                         '{"action":"abandon"}', '{"action":"recover","observed":[]}'):
+                self.refused(session, line, durable, path, line)
+            ambiguous = self.recover_request(state, observations=[asdict(state["observed"])])
+            self.refused(session, ambiguous, durable, path, "observed and observations")
+            self.assertTrue(session.send({"action": "recheck"})["ok"])
+        result = subprocess.run(self.command(tip=state["live"]), text=True, capture_output=True, timeout=30,
+                                input="x" * (4 * 1024 * 1024 + 8) + "\n")
+        self.assertEqual(result.returncode, 1)
+        replies = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertTrue(replies[0]["ok"])
+        self.assertFalse(replies[-1]["ok"])
+        self.assertEqual(path.read_bytes(), durable)
+
+    def test_a_missing_record_or_a_concurrent_holder_stops_the_session_before_any_action(self) -> None:
+        self.stuck()
+        for key in ("0" * 64, "not-a-key"):
+            result = subprocess.run(self.command(key), text=True, capture_output=True, timeout=10, input="")
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(json.loads(result.stdout.splitlines()[0])["ok"])
+        from delivery_state import WriterLease
+
+        with WriterLease(self.binding.common_dir):
+            result = subprocess.run(self.command(), text=True, capture_output=True, timeout=10, input="")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already active", json.loads(result.stdout.splitlines()[0])["error"])
+        incomplete = [part for part in self.command() if part not in ("--spec", self.REQUESTED)]
+        self.assertEqual(subprocess.run(incomplete, text=True, capture_output=True, timeout=10, input="").returncode, 2)
 
 
 if __name__ == "__main__":
