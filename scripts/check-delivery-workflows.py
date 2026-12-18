@@ -135,5 +135,40 @@ class DeliveryWorkflowTests(unittest.TestCase):
         self.assertIn("a receipt is never authority", self.recovery_section())
 
 
+class RecoveryRecordTests(unittest.TestCase):
+    """Smoke level: the recovery and abandonment decision and its interface are recorded and indexed."""
+
+    ADR = "0050-delivery-recovery-and-abandonment.md"
+
+    def source(self, relative: str) -> str:
+        return (ROOT / relative).read_text(encoding="utf-8")
+
+    def test_the_decision_record_has_required_sections_and_one_index_line(self) -> None:
+        body = self.source(f".ai/adr/{self.ADR}")
+        for heading in ("Status", "Context", "Decision", "Alternatives", "Consequences"):
+            with self.subTest(heading=heading):
+                self.assertRegex(body, rf"(?m)^## {heading}\s*$")
+        for needle in ("recovery lease", "abandon", "never complete", "distinct run", "live"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, body.lower())
+        rows = [line for line in self.source(".ai/adr/index.md").splitlines() if self.ADR in line]
+        self.assertEqual(len(rows), 1)
+        self.assertRegex(rows[0], r"^\| 0050 \| .+ \| Accepted \| \d{4}-\d{2}-\d{2} \| \[")
+
+    def test_architecture_documents_the_session_interface(self) -> None:
+        text = self.source(".ai/memory/architecture.md")
+        for needle in ("--inspect", "--recover", "abandonment", "RecoveryLease", "record digest"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def test_runbook_documents_the_operator_procedure(self) -> None:
+        text = self.source(".ai/context/runbook.md")
+        section = text[text.index("### Recover or abandon a blocked delivery"):]
+        for needle in ("--inspect", "--recover", "--run", "authorization", "confirmation", "recheck",
+                       "provider outcome", "unknown"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, section)
+
+
 if __name__ == "__main__":
     unittest.main()
