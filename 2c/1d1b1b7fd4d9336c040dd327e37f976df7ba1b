@@ -1,0 +1,19 @@
+scripts/check-delivery-handoffs.py
+  s_b90c21a22a6563::t_f66fc3f0e36cbc 1722-2007
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c1d1b1b7fd4d9336c040dd327e37f976df7ba1b",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
