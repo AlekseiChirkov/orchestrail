@@ -44,11 +44,22 @@ None.
 
 ## Subtask Progress
 
-T-01 | Discover unresolved deliveries | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
+T-01 | Discover unresolved deliveries | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 4/4 AC; 34/34 state checks and git, handoffs, host, workflows checks pass; closure check has macOS temp-directory cleanup errors in untouched code; snapshot helper amendment judged non-weakening
+  branch: feat/discover-unresolved-deliveries
+  base_branch: main
+  base_commit: a577d0d0
+  commits: 41acd34e (test), 6ca8ab65 (feat)
   target_files: scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-state.py
   blocker: none
-  notes:
+  notes: tdd: unit+integration — 19 tests (class UnresolvedDeliveryDiscoveryTests), AC coverage 4/4
+         tdd: red digest — AC-1 → test_legacy_intent_record_is_reported_with_identity_target_stage_and_intent, test_legacy_pending_effects_only_record_is_reported_with_effect_keys, test_report_carries_no_unrelated_intent_fields, test_lease_exclusion_errors_keep_their_prefix_and_name_the_first_blocker, test_standalone_writer_refusal_names_the_blocker, test_bound_session_returns_an_empty_listing_and_a_blocked_start_names_the_blocker; AC-2 → test_every_blocker_is_reported_in_a_stable_order; AC-3 → test_malformed_record_refuses_naming_the_file_without_writing, test_identity_that_differs_from_the_record_key_refuses_naming_the_file, test_each_unsafe_record_file_kind_is_refused, test_unreadable_record_refuses_naming_the_file, test_inspect_session_reports_a_malformed_record_as_a_refusal; AC-4 → test_absent_or_clean_directory_lists_nothing_and_writes_nothing, test_inspect_session_lists_blockers_before_binding_without_a_write, test_inspect_session_works_while_another_writer_holds_the_lease_and_is_read_only; edge → test_record_for_another_checkout_root_is_still_a_blocker
+         tdd: red output — python3 -B scripts/check-delivery-state.py: Ran 34, 19 new fail (15 errors ImportError unresolved_deliveries missing, 4 failures: --inspect unknown, error text lacks blocker identity, blockers action unrecognized); 16 pre-existing pass
+         design: listing function unresolved_deliveries(common_dir) -> list of {identity, stage, intent (summary dict, no unrelated fields), pending_provider_effects (sorted key list), digest (sha256 of record bytes), record (file name)}; pre-bind session mode --root R --inspect (no lease, answers blockers only); bound dispatch also answers blockers
+         tdd: test amended — UnresolvedDeliveryDiscoveryTests.snapshot helper — it counted the lease lock file that the existing writer lease always creates, so write-free assertions failed on a non-record file; the helper now ignores the lock file
+         tdd: green output — python3 -B scripts/check-delivery-state.py: Ran 34, OK; git/handoffs/host/workflows checks OK; closure check has macOS temp-directory cleanup errors identical on the unmodified code
+         verification: review T-01 check none — unavailable
+         proposals (optional): first_blocker re-reads all records on the error path; inspect() duplicates the request loop; add an explicit no-lock-created assertion for the listing
 
 T-02 | Abandonment disposition | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none
