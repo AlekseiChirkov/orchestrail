@@ -4,7 +4,7 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -172,6 +172,14 @@ T-07 | End-to-end acceptance and records | atomic-tests: green | atomic-executio
          proposals (do later): add per-persistence-boundary crash-injection acceptance; replace the copied setUp/helper attributes in RecoveryAcceptanceTests with a shared mixin
          proposals (optional): shorten runbook step 6 wording
          verification: review T-07 check none — unavailable
+
+## Execution Report
+
+- completed: T-01..T-07, all `reviewed`; seven stacked branches, one draft pull request each (#386..#392).
+- blocked: none. deferred: none. not-reached: none.
+- fix cycles: T-04 amended one fixture in the frozen RED set (rebase fixture, a genuine test bug, recorded); T-06 first validation returned NEEDS WORK for inaccurate resume wording, fixed test-first; T-07 acceptance found and fixed one defect (a blocked recovery persisted the relocated spec path) in the controller of an earlier leaf, recorded as an amendment.
+- verification: targeted delivery check scripts green (state 57, git 19, host 12, workflows 16, handoffs 60) apart from the intermittent macOS temp-directory teardown error ('Directory not empty', different test each run, passes on rerun); lint shows only the three failures that also occur on the unmodified base; tiering and full validator not run on this host.
+- improvement proposals: retained pending for post-delivery review (spec-run).
 
 ## Solution Design
 
