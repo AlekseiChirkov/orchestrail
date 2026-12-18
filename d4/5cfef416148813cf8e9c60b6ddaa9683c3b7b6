@@ -1,0 +1,27 @@
+.ai/adr/0050-delivery-recovery-and-abandonment.md
+  s_b90c21a22a6563::t_7f01d822276127 13
+rules/contract-delivery-recovery.md
+  s_b90c21a22a6563::t_650b031fe55d95 1-38
+rules/contract-delivery.md
+  s_b90c21a22a6563::t_63ca54d7132313 34
+scripts/check-lint-instructions.py
+  s_b90c21a22a6563::t_66a65aa7d70a05 1241,1958
+workflows/deliver-spec.md
+  s_b90c21a22a6563::t_97518a16858ef5 9,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d45cfef416148813cf8e9c60b6ddaa9683c3b7b6",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
