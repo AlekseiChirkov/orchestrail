@@ -838,7 +838,7 @@ class Checkpoints:
             if final:
                 updated["stage"] = "finalization"
             previous = merge
-        if relocated is not None:
+        if relocated is not None and gap is None:
             updated["spec_current"] = relocated
         if updated != record:
             self.lease.write(updated)
