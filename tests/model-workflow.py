@@ -641,6 +641,16 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("unreachable resolution contract: execution-execute", errors)
         self.assertIn("unreachable catalog guide: docs/USAGE.md", errors)
 
+    def test_bulk_writes_active_provider_column(self) -> None:
+        selector = self.read("workflows/discovery-select-model.md")
+        paragraphs = [" ".join(block.split()) for block in selector.split("\n\n")]
+        bulk = [block for block in paragraphs if "Bulk mode writes only explicit" in block
+                and "selection-write" in block and "active provider" in block]
+        self.assertEqual(len(bulk), 1, "bind explicit bulk writes to the active provider via selection-write")
+        for provider, column in (("anthropic", "Claude"), ("openai", "Codex")):
+            with self.subTest(provider=provider):
+                self.assertRegex(bulk[0], rf"`{provider}` (?:→|to|uses|maps to) `Model \({column}\)`")
+
 
 if __name__ == "__main__":
     unittest.main()
