@@ -347,6 +347,8 @@ install the final name atomically and reject a conflicting existing artifact.
 
 ## Optional model catalog helpers
 
+Planned (ADR-0051, provisional): add offline seed installation, validated background refresh, provider-specific fallback, explicit inherited routes and recoverable selection checkpoints. The current implementation is described below.
+
 `scripts/model-catalog.py` validates a versioned Markdown payload and its derived tier table,
 inspects freshness, and atomically installs an explicitly supplied validated candidate. Public
 APIs include validate_catalog, inspect_catalog, refresh_catalog, tier_rows and default_catalog_path.
