@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date, timedelta
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -464,6 +465,169 @@ class PlanContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             api["read_plan"](example_only, "openai")
 
+
+
+
+class CheckpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.task = ".ai/tasks/todo/fixture"
+        directory = self.root / self.task
+        self.plan = directory / "plan.md"
+        self.state = directory / "state.md"
+        self.ids = ["T-01", "T-02"]
+        self.rows = [[key, "Café", "Read", "—"] for key in self.ids]
+        for key in self.ids:
+            description = directory / (key + "-read") / "description.md"
+            description.parent.mkdir(parents=True)
+            description.write_bytes(b"## Context\r\n- type: leaf\r\n")
+        self.before = plan(["ID", "Name", "Key Steps (summary)", "Depends On", "Status",
+                            "Model", "Model (Claude)", "Model (Codex)"],
+                           [row + ["done", "legacy", "other", ""] for row in self.rows]).replace("\n", "\r\n")
+        self.plan.write_bytes(self.before.encode())
+        self.original = b"# Task\r\n## Model Selection\r\nlegacy evidence  \r\n## Other\r\nkeep"
+        self.state.write_bytes(self.original)
+        self.route = dict(status="selected", provider="openai", kind="session-default",
+                          model=None, effort=None, confidence="preliminary", observed_default=None,
+                          route_observation="route", observation_date=date.today().isoformat(),
+                          unknowns=["inherited-effort"], evidence=["fixture", "route"], reasons=["permitted"])
+        self.routes = {key: deepcopy(self.route) for key in self.ids}
+        self.routes[self.ids[1]]["observed_default"] = identity("known")
+        self.session = [sys.executable, "-B", str(ROOT / "scripts/delivery-session.py"),
+                        "--standalone", "--root", str(self.root)]
+
+    def request(self, action: str, provider: str = "openai") -> str:
+        data: dict[str, Any] = dict(action="selection-" + action, task=self.task, provider=provider)
+        if action == "write":
+            data["decisions"] = self.routes
+        return json.dumps(data) + "\n"
+
+    def call(self, action: str, provider: str = "openai", success: bool = True) -> dict[str, Any]:
+        result = subprocess.run(self.session, input=self.request(action, provider), text=True,
+                                capture_output=True, cwd=self.root, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 2, "missing selection reply: " + result.stdout)
+        reply = json.loads(lines[1])
+        self.assertIs(reply["ok"], success, reply)
+        return reply["result"] if success else reply
+
+    def interrupt(self, target: Path) -> None:
+        script = """
+import sys, os, runpy
+from pathlib import Path
+target = Path(sys.argv.pop(1))
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+replace = os.replace
+def crash(src, dst, *args, **kwargs):
+    if Path(dst) == target:
+        os._exit(72)
+    return replace(src, dst, *args, **kwargs)
+os.replace = crash
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = subprocess.run([*self.session[:2], "-c", script, str(target), *self.session[2:]],
+                                input=self.request("write"), text=True, capture_output=True,
+                                cwd=self.root, timeout=10)
+        self.assertEqual(result.returncode, 72, "selection did not reach replacement: " +
+                         result.stdout + result.stderr)
+
+    def test_marker(self) -> None:
+        document = plan(["ID", "Status", "Model (Codex)"],
+                        [["a", "done", "session-default"], ["b", "done", ""],
+                         ["c", "done", "@session-default"]])
+        try:
+            rows = runpy.run_path(str(ENGINE))["read_plan"](document, "openai")
+        except ValueError as error:
+            self.fail(f"reserved marker rejected: {error}")
+        self.assertEqual(rows[0]["requested"], identity("session-default"))
+        self.assertIsNone(rows[1]["requested"])
+        self.assertNotEqual(rows[1].get("kind"), "session-default")
+        self.assertIsNone(rows[2]["requested"])
+        self.assertEqual(rows[2]["kind"], "session-default")
+
+    def test_restart(self) -> None:
+        saved = self.call("write")
+        self.assertEqual(saved["selection"], "complete")
+        self.assertEqual(self.plan.read_bytes(), self.before.replace("| other |  |", "| other | @session-default |").encode())
+        self.assertIn(b"legacy evidence  \r\n", self.state.read_bytes())
+        self.assertIn(b"## Other\r\nkeep", self.state.read_bytes())
+        self.assertEqual(saved, self.call("read"))
+        for key, row in zip(self.ids, self.rows):
+            decision = saved["decisions"][key]
+            for field, value in self.routes[key].items():
+                self.assertEqual(decision[field], value)
+            raw = json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()
+            self.assertEqual(decision["row_sha256"], sha256(raw).hexdigest())
+            self.assertEqual(decision["description_sha256"], sha256(b"## Context\r\n- type: leaf\r\n").hexdigest())
+        named = dict(status="selected", provider="anthropic", kind="configured-fallback",
+                     model=identity("session-default", "anthropic"), effort="medium",
+                     confidence="preliminary", evidence=["fixture"], unknowns=["quality"], reasons=["allowed"])
+        self.routes = dict.fromkeys(self.ids, named)
+        other = self.call("write", "anthropic")
+        self.assertEqual(saved, self.call("read"))
+        self.assertEqual(other, self.call("read", "anthropic"))
+        self.assertEqual(self.plan.read_bytes().count(b"| legacy | session-default | @session-default |"), 2)
+
+    def test_recovery(self) -> None:
+        self.interrupt(self.state)
+        self.assertNotEqual(self.plan.read_bytes(), self.before.encode())
+        self.assertEqual(self.state.read_bytes(), self.original)
+        self.call("read", success=False)
+        inode = self.plan.stat().st_ino
+        recovered = self.call("recover")
+        self.assertEqual(self.plan.stat().st_ino, inode)
+        self.assertEqual(recovered, self.call("read"))
+        self.assertEqual(set(recovered["decisions"]), set(self.ids))
+
+    def test_divergence(self) -> None:
+        self.interrupt(self.plan)
+        self.state.write_bytes(b"external change")
+        self.call("recover", success=False)
+        self.call("write", success=False)
+        self.assertEqual(self.plan.read_bytes(), self.before.encode())
+        self.assertEqual(self.state.read_bytes(), b"external change")
+        self.state.write_bytes(self.original)
+        self.call("recover")
+        self.assertEqual(self.call("read")["selection"], "complete")
+
+    def test_writer(self) -> None:
+        with subprocess.Popen(self.session, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True, cwd=self.root) as holder:
+            assert holder.stdout and holder.stdin
+            self.assertTrue(json.loads(holder.stdout.readline())["ok"])
+            rival = subprocess.run(self.session, input=self.request("write"), capture_output=True,
+                                   text=True, cwd=self.root, timeout=10)
+            self.assertNotEqual(rival.returncode, 0)
+            self.assertIn("already active", rival.stdout)
+            self.assertEqual(self.plan.read_bytes(), self.before.encode())
+            self.assertEqual(self.state.read_bytes(), self.original)
+            out, _ = holder.communicate(self.request("write"), timeout=10)
+            self.assertTrue(out, "live lease holder did not accept selection")
+            self.assertTrue(json.loads(out)["ok"])
+
+    def test_scope(self) -> None:
+        for invalid in ({"T-01": self.route}, dict.fromkeys(self.ids, dict(self.route, effort="low")),
+                        dict.fromkeys(self.ids, {k: v for k, v in self.route.items() if k != "observed_default"})):
+            valid, self.routes = self.routes, invalid
+            self.call("write", success=False)
+            self.routes = valid
+            self.assertEqual(self.plan.read_bytes(), self.before.encode())
+            self.assertEqual(self.state.read_bytes(), self.original)
+        self.call("write")
+        original = self.plan.read_bytes()
+        self.plan.write_bytes(original.replace(b"done", b"reviewed"))
+        self.call("read")
+        for changed in (original.replace(b"Read", b"Write"), original.replace(b"@session-default", b"")):
+            self.plan.write_bytes(changed)
+            self.call("read", success=False)
+        self.plan.write_bytes(original)
+        (self.plan.parent / "T-02-read/description.md").write_bytes(b"changed")
+        self.call("read", success=False)
 
 
 if __name__ == "__main__":
