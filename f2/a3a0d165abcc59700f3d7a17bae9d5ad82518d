@@ -1,0 +1,29 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_e6f6227d8aa487 10-11
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_a59022b06527b7 41
+.ai/specs/041-provider-aware-model-selection.md
+  s_65cbc7822b0ec3::t_7990dbdcc8f4a8 1-6
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_4d1a8707abcb69 14-15
+.ai/tasks/todo/041-provider-aware-model-selection/plan.md
+  s_65cbc7822b0ec3::t_b567bd28dba4fc 5-12
+.ai/tasks/todo/041-provider-aware-model-selection/state.md
+  s_65cbc7822b0ec3::t_5b36cda465d8c4 7-8,31-33,38-51,53-69,71-96,98-122,124-140,142-158,160-177,179-217,221,235-322,331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2a3a0d165abcc59700f3d7a17bae9d5ad82518d",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
