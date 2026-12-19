@@ -1,0 +1,49 @@
+.ai/adr/0051-task-041-provider-aware-selection.md
+  s_65cbc7822b0ec3::t_fe9c35593de972 1-82
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_446ad5cc6fad31 63
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_a82e902cc56fe7 350-351
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_664ff5a0e95a6e 9-10
+.ai/specs/041-provider-aware-model-selection.md
+  s_65cbc7822b0ec3::t_5bba0cea57592c 11,55,57,61-63,82-83,106-111,114,124,138-141
+.ai/tasks/todo/041-provider-aware-model-selection/T-01-catalog-provenance/description.md
+  s_65cbc7822b0ec3::t_f3870f471ec925 1-32
+.ai/tasks/todo/041-provider-aware-model-selection/T-02-offline-catalog-seed/description.md
+  s_65cbc7822b0ec3::t_1aec70b498ad67 1-35
+.ai/tasks/todo/041-provider-aware-model-selection/T-03-catalog-source-validation/description.md
+  s_65cbc7822b0ec3::t_bca202a9598e7c 1-35
+.ai/tasks/todo/041-provider-aware-model-selection/T-04-background-catalog-refresh/description.md
+  s_65cbc7822b0ec3::t_804d130d423146 1-36
+.ai/tasks/todo/041-provider-aware-model-selection/T-05-provider-fallback-policy/description.md
+  s_65cbc7822b0ec3::t_4554a7f23f0a9a 1-42
+.ai/tasks/todo/041-provider-aware-model-selection/T-06-selection-checkpoint-recovery/description.md
+  s_65cbc7822b0ec3::t_8fdad89da3910e 1-38
+.ai/tasks/todo/041-provider-aware-model-selection/T-07-provider-dispatch-eligibility/description.md
+  s_65cbc7822b0ec3::t_464bea17adb865 1-40
+.ai/tasks/todo/041-provider-aware-model-selection/T-08-provider-selection-workflows/description.md
+  s_65cbc7822b0ec3::t_aade58c10a0ce3 1-41
+.ai/tasks/todo/041-provider-aware-model-selection/plan.md
+  s_65cbc7822b0ec3::t_92b91f9c41f100 1-31
+.ai/tasks/todo/041-provider-aware-model-selection/state-archive.md
+  s_65cbc7822b0ec3::t_6728dd4542e792 1-38
+.ai/tasks/todo/041-provider-aware-model-selection/state.md
+  s_65cbc7822b0ec3::t_2e04a51e69f4a6 1-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4f00423f75e011244e48276081328490a0449df",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
