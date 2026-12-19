@@ -88,6 +88,80 @@ def sourced_payload() -> dict[str, Any]:
     return payload
 
 
+class CandidateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.catalog = runpy.run_path(str(HELPER))
+        sources = self.catalog["PROVIDER_SOURCES"]
+        self.claude = sources["anthropic"]["url"]
+        self.openai = sources["openai"]["url"]
+        self.pages = {
+            self.claude: (
+                "<h3>February 17, 2026</h3><li>We’ve <a>launched Claude Sonnet 4.6</a>, today.</li>"
+                "<h3>February 5, 2026</h3><li>We’ve <a>launched Claude Opus 4.6</a>, today.</li>"
+                "<h3>October 15, 2025</h3><li>We’ve <a>launched Claude Haiku 4.5</a>, today.</li>"
+            ),
+            self.openai: (
+                '<h3>March, 2026</h3><div data-variant="outline">Mar 17</div>'
+                '<p>Released <a href="/api/docs/models/gpt-5.4-mini">GPT-5.4 mini</a>.</p>'
+                '<div data-variant="outline">Mar 5</div>'
+                '<p>Released <a href="/api/docs/models/gpt-5.4">GPT-5.4</a> and released '
+                '<a href="/api/docs/models/gpt-5.4-pro">GPT-5.4 Pro</a>.</p>'
+            ),
+        }
+        self.installed = TODAY - timedelta(days=14)
+        path = HELPER.with_name("catalog_sources.py")
+        self.assertTrue(path.is_file(), "missing candidate builder")
+        self.sources = runpy.run_path(str(path))
+
+    def fetch(self, url: str) -> tuple[str, bytes]:
+        return url, self.pages[url].encode()
+
+    def test_complete_candidate(self) -> None:
+        result = self.sources["build_candidate"](TODAY, self.installed, fetch=self.fetch)
+        parsed = self.catalog["validate_catalog"](result, TODAY)
+        seed = (ROOT / "docs/model-catalog-seed.md").read_text(encoding="utf-8")
+        expected = self.catalog["validate_catalog"](seed, TODAY)
+        expected["refreshed"] = TODAY.isoformat()
+        self.assertEqual(parsed, expected)
+
+    def test_invalid_provider(self) -> None:
+        claude, openai = self.pages[self.claude], self.pages[self.openai]
+        for url, final, body in (
+            (self.openai, "https://unregistered.invalid/", openai),
+            (self.openai, self.openai, claude),
+            (self.openai, self.openai, openai.replace("gpt-5.4-pro", "gpt-5.4-pro-other")),
+            (self.openai, self.openai, openai.replace("Mar 17", "Mar 32")),
+            (self.claude, self.claude, claude.replace("2026", "2033")),
+            (self.claude, self.claude, claude.replace("Sonnet 4.6", "Sonnet 4.60")),
+            (self.claude, self.claude, ""),
+        ):
+            def fetch(source: str) -> tuple[str, bytes]:
+                return (final, body.encode()) if source == url else self.fetch(source)
+
+            with self.subTest(url=url, final=final, body=body), self.assertRaisesRegex(ValueError, r"\S"):
+                self.sources["build_candidate"](TODAY, self.installed, fetch=fetch)
+
+    def test_failed_quality(self) -> None:
+        independent = "https://independent.invalid/scores.json"
+
+        def fetch(url: str) -> tuple[str, bytes]:
+            if url == independent:
+                raise TimeoutError("outage")
+            return self.fetch(url)
+
+        with self.assertRaisesRegex(ValueError, "quality"):
+            self.sources["build_candidate"](TODAY, self.installed, fetch=fetch, quality_url=independent)
+
+    def test_temporal_validation(self) -> None:
+        validate = self.sources["validate_candidate"]
+        candidate = self.sources["build_candidate"](TODAY, self.installed, fetch=self.fetch)
+        self.assertEqual(validate(candidate, TODAY, TODAY)["refreshed"], TODAY.isoformat())
+        tomorrow = TODAY + timedelta(days=1)
+        for today, installed in ((tomorrow, self.installed), (TODAY, tomorrow)):
+            with self.subTest(today=today), self.assertRaisesRegex(ValueError, r"\S"):
+                validate(candidate, today, installed)
+
+
 class CatalogContractTests(unittest.TestCase):
     def api(self) -> dict[str, Any]:
         self.assertTrue(HELPER.is_file(),
