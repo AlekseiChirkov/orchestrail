@@ -4,10 +4,13 @@ Public API: read_plan(markdown, provider), update_plan(markdown, updates),
 write_plan(path, updates), resolve_model(catalog, request, today). Providers are
 anthropic/openai; their columns are Model (Claude)/Model (Codex). A present active
 column wins even when empty; legacy Model applies only when that column is absent.
-Empty cells and -/— mean session default. Models are exact identifiers, never aliases.
+Empty cells and -/— have no explicit decision. Only @session-default selects inheritance.
+Models are exact identifiers, never aliases.
 
-Updates map row IDs to provider:null|exact-id objects. Nonempty updates add both
-optional columns. Every nonempty legacy row needs explicit values for newly added
+Updates map row IDs to provider:null|exact-id|@session-default objects.
+Nonempty updates add both optional columns.
+select_column updates only the active column for bulk selection.
+Every nonempty legacy row needs explicit values for newly added
 columns; otherwise migration would silently turn legacy requests into defaults.
 Unchanged cells, unrelated Markdown, newline style and final-newline state survive.
 
@@ -30,6 +33,7 @@ from typing import Any
 
 # Any represents heterogeneous, untrusted JSON and runpy exports at public boundaries.
 # Explicit validators establish structures and scalar types before use.
+DEFAULT_CELL = "@session-default"
 COLUMNS = {"anthropic": "Model (Claude)", "openai": "Model (Codex)"}
 SELECT_MODEL = runpy.run_path(str(Path(__file__).with_name("model_selection.py")),
                              run_name="plan_selection_policy")["select_model"]
@@ -70,6 +74,10 @@ def _model(value: Any) -> str | None:
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", value):
         raise ValueError("model: expected an exact identifier without whitespace or Markdown delimiters")
     return value
+
+
+def _cell(value: Any) -> str | None:
+    return DEFAULT_CELL if value == DEFAULT_CELL else _model(value)
 
 
 def _identity(value: Any, provider: str) -> dict[str, str] | None:
@@ -161,7 +169,7 @@ def _validated_rows(table: PlanTable) -> None:
         seen.add(row_id)
         for column in ("Model", *COLUMNS.values()):
             if column in table.columns:
-                _model(cells[table.columns.index(column)])
+                _cell(cells[table.columns.index(column)])
 
 
 def _parse(markdown: str) -> PlanTable:
@@ -187,9 +195,12 @@ def read_plan(markdown: str, provider: str) -> list[dict[str, Any]]:
     source = active if active in table.columns else "Model" if "Model" in table.columns else "session-default"
     result = []
     for cells in table.rows:
-        name = None if source == "session-default" else _model(cells[table.columns.index(source)])
+        name = None if source == "session-default" else _cell(cells[table.columns.index(source)])
         result.append({"id": cells[table.columns.index("ID")], "status": cells[table.columns.index("Status")],
-                       "source": source, "requested": None if name is None else {"provider": provider, "id": name}})
+                       "source": source, "requested": None if name in (None, DEFAULT_CELL)
+                       else {"provider": provider, "id": name}})
+        if name == DEFAULT_CELL:
+            result[-1]["kind"] = "session-default"
     return result
 
 
@@ -203,7 +214,7 @@ def _updates(value: Any, table: PlanTable) -> dict[str, dict[str, str | None]]:
             raise ValueError("updates: unknown row ID")
         if not isinstance(models, dict):
             raise ValueError("updates: expected provider/model object")
-        result[row_id] = {_provider(provider): _model(name) for provider, name in models.items()}
+        result[row_id] = {_provider(provider): _cell(name) for provider, name in models.items()}
     return result
 
 
@@ -212,7 +223,7 @@ def _migration(table: PlanTable, updates: dict[str, dict[str, str | None]]) -> l
     if "Model" not in table.columns:
         return added
     for cells in table.rows:
-        if _model(cells[table.columns.index("Model")]) is None:
+        if _cell(cells[table.columns.index("Model")]) is None:
             continue
         row_id = cells[table.columns.index("ID")]
         if any(provider not in updates.get(row_id, {}) for provider in added):
@@ -242,7 +253,7 @@ def _updated_rows(table: PlanTable, updates: dict[str, dict[str, str | None]], a
     for index, cells in zip(table.row_lines, table.rows):
         models = updates.get(cells[table.columns.index("ID")], {})
         edits = {table.columns.index(COLUMNS[provider]): name or "" for provider, name in models.items()
-                 if COLUMNS[provider] in table.columns and _model(cells[table.columns.index(COLUMNS[provider])]) != name}
+                 if COLUMNS[provider] in table.columns and _cell(cells[table.columns.index(COLUMNS[provider])]) != name}
         additions = [models.get(provider) or "" for provider in added]
         if edits or added:
             table.lines[index] = _edited_line(table.lines[index], edits, additions)
@@ -255,6 +266,17 @@ def update_plan(markdown: str, updates: dict[str, Any]) -> str:
     if not any(checked.values()):
         return markdown
     added = _migration(table, checked)
+    return _render(table, checked, added)
+
+
+def select_column(markdown: str, provider: str, choices: dict[str, str]) -> str:
+    """Add only the selected column so an absent inactive column still inherits legacy IDs."""
+    table = _parse(markdown)
+    checked = _updates({key: {provider: value} for key, value in choices.items()}, table)
+    return _render(table, checked, [] if COLUMNS[provider] in table.columns else [provider])
+
+
+def _render(table: PlanTable, checked: dict[str, dict[str, str | None]], added: list[str]) -> str:
     if added:
         table.lines[table.header] = _edited_line(table.lines[table.header], {}, [COLUMNS[key] for key in added])
         table.lines[table.header + 1] = _edited_line(table.lines[table.header + 1], {}, ["---"] * len(added))

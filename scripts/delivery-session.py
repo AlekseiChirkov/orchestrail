@@ -14,8 +14,8 @@ from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_state import (
-    RECORD_LIMIT, Blocked, Lease, RecoveryLease, WriterLease, bind, recovery_for_key, resume, unresolved_deliveries,
-    working_repository,
+    RECORD_LIMIT, Blocked, Lease, RecoveryLease, WriterLease, active_delivery_task, bind, recovery_for_key,
+    resume, unresolved_deliveries, working_repository,
 )
 
 RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
@@ -31,6 +31,15 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if recovering and request["action"] not in RECOVERY_ACTIONS:
         raise Blocked("this action is not available in a recovery session")
     match request["action"]:
+        case "selection-write" | "selection-read" | "selection-recover":
+            from selection_checkpoint import handle
+            record = controller.lease.read()
+            if record["stage"] != "development" or not record["intent"]:
+                raise Blocked("selection requires active development")
+            root = controller.binding.root
+            if root / request["task"] != active_delivery_task(controller.binding):
+                raise Blocked("selection task does not match the delivery spec")
+            return handle(root, controller.lease, request)
         case "blockers":
             return unresolved_deliveries(controller.binding.common_dir)
         case "status":
@@ -129,16 +138,30 @@ def inspect(root: Path) -> int:
     return 0
 
 
-def serve(controller: Checkpoints) -> None:
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate request fields")
+    return result
+
+
+def serve(controller: Checkpoints | None, root: Path, writer: WriterLease) -> None:
     while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
         if len(line) > RECORD_LIMIT:
             raise Blocked("delivery session request exceeds byte limit")
         try:
-            result = dispatch(controller, json.loads(line))
+            request = json.loads(line, object_pairs_hook=_unique)
+            if not isinstance(request, dict):
+                raise ValueError("expected session request")
+            if controller is None:
+                from selection_checkpoint import handle
+                result = handle(root, writer, request)
+            else:
+                result = dispatch(controller, request)
             reply(ok=True, result=result)
         except Blocked as error:
             reply(ok=False, error=str(error))
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, RecursionError):
             reply(ok=False, error="invalid delivery session request")
 
 
@@ -172,12 +195,11 @@ def main() -> int:
         parser.error("delivery requires --spec, --origin, --target-tip and --repository-id")
     try:
         if args.standalone:
-            _, common_dir = working_repository(args.root)
+            root, common_dir = working_repository(args.root)
             with WriterLease(common_dir) as writer:
                 writer.require_resolved()
                 reply(ok=True, mode="standalone")
-                while sys.stdin.buffer.read(4096):
-                    pass
+                serve(None, root, writer)
             return 0
         if args.recover is not None:
             requested = {"spec": args.spec, "base": "dev" if args.base is None else args.base,
@@ -187,7 +209,7 @@ def main() -> int:
             with RecoveryLease(recovery) as lease:
                 controller = Checkpoints(recovery.binding, lease)
                 reply(ok=True, mode="recovery", stage=lease.read()["stage"], identity=recovery.binding.identity)
-                serve(controller)
+                serve(controller, controller.binding.root, lease)
             return 0
         resolve = resume if args.resume else bind
         base = "dev" if args.base is None else args.base
@@ -200,7 +222,7 @@ def main() -> int:
         with Lease(binding) as lease:
             controller = Checkpoints(binding, lease)
             reply(ok=True, stage=lease.read()["stage"], identity=binding.identity)
-            serve(controller)
+            serve(controller, controller.binding.root, lease)
     except (Blocked, OSError) as error:
         reply(ok=False, error=str(error))
         return 1
