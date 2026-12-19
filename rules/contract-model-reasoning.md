@@ -5,7 +5,11 @@ load: on-demand
 
 ## Reasoning effort
 
-For each leaf, read its reasoning effort recommendation and support evidence from
+For a complete `@session-default` checkpoint, null effort means inherited even
+when configurable. Omit both overrides. Report actual effort only if independently
+observed. Never use an inherited route to bypass explicit instructions.
+
+For each named leaf, read its reasoning effort recommendation and support evidence from
 `## Model Selection`. Before dispatch, observe the current tool's supported effort levels
 for the resolved model again; request the recommended level only if currently supported
 and configurable. If the model changes, reassess effort for that model. If support is

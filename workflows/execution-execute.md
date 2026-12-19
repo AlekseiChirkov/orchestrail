@@ -63,7 +63,12 @@ standalone, perform the full bootstrap, set `execution: in-progress`, and resume
      absolute guide; [the repository-relative guide](../docs/MODEL-CATALOG.md) serves
      source readers. Missing guide/schema/rubric makes selection unavailable: preserve
      inputs and session, infer no scores/schema/candidates, and retain explicit-request
-     eligibility checks. Run the verified helper's
+     eligibility checks. For automatic checkpoints the launch owner alone calls
+     `selection-dispatch` immediately before execution and `selection-reconcile` on
+     independent receipt evidence. Require dispatch permission, honor exactly the
+     returned overrides and share the reservation with nested steps. Stop on mismatch
+     or unknown outcome. Inherit both settings for `@session-default`.
+     For separate explicit or legacy requests only, run the verified helper's
      `--resolve-plan <plan> --provider <provider> --row <row-id> --resolution <resolution.json>`
      using that guide; keep `execution: null`.
      Supply fresh invocation support from actual permitted tools, permissions and

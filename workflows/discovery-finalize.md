@@ -57,7 +57,13 @@ standalone use applies the `bootstrap-discovery` bootstrap.
 1. Missing/unreadable `state.md` or `## Task Analysis` → **stop**: run `/discovery-analyze`.
 2. `discovery: complete` → **stop** for explicit overwrite confirmation unless
    the parent already obtained it for this exact rerun.
-3. For full flow require `## Model Selection` with `selection: complete`, a verified or explicitly preliminary model and reasoning recommendation (or evidenced `not configurable`) for every current leaf and matching recorded scope digests as defined by `/discovery-select-model`. Missing recommendation, missing uncertainty disclosure or changed scope is stale: set `selection: incomplete`, keep discovery in progress, and stop for bulk reselection. Empty cells are not evidence.
+3. For full flow require `## Model Selection` with `selection: complete` from
+   `selection-read` under the writer lease for the live provider. Verify every current
+   leaf, plan cell and scope per `/discovery-select-model`. Accept verified or preliminary
+   named decisions with reasoning recommendations, or a complete `@session-default`
+   with inherited null effort even when configurable. Require all uncertainty disclosures.
+   Empty, partial, missing, changed scope or inconsistent evidence is stale. Keep
+   discovery in progress with `selection: incomplete` and stop for recovery or bulk reselection.
 4. Require `## Solution Design` with `### Decision` for full flow.
    **Exception — `flow: quick`.** Verify `## Contract (quick)` instead, with
    `### Off-limits`, `### Invariants` and `### Acceptance Criteria`.

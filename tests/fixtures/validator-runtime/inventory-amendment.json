@@ -3373,7 +3373,10 @@
   },
   "paths": [
     "scripts/atomic_filesystem.py",
+    "scripts/catalog_refresh.py",
+    "scripts/catalog_sources.py",
     "scripts/model-catalog.py",
+    "scripts/model_plan.py",
     "scripts/model_selection.py",
     "scripts/usage-report-publish.py",
     "scripts/usage_telemetry_delivery.py",
@@ -3385,6 +3388,7 @@
     "tests/hook-timing.sh",
     "tests/hook-workflow-contract.sh",
     "tests/log-step-hook.sh",
+    "tests/model-catalog.py",
     "tests/model-plan.py",
     "tests/model-selection.py",
     "tests/model-workflow.py",
@@ -10078,8 +10082,8 @@
           "after": [
             {
               "path": "tests/model-selection.py",
-              "provenance": "direct lexical reference",
-              "sha256": "a27605fd0225104f626ea601beded83d8de7bf08f4d9e0007aeba5d5ed0ef802"
+              "sha256": "9894458bee095684ceb615eb9f2ef7592e437992702064332ccb4db89e1d2389",
+              "provenance": "direct lexical reference"
             }
           ],
           "before": [
@@ -10095,8 +10099,16 @@
         {
           "after": [
             {
-              "line": 99,
               "path": "tests/model-selection.py",
+              "line": 99,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 502,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "scripts/model_selection.py"
@@ -10119,29 +10131,39 @@
         {
           "after": [
             {
+              "path": "tests/model-selection.py",
               "line": 156,
-              "line_sha256": "caa34f12a550e22aee9a779c2881ad7836a6e3f055e0b8031ea8cfc18f293831",
-              "path": "tests/model-selection.py"
+              "line_sha256": "caa34f12a550e22aee9a779c2881ad7836a6e3f055e0b8031ea8cfc18f293831"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 442,
-              "line_sha256": "b80a492f95e172d1495c0d05a4aba6b36f7fbb459f12a23e0a3dddd29376d6e4",
-              "path": "tests/model-selection.py"
+              "line_sha256": "b80a492f95e172d1495c0d05a4aba6b36f7fbb459f12a23e0a3dddd29376d6e4"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 443,
-              "line_sha256": "fbcca565938d6c7f20f85097fefd6a490af0f7120a4f2936e2df2c2bdffede38",
-              "path": "tests/model-selection.py"
+              "line_sha256": "fbcca565938d6c7f20f85097fefd6a490af0f7120a4f2936e2df2c2bdffede38"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 462,
-              "line_sha256": "caa34f12a550e22aee9a779c2881ad7836a6e3f055e0b8031ea8cfc18f293831",
-              "path": "tests/model-selection.py"
+              "line_sha256": "caa34f12a550e22aee9a779c2881ad7836a6e3f055e0b8031ea8cfc18f293831"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 467,
-              "line_sha256": "c5babe9a02a2d63d59a37407a4d837f04335d5bd3950b384a794a3c9916604e1",
-              "path": "tests/model-selection.py"
+              "line_sha256": "c5babe9a02a2d63d59a37407a4d837f04335d5bd3950b384a794a3c9916604e1"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 619,
+              "line_sha256": "772bbd6c54a3462f421eee6b65a0d58cc6e3d0f3a926ce11eeaeba496d964422"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 623,
+              "line_sha256": "d2efad6d16027d190073487663c622b4478b1682ce97238628531451eb2b1f6f"
             }
           ],
           "before": [
@@ -10240,29 +10262,34 @@
         {
           "after": [
             {
+              "path": "tests/model-selection.py",
               "line": 92,
-              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae",
-              "path": "tests/model-selection.py"
+              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 449,
-              "line_sha256": "ad5bf100969cc3e6f87d7e81abce3b59c95d9fa2d462def1fc6342f01b6b52f6",
-              "path": "tests/model-selection.py"
+              "line_sha256": "ad5bf100969cc3e6f87d7e81abce3b59c95d9fa2d462def1fc6342f01b6b52f6"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 456,
-              "line_sha256": "e3fb13a9825688f131b093d1a990c32fde925352b088c4e7fd48406ddf879ac9",
-              "path": "tests/model-selection.py"
+              "line_sha256": "e3fb13a9825688f131b093d1a990c32fde925352b088c4e7fd48406ddf879ac9"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 463,
-              "line_sha256": "a158bb0578e0658a1828331e8de05f490b6599391ff82b653836c47693590a7f",
-              "path": "tests/model-selection.py"
+              "line_sha256": "a158bb0578e0658a1828331e8de05f490b6599391ff82b653836c47693590a7f"
             },
             {
+              "path": "tests/model-selection.py",
               "line": 468,
-              "line_sha256": "0858a70a6a75ba6fdd4417947b19964460b6efd9030041d7e8d822e628fb9440",
-              "path": "tests/model-selection.py"
+              "line_sha256": "0858a70a6a75ba6fdd4417947b19964460b6efd9030041d7e8d822e628fb9440"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 624,
+              "line_sha256": "ce701f737684a95f3c262db354471430d36dd5f939b3f291fd3e16ca797c4162"
             }
           ],
           "before": [
@@ -10300,8 +10327,8 @@
           "after": [
             {
               "path": "scripts/model_selection.py",
-              "provenance": "static import or dynamic target candidate",
-              "sha256": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
+              "sha256": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
+              "provenance": "static import or dynamic target candidate"
             }
           ],
           "before": [
@@ -10317,14 +10344,19 @@
         {
           "after": [
             {
-              "line": 56,
-              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198",
-              "path": "scripts/model_selection.py"
+              "path": "scripts/model_selection.py",
+              "line": 57,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
             },
             {
-              "line": 435,
-              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f",
-              "path": "scripts/model_selection.py"
+              "path": "scripts/model_selection.py",
+              "line": 436,
+              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f"
+            },
+            {
+              "path": "scripts/model_selection.py",
+              "line": 598,
+              "line_sha256": "f6a2d012bcb1afb494e7804ed72c0b34b8c4fabd66a88c3488160eee37dddc6f"
             }
           ],
           "before": [
@@ -10347,7 +10379,7 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "sha256": "e16558158aa302e6c9c939f646a3371fc65db54891d80c3a316b1618f6649ede",
+              "sha256": "4924a5fac738a2e35c00258f6885437f50c6cc69f94a344cc3149e00c06ceaa8",
               "provenance": "direct lexical reference"
             }
           ],
@@ -10365,67 +10397,107 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 82,
+              "line": 84,
               "line_sha256": "67ce6d019a0ae99b0dfc9789febb0dc0d82fc2ed07b56f77efa7fabf7fc80fd5"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 83,
+              "line": 85,
               "line_sha256": "30873bfdbad2df7aabfb8e72d4de86957892fc3bf12919c8e250c3a26f767ba5"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 120,
+              "line": 122,
               "line_sha256": "62aa6b7309a7151acac9916ed417bb2a63c3a2fc0e30a7fb642f1e1cbb0bb936"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 121,
+              "line": 123,
               "line_sha256": "64020439e34cce629ca9b01b6f00b1d3b4c3d175832653989dd71f8e622be24a"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 334,
+              "line": 192,
+              "line_sha256": "7ed0ad7aa1fc2f9ce889b274f7b0d06c359c5a99d7daf8389611a3052b900dcf"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 193,
+              "line_sha256": "c5bca2490e17d651f1a737b1856c67fcc9ba68fa556c38cbb8372c0b4b371ac0"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 195,
+              "line_sha256": "bf0910ce820834a634c1456db6eec16153468c024def8cfa5480c4fab959e5fc"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 198,
+              "line_sha256": "f853eac01e15c6da94921ed4887c3f8aeb9908942364eec00783e917690854ea"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 203,
+              "line_sha256": "9ed8ae8b165c79288efdf741db5a1bbfbd5c7a70080c10da62a80cd49613a2c9"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 206,
+              "line_sha256": "3d852c6d6569d2911a2beb4e768f94d4c0920c460326ccce612776fcfcf9bf2d"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 254,
+              "line_sha256": "de115f71406764071af1810baf62c60eedce560c009a5a60d22e20b2fcfb240a"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 256,
+              "line_sha256": "0bfcc670938d8c2aa7f3275a7de85497c86f92fa8387f52d6b3157a2f234f432"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 447,
               "line_sha256": "8c4f073bbe9967332dca3b9376b7b163af6e9a202495ec2f2d7c435b6475a01e"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 354,
+              "line": 467,
               "line_sha256": "8c4f073bbe9967332dca3b9376b7b163af6e9a202495ec2f2d7c435b6475a01e"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 362,
+              "line": 475,
               "line_sha256": "2043ed013580fc08c1161c3db7b5698e511db897fdae67963376c7d701826899"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 368,
+              "line": 481,
               "line_sha256": "7ea5c103c9b692d6b0d769e3c6ad42aa12eeee698640087e6b7996c871c08856"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 515,
+              "line": 628,
               "line_sha256": "f17ad8a09d574b09a4ff4cec4700b260bca25ea6bcd297c76709b34b109f3432"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 516,
+              "line": 629,
               "line_sha256": "41dcfac40656fea2507b5d163149da215930237b650f9e237a97c070e829035a"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 520,
+              "line": 633,
               "line_sha256": "415f2a3c64c138ef509d87a71081ae8a0da6a4cc1b8349a4b62a7e558aeed2ff"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 522,
+              "line": 635,
               "line_sha256": "eae9e44d152d75e4fecb5659aa1aa634fd8160cff1a7bd123b376677f45ded14"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 524,
+              "line": 637,
               "line_sha256": "3352e1f852acf3bed98e05fb8a47bb24070db4df657124d651a5a45e9b373739"
             }
           ],
@@ -10519,13 +10591,18 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 122,
+              "line": 124,
               "line_sha256": "81ff707f0fd2d37a62d44cfa455d62a6e73564f2388e69eb39594de69a1f3e24"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 125,
+              "line": 127,
               "line_sha256": "ec871ed7114eda3c35d76d0aa6bd11787f5ca07436a1d72c27aba4a0216134ca"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 649,
+              "line_sha256": "948f7038d6ce00e13d63376c03c659550fea000e7e16cd102f60a0db2579b0fb"
             }
           ],
           "before": [
@@ -10548,97 +10625,97 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 52,
+              "line": 54,
               "line_sha256": "b4dddf8f5c9e87ee816d8ddea2f6896a1ea01a3bff01f492f656c3a9dd770b70"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 53,
+              "line": 55,
               "line_sha256": "4256654e111d1ced672a815a76393224f60a0d6ea2d1ebb6dc542242b407a511"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 67,
+              "line": 69,
               "line_sha256": "479b860341f6f852cc8f4c4d23cede19a70127997713f6ff021fbb554a5e4601"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 126,
+              "line": 128,
               "line_sha256": "295b8b7a1e4c45c89705dcaeda938051efbf1f28e5a6073e1434105a8f98c258"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 127,
+              "line": 129,
               "line_sha256": "d642cb8f3b13a0f7ad86bf83b682394c74cc33e249a6dbb4d26f8eb81e6e7a61"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 128,
+              "line": 130,
               "line_sha256": "965f3d90d552e4516d4621a1eac705a36a66f94622a84d987e3fcec8cda642a8"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 129,
+              "line": 131,
               "line_sha256": "10770dcd293794b92bda6b37cfeaf7a974b55c73e4821bd6e00ac5db922b82b2"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 150,
+              "line": 152,
               "line_sha256": "1929c5dc9e95823ce7678b2209353e9d11a79f739701a1899d9e9b3e8d6bd879"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 151,
+              "line": 153,
               "line_sha256": "a93e688aa9442b2cbd41aab9428b26668d039e85a2a776f21bd6293c1fe5c2ee"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 152,
+              "line": 154,
               "line_sha256": "c9ff40ead3e77d0ec053d51c02c7a4a040d90fa67fb62adb4420247473e601fc"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 153,
+              "line": 155,
               "line_sha256": "43a347c636b8bbf3b054b4c4138fdac17ee2816e690c365402824f3708dfb2a6"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 154,
+              "line": 156,
               "line_sha256": "c8debb9ff840e3ed436fda72b191c4d0ccb56304deec43f718e4e5fc3197efae"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 171,
+              "line": 284,
               "line_sha256": "76724438e026a29cb126d5e9b21181bd3f43a6cf03dd1ddb29270e0e8672c3c1"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 211,
+              "line": 324,
               "line_sha256": "5ecac748b9017bed4fb74d41590f81bc6f7e3bfdb2babce5aa7dbb5e86d04e38"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 214,
+              "line": 327,
               "line_sha256": "5ecac748b9017bed4fb74d41590f81bc6f7e3bfdb2babce5aa7dbb5e86d04e38"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 315,
+              "line": 428,
               "line_sha256": "6383fe2437293f6389c5a1f84634d3a18177201157bc13e3ea4edc5fc207976d"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 335,
+              "line": 448,
               "line_sha256": "6383fe2437293f6389c5a1f84634d3a18177201157bc13e3ea4edc5fc207976d"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 339,
+              "line": 452,
               "line_sha256": "e2e3eb660d3c3ece4a2f2d2279ed8b4b8a3dc5b4d0b434d4f69a37fee7401596"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 355,
+              "line": 468,
               "line_sha256": "6383fe2437293f6389c5a1f84634d3a18177201157bc13e3ea4edc5fc207976d"
             }
           ],
@@ -10717,18 +10794,38 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 57,
+              "line": 59,
               "line_sha256": "167e8e5a5af1a881d9df3ffbcb2bdea8859377c0d3b69c9725e9690cec00d2cb"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 132,
+              "line": 134,
               "line_sha256": "8ee8d61e6e4f6c809d8006773a29c8b3863736fbdcf39a380a5dec4c328e4a26"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 158,
+              "line": 160,
               "line_sha256": "0b467c5a2aad30ec8ff31a36f6f8f98a730a3cdd61e3d22e4e49d95b1bd51886"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 197,
+              "line_sha256": "d0425d050694ec3254c235d09372e2e1c481b7587c2250ad2f7e3adb3114a6ae"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 212,
+              "line_sha256": "4a79a244b9a55d8f7f6dcef07c1ed750c1aed7a64afc343e6db73163981117a0"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 220,
+              "line_sha256": "1ac648684d5dd03ceac6c779918392dc30836d1bcecd84f6117f1bc125b582a6"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 646,
+              "line_sha256": "875861c3211667d272fb61c10f244ebbdc7cb5edd5bc1fbcccdc4da2faaeba70"
             }
           ],
           "before": [
@@ -10746,6 +10843,216 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "tests/model-workflow.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_selection.py",
+              "sha256": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [],
+          "field": "source_references",
+          "path": "scripts/model_selection.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "sha256": "9894458bee095684ceb615eb9f2ef7592e437992702064332ccb4db89e1d2389",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [],
+          "field": "source_references",
+          "path": "tests/model-selection.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "line": 99,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 502,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            }
+          ],
+          "before": [],
+          "field": "dynamic_dependencies",
+          "path": "tests/model-selection.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-workflow.py",
+              "line": 180,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "tests/model-selection.py"
+              ]
+            }
+          ],
+          "before": [],
+          "field": "dynamic_dependencies",
+          "path": "tests/model-workflow.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "line": 156,
+              "line_sha256": "caa34f12a550e22aee9a779c2881ad7836a6e3f055e0b8031ea8cfc18f293831"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 442,
+              "line_sha256": "b80a492f95e172d1495c0d05a4aba6b36f7fbb459f12a23e0a3dddd29376d6e4"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 443,
+              "line_sha256": "fbcca565938d6c7f20f85097fefd6a490af0f7120a4f2936e2df2c2bdffede38"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 462,
+              "line_sha256": "caa34f12a550e22aee9a779c2881ad7836a6e3f055e0b8031ea8cfc18f293831"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 467,
+              "line_sha256": "c5babe9a02a2d63d59a37407a4d837f04335d5bd3950b384a794a3c9916604e1"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 619,
+              "line_sha256": "772bbd6c54a3462f421eee6b65a0d58cc6e3d0f3a926ce11eeaeba496d964422"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 623,
+              "line_sha256": "d2efad6d16027d190073487663c622b4478b1682ce97238628531451eb2b1f6f"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "tests/model-selection.py",
+          "kind": "source_writes"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "line": 445,
+              "line_sha256": "efd650b81b940f81e31b5f91e6b1d473e4db0a6d593226c3fc1e249b66d3332d"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "tests/model-selection.py",
+          "kind": "bytecode"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "line": 11,
+              "line_sha256": "7773c884b8cd524d37b6b377f43cb5f05899db17d58442afb8508841ccc88991"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 429,
+              "line_sha256": "fe348900bec2d262828c54ea79014a8ecb6b9ada79c1b37e187b1ffc18f91b49"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "tests/model-selection.py",
+          "kind": "ports"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "line": 444,
+              "line_sha256": "33661afb2cc677a5a26775d5d1d85f7b24e13a647d7399dc6af4a65ebbd2a12c"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "tests/model-selection.py",
+          "kind": "inherited_stores"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_selection.py",
+              "line": 57,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
+            },
+            {
+              "path": "scripts/model_selection.py",
+              "line": 436,
+              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f"
+            },
+            {
+              "path": "scripts/model_selection.py",
+              "line": 598,
+              "line_sha256": "f6a2d012bcb1afb494e7804ed72c0b34b8c4fabd66a88c3488160eee37dddc6f"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "scripts/model_selection.py",
+          "kind": "runtime_bounds"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-selection.py",
+              "line": 92,
+              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 449,
+              "line_sha256": "ad5bf100969cc3e6f87d7e81abce3b59c95d9fa2d462def1fc6342f01b6b52f6"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 456,
+              "line_sha256": "e3fb13a9825688f131b093d1a990c32fde925352b088c4e7fd48406ddf879ac9"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 463,
+              "line_sha256": "a158bb0578e0658a1828331e8de05f490b6599391ff82b653836c47693590a7f"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 468,
+              "line_sha256": "0858a70a6a75ba6fdd4417947b19964460b6efd9030041d7e8d822e628fb9440"
+            },
+            {
+              "path": "tests/model-selection.py",
+              "line": 624,
+              "line_sha256": "ce701f737684a95f3c262db354471430d36dd5f939b3f291fd3e16ca797c4162"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "tests/model-selection.py",
+          "kind": "runtime_bounds"
         }
       ],
       "name": "test_model_workflow_acceptance"
@@ -15915,8 +16222,8 @@
           "after": [
             {
               "path": "scripts/model-catalog.py",
-              "provenance": "static import or dynamic target candidate",
-              "sha256": "dfe20c5cac2eefa8f03b4dbc90dbc107abd3635104102ec0e24e7ad5109d6bd4"
+              "sha256": "03d7eef643dd142a446b2b405052bfe4838c1f52e9bfcd2a933a9e244f095f5d",
+              "provenance": "static import or dynamic target candidate"
             }
           ],
           "before": [
@@ -15933,8 +16240,8 @@
           "after": [
             {
               "path": "scripts/model_selection.py",
-              "provenance": "static import or dynamic target candidate",
-              "sha256": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
+              "sha256": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
+              "provenance": "static import or dynamic target candidate"
             }
           ],
           "before": [
@@ -15950,19 +16257,35 @@
         {
           "after": [
             {
-              "line": 275,
               "path": "scripts/model-catalog.py",
+              "line": 359,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "scripts/model_selection.py"
               ]
             },
             {
-              "line": 356,
               "path": "scripts/model-catalog.py",
+              "line": 460,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "scripts/model_plan.py"
+              ]
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 485,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 498,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/catalog_refresh.py"
               ]
             }
           ],
@@ -15990,14 +16313,19 @@
         {
           "after": [
             {
-              "line": 56,
-              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198",
-              "path": "scripts/model_selection.py"
+              "path": "scripts/model_selection.py",
+              "line": 57,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
             },
             {
-              "line": 435,
-              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f",
-              "path": "scripts/model_selection.py"
+              "path": "scripts/model_selection.py",
+              "line": 436,
+              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f"
+            },
+            {
+              "path": "scripts/model_selection.py",
+              "line": 598,
+              "line_sha256": "f6a2d012bcb1afb494e7804ed72c0b34b8c4fabd66a88c3488160eee37dddc6f"
             }
           ],
           "before": [
@@ -16010,6 +16338,928 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "scripts/model_selection.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_refresh.py",
+              "sha256": "dfdd70ce4211f8d38f78c9e47e8ceb04ed0059dd5d6880b254b034d443fee453",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [],
+          "field": "source_references",
+          "path": "scripts/catalog_refresh.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_sources.py",
+              "sha256": "6a51fd6da598a986bab5ada844018711029132980b908a53d510fbdfbbd11d96",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [],
+          "field": "source_references",
+          "path": "scripts/catalog_sources.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_plan.py",
+              "sha256": "a818b3ed129b55d558d4057adc1a97eb6425704503bc829f3a70303ab433dcc1",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model_plan.py",
+              "sha256": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/model_plan.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "sha256": "1bbdce0478b433a4fdfc276ed6f60fea5977d5bb76909ebc1cbe2e3f5e890bfe",
+              "provenance": "direct lexical reference"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "sha256": "041dc4cb96a31bb2f7bc74a80114f7cde92b96efe453a54e358b1f35dca9bfdd",
+              "provenance": "direct lexical reference"
+            }
+          ],
+          "field": "source_references",
+          "path": "tests/model-catalog.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_refresh.py",
+              "line": 15,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model-catalog.py"
+              ]
+            },
+            {
+              "path": "scripts/catalog_refresh.py",
+              "line": 90,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/catalog_sources.py"
+              ]
+            }
+          ],
+          "before": [],
+          "field": "dynamic_dependencies",
+          "path": "scripts/catalog_refresh.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_sources.py",
+              "line": 22,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model-catalog.py"
+              ]
+            }
+          ],
+          "before": [],
+          "field": "dynamic_dependencies",
+          "path": "scripts/catalog_sources.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 38,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 34,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            }
+          ],
+          "field": "dynamic_dependencies",
+          "path": "scripts/model_plan.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 95,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model-catalog.py"
+              ]
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 116,
+              "reason": "dynamic loading unresolved",
+              "callsite_candidates": []
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 178,
+              "reason": "dynamic loading unresolved",
+              "callsite_candidates": []
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 362,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model-catalog.py"
+              ]
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 80,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model-catalog.py"
+              ]
+            }
+          ],
+          "field": "dynamic_dependencies",
+          "path": "tests/model-catalog.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_refresh.py",
+              "line": 111,
+              "line_sha256": "551b238db74dc2e46f45cb31f55c9b334d7a222e1a5ed9976f7a4b7d7507cb61"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "scripts/catalog_refresh.py",
+          "kind": "source_writes"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 257,
+              "line_sha256": "2341805f31cbd3e205d06e03ef094f6017d6fc0bc54e2a69b8b9a97b6c233098"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 235,
+              "line_sha256": "da6d14b4a93df6e0f7448246937ff8f784983a035fd0b5c688d0fb9db32550bf"
+            }
+          ],
+          "field": "observations",
+          "path": "scripts/model-catalog.py",
+          "kind": "source_writes"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 174,
+              "line_sha256": "320efa6be11c6def571c3e4270a58e7a9ec78f542150a182f2c11a69017f8185"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 177,
+              "line_sha256": "20f51993b8a12c4e24458d7242ad273b503d961791b0e8ad35f304d95691554d"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 213,
+              "line_sha256": "ee6b1f180ccf3d81a9d8bd0d3d510f71904bd63162cd6f83cd903774dba81d3b"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 216,
+              "line_sha256": "69e58a7ec19211e001743a9e9ffcb3c2a7f97dd4390f64d7a1494e0355843e11"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 220,
+              "line_sha256": "04643819e8e6e8ff7cd1a5e165cbe2f8b005f5fd1b0dc29d50c8ce1b5783743f"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 225,
+              "line_sha256": "eeb084bf4cdaaac2635ab082a572bb61469b1fef9bddc2901e2344a5432857d0"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 228,
+              "line_sha256": "3fdd7e7c47665228c57c7652c95ffe2ec3c6db7273921fc00c85d12227c6e5e3"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 234,
+              "line_sha256": "81414cfe7c32731c5cba018eb8fee6ce4ce9b5d410e3d28f09451ed6de252df6"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 265,
+              "line_sha256": "383f17c82e83b81367a76c5544062dc9762942e70ff677458a324472e1dffe87"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 267,
+              "line_sha256": "ebe64924d23512f92842de178237f989b21be9b25d8fe0a06224ce0985797517"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 288,
+              "line_sha256": "e5634634d6cbcbed7d4b1b550368aad4ffd2a6786841482acfd2b17e37c41205"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 301,
+              "line_sha256": "cad1b2ac04e48b957149c01a328187ef62299d20c98b3ec962da9aeffdbfc117"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 310,
+              "line_sha256": "f179a9e168ab442598326bdc24c392f9dd24048e8e2026be97e93753c4c516cc"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 316,
+              "line_sha256": "1f9f77bad2c2ebae1ef1b858c4503e1350028eeedef2cb15583c20feefed55c5"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 322,
+              "line_sha256": "5a1c424b99bd9f7ea93b5b0fac9e2c585ac8c262d9ee480528fdac101e3f9aec"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 336,
+              "line_sha256": "1f9f77bad2c2ebae1ef1b858c4503e1350028eeedef2cb15583c20feefed55c5"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 343,
+              "line_sha256": "3779a2dc539c53de8dd25f577fdfbaf760950800f140ad205fc1602956e7bc37"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 344,
+              "line_sha256": "cad1b2ac04e48b957149c01a328187ef62299d20c98b3ec962da9aeffdbfc117"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 352,
+              "line_sha256": "29512e7f206744915445d0fff834a52754f31114ceb6d10b1242b811330f9bb3"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 408,
+              "line_sha256": "93ec9c692da5d7462eacc8129932c99ca5b145e4f69dd63f0735e9e5a5153918"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 425,
+              "line_sha256": "62900802408f743ef31c6337daf3a71c346f146fb5af2444ea65afea9567c663"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 444,
+              "line_sha256": "6eb046124370553fc382c4de640bfc6b2e9084413e832458a175f4cf01a8d279"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 473,
+              "line_sha256": "cba1e9458e7a89e50189599154e983a01f00ee682a87c671ab152e056fc53e50"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 488,
+              "line_sha256": "f678254e51566b02feeef0d57f45114d1c3cdd277b2021b3f6d5aa6590c165c6"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 495,
+              "line_sha256": "38f6aaae2ecd53c314a32be60f20df8bda7f53185d685985e25191872844bb64"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 507,
+              "line_sha256": "29266245dde0a4aff402964d8e4f4173081e082d3584200dd6d5163312365207"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 531,
+              "line_sha256": "3130ddb473eecdd95f1657778025bab2f5cd8e213236eab0bc14add84ba555e8"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 667,
+              "line_sha256": "b257d3886313f04457840aa041331fb881cddc42513a6e85ed77420d30ba2494"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 668,
+              "line_sha256": "904b0be09e050bf2e3a6cbae70fcc02335f1d5da67fc21c438ab0389468bf764"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 693,
+              "line_sha256": "b6fd28d7eb6a118e004f644639651b60bcca41363ead648b0c6e7cb27821ba23"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 700,
+              "line_sha256": "ff5d310ec1fcca56ab4c5c2fa58278f8036ba9f971bcfdd1bff9f1120116a130"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 701,
+              "line_sha256": "23246ebd6d50ded9b8c79f2c2ce5aac5179dd26ae37a687280b8bdd4f3ee5930"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 716,
+              "line_sha256": "b6fd28d7eb6a118e004f644639651b60bcca41363ead648b0c6e7cb27821ba23"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 717,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 745,
+              "line_sha256": "9d7eabdb1419fdd0e76b1b788a694141520f393aee8fa8a3ffb6d90ac55e3032"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 750,
+              "line_sha256": "9e753bee705161e69cd28fcd387efd388350eb781c38a5f3545f7de7809cda31"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 763,
+              "line_sha256": "31f4020c9f003491a05bde396494568106b18ecce433cc643100f0bca490132f"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 764,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 780,
+              "line_sha256": "256ef22a3f4421a6d1aac3d4ae06ff2fbd9db29ff62327d1fdf8c9a61f74e8ff"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 792,
+              "line_sha256": "31f4020c9f003491a05bde396494568106b18ecce433cc643100f0bca490132f"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 793,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 808,
+              "line_sha256": "d10880d9daeb845f250b1a703904a9bb96513b867af5cd023f8b754441e0ed39"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 812,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 822,
+              "line_sha256": "b6fd28d7eb6a118e004f644639651b60bcca41363ead648b0c6e7cb27821ba23"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 823,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 834,
+              "line_sha256": "d10880d9daeb845f250b1a703904a9bb96513b867af5cd023f8b754441e0ed39"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 849,
+              "line_sha256": "b257d3886313f04457840aa041331fb881cddc42513a6e85ed77420d30ba2494"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 97,
+              "line_sha256": "29266245dde0a4aff402964d8e4f4173081e082d3584200dd6d5163312365207"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 121,
+              "line_sha256": "3130ddb473eecdd95f1657778025bab2f5cd8e213236eab0bc14add84ba555e8"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 257,
+              "line_sha256": "b257d3886313f04457840aa041331fb881cddc42513a6e85ed77420d30ba2494"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 258,
+              "line_sha256": "904b0be09e050bf2e3a6cbae70fcc02335f1d5da67fc21c438ab0389468bf764"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 283,
+              "line_sha256": "b6fd28d7eb6a118e004f644639651b60bcca41363ead648b0c6e7cb27821ba23"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 290,
+              "line_sha256": "ff5d310ec1fcca56ab4c5c2fa58278f8036ba9f971bcfdd1bff9f1120116a130"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 291,
+              "line_sha256": "23246ebd6d50ded9b8c79f2c2ce5aac5179dd26ae37a687280b8bdd4f3ee5930"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 306,
+              "line_sha256": "b6fd28d7eb6a118e004f644639651b60bcca41363ead648b0c6e7cb27821ba23"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 307,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 335,
+              "line_sha256": "9d7eabdb1419fdd0e76b1b788a694141520f393aee8fa8a3ffb6d90ac55e3032"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 340,
+              "line_sha256": "9e753bee705161e69cd28fcd387efd388350eb781c38a5f3545f7de7809cda31"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 353,
+              "line_sha256": "31f4020c9f003491a05bde396494568106b18ecce433cc643100f0bca490132f"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 354,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 370,
+              "line_sha256": "256ef22a3f4421a6d1aac3d4ae06ff2fbd9db29ff62327d1fdf8c9a61f74e8ff"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 382,
+              "line_sha256": "31f4020c9f003491a05bde396494568106b18ecce433cc643100f0bca490132f"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 383,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 398,
+              "line_sha256": "d10880d9daeb845f250b1a703904a9bb96513b867af5cd023f8b754441e0ed39"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 402,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 412,
+              "line_sha256": "b6fd28d7eb6a118e004f644639651b60bcca41363ead648b0c6e7cb27821ba23"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 413,
+              "line_sha256": "c9bc067e40445b63e9379c4669ca697371adb7fef637ddb750eb6f4af1f9b406"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 424,
+              "line_sha256": "d10880d9daeb845f250b1a703904a9bb96513b867af5cd023f8b754441e0ed39"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 439,
+              "line_sha256": "b257d3886313f04457840aa041331fb881cddc42513a6e85ed77420d30ba2494"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-catalog.py",
+          "kind": "source_writes"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 369,
+              "line_sha256": "ee33ace489aa2c0dc6d22b92467333a8b306a73d56af983c5b849b477f65ba9b"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 87,
+              "line_sha256": "ee33ace489aa2c0dc6d22b92467333a8b306a73d56af983c5b849b477f65ba9b"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-catalog.py",
+          "kind": "bytecode"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_refresh.py",
+              "line": 44,
+              "line_sha256": "6a08ed85b5acd4bac843a683586fa7565a92bfe760ba5f0f9556eb3c6183af4f"
+            },
+            {
+              "path": "scripts/catalog_refresh.py",
+              "line": 104,
+              "line_sha256": "f74ed9a2f0bb98854f657ce94d1a439085f2f4ae16f85a56efce5f74f9d8ca8a"
+            },
+            {
+              "path": "scripts/catalog_refresh.py",
+              "line": 105,
+              "line_sha256": "476c230ffae416555d01d96258291dff57ff3a596b6e02ba1682179ebcf599ec"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "scripts/catalog_refresh.py",
+          "kind": "locks"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 260,
+              "line_sha256": "2f633fbbc90b8c5a89265d67d0d4819c89b164e554c810701f2afad96da64fcf"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "scripts/model-catalog.py",
+          "kind": "locks"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_sources.py",
+              "line": 47,
+              "line_sha256": "64527dbabd2a29e2d9b89c1f0e728334414e223569703e7e66bd6e9e80354d80"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "scripts/catalog_sources.py",
+          "kind": "ports"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 13,
+              "line_sha256": "7773c884b8cd524d37b6b377f43cb5f05899db17d58442afb8508841ccc88991"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 80,
+              "line_sha256": "bef32b3e4c8a6e775b37aeaa1419b3c48aaf68fd7455ea432ded3b8aaa10d241"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 696,
+              "line_sha256": "dcceee50b646fd0d4b853343d109e255675565ef64509df6c13e1297846e52bd"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 697,
+              "line_sha256": "b702216bb20b9badd2424ca4175ef4d637ae542ea072fa2a0b15a777da441c28"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 10,
+              "line_sha256": "7773c884b8cd524d37b6b377f43cb5f05899db17d58442afb8508841ccc88991"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 286,
+              "line_sha256": "dcceee50b646fd0d4b853343d109e255675565ef64509df6c13e1297846e52bd"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 287,
+              "line_sha256": "b702216bb20b9badd2424ca4175ef4d637ae542ea072fa2a0b15a777da441c28"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-catalog.py",
+          "kind": "ports"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 346,
+              "line_sha256": "2b4edc6224ae0470d5b4e155fff42d3dc82c58e1c2cc5b9a50e14fa6ff04615c"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 347,
+              "line_sha256": "59be0171110af0587033dd8eb929e808b113c13ec1fab6aa02481ade2f38c1d0"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 262,
+              "line_sha256": "2b4edc6224ae0470d5b4e155fff42d3dc82c58e1c2cc5b9a50e14fa6ff04615c"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 263,
+              "line_sha256": "59be0171110af0587033dd8eb929e808b113c13ec1fab6aa02481ade2f38c1d0"
+            }
+          ],
+          "field": "observations",
+          "path": "scripts/model-catalog.py",
+          "kind": "inherited_stores"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 239,
+              "line_sha256": "2aafc5c6a30d92f4d1e085dd1696b5116b9437c44287837389f18dbf6aadcc98"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 273,
+              "line_sha256": "2b852229945553d500397491effb4616eb17b4284cd569003f7ac403fb8dd929"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 367,
+              "line_sha256": "52487d15318483440d778e3dd09622f607247e330998e33f8d2031edd94e3d84"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 368,
+              "line_sha256": "9a082725a8f12ae71c184d330a98d7dcd351b9a664f7755dbc7a48d89055c8d4"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 85,
+              "line_sha256": "52487d15318483440d778e3dd09622f607247e330998e33f8d2031edd94e3d84"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 86,
+              "line_sha256": "9a082725a8f12ae71c184d330a98d7dcd351b9a664f7755dbc7a48d89055c8d4"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-catalog.py",
+          "kind": "inherited_stores"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/catalog_sources.py",
+              "line": 38,
+              "line_sha256": "9d5785dc4e50a033a04f86c24221041954fec36396766087e24143f88436bd1d"
+            },
+            {
+              "path": "scripts/catalog_sources.py",
+              "line": 190,
+              "line_sha256": "e12cbcad0c7b46e820560c2c2a5c8c0f0855881f2c4de755894c6f02d5d8a455"
+            },
+            {
+              "path": "scripts/catalog_sources.py",
+              "line": 191,
+              "line_sha256": "0702b0e9b6d29cf53b616e871e0258342f7a8ccac3f0401ab83ed75edf74c3b1"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "path": "scripts/catalog_sources.py",
+          "kind": "runtime_bounds"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 65,
+              "line_sha256": "651d43ea58e776cc1aa13c952fefe6fbd9c853a1b20e8a54c6c82ec6a2195d0f"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 71,
+              "line_sha256": "681989ffee88c4fcdba90c3a9f66e48fe134c435610442138b35b7ccb5208f6e"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 178,
+              "line_sha256": "d1ccb9fba37db0c60136de2beb36966f36ff1791e769f59d24db47f0e5312884"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 185,
+              "line_sha256": "4c647564a14ed82e5b1319fd3455a4cac6b1e959b3a6b53d82ee648c10d69c6f"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 52,
+              "line_sha256": "651d43ea58e776cc1aa13c952fefe6fbd9c853a1b20e8a54c6c82ec6a2195d0f"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 58,
+              "line_sha256": "681989ffee88c4fcdba90c3a9f66e48fe134c435610442138b35b7ccb5208f6e"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 152,
+              "line_sha256": "d1ccb9fba37db0c60136de2beb36966f36ff1791e769f59d24db47f0e5312884"
+            },
+            {
+              "path": "scripts/model-catalog.py",
+              "line": 159,
+              "line_sha256": "4c647564a14ed82e5b1319fd3455a4cac6b1e959b3a6b53d82ee648c10d69c6f"
+            }
+          ],
+          "field": "observations",
+          "path": "scripts/model-catalog.py",
+          "kind": "runtime_bounds"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 56,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 250,
+              "line_sha256": "073823b99a3e6de868c62805876277351087f4dc73e72562d3ef1b796a77e206"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 285,
+              "line_sha256": "d442a8dd2c859110c49a1fc03f952c1e7a478c29069a31ca93ef7aa1a01c659a"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 51,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 238,
+              "line_sha256": "073823b99a3e6de868c62805876277351087f4dc73e72562d3ef1b796a77e206"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 262,
+              "line_sha256": "d442a8dd2c859110c49a1fc03f952c1e7a478c29069a31ca93ef7aa1a01c659a"
+            }
+          ],
+          "field": "observations",
+          "path": "scripts/model_plan.py",
+          "kind": "runtime_bounds"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 68,
+              "line_sha256": "0912a7a305ff16e10835913c237938ff2fc158e965c6d86d69c7e227a389a8a5"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 75,
+              "line_sha256": "822ce415b567eab176b52e462cde3de32591297c760e824287eb769581379aa9"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 76,
+              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 242,
+              "line_sha256": "e7816e1b5c1b5720878305ee62d37628ecd0cbda2d9c9a8e0de67d8d887f1a05"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 243,
+              "line_sha256": "0048892824848ef7d01c2819393a709c38b179dd22f5d0448f5f7b5e6e8abd9d"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 274,
+              "line_sha256": "53a9f0477301f1601eff253f2e5057735b54ca0c82079fdc08fe4edd8833dbcd"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 309,
+              "line_sha256": "a11a51e235917a3a5e70043ca675db6de4081607e01e239cc14a34fdb4c2ce5e"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 333,
+              "line_sha256": "53a9f0477301f1601eff253f2e5057735b54ca0c82079fdc08fe4edd8833dbcd"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 371,
+              "line_sha256": "3a5319ce6039e87633dd22dae9ec6b062db73b97fbeff2aba17b5e4dd457583f"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 499,
+              "line_sha256": "64173d77024c8528943cb72e29eedd1c43a3bb8bc4c24139bf2f0f46a18ce276"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-catalog.py",
+              "line": 65,
+              "line_sha256": "0912a7a305ff16e10835913c237938ff2fc158e965c6d86d69c7e227a389a8a5"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 72,
+              "line_sha256": "822ce415b567eab176b52e462cde3de32591297c760e824287eb769581379aa9"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 73,
+              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae"
+            },
+            {
+              "path": "tests/model-catalog.py",
+              "line": 89,
+              "line_sha256": "3a5319ce6039e87633dd22dae9ec6b062db73b97fbeff2aba17b5e4dd457583f"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-catalog.py",
+          "kind": "runtime_bounds"
         }
       ],
       "name": "test_model_catalog_acceptance"
@@ -16020,8 +17270,8 @@
           "after": [
             {
               "path": "scripts/model_selection.py",
-              "provenance": "static import or dynamic target candidate",
-              "sha256": "fc70143323c6ca7c98c943a67183865d202ecc4b57f8d22b2e7b600b4a719ece"
+              "sha256": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
+              "provenance": "static import or dynamic target candidate"
             }
           ],
           "before": [
@@ -16038,8 +17288,8 @@
           "after": [
             {
               "path": "tests/model-plan.py",
-              "provenance": "direct lexical reference",
-              "sha256": "76fadb71ae00bb738edb2f7f40c91e316ae64504dff89939430b440810ce8dc6"
+              "sha256": "daf4ea87bb9c3f60509bee8df8626cc82632beda06fd31ed720d39c70938959a",
+              "provenance": "direct lexical reference"
             }
           ],
           "before": [
@@ -16055,89 +17305,169 @@
         {
           "after": [
             {
-              "line": 183,
-              "line_sha256": "d6864f3a3c15742c44747eedc6252fc06da9e158d85949a5f38326ccdbe71a00",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 89,
+              "line_sha256": "cec06ebda52fb81c0e01312c70db339bc4657e6a3083a55da2008b3f9ea8b49e"
             },
             {
-              "line": 188,
-              "line_sha256": "4a87d6ebd91c961f8b7c55e1c92f940e2cc4b9f27d35bc5686b0da40556209ff",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 91,
+              "line_sha256": "cc435601dc16df0090ff07499add79c629e11f3dc4c40e8ffc47bbe7251dc386"
             },
             {
-              "line": 198,
-              "line_sha256": "8c7764c855d9d554039a6f448958651a4e195cb2161f5e589c1bbff2d1f35b8c",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 93,
+              "line_sha256": "da68e1f7d1e9d919b8cf59c75593630afd160ca6eebe7ce960e328d409b9e522"
             },
             {
-              "line": 355,
-              "line_sha256": "f90c521e83e90162860ddadef5290194c2ad3b320887ee4ed02422145e3ce63f",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 206,
+              "line_sha256": "d6864f3a3c15742c44747eedc6252fc06da9e158d85949a5f38326ccdbe71a00"
             },
             {
-              "line": 356,
-              "line_sha256": "d297c718b7235ac8cd4ebb3b9f0e7fa907cd53b9be2483c82ce36b11aa78f0e3",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 211,
+              "line_sha256": "4a87d6ebd91c961f8b7c55e1c92f940e2cc4b9f27d35bc5686b0da40556209ff"
             },
             {
-              "line": 358,
-              "line_sha256": "c0a94ec71a0b48d0c91af80c201dd9a2078412b6fe90c3924bdd9d93ff0495b2",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 221,
+              "line_sha256": "8c7764c855d9d554039a6f448958651a4e195cb2161f5e589c1bbff2d1f35b8c"
             },
             {
-              "line": 359,
-              "line_sha256": "470dcf21cb27967e43d897766563fdb1ae9a97751e6da9dfea427a5521461244",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 378,
+              "line_sha256": "f90c521e83e90162860ddadef5290194c2ad3b320887ee4ed02422145e3ce63f"
             },
             {
-              "line": 380,
-              "line_sha256": "75ed208608bd76a3aa0dbf5b4aae501eb062dc64be8e97cc788965490aab0190",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 379,
+              "line_sha256": "d297c718b7235ac8cd4ebb3b9f0e7fa907cd53b9be2483c82ce36b11aa78f0e3"
             },
             {
+              "path": "tests/model-plan.py",
               "line": 381,
-              "line_sha256": "2b3f682f92accf26f93c9aab6fbffcb054e3c3d39c38a8b192b6ed213dd5fcde",
-              "path": "tests/model-plan.py"
+              "line_sha256": "c0a94ec71a0b48d0c91af80c201dd9a2078412b6fe90c3924bdd9d93ff0495b2"
             },
             {
-              "line": 389,
-              "line_sha256": "7d98f79cfd5a2c442c7eeb8f5a983e56d77e86ecd71fd3b0d0e15bdfd1c86f7c",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 382,
+              "line_sha256": "470dcf21cb27967e43d897766563fdb1ae9a97751e6da9dfea427a5521461244"
             },
             {
-              "line": 390,
-              "line_sha256": "5fe5f10b8bb0c7539d644949d7aba62089ca65b3036858b6466a4508382f21b6",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 403,
+              "line_sha256": "75ed208608bd76a3aa0dbf5b4aae501eb062dc64be8e97cc788965490aab0190"
             },
             {
-              "line": 405,
-              "line_sha256": "8c7764c855d9d554039a6f448958651a4e195cb2161f5e589c1bbff2d1f35b8c",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 404,
+              "line_sha256": "2b3f682f92accf26f93c9aab6fbffcb054e3c3d39c38a8b192b6ed213dd5fcde"
             },
             {
-              "line": 406,
-              "line_sha256": "c1c11bc7bfd8da76556d6dac3f04fa8050d2be9e45f59db0c65c00d84fbe0aa8",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 412,
+              "line_sha256": "7d98f79cfd5a2c442c7eeb8f5a983e56d77e86ecd71fd3b0d0e15bdfd1c86f7c"
             },
             {
-              "line": 423,
-              "line_sha256": "f8ee540e9e031aa3bb4b9f19a56ad50bcff50573cdff1e94c449e87ed0a94cd5",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 413,
+              "line_sha256": "5fe5f10b8bb0c7539d644949d7aba62089ca65b3036858b6466a4508382f21b6"
             },
             {
-              "line": 426,
-              "line_sha256": "c0a94ec71a0b48d0c91af80c201dd9a2078412b6fe90c3924bdd9d93ff0495b2",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 428,
+              "line_sha256": "8c7764c855d9d554039a6f448958651a4e195cb2161f5e589c1bbff2d1f35b8c"
             },
             {
-              "line": 427,
-              "line_sha256": "470dcf21cb27967e43d897766563fdb1ae9a97751e6da9dfea427a5521461244",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 429,
+              "line_sha256": "c1c11bc7bfd8da76556d6dac3f04fa8050d2be9e45f59db0c65c00d84fbe0aa8"
             },
             {
-              "line": 447,
-              "line_sha256": "65e1c13adb786fb4412b9fb1294d8a74ded2a5130429319222b8d68935042e83",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 446,
+              "line_sha256": "f8ee540e9e031aa3bb4b9f19a56ad50bcff50573cdff1e94c449e87ed0a94cd5"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 449,
+              "line_sha256": "c0a94ec71a0b48d0c91af80c201dd9a2078412b6fe90c3924bdd9d93ff0495b2"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 450,
+              "line_sha256": "470dcf21cb27967e43d897766563fdb1ae9a97751e6da9dfea427a5521461244"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 470,
+              "line_sha256": "65e1c13adb786fb4412b9fb1294d8a74ded2a5130429319222b8d68935042e83"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 507,
+              "line_sha256": "9f8ec226e5b10ba68d4a2e9b7ec534fb01efb0131b063f1d352cd59bd8cf8c7c"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 508,
+              "line_sha256": "8731559fe6311fb7e02d48a05d2d0d4749af6b5df5fe87561728498da39e96b1"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 512,
+              "line_sha256": "aadbbcc58c824bb16970119b377ee37a60a99f5d12092b1fdf1f1159b8cca81d"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 514,
+              "line_sha256": "cac03285a9f438527f1d240f2ecb714abf084613a4de8b77510548c24bbc73e2"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 699,
+              "line_sha256": "843cb196ebc6bcc9787312361fe3fcf8ad04abed59410ed84d25e6d4a0c385e1"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 724,
+              "line_sha256": "14e02d450bc006638f013604462e88cfe7b26fb2859f97c1d3a8ec0eeaa8e411"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 743,
+              "line_sha256": "93f70a257d8b2efe05a2093e0a1cbf4f08d16367aa56b7cdd167da3f84cc85c6"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 810,
+              "line_sha256": "20748d1d6060e35788aa16c9a5cf26d7aa55f276aec86aeec6bbe90f02a60c24"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 815,
+              "line_sha256": "cac03285a9f438527f1d240f2ecb714abf084613a4de8b77510548c24bbc73e2"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 844,
+              "line_sha256": "bbad51c919d5bd934dd28a964e55dd843635e16b605b839903c479aa4dadbad0"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 847,
+              "line_sha256": "7543fa68d5233a7eca508626450a1db8bd0f769237b775200235c584dbdda5dd"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 849,
+              "line_sha256": "555aa3d0c495404f5ce6d8b3fca03c6faf5bf3d43571883ddf4375c59b8a4a36"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 850,
+              "line_sha256": "8ab42b8b9ae8c4d1d846bdc76a78e571b30a8b33e60df0c4e32e160ecd1569de"
             }
           ],
           "before": [
@@ -16234,14 +17564,14 @@
         {
           "after": [
             {
-              "line": 10,
-              "line_sha256": "7773c884b8cd524d37b6b377f43cb5f05899db17d58442afb8508841ccc88991",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 11,
+              "line_sha256": "7773c884b8cd524d37b6b377f43cb5f05899db17d58442afb8508841ccc88991"
             },
             {
-              "line": 344,
-              "line_sha256": "62ac861ce94e276f4c06104af489635d2e44c2f80e4a33f0324fba5692ba5b7e",
-              "path": "tests/model-plan.py"
+              "path": "tests/model-plan.py",
+              "line": 367,
+              "line_sha256": "62ac861ce94e276f4c06104af489635d2e44c2f80e4a33f0324fba5692ba5b7e"
             }
           ],
           "before": [
@@ -16263,14 +17593,19 @@
         {
           "after": [
             {
-              "line": 56,
-              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198",
-              "path": "scripts/model_selection.py"
+              "path": "scripts/model_selection.py",
+              "line": 57,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
             },
             {
-              "line": 435,
-              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f",
-              "path": "scripts/model_selection.py"
+              "path": "scripts/model_selection.py",
+              "line": 436,
+              "line_sha256": "28945cc1491d2ada056f5249f3bfb819fc757f524bef0532d1dd01325daf8f1f"
+            },
+            {
+              "path": "scripts/model_selection.py",
+              "line": 598,
+              "line_sha256": "f6a2d012bcb1afb494e7804ed72c0b34b8c4fabd66a88c3488160eee37dddc6f"
             }
           ],
           "before": [
@@ -16283,6 +17618,225 @@
           "field": "observations",
           "kind": "runtime_bounds",
           "path": "scripts/model_selection.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_plan.py",
+              "sha256": "a818b3ed129b55d558d4057adc1a97eb6425704503bc829f3a70303ab433dcc1",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model_plan.py",
+              "sha256": "283c7d1d0a4c37fd9f1f2405eb269cfa7e5bb32b8dd898c0b49e9b16d32231ff",
+              "provenance": "static import or dynamic target candidate"
+            }
+          ],
+          "field": "source_references",
+          "path": "scripts/model_plan.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 38,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 34,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_selection.py"
+              ]
+            }
+          ],
+          "field": "dynamic_dependencies",
+          "path": "scripts/model_plan.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 75,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_plan.py"
+              ]
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 702,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_plan.py"
+              ]
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 765,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_plan.py"
+              ]
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 74,
+              "reason": "literal dynamic target candidate",
+              "target_candidates": [
+                "scripts/model_plan.py"
+              ]
+            }
+          ],
+          "field": "dynamic_dependencies",
+          "path": "tests/model-plan.py"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 78,
+              "line_sha256": "d67034d4c690f609342fdd502b683cde3027572295ed93eaf85c9b9b01f53152"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 79,
+              "line_sha256": "5af1b2d1147b5909b283abf9314aefd162c8ed78decac0e372586c94f758afed"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 77,
+              "line_sha256": "d67034d4c690f609342fdd502b683cde3027572295ed93eaf85c9b9b01f53152"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 78,
+              "line_sha256": "5af1b2d1147b5909b283abf9314aefd162c8ed78decac0e372586c94f758afed"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-plan.py",
+          "kind": "inherited_stores"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 56,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 250,
+              "line_sha256": "073823b99a3e6de868c62805876277351087f4dc73e72562d3ef1b796a77e206"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 285,
+              "line_sha256": "d442a8dd2c859110c49a1fc03f952c1e7a478c29069a31ca93ef7aa1a01c659a"
+            }
+          ],
+          "before": [
+            {
+              "path": "scripts/model_plan.py",
+              "line": 51,
+              "line_sha256": "111bc5e250c539a815e97155b652398233ecaf5be24f5698078a32517c075198"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 238,
+              "line_sha256": "073823b99a3e6de868c62805876277351087f4dc73e72562d3ef1b796a77e206"
+            },
+            {
+              "path": "scripts/model_plan.py",
+              "line": 262,
+              "line_sha256": "d442a8dd2c859110c49a1fc03f952c1e7a478c29069a31ca93ef7aa1a01c659a"
+            }
+          ],
+          "field": "observations",
+          "path": "scripts/model_plan.py",
+          "kind": "runtime_bounds"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 59,
+              "line_sha256": "bcaa93bc52da5600dc45b9689ba7389d3db077badd5eaac9e8cd3709487e1920"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 60,
+              "line_sha256": "09f6184b8872fed115f78b55ab77161bc06d564fb1ee6ac284b72c64e831105c"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 69,
+              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 532,
+              "line_sha256": "499273a79c7f3b3f511d2a03478c82b91cd71ef300d6eb23222d803b8f1eb84c"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 557,
+              "line_sha256": "40e5037d00564ce917c893bf4b441343cfa5429457d70346843c411156b9267e"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 572,
+              "line_sha256": "e5e196eb17c5f7044b7e494221186479384df542cafe72dc2d935e13b778f715"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 727,
+              "line_sha256": "52e010740c2f3513d787fc9f1c99eb7e73b6a2a10ec7956b61a32fb550e00daa"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 825,
+              "line_sha256": "f67b283d9708c74eb2ec2174e0fd6b2fa20abac81860f9d2a8d1aa12a92f3c7c"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 830,
+              "line_sha256": "c71b1987a5c89a35ddd6ff453cca88ef6ce91fc474b51dac74c892aa15930d8c"
+            }
+          ],
+          "before": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 58,
+              "line_sha256": "bcaa93bc52da5600dc45b9689ba7389d3db077badd5eaac9e8cd3709487e1920"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 59,
+              "line_sha256": "09f6184b8872fed115f78b55ab77161bc06d564fb1ee6ac284b72c64e831105c"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 68,
+              "line_sha256": "557646fed89148fd0316f0c6f0c10b850e50ecd4633260400fe92cbfa75e01ae"
+            }
+          ],
+          "field": "observations",
+          "path": "tests/model-plan.py",
+          "kind": "runtime_bounds"
         }
       ],
       "name": "test_model_plan_acceptance"

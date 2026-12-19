@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -11,7 +11,7 @@ Provisional
 ## Related Task
 
 - Task: .ai/tasks/todo/041-provider-aware-model-selection
-- Related pull request: pending
+- Related pull requests: #395 through #402
 - Related files: scripts/model-catalog.py, scripts/model_selection.py, scripts/model_plan.py
 
 ## Summary
@@ -24,7 +24,7 @@ The configured fallback in workflows/discovery-select-model.md:102-113 can belon
 
 ## Supersedes
 
-On acceptance this replaces the explicit-only refresh constraint of ADR-0015 Decision 1 and the treatment of empty cells as sufficient intent for new automatic selections. Existing manual inputs, evidence filters and cost rules remain supported.
+This replaces the explicit-only refresh constraint of ADR-0015 Decision 1 and the treatment of empty cells as sufficient intent for new automatic selections. Existing manual inputs, evidence filters and cost rules remain supported.
 
 ## Decisions
 
@@ -41,6 +41,8 @@ On acceptance this replaces the explicit-only refresh constraint of ADR-0015 Dec
 **Related files:**
 - scripts/model-catalog.py
 - scripts/sync.sh
+- scripts/catalog_sources.py
+- scripts/catalog_refresh.py
 
 ### Decision 2: Bind selection and dispatch to the current provider
 
@@ -55,6 +57,8 @@ On acceptance this replaces the explicit-only refresh constraint of ADR-0015 Dec
 **Related files:**
 - scripts/model_selection.py
 - scripts/model_plan.py
+- scripts/selection_checkpoint.py
+- scripts/delivery-session.py
 - rules/contract-model-selection.md
 
 ## Questions and Answers
@@ -73,10 +77,10 @@ Keep recommendation confidence, execution eligibility and actual observations in
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Accepted on 2026-12-20. At a1a3e882 all 145 focused model checks and the workflow instruction checks passed. The repository validator passed 920 checks and skipped two checks requiring local private patterns. Independent leaf reviews covered both providers, inherited and explicit requests, recovery of interrupted writes and dispatch reconciliation. No independent quality source is registered. Refresh relies on cooperating writers for serialization.
 
 ## References
 
 - Task: .ai/tasks/todo/041-provider-aware-model-selection
-- Pull request: pending
+- Pull requests: #395 through #402
 - Related documents: .ai/specs/041-provider-aware-model-selection.md, ADR-0015

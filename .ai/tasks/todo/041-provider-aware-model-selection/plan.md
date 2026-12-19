@@ -2,14 +2,14 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------| --- | --- |
-| T-01 | Catalog provenance | Accept legacy version 1 and validate version 2 per-row source bindings → Derive the display table and reject mismatched provenance before installation | — | not-started |  | gpt-6.3-astra |
-| T-02 | Offline catalog initialization | Build a dated seed covering both providers and all tiers from verified references → Invoke from installation and first lookup with offline diagnostics | T-01 | not-started |  | gpt-6.3-astra |
-| T-03 | Refresh candidate construction | Register exact HTTPS locations, parser names and required provider coverage → Validate complete candidate and temporal constraints against installed data | T-01 | not-started |  | gpt-6.3-astra |
-| T-04 | Background refresh | Evaluate UTC age and network permission once per invocation → Record a sanitized failure for later retry and keep explicit refresh observable | T-02, T-03 | not-started |  | gpt-6.3-astra |
-| T-05 | Provider fallback policy | Bind provider to invocation evidence and validate provider and legacy settings → Return reasons, preliminary confidence and unknowns or an actionable stop | — | not-started |  | gpt-6.3-astra |
-| T-06 | Selection persistence | Recognize the reserved marker separately from named IDs and blank cells → Replay only exact before states and verify both postconditions before completion | T-05 | not-started |  | gpt-6.3-astra |
-| T-07 | Dispatch eligibility | Verify the checkpoint pair and current provider, identity and restrictions → Reconcile interrupted dispatch and refuse a second attempt with unknown outcome | T-06 | not-started |  | gpt-6.3-astra |
-| T-08 | Workflow integration | Add failing offline workflow checks for both provider paths → Document configuration, migration, offline operation and failure recovery | T-04, T-07 | not-started |  | gpt-6.3-astra |
+| T-01 | Catalog provenance | Accept legacy version 1 and validate version 2 per-row source bindings → Derive the display table and reject mismatched provenance before installation | — | reviewed |  |  |
+| T-02 | Offline catalog initialization | Build a dated seed covering both providers and all tiers from verified references → Invoke from installation and first lookup with offline diagnostics | T-01 | reviewed |  |  |
+| T-03 | Refresh candidate construction | Register exact HTTPS locations, parser names and required provider coverage → Validate complete candidate and temporal constraints against installed data | T-01 | reviewed |  |  |
+| T-04 | Background refresh | Evaluate UTC age and network permission once per invocation → Record a sanitized failure for later retry and keep explicit refresh observable | T-02, T-03 | reviewed |  |  |
+| T-05 | Provider fallback policy | Bind provider to invocation evidence and validate provider and legacy settings → Return reasons, preliminary confidence and unknowns or an actionable stop | — | reviewed |  |  |
+| T-06 | Selection persistence | Recognize the reserved marker separately from named IDs and blank cells → Replay only exact before states and verify both postconditions before completion | T-05 | reviewed |  |  |
+| T-07 | Dispatch eligibility | Verify the checkpoint pair and current provider, identity and restrictions → Reconcile interrupted dispatch and refuse a second attempt with unknown outcome | T-06 | reviewed |  |  |
+| T-08 | Workflow integration | Add failing offline workflow checks for both provider paths → Document configuration, migration, offline operation and failure recovery | T-04, T-07 | reviewed |  |  |
 
 ## Execution Strategy
 

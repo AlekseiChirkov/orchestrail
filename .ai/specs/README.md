@@ -11,6 +11,8 @@ task does not authorize merging, tagging, or publication.
 
 ## Current implementation status
 
+[Provider-aware catalog and selection](041-provider-aware-model-selection.md) passed validation on 2026-12-20. The workflow supports offline initialization, background refresh, provider defaults and recovery before dispatch.
+
 **Parallel execution direction, 2026-11-25:** The owner requested automatic safe
 parallel execution across the task graph in both `spec-run` and `phase-execution`,
 parallel-aware Discovery, and preservation of stacked PRs via sequential materialization.

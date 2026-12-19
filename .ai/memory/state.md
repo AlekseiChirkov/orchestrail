@@ -6,8 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [041-provider-aware-model-selection](../tasks/todo/041-provider-aware-model-selection/state.md) | phase: discovery | status: complete | note: plan ready, 8 subtasks
-
 - [Risk-based testing methods](../specs/038-testing-method-integration.md) | status: specified | note: project opt-in, candidate-bound acceptance and an InvestAI comparison are specified. Implementation is pending.
 
 
@@ -40,6 +38,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
+- [Provider-aware model selection](../tasks/todo/041-provider-aware-model-selection/state.md) | completed: 2026-12-20 | note: automatic provider routing, offline seed, refresh and recoverable launch checks passed validation. Integration pending.
 - [Delivery recovery and abandonment](../tasks/completed/task-040-delivery-recovery-and-abandonment/state.md) | completed: 2026-12-19 | note: discovery of unresolved delivery records before binding, a recovery lease under the single writer lock, proof of externally integrated changes, a terminal abandonment disposition, a recovery session with live owner authorization, the authority text and end-to-end acceptance; ADR-0050 accepted; eight pull requests #386–#393 merged into main in stack order as merge commits (last merge `5db43502`) and their branches removed after a verified recovery pack; full contract validator on merged main 920 passed, 0 failed, 2 skipped; six optional findings deferred; deployment of the harness is not part of this change and stays unverified.
 - [Reproducible verification of completed tasks](../tasks/completed/task-039-reproducible-completed-task-verification/state.md) | completed: 2026-12-17 | note: tracked finalization record per completed task, record-backed composite and retroactive verification, export subcommand, closure record path, rule text and ADR-0049, exported records for tasks 029 and 036, Spec Sync record for 036; nine pull requests #374-#382 merged into main and their branches removed; full validator re-run on merged main 917 passed, 0 failed; full host validator 917 passed, 0 failed; coverage baseline regeneration closed as won't do (owner decision); the six optional review findings are all closed (five fixed or decided, the macOS failures moved to specification 042); nothing optional remains open.
 - [Project-defined task directory names](../tasks/completed/033-project-task-directory-names/state.md) | completed: 2026-12-16 | note: the specification is refined with numbered requirements and acceptance criteria and independently reviewed; the three knowledge records were updated; the shipped behavior was not changed; two non-blocking open questions remain in the specification; harness deployment is pending and unverified.

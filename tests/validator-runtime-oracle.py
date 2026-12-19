@@ -24,10 +24,11 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "b3e1ba7791133bce25188f6527fa7fa293003cd75240cb021bc7c38c4f092050"
+AMENDMENT_SHA256 = "19932d7452dcd7623e0ca5969b3531ae506c3459b9ac89e1a39223e59756229f"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
 APPROVED_PATHS = frozenset({
+    "scripts/catalog_refresh.py", "scripts/catalog_sources.py", "scripts/model_plan.py", "tests/model-catalog.py",
     "scripts/atomic_filesystem.py",
     "scripts/usage-report-publish.py",
     "scripts/usage_telemetry_delivery.py",

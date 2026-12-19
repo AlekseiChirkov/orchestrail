@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -156,6 +158,117 @@ class WorkflowContractTests(unittest.TestCase):
         environment.update(settings)
         return subprocess.run(["bash", "-eu", "-c", script], cwd=directory, env=environment,
                               capture_output=True, text=True, check=False, timeout=10)
+
+    def test_provider_checkpoint_completion(self) -> None:
+        finalizer = self.read("workflows/discovery-finalize.md")
+        reasoning = self.read("rules/contract-model-reasoning.md")
+        for text, terms in ((self.canonical(), ("@session-default", "observed_default", "selection-read")),
+                            (finalizer, ("selection-read", "@session-default", "null", "stale")),
+                            (reasoning, ("@session-default", "null", "configurable"))):
+            for term in terms:
+                self.assertTrue(term in text, f"missing inherited recommendation contract: {term}")
+
+    def test_provider_dispatch_readers(self) -> None:
+        for reader in EXECUTORS:
+            text = self.read(f"workflows/{reader}.md")
+            for term in ("selection-dispatch", "selection-reconcile", "overrides", "--resolve-plan"):
+                self.assertTrue(term in text, f"{reader} missing dispatch contract: {term}")
+        self.patterns(self.canonical(), (r"unknown.*outcome.*(?:block|stop)", r"explicit.*request.*eligib",
+                                         r"observed_default.*reselect", r"execution_id.*receipt"))
+
+    def test_offline_provider_workflow(self) -> None:
+        fixtures = runpy.run_path(str(ROOT / "tests/model-selection.py"))
+        providers = {"openai": "Codex", "anthropic": "Claude"}
+        profiles = {p: {"default": fixtures["choice"]("fixture-small", p), "profiles": {"2": fixtures["choice"]("fixture-middle", p)}} for p in providers}
+        for provider, harness in providers.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                subprocess.run(["git", "init", "-q", str(root)], check=True)
+                task = ".ai/tasks/todo/fixture"
+                directory = root / task
+                leaves = ("T-01", "T-02")
+                for row in leaves:
+                    description = directory / (row + "-read") / "description.md"
+                    description.parent.mkdir(parents=True)
+                    description.write_text("## Context\n- type: leaf\n")
+                plan = directory / "plan.md"
+                plan.write_text("## Subtasks\n\n| ID | Name | Key Steps (summary) | Depends On | Status | "
+                                f"Model ({harness}) |\n| --- | --- | --- | --- | --- | --- |\n" +
+                                "".join(f"| {row} | Read | Inspect | — | pending |  |\n" for row in leaves))
+                (directory / "state.md").write_text("# Task\n")
+                request = fixtures["automatic_request"](provider)
+                today = datetime.now(timezone.utc).date().isoformat()
+                request["harness"].update(date=today, session_default=fixtures["session"]())
+                request["default_model"]["provider"] = provider
+                (root / "request.json").write_text(json.dumps(request))
+                config = root / "owner.json"
+                owner = json.dumps({"providers": profiles}, indent=2).encode()
+                config.write_bytes(owner)
+                command = [sys.executable, "-IB", str(ROOT / "scripts/model-catalog.py"),
+                           "--catalog", "catalog.md"]
+
+                def catalog(*args: str) -> dict[str, Any]:
+                    output = subprocess.run([*command, *args], cwd=root, stdin=subprocess.DEVNULL,
+                                            text=True, capture_output=True, timeout=10)
+                    self.assertEqual(output.returncode, 0, output.stderr + output.stdout)
+                    return json.loads(output.stdout)
+
+                def action(name: str, **fields: Any) -> dict[str, Any]:
+                    payload = dict(action="selection-" + name, task=task, provider=provider, **fields)
+                    result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/delivery-session.py"),
+                                             "--standalone", "--root", str(root)], cwd=root, text=True,
+                                            input=json.dumps(payload) + "\n", capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                    reply = json.loads(result.stdout.splitlines()[1])
+                    self.assertTrue(reply["ok"], reply)
+                    return reply["result"]
+
+                lookup = catalog("--workflow-lookup")
+                self.assertTrue(lookup["initialized"])
+                self.assertIn(lookup["background_refresh"], ("fresh", "offline"))
+                self.assertEqual({m["provider"] for m in lookup["catalog"]["models"]}, set(providers))
+                for inherited in (False, True):
+                    options = [] if inherited else ["--fallback-config", "owner.json"]
+                    choices = {}
+                    for row in leaves:
+                        choice = catalog("--auto-select", "request.json", *options)
+                        for key in ("catalog_status", "errors", "notice"):
+                            choice.pop(key)
+                        self.assertEqual(choice["provider"], provider)
+                        self.assertEqual(choice["confidence"], "preliminary")
+                        self.assertTrue(choice["unknowns"])
+                        if inherited:
+                            self.assertEqual(choice["kind"], "session-default")
+                            self.assertIsNone(choice["effort"])
+                            self.assertIsNone(choice["model"])
+                        else:
+                            self.assertEqual(choice["kind"], "configured-fallback")
+                            self.assertEqual(choice["model"], {"provider": provider, "id": "fixture-middle"})
+                        choices[row] = choice
+                    written = action("write", decisions=choices)
+                    self.assertEqual(action("read"), written)
+                    self.assertEqual(written["selection"], "complete")
+                self.assertEqual(plan.read_text().count("@session-default"), len(leaves))
+                dispatch = dict(row=leaves[0], selection=request, catalog=lookup["catalog"])
+                valid = plan.read_bytes()
+                plan.write_bytes(valid.replace(b"@session-default", b"", 1))
+                self.assertFalse(action("dispatch", **dispatch)["dispatch"])
+                plan.write_bytes(valid)
+                request["harness"]["session_default"]["permitted"] = False
+                self.assertFalse(action("dispatch", **dispatch)["dispatch"])
+                request["harness"]["session_default"]["permitted"] = True
+                launch = action("dispatch", **dispatch)
+                self.assertTrue(launch["dispatch"])
+                self.assertEqual(launch["overrides"], {})
+                self.assertIsNone(launch["actual"])
+                self.assertFalse(action("dispatch", **dispatch)["dispatch"])
+                self.assertEqual(config.read_bytes(), owner)
+        selector = self.read("workflows/discovery-select-model.md")
+        for term in ("--workflow-lookup", "--allow-network", "--auto-select", "--fallback-config",
+                     "selection-write", "selection-recover", "catalog_status", "@session-default"):
+            self.assertTrue(term in selector, f"missing bulk step: {term}")
+        self.patterns(self.read(GUIDE), (r"--workflow-lookup.*--allow-network", r"providers.*profiles",
+                                         r"selection-recover.*selection-read", r"selection-dispatch.*selection-reconcile"))
 
     def test_discovery_requires_verified_model_selection_and_recovery(self) -> None:
         discovery = self.read("workflows/discovery.md")
@@ -527,6 +640,16 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("missing canonical model resolution section", errors)
         self.assertIn("unreachable resolution contract: execution-execute", errors)
         self.assertIn("unreachable catalog guide: docs/USAGE.md", errors)
+
+    def test_bulk_writes_active_provider_column(self) -> None:
+        selector = self.read("workflows/discovery-select-model.md")
+        paragraphs = [" ".join(block.split()) for block in selector.split("\n\n")]
+        bulk = [block for block in paragraphs if "Bulk mode writes only explicit" in block
+                and "selection-write" in block and "active provider" in block]
+        self.assertEqual(len(bulk), 1, "bind explicit bulk writes to the active provider via selection-write")
+        for provider, column in (("anthropic", "Claude"), ("openai", "Codex")):
+            with self.subTest(provider=provider):
+                self.assertRegex(bulk[0], rf"`{provider}` (?:→|to|uses|maps to) `Model \({column}\)`")
 
 
 if __name__ == "__main__":

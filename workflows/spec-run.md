@@ -378,7 +378,7 @@ applicable command. Report the command without invoking it.
 
 ## Step 2 — Model selection
 
-Verify the discovery `## Model Selection` checkpoint and current leaf digests. For older completed discovery without a valid checkpoint, run `/discovery-select-model <task-directory>` in bulk mode; unavailable or incomplete selection stops before execution. Selection writes the optional
+Use `selection-read` to verify the discovery `## Model Selection` checkpoint and current leaf digests. For older completed discovery without a valid checkpoint, run `/discovery-select-model <task-directory>` in bulk mode; unavailable or incomplete selection stops before execution. Selection writes the optional
 `Model (Claude)` / `Model (Codex)` columns in `plan.md → ## Subtasks`, preserving
 legacy `Model` values through explicit migration. Read the active provider column,
 legacy fallback and session default under
@@ -397,7 +397,13 @@ skill's location. Missing guide, schema or rubric means selection unavailable: p
 the session configuration and existing plan/catalog, never infer scores or candidates,
 and stop this setup until selection can be completed.
 
-Before each leaf Implementer model request or spawn, including recreation, run
+Immediately before each automatic Implementer launch, including recreation, reserve
+via `selection-dispatch` per the canonical contract. Require dispatch permission and
+use only returned overrides. Spawn inherited routes without model or effort arguments.
+Keep one reservation through worker follow-ups. Use `selection-reconcile` with
+independent execution evidence. Never retry an unknown outcome.
+
+For separate explicit or legacy requests only, before each spawn run
 `model-catalog.py --resolve-plan <plan> --provider <provider> --row <row-id> --resolution <resolution.json>`
 using that verified source helper and the guide's input schema. Keep `execution: null`
 during resolution.
@@ -410,7 +416,7 @@ current session configuration, never bypass explicit request eligibility. When m
 overrides are unavailable but workers can spawn, use a default worker without an override
 only for missing/empty model intent or an explicitly authorized independently suitable
 fallback matching its verified default. Never turn an unsupported explicit request into
-an unverified default. With no explicit request, unknown default identity/support permits
+an unverified default. Only for legacy inputs without explicit requests, unknown default identity/support permits
 an ordinary default worker without claiming model selection; report that path visibly.
 If worker spawning is unavailable, **stop**; never implement inline in the Orchestrator.
 Actual remains unknown until separate matching current execution evidence supplies a
@@ -563,8 +569,8 @@ that issued no envelope uses the canonical ordinary approximate path.
 
 Immediately before spawning the leaf Implementer, apply Step 2's resolution with current
 invocation evidence. Request only its eligible resolved identity. An explicit request
-without eligible resolution or authorized suitable fallback stops the spawn. Missing or
-empty intent may use Step 2's ordinary default-worker path without an override and without
+without eligible resolution or authorized suitable fallback stops the spawn. Legacy missing or
+empty intent alone may use Step 2's ordinary default-worker path without an override and without
 claiming selection, even when default model identity/support is unknown.
 Unavailable worker spawning stops execution; never replace the worker with inline implementation.
 

@@ -25,8 +25,8 @@ Called by: `/discovery` after `/discovery-decompose`, or manually. `/spec-run` v
 | Bulk | Task directory containing `plan.md` | Chat recommendations and explicit optional model-column updates |
 
 Resolve task paths first: a leaf description's grandparent is its task directory;
-composite children are siblings there. Reject other input shapes. Only `--refresh`
-authorizes research and catalog replacement; routine selection is offline.
+composite children are siblings there. Reject other input shapes. Only explicit `--refresh`
+authorizes foreground research. Selection remains offline.
 
 ## Guard
 
@@ -69,12 +69,17 @@ Catalog: `$XDG_CONFIG_HOME/orchestrail/model-catalog.md`, falling back to
 `~/.config/orchestrail/model-catalog.md`. Run:
 
 ```text
-python3 HELPER --catalog CATALOG --today YYYY-MM-DD
+python3 HELPER --catalog CATALOG --workflow-lookup
 ```
 
-Show its notice, dates and errors. Ages 0–13 days are fresh; 14–30 produce a dated
-notice; over 30 produce a stale warning but remain usable. Missing, malformed or
-future dates make verified selection unavailable; configured fallback remains preliminary. Age never authorizes browsing automatically.
+Run once per workflow at first use. Add `--allow-network` only with current
+permission for registered public sources. Missing caches initialize offline
+from the bundled seed. At 14 days or older the helper schedules a separate
+refresh when permitted. Never wait for network completion. Show the notice,
+dates, errors, background_refresh and previous_refresh_error when present.
+Ages 14–30 show a dated notice and older snapshots a stale warning. Missing,
+invalid or future data prevents verified selection only. Continue to automatic
+fallback on initialization or scheduling failure. Retry on a later invocation.
 
 With explicit workflow `--refresh`, a missing or invalid prior catalog remains eligible
 for initialization or repair. Refresh research does not require selectable current support.
@@ -93,25 +98,20 @@ python3 HELPER --catalog CATALOG --today YYYY-MM-DD --refresh CANDIDATE
 A refresh failure preserves the prior catalog. Report rejection even when the old
 catalog remains usable; inspect its notice and continue from it if valid. If research
 or installation cannot complete, never replace the prior bytes with a partial result.
-Without `--refresh`, an unavailable catalog uses the configured fallback below; retain
-catalog errors and never replace catalog bytes. After refresh, use the valid catalog when
-available, otherwise use the fallback. Execution eligibility remains a separate check.
+Keep the last valid snapshot on failure. Never infer execution support.
 
-### Required fallback configuration
+### Optional fallback configuration
 
-Before bulk selection, read owner-provided `$XDG_CONFIG_HOME/orchestrail/model-fallback.json`
-(or `~/.config/orchestrail/model-fallback.json` when XDG is unset). Its JSON object has
-`default` and optional `profiles`; `default` is `{ "model": { "provider": "openai",
-"id": "OWNER_CHOSEN_EXACT_ID" }, "reasoning_effort": "OWNER_CHOSEN_LEVEL" }`.
-The strings are placeholders: the owner must replace them with an allowed actual identity
-and an intended effort. `profiles`, when supplied, maps quality-floor strings `1` through
-`5` to objects of the same shape. Select the matching profile, otherwise `default`; include
-it as `recommendation_fallback` in each helper request. Validate provider, ID, effort and
-owner permissions; never invent defaults or silently create this configuration. Missing or
-invalid configuration, or a known incompatibility/owner prohibition on the chosen fallback,
-leaves selection incomplete with specific setup/recovery instructions. Configure a suitable
-allowed fallback for every relevant profile to guarantee a recommendation; no process can
-recommend an allowed model when all configured options are known incompatible.
+Read `$XDG_CONFIG_HOME/orchestrail/model-fallback.json` or
+`~/.config/orchestrail/model-fallback.json` if XDG is unset. Never write it.
+Optional `providers` maps `openai` and/or `anthropic` to a section containing
+`default` and optional `profiles`. Each choice is
+`{"model":{"provider":"openai","id":"OWNER_ID"},"reasoning_effort":"OWNER_LEVEL"}`
+using actual same-provider values. Profiles map strings 1–5 to choices.
+Prefer the active provider's complexity C profile then its default.
+Only if its section is absent, use same-provider legacy top-level profiles
+(by quality floor) then legacy default. Report malformed settings. Skip
+ineligible choices and continue without prompting.
 
 ### Selection rules and input contract
 
@@ -141,11 +141,13 @@ Reject unknown or conflicting traits. Context and tools remain independent requi
 
 A refresh candidate is Markdown with exactly one `json model-catalog` fenced payload and
 a derived table headed `| tier | anthropic model id | openai model id | relative cost |`.
-The schema version 1 payload has exactly `schema_version`, `refreshed`, `evidence_date`,
+The version 2 payload has exactly `schema_version`, `refreshed`, `evidence_date`,
 `models`; dates are YYYY-MM-DD and cannot be future. Each model has exactly `provider`,
 `id`, `tier` (light, standard, frontier), `availability` (available, unavailable, unknown),
 `context_window` (positive integer or null), `tools` (array or null), `traits`,
-`capability_evidence` and `price_snapshot`. Represent all three tiers; derive table rows
+`capability_evidence` and `price_snapshot`, plus `provider_source` with registered provider
+`url`, `source_date` through evidence_date and matching `model_id`.
+Version 1 remains readable without provider_source. Represent all three tiers; derive table rows
 from the payload. Evidence is null or `{reference,date,quality}` with quality integer 1–5;
 price is null or `{reference,date,relative_cost}` with positive finite relative cost.
 Evidence dates cannot exceed refresh; unknown evidence is null and cannot qualify a verified model.
@@ -153,7 +155,7 @@ Never convert prices, names, or tiers into quality. The helper validates the ent
 
 The selection JSON contains `scores`, `hard_constraints`, `traits`, `task_class`,
 `requirements`, `harness`, `owner`, `default_model`, `cost_comparisons`, plus optional
-`recommendation_fallback` as defined above. Scores contain
+`reasoning_effort` for verified candidates. Scores contain
 exactly C, A, V, R, Ver, Crit, RW. Requirements are `{context_tokens, tools}`; context is a
 positive integer and tools a unique string array. Identities are `{provider, id}` with
 provider `anthropic` or `openai` and an exact ID. `owner` contains `allowed_models`
@@ -163,11 +165,13 @@ entry has provider, id, availability, context_window and tools. Unknown availabi
 context or tools is not eligible. Current support must be directly observed, including
 permissions and restrictions; a dated catalog or dispatch success is not observation.
 
-For bulk output to the active provider, constrain `allowed_models` to the intersection of
-all known owner permissions and observed candidate identities for that provider. Preserve
-owner exclusions, and never invent permission when it is unknown. If the active provider
-cannot be identified, stop rather than write a cross-provider ID into its column. In single
-mode, report the chosen provider explicitly.
+Observe the active provider from this invocation. Preserve owner `allowed_models`
+and exclusions exactly. Never invent permission or constrain unknown inherited
+identities to catalog rows. Include `harness.provider`, each model's supported
+`efforts` array and, when observed, `harness.session_default` with boolean
+`supported`, `permitted`, nonempty `route_observation` reference and mandatory
+`observed_default` identity or null. Both flags must be positively established
+for inheritance. Require a known permitted identity under model-specific restrictions.
 
 Filter by catalog and harness availability, context, tools, owner limits, independently
 sourced `capability_evidence.quality` and required traits before considering cost. Keep a
@@ -209,55 +213,43 @@ cannot qualify a candidate. No price snapshot establishes capability or equivale
 ### Step 2 — Recommend through the offline helper
 
 ```text
-python3 HELPER --catalog CATALOG --today YYYY-MM-DD --select REQUEST.json
+python3 HELPER --catalog CATALOG --auto-select REQUEST.json --fallback-config FILE
 ```
 
-The helper clamps adjusted weighted demand to ordinal quality 1–5; mandatory security,
-financial, architecture, core-invariant and high-blast-radius categories require 5.
-Eligibility precedes economics. A suitable session default stays unless qualified
-comparable total-cost intervals justify a change; otherwise prefer the strongest eligible
-baseline. Cost bands are display labels, never quality floors. Unknown or conflicting
-economics preserves the suitable baseline. When no verified model is eligible, use the
-configured fallback if no known contradiction exists. Report `confidence: preliminary`,
-all unknowns, and unverified cost/quality optimality; known incompatibilities stop rather
-than silently relaxing constraints. A verified result reports `confidence: verified`.
+Use this for every automatic leaf. Reserve `--select` for legacy advisory requests.
+The helper tries verified candidates, currently supported configured choices,
+then observed permitted same-provider inheritance. Missing catalog or configuration
+alone never prompts. Require `status: selected`. Report all reasons and unknowns,
+including preliminary cost and quality uncertainty. Unknown provider or no
+permitted route leaves selection incomplete. Stop and report the missing evidence.
+Never replace an explicit owner request via automatic fallback.
 
 ### Reasoning effort recommendation
 
-For each leaf, recommend reasoning effort along with its model. Inspect the actual current
-worker tool and chosen model for supported levels, their ordering and whether effort is
-configurable; record the observation source and rationale. Use demand and risk scores as
-heuristics: 1–2 favor low, 3 medium, 4 high, 5 the highest justified supported level;
-hard constraints favor high or higher. Map only to levels whose meaning and support are
-observed for that model and invocation, and explain any adjustment. These heuristics do
-not establish quality, eligibility or a provider-independent scale. The offline helper does
-not recommend reasoning levels; the workflow adds this assessment to its result.
-
-If the tool explicitly has no configurable effort, report `not configurable` and explain
-that its default is unknown. If support or level meanings are unknown, report the owner-configured fallback reasoning
-level as preliminary and unverified; never claim it is supported. If the selected model
-is verified but reasoning support is unknown, use the owner-configured effort for that
-same model only; otherwise recommend an effort as a provisional heuristic with uncertainty. Report
-recommended, requested and actual reasoning separately; actual remains unknown without
-separate matching execution evidence. Never imply a recommendation changed the session.
+For each leaf assess reasoning effort using actual current supported levels and
+their observed meanings. Demand 1–2 favors low, 3 medium, 4 high and 5 the
+highest justified level. Favor high for hard constraints. Explain adjustments.
+Reasoning support unknown or unavailable prevents a named recommendation.
+Configured choices require their own supported effort. For inheritance keep
+model and effort null even when configurable. Report support and rationale.
+Actual reasoning remains unknown without a separate observation.
 
 ### Selection checkpoint (bulk mode)
 
-Before bulk preflight, set `## Model Selection` in task `state.md` to `selection: incomplete`.
-Record the reason and recovery action on any unavailable, stopped, partial or failed update;
-keep an in-progress discovery in progress; never change a previously completed discovery status. Resume selection after recovery. Do not mark complete for
-empty cells: an empty assignment is not evidence of a checked recommendation.
+Use the live delivery-session lease from the canonical contract. Before rewriting,
+recover a pending pair via `selection-recover` and verify with `selection-read`.
+On resume reuse a valid checkpoint only after rechecking current decisions.
+Treat any failed, partial or unsupported selection as `selection: incomplete`.
+Report recovery instructions and keep discovery in progress without reverting
+a previously completed phase. Never hand-edit the pair or its digests.
 
-On success, record `selection: complete`, the active provider, catalog path and refresh date,
-current invocation support evidence reference and date when available (otherwise explicitly
-record unknown), and for every leaf its recommendation,
-selection confidence (`verified` or `preliminary`), evidence or explicit unknowns, reasoning recommendation (or `not configurable`) with rationale and support observation or unknown, and SHA-256 digests of the raw description bytes and of a UTF-8 JSON array of the parsed plan row ID, Name, Key Steps (summary) and Depends On cells, in that order, with compact separators and non-ASCII characters preserved. Exclude status and model columns. Persist the active provider recommendation in each leaf
-row. Composite rows stay blank. Preliminary recommendations count as complete only when
-the configured fallback is valid and all known constraints are satisfied; record all missing
-evidence. Missing or prohibited fallback keeps the checkpoint incomplete. Never synthesize evidence or treat an empty session
-default as a recommendation. Actual execution remains unknown until separately observed.
-Recompute digests when resuming and before finalization; changed leaves or decomposition
-invalidate the checkpoint and require bulk reselection. Preserve prior plan values on failure.
+Send `selection-write` with task, provider and `decisions` keyed by every leaf
+ID. Use the selected CLI result minus `catalog_status`, `errors` and `notice`.
+Record these diagnostics separately in the report. The helper binds description
+bytes and plan scope to each decision in `## Model Selection`. Require
+`selection: complete` from `selection-read` after writing and before finalization.
+Preliminary decisions count with disclosed unknowns. Only `@session-default`
+plus complete inherited evidence counts as a default. Empty cells never suffice.
 
 ### Step 3 — Report and optionally persist
 
@@ -267,12 +259,11 @@ show requested/resolved/actual separately when resolving a plan, with actual unk
 until separately observed execution evidence. This workflow never spawns or switches models.
 
 Single mode stays chat-only for recommendations. Bulk mode writes only explicit
-`Model (Claude)`/`Model (Codex)` decisions through `--update-plan PLAN --updates UPDATES.json`.
-Use provider keys `anthropic`/`openai`; leave composite cells blank. Follow the canonical
-legacy/empty-column precedence and explicit populated-legacy migration decisions in
-`contract-model-selection → ### Model columns and resolution`. Never copy one provider's ID
-into the other column or erase an unavailable row's prior recommendation. If required
-migration decisions are unavailable, report them and preserve the plan.
+decisions for the active provider through the paired writer `selection-write`.
+`anthropic` maps to `Model (Claude)` and `openai` maps to `Model (Codex)`.
+Preserve legacy IDs, unrelated provider columns, statuses and blank composite
+cells. Reserve `--update-plan PLAN --updates UPDATES.json` for
+separate manual migrations with explicit decisions.
 
 Changed scope invalidates populated recommendations. Rerun bulk selection to persist
 replacement; a single recommendation cannot refresh a stale plan cell. Return visible
