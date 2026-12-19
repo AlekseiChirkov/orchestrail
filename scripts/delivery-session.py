@@ -13,7 +13,7 @@ from typing import Any
 from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
-from delivery_state import RECORD_LIMIT, Blocked, Lease, WriterLease, bind, resume, working_repository
+from delivery_state import RECORD_LIMIT, Blocked, Lease, WriterLease, bind, resume, unresolved_deliveries, working_repository
 
 
 def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
@@ -22,6 +22,8 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     ):
         raise ValueError("delivery session expects structured evidence")
     match request["action"]:
+        case "blockers":
+            return unresolved_deliveries(controller.binding.common_dir)
         case "status":
             return controller.lease.read()
         case "begin-draft":
@@ -88,6 +90,29 @@ def reply(**fields: Any) -> None:
     print(json.dumps(fields, sort_keys=True), flush=True)
 
 
+def inspect(root: Path) -> int:
+    """Answer blocker listings before binding, without taking the lease or writing."""
+    try:
+        _, common_dir = working_repository(root)
+        reply(ok=True, mode="inspect")
+        while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
+            try:
+                if len(line) > RECORD_LIMIT:
+                    raise Blocked("delivery session request exceeds byte limit")
+                request = json.loads(line)
+                if not isinstance(request, dict) or request.get("action") != "blockers":
+                    raise Blocked("unrecognized delivery session operation")
+                reply(ok=True, result=unresolved_deliveries(common_dir))
+            except Blocked as error:
+                reply(ok=False, error=str(error))
+            except ValueError:
+                reply(ok=False, error="invalid delivery session request")
+    except (Blocked, OSError) as error:
+        reply(ok=False, error=str(error))
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -98,8 +123,14 @@ def main() -> int:
     parser.add_argument("--target-tip")
     parser.add_argument("--repository-id", type=int)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--inspect", action="store_true")
     args = parser.parse_args()
     binding_args = (args.spec, args.origin, args.target_tip, args.repository_id)
+    if args.inspect and (args.standalone or args.resume or args.base is not None
+                         or any(value is not None for value in binding_args)):
+        parser.error("--inspect accepts only --root")
+    if args.inspect:
+        return inspect(args.root)
     if args.standalone and (any(value is not None for value in binding_args) or args.base is not None or args.resume):
         parser.error("--standalone accepts only --root")
     if not args.standalone and any(value is None for value in binding_args):
