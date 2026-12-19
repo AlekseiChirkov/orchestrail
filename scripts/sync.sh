@@ -111,6 +111,9 @@ esac
 if [ -n "$STAGE_ROOT" ]; then
   echo "=== Staged harness outputs in $STAGE_ROOT ==="
 else
+  if ! catalog_report="$(python3 -IB "$ROOT/scripts/model-catalog.py" --initialize)"; then
+    printf 'Warning: offline catalog initialization unavailable. %s\n' "$catalog_report" >&2
+  fi
   echo "=== Sync complete ==="
 fi
 python3 -I "$ENGINE" targets --from "$ROOT" || exit 1

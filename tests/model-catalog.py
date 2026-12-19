@@ -1,6 +1,7 @@
 """Exercise the optional catalog using fictional offline fixtures and disposable roots."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, timedelta
 import json
@@ -101,6 +102,88 @@ class CatalogContractTests(unittest.TestCase):
                            PYTHONDONTWRITEBYTECODE="1")
         return subprocess.run([sys.executable, str(HELPER), *args], text=True,
                               capture_output=True, env=environment, timeout=10)
+
+    def test_seed_concurrent_first_use(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "config/orchestrail/model-catalog.md"
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                runs = [pool.submit(self.invoke, "--initialize", "--today", TODAY.isoformat(),
+                                    isolated_root=root) for _ in range(2)]
+            reports = []
+            for run in runs:
+                result = run.result()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                reports.append(json.loads(result.stdout))
+            self.assertCountEqual([report["initialized"] for report in reports], [True, False])
+            self.assertEqual(target.read_bytes(), (ROOT / "docs/model-catalog-seed.md").read_bytes())
+            payload = self.api()["validate_catalog"](target.read_text(), TODAY)
+            self.assertEqual(payload["schema_version"], 2)
+            self.assertEqual({(row["provider"], row["tier"]) for row in payload["models"]},
+                             {(p, tier) for p in ("anthropic", "openai") for tier in TIERS})
+            for row in payload["models"]:
+                self.assertEqual(row["availability"], "unknown")
+                self.assertIsNone(row["capability_evidence"])
+            for report in reports:
+                self.assertEqual(report["catalog"], payload)
+                self.assertGreaterEqual(report["age_days"], 14)
+                self.assertEqual(report["session_action"], "preserve")
+
+    def test_seed_racing_owner(self) -> None:
+        initialize = self.api().get("initialize_catalog")
+        self.assertTrue(callable(initialize), "missing initialize_catalog")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "catalog.md"
+            owner = fixture_markdown(fixture_payload()).encode()
+            link = os.link
+
+            def owner_first(source: Path, destination: Path) -> None:
+                target.write_bytes(owner)
+                link(source, destination)
+
+            with patch.object(os, "link", side_effect=owner_first):
+                report = initialize(target, TODAY)
+            self.assertFalse(report["initialized"])
+            self.assertEqual(report["catalog"], fixture_payload())
+            self.assertEqual(target.read_bytes(), owner)
+            self.assertFalse(list(target.parent.glob("*.tmp")))
+
+    def test_seed_preserves_owner(self) -> None:
+        initialize = self.api().get("initialize_catalog")
+        self.assertTrue(callable(initialize), "missing initialize_catalog")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "catalog.md"
+            for content, valid in [(fixture_markdown(fixture_payload()).encode(), True),
+                                   (b"broken", False), (fixture_markdown(fixture_payload(-1)).encode(), False)]:
+                target.write_bytes(content)
+                report = initialize(target, TODAY)
+                self.assertFalse(report["initialized"])
+                self.assertEqual(report["selection_available"], valid)
+                self.assertEqual(bool(report["errors"]), not valid)
+                self.assertEqual(target.read_bytes(), content)
+            with patch.object(Path, "read_text", side_effect=PermissionError("owner denied")):
+                report = initialize(target, TODAY)
+            self.assertIn("owner denied", str(report["errors"]))
+            self.assertEqual(target.read_bytes(), content)
+
+    def test_seed_failures(self) -> None:
+        initialize = self.api().get("initialize_catalog")
+        self.assertTrue(callable(initialize), "missing initialize_catalog")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "nested/catalog.md"
+            report = initialize(target, TODAY, seed=Path(directory) / "missing.md")
+            self.assertFalse(target.parent.exists())
+            self.assertIn("missing.md", str(report["errors"]))
+            with patch.object(Path, "mkdir", side_effect=PermissionError("directory denied")):
+                report = initialize(target, TODAY)
+            self.assertIn("directory denied", str(report["errors"]))
+            self.assertEqual(report["session_action"], "preserve")
+            self.assertFalse(target.exists())
+            with patch.object(os, "link", side_effect=PermissionError("publication denied")):
+                report = initialize(target, TODAY)
+            self.assertIn("publication denied", str(report["errors"]))
+            self.assertFalse(target.exists())
+            self.assertFalse(list(target.parent.glob("*.tmp")))
 
     def test_versions_preserve_table_and_evidence(self) -> None:
         api = self.api()
