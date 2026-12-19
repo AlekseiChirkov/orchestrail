@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 041-provider-aware-model-selection
+completed_at: 2026-12-20
+---
+
 # Provider-aware model catalog and selection
 
 ## Source
