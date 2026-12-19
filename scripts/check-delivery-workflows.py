@@ -8,6 +8,9 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 
 
+RECOVERY_RULE = "rules/contract-delivery-recovery.md"
+
+
 class DeliveryWorkflowTests(unittest.TestCase):
     def source(self, relative: str) -> str:
         return (ROOT / relative).read_text(encoding="utf-8")
@@ -76,9 +79,22 @@ class DeliveryWorkflowTests(unittest.TestCase):
 
 
     def recovery_section(self) -> str:
-        rule = self.source("rules/contract-delivery.md")
+        rule = self.source(RECOVERY_RULE)
         self.assertIn("## Recovery and abandonment", rule)
         return rule.split("## Recovery and abandonment\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_recovery_rule_is_split_out_registered_and_pointed_to(self) -> None:
+        delivery = self.source("rules/contract-delivery.md")
+        self.assertNotIn("## Recovery and abandonment", delivery)
+        self.assertIn("contract-delivery-recovery", delivery)
+        self.assertLessEqual(len(delivery.split()), 700)
+        workflow = self.source("workflows/deliver-spec.md")
+        loads = workflow.split("---", 2)[1]
+        self.assertIn("    - path: " + RECOVERY_RULE, loads)
+        self.assertIn("contract-delivery-recovery → ## Recovery and abandonment", workflow)
+        front = self.source(RECOVERY_RULE).split("---", 2)[1]
+        self.assertIn("\ndescription: ", front)
+        self.assertIn("\nload: on-demand\n", front)
 
     def test_recovery_needs_live_owner_authorization_naming_the_prior_record(self) -> None:
         section = self.recovery_section()
@@ -109,7 +125,7 @@ class DeliveryWorkflowTests(unittest.TestCase):
     def test_guard_discovers_blockers_before_binding_and_points_to_the_rule(self) -> None:
         workflow = self.source("workflows/deliver-spec.md")
         guard = workflow.split("## Guard\n", 1)[1].split("\n## Stage 1", 1)[0]
-        self.assertIn("contract-delivery → ## Recovery and abandonment", guard)
+        self.assertIn("contract-delivery-recovery → ## Recovery and abandonment", guard)
         self.assertIn("--inspect", guard)
         self.assertIn("--recover", guard)
         self.assertIn("before binding", guard)

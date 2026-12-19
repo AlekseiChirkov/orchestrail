@@ -1238,7 +1238,7 @@ class InstructionMetadataTests(unittest.TestCase):
                 "protocol-autonomous-decision", "protocol-subtask-classifier", "protocol-discovery-conduct",
                 "protocol-atomic-execution-conduct", "protocol-atomic-validation-conduct",
                 "protocol-finalization-conduct", "procedure-blocker-reconciliation",
-                "contract-delivery", CODEGRAPH_RULE, "contract-git-finalization-evidence",
+                "contract-delivery", "contract-delivery-recovery", CODEGRAPH_RULE, "contract-git-finalization-evidence",
                 *sorted(split_targets - set(ALWAYS_LOADED_RULES)),
             ),
         }
@@ -1955,7 +1955,7 @@ class RuleSourceMigration(unittest.TestCase):
         native_rules = {
             "contract-loads", "contract-reports", "contract-context", "contract-output",
             "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
-            "contract-delta-operations", "contract-delta-policy", "contract-delivery",
+            "contract-delta-operations", "contract-delta-policy", "contract-delivery", "contract-delivery-recovery",
             "contract-verification", CODEGRAPH_RULE, "contract-git-finalization-evidence",
         }
         self.assertTrue(renamed_rules.isdisjoint(native_rules), sorted(renamed_rules & native_rules))

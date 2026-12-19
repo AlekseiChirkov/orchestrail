@@ -6,6 +6,7 @@ loads:
   schema_version: 1
   mandatory:
     - path: rules/contract-delivery.md
+    - path: rules/contract-delivery-recovery.md
     - path: rules/contract-phase-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-git-flow.md
@@ -35,7 +36,7 @@ and target tip, local branch and upstream, checked-out generation, clean startin
 index and tracked working tree. Discover blockers before binding: list prior
 deliveries with `scripts/delivery-session.py --inspect --root <repository>` (no
 lease, `blockers` action). Any blocker **stops** the request: report each record
-and the choices under `contract-delivery → ## Recovery and abandonment`. Open a
+and the choices under `contract-delivery-recovery → ## Recovery and abandonment`. Open a
 recovery session with `--recover <key>` plus the request's binding arguments
 (`--spec`, `--origin`, `--target-tip`, `--repository-id`, and `--run` when
 given); abandon only through that session's `abandon` action on live owner

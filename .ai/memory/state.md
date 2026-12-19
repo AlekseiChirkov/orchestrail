@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Delivery recovery and abandonment](../tasks/todo/task-040-delivery-recovery-and-abandonment/state.md) | phase: execution | status: complete | note: seven stacked draft pull requests (#386–#392) implement discovery of unresolved deliveries, the terminal abandonment disposition, the recovery lease, proof of external integration, the recovery session with live authorization, the authority text and end-to-end acceptance; ADR-0050 records the decision; validation, integration and closure are pending.
+- [Delivery recovery and abandonment](../tasks/todo/task-040-delivery-recovery-and-abandonment/state.md) | phase: validation | status: complete | note: seven stacked draft pull requests (#386–#392) and one fix pull request implement discovery of unresolved deliveries, the terminal abandonment disposition, the recovery lease, proof of external integration, the recovery session with live authorization, the authority text and end-to-end acceptance; ADR-0050 records the decision; validation passed with six optional findings deferred; integration, finalization and closure are pending.
 - [Risk-based testing methods](../specs/038-testing-method-integration.md) | status: specified | note: project opt-in, candidate-bound acceptance and an InvestAI comparison are specified. Implementation is pending.
 
 

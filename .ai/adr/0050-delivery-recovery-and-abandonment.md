@@ -10,7 +10,7 @@ Accepted
 
 ## Related Task
 
-- Related files: `scripts/delivery_state.py`, `scripts/delivery_controller.py`, `scripts/delivery_git.py`, `scripts/delivery-session.py`, `rules/contract-delivery.md`, `workflows/deliver-spec.md`, `.ai/memory/architecture.md`, `.ai/context/runbook.md`
+- Related files: `scripts/delivery_state.py`, `scripts/delivery_controller.py`, `scripts/delivery_git.py`, `scripts/delivery-session.py`, `rules/contract-delivery.md`, `rules/contract-delivery-recovery.md`, `workflows/deliver-spec.md`, `.ai/memory/architecture.md`, `.ai/context/runbook.md`
 
 ## Summary
 
