@@ -13,19 +13,35 @@ from typing import Any
 from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
-from delivery_state import RECORD_LIMIT, Blocked, Lease, WriterLease, bind, resume, unresolved_deliveries, working_repository
+from delivery_state import (
+    RECORD_LIMIT, Blocked, Lease, RecoveryLease, WriterLease, bind, recovery_for_key, resume, unresolved_deliveries,
+    working_repository,
+)
+
+RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
 
 
 def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if not isinstance(request, dict) or any(
-        name in request and not isinstance(request[name], dict) for name in ("report", "readiness", "pull", "intent", "decision", "policy")
+        name in request and not isinstance(request[name], dict)
+        for name in ("report", "readiness", "pull", "intent", "decision", "policy", "evidence", "confirmation")
     ):
         raise ValueError("delivery session expects structured evidence")
+    recovering = getattr(controller.lease, "recovery", None) is not None
+    if recovering and request["action"] not in RECOVERY_ACTIONS:
+        raise Blocked("this action is not available in a recovery session")
     match request["action"]:
         case "blockers":
             return unresolved_deliveries(controller.binding.common_dir)
         case "status":
             return controller.lease.read()
+        case "recover":
+            return controller.recover_record(request)
+        case "abandon":
+            return controller.abandon_record(request)
+        case "recheck":
+            controller.require_recovery()
+            return controller.continuation()
         case "begin-draft":
             controller.require_draft_policy()
             return controller.begin_draft()
@@ -113,6 +129,19 @@ def inspect(root: Path) -> int:
     return 0
 
 
+def serve(controller: Checkpoints) -> None:
+    while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
+        if len(line) > RECORD_LIMIT:
+            raise Blocked("delivery session request exceeds byte limit")
+        try:
+            result = dispatch(controller, json.loads(line))
+            reply(ok=True, result=result)
+        except Blocked as error:
+            reply(ok=False, error=str(error))
+        except (TypeError, ValueError, KeyError):
+            reply(ok=False, error="invalid delivery session request")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -124,11 +153,17 @@ def main() -> int:
     parser.add_argument("--repository-id", type=int)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--inspect", action="store_true")
+    parser.add_argument("--recover", metavar="KEY")
+    parser.add_argument("--run")
     args = parser.parse_args()
     binding_args = (args.spec, args.origin, args.target_tip, args.repository_id)
     if args.inspect and (args.standalone or args.resume or args.base is not None
                          or any(value is not None for value in binding_args)):
         parser.error("--inspect accepts only --root")
+    if args.recover is not None and (args.inspect or args.standalone or args.resume):
+        parser.error("--recover cannot be combined with --inspect, --standalone or --resume")
+    if args.run is not None and (args.inspect or args.standalone or args.resume):
+        parser.error("--run applies only to a new delivery or a recovery request")
     if args.inspect:
         return inspect(args.root)
     if args.standalone and (any(value is not None for value in binding_args) or args.base is not None or args.resume):
@@ -144,23 +179,28 @@ def main() -> int:
                 while sys.stdin.buffer.read(4096):
                     pass
             return 0
+        if args.recover is not None:
+            requested = {"spec": args.spec, "base": "dev" if args.base is None else args.base,
+                         "origin": args.origin, "target_tip": args.target_tip,
+                         "repository_id": args.repository_id, "run": args.run}
+            recovery = recovery_for_key(args.root, args.recover, requested)
+            with RecoveryLease(recovery) as lease:
+                controller = Checkpoints(recovery.binding, lease)
+                reply(ok=True, mode="recovery", stage=lease.read()["stage"], identity=recovery.binding.identity)
+                serve(controller)
+            return 0
         resolve = resume if args.resume else bind
         base = "dev" if args.base is None else args.base
-        binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
-                          repository_id=args.repository_id)
+        if args.resume:
+            binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
+                              repository_id=args.repository_id)
+        else:
+            binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
+                              repository_id=args.repository_id, run=args.run)
         with Lease(binding) as lease:
             controller = Checkpoints(binding, lease)
             reply(ok=True, stage=lease.read()["stage"], identity=binding.identity)
-            while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
-                if len(line) > RECORD_LIMIT:
-                    raise Blocked("delivery session request exceeds byte limit")
-                try:
-                    result = dispatch(controller, json.loads(line))
-                    reply(ok=True, result=result)
-                except Blocked as error:
-                    reply(ok=False, error=str(error))
-                except (TypeError, ValueError, KeyError):
-                    reply(ok=False, error="invalid delivery session request")
+            serve(controller)
     except (Blocked, OSError) as error:
         reply(ok=False, error=str(error))
         return 1
