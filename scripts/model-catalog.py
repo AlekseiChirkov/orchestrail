@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and inspect an optional local Markdown catalog without network access.
+"""Validate and inspect an optional local Markdown catalog. Ordinary inspection is offline.
 
 CLI: model-catalog.py [--catalog PATH] [--today YYYY-MM-DD]
                      [--initialize] [--refresh CANDIDATE | --select REQUEST.json]
@@ -7,7 +7,8 @@ CLI: model-catalog.py [--catalog PATH] [--today YYYY-MM-DD]
                      [--update-plan PLAN --updates UPDATES.json]
                      [--resolve-plan PLAN --provider PROVIDER --row ID --resolution REQUEST.json]
 JSON reports use exit 0 for a usable catalog/successful refresh and 2 otherwise.
-Only explicit initialization, refresh or plan update writes a file.
+--workflow-lookup initializes missing data and checks freshness using UTC.
+Add --allow-network only with current permission to fetch registered public sources.
 Plan resolution never executes a model. See model_plan.py for its public JSON schema.
 
 Schema version 1 has refreshed/evidence_date dates and exact model entries. A non-null
@@ -23,7 +24,7 @@ import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 import fcntl
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import math
 import os
@@ -250,18 +251,19 @@ def inspect_catalog(path: Path, today: date) -> dict[str, Any]:
 
 
 @contextmanager
-def catalog_lock(path: Path, *, blocking: bool = True) -> Iterator[None]:
+def catalog_lock(path: Path, *, blocking: bool = True) -> Iterator[int]:
     """Serialize publishers on the stable parent directory across inode changes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
-        yield
+        yield descriptor
     finally:
         os.close(descriptor)
 
 
-def _publish_catalog(path: Path, content: bytes, *, replace: bool, errors: list[str]) -> None:
+def _publish_catalog(path: Path, content: bytes, *, replace: bool, errors: list[str],
+                     expected: bytes | None = None) -> None:
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(mode="wb", prefix=".model-catalog-", suffix=".tmp",
@@ -271,6 +273,8 @@ def _publish_catalog(path: Path, content: bytes, *, replace: bool, errors: list[
             staging.flush()
             os.fsync(staging.fileno())
         if replace:
+            if expected is not None and (path.is_symlink() or not path.is_file() or path.read_bytes() != expected):
+                raise CatalogError("Catalog changed during refresh")
             os.replace(temporary, path)
             temporary = None
         else:
@@ -291,7 +295,7 @@ def _absent(path: Path) -> bool:
     return False
 
 
-def initialize_catalog(path: Path, today: date, *,
+def initialize_catalog(path: Path, today: date, *, blocking: bool = True,
                        seed: Path = Path(__file__).resolve().parents[1] / "docs/model-catalog-seed.md") -> dict[str, Any]:
     """Install the validated offline snapshot only when no owner entry exists."""
     errors: list[str] = []
@@ -303,7 +307,7 @@ def initialize_catalog(path: Path, today: date, *,
             coverage = {(row["provider"], row["tier"]) for row in catalog["models"]}
             if catalog["schema_version"] != 2 or len(coverage) != len(PROVIDERS) * len(TIERS):
                 raise CatalogError("Seed requires dated sources for every provider and tier")
-            with catalog_lock(path):
+            with catalog_lock(path, blocking=blocking):
                 if _absent(path):
                     try:
                         _publish_catalog(path, content, replace=False, errors=errors)
@@ -370,12 +374,16 @@ def select_catalog(path: Path, request_path: Path, today: date) -> dict[str, Any
 
 
 def _arguments(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--catalog", type=Path)
     parser.add_argument("--initialize", action="store_true",
                         help="install the offline seed if absent before inspection, selection or resolution")
     parser.add_argument("--today", metavar="YYYY-MM-DD")
     operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--workflow-lookup", action="store_true",
+                           help="initialize offline and check UTC refresh eligibility once per workflow")
+    parser.add_argument("--allow-network", action="store_true",
+                        help="confirm current permission to refresh from public sources for this lookup")
     operation.add_argument("--refresh", type=Path, metavar="CANDIDATE",
                            help="explicitly validate and atomically install this offline candidate")
     operation.add_argument("--select", type=Path, metavar="REQUEST.json",
@@ -388,6 +396,10 @@ def _arguments(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     parser.add_argument("--row", metavar="ID")
     parser.add_argument("--resolution", type=Path, metavar="REQUEST.json")
     arguments = parser.parse_args(argv)
+    if arguments.allow_network and not arguments.workflow_lookup:
+        parser.error("--allow-network requires --workflow-lookup")
+    if arguments.workflow_lookup and (arguments.initialize or arguments.today is not None):
+        parser.error("--workflow-lookup uses current UTC and includes initialization")
     if arguments.initialize and any((arguments.refresh, arguments.read_plan, arguments.update_plan)):
         parser.error("--initialize applies only to inspection, selection and resolution")
     _plan_arguments(parser, arguments)
@@ -450,6 +462,14 @@ def _plan_operation(arguments: argparse.Namespace, today: date) -> dict[str, Any
 
 def _catalog_operation(arguments: argparse.Namespace, today: date) -> tuple[dict[str, Any], bool]:
     path = arguments.catalog or default_catalog_path()
+    if arguments.workflow_lookup:
+        report = initialize_catalog(path, today, blocking=False)
+        try:
+            refresh = runpy.run_path(str(Path(__file__).with_name("catalog_refresh.py")))
+            refresh["schedule"](path.absolute(), report, arguments.allow_network)
+        except (OSError, ImportError, ValueError, SyntaxError):
+            report["background_refresh"] = "unavailable"
+        return report, report["selection_available"]
     if arguments.select is not None:
         report = select_catalog(path, arguments.select, today)
         return report, report["status"] == "selected"
@@ -462,7 +482,7 @@ def _catalog_operation(arguments: argparse.Namespace, today: date) -> tuple[dict
 def main(argv: list[str] | None = None) -> int:
     parser, arguments = _arguments(argv)
     try:
-        today_text = arguments.today or date.today().isoformat()
+        today_text = arguments.today or datetime.now(timezone.utc).date().isoformat()
         today = date.fromisoformat(today_text)
         _date(today_text, today, "--today")
     except (ValueError, CatalogError):

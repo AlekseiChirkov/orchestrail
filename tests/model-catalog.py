@@ -3,17 +3,19 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from threading import Event
 import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import Any, Callable
 import unittest
 from unittest.mock import patch
 import urllib.request
@@ -200,6 +202,157 @@ class CandidateTests(unittest.TestCase):
         for today, installed in ((tomorrow, self.installed), (TODAY, tomorrow)):
             with self.subTest(today=today), self.assertRaisesRegex(ValueError, r"\S"):
                 validate(candidate, today, installed)
+
+
+class WorkflowLookupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.scripts = self.root / "scripts"
+        self.scripts.mkdir()
+        self.path = self.root / "catalog.md"
+        self.seed = self.root / "docs/model-catalog-seed.md"
+        self.seed.parent.mkdir()
+        self.today = datetime.now(timezone.utc).date()
+        seed = (ROOT / "docs/model-catalog-seed.md").read_text()
+        stamp = json.loads(seed.split("```json model-catalog")[1].split("```")[0])["refreshed"]
+        self.seed.write_text(seed.replace(f'"refreshed": "{stamp}"',
+                                          f'"refreshed": "{self.today - timedelta(days=14)}"'))
+        for name in ("model-catalog.py", "catalog_refresh.py", "catalog_sources.py", "catalog_sources.json"):
+            source = HELPER.with_name(name)
+            if source.exists():
+                (self.scripts / name).write_bytes(source.read_bytes())
+        fixtures = CandidateTests()
+        fixtures.setUp()
+        (self.scripts / "pages").write_text(json.dumps(fixtures.pages))
+        # Replace only the transport in a private copy, before its default argument binds.
+        source = self.scripts / "catalog_sources.py"
+        code = source.read_text()
+        start = code.index("def _fetch(")
+        end = code.index("def _document(")
+        source.write_text(code[:start] + """
+def _fetch(url):
+    import os, signal, threading
+    root = Path(__file__).parent
+    with (root / 'calls').open('a') as stream:
+        print(os.getpid(), os.getenv('TEST_CREDENTIAL', 'clean'), file=stream)
+    mode = (root / 'mode').read_text()
+    if mode == 'interrupt':
+        os.kill(os.getpid(), signal.SIGKILL)
+    if mode == 'timeout':
+        signal.raise_signal(signal.SIGALRM)
+    if mode == 'broken':
+        raise OSError('private-token')
+    if mode == 'replace':
+        def reject(*args):
+            raise OSError('private-token')
+        os.replace = reject
+    if mode == 'wait' and not (root / 'release').exists():
+        for _ in range(500):
+            if (root / 'release').exists():
+                break
+            threading.Event().wait(.02)
+        else:
+            raise TimeoutError()
+    page = json.loads((root / 'pages').read_text())[url]
+    return url, page.replace('March, 2026', 'March, 9999' if mode == 'future' else 'March, 2026').encode()
+
+
+""" + code[end:])
+        self.calls = self.scripts / "calls"
+        self.mode = self.scripts / "mode"
+        self.mode.write_text("wait")
+        self.release = self.scripts / "release"
+        self.addCleanup(self.release.touch)
+
+    def lookup(self, allow: bool = True, status: int = 0) -> dict:
+        command = [sys.executable, "-IB", str(self.scripts / HELPER.name),
+                   "--catalog", str(self.path), "--workflow-lookup"]
+        result = subprocess.run(command + (["--allow-network"] if allow else []),
+                                env={"TEST_CREDENTIAL": "private-token", "HOME": str(self.root)},
+                                capture_output=True, text=True, timeout=4)
+        self.assertEqual(result.returncode, status, result.stderr)
+        self.assertNotIn("private-token", result.stdout + result.stderr)
+        self.assertIn("background_refresh", result.stdout, result.stderr)
+        return json.loads(result.stdout)
+
+    def eventually(self, predicate: Callable[[], bool]) -> None:
+        for _ in range(150):
+            if predicate():
+                return
+            Event().wait(.02)
+        self.fail("worker did not reach the expected state")
+
+    def test_due_lookup(self) -> None:
+        self.path.write_text(self.seed.read_text().replace(str(self.today - timedelta(days=14)),
+                                                         str(self.today - timedelta(days=13))))
+        self.assertEqual(self.lookup()["background_refresh"], "fresh")
+        self.path.unlink()
+        self.assertEqual(self.lookup(False)["background_refresh"], "offline")
+        self.assertFalse(self.calls.exists())
+        self.path.unlink()
+        result = self.lookup()
+        self.assertTrue(result["initialized"])
+        self.assertEqual(result["background_refresh"], "scheduled")
+        self.eventually(self.calls.exists)
+        self.assertEqual(self.path.read_bytes(), self.seed.read_bytes())
+        self.assertEqual(self.lookup()["background_refresh"], "busy")
+        self.release.touch()
+        self.eventually(lambda: self.path.read_bytes() != self.seed.read_bytes())
+        self.assertEqual(self.lookup()["catalog"]["refreshed"], self.today.isoformat())
+        self.assertEqual(len(self.calls.read_text().splitlines()), 2)
+        self.assertEqual(len(set(self.calls.read_text().splitlines())), 1)
+        self.assertIn("clean", self.calls.read_text())
+
+    def test_failed_worker_retry(self) -> None:
+        for mode in ("timeout", "broken", "future", "interrupt", "replace"):
+            self.mode.write_text(mode)
+            self.assertEqual(self.lookup()["background_refresh"], "scheduled")
+            self.eventually(self.calls.exists)
+            self.eventually(lambda: bool(self.lookup(False).get("previous_refresh_error")))
+            self.assertEqual(self.path.read_bytes(), self.seed.read_bytes())
+            self.calls.unlink()
+        self.mode.write_text("success")
+        self.assertEqual(self.lookup()["background_refresh"], "scheduled")
+        self.eventually(lambda: self.path.read_bytes() != self.seed.read_bytes())
+        self.assertEqual(self.lookup()["background_refresh"], "fresh")
+
+    def test_interrupted_marker_allows_retry(self) -> None:
+        self.path.write_bytes(self.seed.read_bytes())
+        # Interrupt the first attempted write to a regular file in the lookup.
+        limited = """
+import resource, runpy, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = subprocess.run([sys.executable, "-IB", "-c", limited, str(self.scripts / HELPER.name),
+                                 "--catalog", str(self.path), "--workflow-lookup", "--allow-network"],
+                                capture_output=True, text=True, timeout=4)
+        self.assertEqual(result.returncode, -signal.SIGXFSZ, result.stderr)
+        self.assertEqual(self.path.read_bytes(), self.seed.read_bytes())
+        self.mode.write_text("success")
+        self.assertEqual(self.lookup()["background_refresh"], "scheduled")
+        self.eventually(lambda: self.path.read_bytes() != self.seed.read_bytes())
+
+    def test_owner_update(self) -> None:
+        self.assertEqual(self.lookup()["background_refresh"], "scheduled")
+        self.eventually(self.calls.exists)
+        self.path.write_bytes(b"owner changes")
+        self.release.touch()
+        self.eventually(lambda: bool(self.lookup(False, 2).get("previous_refresh_error")))
+        self.assertEqual(self.path.read_bytes(), b"owner changes")
+
+    def test_unusable_lookup(self) -> None:
+        self.seed.unlink()
+        self.assertTrue(self.lookup(status=2)["errors"])
+        self.assertFalse(self.path.exists())
+        self.path.write_bytes(b"broken")
+        self.assertEqual(self.lookup(status=2)["background_refresh"], "unavailable")
+        self.assertEqual(self.path.read_bytes(), b"broken")
+        self.assertFalse(self.calls.exists())
 
 
 class CatalogContractTests(unittest.TestCase):
