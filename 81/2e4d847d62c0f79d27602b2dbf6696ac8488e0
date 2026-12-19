@@ -1,0 +1,25 @@
+.ai/adr/0050-delivery-recovery-and-abandonment.md
+  s_65cbc7822b0ec3::t_88979d2dfc8db0 53
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_1ddee4e1e0a9ce 548-549
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_a1f08ba6ca0526 156
+.ai/tasks/completed/task-040-delivery-recovery-and-abandonment/state.md
+  s_65cbc7822b0ec3::t_57b6b7d447bdd2 1,297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "812e4d847d62c0f79d27602b2dbf6696ac8488e0",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
