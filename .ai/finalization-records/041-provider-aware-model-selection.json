@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "6e66391b719ef3033d7630e75b9eef44e569265123beaa11f30934ae9857033a",
+  "origin": "finish",
+  "recorded_at": "2026-12-19T19:48:38.381876+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "041-provider-aware-model-selection"
+}
