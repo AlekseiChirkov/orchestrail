@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import socket
 import subprocess
 import sys
@@ -316,6 +317,25 @@ def _fetch(url):
         self.assertEqual(self.lookup()["background_refresh"], "scheduled")
         self.eventually(lambda: self.path.read_bytes() != self.seed.read_bytes())
         self.assertEqual(self.lookup()["background_refresh"], "fresh")
+
+    def test_interrupted_marker_allows_retry(self) -> None:
+        self.path.write_bytes(self.seed.read_bytes())
+        # Interrupt the first attempted write to a regular file in the lookup.
+        limited = """
+import resource, runpy, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = subprocess.run([sys.executable, "-IB", "-c", limited, str(self.scripts / HELPER.name),
+                                 "--catalog", str(self.path), "--workflow-lookup", "--allow-network"],
+                                capture_output=True, text=True, timeout=4)
+        self.assertEqual(result.returncode, -signal.SIGXFSZ, result.stderr)
+        self.assertEqual(self.path.read_bytes(), self.seed.read_bytes())
+        self.mode.write_text("success")
+        self.assertEqual(self.lookup()["background_refresh"], "scheduled")
+        self.eventually(lambda: self.path.read_bytes() != self.seed.read_bytes())
 
     def test_owner_update(self) -> None:
         self.assertEqual(self.lookup()["background_refresh"], "scheduled")
