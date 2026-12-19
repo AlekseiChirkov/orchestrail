@@ -2,12 +2,12 @@
 """Validate and inspect an optional local Markdown catalog without network access.
 
 CLI: model-catalog.py [--catalog PATH] [--today YYYY-MM-DD]
-                     [--refresh CANDIDATE | --select REQUEST.json]
+                     [--initialize] [--refresh CANDIDATE | --select REQUEST.json]
                      [--read-plan PLAN --provider anthropic|openai]
                      [--update-plan PLAN --updates UPDATES.json]
                      [--resolve-plan PLAN --provider PROVIDER --row ID --resolution REQUEST.json]
 JSON reports use exit 0 for a usable catalog/successful refresh and 2 otherwise.
-Only explicit refresh or plan update writes a file; inputs are supplied by their owner.
+Only explicit initialization, refresh or plan update writes a file.
 Plan resolution never executes a model. See model_plan.py for its public JSON schema.
 
 Schema version 1 has refreshed/evidence_date dates and exact model entries. A non-null
@@ -20,6 +20,9 @@ The human tier table is derived from this single structured payload.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
+import fcntl
 from datetime import date
 import json
 import math
@@ -246,37 +249,91 @@ def inspect_catalog(path: Path, today: date) -> dict[str, Any]:
     return _usable_report(catalog, today)
 
 
-def refresh_catalog(path: Path, candidate: Path, today: date) -> dict[str, Any]:
-    """Validate supplied bytes before staging and atomically replacing one local file."""
-    path, candidate = Path(path), Path(candidate)
-    temporary: Path | None = None
-    report: dict[str, Any] | None = None
+@contextmanager
+def catalog_lock(path: Path, *, blocking: bool = True) -> Iterator[None]:
+    """Serialize publishers on the stable parent directory across inode changes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        content = candidate.read_bytes()
-        catalog = validate_catalog(content.decode("utf-8"), today)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _publish_catalog(path: Path, content: bytes, *, replace: bool, errors: list[str]) -> None:
+    temporary: Path | None = None
+    try:
         with tempfile.NamedTemporaryFile(mode="wb", prefix=".model-catalog-", suffix=".tmp",
                                          dir=path.parent, delete=False) as staging:
             temporary = Path(staging.name)
             staging.write(content)
             staging.flush()
             os.fsync(staging.fileno())
-        os.replace(temporary, path)
-        temporary = None
-        report = _usable_report(catalog, today)
-        report["refreshed"] = True
-        return report
-    except (OSError, UnicodeError, CatalogError) as error:
-        report = inspect_catalog(path, today)
-        report["errors"].append(f"Refresh rejected: {error}")
-        return report
+        if replace:
+            os.replace(temporary, path)
+            temporary = None
+        else:
+            os.link(temporary, path)
     finally:
         if temporary is not None:
             try:
                 temporary.unlink(missing_ok=True)
             except OSError as error:
-                if report is not None:
-                    report["errors"].append(f"Temporary catalog cleanup failed: {error}")
+                errors.append(f"Temporary catalog cleanup failed: {error}")
+
+
+def _absent(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def initialize_catalog(path: Path, today: date, *,
+                       seed: Path = Path(__file__).resolve().parents[1] / "docs/model-catalog-seed.md") -> dict[str, Any]:
+    """Install the validated offline snapshot only when no owner entry exists."""
+    errors: list[str] = []
+    initialized = False
+    try:
+        if _absent(path):
+            content = seed.read_bytes()
+            catalog = validate_catalog(content.decode("utf-8"), today)
+            coverage = {(row["provider"], row["tier"]) for row in catalog["models"]}
+            if catalog["schema_version"] != 2 or len(coverage) != len(PROVIDERS) * len(TIERS):
+                raise CatalogError("Seed requires dated sources for every provider and tier")
+            with catalog_lock(path):
+                if _absent(path):
+                    try:
+                        _publish_catalog(path, content, replace=False, errors=errors)
+                        initialized = True
+                    except FileExistsError:
+                        if _absent(path):
+                            raise
+    except (OSError, UnicodeError, CatalogError) as error:
+        errors.append(f"Initialization failed: {error}")
+    report = inspect_catalog(path, today)
+    report["errors"].extend(errors)
+    return dict(report, initialized=initialized)
+
+
+def refresh_catalog(path: Path, candidate: Path, today: date) -> dict[str, Any]:
+    """Validate supplied bytes before staging and atomically replacing one local file."""
+    path, candidate = Path(path), Path(candidate)
+    errors: list[str] = []
+    try:
+        content = candidate.read_bytes()
+        catalog = validate_catalog(content.decode("utf-8"), today)
+        with catalog_lock(path):
+            _publish_catalog(path, content, replace=True, errors=errors)
+        report = _usable_report(catalog, today)
+        report["refreshed"] = True
+    except (OSError, UnicodeError, CatalogError) as error:
+        report = inspect_catalog(path, today)
+        report["errors"].append(f"Refresh rejected: {error}")
+    report["errors"].extend(errors)
+    return report
 
 
 def default_catalog_path() -> Path:
@@ -315,6 +372,8 @@ def select_catalog(path: Path, request_path: Path, today: date) -> dict[str, Any
 def _arguments(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path)
+    parser.add_argument("--initialize", action="store_true",
+                        help="install the offline seed if absent before inspection, selection or resolution")
     parser.add_argument("--today", metavar="YYYY-MM-DD")
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument("--refresh", type=Path, metavar="CANDIDATE",
@@ -329,6 +388,8 @@ def _arguments(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     parser.add_argument("--row", metavar="ID")
     parser.add_argument("--resolution", type=Path, metavar="REQUEST.json")
     arguments = parser.parse_args(argv)
+    if arguments.initialize and any((arguments.refresh, arguments.read_plan, arguments.update_plan)):
+        parser.error("--initialize applies only to inspection, selection and resolution")
     _plan_arguments(parser, arguments)
     return parser, arguments
 
@@ -406,11 +467,17 @@ def main(argv: list[str] | None = None) -> int:
         _date(today_text, today, "--today")
     except (ValueError, CatalogError):
         parser.error("--today requires an ISO YYYY-MM-DD calendar date")
-    if any(getattr(arguments, name) is not None for name in ("read_plan", "update_plan", "resolve_plan")):
+    initialization = initialize_catalog(arguments.catalog or default_catalog_path(), today) if arguments.initialize else None
+    if initialization is not None and not (arguments.select or arguments.resolve_plan):
+        report = initialization
+        successful = report["selection_available"]
+    elif any(getattr(arguments, name) is not None for name in ("read_plan", "update_plan", "resolve_plan")):
         report = _plan_operation(arguments, today)
         successful = report["status"] in ("read", "updated", "unchanged", "resolved", "session-default", "fallback")
     else:
         report, successful = _catalog_operation(arguments, today)
+    if initialization is not None and report is not initialization:
+        report.update(initialized=initialization["initialized"], initialization_errors=initialization["errors"])
     print(json.dumps(report, sort_keys=True, allow_nan=False))
     return 0 if successful else 2
 
