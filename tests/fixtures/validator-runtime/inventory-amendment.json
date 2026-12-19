@@ -10379,7 +10379,7 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "sha256": "588a7ea5dd79be97b3f5309b92eeebcb285bdef115080666afd2bcfeb8ae7904",
+              "sha256": "4924a5fac738a2e35c00258f6885437f50c6cc69f94a344cc3149e00c06ceaa8",
               "provenance": "direct lexical reference"
             }
           ],
@@ -10598,6 +10598,11 @@
               "path": "tests/model-workflow.py",
               "line": 127,
               "line_sha256": "ec871ed7114eda3c35d76d0aa6bd11787f5ca07436a1d72c27aba4a0216134ca"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 649,
+              "line_sha256": "948f7038d6ce00e13d63376c03c659550fea000e7e16cd102f60a0db2579b0fb"
             }
           ],
           "before": [
@@ -10816,6 +10821,11 @@
               "path": "tests/model-workflow.py",
               "line": 220,
               "line_sha256": "1ac648684d5dd03ceac6c779918392dc30836d1bcecd84f6117f1bc125b582a6"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 646,
+              "line_sha256": "875861c3211667d272fb61c10f244ebbdc7cb5edd5bc1fbcccdc4da2faaeba70"
             }
           ],
           "before": [

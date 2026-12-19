@@ -258,9 +258,11 @@ excluded identities/reasons, recommendation and uncertainty. Recommendation is a
 show requested/resolved/actual separately when resolving a plan, with actual unknown
 until separately observed execution evidence. This workflow never spawns or switches models.
 
-Single mode stays chat-only for recommendations. Bulk mode preserves
-legacy IDs, unrelated provider columns, statuses and blank composite cells through
-the paired writer. Reserve `--update-plan PLAN --updates UPDATES.json` for
+Single mode stays chat-only for recommendations. Bulk mode writes only explicit
+decisions for the active provider through the paired writer `selection-write`.
+`anthropic` maps to `Model (Claude)` and `openai` maps to `Model (Codex)`.
+Preserve legacy IDs, unrelated provider columns, statuses and blank composite
+cells. Reserve `--update-plan PLAN --updates UPDATES.json` for
 separate manual migrations with explicit decisions.
 
 Changed scope invalidates populated recommendations. Rerun bulk selection to persist
