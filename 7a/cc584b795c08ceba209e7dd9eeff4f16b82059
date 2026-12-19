@@ -1,0 +1,27 @@
+scripts/delivery-session.py
+  s_65cbc7822b0ec3::t_9f7a6ff17e1942 34
+scripts/model-catalog.py
+  s_65cbc7822b0ec3::t_04a0f3d5d2c650 438-440
+scripts/model_plan.py
+  s_65cbc7822b0ec3::t_c066920a3e19e2 38-40,376-395
+scripts/selection_checkpoint.py
+  s_65cbc7822b0ec3::t_ccc3e6e35e42ce 11-12,252-359,363-367
+tests/model-plan.py
+  s_65cbc7822b0ec3::t_c918666616c69f 517,647-685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7acc584b795c08ceba209e7dd9eeff4f16b82059",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
