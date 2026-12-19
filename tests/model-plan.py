@@ -536,6 +536,68 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(result.returncode, 72, "selection did not reach replacement: " +
                          result.stdout + result.stderr)
 
+    def test_legacy_migration_keeps_inactive_inheritance(self) -> None:
+        self.plan.write_text(plan(["ID", "Name", "Key Steps (summary)", "Depends On", "Status", "Model"],
+                                  [row + ["done", "legacy"] for row in self.rows]))
+        saved = self.call("write")
+        read = runpy.run_path(str(ENGINE))["read_plan"]
+        rows = read(self.plan.read_text(), "anthropic")
+        self.assertEqual([row["requested"] for row in rows], [identity("legacy", "anthropic")] * 2)
+        self.assertEqual(saved, self.call("read"))
+
+    def test_bound_session_requires_matching_spec(self) -> None:
+        script = """
+import runpy, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from delivery_state import Binding, Lease, working_repository
+from delivery_controller import Checkpoints
+root, common = working_repository(Path.cwd())
+binding = Binding(root, common, "https://github.com/example/test.git", ".ai/specs/example.md",
+                  "dev", "a"*40, "b"*64, None)
+api = runpy.run_path(str(Path(sys.argv[1]) / "delivery-session.py"))
+with Lease(binding) as lease:
+    lease.begin("draft", {"spec": binding.spec})
+    lease.accept("draft", {"reviewed": True})
+    lease.begin("development", {"spec": binding.spec})
+    api["serve"](Checkpoints(binding, lease), root, lease)
+"""
+        self.state.write_bytes(b"spec_path: .ai/specs/example.md\n" + self.original)
+        request = self.request("write")
+        result = subprocess.run([sys.executable, "-IB", "-c", script, str(ROOT / "scripts")],
+                                cwd=self.root, text=True, capture_output=True, timeout=10,
+                                input=request.replace(self.task, self.task + "-foreign") + request +
+                                self.request("read"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wrong, saved, checked = map(json.loads, result.stdout.splitlines())
+        self.assertFalse(wrong["ok"])
+        self.assertIn("spec", wrong["error"])
+        self.assertTrue(saved["ok"], saved)
+        self.assertEqual(saved, checked)
+
+    def test_damaged_intent_cannot_replace_unrelated_data(self) -> None:
+        self.interrupt(self.plan)
+        intent, = (self.root / ".git/orchestrail-delivery").glob("*.intent")
+        record = json.loads(intent.read_bytes())
+        record["after"][1] = "unrelated text"
+        record["after_sha256"][1] = sha256(b"unrelated text").hexdigest()
+        intent.write_text(json.dumps(record, separators=(",", ":"), sort_keys=True))
+        self.call("recover", success=False)
+        self.assertEqual(self.plan.read_bytes(), self.before.encode())
+        self.assertEqual(self.state.read_bytes(), self.original)
+
+    def test_symlink_and_traversal(self) -> None:
+        original = self.task
+        self.task = original + "/../fixture"
+        self.call("write", success=False)
+        self.task = original
+        target = self.root / "notes.md"
+        self.state.rename(target)
+        self.state.symlink_to(target)
+        self.call("write", success=False)
+        self.assertEqual(self.plan.read_bytes(), self.before.encode())
+        self.assertEqual(target.read_bytes(), self.original)
+
     def test_marker(self) -> None:
         document = plan(["ID", "Status", "Model (Codex)"],
                         [["a", "done", "session-default"], ["b", "done", ""],
