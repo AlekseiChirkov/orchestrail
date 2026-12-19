@@ -7,6 +7,10 @@ searches the web.
 
 ## Integrations
 
+### Public catalog sources
+
+An online workflow with explicit network permission may schedule a refresh after 14 UTC days. The isolated worker fetches the [OpenAI changelog](https://developers.openai.com/api/docs/changelog) and [Anthropic release notes](https://platform.claude.com/docs/en/release-notes/overview) through the registered parsers. It requires dated evidence for both providers. No independent quality feed is configured. Changes to the released model set require a reviewed registry update and parser fixtures. For source failures, inspect the next lookup diagnostic and keep the last valid snapshot.
+
 ### Claude Code (Anthropic) — agent harness
 - Purpose: primary execution environment; skills, `CLAUDE.md`, sub-agents, hooks.
 - Interface: `~/.claude/skills/<name>/SKILL.md` with front-matter `description:`;

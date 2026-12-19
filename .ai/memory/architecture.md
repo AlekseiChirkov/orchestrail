@@ -286,7 +286,7 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
   Model and worker requestability must be observed from the active session; harness
   names and logging declarations alone do not establish support.
 - Tools invoked by workflows: `git`, `gh` (authoritative finalization PR reads; publication only with its own authorization), `jq`
-  (`scripts/log-step.sh` digests, `/retro`), `bash`, a web search capability (explicit model-catalog refresh only).
+  (`scripts/log-step.sh` digests, `/retro`), `bash`, a web search capability for explicit catalog research and optional HTTPS access for background refresh.
 - Script source defaults resolve to the repository root, the parent of `scripts/`. `ORCHESTRAIL_HOME` overrides source selection; `scripts/sync.sh --from` takes precedence. Setup helpers normalize and propagate the selected root to children. `ORCHESTRAIL_LOG_ROOT` overrides the repository-root `logs/` directory. Documentation paths are placeholders.
 
 ## Workflow context and reuse
@@ -347,16 +347,22 @@ install the final name atomically and reject a conflicting existing artifact.
 
 ## Optional model catalog helpers
 
-Planned (ADR-0051, provisional): add offline seed installation, validated background refresh, provider-specific fallback, explicit inherited routes and recoverable selection checkpoints. The current implementation is described below.
+`model_plan.resolve_route` checks current evidence. Under the delivery lease, `selection-dispatch` reserves a launch in a checksummed task ledger in the Git common directory. `selection-reconcile` records dated observations separately from recommendations. Outstanding reservations block retries across providers.
+
+The delivery session holds the common-directory lease for selection-write, selection-read and selection-recover. The selection_checkpoint module validates all leaf scopes and provider records, persists a durable intent for both files and verifies recovery before retiring the intent. model_plan.select_column preserves inherited legacy IDs for inactive providers. Only @session-default explicitly selects inheritance.
+
+`scripts/catalog_sources.py` builds unpublished snapshots from reviewed mappings in `scripts/catalog_sources.json` and the provider URL registry. Network permission, locking and publication belong to the caller. Missing independent evidence leaves quality unknown.
 
 `scripts/model-catalog.py` validates a versioned Markdown payload and its derived tier table,
 inspects freshness, and atomically installs an explicitly supplied validated candidate. Public
 APIs include validate_catalog, inspect_catalog, refresh_catalog, tier_rows and default_catalog_path.
-The helper never browses; explicit workflow refresh owns source research. Catalog ages below
+Version 1 remains readable. Version 2 binds each row to its provider document, source date and model ID independently of quality or availability.
+Ordinary inspection stays offline. Run `--workflow-lookup` once per workflow for initialization and UTC age checks. Add `--allow-network` only with live permission while online. The detached catalog_refresh.py worker inherits only the directory lock, has an empty environment and a 45-second alarm, and rechecks the installed snapshot before atomic publication. The background_refresh field reports fresh, offline, busy, scheduled, unavailable or failed. A pending marker supplies previous_refresh_error and a later permitted due lookup retries. Catalog ages below
 14 days are fresh, 14–30 dated, and over 30 stale but usable with notice. Invalid evidence
 preserves the session and reports selection unavailable.
 
-`scripts/model_selection.py` exposes quality_floor, normalize_traits and select_model.
+`scripts/model_selection.py` exposes quality_floor, normalize_traits, select_model, select_route and session_observation.
+The CLI accepts --auto-select with optional --fallback-config. It ranks verified models, active-provider configured fallbacks and permitted inherited routes using fresh evidence. Legacy profiles use the quality floor and provider-specific profiles use complexity.
 Independent ordinal quality floors and current-invocation support/context/tools/owner limits
 precede economics. A suitable default is displaced only by qualified comparable total-cost
 intervals; price bands and snapshots do not establish equivalent quality or expected cost.
@@ -370,11 +376,10 @@ independently suitable declared authorized fallback or stop. Actual identity rem
 without separate current-day matching execution evidence.
 
 Focused offline gates are --model-catalog-only, --model-selection-only and --model-plan-only;
-the same suites are included in default validation. All three helpers have passed focused
-acceptance and independent review. Workflow integration has passed fresh independent revalidation.
-The canonical model-column and resolution contract is owned by contract-state-files. The selector
-uses cached lookup, explicit research/atomic refresh and session-preserving unavailable behavior;
-all execution and discovery readers reference the same additive contract. Installed skills resolve
+the same suites are included in default validation.
+The canonical model-column and resolution contract is owned by contract-model-selection. Full Discovery validates provider-bound decisions through selection-read. The launch owner uses selection-dispatch and selection-reconcile once per execution, including inherited routes with no model or effort overrides. The selector
+uses a local snapshot, asynchronous refresh and separate execution checks.
+All execution and discovery readers reference the same additive contract. Installed skills resolve
 the guide from the same configured or already-verified source root as the helper, never CWD.
 A read-only canonical preflight verifies helper siblings and guide schema/rubric sections; missing
 guidance preserves inputs and reports selection unavailable. Leaf model intent applies to
@@ -382,10 +387,11 @@ Implementers; Arbiter and independent Validator workers retain separate session-
 The on-demand catalog
 guide contains the rubric, evidence ownership, rollback and executable fictional CLI examples.
 The --model-workflow-only gate runs all four model suites plus unchanged instruction contracts;
-default validation includes the same suites. The selector is 1,017 words. Fixture lookup timing
+default validation includes the same suites. Fixture lookup timing
 is measured separately from the unmeasured live 60-second target.
-No real initial catalog, model execution, new production default, paid comparison, global
-deployment, price ledger or full harness migration is introduced.
+Real sync and workflow lookup call initialize_catalog with docs/model-catalog-seed.md.
+The catalog_lock directory lock serializes publishers. Initialization uses a no-replace hard link.
+Ordinary inspection remains read-only. The helper performs no model execution or paid comparison. External editors must cooperate with the advisory lock to avoid racing the last snapshot check and replacement.
 
 
 ## macOS native host support — delivered

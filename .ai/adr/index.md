@@ -24,7 +24,7 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0012 | Respect repository-owned knowledge tracking policy | Accepted | 2026-10-22 | [0012-task-unknown-knowledge-tracking-policy.md](0012-task-unknown-knowledge-tracking-policy.md) |
 | 0013 | Explicitly correlated hooks and coverage-aware timing | Accepted | 2026-10-26 | [0013-task-03-correlated-hook-logging.md](0013-task-03-correlated-hook-logging.md) |
 | 0014 | Clarify workflow execution and context ownership | Accepted | 2026-10-28 | [0014-task-unknown-workflow-contract-clarity.md](0014-task-unknown-workflow-contract-clarity.md) |
-| 0015 | Optional cached catalog and conservative model resolution | Accepted | 2026-10-28 | [0015-task-04-cached-model-selection.md](0015-task-04-cached-model-selection.md) |
+| 0015 | Optional cached catalog and conservative model resolution | Partially superseded by ADR-0051 | 2026-10-28 | [0015-task-04-cached-model-selection.md](0015-task-04-cached-model-selection.md) |
 | 0016 | Additive usage telemetry | Accepted | 2026-10-30 | [0016-task-05-additive-usage-telemetry.md](0016-task-05-additive-usage-telemetry.md) |
 | 0017 | Enforced git rails through a PreToolUse hook with owner-approval asks | Accepted | 2026-11-05 | [0017-task-06-enforced-git-rails-hook.md](0017-task-06-enforced-git-rails-hook.md) |
 | 0018 | Bounded contract validator runtime with preserved expression semantics | Accepted as amended by ADR-0040 (schema-2 inventory amendment recorded by ADR-0029) | 2026-11-05 | [0018-task-06-1-bounded-validator-runtime.md](0018-task-06-1-bounded-validator-runtime.md) |
@@ -60,4 +60,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0048 | Delivery-bound acceptance evidence: acceptance bound to the recorded revision, criterion kinds checked at creation, owner-approved retroactive binding | Accepted | 2026-12-15 | [0048-task-036-delivery-bound-acceptance-evidence.md](0048-task-036-delivery-bound-acceptance-evidence.md) |
 | 0049 | Finalization record: completed tasks verify from a tracked immutable record, a deliberately weaker self-asserted trust anchor than the local journal | Accepted | 2026-12-17 | [0049-finalization-record-trust-model.md](0049-finalization-record-trust-model.md) |
 | 0050 | Delivery recovery and abandonment: evidence-based recovery and a terminal, never-complete abandonment disposition on the existing record and lease, under live owner authorization | Accepted | 2026-12-19 | [0050-delivery-recovery-and-abandonment.md](0050-delivery-recovery-and-abandonment.md) |
-| 0051 | Provider-aware selection and recoverable catalog refresh | Provisional | 2026-12-19 | [0051-task-041-provider-aware-selection.md](0051-task-041-provider-aware-selection.md) |
+| 0051 | Provider-aware selection and recoverable catalog refresh | Accepted | 2026-12-19 | [0051-task-041-provider-aware-selection.md](0051-task-041-provider-aware-selection.md) |

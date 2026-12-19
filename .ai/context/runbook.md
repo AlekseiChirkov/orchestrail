@@ -270,7 +270,14 @@ groups one at a time in its own shell.
 exits 6 when every unit passed but a test, count or pass is missing. A failing unit keeps the
 run directory, and the summary prints its last 60 lines.
 
+### Verify model selection
+
+Run `bash scripts/validate-contracts.sh --model-workflow-only` for offline checks across both providers. Use `--workflow-lookup` on the catalog CLI to inspect the snapshot and the previous refresh outcome. Network refresh requires explicit permission. For an interrupted write, recover through the original delivery session or the standalone writer, then read both artifacts. A pending dispatch requires independent execution evidence before reconciliation. See [the catalog guide](../../docs/MODEL-CATALOG.md).
+
 ### Deploy a change
+
+After successful deployment, sync attempts offline catalog initialization. For a warning, check directory permissions and run `python3 -IB scripts/model-catalog.py --initialize`. Existing files are preserved. Inspect invalid files before deciding how to recover them.
+
 1. `bash scripts/validate-contracts.sh` — must report 0 failed.
 2. `bash scripts/sync.sh` (or `scripts/sync.sh --from <dir>`). Sync validates the source,
    deploys managed files to the declared Claude Code and Codex targets, and refreshes

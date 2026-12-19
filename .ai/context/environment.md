@@ -60,6 +60,8 @@ repositories and creates declared skill links.
 
 ## Configuration
 
+The user catalog lives at `$XDG_CONFIG_HOME/orchestrail/model-catalog.md` or `~/.config/orchestrail/model-catalog.md`. Real sync seeds an absent file from `docs/model-catalog-seed.md` offline. Staging skips this step.
+
 | Variable / path | Used by | Default | Notes |
 |---|---|---|---|
 | `ORCHESTRAIL_HOME` | `scripts/sync.sh`, `scripts/setup-*.sh` | the repository root (parent of `scripts/`) | Empty values use the default; `scripts/sync.sh --from <dir>` and `--from=<dir>` override it; relative paths resolve from the caller directory |
