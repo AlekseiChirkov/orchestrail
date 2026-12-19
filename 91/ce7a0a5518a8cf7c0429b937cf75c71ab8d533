@@ -1,0 +1,25 @@
+.ai/finalization-records/task-040-delivery-recovery-and-abandonment.json
+  s_b90c21a22a6563::t_5708efb210da29 1-9
+.ai/memory/progress.md
+  s_b90c21a22a6563::t_f7ef07521d3445 546-547
+.ai/memory/state.md
+  s_b90c21a22a6563::t_05068551681c09 41
+.ai/tasks/completed/task-040-delivery-recovery-and-abandonment/state.md
+  s_b90c21a22a6563::t_f517763135f88e 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91ce7a0a5518a8cf7c0429b937cf75c71ab8d533",
+  "prompts": {},
+  "sessions": {
+    "s_b90c21a22a6563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f96e5843-8baf-4dcd-a911-a047bb762671",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
