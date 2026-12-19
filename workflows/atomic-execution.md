@@ -122,7 +122,12 @@ and `$SOURCE_ROOT/docs/MODEL-CATALOG.md`, never CWD; installed skills read that 
 guide, while [the relative guide](../docs/MODEL-CATALOG.md) serves source readers.
 Missing guide/schema/rubric means selection unavailable: preserve session and inputs,
 infer no scores/schema/candidates, and never bypass explicit-request eligibility.
-Run the verified `model-catalog.py` helper with
+For automatic checkpoints the launch owner alone calls
+`selection-dispatch` immediately before execution and `selection-reconcile` on
+independent receipt evidence. Require dispatch permission, honor exactly the
+returned overrides and share the reservation with nested steps. Stop on mismatch
+or unknown outcome. Inherit both settings for `@session-default`.
+For separate explicit or legacy requests only, run the verified `model-catalog.py` helper with
 `--resolve-plan <plan> --provider <provider> --row <row-id> --resolution <resolution.json>`;
 use that guide for its exact input schema and keep
 `execution: null`. Refresh the invocation support snapshot from actual permitted tools,

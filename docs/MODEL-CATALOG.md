@@ -1,13 +1,13 @@
 # Local model catalog
 
 The selector uses a user-owned local catalog and current invocation evidence. It never
-executes a model. Ordinary lookup, recommendation and plan resolution are offline;
-only explicit workflow `/discovery-select-model INPUT --refresh` authorizes source research.
-The workflow researches; helper `--refresh CANDIDATE` only validates and installs an
-already complete candidate. It never browses or builds a partial catalog.
+executes a model. Selection and plan resolution work offline. Routine workflow lookup
+can schedule an independent background update with network permission. Use
+`/discovery-select-model INPUT --refresh` for explicit foreground research.
+The helper's `--refresh CANDIDATE` validates and installs an already complete candidate.
 
 The canonical plan contract is
-[`contract-model-selection → ### Model columns and resolution`](../rules/contract-state-files.md#model-columns-and-resolution).
+[`contract-model-selection → ### Model columns and resolution`](../rules/contract-model-selection.md#model-columns-and-resolution).
 The public implementations are [the CLI/cache](../scripts/model-catalog.py),
 [selection policy](../scripts/model_selection.py) and [plan compatibility](../scripts/model_plan.py).
 Python 3.11+ is required for full-flow selection: missing Python, helper or siblings reports selection unavailable
@@ -18,7 +18,7 @@ in its current session without claiming selection or a switch.
 
 ## Setup for discovery
 
-Full discovery requires a verified selection for every leaf. Install or locate a trusted
+Full discovery requires a complete provider-bound decision for every leaf. Install or locate a trusted
 Orchestrail checkout and configure its absolute path in the shell that launches the agent:
 
 ```bash
@@ -26,15 +26,102 @@ export ORCHESTRAIL_HOME="/absolute/path/to/orchestrail"
 python3 --version
 ```
 
-Verify Python 3.11+ and the guidance preflight below. If the catalog is missing or lacks
-independent capability evidence, run `/discovery-select-model <task-directory> --refresh` after
-decomposition. This explicitly authorizes source research and candidate validation; provide
-independent dated evidence and current invocation support from the actual tool. Unknown
-evidence stays null and cannot qualify a model. If evidence or support is unavailable, a configured fallback gives a preliminary recommendation
-with the missing evidence disclosed. Configure the owner-chosen fallback as documented in
-`discovery-select-model`; without a valid permitted fallback, selection remains incomplete. Do not
-populate a catalog with invented scores or confuse plan recommendations with observed execution.
-Persist the export in the user's shell configuration if desired, then restart the agent session.
+Verify Python 3.11+ and the guidance preflight below. Installation and first use
+seed a missing local catalog from the validated two-provider snapshot without
+network access. The seed retains its build date. Catalog membership grants no
+permission. Unknown quality stays null and prevents verified recommendation.
+
+### Automatic selection
+
+Run the first command once per workflow at first use, then the second per leaf.
+Use the configured absolute path to `scripts/model-catalog.py` for HELPER.
+
+```text
+python3 HELPER --workflow-lookup
+python3 HELPER --auto-select REQUEST.json --fallback-config FILE
+```
+
+Add `--allow-network` to lookup only with current permission and online operation.
+At age 14 days or more this schedules a detached update using registered public
+HTTPS documents. Continue immediately with local evidence. Report
+`background_refresh`, `previous_refresh_error` when present and any initialization
+errors. A busy lock, offline mode, missing seed or failed update permits a later
+retry. Preserve corrupt files for manual repair. Even on lookup exit 2 continue
+automatic selection with available evidence. Never request credentials.
+
+FILE is optional owner configuration beside the catalog at the default location,
+named `model-fallback.json`. The following fictional example shows the shape.
+
+```json
+{
+  "providers": {
+    "openai": {
+      "default": {"model":{"provider":"openai","id":"example-standard"},"reasoning_effort":"medium"},
+      "profiles": {
+        "5": {"model":{"provider":"openai","id":"example-strong"},"reasoning_effort":"high"}
+      }
+    },
+    "anthropic": {
+      "default": {"model":{"provider":"anthropic","id":"example-other"},"reasoning_effort":"high"}
+    }
+  }
+}
+```
+
+Use exact available IDs and supported effort labels. Provider profiles use
+complexity C from 1 through 5, then the provider default. Top-level legacy
+profiles use the quality floor, followed by the legacy default, filtering each
+choice by provider. Legacy settings apply only for an absent provider section.
+An invalid section disables that section. Report invalid inactive settings too.
+Unknown provider keys invalidate the file. Leave all configuration bytes intact.
+
+Extend the ordinary request below without `recommendation_fallback`. Supply
+`harness.provider` from the live runtime, supported `efforts` for each harness
+model and `reasoning_effort` for verified candidates. If available supply
+`harness.session_default` with `supported`, `permitted` (both must be true),
+a nonempty `route_observation` reference and `observed_default` (identity or null).
+Observe an exact permitted default whenever model restrictions apply. An unknown
+identity otherwise permits inheritance only on an explicitly observed permitted
+route. Never infer it from the provider name.
+
+Prefer a verified candidate, then a supported configured choice, then a permitted
+inherited route without prompting. Require current support, permission, context,
+tools and effort for named candidates. Hard quality requirements need independent
+proof. Report uncertainties for preliminary decisions. Stop on unknown provider
+or no eligible route. Explicit owner requests still use separate resolution below.
+
+### Bulk persistence and execution
+
+Use the established writer lease. Send one JSON object per line to the live
+`scripts/delivery-session.py` process. Each includes `action`, `task` (root-relative
+todo directory) and live `provider`. Require `ok: true` and inspect `result`.
+Never include credentials. Recover pending writes with `selection-recover` for
+the original provider, then `selection-read`. Only exact before or intended after
+bytes can roll forward. Divergence blocks without overwriting either file.
+
+Use `selection-write` with `decisions` mapping every leaf ID to its selected
+automatic report minus `catalog_status`, `errors` and `notice`. Report these
+diagnostics separately. The paired writer updates only active intent, preserves
+other provider values and binds each entry to description and plan scope hashes.
+Verify with `selection-read` after publication, on restart and before finalizing.
+Reselect on changed scope. A blank cell never completes automatic selection.
+Only `@session-default` means inheritance with matching evidence. The literal
+`session-default` remains a named ID.
+
+Immediately before launch send `selection-dispatch` with `row` (leaf ID),
+`catalog` (validated payload or null), and `selection` (fresh automatic request
+including the current parsed `fallback_config` or null). Stop on changed
+provider, permission, observed default, missing observation or other route drift.
+Require `dispatch: true`. Retain its execution_id and apply exactly `overrides`.
+Inheritance omits model and effort even when configurable. Requested and resolved
+identities are then null. Actual remains unknown until independently observed.
+
+Send the same fields to `selection-reconcile`, adding a `receipt` containing
+`execution_id`, ISO `date`, observation `reference` and either the observed
+`model` identity or `provider` and terminal `outcome` (completed or failed).
+Verify receipt provenance and restrictions independently. A terminal outcome
+alone leaves actual unknown. On restart reconcile the previous attempt before
+further execution. Never dispatch twice or retry an unknown outcome.
 
 ## Ownership, refresh and recovery
 
@@ -45,7 +132,7 @@ Locate the helper through `ORCHESTRAIL_HOME` or a known source checkout; an inst
 workflow alone does not prove that the optional helper is installed.
 
 Installed skills do not package this guide beside `SKILL.md`. Follow the canonical
-[read-only guidance preflight](../rules/contract-state-files.md#model-columns-and-resolution):
+[read-only guidance preflight](../rules/contract-model-selection.md#model-columns-and-resolution):
 prefer configured `ORCHESTRAIL_HOME`, otherwise use an already-known verified absolute
 checkout in invocation-local `SOURCE_ROOT`. Read the helper, its siblings and
 `$SOURCE_ROOT/docs/MODEL-CATALOG.md` from the same verified source root. Never infer that
@@ -69,24 +156,28 @@ installs all bytes together. A validation/write/replacement failure preserves th
 catalog and reports `Refresh rejected`, even when the old catalog remains usable. Exit 2
 means the requested operation failed; do not mistake a usable old catalog for refresh
 success. Rollback by passing the retained valid copy as the explicit refresh candidate.
-Disable selection by moving the optional catalog aside or declining model-specific routing;
-report session-default behavior. No home configuration or installed skill is deployed by
-these examples or by validation.
+Disable automatic network access by omitting the network flag. Moving a catalog
+aside permits offline initialization on next use. These examples do not deploy
+home configuration or installed skills.
 
 Freshness policy uses calendar days since `refreshed`: 0–13 fresh, 14–30 dated notice,
-31 or more stale warning but usable. Over 30 does not trigger automatic browsing.
-Missing/malformed/future dates are invalid and selection unavailable. Evidence dates may
-not exceed refresh dates. Old but valid evidence is disclosed; it is never transformed
-into a fresh capability measurement. Failed research leaves the prior catalog untouched.
+31 or more stale warning but usable. Missing, malformed or future dates invalidate
+the snapshot. The background worker validates every registered source, both
+providers and the complete candidate before atomic replacement under the lock.
+The [registry](../scripts/catalog_sources.json) maps exact Anthropic launch
+anchor text and OpenAI release links to reviewed IDs and tiers. The
+[parsers](../scripts/catalog_sources.py) take source dates from the enclosing
+release sections. Keep URL, parser and mapping changes together with offline
+fixtures. The optional independent quality feed supplies dated provider and ID
+observations. Never derive quality from launch notes. The refresh date must equal current UTC and cannot regress. Any source failure
+preserves prior bytes and timestamp. Without independent evidence quality remains null.
 
 ## Reasoning effort
 
-The workflow recommends reasoning effort separately from model identity, using task demand,
-risk and currently observed model/tool support. It records the recommendation and evidence
-in the task's Model Selection checkpoint. The offline helper does not calculate or validate
-reasoning effort, and `heavy-reasoning` is a specialization trait, not an effort setting.
-Unknown support leaves reasoning preliminary; an explicitly non-configurable tool is
-reported as such. A recommendation or dispatch request is not evidence of actual effort.
+The workflow recommends effort from demand, risk and observed support.
+Automatic named choices require a currently supported level. A permitted
+inherited decision has null effort. Report actual effort only when independently
+observed. The heavy-reasoning trait does not specify effort.
 
 ## Schema and public operations
 
@@ -103,6 +194,10 @@ human tier table. Schema version 1 requires exactly `schema_version`, `refreshed
 | `traits` | Array containing only `creative`, `heavy-reasoning`, `mechanical` |
 | `capability_evidence` | Null, or `{reference,date,quality}` with independent source-supported ordinal quality 1–5 |
 | `price_snapshot` | Null, or `{reference,date,relative_cost}` with a positive finite relative price |
+
+Bundled and automatically refreshed catalogs use version 2. Each model also
+requires `provider_source` with its registered HTTPS `url`, `source_date`
+through `evidence_date`, and exact matching `model_id`. Version 1 remains readable.
 
 Uncalibrated quality is unknown: represent it with `capability_evidence: null`; a non-null
 evidence object requires an integer quality, not `quality: null`. Do not convert a name,
