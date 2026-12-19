@@ -1,8 +1,9 @@
 """Pure conservative recommendations over a validated local catalog and explicit evidence.
 
 Public API: quality_floor(scores, hard_constraints=()), normalize_traits(traits),
-select_model(catalog, request, today). Selection never executes a model or reads a file.
-Catalog input is the schema-version-1 payload returned by validate_catalog/inspect_catalog.
+select_model(catalog, request, today), select_route(catalog, request, today),
+session_observation(harness, owner, today). Selection never executes a model or reads a file.
+Catalog input is the version 1 or 2 payload returned by validate_catalog/inspect_catalog.
 The request supplies exact provider/id identities, current harness support, owner limits,
 requirements and a default; omitted economics cannot displace a suitable default.
 The caller observes harness support afresh for each invocation: harness.date must equal
@@ -338,8 +339,8 @@ def _context(request: dict[str, Any], today: date) -> SelectionContext:
 def _eligible_models(catalog: dict[str, Any], context: SelectionContext
                      ) -> tuple[dict[Identity, dict[str, Any]], list[dict[str, Any]]]:
     if (not isinstance(catalog, dict) or type(catalog.get("schema_version")) is not int
-            or catalog["schema_version"] != 1 or not isinstance(catalog.get("models"), list)):
-        raise ValueError("catalog: expected a validated schema-version-1 payload")
+            or catalog["schema_version"] not in (1, 2) or not isinstance(catalog.get("models"), list)):
+        raise ValueError("catalog: expected a validated version 1 or 2 payload")
     eligible: dict[Identity, dict[str, Any]] = {}
     excluded = []
     seen: set[Identity] = set()
@@ -369,9 +370,9 @@ def _report(context: SelectionContext, eligible: dict[Identity, dict[str, Any]],
             "reasons": [], "evidence": [], "uncertainty": []}
 
 
-def _provisional_fallback(catalog: dict[str, Any], context: SelectionContext) -> tuple[list[str], list[str]]:
+def _provisional_fallback(catalog: dict[str, Any], context: SelectionContext,
+                          fallback: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Separate unknown evidence from observed contradictions for a configured fallback."""
-    fallback = context.request["recommendation_fallback"]
     key = _identity(fallback["model"])
     blocked: list[str] = []
     unknown: list[str] = []
@@ -424,7 +425,7 @@ def select_model(catalog: dict[str, Any], request: dict[str, Any], today: date) 
     report = _report(context, eligible, excluded)
     if not eligible:
         if "recommendation_fallback" in request:
-            blocked, unknown = _provisional_fallback(catalog, context)
+            blocked, unknown = _provisional_fallback(catalog, context, request["recommendation_fallback"])
             if not blocked:
                 fallback = request["recommendation_fallback"]
                 report.update(status="selected", selected=dict(fallback["model"]),
@@ -444,4 +445,192 @@ def select_model(catalog: dict[str, Any], request: dict[str, Any], today: date) 
                   reasons=[f"{retained}; all eligibility constraints were checked before economics."
                            if selected == baseline else "Qualified comparable total-cost intervals justify this recommendation."],
                   evidence=[request["harness"]["reference"], eligible[selected]["capability_evidence"]["reference"], *references])
+    return report
+
+
+def _live_provider(harness: Any, today: date) -> str:
+    if not isinstance(harness, dict) or harness.get("provider") not in ("openai", "anthropic"):
+        raise ValueError("harness.provider: current provider unknown")
+    _text(harness.get("reference"), "harness.reference")
+    if _date(harness.get("date"), today, "harness.date") != today:
+        raise ValueError("harness.date: observe the current invocation again")
+    return harness["provider"]
+
+
+def session_observation(harness: dict[str, Any], owner: dict[str, Any], today: date) -> dict[str, Any]:
+    """Validate today's inherited route independently of any named recommendation."""
+    provider = _live_provider(harness, today)
+    route = harness.get("session_default")
+    if not isinstance(route, dict):
+        raise ValueError("session_default: no current route observation")
+    for field in ("supported", "permitted"):
+        if route.get(field) is not True:
+            reason = "denied" if route.get(field) is False else "unknown"
+            raise ValueError(f"session_default.{field}: {reason}")
+    reference = _text(route.get("route_observation"), "session_default.route_observation")
+    if "observed_default" not in route:
+        raise ValueError("session_default.observed_default: missing field")
+    observed = route["observed_default"]
+    _object(owner, {"allowed_models", "excluded_models"}, "owner")
+    allowed = None if owner["allowed_models"] is None else _identity_list(owner["allowed_models"])
+    excluded = _identity_list(owner["excluded_models"])
+    if observed is None:
+        if allowed is not None or excluded:
+            raise ValueError("session_default.observed_default: identity needed for owner restrictions")
+    else:
+        key = _identity(observed)
+        if key[0] != provider or key in excluded or (allowed is not None and key not in allowed):
+            raise ValueError("session_default.observed_default: provider mismatch or owner restriction")
+    return {"provider": provider, "route_observation": reference, "observation_date": today.isoformat(),
+            "observed_default": dict(observed) if observed else None}
+
+
+def _profile_choices(section: Any, score: int, provider: str | None) -> list[dict[str, Any]]:
+    if not isinstance(section, dict) or set(section) not in ({"default"}, {"default", "profiles"}):
+        raise ValueError("expected default and optional profiles")
+    profiles = section.get("profiles", {})
+    if not isinstance(profiles, dict) or set(profiles) - set("12345"):
+        raise ValueError("expected profiles keyed by 1 through 5")
+    for choice in [section["default"], *profiles.values()]:
+        _object(choice, {"model", "reasoning_effort"}, "choice")
+        key = _identity(choice["model"])
+        if provider and provider != key[0]:
+            raise ValueError("model provider differs from its section")
+        _text(choice["reasoning_effort"], "reasoning_effort")
+    return ([profiles[str(score)]] if str(score) in profiles else []) + [section["default"]]
+
+
+def _configured(config: Any, provider: str, context: SelectionContext,
+                reasons: list[str]) -> list[dict[str, Any]]:
+    if not isinstance(config, dict) or not config or set(config) - {"providers", "default", "profiles"}:
+        reasons.append("fallback: missing or invalid document")
+        return []
+    providers = config.get("providers", {})
+    if not isinstance(providers, dict) or set(providers) - {"anthropic", "openai"}:
+        reasons.append("fallback: invalid providers or unknown provider key")
+        return []
+    choices = []
+    for name, section in providers.items():
+        try:
+            matches = _profile_choices(section, context.request["scores"]["C"], name)
+            if name == provider:
+                choices = matches
+        except ValueError as error:
+            reasons.append(f"fallback {name}: {error}")
+    legacy = {k: v for k, v in config.items() if k != "providers"}
+    if legacy:
+        try:
+            matches = _profile_choices(legacy, context.floor, None)
+            if provider not in providers:
+                choices = [item for item in matches if item["model"]["provider"] == provider]
+        except ValueError as error:
+            reasons.append(f"fallback legacy: {error}")
+    return choices
+
+
+def _automatic_inputs(request: dict[str, Any], provider: str, today: date
+                      ) -> tuple[SelectionContext, dict[Identity, list[str]]]:
+    if set(request) - REQUEST_KEYS - {"fallback_config", "reasoning_effort"}:
+        raise ValueError("unexpected automatic request fields; use explicit resolution for named requests")
+    base = {k: v for k, v in request.items() if k in REQUEST_KEYS}
+    harness = request["harness"]
+    rows = harness.get("models", [])
+    if not isinstance(rows, list):
+        raise ValueError("harness.models: expected an array")
+    models = []
+    efforts = {}
+    for raw in rows:
+        if not isinstance(raw, dict):
+            raise ValueError("invalid harness model")
+        key = _identity({"provider": raw.get("provider"), "id": raw.get("id")})
+        if key[0] != provider:
+            continue
+        model = dict(raw)
+        levels = model.pop("efforts", None)
+        efforts[key] = (levels if isinstance(levels, list) and
+                        all(isinstance(v, str) and v.strip() and v.isprintable() for v in levels) else [])
+        model.setdefault("tools", None)
+        model.setdefault("context_window", None)
+        model.setdefault("availability", "unknown")
+        models.append(model)
+    base["harness"] = {"reference": harness["reference"], "date": harness["date"], "models": models}
+    return _context(base, today), efforts
+
+
+def _automatic_named(catalog: dict[str, Any], request: dict[str, Any], report: dict[str, Any],
+                     today: date) -> bool:
+    provider = report["provider"]
+    context, efforts = _automatic_inputs(request, provider, today)
+    choices = _configured(request.get("fallback_config"), provider, context, report["reasons"])
+    effort = request.get("reasoning_effort")
+    supported = [row for key, row in context.snapshot.items() if effort in efforts[key]]
+    base = context.request
+    verified = select_model(catalog, dict(base, harness=dict(base["harness"], models=supported)), today)
+    if verified["status"] == "selected":
+        report.update(status="selected", kind="verified-model", confidence="verified",
+                      model=verified["selected"], effort=effort, evidence=verified["evidence"])
+        report["reasons"].extend(verified["reasons"])
+        report["unknowns"].extend(verified["uncertainty"])
+        return True
+    report["reasons"].append("No verified candidate with current support and requested effort")
+    if not supported:
+        report["unknowns"].append("verified-effort-support-unconfirmed")
+    return _configured_route(catalog, context, efforts, choices, report)
+
+
+def _configured_route(catalog: dict[str, Any], context: SelectionContext, efforts: dict[Identity, list[str]],
+                      choices: list[dict[str, Any]], report: dict[str, Any]) -> bool:
+    for choice in choices:
+        key = _identity(choice["model"])
+        actual = context.snapshot.get(key)
+        blocked, unknown = _provisional_fallback(catalog, context, choice)
+        if not actual or actual["availability"] != "available":
+            blocked.append("current-support-unknown-or-unavailable")
+        elif actual["context_window"] is None or (context.requirements["tools"] and actual["tools"] is None):
+            blocked.append("current-context-or-tools-unknown")
+        if choice["reasoning_effort"] not in efforts.get(key, []):
+            blocked.append("effort-unsupported-or-unknown")
+        if context.request["hard_constraints"] and "quality-unknown" in unknown:
+            blocked.append("hard-quality-proof-required")
+        unknown.extend(reason for reason in blocked if "unknown" in reason)
+        report["unknowns"].extend(f"{key[1]}: {reason}" for reason in unknown)
+        if blocked:
+            report["reasons"].append(f"{key[1]}: {', '.join(blocked)}")
+            continue
+        report.update(status="selected", kind="configured-fallback", model=_display(key),
+                      effort=choice["reasoning_effort"])
+        report["reasons"].append("Configured choice with current request support")
+        report["unknowns"].append("cost-quality-optimality-unverified")
+        return True
+    return False
+
+
+def select_route(catalog: dict[str, Any] | None, request: dict[str, Any], today: date) -> dict[str, Any]:
+    """Select an automatic route from a validated catalog or None and fresh invocation evidence.
+
+    Extend the ordinary request with harness.provider, per-model efforts, optional
+    harness.session_default and optional fallback_config. reasoning_effort applies
+    to verified candidates. Configured profiles supply their own effort instead.
+    """
+    report: dict[str, Any] = {"status": "stopped", "provider": None, "kind": None,
+                              "model": None, "effort": None, "confidence": "preliminary",
+                              "reasons": [], "unknowns": [], "evidence": []}
+    try:
+        harness = request.get("harness") if isinstance(request, dict) else None
+        report["provider"] = _live_provider(harness, today)
+        report["evidence"].append(harness["reference"])
+        if catalog is None:
+            catalog = {"schema_version": 1, "models": []}
+            report["unknowns"].append("catalog-unavailable")
+        if _automatic_named(catalog, request, report, today):
+            return report
+        observation = session_observation(harness, request["owner"], today)
+        report.update(observation, status="selected", kind="session-default")
+        report["evidence"].append(observation["route_observation"])
+        report["unknowns"].extend(["inherited-effort", "quality-unknown"])
+        if observation["observed_default"] is None:
+            report["unknowns"].append("default-identity-unknown")
+        report["reasons"].append("Observed permitted session route")
+    except ValueError as error:
+        report["reasons"].append(str(error))
     return report
