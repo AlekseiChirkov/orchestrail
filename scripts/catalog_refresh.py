@@ -39,8 +39,8 @@ def _launch(path: Path, descriptor: int, catalog: dict) -> None:
     digest = hashlib.sha256(original).hexdigest()
     if _reason(marker):
         marker.unlink()
-    with marker.open("xb") as stream:
-        stream.write(PENDING)
+    # A killed or failed write must never reserve the marker name with partial bytes.
+    CATALOG["_publish_catalog"](marker, PENDING, replace=False, errors=[])
     # Transfer only the directory lock. It remains held through exec and is
     # automatically released even if the worker is killed before publication.
     subprocess.Popen([sys.executable, "-IB", str(Path(__file__).resolve()), "--allow-network",
