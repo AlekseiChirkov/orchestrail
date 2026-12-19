@@ -1,0 +1,21 @@
+scripts/model-catalog.py
+  s_bc9375b2ca06d0::t_b746e514a61111 5-6,392-394,403-404,469-489,500-502,521
+scripts/model_selection.py
+  s_bc9375b2ca06d0::t_18c74a7bb62d0d 4-6,342-343,373-374,428,449-636
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a67a7da79ecd062c93a0ccdf5fb51df980a5fdc4",
+  "prompts": {},
+  "sessions": {
+    "s_bc9375b2ca06d0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f41-6400-78d2-9fb1-bc2754292952",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
