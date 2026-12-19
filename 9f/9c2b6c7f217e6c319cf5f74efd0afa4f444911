@@ -1,0 +1,29 @@
+scripts/catalog_sources.json
+  s_65cbc7822b0ec3::t_2a3f8312b753f4 1-14
+scripts/catalog_sources.py
+  s_b09b9b1cc49342::t_07b74236662cb8 1-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f9c2b6c7f217e6c319cf5f74efd0afa4f444911",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_b09b9b1cc49342": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f2e-4c36-7a71-94dd-f7ab195c4bf5",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
