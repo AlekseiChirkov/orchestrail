@@ -141,6 +141,21 @@ class CandidateTests(unittest.TestCase):
             with self.subTest(url=url, final=final, body=body), self.assertRaisesRegex(ValueError, r"\S"):
                 self.sources["build_candidate"](TODAY, self.installed, fetch=fetch)
 
+    def test_release_cannot_inherit_another_date(self) -> None:
+        for url, original, replacements in (
+            (self.openai, '<div data-variant="outline">Mar 5</div>',
+             ("", "<h4>March 5, 2033</h4>", '<div data-variant="date">Mar 32</div>')),
+            (self.claude, "<h3>February 5, 2026</h3>",
+             ("", "<h4>February 5, 2033</h4>")),
+        ):
+            page = self.pages[url]
+            for replacement in replacements:
+                with self.subTest(url=url, replacement=replacement):
+                    self.pages[url] = page.replace(original, replacement)
+                    with self.assertRaisesRegex(ValueError, r"\S"):
+                        self.sources["build_candidate"](TODAY, self.installed, fetch=self.fetch)
+            self.pages[url] = page
+
     def test_failed_quality(self) -> None:
         independent = "https://independent.invalid/scores.json"
         requested = []
