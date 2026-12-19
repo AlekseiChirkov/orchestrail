@@ -65,13 +65,18 @@ class _Releases(HTMLParser):
             raise ValueError("unregistered parser")
         self.rules = rules
         self.dates: dict[str, str] = {}
+        self.group = "li" if self.claude else "p"
+        self.group_day = ""
         self.month = self.year = self.day = ""
         self.tag = self.text = self.href = self.previous = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
-        if tag in ("h2", "h3"):
-            self.month = self.year = self.day = ""
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self.month = self.year = self.day = self.group_day = ""
+        if tag == self.group:
+            # Multiple links can share a launch paragraph, never its successor.
+            self.group_day, self.day = self.day, ""
         if tag in ("h3", "a") or (tag == "div" and attributes.get("data-variant") == "outline"):
             self.tag, self.text = tag, ""
             self.href = attributes.get("href") or ""
@@ -85,6 +90,8 @@ class _Releases(HTMLParser):
             self.previous = data.strip()
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == self.group:
+            self.group_day = ""
         if not self.tag or tag != self.tag:
             return
         self.tag = ""
@@ -103,7 +110,9 @@ class _Releases(HTMLParser):
             release = self.claude or re.search(r"\breleased$", self.previous, re.I)
             self.previous = ""
             if key in self.rules and release:
-                stamp = date(int(self.year), MONTHS.index(self.month) + 1, int(self.day)).isoformat()
+                if not self.group_day:
+                    raise ValueError("missing date for release group")
+                stamp = date(int(self.year), MONTHS.index(self.month) + 1, int(self.group_day)).isoformat()
                 if key in self.dates:
                     raise ValueError("ambiguous release")
                 self.dates[key] = stamp
