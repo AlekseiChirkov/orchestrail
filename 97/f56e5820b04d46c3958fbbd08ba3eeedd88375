@@ -1,0 +1,19 @@
+tests/model-workflow.py
+  s_51c49991814e3f::t_41befef669da53 644-653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97f56e5820b04d46c3958fbbd08ba3eeedd88375",
+  "prompts": {},
+  "sessions": {
+    "s_51c49991814e3f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f57-4525-73e1-855d-386eec44da63",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
