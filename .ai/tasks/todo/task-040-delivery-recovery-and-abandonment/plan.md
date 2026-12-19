@@ -5,7 +5,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------| --- | --- |
 | T-01 | Discover unresolved deliveries | failing report tests → read-only listing → exclusion messages → pre-bind action | — | reviewed | claude-sonnet-5-5 |  |
-| T-02 | Abandonment disposition | failing record tests → schema and validation → atomic abandon → exclusion and replay | T-01 | not-started | claude-sonnet-5-5 |  |
+| T-02 | Abandonment disposition | failing record tests → schema and validation → atomic abandon → exclusion and replay | T-01 | reviewed | claude-sonnet-5-5 |  |
 | T-03 | Recovery lease and effect reconciliation | failing lease tests → recovery binding → effect reconciliation → structured blocker | T-02 | not-started | claude-sonnet-5-5 |  |
 | T-04 | Integrated change evidence | failing evidence tests → PR and ancestry proof → moved-path binding → deleted-branch rule | T-03 | not-started | claude-sonnet-5-5 |  |
 | T-05 | Recovery session and continuation | failing dispatcher tests → recover, abandon, recheck actions → authorization → continuation | T-04 | not-started | claude-sonnet-5-5 |  |

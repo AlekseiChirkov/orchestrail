@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -19,6 +20,9 @@ from finalization_support import Refusal, field, safe_path, text
 
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
 RECORD_LIMIT = 4 * 1024 * 1024
+REASON_LIMIT = 1000
+RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 ORIGIN = re.compile(
     r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
@@ -188,11 +192,15 @@ class Binding:
     original_digest: str
     original_blob: str | None
     repository_id: int | None = None
+    run: str | None = None
 
     @property
     def identity(self) -> dict[str, str | int | None]:
-        return {"origin": self.origin, "repository_id": self.repository_id,
-                "spec": self.spec, "base": self.base}
+        value = {"origin": self.origin, "repository_id": self.repository_id,
+                 "spec": self.spec, "base": self.base}
+        if self.run is not None:
+            value["run"] = self.run
+        return value
 
     @property
     def key(self) -> str:
@@ -234,9 +242,11 @@ def upstream_tip(root: Path, base: str) -> str:
 
 def bind(
     work: Path, spec: str | Path, base: str, origin: str, authoritative_tip: str,
-    *, repository_id: int | None = None,
+    *, repository_id: int | None = None, run: str | None = None,
 ) -> Binding:
     """Verify fresh local inputs against the origin and tip established by the host."""
+    if run is not None and (not isinstance(run, str) or not RUN.fullmatch(run)):
+        raise Blocked("delivery run identity is invalid")
     root, common_dir, configured_origin = repository(work, origin)
     path, relative = specification(root, spec)
     check_spec(path)
@@ -262,7 +272,7 @@ def bind(
             raise Blocked("invalid starting spec index entry")
     if repository_id is not None and (type(repository_id) is not int or repository_id <= 0):
         raise Blocked("authoritative repository ID is invalid")
-    return Binding(root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id)
+    return Binding(root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id, run)
 
 
 def reviewed_draft(binding: Binding, digest: str) -> tuple[str, ...]:
@@ -354,7 +364,51 @@ def load_record(path: Path) -> dict[str, Any]:
             or value.get("stage") not in STAGES or not isinstance(value.get("receipts"), list)
             or not isinstance(value.get("identity"), dict) or "intent" not in value):
         raise Blocked(f"invalid delivery record: {path.name}")
+    if "abandonment" in value:
+        try:
+            check_abandonment(value)
+        except (Blocked, TypeError, ValueError) as error:
+            raise Blocked(f"invalid delivery record: {path.name}") from error
     return value
+
+
+def record_digest(record: dict[str, Any]) -> str:
+    """Digest the canonical record bytes, excluding the terminal disposition."""
+    body = {name: item for name, item in record.items() if name != "abandonment"}
+    data = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def check_reason(reason: Any) -> str:
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > REASON_LIMIT:
+        raise Blocked("abandonment reason must be nonempty text within the length limit")
+    return reason
+
+
+def check_evidence(evidence: Any) -> dict[str, list[str]]:
+    if (not isinstance(evidence, dict) or set(evidence) != {"references", "gaps"}
+            or any(not isinstance(rows, list) or any(not isinstance(row, str) or not row.strip() for row in rows)
+                   for rows in evidence.values())):
+        raise Blocked("abandonment evidence must list references and gaps as nonempty text")
+    return {name: list(rows) for name, rows in evidence.items()}
+
+
+def check_confirmation(record: dict[str, Any], reason: str, confirmation: Any) -> None:
+    expected = {"action": "abandon", "record_digest": record_digest(record), "reason": reason}
+    if confirmation != expected:
+        raise Blocked("abandonment confirmation does not match the exact record digest and reason")
+
+
+def check_abandonment(record: dict[str, Any]) -> None:
+    value = record["abandonment"]
+    keys = {"schema_version", "identity", "record_digest", "reason", "abandoned_at", "confirmation", "evidence"}
+    if (not isinstance(value, dict) or set(value) != keys or value["schema_version"] != 1
+            or value["identity"] != record["identity"] or value["record_digest"] != record_digest(record)
+            or not isinstance(value["abandoned_at"], str) or not TIMESTAMP.fullmatch(value["abandoned_at"])):
+        raise Blocked("invalid abandonment disposition")
+    check_reason(value["reason"])
+    check_confirmation(record, value["reason"], value["confirmation"])
+    check_evidence(value["evidence"])
 
 
 def unresolved_deliveries(common_dir: Path) -> list[dict[str, Any]]:
@@ -373,7 +427,7 @@ def unresolved_deliveries(common_dir: Path) -> list[dict[str, Any]]:
             raise Blocked(f"delivery record identity differs from its filename: {path.name}")
         effects = record.get("pending_provider_effects") or {}
         intent = record["intent"]
-        if intent is None and not effects:
+        if "abandonment" in record or intent is None and not effects:
             continue
         entries.append({
             "identity": {name: identity.get(name) for name in ("spec", "base", "origin", "repository_id")},
@@ -456,6 +510,10 @@ def resume(
         current = value.get("spec_current") or interrupted_spec_archive(root, value) or original
         if relative in {original, current}:
             candidates.append((path, value, current))
+    live = [row for row in candidates if "abandonment" not in row[1]]
+    if not live and candidates:
+        raise Blocked("the delivery for this spec was abandoned and cannot be resumed")
+    candidates = live
     if len(candidates) != 1:
         raise Blocked("no unique delivery binding for the requested spec")
     path, value, current_path = candidates[0]
@@ -469,6 +527,7 @@ def resume(
     binding = Binding(
         root, common_dir, configured_origin, identity["spec"], base,
         value["starting_tip"], value["original_digest"], value["original_blob"], repository_id,
+        identity.get("run"),
     )
     if path.name != f"{binding.key}.json":
         raise Blocked("delivery record filename differs from its immutable binding")
@@ -511,6 +570,8 @@ class WriterLease:
     def require_resolved(self) -> None:
         for path in self.directory.glob("*.json"):
             record = load_record(path)
+            if "abandonment" in record:
+                continue
             if record['intent'] is not None or record.get('pending_provider_effects'):
                 raise Blocked("delivery has an unresolved operation in the Git common directory"
                               + first_blocker(self.directory.parent))
@@ -519,9 +580,10 @@ class WriterLease:
 class Lease(WriterLease):
     """Persist exact stage intents while holding the shared writer lease."""
 
-    def __init__(self, binding: Binding) -> None:
+    def __init__(self, binding: Binding, *, allow_abandoned: bool = False) -> None:
         super().__init__(binding.common_dir)
         self.binding = binding
+        self.allow_abandoned = allow_abandoned
         self.path = self.directory / f"{binding.key}.json"
 
     def __enter__(self) -> Self:
@@ -531,13 +593,16 @@ class Lease(WriterLease):
                 if path == self.path:
                     continue
                 record = load_record(path)
+                if "abandonment" in record:
+                    continue
                 if self.binding.spec in {record["identity"].get("spec"), record.get("spec_current")}:
                     raise Blocked("spec already belongs to a delivery with a different target or origin")
                 if record["intent"] is not None or record.get("pending_provider_effects"):
                     raise Blocked("another delivery has an unresolved operation"
                                   + first_blocker(self.directory.parent, self.path.name))
             if self.path.exists():
-                self.read()
+                if "abandonment" in self.read() and not self.allow_abandoned:
+                    raise Blocked("this delivery was abandoned; a later run needs a distinct run identity")
             else:
                 self.write({
                     "schema_version": 1,
@@ -567,6 +632,8 @@ class Lease(WriterLease):
     def write(self, value: dict[str, Any]) -> None:
         if self.descriptor is None:
             raise Blocked("delivery lease is not active")
+        if self.path.exists() and "abandonment" in load_record(self.path):
+            raise Blocked("an abandoned delivery is terminal and cannot be overwritten")
         temporary = None
         try:
             with tempfile.NamedTemporaryFile("w", dir=self.directory, delete=False) as stream:
@@ -666,3 +733,26 @@ class Lease(WriterLease):
         current["pending_provider_effects"] = {}
         current["provider_retry_deadlines"] = {}
         self.write(current)
+
+    def abandon(
+        self, reason: str, confirmation: dict[str, Any] | None, *, evidence: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist the terminal disposition for the exact record, or replay the durable one."""
+        current = self.read()
+        check_reason(reason)
+        stored = current.get("abandonment")
+        if stored is not None:
+            if reason != stored["reason"] or confirmation != stored["confirmation"]:
+                raise Blocked("delivery is already abandoned with a different reason or confirmation")
+            return stored
+        check_confirmation(current, reason, confirmation)
+        gathered = check_evidence({"references": [], "gaps": []} if evidence is None else evidence)
+        if current.get("pending_provider_effects"):
+            raise Blocked("a pending provider effect blocks abandonment until it is reconciled")
+        disposition = {
+            "schema_version": 1, "identity": current["identity"], "record_digest": record_digest(current),
+            "reason": reason, "abandoned_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "confirmation": confirmation, "evidence": gathered,
+        }
+        self.write({**current, "abandonment": disposition})
+        return disposition
