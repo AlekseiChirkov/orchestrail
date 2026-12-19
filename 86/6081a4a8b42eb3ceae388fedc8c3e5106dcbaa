@@ -1,0 +1,21 @@
+scripts/catalog_refresh.py
+  s_65cbc7822b0ec3::t_f15eacc08ad7dd 1-139
+scripts/model-catalog.py
+  s_65cbc7822b0ec3::t_af0903e0b8d7ca 2,10-11,27,254,260,265-266,276-277,298,310,377,383-386,399-402,465-472,485
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "866081a4a8b42eb3ceae388fedc8c3e5106dcbaa",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
