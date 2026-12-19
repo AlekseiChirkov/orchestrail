@@ -1,0 +1,19 @@
+tests/model-selection.py
+  s_bc9375b2ca06d0::t_7e4af7c7c39a2b 482-635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb446cb7a1fb491aab6eca7ea946009b8ca9a240",
+  "prompts": {},
+  "sessions": {
+    "s_bc9375b2ca06d0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f41-6400-78d2-9fb1-bc2754292952",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
