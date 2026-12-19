@@ -1,0 +1,29 @@
+.ai/adr/0051-task-041-provider-aware-selection.md
+  s_65cbc7822b0ec3::t_c0bc9cc93f5f59 5,14,27,44-45,60-61,80,85
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_49ef3324f0354b 27,63
+.ai/context/environment.md
+  s_65cbc7822b0ec3::t_7a4375f8b5af99 63-64
+.ai/context/integrations.md
+  s_65cbc7822b0ec3::t_c5dd64df962c83 10-13
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_541ce13bb22152 273-276,278-280
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_1c29f791421150 289,350-354,359-360,364-365,379-382,390,392-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94bff795cc398bf40bafcbb5b8f72d3941af353b",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
