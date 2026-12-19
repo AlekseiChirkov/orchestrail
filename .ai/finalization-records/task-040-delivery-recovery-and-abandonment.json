@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "2474cb103a15880f4db804b237ab3fc37b75480c3ddff75641e56976275d1f38",
+  "origin": "finish",
+  "recorded_at": "2026-12-19T04:53:41.024756+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "task-040-delivery-recovery-and-abandonment"
+}
