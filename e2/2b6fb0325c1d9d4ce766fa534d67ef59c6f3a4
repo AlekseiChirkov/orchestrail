@@ -1,0 +1,19 @@
+scripts/catalog_refresh.py
+  s_8c7b1741078b08::t_8bee51ded06429 42-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e22b6fb0325c1d9d4ce766fa534d67ef59c6f3a4",
+  "prompts": {},
+  "sessions": {
+    "s_8c7b1741078b08": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f39-98ab-7cc2-89d9-ca3f65f1c475",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
