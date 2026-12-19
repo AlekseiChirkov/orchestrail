@@ -6,6 +6,8 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+- [041-provider-aware-model-selection](../tasks/todo/041-provider-aware-model-selection/state.md) | phase: discovery | status: complete | note: plan ready, 8 subtasks
+
 - [Risk-based testing methods](../specs/038-testing-method-integration.md) | status: specified | note: project opt-in, candidate-bound acceptance and an InvestAI comparison are specified. Implementation is pending.
 
 

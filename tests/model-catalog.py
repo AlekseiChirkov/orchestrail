@@ -73,6 +73,20 @@ def fixture_markdown(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def sourced_payload() -> dict[str, Any]:
+    """Bind fictional rows to registered document formats without network access."""
+    urls = {"anthropic": "https://platform.claude.com/docs/en/release-notes/overview",
+            "openai": "https://developers.openai.com/api/docs/changelog"}
+    payload = fixture_payload()
+    payload["schema_version"] = 2
+    for row in payload["models"]:
+        row.update(availability="unknown", capability_evidence=None,
+                   provider_source={"url": urls[row["provider"]],
+                                    "source_date": payload["evidence_date"],
+                                    "model_id": row["id"]})
+    return payload
+
+
 class CatalogContractTests(unittest.TestCase):
     def api(self) -> dict[str, Any]:
         self.assertTrue(HELPER.is_file(),
@@ -87,6 +101,52 @@ class CatalogContractTests(unittest.TestCase):
                            PYTHONDONTWRITEBYTECODE="1")
         return subprocess.run([sys.executable, str(HELPER), *args], text=True,
                               capture_output=True, env=environment, timeout=10)
+
+    def test_versions_preserve_table_and_evidence(self) -> None:
+        api = self.api()
+        legacy, current = fixture_payload(), sourced_payload()
+        for old, new in zip(legacy["models"], current["models"]):
+            new.update(old)
+        for payload in (legacy, current):
+            markdown = fixture_markdown(payload)
+            self.assertEqual(api["validate_catalog"](markdown, TODAY), payload)
+            with self.assertRaisesRegex(api["CatalogError"], "tier table"):
+                api["validate_catalog"](markdown.replace("=unknown", "=1"), TODAY)
+        self.assertEqual(api["tier_rows"](legacy), api["tier_rows"](current))
+
+    def test_refresh_retains_provider_sources_without_quality_or_price(self) -> None:
+        api = self.api()
+        payload = sourced_payload()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.md"
+            candidate = path.with_name("candidate.md")
+            candidate.write_text(fixture_markdown(payload))
+            report = api["refresh_catalog"](path, candidate, TODAY)
+            self.assertTrue(report["refreshed"], report["errors"])
+            self.assertEqual(api["inspect_catalog"](path, TODAY)["catalog"], payload)
+
+    def test_invalid_provider_source_preserves_catalog(self) -> None:
+        api = self.api()
+        payload = sourced_payload()
+        row = payload["models"][-1]
+        source = row["provider_source"]
+        other = payload["models"][0]["provider_source"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.md"
+            candidate = path.with_name("candidate.md")
+            original = fixture_markdown(fixture_payload(1)).encode()
+            path.write_bytes(original)
+            for change in (None, {}, {"parser": "unregistered"}, {"url": other["url"]},
+                           {"url": source["url"] + "?mirror"}, {"url": []},
+                           {"model_id": other["model_id"]}, {"source_date": "invalid"},
+                           {"source_date": (TODAY + timedelta(days=1)).isoformat()}):
+                with self.subTest(change=change):
+                    row["provider_source"] = {**source, **change} if change else change
+                    candidate.write_text(fixture_markdown(payload))
+                    report = api["refresh_catalog"](path, candidate, TODAY)
+                    self.assertFalse(report["refreshed"])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertIn("provider_source", " ".join(report["errors"]))
 
     def test_catalog_age_boundaries_report_exact_usable_statuses(self) -> None:
         api = self.api()

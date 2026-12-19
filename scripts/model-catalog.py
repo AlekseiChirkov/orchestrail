@@ -14,6 +14,7 @@ Schema version 1 has refreshed/evidence_date dates and exact model entries. A no
 capability_evidence is an independently source-supported ordinal quality rating 1..5,
 never a probability or a price-derived judgment. Uncalibrated/unknown capability is
 null. price_snapshot references a separate owner's price evidence; no ledger is kept.
+Version 2 adds a provider_source per row, independent of price and quality.
 The human tier table is derived from this single structured payload.
 """
 from __future__ import annotations
@@ -36,6 +37,13 @@ from typing import Any
 TIERS = ("light", "standard", "frontier")
 TRAITS = ("creative", "heavy-reasoning", "mechanical")
 PROVIDERS = ("anthropic", "openai")
+# Each exact document URL selects one parser. Catalog rows cannot supply a parser.
+PROVIDER_SOURCES = {
+    "anthropic": {"url": "https://platform.claude.com/docs/en/release-notes/overview",
+                  "parser": "anthropic-release-notes"},
+    "openai": {"url": "https://developers.openai.com/api/docs/changelog",
+               "parser": "openai-changelog"},
+}
 AVAILABILITY = ("available", "unavailable", "unknown")
 TABLE_HEADER = "| tier | anthropic model id | openai model id | relative cost |"
 PAYLOAD_KEYS = {"schema_version", "refreshed", "evidence_date", "models"}
@@ -100,13 +108,24 @@ def _evidence(value: Any, ceiling: date, kind: str) -> None:
         raise CatalogError("price_snapshot.relative_cost: expected a finite positive number")
 
 
-def _validate_models(value: Any, evidence_date: date) -> list[dict[str, Any]]:
+def _provider_source(model: dict[str, Any], ceiling: date) -> None:
+    source = _object(model["provider_source"], {"url", "source_date", "model_id"},
+                     "provider_source")
+    if source["url"] != PROVIDER_SOURCES[model["provider"]]["url"]:
+        raise CatalogError("provider_source.url: unregistered document for this provider")
+    if source["model_id"] != model["id"]:
+        raise CatalogError("provider_source.model_id: does not match model.id")
+    _date(source["source_date"], ceiling, "provider_source.source_date")
+
+
+def _validate_models(value: Any, evidence_date: date, version: int) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not value:
         raise CatalogError("models: expected a nonempty array")
     identities: set[tuple[str, str]] = set()
     seen_tiers: set[str] = set()
+    keys = MODEL_KEYS if version == 1 else MODEL_KEYS | {"provider_source"}
     for raw in value:
-        model = _object(raw, MODEL_KEYS, "model")
+        model = _object(raw, keys, "model")
         provider = _enum(model["provider"], PROVIDERS, "model.provider")
         identity = model["id"]
         if not isinstance(identity, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", identity):
@@ -114,6 +133,8 @@ def _validate_models(value: Any, evidence_date: date) -> list[dict[str, Any]]:
         if (provider, identity) in identities:
             raise CatalogError("models: duplicate provider/model identity")
         identities.add((provider, identity))
+        if version == 2:
+            _provider_source(model, evidence_date)
         seen_tiers.add(_enum(model["tier"], TIERS, "model.tier"))
         _enum(model["availability"], AVAILABILITY, "model.availability")
         context = model["context_window"]
@@ -192,11 +213,12 @@ def validate_catalog(markdown: str, today: date) -> dict[str, Any]:
     except (ValueError, RecursionError) as error:
         raise CatalogError(f"catalog: invalid JSON payload ({error})") from error
     catalog = _object(decoded, PAYLOAD_KEYS, "catalog")
-    if type(catalog["schema_version"]) is not int or catalog["schema_version"] != 1:
-        raise CatalogError("schema_version: unsupported version; expected integer 1")
+    version = catalog["schema_version"]
+    if type(version) is not int or version not in (1, 2):
+        raise CatalogError("schema_version: unsupported version; expected integer 1 or 2")
     refreshed = _date(catalog["refreshed"], today, "refreshed")
     evidence_date = _date(catalog["evidence_date"], refreshed, "evidence_date")
-    _validate_models(catalog["models"], evidence_date)
+    _validate_models(catalog["models"], evidence_date, version)
     _validate_table(markdown, catalog)
     return catalog
 
