@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "quality_url": null,
+  "anthropic-release-notes": {
+    "launched Claude Haiku 4.5": ["claude-haiku-4-5-20251001", "light"],
+    "launched Claude Sonnet 4.6": ["claude-sonnet-4-6", "standard"],
+    "launched Claude Opus 4.6": ["claude-opus-4-6", "frontier"]
+  },
+  "openai-changelog": {
+    "/api/docs/models/gpt-5.4-mini": ["gpt-5.4-mini", "light"],
+    "/api/docs/models/gpt-5.4": ["gpt-5.4", "standard"],
+    "/api/docs/models/gpt-5.4-pro": ["gpt-5.4-pro", "frontier"]
+  }
+}
