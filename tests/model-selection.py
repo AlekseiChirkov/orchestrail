@@ -479,5 +479,159 @@ class SelectionContractTests(unittest.TestCase):
                 self.select(api, fixture_catalog(), request)
 
 
+def choice(name: str, provider: str = "openai") -> dict[str, Any]:
+    return {"model": identity(name, provider), "reasoning_effort": "high"}
+
+
+def automatic_request(provider: str = "openai") -> dict[str, Any]:
+    request = fixture_request()
+    request["reasoning_effort"] = "medium"
+    request["harness"]["provider"] = provider
+    for model in request["harness"]["models"]:
+        model.update(provider=provider, efforts=["medium", "high"])
+    return request
+
+
+def session() -> dict[str, Any]:
+    return {"supported": True, "permitted": True, "route_observation": "fixture:inherit",
+            "observed_default": None}
+
+
+class AutomaticSelectionTests(unittest.TestCase):
+    def route(self, request: dict[str, Any], catalog: dict[str, Any] | None = None) -> dict[str, Any]:
+        api = runpy.run_path(str(SELECTOR))
+        self.assertTrue(callable(api.get("select_route")), "missing automatic selection API")
+        before = deepcopy(request)
+        result = api["select_route"](catalog, request, TODAY)
+        self.assertEqual(request, before)
+        return result
+
+    def test_provider_precedence(self) -> None:
+        providers = {p: {"default": choice("fixture-small", p),
+                         "profiles": {"2": choice("fixture-middle", p)}}
+                     for p in ("openai", "anthropic")}
+        for provider in providers:
+            request = automatic_request(provider)
+            request["fallback_config"] = {"default": choice("fixture-strong", provider),
+                                          "providers": providers}
+            report = self.route(request)
+            self.assertEqual(report["kind"], "configured-fallback")
+            self.assertEqual(report["model"], identity("fixture-middle", provider))
+            self.assertEqual(report["effort"], "high")
+            self.assertEqual(report["confidence"], "preliminary")
+            self.assertIn("quality", str(report["unknowns"]))
+
+    def test_legacy_default(self) -> None:
+        request = automatic_request()
+        request["fallback_config"] = {"default": choice("fixture-small"),
+                                      "profiles": {"2": choice("fixture-strong", "anthropic")},
+                                      "providers": {"anthropic": {"default": choice("other", "anthropic")}}}
+        self.assertEqual(self.route(request)["model"], identity("fixture-small"))
+
+    def test_invalid_configuration(self) -> None:
+        request = automatic_request()
+        providers = {"openai": {"default": choice("fixture-small")}, "anthropic": {}}
+        request["fallback_config"] = {"providers": providers}
+        report = self.route(request)
+        self.assertEqual(report["model"], identity("fixture-small"))
+        self.assertIn("anthropic", str(report["reasons"]))
+        request["harness"]["session_default"] = session()
+        request["fallback_config"]["default"] = choice("fixture-middle")
+        for bad in ({"other": {}}, {"openai": {"default": choice("@session-default")}},
+                    {"openai": {"default": choice("other", "anthropic")}},
+                    {"openai": {"default": choice("fixture-small"), "profiles": {"6": {}}}}):
+            request["fallback_config"]["providers"] = {**providers, **bad}
+            report = self.route(request)
+            self.assertEqual(report["kind"], "session-default")
+            self.assertTrue(report["reasons"])
+
+    def test_route_restrictions(self) -> None:
+        request = automatic_request()
+        harness = request["harness"]
+        for override in ({}, {"session_default": dict(session(), supported=1)},
+                         {"session_default": dict(session(), permitted=False)},
+                         {"session_default": dict(session(), route_observation=" ")},
+                         {"provider": "unknown", "session_default": session()},
+                         {"date": "2031-01-01", "session_default": session()}):
+            report = self.route(dict(request, harness={**harness, **override}))
+            self.assertEqual(report["status"], "stopped")
+            self.assertTrue(report["reasons"])
+        request["owner"] = {"allowed_models": [identity("ok"), identity("blocked")],
+                            "excluded_models": [identity("blocked")]}
+        for observed in (None, identity("ok", "anthropic"), identity("blocked"), identity("other")):
+            harness["session_default"] = dict(session(), observed_default=observed)
+            self.assertEqual(self.route(request)["status"], "stopped")
+        harness["session_default"] = dict(session(), observed_default=identity("ok"))
+        self.assertEqual(self.route(request)["observed_default"], identity("ok"))
+
+    def test_verified_priority(self) -> None:
+        request = automatic_request()
+        request["fallback_config"] = {"default": choice("fixture-small")}
+        request["harness"]["models"][-1]["efforts"] = ["low"]
+        report = self.route(request, fixture_catalog())
+        self.assertEqual(report["kind"], "verified-model")
+        self.assertEqual(report["model"], identity("fixture-middle"))
+        self.assertEqual(report["effort"], "medium")
+
+    def test_required_support(self) -> None:
+        request = automatic_request()
+        request["fallback_config"] = {"default": choice("fixture-small"),
+                                      "profiles": {"2": choice("fixture-middle")}}
+        models = request["harness"]["models"]
+        models[1]["tools"] = None
+        self.assertEqual(self.route(request)["model"], identity("fixture-small"))
+        for field, value in (("efforts", []), ("context_window", None), ("tools", ["shell"]),
+                             ("availability", "unknown"), ("availability", "unavailable")):
+            original = models[0][field]
+            models[0][field] = value
+            self.assertEqual(self.route(request)["status"], "stopped")
+            models[0][field] = original
+        request["hard_constraints"] = ["security"]
+        self.assertEqual(self.route(request)["status"], "stopped")
+
+    def test_session_decision(self) -> None:
+        request = automatic_request()
+        request["fallback_config"] = {"default": choice("fixture-small")}
+        request["owner"]["excluded_models"] = [identity("fixture-small")]
+        request["harness"]["session_default"] = dict(session(), observed_default=identity("other"))
+        report = self.route(request)
+        self.assertEqual(report["status"], "selected")
+        self.assertEqual(report["kind"], "session-default")
+        self.assertEqual(report["provider"], "openai")
+        self.assertEqual(report["confidence"], "preliminary")
+        self.assertIsNone(report["model"])
+        self.assertIsNone(report["effort"])
+        self.assertEqual(report["route_observation"], "fixture:inherit")
+        self.assertEqual(report["observation_date"], TODAY.isoformat())
+        self.assertTrue(report["unknowns"])
+
+    def test_seed_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = automatic_request()
+            request["harness"]["session_default"] = session()
+            request_path, config = root / "request.json", root / "owner.json"
+            command = [sys.executable, "-IB", str(COMMAND), "--catalog", str(root / "catalog.md"),
+                       "--today", TODAY.isoformat(), "--initialize", "--auto-select", str(request_path),
+                       "--fallback-config", str(config)]
+            for content, kind in ((json.dumps({"default": choice("fixture-small")}), "configured-fallback"),
+                                  ("{", "session-default"), (None, "session-default")):
+                request_path.write_text(json.dumps(request))
+                if content is None:
+                    config.unlink()
+                else:
+                    config.write_text(content)
+                result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["kind"], kind)
+                self.assertEqual(report["confidence"], "preliminary")
+                self.assertTrue(report["unknowns"])
+                if kind == "session-default":
+                    self.assertIn("fallback", str(report["reasons"]))
+                self.assertEqual(config.read_text() if config.exists() else None, content)
+                self.assertTrue((root / "catalog.md").is_file())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

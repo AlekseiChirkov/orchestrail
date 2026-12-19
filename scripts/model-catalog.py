@@ -2,7 +2,8 @@
 """Validate and inspect an optional local Markdown catalog. Ordinary inspection is offline.
 
 CLI: model-catalog.py [--catalog PATH] [--today YYYY-MM-DD]
-                     [--initialize] [--refresh CANDIDATE | --select REQUEST.json]
+                     [--initialize] [--refresh CANDIDATE | --select REQUEST.json
+                      | --auto-select REQUEST.json [--fallback-config FILE]]
                      [--read-plan PLAN --provider anthropic|openai]
                      [--update-plan PLAN --updates UPDATES.json]
                      [--resolve-plan PLAN --provider PROVIDER --row ID --resolution REQUEST.json]
@@ -388,6 +389,9 @@ def _arguments(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
                            help="explicitly validate and atomically install this offline candidate")
     operation.add_argument("--select", type=Path, metavar="REQUEST.json",
                            help="recommend from explicit offline task and current harness evidence")
+    operation.add_argument("--auto-select", type=Path, metavar="REQUEST.json",
+                           help="rank verified, configured and inherited routes for the live provider")
+    parser.add_argument("--fallback-config", type=Path, help="read owner configuration for --auto-select")
     operation.add_argument("--read-plan", type=Path, metavar="PLAN", help="read compatible model columns")
     operation.add_argument("--update-plan", type=Path, metavar="PLAN", help="atomically apply explicit bulk updates")
     operation.add_argument("--resolve-plan", type=Path, metavar="PLAN", help="resolve one row without executing a model")
@@ -396,6 +400,8 @@ def _arguments(argv: list[str] | None) -> tuple[argparse.ArgumentParser, argpars
     parser.add_argument("--row", metavar="ID")
     parser.add_argument("--resolution", type=Path, metavar="REQUEST.json")
     arguments = parser.parse_args(argv)
+    if arguments.fallback_config and not arguments.auto_select:
+        parser.error("--fallback-config requires --auto-select")
     if arguments.allow_network and not arguments.workflow_lookup:
         parser.error("--allow-network requires --workflow-lookup")
     if arguments.workflow_lookup and (arguments.initialize or arguments.today is not None):
@@ -460,6 +466,27 @@ def _plan_operation(arguments: argparse.Namespace, today: date) -> dict[str, Any
         return {"status": "unavailable", "requested": None, "resolved": None, "actual": None, "errors": [str(error)]}
 
 
+def _automatic_selection(path: Path, arguments: argparse.Namespace, today: date) -> dict[str, Any]:
+    inspected = inspect_catalog(path, today)
+    try:
+        request = _read_json(arguments.auto_select)
+        if not isinstance(request, dict):
+            raise ValueError("automatic request: expected object")
+        if arguments.fallback_config:
+            if "fallback_config" in request:
+                raise ValueError("provide only one fallback configuration")
+            try:
+                request["fallback_config"] = _read_json(arguments.fallback_config)
+            except (OSError, ValueError, RecursionError):
+                request["fallback_config"] = None
+        selector = runpy.run_path(str(Path(__file__).with_name("model_selection.py")))
+        report = selector["select_route"](inspected.get("catalog"), request, today)
+    except (OSError, ValueError, RecursionError) as error:
+        return {"status": "stopped", "reasons": [str(error)], "model": None, "effort": None}
+    report.update(catalog_status=inspected["status"], errors=inspected["errors"], notice=inspected["notice"])
+    return report
+
+
 def _catalog_operation(arguments: argparse.Namespace, today: date) -> tuple[dict[str, Any], bool]:
     path = arguments.catalog or default_catalog_path()
     if arguments.workflow_lookup:
@@ -470,6 +497,9 @@ def _catalog_operation(arguments: argparse.Namespace, today: date) -> tuple[dict
         except (OSError, ImportError, ValueError, SyntaxError):
             report["background_refresh"] = "unavailable"
         return report, report["selection_available"]
+    if arguments.auto_select is not None:
+        report = _automatic_selection(path, arguments, today)
+        return report, report["status"] == "selected"
     if arguments.select is not None:
         report = select_catalog(path, arguments.select, today)
         return report, report["status"] == "selected"
@@ -488,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, CatalogError):
         parser.error("--today requires an ISO YYYY-MM-DD calendar date")
     initialization = initialize_catalog(arguments.catalog or default_catalog_path(), today) if arguments.initialize else None
-    if initialization is not None and not (arguments.select or arguments.resolve_plan):
+    if initialization is not None and not (arguments.select or arguments.auto_select or arguments.resolve_plan):
         report = initialization
         successful = report["selection_available"]
     elif any(getattr(arguments, name) is not None for name in ("read_plan", "update_plan", "resolve_plan")):
