@@ -143,14 +143,39 @@ class CandidateTests(unittest.TestCase):
 
     def test_failed_quality(self) -> None:
         independent = "https://independent.invalid/scores.json"
+        requested = []
 
         def fetch(url: str) -> tuple[str, bytes]:
+            requested.append(url)
+            if url == independent:
+                raise TimeoutError("outage")
+            return self.fetch(url)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in (HELPER, HELPER.with_name("catalog_sources.py")):
+                (root / path.name).write_bytes(path.read_bytes())
+            registry = json.loads(HELPER.with_name("catalog_sources.json").read_text(encoding="utf-8"))
+            registry["quality_url"] = independent
+            (root / "catalog_sources.json").write_text(json.dumps(registry), encoding="utf-8")
+            sources = runpy.run_path(str(root / "catalog_sources.py"))
+            with self.assertRaisesRegex(ValueError, "quality"):
+                sources["build_candidate"](TODAY, self.installed, fetch=fetch)
+            self.assertIn(independent, requested)
+
+    def test_unregistered_quality_is_never_requested(self) -> None:
+        independent = "https://unregistered.invalid/scores.json"
+        requested = []
+
+        def fetch(url: str) -> tuple[str, bytes]:
+            requested.append(url)
             if url == independent:
                 raise TimeoutError("outage")
             return self.fetch(url)
 
         with self.assertRaisesRegex(ValueError, "quality"):
             self.sources["build_candidate"](TODAY, self.installed, fetch=fetch, quality_url=independent)
+        self.assertNotIn(independent, requested)
 
     def test_temporal_validation(self) -> None:
         validate = self.sources["validate_candidate"]
