@@ -1,0 +1,19 @@
+harness/codex/capabilities.md
+  s_65cbc7822b0ec3::t_5142df6bc02fd4 27-28,40-41,61-62,84-85,98-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31f8a4b25de88d20c7e8406927f7b8765a2be5f4",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
