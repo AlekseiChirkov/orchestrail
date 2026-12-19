@@ -1,0 +1,27 @@
+.ai/adr/0050-delivery-recovery-and-abandonment.md
+  s_65cbc7822b0ec3::t_ae4e440af50c94 53
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_d09d39906396be 552-553
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_67e26d9f61d932 158
+.ai/tasks/completed/task-040-delivery-recovery-and-abandonment/state.md
+  s_65cbc7822b0ec3::t_a6533164f8a070 1,297
+harness/codex/capabilities.md
+  s_65cbc7822b0ec3::t_575fdcde521d9c 27-28,40-41,61-62,84-85,98-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1aeee5f7541747a4be39c0f47b82ea249f5c674f",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
