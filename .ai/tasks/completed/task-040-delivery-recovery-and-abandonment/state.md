@@ -1,4 +1,4 @@
-spec_path: .ai/specs/040-delivery-recovery-and-abandonment.md
+spec_path: .ai/specs/completed/040-delivery-recovery-and-abandonment.md
 contract_version: 0.9.0
 flow: full
 
@@ -294,7 +294,7 @@ earlier-attempt: the first contract check on head f972a2df found two regressions
 sync: complete
 synced_at: 2026-12-18T21:00:10+00:00
 deltas: 0 (implemented-differently: 0, not-implemented: 0, implemented-beyond: 0)
-spec: .ai/specs/040-delivery-recovery-and-abandonment.md
+spec: .ai/specs/completed/040-delivery-recovery-and-abandonment.md
 note: every requirement and criterion was delivered as written (spec-was-right), including the distinct run identity for a later run of an abandoned specification; no completion marker is added before integration and finalization, following the earlier delivered specs
 
 ## Solution Design
