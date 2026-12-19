@@ -1719,5 +1719,332 @@ class RecoverySessionTests(unittest.TestCase):
         self.assertEqual(subprocess.run(incomplete, text=True, capture_output=True, timeout=10, input="").returncode, 2)
 
 
+class RecoveryAcceptanceTests(unittest.TestCase):
+    """Compose discovery, the recovery session, abandonment and the resumed gates end to end."""
+
+    PRIOR = ExternalIntegrationTests
+    SESSION = RecoverySessionTests
+    git = HandoffTests.git
+    write = HandoffTests.write
+    begin_publication = HandoffTests.begin_publication
+    provider_policy = HandoffTests.provider_policy
+    prepare_integrated = HandoffTests.prepare_integrated
+    interrupted_second_pull = HandoffTests.interrupted_second_pull
+    ORIGIN_URL = HandoffTests.ORIGIN_URL
+    develop = ExternalIntegrationTests.develop
+    integrate = ExternalIntegrationTests.integrate
+    advance = ExternalIntegrationTests.advance
+    observation = ExternalIntegrationTests.observation
+    ARCHIVE = ExternalIntegrationTests.ARCHIVE
+    setUp = RecoverySessionTests.setUp
+    record_path = RecoverySessionTests.record_path
+    stored = RecoverySessionTests.stored
+    digest = RecoverySessionTests.digest
+    plant = RecoverySessionTests.plant
+    authorization = RecoverySessionTests.authorization
+    confirmation = RecoverySessionTests.confirmation
+    abandon_request = RecoverySessionTests.abandon_request
+    command = RecoverySessionTests.command
+    session = RecoverySessionTests.session
+    refused = RecoverySessionTests.refused
+    interrupted_integration = RecoverySessionTests.interrupted_integration
+    REQUESTED = RecoverySessionTests.REQUESTED
+    REASON = RecoverySessionTests.REASON
+
+    def tool(self, *arguments: str, lines: str = "") -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(Path(__file__).with_name("delivery-session.py")),
+                               "--root", str(self.root), *arguments], text=True, capture_output=True,
+                              timeout=30, input=lines)
+
+    def inspect(self) -> list[dict]:
+        result = self.tool("--inspect", lines='{"action":"blockers"}\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reply = [json.loads(line) for line in result.stdout.splitlines()][-1]
+        self.assertTrue(reply["ok"], reply)
+        return reply["result"]
+
+    def begin_new(self, spec: str | None = None, tip: str | None = None, run: str | None = None):
+        arguments = ["--spec", spec or self.REQUESTED, "--base", "dev", "--origin", self.ORIGIN_URL,
+                     "--target-tip", tip or self.start, "--repository-id", "17"]
+        return self.tool(*arguments, *(["--run", run] if run else []))
+
+    def records(self) -> dict[str, bytes]:
+        directory = self.root / ".git/orchestrail-delivery"
+        return {path.name: path.read_bytes() for path in sorted(directory.glob("*.json"))}
+
+    def externally_integrated(self, *, archive: bool = True):
+        """Leave a merge intent and pending effect, integrate by hand, delete the branch, archive the spec."""
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            pull, = self.develop(controller)
+            plan = controller.next_merge(self.start)
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+            self.begin_publication(controller, pull, self.start)
+        merge = self.integrate(pull)
+        self.git("branch", "-D", pull.branch)
+        if archive:
+            (self.root / ".ai/specs/completed").mkdir()
+            self.git("mv", self.spec, self.ARCHIVE)
+            self.git("commit", "-qm", "Archive the delivered specification")
+        return pull, merge, self.advance()
+
+    def archived_finalization(self, controller: Checkpoints) -> None:
+        controller.begin_finalization()
+        archived = self.root / ".ai/tasks/completed/task-change"
+        self.write(".ai/tasks/completed/task-change/state.md",
+                   "## Phases\n- validation: complete\n- finalization: complete\n")
+        stable = identity(self.root, self.task)
+        current = self.root / self.ARCHIVE
+        digest = hashlib.sha256(current.read_bytes()).hexdigest()
+        path = self.write(f".ai/context/finalization/{stable}/journal.json", json.dumps({
+            "schema_version": 1, "id": stable, "project_root": str(self.root),
+            "task_original": str(self.task), "task_current": str(archived),
+            "spec_original": str(self.root / self.spec), "spec_current": str(current),
+            "snapshot_path": str(self.root / ".ai/context/finalization" / stable / "snapshot"),
+            "repositories": [], "actions": [], "complete": True,
+            "authorization": {"invocation": FIXTURE.HELPER.stem, "task_path": str(self.task), "cleanup": True},
+            "archive_intent": {"move_spec": True, "spec_destination": str(current), "moving_links": []},
+            "manifest": {"spec_sha256": digest, "task_files": {}}, "knowledge_changes": [],
+        }))
+        controller.accept_finalization({
+            "command": "finish", "status": "complete", "complete": True,
+            "resolution": {"task_path": str(archived), "original_task_path": str(self.task),
+                           "spec_path": str(current)},
+            "journal_path": str(path), "revision": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "manifest": {"task_files": {}, "spec_sha256": digest}, "knowledge_changes": [],
+        })
+
+    def recover_integrated(self, pull: Pull, merge: str, live: str) -> dict:
+        return {"action": "recover", "authorization": self.authorization("recover"),
+                "observations": [asdict(self.observation(pull, merge))], "live_tip": live,
+                "spec_current": self.ARCHIVE}
+
+    # recorded scenario
+
+    def test_manual_integration_branch_deletion_and_archival_recover_and_resume_to_closure(self) -> None:
+        pull, merge, live = self.externally_integrated()
+        origin = self.git("remote", "get-url", "origin")
+        before = self.records()
+        # blocker discovery reports the original delivery before anything is mutated
+        blockers = self.inspect()
+        self.assertEqual(len(blockers), 1)
+        self.assertEqual((blockers[0]["identity"]["spec"], blockers[0]["stage"], blockers[0]["record"]),
+                         (self.spec, "integration", f"{self.binding.key}.json"))
+        self.assertTrue(blockers[0]["pending_provider_effects"])
+        self.assertEqual(self.records(), before)
+        # a new delivery for another spec is refused until the owner recovers the record
+        refused = self.begin_new(tip=live)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(self.spec, json.loads(refused.stdout.splitlines()[0])["error"])
+        self.assertEqual(self.records(), before)
+        # recovery through the session needs live authorization and proven evidence
+        with self.session(tip=live) as session:
+            self.assertEqual(session.greeting["identity"], self.binding.identity)
+            durable = self.record_path().read_bytes()
+            self.refused(session, {**self.recover_integrated(pull, merge, live), "authorization": None},
+                         durable, self.record_path(), "no authorization")
+            gap = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                "observations": [], "live_tip": live})
+            self.assertEqual(gap["result"]["status"], "blocked")
+            self.assertNotIn("continuation", gap["result"])
+            self.assertEqual(self.record_path().read_bytes(), durable)
+            result = session.send(self.recover_integrated(pull, merge, live))["result"]
+            self.assertEqual((result["status"], result["stage"], result["identity"]),
+                             ("integrated", "finalization", self.binding.identity))
+            self.assertEqual(result["continuation"]["status"], "continue")
+            self.assertEqual(result["continuation"]["identity"]["spec"], self.REQUESTED)
+            record = self.stored()
+            self.assertEqual((record["spec_current"], record["identity"]), (self.ARCHIVE, self.binding.identity))
+            self.assertEqual(record["pending_provider_effects"], {})
+            recovered = self.record_path().read_bytes()
+        # restarting the session replays without a write or a duplicate operation
+        with self.session(tip=live) as session:
+            replay = session.send(self.recover_integrated(pull, merge, live))["result"]
+            self.assertTrue(replay["replayed"])
+            self.assertEqual(self.record_path().read_bytes(), recovered)
+        self.assertEqual(sorted(self.records()), [f"{self.binding.key}.json"])
+        # the original finalization and closure gates resume under the original identity
+        binding = resume(self.root, self.ARCHIVE, "dev", origin, live, repository_id=17)
+        self.assertEqual((binding.key, binding.identity), (self.binding.key, self.binding.identity))
+        with Lease(binding) as lease:
+            controller = Checkpoints(binding, lease)
+            report = controller.report("Awaiting Finalization")
+            self.assertEqual((report["spec_original"], report["spec_current"]), (self.spec, self.ARCHIVE))
+            self.archived_finalization(controller)
+            self.assertEqual(lease.read()["stage"], "closure")
+        with Lease(resume(self.root, self.ARCHIVE, "dev", origin, live, repository_id=17)) as lease:
+            Checkpoints(binding, lease).begin_closure(live)
+            self.assertEqual((lease.read()["stage"], lease.read()["identity"]), ("complete", self.binding.identity))
+        self.assertEqual(sorted(self.records()), [f"{self.binding.key}.json"])
+        self.assertEqual(self.inspect(), [])
+
+    def test_the_recovered_delivery_resumes_the_session_through_the_command_line(self) -> None:
+        pull, merge, live = self.externally_integrated()
+        with self.session(tip=live) as session:
+            session.send(self.recover_integrated(pull, merge, live))
+        result = self.tool("--resume", "--spec", self.ARCHIVE, "--base", "dev", "--origin", self.ORIGIN_URL,
+                           "--target-tip", live, "--repository-id", "17",
+                           lines='{"action":"begin-finalization"}\n')
+        replies = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((replies[0]["stage"], replies[0]["identity"]), ("finalization", self.binding.identity))
+        self.assertTrue(replies[1]["ok"], replies[1])
+        self.assertEqual(self.stored()["intent"]["task"], str(self.task))
+
+    def test_recovery_authorized_for_one_record_never_touches_a_sibling_or_malformed_record(self) -> None:
+        pull, merge, live = self.externally_integrated()
+        sibling, sibling_path = self.plant("third")
+        planted = sibling_path.read_bytes()
+        with self.session(tip=live) as session:
+            result = session.send(self.recover_integrated(pull, merge, live))["result"]
+            self.assertEqual(result["status"], "integrated")
+            self.assertEqual(result["continuation"]["status"], "blocked")
+            self.assertEqual([row["record"] for row in result["continuation"]["blockers"]], [f"{sibling}.json"])
+        self.assertEqual(sibling_path.read_bytes(), planted)
+        broken = self.root / ".git/orchestrail-delivery" / ("0" * 64 + ".json")
+        broken.write_text("{not json")
+        result = self.tool("--inspect", lines='{"action":"blockers"}\n')
+        self.assertFalse(json.loads(result.stdout.splitlines()[-1])["ok"])
+        self.assertIn(broken.name, result.stdout)
+        self.assertEqual(broken.read_text(), "{not json")
+
+    def test_a_blocked_recovery_never_persists_the_relocated_spec_until_the_whole_stack_is_proven(self) -> None:
+        pull, merge, live = self.externally_integrated()
+        path = self.record_path()
+        durable = path.read_bytes()
+        good = self.observation(pull, merge)
+        with self.session(tip=live) as session:
+            for label, observations in (
+                ("no observation", []),
+                ("another pull request only", [asdict(replace(good, number=9))]),
+                ("unreachable merge commit", [asdict(replace(good, merge_commit="e" * 40))]),
+                ("still open", [asdict(replace(good, state="open", merge_commit=None, merged_at=None))]),
+            ):
+                answer = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                       "observations": observations, "live_tip": live,
+                                       "spec_current": self.ARCHIVE})
+                self.assertEqual(answer["result"]["status"], "blocked", label)
+                self.assertEqual(path.read_bytes(), durable, label)
+                self.assertNotIn("spec_current", self.stored(), label)
+
+    def test_a_partially_proven_stack_accepts_the_verified_prefix_but_not_the_relocated_spec(self) -> None:
+        with Lease(self.binding) as lease:
+            first, second = self.develop(Checkpoints(self.binding, lease), 2)
+        merge = self.integrate(first)
+        self.git("branch", "-D", first.branch)
+        (self.root / ".ai/specs/completed").mkdir()
+        self.git("mv", self.spec, self.ARCHIVE)
+        self.git("commit", "-qm", "Archive the delivered specification")
+        live = self.advance()
+        with self.session(tip=live) as session:
+            answer = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                   "observations": [asdict(self.observation(first, merge)),
+                                                    asdict(replace(second, state="open"))],
+                                   "live_tip": live, "spec_current": self.ARCHIVE})
+            self.assertEqual(answer["result"]["status"], "blocked")
+            self.assertIn("pull request #2", " ".join(answer["result"]["unmet_evidence"]))
+            record = self.stored()
+            self.assertEqual([row["evidence"]["number"] for row in record["receipts"]
+                              if row["stage"] == "integration"], [1])
+            self.assertNotIn("spec_current", record)
+            self.assertEqual(record["stage"], "integration")
+
+    # abandonment
+
+    def test_abandoning_an_unrecoverable_record_never_completes_and_the_requested_delivery_continues(self) -> None:
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            pull, = self.develop(controller)
+            plan = controller.next_merge(self.start)
+            controller.begin_merge(plan, self.git("rev-parse", f"{pull.head}^{{tree}}"))
+        self.git("checkout", "-q", "dev")
+        self.git("branch", "-D", pull.branch)
+        self.assertEqual(self.stored()["pending_provider_effects"], {})
+        evidence = {"references": ["owner confirmed the pull request was closed unmerged"],
+                    "gaps": ["no merge evidence exists for pull request #1"]}
+        self.assertEqual(len(self.inspect()), 1)
+        with self.session() as session:
+            durable = self.record_path().read_bytes()
+            unmet = session.send({"action": "recover", "authorization": self.authorization("recover"),
+                                  "observations": [], "live_tip": self.start})
+            self.assertEqual(unmet["result"]["status"], "blocked")
+            self.assertEqual(self.record_path().read_bytes(), durable)
+            for label, request in (
+                ("cancelled", {**self.abandon_request(evidence=evidence),
+                               "confirmation": {**self.confirmation(), "action": "cancel"}}),
+                ("empty reason", self.abandon_request(
+                    authorization=self.authorization("abandon", reason=""), confirmation=self.confirmation(reason=""))),
+                ("mismatched", self.abandon_request(evidence=evidence, confirmation=self.confirmation(digest="0" * 64))),
+            ):
+                self.refused(session, request, durable, self.record_path(), label)
+            result = session.send(self.abandon_request(evidence=evidence))["result"]
+            self.assertEqual((result["status"], result["replayed"]), ("abandoned", False))
+            self.assertEqual(result["continuation"]["status"], "continue")
+            record = self.stored()
+            self.assertEqual(record["abandonment"]["evidence"], evidence)
+            self.assertNotEqual(record["stage"], "complete")
+            self.assertEqual(record["identity"], self.binding.identity)
+        self.assertEqual(self.inspect(), [])
+        started = self.begin_new()
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertEqual(json.loads(started.stdout.splitlines()[0])["identity"]["spec"], self.REQUESTED)
+        self.assertEqual(len(self.records()), 2)
+        self.assertEqual(self.stored()["abandonment"]["reason"], self.REASON)
+
+    def test_an_abandoned_delivery_is_terminal_across_restarts_and_rebinding(self) -> None:
+        self.stuck()
+        with self.session() as session:
+            first = session.send(self.abandon_request())["result"]["disposition"]
+        abandoned = self.record_path().read_bytes()
+        origin = ["--spec", self.spec, "--base", "dev", "--origin", self.ORIGIN_URL,
+                  "--target-tip", self.start, "--repository-id", "17"]
+        resumed = self.tool("--resume", *origin)
+        self.assertEqual(resumed.returncode, 1)
+        self.assertRegex(resumed.stdout, "abandoned")
+        rebound = self.tool(*origin)
+        self.assertEqual(rebound.returncode, 1)
+        self.assertRegex(rebound.stdout, "distinct run")
+        with self.session() as session:
+            replay = session.send({"action": "abandon", "authorization": {
+                "action": "abandon", "record": self.binding.key, "record_digest": self.digest(),
+                "reason": self.REASON}})["result"]
+            self.assertEqual((replay["replayed"], replay["disposition"]), (True, first))
+        self.assertEqual(self.record_path().read_bytes(), abandoned)
+        again = self.tool(*origin, "--run", "second")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.record_path().read_bytes(), abandoned)
+
+    stuck = SESSION.stuck
+
+    # unresolved provider effect
+
+    def test_an_unresolved_provider_effect_blocks_abandonment_and_any_overlapping_mutation(self) -> None:
+        state = self.interrupted_integration()
+        live = state["live"]
+        path = self.record_path()
+        durable = path.read_bytes()
+        blockers = self.inspect()
+        self.assertEqual([row["record"] for row in blockers], [path.name])
+        self.assertTrue(blockers[0]["pending_provider_effects"])
+        with self.session(tip=live) as session:
+            answer = self.refused(session, self.abandon_request(), durable, path)
+            self.assertIn("provider effect", answer["error"])
+            unknown = session.send({**{"action": "recover", "authorization": self.authorization("recover"),
+                                       "observed": asdict(state["retargeted"]), "live_tip": live},
+                                    "outcome": "unknown"})
+            self.assertEqual(unknown["result"]["status"], "blocked")
+            self.assertEqual(path.read_bytes(), durable)
+            self.assertEqual(session.send({"action": "recheck"})["result"]["status"], "blocked")
+            overlap = subprocess.run(self.command(tip=live), text=True, capture_output=True, timeout=10, input="")
+            self.assertEqual(overlap.returncode, 1)
+            self.assertIn("already active", json.loads(overlap.stdout.splitlines()[0])["error"])
+            self.refused(session, {"action": "begin-merge", "target_tip": live, "verified_tree": "0" * 40},
+                         durable, path)
+        started = self.begin_new(tip=live)
+        self.assertEqual(started.returncode, 1)
+        self.assertNotIn("abandonment", self.stored())
+        self.assertEqual(path.read_bytes(), durable)
+
+
 if __name__ == "__main__":
     unittest.main()

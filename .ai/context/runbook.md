@@ -405,6 +405,36 @@ principle set when invoked. Preserve task history, state and existing evidence r
    global instructions with their canonical source. Retain the source revision,
    actual results and optional-tool limitations in task evidence.
 
+### Recover or abandon a blocked delivery
+A new delivery refused with an unresolved prior record names its first blocker.
+1. List blockers read-only: `python3 scripts/delivery-session.py --root <repo> --inspect`,
+   then send `{"action":"blockers"}`. Each row shows identity, stage, intent, pending
+   provider effects, record digest and file name (the record key is the file stem).
+2. Open a recovery session for one record, holding stdin open for the whole procedure:
+   `python3 scripts/delivery-session.py --root <repo> --recover <key> --spec <requested spec>
+   --origin <url> --target-tip <tip> --repository-id <id> [--base <branch>] [--run <id>]`.
+   Another writer holding the lease refuses the session; wait or end it.
+3. Recover when the pull requests were integrated outside the controller: send
+   `{"action":"recover","authorization":{"action":"recover","record":<key>,"record_digest":<digest>},
+   "observations":[<provider pull request observations>],"live_tip":<target tip>[,"spec_current":<archived path>]}`.
+   The authorization is given by you live in this session; nothing stored counts. Success
+   reports `integrated` or `resolved` with a continuation; a gap reports `blocked` with the
+   unmet evidence and changes nothing about a moved spec. Resume the original gates with
+   `--resume --spec <current spec path>` and finish finalization and closure.
+4. Abandon only when recovery is impossible and no provider outcome is uncertain: send
+   `{"action":"abandon","authorization":{...,"reason":<text>},"confirmation":{"action":"abandon",
+   "record_digest":<digest>,"reason":<text>},"evidence":{"references":[...],"gaps":[...]}}`.
+   Never put credentials in the reason or evidence. The record keeps its stage, is never
+   complete and stays on disk. A retry before it persisted needs a fresh confirmation.
+5. Send `{"action":"recheck"}`. It lists remaining blockers and repeats the preflight of the
+   requested delivery; continue only on `continue`. A later delivery of an abandoned spec
+   needs a new `--run`.
+6. When the provider outcome is unknown (pending provider effect, no authoritative
+   observation, provider unavailable): abandonment is refused and nothing overlapping runs.
+   Obtain an authoritative observation from the provider (merged, open or closed) and
+   recover with it, or, for an effect the provider confirms was never applied, recover with `"outcome":"transient-no-effect"`; never
+   edit the record by hand.
+
 ### Close a merged consumer task
 Use `/finalization <task-directory|spec-path> --dry-run` for a read-only plan,
 then the same invocation without `--dry-run` for the entire finalization.
