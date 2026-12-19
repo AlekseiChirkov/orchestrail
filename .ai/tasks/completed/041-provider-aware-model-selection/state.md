@@ -1,4 +1,4 @@
-spec_path: .ai/specs/041-provider-aware-model-selection.md
+spec_path: .ai/specs/completed/041-provider-aware-model-selection.md
 contract_version: 0.9.0
 flow: full
 
@@ -6,7 +6,7 @@ flow: full
 - discovery: complete
 - execution: complete
 - validation: complete
-- finalization: not-started
+- finalization: complete
 
 ## Task Analysis
 
