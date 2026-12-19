@@ -514,7 +514,7 @@ class CheckpointTests(unittest.TestCase):
         self.state.write_bytes(self.original)
         self.route = dict(status="selected", provider="openai", kind="session-default",
                           model=None, effort=None, confidence="preliminary", observed_default=None,
-                          route_observation="route", observation_date=date.today().isoformat(),
+                          route_observation="route", observation_date=datetime.now(timezone.utc).date().isoformat(),
                           unknowns=["inherited-effort"], evidence=["fixture", "route"], reasons=["permitted"])
         self.routes = {key: deepcopy(self.route) for key in self.ids}
         self.routes[self.ids[1]]["observed_default"] = identity("known")
@@ -643,6 +643,45 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         replay = self.exchange(request)
         self.assertFalse(replay["dispatch"])
         self.assertEqual(replay["actual"], identity("known"))
+
+    def test_dispatch_provider_switch_and_unknown_actual(self) -> None:
+        self.call("write")
+        request = self.dispatch_input()
+        report = self.exchange(request)
+        self.assertTrue(report["dispatch"])
+        self.routes = {key: dict(self.route, provider="anthropic") for key in self.ids}
+        self.call("write", "anthropic")
+        other = self.dispatch_input()
+        other["provider"] = other["selection"]["harness"]["provider"] = "anthropic"
+        self.stopped(other, "unknown")
+        self.stopped(self.dispatch_input(1), "unknown")
+        receipt = dict(execution_id=report["execution_id"], date=request["selection"]["harness"]["date"],
+                       provider="openai", reference="runtime", outcome="completed")
+        reconcile = dict(request, action="selection-reconcile")
+        self.stopped(dict(reconcile, receipt=None), "receipt")
+        self.stopped(dict(reconcile, receipt=dict(receipt, provider="anthropic")), "receipt")
+        terminal = self.exchange(dict(reconcile, receipt=receipt))
+        self.assertFalse(terminal["dispatch"])
+        self.assertIsNone(terminal["actual"])
+        self.assertEqual(terminal["outcome"], "completed")
+        self.assertFalse(self.exchange(other)["dispatch"])
+        self.assertTrue(self.exchange(dict(other, row=self.ids[1]))["dispatch"])
+
+    def test_outcome_after_reselection(self) -> None:
+        self.call("write")
+        request = self.dispatch_input()
+        dispatch = self.exchange(request)
+        self.routes[self.ids[0]]["observed_default"] = identity("other")
+        self.call("write")
+        self.stopped(self.dispatch_input(), "unknown")
+        receipt = dict(execution_id=dispatch["execution_id"], date=request["selection"]["harness"]["date"],
+                       provider="openai", reference="runtime", outcome="failed")
+        terminal = self.exchange(dict(request, action="selection-reconcile", receipt=receipt))
+        self.assertFalse(terminal["dispatch"])
+        self.assertEqual(terminal["outcome"], "failed")
+        self.assertIsNone(terminal["actual"])
+        self.assertFalse(self.exchange(self.dispatch_input())["dispatch"])
+        self.assertTrue(self.exchange(self.dispatch_input(1))["dispatch"])
 
     def test_interrupted_dispatch(self) -> None:
         self.interrupt(self.state)
