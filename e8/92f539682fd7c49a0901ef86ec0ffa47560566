@@ -1,0 +1,19 @@
+tests/model-catalog.py
+  s_b09b9b1cc49342::t_63f90779566797 91-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e892f539682fd7c49a0901ef86ec0ffa47560566",
+  "prompts": {},
+  "sessions": {
+    "s_b09b9b1cc49342": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28f2e-4c36-7a71-94dd-f7ab195c4bf5",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
