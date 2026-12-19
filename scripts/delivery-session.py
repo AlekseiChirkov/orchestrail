@@ -31,7 +31,7 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if recovering and request["action"] not in RECOVERY_ACTIONS:
         raise Blocked("this action is not available in a recovery session")
     match request["action"]:
-        case "selection-write" | "selection-read" | "selection-recover":
+        case "selection-write" | "selection-read" | "selection-recover" | "selection-dispatch" | "selection-reconcile":
             from selection_checkpoint import handle
             record = controller.lease.read()
             if record["stage"] != "development" or not record["intent"]:

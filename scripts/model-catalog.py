@@ -435,6 +435,9 @@ def _resolve_plan(arguments: argparse.Namespace, engine: dict[str, Any], today: 
     selected = next((row for row in rows if row["id"] == arguments.row), None)
     if selected is None:
         raise CatalogError("plan resolution: unknown row ID")
+    if selected.get("kind") == "session-default":
+        return {"status": "stopped", "requested": None, "resolved": None, "actual": None,
+                "reasons": ["session-default requires a verified selection checkpoint"], "errors": []}
     try:
         request = _object(_read_json(arguments.resolution), {"selection", "fallback", "execution"}, "resolution input")
         inspected = inspect_catalog(arguments.catalog or default_catalog_path(), today)

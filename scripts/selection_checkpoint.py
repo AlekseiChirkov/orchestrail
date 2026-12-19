@@ -8,7 +8,8 @@ ok=false with an error string through the session.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
+from uuid import uuid4
 from hashlib import sha256
 import json
 import os
@@ -248,9 +249,122 @@ def _publish(root: Path, lease: WriterLease, task: str, provider: str, request: 
     return result
 
 
+def _actual(receipt: Record, entry: Record, today: date) -> Record | None:
+    fields = {"execution_id", "date", "reference"}
+    provider = entry["provider"]
+    if "model" in receipt:
+        plan._object(receipt, fields | {"model"}, "receipt")
+        actual = plan._identity(receipt["model"], provider)
+        if not actual or entry["expected"] not in (None, actual):
+            raise ValueError("receipt identity mismatch")
+    else:
+        plan._object(receipt, fields | {"provider", "outcome"}, "receipt")
+        if receipt["provider"] != provider or receipt["outcome"] not in ("completed", "failed"):
+            raise ValueError("receipt outcome mismatch")
+        actual = None
+    plan._text(receipt["reference"], "receipt reference")
+    if (receipt["execution_id"] != entry["execution_id"] or
+            not date.fromisoformat(entry["date"]) <= date.fromisoformat(receipt["date"]) <= today or
+            date.fromisoformat(receipt["date"]).isoformat() != receipt["date"]):
+        raise ValueError("receipt does not match execution or date")
+    return actual
+
+
+def _stopped(reason: str) -> Record:
+    return dict(status="stopped", dispatch=False, requested=None, resolved=None, actual=None,
+                overrides={}, reasons=[reason])
+
+
+def _save_dispatch(path: Path, entries: Record) -> None:
+    _replace(path, _json(dict(entries=entries, sha256=_digest(_json(entries)))))
+
+
+def _history(path: Path) -> Record:
+    if not path.exists():
+        return {}
+    record = json.loads(path.read_bytes(), object_pairs_hook=unique)
+    plan._object(record, {"entries", "sha256"}, "dispatch history")
+    entries = record["entries"]
+    if not isinstance(entries, dict) or record["sha256"] != _digest(_json(entries)):
+        raise ValueError("invalid dispatch history")
+    return entries
+
+
+def _reconcile(path: Path, entries: Record, row: str, receipt: Record,
+               today: date, report: Record) -> Record:
+    entry = entries[row]
+    try:
+        actual = _actual(receipt, entry, today)
+    except (ValueError, KeyError, TypeError):
+        return _stopped("invalid execution receipt")
+    if entry["receipt"] is None:
+        refuse_credentials(receipt)
+        entry["receipt"] = receipt
+        _save_dispatch(path, entries)
+    elif entry["receipt"] != receipt:
+        return _stopped("conflicting execution receipt")
+    return dict(report, dispatch=False, actual=actual, execution_id=entry["execution_id"],
+                outcome=receipt.get("outcome", "observed"))
+
+
+def _dispatch(root: Path, lease: WriterLease, request: Record) -> Record:
+    """Reserve once per task leaf, even across provider changes and selection rewrites.
+
+    Both actions take task, provider, row, validated catalog (or null) and current
+    automatic selection inputs. Reconciliation adds a dated execution_id/reference
+    receipt with either model identity or provider and terminal outcome.
+    """
+    reconcile = request["action"] == "selection-reconcile"
+    fields = {"action", "task", "provider", "row", "catalog", "selection"}
+    plan._object(request, fields | ({"receipt"} if reconcile else set()), "dispatch")
+    today = datetime.now(timezone.utc).date()
+    task, provider, row = request["task"], request["provider"], request["row"]
+    journal, _ = _files(root, lease, task, provider)
+    path = safe_path(lease.directory / ("dispatch-" + _digest(task) + ".ledger"))
+    entries = _history(path)
+    entry = entries.get(row)
+    for key, previous in entries.items():
+        if not isinstance(previous, dict) or "receipt" not in previous:
+            raise ValueError("unknown dispatch outcome")
+        if previous["receipt"] is None and (not reconcile or key != row):
+            return _stopped("unknown prior dispatch outcome")
+    # A terminal outcome certifies the old execution only. It grants no routing
+    # authority and remains useful after a new selection or permission change.
+    if reconcile and entry is not None and isinstance(request["receipt"], dict) and "outcome" in request["receipt"]:
+        if entry["provider"] != provider:
+            return _stopped("receipt provider mismatch")
+        report = dict(status="reconciled", requested=None, resolved=None, overrides={}, reasons=[])
+        return _reconcile(path, entries, row, request["receipt"], today, report)
+    if journal.exists():
+        return _stopped("pending selection requires recovery")
+    checkpoint = read_checkpoint(root, lease, task, provider)
+    decision = checkpoint["decisions"][row]
+    scope = _digest(_json(decision))
+    if entry is not None and (entry["provider"] != provider or entry["scope"] != scope):
+        return _stopped("prior dispatch belongs to a different selection")
+    report = plan.resolve_route(decision, request["catalog"], request["selection"], today)
+    if report["status"] == "stopped":
+        return dict(report, dispatch=False)
+    if entry is None:
+        if reconcile:
+            return _stopped("receipt without dispatch")
+        entry = dict(provider=provider, scope=scope, execution_id=uuid4().hex, date=today.isoformat(),
+                     expected=decision["model"] or decision.get("observed_default"), receipt=None)
+        entries[row] = entry
+        _save_dispatch(path, entries)
+        return dict(report, dispatch=True, execution_id=entry["execution_id"])
+    receipt = request["receipt"] if reconcile else entry["receipt"]
+    return _reconcile(path, entries, row, receipt, today, report)
+
+
 def handle(root: Path, lease: WriterLease, request: Record) -> Record:
     try:
         action = request["action"]
+        if action in ("selection-dispatch", "selection-reconcile"):
+            try:
+                return _dispatch(root, lease, request)
+            except (OSError, ValueError, KeyError, TypeError, Refusal, RecursionError) as error:
+                return _stopped(f"reselect: {error}")
         fields = {"action", "task", "provider"}
         if action not in ACTIONS or set(request) != (fields | {"decisions"} if action == "selection-write" else fields):
             raise ValueError("invalid selection request")

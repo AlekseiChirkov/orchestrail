@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
@@ -79,6 +79,28 @@ class PlanContractTests(unittest.TestCase):
                            XDG_STATE_HOME=str(directory / "state"))
         return subprocess.run([sys.executable, str(COMMAND), *arguments], capture_output=True,
                               text=True, env=environment, check=False)
+
+    def test_marker_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            path = directory / "plan.md"
+            evidence = directory / "evidence.json"
+            models = directory / "catalog.md"
+            models.write_text(catalog_markdown())
+            request = resolution()
+            evidence.write_text(json.dumps({k: request[k] for k in ("selection", "fallback", "execution")}))
+            for value in ("@session-default", "session-default"):
+                path.write_text(plan(["ID", "Status", "Model (Codex)"], [["build", "done", value]]))
+                result = self.run_cli(["--resolve-plan", str(path), "--provider", "openai", "--row", "build",
+                                       "--resolution", str(evidence), "--today", TODAY.isoformat(),
+                                       "--catalog", str(models)], directory)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["status"], "stopped")
+                self.assertIsNone(report["resolved"])
+                if value.startswith("@"):
+                    self.assertIn("checkpoint", str(report["reasons"]))
+                else:
+                    self.assertEqual(report["requested"], identity(value))
 
     def test_legacy_reordered_columns_read_exact_active_provider_requests(self) -> None:
         api = self.api()
@@ -492,7 +514,7 @@ class CheckpointTests(unittest.TestCase):
         self.state.write_bytes(self.original)
         self.route = dict(status="selected", provider="openai", kind="session-default",
                           model=None, effort=None, confidence="preliminary", observed_default=None,
-                          route_observation="route", observation_date=date.today().isoformat(),
+                          route_observation="route", observation_date=datetime.now(timezone.utc).date().isoformat(),
                           unknowns=["inherited-effort"], evidence=["fixture", "route"], reasons=["permitted"])
         self.routes = {key: deepcopy(self.route) for key in self.ids}
         self.routes[self.ids[1]]["observed_default"] = identity("known")
@@ -535,6 +557,143 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                                 cwd=self.root, timeout=10)
         self.assertEqual(result.returncode, 72, "selection did not reach replacement: " +
                          result.stdout + result.stderr)
+
+    def dispatch_input(self, index: int = 0) -> dict[str, Any]:
+        selection = resolution()["selection"]
+        selection["reasoning_effort"] = "medium"
+        selection["harness"].update(provider="openai", date=datetime.now(timezone.utc).date().isoformat(),
+                                    session_default=dict(supported=True, permitted=True, route_observation="route",
+                                                         observed_default=self.routes[self.ids[index]].get("observed_default")))
+        return dict(action="selection-dispatch", task=self.task, provider="openai", row=self.ids[index],
+                    selection=selection, catalog=None)
+
+    def exchange(self, request: dict[str, Any]) -> dict[str, Any]:
+        result = subprocess.run(self.session, input=json.dumps(request) + "\n", text=True,
+                                capture_output=True, cwd=self.root, timeout=10, check=True)
+        reply = json.loads(result.stdout.splitlines()[1])
+        self.assertTrue(reply["ok"], reply)
+        return reply["result"]
+
+    def stopped(self, request: dict[str, Any], reason: str) -> None:
+        report = self.exchange(request)
+        self.assertEqual(report["status"], "stopped")
+        self.assertIn(reason, str(report["reasons"]))
+        self.assertFalse(report["dispatch"])
+
+    def test_dispatch_drift(self) -> None:
+        self.call("write")
+        before = (self.state.read_bytes(), self.plan.read_bytes())
+        for field, value in (("provider", "anthropic"), ("date", "2001-01-01"), ("permitted", False),
+                             ("supported", None), ("observed_default", None), ("observed_default", identity("other")),
+                             ("route_observation", "different"), ("missing", None), ("excluded", None)):
+            request = self.dispatch_input(1)
+            harness = request["selection"]["harness"]
+            if field == "missing":
+                del harness["session_default"]["observed_default"]
+            elif field == "excluded":
+                request["selection"]["owner"]["excluded_models"] = [identity("known")]
+            elif field in harness:
+                harness[field] = value
+            else:
+                harness["session_default"][field] = value
+            self.stopped(request, "reselect")
+        request = self.dispatch_input()
+        request["selection"]["owner"]["allowed_models"] = [identity("known")]
+        self.stopped(request, "reselect")
+        self.assertEqual((self.state.read_bytes(), self.plan.read_bytes()), before)
+        self.assertTrue(self.exchange(self.dispatch_input(1))["dispatch"])
+
+    def test_named_support(self) -> None:
+        self.routes[self.ids[0]] = dict(status="selected", provider="openai", kind="configured-fallback",
+                                       model=identity("middle"), effort="medium", confidence="preliminary",
+                                       evidence=["fixture"], unknowns=["quality"], reasons=["allowed"])
+        self.call("write")
+        request = self.dispatch_input()
+        selection = request["selection"]
+        selection["fallback_config"] = {"default": {"model": identity("middle"), "reasoning_effort": "medium"}}
+        self.stopped(request, "reselect")
+        model = selection["harness"]["models"][1]
+        model.update(efforts=["medium"], tools=None)
+        self.stopped(request, "reselect")
+        model["tools"] = ["read", "shell"]
+        report = self.exchange(request)
+        self.assertTrue(report["dispatch"])
+        self.assertEqual(report["overrides"], {"model": "middle", "reasoning_effort": "medium"})
+        self.assertEqual(report["resolved"], identity("middle"))
+        self.assertIsNone(report["actual"])
+
+    def test_dispatch_receipt(self) -> None:
+        self.call("write")
+        request = self.dispatch_input(1)
+        report = self.exchange(request)
+        self.assertEqual(report["status"], "session-default")
+        self.assertTrue(report["dispatch"])
+        self.assertEqual(report["overrides"], {})
+        for key in ("requested", "resolved", "actual"):
+            self.assertIsNone(report[key])
+        receipt = dict(execution_id=report["execution_id"], date=request["selection"]["harness"]["date"],
+                       model=identity("known"), reference="runtime")
+        reconcile = dict(request, action="selection-reconcile", receipt=receipt)
+        for change in (dict(execution_id="other"), dict(date="2000-01-01"), dict(model=identity("other")),
+                       dict(model=identity("known", "anthropic")), dict(reference="")):
+            self.stopped(dict(reconcile, receipt=dict(receipt, **change)), "receipt")
+        observed = self.exchange(reconcile)
+        self.assertFalse(observed["dispatch"])
+        self.assertEqual(observed["actual"], identity("known"))
+        replay = self.exchange(request)
+        self.assertFalse(replay["dispatch"])
+        self.assertEqual(replay["actual"], identity("known"))
+
+    def test_dispatch_provider_switch_and_unknown_actual(self) -> None:
+        self.call("write")
+        request = self.dispatch_input()
+        report = self.exchange(request)
+        self.assertTrue(report["dispatch"])
+        self.routes = {key: dict(self.route, provider="anthropic") for key in self.ids}
+        self.call("write", "anthropic")
+        other = self.dispatch_input()
+        other["provider"] = other["selection"]["harness"]["provider"] = "anthropic"
+        self.stopped(other, "unknown")
+        self.stopped(self.dispatch_input(1), "unknown")
+        receipt = dict(execution_id=report["execution_id"], date=request["selection"]["harness"]["date"],
+                       provider="openai", reference="runtime", outcome="completed")
+        reconcile = dict(request, action="selection-reconcile")
+        self.stopped(dict(reconcile, receipt=None), "receipt")
+        self.stopped(dict(reconcile, receipt=dict(receipt, provider="anthropic")), "receipt")
+        terminal = self.exchange(dict(reconcile, receipt=receipt))
+        self.assertFalse(terminal["dispatch"])
+        self.assertIsNone(terminal["actual"])
+        self.assertEqual(terminal["outcome"], "completed")
+        self.assertFalse(self.exchange(other)["dispatch"])
+        self.assertTrue(self.exchange(dict(other, row=self.ids[1]))["dispatch"])
+
+    def test_outcome_after_reselection(self) -> None:
+        self.call("write")
+        request = self.dispatch_input()
+        dispatch = self.exchange(request)
+        self.routes[self.ids[0]]["observed_default"] = identity("other")
+        self.call("write")
+        self.stopped(self.dispatch_input(), "unknown")
+        receipt = dict(execution_id=dispatch["execution_id"], date=request["selection"]["harness"]["date"],
+                       provider="openai", reference="runtime", outcome="failed")
+        terminal = self.exchange(dict(request, action="selection-reconcile", receipt=receipt))
+        self.assertFalse(terminal["dispatch"])
+        self.assertEqual(terminal["outcome"], "failed")
+        self.assertIsNone(terminal["actual"])
+        self.assertFalse(self.exchange(self.dispatch_input())["dispatch"])
+        self.assertTrue(self.exchange(self.dispatch_input(1))["dispatch"])
+
+    def test_interrupted_dispatch(self) -> None:
+        self.interrupt(self.state)
+        request = self.dispatch_input()
+        self.stopped(request, "recovery")
+        self.call("recover")
+        first = self.exchange(request)
+        self.assertTrue(first["dispatch"])
+        self.assertIsNone(first["actual"])
+        self.stopped(request, "unknown")
+        self.call("write")
+        self.stopped(request, "unknown")
 
     def test_legacy_migration_keeps_inactive_inheritance(self) -> None:
         self.plan.write_text(plan(["ID", "Name", "Key Steps (summary)", "Depends On", "Status", "Model"],

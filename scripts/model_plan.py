@@ -35,8 +35,9 @@ from typing import Any
 # Explicit validators establish structures and scalar types before use.
 DEFAULT_CELL = "@session-default"
 COLUMNS = {"anthropic": "Model (Claude)", "openai": "Model (Codex)"}
-SELECT_MODEL = runpy.run_path(str(Path(__file__).with_name("model_selection.py")),
-                             run_name="plan_selection_policy")["select_model"]
+POLICY = runpy.run_path(str(Path(__file__).with_name("model_selection.py")),
+                             run_name="plan_selection_policy")
+SELECT_MODEL = POLICY["select_model"]
 
 
 @dataclass(frozen=True)
@@ -372,3 +373,23 @@ def resolve_model(catalog: dict[str, Any], request: dict[str, Any], today: date)
     return {"status": status, "requested": checked["requested"], "resolved": resolved,
             "actual": _actual(checked["execution"], resolved, today), "reasons": reasons,
             "quality_floor": policy["quality_floor"], "eligible": policy["eligible"], "excluded": policy["excluded"]}
+
+
+def resolve_route(decision: dict[str, Any], catalog: dict[str, Any] | None,
+                  selection: dict[str, Any], today: date) -> dict[str, Any]:
+    """Recheck an automatic checkpoint. Only the lease holder may reserve a launch."""
+    model = decision["model"]
+    report = dict(requested=model, resolved=None, actual=None, status="stopped", overrides={})
+    current = POLICY["select_route"](catalog, selection, today)
+    fields = ("provider", "kind", "model", "effort")
+    inherited = decision["kind"] == "session-default"
+    if inherited:
+        fields += ("observed_default", "route_observation", "observation_date")
+    if current["status"] != "selected" or any(
+        key not in decision or decision[key] != current[key] for key in fields
+    ):
+        return dict(report, reasons=["reselect: current route or evidence changed", *current["reasons"]])
+    if inherited:
+        return dict(report, status="session-default", reasons=current["reasons"])
+    return dict(report, status="resolved", resolved=model, reasons=current["reasons"],
+                overrides={"model": model["id"], "reasoning_effort": decision["effort"]})
