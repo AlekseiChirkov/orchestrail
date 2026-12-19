@@ -99,11 +99,25 @@ T-03 | Recovery lease and effect reconciliation | atomic-tests: green | atomic-e
          verification: review T-03 check none — unavailable
          validation: check-delivery-state.py errors vary per run and are all OSError Directory not empty in temp-directory teardown (macOS host flake)
 
-T-04 | Integrated change evidence | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: none
-  target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/check-delivery-git.py, scripts/check-delivery-handoffs.py
+T-04 | Integrated change evidence | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — DoD met 4/4 AC; git 19, handoffs 33 checks pass; frozen-test amendment (rebase fixture) judged a genuine test bug; verify_integrated, verify_moved_path and reconcile_external_integration prove external integration read-only and fail closed
+  branch: feat/prove-integrated-delivery-changes
+  base_branch: feat/reconcile-delivery-recovery
+  base_commit: e1e86895
+  commits: 452edaa2 (test), 26134462 (feat)
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/389
+  target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/check-delivery-git.py, scripts/check-delivery-handoffs.py
   blocker: none
-  notes:
+  notes: tdd: unit+integration — 26 tests (10 in check-delivery-git.py, 16 test cases in 9 tests in check-delivery-handoffs.py), AC coverage 4/4
+         tdd: red digest — AC-1 → test_manual_integration_with_a_deleted_branch_resumes_finalization_and_closure, test_an_interrupted_merge_with_a_pending_provider_effect_is_resolved_by_the_manual_merge, test_archived_spec_is_bound_to_the_original_identity_and_resumes_finalization, test_a_content_preserving_move_to_the_completed_alias_is_proven_by_history, test_merge_squash_and_rebase_integrations_verify_even_after_the_target_advanced, test_the_second_pull_must_descend_from_the_accepted_first_integration, test_a_squash_integration_is_recognized_after_the_target_advanced, test_replaying_an_accepted_integration_writes_nothing; AC-2 → test_manual_integration_with_a_deleted_branch_resumes_finalization_and_closure, test_a_deleted_branch_and_pruned_head_still_verify_from_the_integrated_content, test_a_partially_integrated_stack_keeps_finalization_blocked_until_every_pull_is_proven; AC-3 → test_an_unreachable_or_unknown_merge_commit_is_not_integration, test_conflicting_or_incomplete_provider_evidence_is_refused, test_a_claimed_merge_without_the_recorded_content_is_refused, test_integrated_content_that_differs_from_the_recorded_changes_stays_blocked, test_a_move_without_history_proof_is_refused, test_an_edited_copied_or_widened_relocation_is_refused, test_a_move_without_receipt_or_history_proof_is_refused_and_nothing_is_written; AC-4 → test_unavailable_or_insufficient_provider_evidence_blocks_without_any_write, test_verification_writes_nothing_and_calls_no_provider
+         tdd: red output — check-delivery-git.py Ran 19, 10 ImportError (verify_integrated, verify_moved_path missing); check-delivery-handoffs.py Ran 33, 16 AttributeError (reconcile_external_integration missing)
+         tdd: green output — check-delivery-git.py Ran 19 OK; check-delivery-handoffs.py Ran 33 OK; state, host, workflows OK; closure and one state run show only macOS temp-directory teardown errors (Directory not empty), state rerun clean; validate-task.sh 19 passed, 0 failed
+         design: delivery_state.py unchanged; blocked external reports append "authoritative integration evidence for pull request #N" to unmet_evidence only in the new method, recovery_report unchanged; accepted prefix of a stack is written in one atomic record write
+         architecture: no architecture.md change applied; proposed as delta (new evidence verification interface)
+         tdd: test amended — check-delivery-git.py IntegratedChangeTests.test_merge_squash_and_rebase_integrations_verify_even_after_the_target_advanced — the fixture cherry-picked onto the same parent and reproduced a byte-identical commit, so the test's own precondition assertNotEqual(rebased, first) failed deterministically; a preceding unrelated target commit makes the cherry-pick a real rebase, and every assertion is unchanged
+         verification: review T-04 check none — unavailable
+         validation: check-delivery-git.py test_verification_writes_nothing_and_calls_no_provider fails intermittently on this macOS host (a host commit hook writes refs/notes/ai during the ref snapshot); optional hardening: isolate hooks in the RepositoryCase fixture
+         proposals (optional): reject merge_commit equal to the accepted tip for a later PR; replace the assert in verify_integrated with an explicit Blocked
 
 T-05 | Recovery session and continuation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: none

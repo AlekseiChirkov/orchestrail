@@ -18,7 +18,7 @@ from typing import Any
 from delivery_closure import Change, accepted_finish, closure_delta
 from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
-    is_ancestor, paths_overlap, plan_merge, verify_merge,
+    is_ancestor, paths_overlap, plan_merge, verify_integrated, verify_merge, verify_moved_path,
 )
 from delivery_state import (
     RECORD_LIMIT, Binding, Blocked, Lease, OID, active_delivery_task, file_digest, git, reviewed_draft, specification, upstream_tip,
@@ -762,3 +762,85 @@ class Checkpoints:
             return self.blocked_recovery(str(error))
         return {**self.recovery_report(), "status": "resolved", "replayed": False}
 
+
+    def blocked_external(self, reason: str, pending: Iterable[Entry]) -> dict[str, Any]:
+        """Report a retained block that names every pull request still lacking proof."""
+        report = self.blocked_recovery(reason)
+        report["unmet_evidence"] = [
+            *report["unmet_evidence"],
+            *(f"authoritative integration evidence for pull request #{entry.pull.number}" for entry in pending),
+        ]
+        return report
+
+    def reconcile_external_integration(
+        self, observations: Iterable[Pull] | None, live_tip: str, *, spec_current: str | None = None,
+    ) -> dict[str, Any]:
+        """Accept pull requests integrated outside the controller, oldest first and fail closed.
+
+        Only caller-supplied authoritative observations and reachable Git objects are used; a
+        missing, contradictory or unverifiable fact changes nothing and names the gap.
+        """
+        try:
+            entries = self.frozen_stack()
+        except Blocked as error:
+            return self.blocked_recovery(str(error))
+        record = self.lease.read()
+        accepted = [row for row in record["receipts"] if row.get("stage") == "integration"]
+        pending = entries[len(accepted):]
+        if observations is None or not OID.fullmatch(live_tip or ""):
+            return self.blocked_external("no authoritative provider observation was supplied", pending)
+        observed: dict[int, Pull] = {}
+        for pull in observations:
+            if observed.setdefault(pull.number, pull) != pull:
+                return self.blocked_external("conflicting provider observations for one pull request", pending)
+        if record["stage"] not in {"integration", "finalization"} or (
+                record["stage"] == "finalization" and pending):
+            return self.blocked_external("the delivery is not at a stage that accepts integration evidence", pending)
+        root = self.binding.root
+        relocated = None
+        if spec_current is not None and spec_current != record.get("spec_current", self.binding.spec):
+            try:
+                relocated = verify_moved_path(root, self.binding.spec, spec_current,
+                                              self.binding.starting_tip, live_tip)
+            except Blocked as error:
+                return self.blocked_external(str(error), pending)
+        replayed = not pending
+        for row in accepted:
+            seen = observed.get(row["evidence"]["number"])
+            if seen is not None and not self.recovered_replay(record, seen):
+                return self.blocked_external("conflicting evidence for an already integrated pull request", pending)
+        updated = {**record, "receipts": list(record["receipts"])}
+        previous = accepted[-1]["evidence"]["accepted_target"] if accepted else self.binding.starting_tip
+        gap: str | None = None
+        for index, entry in enumerate(pending):
+            pull = observed.get(entry.pull.number)
+            if pull is None:
+                gap = f"no authoritative observation for pull request #{entry.pull.number}"
+                break
+            try:
+                merge = verify_integrated(root, entry, pull, previous, live_tip)
+            except Blocked as error:
+                gap = f"pull request #{entry.pull.number}: {error}"
+                break
+            intent = record["intent"]
+            if index == 0 and intent is not None and intent.get("number") != entry.pull.number:
+                gap = "the interrupted operation belongs to a different pull request"
+                break
+            if index or intent is None:
+                intent = {"number": entry.pull.number, "head": entry.pull.head, "destination": entry.target,
+                          "original_base": entry.pull.base, "target_tip": previous, "external": True}
+            final = index == len(pending) - 1
+            updated["receipts"].append({"stage": "integration", "intent": intent, "evidence": {
+                **asdict(pull), "accepted_target": merge, "observed_target": live_tip,
+                "retarget": intent.get("retarget"), "external": True}})
+            updated.update(intent=None, pending_provider_effects={}, provider_retry_deadlines={})
+            if final:
+                updated["stage"] = "finalization"
+            previous = merge
+        if relocated is not None:
+            updated["spec_current"] = relocated
+        if updated != record:
+            self.lease.write(updated)
+        if gap is not None:
+            return self.blocked_external(gap, pending[len(updated["receipts"]) - len(record["receipts"]):])
+        return {**self.recovery_report(), "status": "integrated", "replayed": replayed and relocated is None}

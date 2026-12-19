@@ -7,6 +7,7 @@ from datetime import datetime
 import hashlib
 import os
 from pathlib import Path
+from pathlib import PurePosixPath
 import re
 from typing import Any, Iterable
 
@@ -236,3 +237,60 @@ def verify_merge(root: Path, plan: Merge, receipt: Pull, live_tip: str) -> str:
     if not is_ancestor(root, commit, live_tip):
         raise Blocked("merge commit is not reachable from the live target")
     return commit
+
+
+def reaches(root: Path, ancestor: str, descendant: str) -> bool:
+    """Report ancestry, treating an object that cannot be read as not reachable."""
+    try:
+        return is_ancestor(root, ancestor, descendant)
+    except Blocked:
+        return False
+
+
+def verify_integrated(root: Path, entry: Entry, observed: Pull, accepted_tip: str, live_tip: str) -> str:
+    """Prove that an externally integrated pull request carries the recorded changes.
+
+    The proof needs only the authoritative observation and reachable Git objects: it does not
+    depend on the branch or the original head object still existing, and it accepts merge,
+    squash and rebase integrations alike. Nothing is written.
+    """
+    original = entry.pull
+    if observed.state != "merged" or observed.draft:
+        raise Blocked("the pull request is not merged on the provider")
+    try:
+        dated = datetime.fromisoformat(observed.merged_at or "").tzinfo is not None
+    except ValueError:
+        dated = False
+    commit = observed.merge_commit
+    if not dated or not OID.fullmatch(commit or ""):
+        raise Blocked("the provider's merge evidence lacks a merge time or a full merge commit")
+    assert commit is not None
+    if (observed.repository != original.repository or observed.number != original.number
+            or observed.branch != original.branch or observed.head != original.head
+            or observed.base != entry.target):
+        raise Blocked("the provider evidence conflicts with the recorded pull request")
+    if not reaches(root, accepted_tip, commit) or not reaches(root, commit, live_tip):
+        raise Blocked("the merge commit is not reachable from the live target after the accepted tip")
+    tree = commit_tree(root, commit)
+    for path, after in entry.changes:
+        if tree.get(path) != after:
+            raise Blocked(f"the integrated content differs from the recorded change at {path}")
+    return commit
+
+
+def verify_moved_path(root: Path, original: str, current: str, since: str, live_tip: str) -> str:
+    """Prove a content-preserving move to the canonical completed alias from Git history."""
+    source = PurePosixPath(original)
+    if current != (source.parent / "completed" / source.name).as_posix():
+        raise Blocked("the move is not to the canonical completed location")
+    if not OID.fullmatch(since) or not OID.fullmatch(live_tip):
+        raise Blocked("the move cannot be proven without full revisions")
+    tree = commit_tree(root, live_tip)
+    if original in tree or current not in tree:
+        raise Blocked("the move is not complete at the live target")
+    listing = git(root, "log", "-z", "--format=", "-M100%", "--diff-filter=R", "--name-status",
+                  f"{since}..{live_tip}").replace("\n", "").split("\0")
+    for index, status in enumerate(listing[:-2]):
+        if status == "R100" and listing[index + 1:index + 3] == [original, current]:
+            return current
+    raise Blocked("the move has no content-preserving history proof")
