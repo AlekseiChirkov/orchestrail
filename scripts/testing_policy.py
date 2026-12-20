@@ -6,12 +6,38 @@ from pathlib import Path
 import re
 
 from delivery_state import Binding, Blocked, Lease, git, git_bytes, record_digest, refuse_credentials, upstream_tip
-from finalization_support import visible_lines
 
 
 RUNBOOK = ".ai/context/runbook.md"
 SOURCE = "docs/testing-methods-v1.md"
 HEADER = "## Testing method policy"
+
+
+def policy_lines(text: str):
+    """Ignore fenced examples and HTML comments without nesting one inside the other."""
+    fence = None
+    comment = False
+    for line in text.splitlines():
+        if fence:
+            if fence.fullmatch(line):
+                fence = None
+            continue
+        if not comment:
+            opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+            if opening:
+                marker = opening[1]
+                fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+                continue
+        if comment or "<!--" in line:
+            # Never assemble a declaration from fragments split by hidden text.
+            if not comment:
+                yield line.partition("<!--")[0].rstrip()
+            while line:
+                _, token, line = line.partition("-->" if comment else "<!--")
+                if token:
+                    comment = not comment
+            continue
+        yield line
 
 
 def declaration(binding: Binding, tip: str) -> str | None:
@@ -22,7 +48,7 @@ def declaration(binding: Binding, tip: str) -> str | None:
     if not entry.startswith(("100644 blob ", "100755 blob ")):
         raise Blocked("testing runbook is not a tracked regular file")
     try:
-        lines = visible_lines(git_bytes(binding.root, "cat-file", "blob", f"{tip}:{RUNBOOK}").decode())
+        lines = policy_lines(git_bytes(binding.root, "cat-file", "blob", f"{tip}:{RUNBOOK}").decode("utf-8-sig"))
     except UnicodeError as error:
         raise Blocked("testing runbook is not UTF-8") from error
     fields = {}
