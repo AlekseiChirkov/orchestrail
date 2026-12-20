@@ -1,0 +1,27 @@
+.ai/finalization-records/038-testing-method-integration.json
+  s_65cbc7822b0ec3::t_09ac09c4c0fc62 1-9
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_2f3b5e90572983 37
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_e7547ab1efaa7c 156
+.ai/specs/completed/038-testing-method-integration.md
+  s_65cbc7822b0ec3::t_8ad101084819ef 511-512,514
+.ai/tasks/completed/038-testing-method-integration/state.md
+  s_65cbc7822b0ec3::t_ae33af7c12f3ea 1,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e0367ec85b79c43b934907e07eebb6bac79c9a04",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
