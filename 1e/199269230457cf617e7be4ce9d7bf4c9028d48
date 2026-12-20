@@ -1,0 +1,19 @@
+scripts/check-testing-report.py
+  s_a7c332d46ba71c::t_ff7001890a1206 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1e199269230457cf617e7be4ce9d7bf4c9028d48",
+  "prompts": {},
+  "sessions": {
+    "s_a7c332d46ba71c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29125-e188-7332-ba94-6385f7e47d4d",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
