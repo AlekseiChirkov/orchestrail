@@ -15,7 +15,7 @@ from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_state import (
     RECORD_LIMIT, Blocked, Lease, RecoveryLease, WriterLease, active_delivery_task, bind, recovery_for_key,
-    resume, unresolved_deliveries, working_repository,
+    lookup_delivery, resume, unresolved_deliveries, working_repository,
 )
 
 RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
@@ -30,12 +30,20 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     recovering = getattr(controller.lease, "recovery", None) is not None
     if recovering and request["action"] not in RECOVERY_ACTIONS:
         raise Blocked("this action is not available in a recovery session")
+    record = controller.lease.read()
+    if (not recovering and isinstance(record.get("testing_policy"), dict)
+            and record.get("pending_provider_effects")
+            and request["action"] not in {"status", "report", "blockers", "reconcile-publication",
+                                          "confirm-unapplied", "schedule-poll", "poll-pending"}):
+        raise Blocked("reconcile the pending provider effect first")
     match request["action"]:
+        case "testing-policy":
+            return controller.testing_policy()
         case "selection-write" | "selection-read" | "selection-recover" | "selection-dispatch" | "selection-reconcile":
             from selection_checkpoint import handle
-            record = controller.lease.read()
             if record["stage"] != "development" or not record["intent"]:
                 raise Blocked("selection requires active development")
+            controller.testing_policy()
             root = controller.binding.root
             if root / request["task"] != active_delivery_task(controller.binding):
                 raise Blocked("selection task does not match the delivery spec")
@@ -165,6 +173,23 @@ def serve(controller: Checkpoints | None, root: Path, writer: WriterLease) -> No
             reply(ok=False, error="invalid delivery session request")
 
 
+def reconcile_testing(args: argparse.Namespace, base: str) -> None:
+    from testing_policy import proposal, reconcile
+    binding, _ = lookup_delivery(args.root, args.spec, base, args.origin, args.target_tip,
+                                 repository_id=args.repository_id)
+    with Lease(binding) as lease:
+        reply(ok=True, proposal=proposal(lease, args.target_tip)[2])
+        line = sys.stdin.buffer.readline(RECORD_LIMIT + 1)
+        try:
+            request = json.loads(line, object_pairs_hook=_unique)
+            if len(line) > RECORD_LIMIT or not isinstance(request, dict):
+                raise ValueError()
+        except (ValueError, RecursionError) as error:
+            raise Blocked("invalid testing policy authorization") from error
+        reconcile(lease, args.target_tip, request)
+        reply(ok=True, renewed_reviews_required=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
@@ -175,10 +200,13 @@ def main() -> int:
     parser.add_argument("--target-tip")
     parser.add_argument("--repository-id", type=int)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--reconcile-testing-policy", action="store_true")
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--recover", metavar="KEY")
     parser.add_argument("--run")
     args = parser.parse_args()
+    if args.reconcile_testing_policy and not args.resume:
+        parser.error("--reconcile-testing-policy requires --resume")
     binding_args = (args.spec, args.origin, args.target_tip, args.repository_id)
     if args.inspect and (args.standalone or args.resume or args.base is not None
                          or any(value is not None for value in binding_args)):
@@ -213,6 +241,9 @@ def main() -> int:
             return 0
         resolve = resume if args.resume else bind
         base = "dev" if args.base is None else args.base
+        if args.reconcile_testing_policy:
+            reconcile_testing(args, base)
+            return 0
         if args.resume:
             binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
                               repository_id=args.repository_id)

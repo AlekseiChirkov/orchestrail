@@ -16,6 +16,7 @@ from time import monotonic, time
 from typing import Any
 
 from delivery_closure import Change, accepted_finish, closure_delta
+from testing_policy import verify as verify_testing_policy
 from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
     is_ancestor, paths_overlap, plan_merge, verify_integrated, verify_merge, verify_moved_path,
@@ -138,7 +139,15 @@ class Checkpoints:
         current = self.lease.read()
         if current["intent"] is None:
             reviewed_draft(self.binding, report["reviewed_digest"])
+        else:
+            verify_testing_policy(self.binding, current)
         self.lease.begin("development", intent)
+
+    def testing_policy(self) -> dict | None:
+        current = self.lease.read()
+        if current["stage"] != "development" or not current["intent"]:
+            raise Blocked("testing policy requires active development")
+        return verify_testing_policy(self.binding, current)
 
     def record_decision(self, decision: dict[str, Any]) -> None:
         record = self.lease.read()
@@ -239,6 +248,7 @@ class Checkpoints:
     def ready_stack(
         self, task: Path, readiness: dict[str, Any], observed: Iterable[Pull],
     ) -> tuple[Entry, ...]:
+        verify_testing_policy(self.binding, self.lease.read())
         expected = active_delivery_task(self.binding)
         if task != expected:
             raise Blocked("development selected a different task")
@@ -540,6 +550,8 @@ class Checkpoints:
         plan = self.publication_plan(stage)
         if record.get("pending_provider_effects") and not reconciling:
             raise Blocked("reconcile the pending provider effect before another request")
+        if stage == "integration" and not reconciling:
+            verify_testing_policy(self.binding, record, target_tip)
         if target_tip != plan.target_tip:
             raise Blocked("hosted target revision changed since verification")
         original = plan.entry.pull

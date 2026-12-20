@@ -484,10 +484,10 @@ def interrupted_spec_archive(root: Path, value: dict[str, Any]) -> str | None:
     return relative
 
 
-def resume(
+def lookup_delivery(
     work: Path, selected: str | Path, base: str, origin: str, authoritative_tip: str,
     *, repository_id: int | None = None,
-) -> Binding:
+) -> tuple[Binding, dict]:
     """Locate the original binding without claiming interrupted changes are accepted."""
     root, common_dir, configured_origin = repository(work, origin)
     if not OID.fullmatch(authoritative_tip) or upstream_tip(root, base) != authoritative_tip:
@@ -531,6 +531,17 @@ def resume(
     )
     if path.name != f"{binding.key}.json":
         raise Blocked("delivery record filename differs from its immutable binding")
+    return binding, value
+
+
+def resume(
+    work: Path, selected: str | Path, base: str, origin: str, authoritative_tip: str,
+    *, repository_id: int | None = None,
+) -> Binding:
+    binding, value = lookup_delivery(work, selected, base, origin, authoritative_tip, repository_id=repository_id)
+    if value.get("testing_policy") is not None and not value.get("pending_provider_effects"):
+        from testing_policy import verify
+        verify(binding, value, authoritative_tip)
     return binding
 
 
@@ -707,6 +718,7 @@ class Lease(WriterLease):
                     "starting_tip": self.binding.starting_tip,
                     "original_digest": self.binding.original_digest,
                     "original_blob": self.binding.original_blob,
+                    "testing_policy": None,
                     "stage": STAGES[0],
                     "intent": None,
                     "receipts": [],
@@ -760,6 +772,12 @@ class Lease(WriterLease):
             return
         if current["intent"] is not None:
             raise Blocked("unresolved operation requires reconciliation")
+        if stage == "development" and "testing_policy" in current:
+            from testing_policy import resolve, verify
+            current["testing_policy"] = resolve(
+                self.binding, self.binding.starting_tip, intent.get("reviewed_digest", ""),
+            ) or "off"
+            verify(self.binding, current)
         current["intent"] = intent
         self.write(current)
 

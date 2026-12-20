@@ -11,16 +11,16 @@ needed to implement and verify the integration independently of those documents.
 
 ## Context & Problem
 
-- `workflows/deliver-spec.md:59` delegates development to `/spec-run`. Its Stage 3
+- `workflows/deliver-spec.md:73` delegates development to `/spec-run`. Its Stage 3
   verifies the proposed merge result and hosted generation before each integration
-  operation (`workflows/deliver-spec.md:69`). These stages provide the handoff for
+  operation (`workflows/deliver-spec.md:83-86`). These stages provide the handoff for
   selecting a testing method and accepting its evidence on the candidate tree.
 - Fresh tasks owned by `/deliver-spec` use full Discovery and preserve prior quick or
-  unowned work (`rules/contract-delivery.md:39`). Discovery writes the leaf test plan
+  unowned work (`rules/contract-delivery.md:41-44`). Discovery writes the leaf test plan
   (`workflows/discovery-decompose.md:98`), which atomic test execution reads
   (`workflows/atomic-execution-tests.md:150`). Select the method before writing that plan.
 - Existing TDD distinguishes a behavioral RED from fixture and environment failures
-  (`rules/contract-tdd-tests.md:36`). Scoped verification already governs reuse of checks
+  (`rules/contract-tdd-tests.md:38-45`). Scoped verification already governs reuse of checks
   when their effective inputs match (`rules/contract-verification.md:33`).
   Testing-method selection also needs proof that a collected case exercised the intended
   outcome, and integration needs that proof for its actual candidate.
@@ -112,6 +112,7 @@ to enable the methods more widely.
 - REQ-11. WHEN full testing is selected, THE SYSTEM SHALL obtain an independent omission
   assessment from the specification, contracts and affected boundaries before exposing
   the author's risk list or tests to that reviewer, and reconcile it before RED review.
+  For critical or weakly testable work, complete this independent challenge before writing new tests.
 - REQ-12. IF a critical guarantee applies, THEN THE SYSTEM SHALL require an isolated
   trial that passes on the healthy reference and fails on the intended assertion for a
   fault that violates that guarantee.
@@ -185,7 +186,7 @@ amendment changes the applicability of a guarantee.
 | Observed consequence of the change | Required method |
 | --- | --- |
 | Direct change to charging or access decisions, or a change to inputs or wiring that can alter either decision | Full |
-| Change to a critical financial calculation, or a credible path to data loss or corruption, a confidentiality breach, or an irreversible operation | Full |
+| Change to a critical financial calculation, including its inputs, units or wiring even with an unchanged formula, or a credible path to data loss or corruption, a confidentiality breach, or an irreversible operation | Full |
 | Failure to meet an operational requirement could materially harm users or operations, or another concrete risk of material harm remains unresolved | Full |
 | Other cases with no mandatory trigger or unresolved material risk, including a reversible local edit with an adequate boundary check | Short |
 
@@ -293,7 +294,10 @@ and role boundaries. A changed input requires a fresh assessment where affected.
    backed by representative risk classes, preserved mandatory guarantees and measured
    benefit against a comparable process. Suspend the affected scope on a confirmed
    mandatory miss, restore the effective check and obtain independent verification
-   before restart. Version the selection rule only when following the rule caused the
+   before restart. A local miss suspends its risk class. For a shared or unknown
+   cause suspend new pilot enrollment across InvestAI and retain ordinary review.
+   Require detection of the original failure and independent confirmation on a fresh
+   representative case before lifting the suspension. Version the selection rule only when following the rule caused the
    miss. A test-design or fixture failure is corrected in its own evidence.
 
 ## Non-Functional Requirements
@@ -342,7 +346,7 @@ and role boundaries. A changed input requires a fresh assessment where affected.
   declarations and a dirty runbook that claims opt-in, when delivery is admitted,
   then off and absent preserve existing behavior, malformed, duplicate and unsupported
   declarations yield a hold, and the dirty copy cannot activate the feature.
-- AC-03 (REQ-05, REQ-06, REQ-07). Given fixtures for every mandatory trigger, an adjacent
+- AC-03 (REQ-05, REQ-06, REQ-07). Given fixtures for every mandatory trigger including changed currency units feeding an unchanged formula, an adjacent
   reversible edit, and disagreements with and without unresolved material harm, when
   calibration runs, then initial choices stay hidden until both are sealed and the
   independent recorded decisions follow the selection table.
@@ -358,7 +362,7 @@ and role boundaries. A changed input requires a fresh assessment where affected.
   failure, or a GREEN-only assertion offered as the sole changed-behavior witness,
   cannot satisfy pre-implementation RED approval.
 - AC-06 (REQ-10, REQ-11, REQ-12). Given a full leaf with a critical calculation and an
-  omitted historical record, when the reviewer independently analyzes the source and
+  omitted historical record, when the reviewer independently analyzes the source before new test authoring, records the blind challenge and
   evaluates the isolated trials, then the omission is reconciled, the expected calculation
   is independent and each critical guarantee has a passing healthy observation and an
   intended fault assertion failure. A fixture failure or timeout leaves that evidence open.
@@ -392,7 +396,10 @@ and role boundaries. A changed input requires a fresh assessment where affected.
 - AC-13 (REQ-19, REQ-20). Given a confirmed mandatory miss, when the pilot adjudicates
   it as a selection-rule error or as a test-design error, then both paths suspend affected
   acceptance until independent recovery. The selection-rule error additionally records
-  a new version and its rationale before restart.
+  a new version and its rationale before restart. Verify class-local suspension for
+  isolated causes and project-wide enrollment suspension for unknown or common
+  causes. Neither scope reopens without detecting the original fault and independently
+  confirming a fresh representative case.
 - AC-14 (REQ-02, REQ-04, REQ-15). Given offline qualification for both supported harness
   distributions, when enabled full Discovery and disabled delivery fixtures run through
   both packages, then both apply the same selection and evidence rules and the disabled
@@ -466,6 +473,19 @@ depends on comparable evidence rather than routine activation.
 - The owner asked for a versioned specification in Orchestrail. The requested
   publication covers this specification.
 
+### Session 2026-12-20
+
+- The owner requested autonomous delivery of this specification. Integration targets
+  main, the repository default. The InvestAI comparison uses isolated copies and
+  synthetic fixtures. It does not publish consumer changes or activate other projects.
+- The ordinary comparator is the tracked InvestAI procedure at enrollment, including
+  any existing independent test review. Preserve unavailable measurements as unknown,
+  report the affected comparison as inconclusive and withhold broader rollout.
+
+- The existing InvestAI selection and measurement protocols supply the indirect
+  financial trigger, pre-authoring challenge and suspension boundaries. Retain
+  these safeguards for the matched trial.
+
 ## Open Questions
 
 - Non-blocker. Which fresh InvestAI tasks and operating threshold will the evaluator
@@ -506,5 +526,4 @@ Existing Finalization evidence remains governed by the
 13. PASS. Policy, execution, validation, publication, qualification and pilot form a bounded delivery.
 14. PASS. Independent review met the score threshold with no open critical or major finding.
 
-Review: 3 rounds, score 99/100, critic: sub-agent, open: none. The final wording edit
-applied the review's minor EARS finding and preserved both approval gates.
+Review: 2 rounds, score 100/100, critic: sub-agent, open: none.
