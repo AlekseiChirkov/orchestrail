@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-delivery.md
     - path: rules/contract-checkpoints.md
     - path: rules/contract-checkpoint-stops.md
@@ -255,6 +256,9 @@ An absent journal uses existing reconciliation. Route changes follow
    Reconcile post-publication URL bookkeeping against the already hosted head,
    preserving the original pre-publication commit as the publication identity.
 
+   For completed full Discovery, apply Step 1 batch recovery and
+   `protocol-decomposition-verification → ## Verify a decomposition → ### Pre-branch gate`
+   before routing initial execution, even with no open questions.
 4. Resolve pending `## Open Questions (batch)` before resuming any execution. Preserve
    answered assumptions, and reconsider unstarted design/decomposition if answers change
    them. Conflicts with already built work stop for a recorded decision.
@@ -299,6 +303,15 @@ its return until the batch gate and quick recovery checks have finished.
 sources; collect class B in `## Open Questions (batch)`. No worker may infer missing intent.
 
 ### The batch gate
+
+For full plans carrying any new artifact apply
+`protocol-decomposition-verification → ## Verify a decomposition → ### Started-record preservation`
+before any reconciliation write. Follow
+`protocol-decomposition-verification → ## Verify a decomposition → ### Pre-branch gate`
+for persistence and replay. Save exact interface shapes with answers before
+clearing any questions. Count only unresolved questions below. Both batch
+outcomes must pass the strict gate after reconciliation before any branch or
+execution worker. Preserve completed legacy routing.
 
 After `/discovery-finalize`, read `## Open Questions (batch)`.
 

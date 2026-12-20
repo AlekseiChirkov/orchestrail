@@ -5,6 +5,7 @@ step: 4
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
     - path: rules/contract-project-state.md
@@ -121,6 +122,10 @@ where later steps refer to Solution Design. Full flow runs all steps.
    Exit 0 → continue; nonzero → fix reported artifacts within scope and rerun.
    Unresolvable failures **stop** finalization. Missing configuration/helper →
    report once and continue with manual checks.
+
+   For full flow require `protocol-decomposition-verification → ## Verify a decomposition`
+   before compression or completion. On failure return to the consistency checks above
+   after correcting the responsible step under its Guard.
 4. Run `/compress-state --auto <task-directory>/state.md`, preserving canonical
    markers, decisions, assumptions, progress and all other protected content.
 

@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-decomposition-topology.md
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
     - path: rules/contract-execution-control.md
@@ -311,6 +312,9 @@ Completion and delivery both recompute it against the recorded owning worktree o
 3. **D8 — Create a fix sibling:** for each item under `### Approved` in step 2d, determine the next available sibling letter after the highest existing child letter. In orchestrated mode this whole step is returned as a delta, not performed — see the clause above; the orchestrator creates the directory and writes the rows:
    - Existing children T-04a, T-04b, T-04c → next letter is `d`.
    - Create directory `T-04d-fix-<slug>/` with a `description.md` following the standard six-section template (Goal, Context, Scope, Steps, Acceptance Criteria, Test Plan). The fix targets the integration failure. Its `## Test Plan` scenarios are derived from the integration failure itself — the test that reproduces the failure is the RED test `/atomic-execution-tests` will write.
+   - For new-contract plans include `- Integration fix for: <composite ID>` in
+     the sibling Context for direct creation and the returned delta under
+     `contract-decomposition-topology → ## Sequential plan order`.
    - Reuse an existing sibling already assigned to this approved issue on resume.
    - Add T-04d to the composite's `children:` list in the composite block and description;
      preserve matching lists as the source of membership.

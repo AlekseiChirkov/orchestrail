@@ -5,6 +5,8 @@ load: on-demand
 
 ## Decomposition Rules
 
+Record alternatives under `protocol-decomposition-boundaries → ## Structural boundaries`.
+
 A subtask (T-XX) must represent a logical unit of work, not an individual operation.
 
 Criteria for a valid subtask:

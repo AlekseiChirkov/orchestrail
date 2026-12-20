@@ -5,6 +5,7 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-decomposition-coverage.md
     - path: rules/contract-codegraph-navigation.md
     - path: rules/contract-delivery.md
     - path: rules/contract-project-files.md
@@ -58,6 +59,9 @@ autonomous; `--step-by-step` waits for requirement clarification. Reuse parent c
    progress and integration/environment context are conditional as defined there.
    Report loaded files and constraints once per context.
 3. Resolve ambiguities:
+   - In every full-flow mode, record each derived acceptance criterion as a separate
+     `### Assumptions` item beginning `DC-<n>` under
+     `contract-decomposition-coverage → ## Coverage and Interfaces`.
    - Step-by-step: ask only unresolved questions and **wait** for answers.
    - Autonomous: follow the research order in `protocol-discovery-conduct → ## Decision Protocol` and the
      `protocol-autonomous-decision → ## Autonomous Decision Protocol`. Record each resolution

@@ -5,6 +5,7 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
     - path: rules/contract-state-files.md
@@ -38,10 +39,16 @@ use applies the `bootstrap-discovery` bootstrap.
 
 ## Instructions
 
+Before any write apply
+`protocol-decomposition-verification → ## Verify a decomposition → ### Started-record preservation`.
+Rerun model selection whenever a description or selection-relevant plan cell changes.
+
 1. Read `## Task Analysis`; for phased tasks this already defines the active scope.
    Load `contract-subtask-decomposition → ## Decomposition Rules` and
    `protocol-subtask-classifier → ## Autonomous Subtask Classifier` once. Do not reread
    the full spec or decompose deferred phases.
+   Read the in-scope criterion sections and identify all criteria using
+   `contract-decomposition-coverage → ## Coverage and Interfaces`.
 2. Draft logical domain/module subtasks T-01, T-02, …, each independently verifiable
    with 3–15 implementation steps. Absorb smaller candidates into related work.
    Target eight top-level subtasks; if more are natural, compare the canonical
@@ -123,6 +130,10 @@ use applies the `bootstrap-discovery` bootstrap.
      declares its kind per `.ai/principles/coding.md → ### Acceptance criterion kinds`.
    - Test Plan uses integration and/or contract scenarios executed by
      `/composite-validation`, rather than `/atomic-execution-tests`.
+
+   Add covers tags to Acceptance Criteria for all parties and subtask owners.
+   Declare exclusive resources in each leaf Context under
+   `contract-decomposition-coverage → ## Coverage and Interfaces`.
 5. Write top-level `plan.md` with `## Subtasks` and `## Execution Strategy`:
 
    ```
@@ -160,7 +171,14 @@ use applies the `bootstrap-discovery` bootstrap.
    `/spec-run`, preserve strictly sequential stack order.
    `## Execution Strategy` states the ordering policy: Type 3 runs producer before consumer
    within each capability; composites execute their children in listed order.
-   Describe any shared-file constraints. Do not claim unsupported parallel execution.
+   Apply `contract-decomposition-topology → ## Sequential plan order`. Do not claim unsupported parallel execution.
+
+   Derive the cross-repository summary solely from cross-repository `Depends On` edges.
+   Write the `## Coverage` table and `## Interfaces` table (or `None`)
+   under `contract-decomposition-coverage → ## Coverage and Interfaces`.
+   Start new interface contracts at `pending-design`.
+   Insert the economics marker before the classifier and append
+   `### Boundary Alternatives` per `protocol-decomposition-boundaries → ## Structural boundaries`.
 
    Include `## Decomposition Decisions` in every plan, even an all-leaf plan:
 
@@ -211,6 +229,7 @@ use applies the `bootstrap-discovery` bootstrap.
    from the classifier tripwire. Report any mismatch with regenerated descriptions
    instead of silently changing recorded progress.
 8. Verify unique IDs, described dependencies, leaf health, complete test scenarios,
+   the shape of Coverage, Interfaces, tags, resource declarations and boundary records,
    and matching description/plan/progress inventories. Report:
    `Step 2 (Decomposition) complete. Created <N> leaves and <M> composites.` Under
    an autonomous parent this is a progress marker, not a handoff; standalone use ends here.

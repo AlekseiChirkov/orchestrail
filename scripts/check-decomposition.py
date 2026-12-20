@@ -797,5 +797,119 @@ class Overhead(Fixture):
         reject("input-invalid")
 
 
+
+class Instructions(unittest.TestCase):
+    coverage = "contract-decomposition-coverage → ## Coverage and Interfaces"
+    boundaries = "protocol-decomposition-boundaries → ## Structural boundaries"
+    topology = "contract-decomposition-topology → ## Sequential plan order"
+    verify = "protocol-decomposition-verification → ## Verify a decomposition"
+
+    def section(self, citation):
+        name, heading = citation.split(" → ")
+        path = ROOT / "rules" / (name + ".md")
+        self.assertTrue(path.is_file(), citation)
+        lines = path.read_text().splitlines()
+        self.assertEqual(lines.count(heading), 1, citation)
+        return "\n".join(lines[lines.index(heading) + 1:]).split("\n## ")[0]
+
+    def workflow(self, name):
+        return (ROOT / "workflows" / (name + ".md")).read_text()
+
+    def require(self, text, *terms):
+        for term in terms:
+            self.assertIn(term, " ".join(text.split()))
+
+    def test_boundaries(self):
+        rule = self.section(self.boundaries)
+        self.require(rule, "economics: structural-only", "cost, token, probability and duration estimates",
+                     "plans and descriptions", "Never split solely for a cheaper model")
+        self.require(self.section("contract-subtask-decomposition → ## Decomposition Rules"), self.boundaries)
+        readers = [self.workflow("discovery-" + step) for step in ("decompose", "design")]
+        for text in readers + [(ROOT / "scripts" / file).read_text()
+                               for file in ("decomposition.py", "decomposition_engine.py")]:
+            for term in ("effort-input", "quality_floor"):
+                self.assertNotIn(term, text)
+        for code in ("compatible-files", "no-intermediate-gate", "compatible-risk"):
+            self.assertEqual(sum(text.replace("incompatible-", "").count(code)
+                                 for text in [rule, *readers, self.section(self.coverage),
+                                              self.section(self.topology), self.section(self.verify)]), 1)
+
+    def test_order(self):
+        self.require(self.section(self.topology),
+                     "Express each named shared-file or interface ordering constraint as a `Depends On` edge.",
+                     "integration order alone", "no sibling edge")
+        self.require(self.workflow("discovery-decompose"), self.topology,
+                     "solely from cross-repository", "Do not claim unsupported parallel execution.")
+        self.require(self.workflow("composite-validation"), self.topology,
+                     "- Integration fix for: <composite ID>", "delta")
+
+    def test_writers(self):
+        protected = self.section("contract-spec-phases → ## Multi-Phase Spec Rules")
+        self.require(protected.split("**`plan.md`:**")[1].split("**")[0],
+                     "## Coverage", "## Interfaces", "### Boundary Alternatives", "economics:")
+        self.require(self.section(self.coverage), "| Criterion | Subtasks | Integration owner |",
+                     "| Interface | Producer | Consumers | Contract | Integration owner |")
+        self.require(self.workflow("discovery-analyze"), "DC-<n>", self.coverage)
+        self.require(self.workflow("discovery-decompose"), self.coverage, self.boundaries,
+                     "## Coverage", "## Interfaces", "None", "pending-design", "### Boundary Alternatives")
+        template = (ROOT / "templates/subtask-description.md").read_text()
+        self.require(template.split("## Context")[1].split("## ")[0], "- Exclusive resources: none")
+        self.require(template.split("## Acceptance Criteria")[1].split("## ")[0], "(covers: AC-", "interface:")
+
+    def test_reconcile(self):
+        self.require(self.workflow("discovery-design"), self.coverage, "one invariant per",
+                     "pending:Q<n>", "one matching question", "`task`")
+        self.require(self.section(self.verify), "(source: user)", "(source: delivery <receipt>)",
+                     "- Interface <name> (Q<n>) — <agreed shape>", "verbatim", "before clearing",
+                     "before writing or replaying", "Interfaces row order")
+        run = self.workflow("spec-run")
+        for step in (0, 1):
+            self.require(run.split(f"## Step {step} —")[1].split("## Step ")[0],
+                         self.verify + " → ### Pre-branch gate")
+
+    def test_initial_gate(self):
+        self.require(self.section(self.verify), "### Pre-branch gate", "legacy", "## Coverage",
+                     "## Interfaces", "### Boundary Alternatives", "economics:", "any", "strict",
+                     "branch checkpoint", "empty batch")
+        self.require(self.workflow("execution-execute"), self.verify + " → ### Pre-branch gate",
+                     "strict", "before", "worker")
+
+    def test_finalization(self):
+        finalize = self.workflow("discovery-finalize")
+        self.require(finalize.split("Run the task artifact validator")[1].split("Run `/compress-state")[0],
+                     self.verify)
+        rule = self.section(self.verify)
+        self.require(rule, 'python3 -I "$ORCHESTRAIL_HOME/scripts/decomposition.py" verify --task',
+                     "--allow-pending-interface-questions", "pre-batch", "Exit 1", "Exit 2", "Exit 3", "manual")
+        for name in ("discovery-analyze", "discovery-decompose", "discovery-design",
+                     "discovery-finalize", "spec-run", "execution-execute"):
+            for line in self.workflow(name).splitlines():
+                if "decomposition.py" in line:
+                    self.assertIn("verify", line)
+        owners = {
+            "analyze": "criteria-absent",
+            "design": "interface-contract-pending interface-contract-unknown interface-question-unknown interface-contract-shared",
+            "decompose": """section-missing table-malformed criterion-uncovered criterion-unknown
+                criterion-duplicate-row withdrawal-unrecorded deferral-invalid tag-missing tag-unlisted
+                owner-missing owner-invalid interface-party-invalid interface-order-missing
+                shared-file-unordered id-unresolved depends-on-malformed graph-cycle
+                composite-membership-invalid repository-unresolved description-unresolved
+                resources-line-invalid boundary-row-invalid economics-line-invalid cell-invalid section-duplicate""",
+        }
+        for step, codes in owners.items():
+            self.require(rule.split("/discovery-" + step)[1].split("\n\n")[0], *codes.split())
+        self.require(rule.split("/composite-validation")[1].split("\n\n")[0], "fix-origin-invalid")
+
+    def test_started(self):
+        heading = "### Started-record preservation"
+        rule = self.section(self.verify)
+        self.assertEqual(rule.splitlines().count(heading), 1)
+        self.require(rule.split(heading)[1].split("\n### ")[0], "Status", "progress block", "not-started",
+                     "Coverage", "Interfaces", "covers tags", "resource declaration",
+                     "invariant text and ordinal", "before writing", "reconciliation blocker")
+        for name in ("discovery-decompose", "discovery-design", "spec-run"):
+            self.require(self.workflow(name), self.verify + " → " + heading)
+
+
 if __name__ == "__main__":
     unittest.main()
