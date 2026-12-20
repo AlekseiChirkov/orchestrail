@@ -29,7 +29,7 @@ class EvidenceTests(unittest.TestCase):
         request = dict(action="testing-evidence", leaf="title", decision_digest=self.plan["digest"], op=op)
         return fixture["dispatch"](self.method.controller, request | fields)
 
-    def setup_plan(self, row=NOTE, mixed=False, shared=False):
+    def setup_plan(self, row=NOTE, mixed=False, shared=False, defer=False):
         method = self.method = fixture["MethodTests"]()
         self.addCleanup(method.doCleanups)
         method.start(False)
@@ -57,6 +57,8 @@ class EvidenceTests(unittest.TestCase):
             self.cases["translation"] = {OLD: "assert title == label"}
         if shared:
             self.cases["caption"] = self.cases["display"].copy()
+        if defer:
+            return
         try:
             self.invoke("designate", baseline=self.baseline, cases={} if row["behavior"] == "n-a"
                         else self.cases, **self.inputs)
@@ -106,6 +108,69 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(Blocked):
                 self.observe("red", rows)
                 self.invoke("continue", **self.inputs)
+
+    def test_nested_failure(self):
+        from testing_evidence import parse_native
+
+        body = """<failure message="AssertionError: fixture unavailable">
+&gt;       assert title() == label
+test_view.py:8:
+&gt;       raise AssertionError("fixture unavailable")
+E       AssertionError: fixture unavailable
+
+helper.py:3: AssertionError</failure>"""
+        with self.assertRaises(Blocked):
+            parse_native(report([(CASE, body)]), 1)
+
+    def linked_roots(self):
+        from tempfile import TemporaryDirectory
+
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        linked, foreign = directory / "linked", directory / "foreign"
+        self.repo.git("worktree", "add", "--detach", str(linked), "HEAD")
+        self.repo.git("clone", "-q", "--local", str(self.repo.root), str(foreign))
+        self.repo.write("labels", "local changes")
+        self.repo.write(".git/info/exclude", "private.data\n")
+        self.repo.write("private.data", "local only")
+        self.addCleanup(self.assert_primary_intact)
+        return str(linked), str(foreign)
+
+    def assert_primary_intact(self):
+        self.assertEqual((self.repo.root / "labels").read_text(), "local changes")
+        self.assertEqual((self.repo.root / "private.data").read_text(), "local only")
+
+    def test_linked_red(self):
+        self.setup_plan(defer=True)
+        linked, foreign = self.linked_roots()
+        designation = dict(self.inputs, baseline=self.baseline, cases=self.cases)
+        with self.assertRaises(Blocked):
+            self.invoke("designate", **dict(designation, root=foreign))
+        self.inputs["root"] = linked
+        try:
+            self.invoke("designate", **dict(designation, root=linked))
+        except Blocked as error:
+            self.fail(str(error))
+        self.observe("red", [(CASE, FAIL)])
+        self.invoke("continue", **self.inputs)
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **dict(self.inputs, root=foreign))
+        self.repo.git("-C", linked, "commit", "--allow-empty", "-qm", "Advance checkout")
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+
+    def test_linked_manual(self):
+        self.setup_plan(dict(NOTE, behavior="n-a"))
+        linked, foreign = self.linked_roots()
+        observation = dict(justification="Heading spelling only, no executable checks",
+                           observation="Inspected the rendered heading")
+        with self.assertRaises(Blocked):
+            self.invoke("manual", root=foreign, **observation)
+        try:
+            result = self.invoke("manual", root=linked, **observation)
+        except Blocked as error:
+            self.fail(str(error))
+        self.review(result["digest"])
+        self.assertEqual(self.invoke("accept")["tree"], self.repo.git("-C", linked, "rev-parse", "HEAD^{tree}"))
 
     def test_drift(self):
         self.setup_plan()
