@@ -1,0 +1,45 @@
+rules/contract-decomposition-coverage.md
+  s_65cbc7822b0ec3::t_5ead17edb21183 1-75
+rules/contract-decomposition-topology.md
+  s_65cbc7822b0ec3::t_569a2dd9b97192 1-53
+rules/contract-spec-phases.md
+  s_65cbc7822b0ec3::t_63ea53d4cd9a02 51-52
+rules/contract-subtask-decomposition.md
+  s_65cbc7822b0ec3::t_28c024c9708dbc 8-9
+rules/protocol-decomposition-boundaries.md
+  s_65cbc7822b0ec3::t_bc729dab12d898 1-39
+rules/protocol-decomposition-verification.md
+  s_65cbc7822b0ec3::t_e89c9540e17825 1-97
+templates/subtask-description.md
+  s_65cbc7822b0ec3::t_f0a1f01bba814e 9-10,35-36
+workflows/composite-validation.md
+  s_65cbc7822b0ec3::t_e9c1a1fcb3fcde 8,315-317
+workflows/discovery-analyze.md
+  s_65cbc7822b0ec3::t_02f053aded193f 8,62-64
+workflows/discovery-decompose.md
+  s_65cbc7822b0ec3::t_3273fbaf3edb4a 8,42-45,50-51,133-136,174-181,232
+workflows/discovery-design.md
+  s_65cbc7822b0ec3::t_7e9303b810926c 8,44-47,91-95,109-110
+workflows/discovery-finalize.md
+  s_65cbc7822b0ec3::t_44f98a016c4320 8,125-128
+workflows/execution-execute.md
+  s_65cbc7822b0ec3::t_2036f3b38c334b 8,46-50
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_6eb6636fcdbf94 8,259-261,307-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6f35e998731e1db9b689f1576f21a8f40114243",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
