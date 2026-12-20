@@ -98,6 +98,12 @@ class PolicyTests(unittest.TestCase):
                     self.fail(str(error))
                 self.assertNotIn("testing_methods", controller.lease.read())
 
+    def test_examples_do_not_enroll(self):
+        for fence in ("```", "~~~~"):
+            text = f"{fence}markdown\n{ON}## Commands\n{fence}\n"
+            with self.subTest(fence=fence), self.delivery(text) as controller:
+                self.assertIsNone(self.child(controller))
+
     def test_drift(self):
         with self.delivery(ON) as controller:
             original = controller.lease.read()
