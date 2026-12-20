@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Exercise testing policy admission against real delivery leases and Git refs."""
+
+from contextlib import contextmanager
+import hashlib
+from pathlib import Path
+import runpy
+import unittest
+
+from delivery_controller import Checkpoints
+from delivery_state import Blocked, Lease, bind, resume
+
+
+HERE = Path(__file__).resolve().parent
+fixture = runpy.run_path(str(HERE / "check-delivery-handoffs.py"))
+dispatch = runpy.run_path(str(HERE / "delivery-session.py"))["dispatch"]
+RUNBOOK = ".ai/context/runbook.md"
+ORIGIN = "https://github.com/example/repo"
+HEADER = "## Testing method policy\n"
+ON = HEADER + "testing-methods: v1\ncalibration: yes\n"
+OFF = HEADER + "testing-methods: off\n"
+
+
+class PolicyTests(unittest.TestCase):
+    def publish(self, text):
+        self.repo.write(RUNBOOK, text)
+        self.repo.git("add", "--", RUNBOOK)
+        self.repo.git("commit", "-qm", "Change project settings")
+        tip = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("update-ref", "refs/remotes/origin/dev", tip)
+        return tip
+
+    @contextmanager
+    def delivery(self, text, *, legacy=False):
+        repo = self.repo = fixture["HandoffTests"]()
+        repo.setUp()
+        try:
+            tip = self.publish(text) if text else repo.start
+            binding = bind(repo.root, repo.spec, "dev", ORIGIN, tip, repository_id=17)
+            with Lease(binding) as lease:
+                if legacy:
+                    record = lease.read()
+                    record.pop("testing_policy", None)
+                    lease.write(record)
+                controller = Checkpoints(binding, lease)
+                controller.begin_draft()
+                draft = repo.root / repo.spec
+                revised = draft.read_bytes() + b"\nReviewed.\n"
+                self.digest = hashlib.sha256(revised).hexdigest()
+                controller.begin_draft_write(self.digest)
+                draft.write_bytes(revised)
+                controller.draft_ready({
+                    "spec": repo.spec, "verdict": "READY FOR DEVELOPMENT",
+                    "original_digest": binding.original_digest,
+                    "reviewed_digest": self.digest, "review_evidence": "Independent review",
+                })
+                controller.begin_development()
+                yield controller
+        finally:
+            repo.doCleanups()
+
+    def child(self, controller):
+        return dispatch(controller, {"action": "testing-policy"})
+
+    def test_binding(self):
+        with self.delivery(ON) as controller:
+            policy = controller.lease.read().get("testing_policy")
+            self.assertIsInstance(policy, dict)
+            self.assertEqual(policy["base_commit"], controller.binding.starting_tip)
+            self.assertEqual(policy["repository_id"], 17)
+            self.assertEqual(policy["base"], "dev")
+            self.assertEqual(policy["runbook"], RUNBOOK)
+            self.assertEqual(policy["reviewed_digest"], self.digest)
+            self.assertEqual(policy["version"], "v1")
+            self.assertEqual(policy["calibration"], "yes")
+            source = (HERE.parent / "docs/testing-methods-v1.md").read_bytes()
+            self.assertEqual(policy["source_digest"], hashlib.sha256(source).hexdigest())
+            self.assertRegex(policy["digest"], r"^[0-9a-f]{64}$")
+            self.assertEqual(self.child(controller), policy)
+
+    def test_invalid(self):
+        for text in (HEADER, ON + ON, ON + "calibration: yes\n", ON.replace("v1", "v2"),
+                     ON.replace("yes", "true"), OFF + "unknown: no\n", HEADER + "testing-methods: v1\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(Blocked, "testing"):
+                with self.delivery(text):
+                    self.fail("invalid testing declaration admitted")
+
+    def test_disabled(self):
+        for text, legacy in (("", False), (OFF, False), (ON, True)):
+            with self.subTest(text=text, legacy=legacy), self.delivery(text, legacy=legacy) as controller:
+                if not text:
+                    self.repo.write(RUNBOOK, ON)
+                elif text != ON:
+                    self.publish(ON)
+                try:
+                    self.assertIsNone(self.child(controller))
+                except Blocked as error:
+                    self.fail(str(error))
+                self.assertNotIn("testing_methods", controller.lease.read())
+
+    def test_drift(self):
+        with self.delivery(ON) as controller:
+            original = controller.lease.read()
+            self.repo.git("switch", "-qc", "topic")
+            for text in (OFF, "# Removed\n", ON.replace("yes", "no"), ON + ON):
+                tip = self.publish(text)
+                self.repo.write(RUNBOOK, ON)
+                with self.assertRaisesRegex(Blocked, "testing"):
+                    resume(self.repo.root, self.repo.spec, "dev", ORIGIN, tip, repository_id=17)
+                with self.assertRaisesRegex(Blocked, "testing"):
+                    self.child(controller)
+                self.assertEqual(controller.lease.read(), original)
+            tip = self.publish("# Unrelated edit\n" + ON)
+            self.assertEqual(resume(self.repo.root, self.repo.spec, "dev", ORIGIN, tip,
+                                    repository_id=17), controller.binding)
+            self.assertEqual(self.child(controller), original["testing_policy"])
+
+
+if __name__ == "__main__":
+    unittest.main()
