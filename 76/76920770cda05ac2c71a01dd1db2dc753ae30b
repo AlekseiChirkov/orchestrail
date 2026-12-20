@@ -1,0 +1,19 @@
+scripts/testing_pilot.py
+  s_f03e32f7778fdd::t_eb12d8b9c3af57 15-16,53-55,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7676920770cda05ac2c71a01dd1db2dc753ae30b",
+  "prompts": {},
+  "sessions": {
+    "s_f03e32f7778fdd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29115-c584-73d2-8dce-dc3a9a910771",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
