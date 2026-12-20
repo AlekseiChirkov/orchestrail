@@ -1,0 +1,25 @@
+.ai/adr/0052-task-038-testing-methods.md
+  s_65cbc7822b0ec3::t_0b6926acc6857f 5,14,63-65
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_406597f7430ada 64
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_fb5a872fe87485 667-678
+.ai/tasks/todo/038-testing-method-integration/T-08-fix-validation-fixtures/description.md
+  s_65cbc7822b0ec3::t_710bff2d441f5d 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f17dccd4c6ab85107b728ce26563c261d3a6e72d",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
