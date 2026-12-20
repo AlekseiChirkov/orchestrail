@@ -401,6 +401,26 @@ class Order(Fixture):
         self.assertEqual({s for c, s in self.violations() if c == "interface-contract-shared"},
                          {self.ref, "interface:issuer"})
 
+    def test_empty_duplicate_question(self):
+        edit(self.plan, "INV-2", "pending:Q1")
+        batch = self.state.read_text() + "## Open Questions (batch)\n"
+        for questions in ("- Q1: Token shape?\n- Q1:\n", "- Q1:\n"):
+            self.state.write_text(batch + questions)
+            self.assertEqual(self.violations("--allow-pending-interface-questions"),
+                             {("interface-question-unknown", self.ref)})
+
+    def test_invalid_repository_name(self):
+        name = "service one"
+        (self.root / name).mkdir()
+        self.state.write_text(self.state.read_text() + f"## Repositories\n- repo: {name} | base_branch: main\n")
+        edit(self.plan, "| Status |", "| Status | Repo |")
+        edit(self.plan, "|--------|", "|--------|------|")
+        edit(self.plan, "| pending |", f"| pending | {name} |")
+        leaves = self.docs.keys() - {"T-03"}
+        for key in leaves:
+            edit(self.docs[key], "## Context", f"## Context\n- working_dir: {self.root / name}")
+        self.assertEqual(self.violations(), {("repository-unresolved", key) for key in leaves})
+
     def test_interface_order(self):
         edit(self.plan, "T-02 | leaf | T-01", "T-02 | leaf | —")
         self.assertIn(("interface-order-missing", self.ref + " T-02"), self.violations())
