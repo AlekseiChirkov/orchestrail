@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Risk-based testing methods](../specs/038-testing-method-integration.md) | status: specified | note: project opt-in, candidate-bound acceptance and an InvestAI comparison are specified. Implementation is pending.
+- [Risk-based testing methods](../tasks/todo/038-testing-method-integration/state.md) | phase: execution | status: in-progress | note: seven planned leaves including an isolated comparison
 
 
 
