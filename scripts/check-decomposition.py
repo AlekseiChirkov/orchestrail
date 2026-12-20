@@ -529,5 +529,87 @@ class Order(Fixture):
         self.result()
 
 
+class Boundaries(Fixture):
+    heading = "### Boundary Alternatives"
+    decisions = "## Decomposition Decisions"
+    marker = "economics: structural-only"
+    prefix, body = PLAN.split(heading)
+    header, row = body.split("| B-1", 1)
+    row = "| B-1" + row
+
+    def test_codes(self):
+        self.result()
+        groups = {
+            ("merge", "chosen"): "one-result compatible-files context-fits no-intermediate-gate compatible-risk",
+            ("merge", "rejected"): "separate-results leaf-health incompatible-files context-too-wide "
+                                   "intermediate-gate incompatible-risk architectural-boundary",
+            ("split", "chosen"): "separate-acceptance architectural-boundary incompatible-conditions "
+                                 "context-too-wide contended-interface uncertainty",
+            ("split", "rejected"): "one-result no-independent-verification leaf-health below-minimum-steps",
+        }
+        valid, invalid = [], []
+        for (kind, outcome), words in groups.items():
+            codes = words.split()
+            valid.append((kind, outcome, ", ".join(reversed(codes))))
+            if (kind, outcome) == ("merge", "chosen"):
+                invalid.extend((kind, outcome, ", ".join(c for c in codes if c != missing))
+                               for missing in codes)
+            else:
+                valid.extend((kind, outcome, code) for code in codes)
+            invalid.extend((kind, outcome, value) for value in
+                           ("", "cheaper-model", words.replace(" ", ", ") + ", cheaper-model", codes[0] + ","))
+        for cases in (valid, invalid):
+            rows = "".join(f"| B-{n} | {kind} | reader and parser | {outcome} | {codes} | shared parser |\n"
+                           for n, (kind, outcome, codes) in enumerate(cases, 1))
+            self.plan.write_text(PLAN.replace(self.row, rows))
+            if cases is valid:
+                self.result()
+            else:
+                self.assertEqual(self.violations(), {("boundary-row-invalid", f"B-{n}")
+                                                     for n in range(1, len(cases) + 1)})
+
+    def test_cells(self):
+        for old, new in (("B-1", "B-x"), ("B-1", ""), ("merge", "join"), ("chosen", "pending"),
+                         ("reader + parser → T-02", ""), ("shared parser", ""), (self.row, self.row * 2)):
+            self.plan.write_text(PLAN.replace(old, new))
+            key = (new or "body") if old == "B-1" else "B-1"
+            self.assertEqual(self.violations(), {("cell-invalid", f"{self.heading} {key}")})
+
+    def test_body(self):
+        self.plan.write_text(self.prefix + self.heading + "\nNone — single module\n")
+        self.result()
+        for body in ("", "None", "None — ", "None — reason\nextra", "extra" + self.body, self.body + "extra"):
+            self.plan.write_text(self.prefix + self.heading + "\n" + body)
+            self.assertEqual(self.violations(), {("boundary-row-invalid", self.heading)})
+
+    def test_table(self):
+        for change in (self.body.replace("Alternative", "Decision"), self.body.replace(" | chosen", "")):
+            self.plan.write_text(PLAN.replace(self.body, change))
+            self.assertEqual(self.violations(), {("table-malformed", self.heading)})
+
+    def test_economics(self):
+        for value in ("", "economics: calibrated", self.marker + "\n" + self.marker,
+                      self.marker + "\neconomics: calibrated", "summary\n" + self.marker):
+            self.plan.write_text(PLAN.replace(self.marker, value))
+            self.assertEqual(self.violations(), {("economics-line-invalid", self.decisions)})
+        self.plan.write_text(PLAN.replace(self.marker, "").replace(self.heading, self.marker + "\n" + self.heading))
+        self.assertEqual(self.violations(), {("economics-line-invalid", self.decisions)})
+
+    def test_suppression(self):
+        invalid = PLAN.replace(", compatible-risk", "")
+        for plan, code, subject in (
+            (invalid.replace(self.decisions, "## Other"), "section-missing", self.decisions),
+            (invalid + self.heading, "section-duplicate", self.heading),
+            (invalid.replace("merge", "other"), "cell-invalid", self.heading + " B-1"),
+            (invalid + "| incomplete |", "table-malformed", self.heading),
+        ):
+            self.plan.write_text(plan)
+            self.assertEqual(self.violations(), {(code, subject)})
+        self.plan.write_text(invalid.replace("shared parser", "").replace(self.marker, ""))
+        self.assertEqual(self.violations(), {("cell-invalid", self.heading + " B-1"),
+                                             ("boundary-row-invalid", "B-1"),
+                                             ("economics-line-invalid", self.decisions)})
+
+
 if __name__ == "__main__":
     unittest.main()
