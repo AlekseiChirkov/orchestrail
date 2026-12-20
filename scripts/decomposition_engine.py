@@ -19,6 +19,23 @@ COVERAGE = "## Coverage"
 SUBTASKS = "## Subtasks"
 INTERFACES = "## Interfaces"
 DECISIONS = "## Decomposition Decisions"
+BOUNDARIES = "### Boundary Alternatives"
+BOUNDARY_CODES = {
+    ("merge", "chosen"): {
+        "one-result", "compatible-files", "context-fits", "no-intermediate-gate", "compatible-risk",
+    },
+    ("merge", "rejected"): {
+        "separate-results", "leaf-health", "incompatible-files", "context-too-wide",
+        "intermediate-gate", "incompatible-risk", "architectural-boundary",
+    },
+    ("split", "chosen"): {
+        "separate-acceptance", "architectural-boundary", "incompatible-conditions",
+        "context-too-wide", "contended-interface", "uncertainty",
+    },
+    ("split", "rejected"): {
+        "one-result", "no-independent-verification", "leaf-health", "below-minimum-steps",
+    },
+}
 
 
 class InputError(Exception):
@@ -596,10 +613,42 @@ class Plan:
 
     def decisions(self):
         body = self.required(DECISIONS)
-        if body is not None:
-            self.required("### Boundary Alternatives", body)
-            if "economics: structural-only" not in body:
-                self.issue("economics-line-invalid", DECISIONS, "Declare structural economics.")
+        if body is None:
+            return
+        first = next((line for line in body if line), None)
+        if first != "economics: structural-only" or sum(line.startswith("economics:") for line in body) != 1:
+            self.issue("economics-line-invalid", DECISIONS, "Declare structural economics once at the start.")
+        alternatives = self.required(BOUNDARIES, body)
+        if alternatives is None:
+            return
+        content = [line for line in alternatives if line]
+        if len(content) == 1 and re.fullmatch(r"None — .+", content[0]):
+            return
+        if not content or not all(line.startswith("|") for line in content):
+            self.issue("boundary-row-invalid", BOUNDARIES, "Supply one table or None with a reason.")
+            return
+        rows = table(content, ["Alternative", "Kind", "Candidates", "Outcome", "Codes", "Evidence"])
+        if rows is None:
+            self.issue("table-malformed", BOUNDARIES, "Supply the six boundary columns.")
+        elif not rows:
+            self.issue("boundary-row-invalid", BOUNDARIES, "List alternatives or explain their absence.")
+        else:
+            self.boundaries(rows)
+
+    def boundaries(self, rows):
+        counts = Counter(row["Alternative"] for row in rows)
+        for row in rows:
+            key, kind, candidates, outcome, codes, evidence = row.values()
+            unique = counts[key] == 1 and re.fullmatch(r"B-[0-9]+", key)
+            allowed = BOUNDARY_CODES.get((kind, outcome))
+            if not unique or not allowed or not candidates or not evidence:
+                self.issue("cell-invalid", f"{BOUNDARIES} {key or 'body'}",
+                           "Check the alternative ID, kind, candidates, outcome and evidence.")
+            if not unique or not allowed:
+                continue
+            supplied = {code.strip() for code in codes.split(",")}
+            if not supplied <= allowed or ((kind, outcome) == ("merge", "chosen") and supplied != allowed):
+                self.issue("boundary-row-invalid", key, "Supply the required structural codes for this outcome.")
 
     def verify(self, allow_pending=False):
         criteria = self.criteria()
