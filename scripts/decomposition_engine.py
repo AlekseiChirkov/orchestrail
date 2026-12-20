@@ -449,8 +449,11 @@ class Plan:
         names = Counter(row["Interface"] for row in rows)
         invariants = section(self.state, "## Solution Design", "### Invariants")
         resolved = {f"INV-{i}" for i, _ in enumerate(items(invariants), 1)}
-        questions = Counter(line.split(":")[0][2:] for line in section(self.state, "## Open Questions (batch)")
-                            if re.match(r"^- Q[0-9]+:\s*\S", line))
+        questions = defaultdict(list)
+        for line in section(self.state, "## Open Questions (batch)"):
+            if match := re.fullmatch(r"- (Q[0-9]+):(.*)", line):
+                questions[match[1]].append(match[2].strip())
+        unique_questions = {key for key, texts in questions.items() if len(texts) == 1 and texts[0]}
         claims = defaultdict(set)
         for row in rows:
             name, producer, consumers, contract, owner = row.values()
@@ -467,7 +470,7 @@ class Plan:
             elif contract == "pending-design" or re.fullmatch(r"pending:Q[0-9]+", contract):
                 if not allow_pending or contract == "pending-design":
                     self.issue("interface-contract-pending", ref, "Resolve the contract before execution.")
-                elif questions[contract.removeprefix("pending:")] != 1:
+                elif contract.removeprefix("pending:") not in unique_questions:
                     self.issue("interface-question-unknown", ref, "Supply one matching batch question.")
                 else:
                     valid = True
@@ -561,9 +564,9 @@ class Plan:
     def files(self):
         declared = None
         if "## Repositories" in self.state:
+            declaration = re.compile(r"- repo: ([A-Za-z0-9][A-Za-z0-9._-]*) \| base_branch: \S+")
             declared = Counter(match[1] for line in section(self.state, "## Repositories")
-                               if (match := re.fullmatch(r"- repo: ([^/|]+) \| base_branch: \S+", line))
-                               and match[1] not in {".", ".."})
+                               if (match := declaration.fullmatch(line)))
         claims = defaultdict(set)
         for key, doc in self.docs.items():
             if key in self.children or "-fix-" in key:
