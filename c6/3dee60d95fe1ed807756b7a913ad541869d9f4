@@ -1,0 +1,37 @@
+docs/TESTING-METHODS.md
+  s_65cbc7822b0ec3::t_b4b886f06f3a89 1-41
+docs/testing-methods-v1.md
+  s_65cbc7822b0ec3::t_21af0487c9a942 49-208
+rules/contract-delivery.md
+  s_65cbc7822b0ec3::t_899d1b04f2a48f 60-61
+workflows/atomic-execution-implement.md
+  s_65cbc7822b0ec3::t_6dbb6651282262 134-136
+workflows/atomic-execution-tests.md
+  s_65cbc7822b0ec3::t_a38ddb50f7cb11 174-178
+workflows/deliver-spec.md
+  s_65cbc7822b0ec3::t_ca35b37355863c 73-79,90-91
+workflows/discovery-decompose.md
+  s_65cbc7822b0ec3::t_e30e930ec00c28 69-71
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_7dcfd93fdabba8 280-284
+workflows/validation-contract.md
+  s_65cbc7822b0ec3::t_227bb8bd8eb726 88-90
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_c654531473da53 64-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c63dee60d95fe1ed807756b7a913ad541869d9f4",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
