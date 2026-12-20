@@ -1,4 +1,4 @@
-"""Read-only decomposition verification. Run with python3 -I decomposition.py verify --task DIR."""
+"""Read-only decomposition diagnostics. Run with python3 -I decomposition.py {verify,overhead} --task DIR."""
 
 import importlib.util
 import json
@@ -17,16 +17,19 @@ def load_engine():
 
 
 def arguments(argv):
-    if not argv or argv[0] != "verify":
+    if not argv or argv[0] not in ("verify", "overhead"):
         raise ValueError("command")
+    valued = {"--task"}
+    if argv[0] == "overhead":
+        valued.update(("--controller-summary", "--context-records"))
     options = {}
     args = iter(argv[1:])
     for option in args:
         if option in options:
             raise ValueError(option)
-        if option == "--allow-pending-interface-questions":
+        if argv[0] == "verify" and option == "--allow-pending-interface-questions":
             options[option] = True
-        elif option == "--task":
+        elif option in valued:
             value = next(args, None)
             if not value or value.startswith("--"):
                 raise ValueError(option)
@@ -55,7 +58,13 @@ def main():
             task = Path(options["--task"]).resolve()
         except (OSError, RuntimeError, ValueError):
             raise engine.InputError("task") from None
-        report = engine.verify(task, "--allow-pending-interface-questions" in options)
+        if sys.argv[1] == "overhead":
+            report = engine.overhead(task, options.get("--controller-summary"), options.get("--context-records"))
+        else:
+            report = engine.verify(task, "--allow-pending-interface-questions" in options)
+    except engine.SummaryMismatch:
+        print("summary-mismatch: controller-summary", file=sys.stderr)
+        return 2
     except engine.InputError as exc:
         print("input-invalid:", exc, file=sys.stderr)
         return 2
