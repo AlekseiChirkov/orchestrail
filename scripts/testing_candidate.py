@@ -114,6 +114,12 @@ def freeze(lease: Lease, task: Path, readiness: dict, stack: tuple[Entry, ...], 
                 testing_inventory=old, testing_candidate=record.pop("testing_candidate", {})))
     record["testing_inventory"] = inventory
     record["testing_candidate"] = {}
+    # Policy reconciliation archives private testing fields. Outstanding reruns
+    # belong to the actual tree and guarantee, independent of the review revision.
+    if "testing_rechecks" not in record:
+        record["testing_rechecks"] = next((item["testing_rechecks"].copy()
+                                           for item in reversed(record.get("testing_history", []))
+                                           if "testing_rechecks" in item), {})
     lease.write(record)
 
 
@@ -159,6 +165,10 @@ def validate_cases(native: str, cases: dict) -> None:
     require(cases and cases.keys() <= results.keys(), "required candidate case missing")
 
 
+def recheck_key(plan: Merge, key: str) -> str:
+    return record_digest(dict(number=plan.entry.pull.number, tree=plan.tree, guarantee=key))
+
+
 def check(lease: Lease, plan: Merge, *, observed: bool = False) -> str | None:
     """Gate every outgoing attempt. Reconcile against sealed proof even after checkout cleanup."""
     record = lease.read()
@@ -175,7 +185,8 @@ def check(lease: Lease, plan: Merge, *, observed: bool = False) -> str | None:
     for key, rule in required.items():
         leaf, name = rule["leaf"], rule["guarantee"]
         proof = candidate["proofs"].get(key)
-        require(proof and proof["digest"] == record_digest(proof["approved"]),
+        require(recheck_key(plan, key) not in record.get("testing_rechecks", {})
+                and proof and proof["digest"] == record_digest(proof["approved"]),
                 f"unresolved candidate guarantee {leaf}/{name}")
         approved = proof["approved"]
         require(approved["candidate"] == record_digest(candidate["identity"]) and approved["key"] == key,
@@ -206,13 +217,16 @@ def handle(controller, request: dict) -> dict:
         freeze(lease, Path(development["task"]), development["readiness"], controller.frozen_stack(), request)
         return dict(renewed=True)
     candidate, required, deferred = prefix(lease, record, plan)
+    rechecks = record.setdefault("testing_rechecks", {})
     if op == "status":
         return dict(**candidate["identity"], required=list(required.values()), deferred=list(deferred.values()),
+                    rerun=[rule for key, rule in required.items() if recheck_key(plan, key) in rechecks],
                     unresolved=[rule for key, rule in required.items() if key not in candidate["proofs"]])
     fields(request, "leaf", "guarantee")
     leaf, name = request["leaf"], request["guarantee"]
     key = record_digest(dict(leaf=leaf, guarantee=name))
     require(key in required, "guarantee is not applicable")
+    recheck = recheck_key(plan, key)
     entry = record["testing_evidence"][leaf]
     manual = required[key]["behavior"] == "n-a"
     identity = record_digest(candidate["identity"])
@@ -225,7 +239,8 @@ def handle(controller, request: dict) -> dict:
         require(current == run["snapshot"], "changed candidate observation")
     else:
         if op == "finish":
-            require(run and run.get("invocation") and request.get("invocation") == run["invocation"],
+            require(run and not run.get("complete") and run.get("invocation")
+                    and request.get("invocation") == run["invocation"],
                     "stale candidate invocation")
             observations[key] = dict(incomplete=True)
             lease.write(record)
@@ -260,9 +275,11 @@ def handle(controller, request: dict) -> dict:
             else:
                 run.update(invocation=uuid4().hex)
             observations[key] = run
+            rechecks[recheck] = identity
             lease.write(record)
             return dict(digest=record_digest(run)) if manual else dict(invocation=run["invocation"])
-        require(op == "reuse" and key not in observations and request.get("equivalent") is True and request.get("eligible") is True
+        require(op == "reuse" and key not in observations and recheck not in rechecks
+                and request.get("equivalent") is True and request.get("eligible") is True
                 and request.get("impact", "unaffected") == "unaffected",
                 "independent eligible input equivalence required")
         source = entry["accepted"]
@@ -274,6 +291,9 @@ def handle(controller, request: dict) -> dict:
         require(impact in ("affected", "uncertain", "unaffected") and
                 (op != "reuse" or impact == "unaffected"), "prior guarantee needs reviewed impact")
     approved = dict(run, review=independent(current_plan(record, leaf), request), impact=impact)
+    if op == "review":
+        require(rechecks.get(recheck) == identity, "review must cover the latest candidate attempt")
+        del rechecks[recheck]
     proof = candidate["proofs"][key] = dict(approved=approved, digest=record_digest(approved))
     observations.pop(key, None)
     lease.write(record)
