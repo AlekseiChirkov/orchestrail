@@ -187,6 +187,36 @@ class CandidateTests(unittest.TestCase):
         self.call("review", digest=digest, **self.review)
         self.begin()
 
+    def test_renewal_after_skip(self):
+        self.start()
+        token = self.call("begin", **self.inputs)["invocation"]
+        with self.assertRaises(Blocked):
+            self.call("finish", invocation=token, native=fixture["report"]([(CASE, "<skipped/>")]),
+                      complete=True, exit_code=0, **self.inputs)
+        for reason in ("re-reviewed title", "checked the same inventory again"):
+            self.call("renew", **dict(self.inventory, reason=reason))
+            with self.assertRaises(Blocked):
+                self.call("reuse", eligible=True, equivalent=True, **self.review, **self.inputs)
+            with self.assertRaises(Blocked):
+                self.begin()
+        token = self.call("begin", **self.inputs)["invocation"]
+        digest = self.call("finish", invocation=token, native=PASS, complete=True,
+                           exit_code=0, **self.inputs)["digest"]
+        self.call("review", digest=digest, **self.review)
+        self.begin()
+        self.assertEqual(self.publish()["action"], "merge")
+
+    def test_finish_once(self):
+        self.start()
+        token = self.call("begin", **self.inputs)["invocation"]
+        args = dict(invocation=token, complete=True, exit_code=0, **self.inputs)
+        digest = self.call("finish", native=PASS, **args)["digest"]
+        replacement = fixture["report"]([(CASE, ""), (fixture["OLD"], "")])
+        with self.assertRaises(Blocked):
+            self.call("finish", native=replacement, **args)
+        self.call("review", digest=digest, **self.review)
+        self.begin()
+
     def test_reuse(self):
         self.start()
         for impact in ("uncertain", "affected"):
