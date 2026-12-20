@@ -1686,3 +1686,53 @@ needed. The helper never removes these stores itself. Keep any evidence still ne
 review or audit, and handle delegated capture cleanup separately.
 
 Run the standalone acceptance suite with `python3 -I scripts/check-scoped-verification.py`.
+
+## Plan coverage and observed overhead
+
+For a new full plan, map each active specification criterion to the leaves that
+verify it. Match the Coverage rows to the descriptions’ covers tags. Name an
+integration owner for combined outcomes. Record shared interfaces, their producers,
+consumers and invariants, explicit dependencies and exclusive resources. Explain
+why you grouped or split the work. A cheaper model alone cannot justify a split.
+
+Run these read-only commands from the Orchestrail checkout with Python 3.11 or
+newer. Set `task` to the absolute task directory in the project.
+
+```bash
+python3 -I scripts/decomposition.py verify --task "$task"
+python3 -I scripts/decomposition.py overhead --task "$task"
+```
+
+Before initial execution, resolve each violation reported by `verify` and rerun
+the check. Exit 1 means the plan failed. Exit 2 indicates a command, input or
+internal error. Exit 3 requires a newer Python. On exit 0, check the JSON status
+to distinguish a pass from a check that did not apply. If the helper is unavailable,
+perform the same checks manually.
+
+Use `overhead` to inspect attempts, review scope, executed and reused checks,
+packet use and repair reservations. A `null` observation is unknown. Look up its
+subject and field in `unavailable` for the reason. Repair reservations include
+cancellations. Either optional input can be omitted.
+
+To include both inputs, set `work` to the project root and `packet` to a stored
+role packet. Use a fresh directory for each report. Run the packet verification
+line once per distinct digest recorded in leaf notes, updating `packet` each time.
+
+```bash
+evidence=$(mktemp -d)
+python3 -I scripts/controller-step.py summary --work "$work" --task "$task" > "$evidence/summary.json"
+bash scripts/context-pack.sh verify --packet "$packet" >> "$evidence/packets.jsonl"
+python3 -I scripts/decomposition.py overhead --task "$task" \
+  --controller-summary "$evidence/summary.json" --context-records "$evidence/packets.jsonl"
+```
+
+Use a controller summary for the same task. Packet records must contain one JSON
+object per line. Only fresh, matching records supply byte counts. Check `sources`
+for the digests of the input files.
+
+The report cannot establish savings. To compare decomposition policies, follow
+the [golden-run procedure](GOLDEN-RUNS.md). Hold the task, seed, roles, gates and
+other policies fixed. Describe the single difference in `strategy_details` and
+retain evidence of the policy actually used in each arm. The field does not
+switch policies. An advisory `promote` verdict still requires a separate owner
+decision and specification before changing production policy.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -23,15 +23,30 @@ Per-leaf criteria alone cannot establish coverage across leaves. Legacy plans la
 
 ## Decisions
 
-### 1. Validate one protected plan through a read-only interface
+### Decision 1: Validate a single protected plan
+
+**What was decided:**
 
 New full plans record criterion coverage, interfaces, structural alternatives and explicit ordering.
 The same contract applies manually when the optional offline verifier is unavailable.
 A separate report reads recorded overhead without interpreting missing data as zero.
 
+**Why:**
+An isolated reader can verify the plan without introducing a second write during recovery.
+
+**Alternatives:**
+A mutable registry would need its own consistency checks.
+
+**Consequences:**
+Writers preserve started records and verify answered contracts before execution. Observed counts provide no calibrated savings model.
+
+**Related files:**
+- scripts/decomposition.py
+- rules/protocol-decomposition-verification.md
+
 ## Questions and Answers
 
-Can observations decide boundaries? No. Available evidence has no calibrated savings model.
+No external questions and answers were recorded during this task.
 
 ## Rejected Options
 
@@ -44,7 +59,7 @@ Scheduling may consume explicit dependencies independently. Preserve stable crit
 
 ## Verification
 
-Pending task validation.
+The implementation passed 50 tests in `python3 -I scripts/check-decomposition.py` before the operating guidance was added. Instruction lint and context checks passed.
 
 ## References
 

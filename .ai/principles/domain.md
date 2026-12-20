@@ -107,6 +107,12 @@ appears in a rule.
 | **Scope** | The set of paths and obligations the reviewer inspects. A reviewer can widen the minimum reported by preparation. |
 | **Umbrella** | The root `.ai/` of a multi-repo project; loaded before the service's own `.ai/`. |
 | **Sync** | `scripts/sync.sh` — validate then deploy this repository to all harness locations. |
+| **Spec criterion** | An in-scope acceptance obligation identified by an explicit label, an ordinal or a derived assumption. |
+| **Coverage** | The mapping from each criterion to responsible subtasks, combined verification or a documented exception. |
+| **Covers tag** | A marker on a description criterion naming the spec criterion or interface it verifies. |
+| **Integration owner** | The task, composite or eligible participant responsible for checking a combined outcome. |
+| **Interface contract** | The invariant that a producer and its consumers must satisfy, linked by ordinal. |
+| **Boundary alternative** | A proposed merge or split and the structural evidence supporting its acceptance or rejection. |
 
 ## Invariants
 

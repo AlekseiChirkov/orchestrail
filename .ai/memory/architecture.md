@@ -260,6 +260,11 @@ scripts/log-step.sh ──▶ logs/runs/*.jsonl ──▶ read-only lint ──�
 
 ## Contract surface (what must stay consistent across files)
 
+Full Discovery records coverage, interfaces, explicit dependencies, resource declarations and boundary decisions.
+Before initial execution, `scripts/decomposition.py verify` checks these records against the specification and descriptions.
+The optional `overhead` command reports observed attempts, review checks, packet sizes and repair counts with explicit gaps.
+Neither command mutates the plan or determines scheduling.
+
 - **Canonical Status Formats** (`contract-phases`) — every reader/writer of `state.md`
   and `plan.md`; readers key on field names, never on position; missing `atomic-tests:`
   is read as `not-started`.
