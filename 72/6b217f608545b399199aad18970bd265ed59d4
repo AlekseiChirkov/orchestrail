@@ -1,0 +1,19 @@
+scripts/testing_methods.py
+  s_995278cc0f8029::t_480c906c199ce1 161,203-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "726b217f608545b399199aad18970bd265ed59d4",
+  "prompts": {},
+  "sessions": {
+    "s_995278cc0f8029": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290f2-6afb-7c80-9462-97e57972ff19",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
