@@ -1,0 +1,19 @@
+scripts/check-decomposition.py
+  s_6868c60085447e::t_3321b486238d77 404-423
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e01a26a0f5ad0ff4b251f96c66276f945a9a4a84",
+  "prompts": {},
+  "sessions": {
+    "s_6868c60085447e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29164-f64c-7761-8241-2dc65dc7e800",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
