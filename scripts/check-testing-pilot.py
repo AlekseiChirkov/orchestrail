@@ -161,6 +161,24 @@ class Comparison(unittest.TestCase):
                 self.pilot.begin("operational", "enabled", "another")
             self.attempt("operational", "ordinary")
 
+    def test_multiple_holds(self):
+        panel = self.plan["tasks"]["access"]["faults"]
+        panel["second"] = dict(panel["invalid"], assertion="other")
+        self.pilot = self.create(self.plan)
+        self.attempt(seconds=11.5, tokens=None, controls={
+            "invalid": observation(), "second": observation(assertion="other")})
+        self.attempt(arm="ordinary", controls={"invalid": observation(faulty="pass"),
+                                                "second": observation("pass", "pass", "other")})
+        gains = self.pilot.report()["gains"]
+        self.assertEqual({g["fault"] for g in gains}, set(panel))
+        self.assertEqual(gains[0]["incremental"], {"seconds": 1.5, "tokens": None})
+        for name, expected in (("invalid", ["project"]), ("second", [])):
+            control = observation(assertion=panel[name]["assertion"])
+            self.pilot.recover("access", "ordinary", name, original=control, fresh=control,
+                               case="another " + name, correction="check denial", cause="design",
+                               reviewer="audit")
+            self.assertEqual(self.pilot.report()["suspended"], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
