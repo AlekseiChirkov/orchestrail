@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "40b934d07d96d15e872227ce17d9fef7744ced73fb60858043d654821b5040f3",
+  "origin": "finish",
+  "recorded_at": "2026-12-20T05:12:08.341735+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "038-testing-method-integration"
+}

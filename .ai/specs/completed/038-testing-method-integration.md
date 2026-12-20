@@ -508,10 +508,10 @@ fixtures. Qualify the disabled path and both harness packages before the InvestA
 pilot. The pilot remains isolated and reversible at the project declaration.
 Continue the current selection behavior for all other projects.
 
-Use the repository's existing [scoped verification contract](../../rules/contract-verification.md)
-and [protected publication contract](../../rules/contract-delivery.md#protected-publication).
+Use the repository's existing [scoped verification contract](../../../rules/contract-verification.md)
+and [protected publication contract](../../../rules/contract-delivery.md#protected-publication).
 Existing Finalization evidence remains governed by the
-[delivery-bound acceptance decision](../adr/0048-task-036-delivery-bound-acceptance-evidence.md).
+[delivery-bound acceptance decision](../../adr/0048-task-036-delivery-bound-acceptance-evidence.md).
 
 ## Readiness Checklist
 
