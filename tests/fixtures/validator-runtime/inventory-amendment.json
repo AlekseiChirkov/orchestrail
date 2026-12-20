@@ -1765,7 +1765,7 @@
             },
             {
               "path": "scripts/delivery_state.py",
-              "sha256": "a200f5570652e2dbd7a398a0cbc3efb7309fb57fbbda655567a6036d14867f8a",
+              "sha256": "8dc688ba99ce69afd9c854b6643b98217bea3b5411ae2affc93443e294840c9f",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -1806,6 +1806,11 @@
             {
               "path": "scripts/scoped_verification_engine.py",
               "sha256": "44fd33fde3304f68325d6e230ee43fe306fdd3d4d405be60076e1d50e9956cd6",
+              "provenance": "static import or dynamic target candidate"
+            },
+            {
+              "path": "scripts/testing_policy.py",
+              "sha256": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2214,7 +2219,7 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 641,
+                "line": 652,
                 "line_sha256": "c6ccda07edba6c890bed050a093ce3b804763c2eca64ad169ce041caca143bc0"
               },
               {
@@ -2374,32 +2379,32 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 634,
+                "line": 645,
                 "line_sha256": "50531fea4538476dbe1ac3108d33a4712a50cf66df8f94e2a417da42e2c9e6d9"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 646,
+                "line": 657,
                 "line_sha256": "19a28a0006248576a454af2d99e8429a387c7f57a136e90642444e893e47f46d"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 648,
+                "line": 659,
                 "line_sha256": "2f3d3da6fbfb2a6b6b9002f798a55d8b897ad214da03a58d6635910fe08498f5"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 649,
+                "line": 660,
                 "line_sha256": "55582840fa4649be4d641fbd412c0264124e1b60b235f37acfcce42d2ca4b3fc"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 650,
+                "line": 661,
                 "line_sha256": "7a465440582e263e1e6754958f2c05d15b14b6b82ea9a9a122f055100791e176"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 652,
+                "line": 663,
                 "line_sha256": "50a73e0e0f4e1de939a2b2cd5c4aec750bf62e4800fa346b09eefc242941bec0"
               },
               {
@@ -2431,12 +2436,12 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 592,
+                "line": 603,
                 "line_sha256": "996f21779965876742249cc388e7ea82e90daacc497498a341d43bf4353060b7"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 786,
+                "line": 804,
                 "line_sha256": "06d88eb74cc7f7bc25fe6e3eb3c7ddd78761ca71fbfc39b1ca3ef10f06f349a6"
               },
               {
@@ -3082,6 +3087,11 @@
                 "path": "scripts/scoped_verification_engine.py",
                 "line": 2143,
                 "line_sha256": "3bfe86bbc5eca320b5df0743f78a29c837bc5bde6723b20fe574482c5468c808"
+              },
+              {
+                "path": "scripts/testing_policy.py",
+                "line": 39,
+                "line_sha256": "515ce02ffead184c8765365619a1019fbb8dcf0de3aa4fec0835312036e2dfaf"
               }
             ]
           }
@@ -17288,7 +17298,7 @@
           "after": [
             {
               "path": "tests/model-plan.py",
-              "sha256": "daf4ea87bb9c3f60509bee8df8626cc82632beda06fd31ed720d39c70938959a",
+              "sha256": "b1ebf58c2665ae48ab723bd3184fdd150817940775803203fd515bd2f55796a8",
               "provenance": "direct lexical reference"
             }
           ],
@@ -17431,42 +17441,42 @@
             },
             {
               "path": "tests/model-plan.py",
-              "line": 724,
+              "line": 731,
               "line_sha256": "14e02d450bc006638f013604462e88cfe7b26fb2859f97c1d3a8ec0eeaa8e411"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 743,
+              "line": 750,
               "line_sha256": "93f70a257d8b2efe05a2093e0a1cbf4f08d16367aa56b7cdd167da3f84cc85c6"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 810,
+              "line": 817,
               "line_sha256": "20748d1d6060e35788aa16c9a5cf26d7aa55f276aec86aeec6bbe90f02a60c24"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 815,
+              "line": 822,
               "line_sha256": "cac03285a9f438527f1d240f2ecb714abf084613a4de8b77510548c24bbc73e2"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 844,
+              "line": 851,
               "line_sha256": "bbad51c919d5bd934dd28a964e55dd843635e16b605b839903c479aa4dadbad0"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 847,
+              "line": 854,
               "line_sha256": "7543fa68d5233a7eca508626450a1db8bd0f769237b775200235c584dbdda5dd"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 849,
+              "line": 856,
               "line_sha256": "555aa3d0c495404f5ce6d8b3fca03c6faf5bf3d43571883ddf4375c59b8a4a36"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 850,
+              "line": 857,
               "line_sha256": "8ab42b8b9ae8c4d1d846bdc76a78e571b30a8b33e60df0c4e32e160ecd1569de"
             }
           ],
@@ -17681,7 +17691,7 @@
             },
             {
               "path": "tests/model-plan.py",
-              "line": 765,
+              "line": 772,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "scripts/model_plan.py"
@@ -17712,6 +17722,11 @@
               "path": "tests/model-plan.py",
               "line": 79,
               "line_sha256": "5af1b2d1147b5909b283abf9314aefd162c8ed78decac0e372586c94f758afed"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 713,
+              "line_sha256": "134f17b602093d3d17a8b7600bcfb9d4d54033bd84d8d788d289d0b0565cc36d"
             }
           ],
           "before": [
@@ -17803,17 +17818,22 @@
             },
             {
               "path": "tests/model-plan.py",
-              "line": 727,
+              "line": 712,
+              "line_sha256": "ff9081fcbeecda6e06c15fba5d62f7ad6b31f148a5a17cf9ba4658f2fb08059c"
+            },
+            {
+              "path": "tests/model-plan.py",
+              "line": 734,
               "line_sha256": "52e010740c2f3513d787fc9f1c99eb7e73b6a2a10ec7956b61a32fb550e00daa"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 825,
+              "line": 832,
               "line_sha256": "f67b283d9708c74eb2ec2174e0fd6b2fa20abac81860f9d2a8d1aa12a92f3c7c"
             },
             {
               "path": "tests/model-plan.py",
-              "line": 830,
+              "line": 837,
               "line_sha256": "c71b1987a5c89a35ddd6ff453cca88ef6ce91fc474b51dac74c892aa15930d8c"
             }
           ],
@@ -17837,6 +17857,19 @@
           "field": "observations",
           "path": "tests/model-plan.py",
           "kind": "runtime_bounds"
+        },
+        {
+          "after": [
+            {
+              "path": "tests/model-plan.py",
+              "line": 710,
+              "line_sha256": "4f9526c7647e5cd61c0309344773c3e22727f2d9de71b88578eeb0f9dafe0e27"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "kind": "fixed_paths",
+          "path": "tests/model-plan.py"
         }
       ],
       "name": "test_model_plan_acceptance"

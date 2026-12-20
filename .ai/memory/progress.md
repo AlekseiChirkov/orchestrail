@@ -7,6 +7,8 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-20 — Risk-based testing passed validation.** All 17 criteria matched after one fixture repair. The full suite on f17dccd4 passed 920 checks with two private-pattern skips. All 63 focused checks passed. The [isolated comparison](../../docs/analysis/2026-12-20-testing-method-pilot.md) found no additional detection over ordinary review. See the [decision](../adr/0052-task-038-testing-methods.md).
+
 - **2026-12-20 — Provider-aware selection passed validation.** An offline seed, permitted background refresh, explicit inherited routes and recoverable checkpoints now span both harnesses. All 26 criteria matched the specification. Full validation on 94bff795 passed 920 checks, with two skips for absent local private patterns. No required scope outstanding. See [the decision](../adr/0051-task-041-provider-aware-selection.md).
 
 - **2026-12-11 — Legacy workflow retirement passed validation.** Both staged harnesses retain the supported autonomous delivery entry and omit the retired names. The combined validator passed 914 checks. All five affected standalone units passed on the final source. The remaining static test registry failure reproduces on the untouched integration base.
