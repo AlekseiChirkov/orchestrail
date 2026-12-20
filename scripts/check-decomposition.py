@@ -1,6 +1,7 @@
 """Standalone acceptance checks. Run with python3 -I scripts/check-decomposition.py."""
 
 import ast
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -609,6 +610,177 @@ class Boundaries(Fixture):
         self.assertEqual(self.violations(), {("cell-invalid", self.heading + " B-1"),
                                              ("boundary-row-invalid", "B-1"),
                                              ("economics-line-invalid", self.decisions)})
+
+
+class Overhead(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.summary = self.root / "summary"
+        self.records = self.root / "records"
+        self.store = self.task / "verification/reviews"
+        self.controller = dict(schema_version=1, kind="checkpoint_summary", task_id=self.task.name,
+                               leaves={"T-01": dict(attempts=dict(implementer=1, validator=1), events={})})
+        self.summary.write_text(json.dumps(self.controller))
+        self.digests = ["sha256:" + char * 64 for char in "ab"]
+
+    def report(self, *args):
+        run = self.invoke(*args, command="overhead")
+        self.assertEqual((run.returncode, run.stderr), (0, b""))
+        self.assertNotIn(b"PRIVATE", run.stdout)
+        self.assertNotIn(b"complexity", run.stdout)
+        data = json.loads(run.stdout)
+        self.assertEqual(run.stdout, (json.dumps(data, ensure_ascii=False, sort_keys=True,
+                                                  separators=(",", ":")) + "\n").encode())
+        return data
+
+    def gap(self, field, reason, *args):
+        data = self.report(*args)
+        self.assertIn(dict(subject="T-01", field=field, reason=reason), data["unavailable"])
+        first = data["leaves"][0]
+        if field == "packets.bytes":
+            self.assertEqual(first["packets"], dict(count=2, bytes=None))
+        else:
+            self.assertIsNone(first[field])
+
+    def review(self, key, seq, scope, *actions):
+        path = self.store / key / f"{seq}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(dict(schema_version=1, kind="review_record", scope_key=key,
+                                        scope=scope, checks=[dict(action=a) for a in actions])))
+        return path
+
+    def packets(self, *digests):
+        notes = ("PRIVATE; context-packet: implementer " + digests[0] +
+                 "\n         context-packet: implementer successor " + digests[1] + " — resume")
+        self.state.write_text(self.state.read_text().replace("notes: none", "notes: " + notes, 1))
+
+    def record(self, digest, size=1, verdict="fresh"):
+        return json.dumps(dict(schema_version=1, kind="role-packet", command="verify", status="ok",
+                               verdict=verdict, digest=digest, path="PRIVATE",
+                               parts=dict(stable=dict(bytes=size), contract=dict(bytes=2), view=dict(bytes=0)))) + "\n"
+
+    def test_report(self):
+        self.packets(*self.digests)
+        self.records.write_text("\n" + self.record(self.digests[0]) + self.record(self.digests[1], 7))
+        self.review("T-01", 1, "full-leaf", "executed", "executed")
+        self.review("T-01", 2, "finding-led", "reused", "executed")
+        self.review("T-03", 1, "full-integration")
+        self.state.write_text(self.state.read_text() + """## Repair Episodes
+- T-01.E1 | opened | PRIVATE
+- T-01.E1.A1 | reserved | slot local | PRIVATE
+- T-01.E1.A1 | cancelled | PRIVATE
+- T-01.E1 | closed | PRIVATE
+- T-01.E0 | opened | PRIVATE
+- T-01xE1.A2 | reserved | slot escalated | PRIVATE
+- T-01.E1.A3 | reserved | slot escalated |PRIVATE
+## Other
+- T-01.E2 | opened | PRIVATE
+""")
+        self.spec.unlink()
+        before = snapshot(self.root)
+        args = ("--controller-summary", self.summary, "--context-records", self.records)
+        data = self.report(*args)
+        self.assertEqual(data, self.report(*args))
+        self.assertEqual(before, snapshot(self.root))
+        self.assertEqual(data["sources"], [dict(input=name, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                                           for name, path in (("context-records", self.records),
+                                                              ("controller-summary", self.summary))])
+        self.assertEqual(data["leaves"][0], dict(
+            id="T-01", composite=None, atomic_validation="not-started", attempts=dict(implementer=1, validator=1),
+            packets=dict(count=2, bytes=dict(stable=8, contract=4, view=0)),
+            reviews=dict(records=2, scopes={"full-leaf": 1, "finding-led": 1}, checks_executed=3, checks_reused=1),
+            repairs=dict(episodes=1, attempts=dict(local=1, escalated=0), closed=1)))
+        self.assertEqual(data["leaves"][1]["repairs"], dict(episodes=0, attempts=dict(local=0, escalated=0), closed=0))
+        self.assertEqual(data["composites"], [dict(id="T-03", reviews=dict(
+            records=1, scopes={"full-integration": 1}, checks_executed=0, checks_reused=0))])
+        self.assertEqual(data["not_reported"], ["cost", "tokens", "tool_output_bytes"])
+
+    def test_absent(self):
+        reasons = dict(attempts="controller-summary-absent", packets="no-packet-entries",
+                       repairs="no-repair-ledger", reviews="no-records")
+        leaves = [dict(id=k, composite="T-03" if len(k) > 4 else None, atomic_validation="not-started",
+                       **dict.fromkeys(reasons)) for k in TAGS if k != "T-03"]
+        gaps = [dict(subject=k, field=f, reason=r) for k in TAGS for f, r in reasons.items()
+                if k != "T-03" or f == "reviews"]
+        self.assertEqual(self.report(), dict(schema_version=1, kind="decomposition_overhead", sources=[],
+                         subtasks=dict(leaves=4, composites=1), leaves=leaves, composites=[dict(id="T-03", reviews=None)],
+                         unavailable=gaps, not_reported=["cost", "tokens", "tool_output_bytes"]))
+
+    def test_status(self):
+        original = self.state.read_text()
+        status = " | atomic-validation: not-started"
+        for value in ("", status * 2, " | atomic-validation: PRIVATE"):
+            self.state.write_text(original.replace(status, value, 1))
+            self.gap("atomic_validation", "no-validation-status")
+
+    def test_packets(self):
+        a, b = self.digests
+        self.packets(a, b)
+        args = ("--context-records", self.records)
+        self.gap("packets.bytes", "context-records-absent")
+        self.records.write_text(self.record(a) + self.record(b, True) + self.record(b, verdict="stale"))
+        self.gap("packets.bytes", "context-record-missing", *args)
+        self.records.write_text(self.record(a) + self.record(a, 9))
+        self.gap("packets.bytes", "context-record-conflict", *args)
+        edit(self.state, b, a)
+        self.records.write_text(self.record(a) * 2)
+        self.assertEqual(self.report(*args)["leaves"][0]["packets"],
+                         dict(count=2, bytes=dict(stable=2, contract=4, view=0)))
+
+    def test_attempts(self):
+        args = ("--controller-summary", self.summary)
+        for value in (True, -1, 1.5, None, "PRIVATE"):
+            self.controller["leaves"]["T-01"]["attempts"]["validator"] = value
+            self.summary.write_text(json.dumps(self.controller))
+            self.gap("attempts", "summary-attempts-invalid", *args)
+        self.controller["leaves"].clear()
+        self.summary.write_text(json.dumps(self.controller))
+        self.gap("attempts", "not-in-summary", *args)
+
+    def test_reviews(self):
+        self.review("T-01", 1, "full-leaf")
+        self.review("T-01", 10, "full-task")
+        path = self.review("T-01", 2, "full-integration")
+        (path.parent / "01.json").write_text("PRIVATE")
+        for raw in (path.read_text(), "PRIVATE", path.read_text().replace("T-01", "T-02"),
+                    self.review("T-01", 2, "full-leaf", "PRIVATE").read_text()):
+            path.write_text(raw)
+            self.gap("reviews", "review-record-invalid:2.json")
+        path.unlink()
+        self.gap("reviews", "review-record-invalid:10.json")
+
+    def test_links(self):
+        path = self.review("T-01", 1, "full-leaf")
+        for link in (path, path.parent, self.store, self.store.parent):
+            target = link.rename(self.root / "PRIVATE")
+            link.symlink_to(target)
+            self.gap("reviews", "review-record-invalid:1.json" if link == path else "reviews-unreadable")
+            link.unlink()
+            target.rename(link)
+
+    def test_errors(self):
+        def reject(reason, *args):
+            run = self.invoke(*args, command="overhead")
+            self.assertEqual((run.returncode, run.stdout), (2, b""))
+            self.assertRegex(run.stderr.decode(), "^" + reason + ": [^\\n]+\\n$")
+            self.assertNotIn(b"PRIVATE", run.stderr)
+
+        option = "--controller-summary"
+        for changes in (dict(task_id="PRIVATE"), dict(leaves={"T-09": {}}), dict(leaves={"T-03": {}})):
+            self.summary.write_text(json.dumps(dict(self.controller, **changes)))
+            reject("summary-mismatch", option, self.summary)
+        reject("invalid-arguments", option, self.summary, option, self.summary)
+        reject("invalid-arguments", "--allow-pending-interface-questions")
+        for raw in (b"PRIVATE", b"[]", b"{}\n[]", b"\xff", b'{"a":NaN}', b'{"a":1,"a":2}'):
+            self.summary.write_bytes(raw)
+            for flag in (option, "--context-records"):
+                reject("input-invalid", flag, self.summary)
+        reject("input-invalid", "--context-records", self.records)
+        edit(self.state, "children: T-03a", "children: T-09")
+        reject("input-invalid")
+        edit(self.state, "children: T-09", "children: T-03a")
+        self.plan.write_text("PRIVATE")
+        reject("input-invalid")
 
 
 if __name__ == "__main__":
