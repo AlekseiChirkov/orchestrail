@@ -5,7 +5,6 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
-    - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
@@ -42,11 +41,6 @@ standalone, perform the full bootstrap, set `execution: in-progress`, and resume
 `flow: quick` → **stop**: "Quick tasks execute inline in `/execution`; there are no atomic subtasks."
 
 ## Instructions
-
-Before starting any worker on a finalized full plan apply
-`protocol-decomposition-verification → ## Verify a decomposition → ### Pre-branch gate`.
-Require strict verification for initial new-contract execution. Do not answer
-questions or reconcile batch data here.
 
 1. Read `plan.md → ## Subtasks`, its `Depends On` column, `## Execution Strategy`,
    and parent `state.md → ## Subtask Progress`. Missing `Type` means leaf.

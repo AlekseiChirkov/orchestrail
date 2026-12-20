@@ -856,23 +856,35 @@ class Instructions(unittest.TestCase):
         self.require(template.split("## Context")[1].split("## ")[0], "- Exclusive resources: none")
         self.require(template.split("## Acceptance Criteria")[1].split("## ")[0], "(covers: AC-", "interface:")
 
+    def execution_gate(self, name, step=""):
+        header = self.workflow(name).split("\n---\n", 1)[0]
+        mandatory = header.split("\n  mandatory:\n", 1)[1].split("\n  conditional:", 1)[0]
+        self.assertIn("    - path: rules/contract-execution-control.md", mandatory.splitlines())
+        control = self.section("contract-execution-control → ## Execution control")
+        route = f"`/{name}`{step}"
+        paragraphs = [p for p in control.split("\n\n") if p.startswith(route)]
+        self.assertEqual(len(paragraphs), 1, route)
+        self.require(paragraphs[0], "load", self.verify + " → ### Pre-branch gate")
+        return paragraphs[0]
+
     def test_reconcile(self):
         self.require(self.workflow("discovery-design"), self.coverage, "one invariant per",
                      "pending:Q<n>", "one matching question", "`task`")
         self.require(self.section(self.verify), "(source: user)", "(source: delivery <receipt>)",
                      "- Interface <name> (Q<n>) — <agreed shape>", "verbatim", "before clearing",
                      "before writing or replaying", "Interfaces row order")
-        run = self.workflow("spec-run")
         for step in (0, 1):
-            self.require(run.split(f"## Step {step} —")[1].split("## Step ")[0],
-                         self.verify + " → ### Pre-branch gate")
+            with self.subTest(step=step):
+                self.require(self.execution_gate("spec-run", f" Step {step}"),
+                             "empty batch", "strict", "before any branch or execution worker")
 
     def test_initial_gate(self):
         self.require(self.section(self.verify), "### Pre-branch gate", "legacy", "## Coverage",
                      "## Interfaces", "### Boundary Alternatives", "economics:", "any", "strict",
                      "branch checkpoint", "empty batch")
-        self.require(self.workflow("execution-execute"), self.verify + " → ### Pre-branch gate",
-                     "strict", "before", "worker")
+        self.require(self.execution_gate("execution-execute"),
+                     "standalone", "strict", "before any branch or execution worker",
+                     "Do not answer questions or reconcile")
 
     def test_finalization(self):
         finalize = self.workflow("discovery-finalize")
@@ -907,8 +919,12 @@ class Instructions(unittest.TestCase):
         self.require(rule.split(heading)[1].split("\n### ")[0], "Status", "progress block", "not-started",
                      "Coverage", "Interfaces", "covers tags", "resource declaration",
                      "invariant text and ordinal", "before writing", "reconciliation blocker")
-        for name in ("discovery-decompose", "discovery-design", "spec-run"):
+        for name in ("discovery-decompose", "discovery-design"):
             self.require(self.workflow(name), self.verify + " → " + heading)
+        for step in (0, 1):
+            with self.subTest(step=step):
+                self.require(self.execution_gate("spec-run", f" Step {step}"),
+                             self.verify + " → " + heading, "before any reconciliation write")
 
 
 class Guidance(unittest.TestCase):

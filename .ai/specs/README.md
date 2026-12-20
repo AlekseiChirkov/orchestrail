@@ -18,8 +18,8 @@ parallel execution across the task graph in both `spec-run` and `phase-execution
 parallel-aware Discovery, and preservation of stacked PRs via sequential materialization.
 [Program specification and implementation plan](027-parallel-execution-program.md)
 records this direction and its unresolved implementation blockers. Former spec 23 was
-consolidated into that specification; specs 020 and 024 retain only their independent
-decomposition and composite-branch scope and require a fresh readiness review. The
+consolidated into that specification; spec 020 covers independent decomposition and has passed review.
+Spec 024 retains composite-branch scope and requires a fresh readiness review. The
 existing sequential runtime remains in force until changes are delivered.
 
 The delivery review (`docs/audits/2026-11-06-specification-delivery-review.md`, never
@@ -140,7 +140,7 @@ script names in historical context identify their earlier locations.
 | Done | [017 — verification](completed/017-scoped-verification.md) | 012, 014, 015, 016 | Verified receipts, independent review records, bounded repair rechecks and approval gates in PRs #264–#270 |
 | 12 | [018 — effort](018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | New workstream 7 |
 | 13 | [019 — repair/escalation](019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | New workstream 8 |
-| 14 | [020 — decomposition](020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | New workstream 9 |
+| Validated | [020 — decomposition](020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | New workstream 9 |
 | 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Render metadata without inlining optional context |
 | 16 | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | Split from 21 on 2026-11-16: installer, ownership records, neutral core and profiles |
 | 17 | [023 — public readiness](023-open-source-readiness.md) | 002, 012, 021, 022 | Accurate docs; license/release remain explicit owner actions |

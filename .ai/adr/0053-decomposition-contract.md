@@ -59,9 +59,10 @@ Scheduling may consume explicit dependencies independently. Preserve stable crit
 
 ## Verification
 
-The implementation passed 50 tests in `python3 -I scripts/check-decomposition.py` before the operating guidance was added. Instruction lint and context checks passed.
+The final `python3 -I scripts/check-decomposition.py` run passed 55 tests. After moving the two initial checks into mandatory execution control, `bash scripts/validate-contracts.sh` passed 932 checks with two private-pattern skips. Both pinned workflows match the base. Instruction lint and context checks passed.
 
 ## References
 
 - Task: .ai/tasks/todo/020-cost-aware-decomposition
+- Pull request: #413 through #419
 - Related documents: .ai/specs/020-cost-aware-decomposition.md, ADR-0019
