@@ -6,8 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Economical decomposition](../tasks/todo/020-cost-aware-decomposition/state.md) | phase: discovery | status: planned
-
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
 
@@ -35,6 +33,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+
+- [Economical decomposition](../tasks/todo/020-cost-aware-decomposition/state.md) | completed: 2026-12-20 | note: full plan verification and observed overhead passed validation. Integration pending.
 
 - [Risk-based testing methods](../tasks/completed/038-testing-method-integration/state.md) | completed: 2026-12-20 | note: opt-in testing, candidate admission and an isolated matched trial integrated into main at f244dcae and verified.
 - [Provider-aware model selection](../tasks/completed/041-provider-aware-model-selection/state.md) | completed: 2026-12-20 | note: automatic provider routing, offline seed, refresh and recoverable launch checks integrated into main at 4153fcc0 and verified.

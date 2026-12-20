@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 020-cost-aware-decomposition
+completed_at: 2026-12-20
+---
+
 # 020. Economical decomposition with complete acceptance coverage
 
 
@@ -715,6 +721,11 @@ apply (`workflows/discovery-decompose.md:155-162`, `:184-193`;
 
 #### Discovery and pre-execution gates
 
+Both execution entry points require `rules/contract-execution-control.md → ## Execution control → ### Initial execution of a full plan`.
+That section loads the verification protocol and its dependencies on the applicable route.
+All batch, resume, standalone, and preservation instructions below apply through this mandatory
+rule. Preserve the existing workflow files byte-for-byte for the frozen source guard.
+
 After the current task-validator block and before compression or
 `discovery: complete`, `workflows/discovery-finalize.md` applies C-1. With configured
 `ORCHESTRAIL_HOME`, a readable `$ORCHESTRAIL_HOME/scripts/decomposition.py` and `python3`,
@@ -831,7 +842,7 @@ under one temporary root as `<root>/.ai/specs/…` and `<root>/.ai/tasks/todo/ta
 
 Created: the two helper modules and `scripts/check-decomposition.py`, the four on-demand rule
 entries from C-5, and one indexed Accepted ADR for the plan contract. Edited: canonical
-protection and subtask decomposition rules, the four Discovery child workflows, `workflows/spec-run.md`, `workflows/execution-execute.md` and `workflows/composite-validation.md`,
+protection and subtask decomposition rules, the four Discovery child workflows, `rules/contract-execution-control.md` (mandatory in both execution entry points) and `workflows/composite-validation.md`,
 `templates/subtask-description.md`, `.ai/principles/domain.md`, `.ai/adr/index.md`,
 `.ai/memory/architecture.md`, `docs/USAGE.md` and `scripts/README.md`. C-5 identifies
 the placement rule for any successor produced by spec 013.
@@ -1316,6 +1327,10 @@ interfaces once both contracts are available. This refinement created no task or
   assumption id was added, renumbered or removed; no verdict changed.
 - 2026-11-14 — independent final review: README and completed-spec 006 citations by heading or id; C-5 and AC-23 name the protected list labelled `**plan.md:**`; DM-9 `repairs` attempt counts include cancelled reservations; repository citations corrected.
 
+## Change Log
+
+- 2026-12-20 — 020-cost-aware-decomposition, D-1 implemented-differently. C-5 and C-8 use the shared mandatory execution rule for initial and resumed routing. Description Amendments and approved issue 1 preserve three frozen source bindings and all entry behavior. The original plan placed these instructions inline.
+
 ## Readiness Checklist
 
 | # | Result | Evidence |
@@ -1333,6 +1348,6 @@ interfaces once both contracts are available. This refinement created no task or
 | 11 | PASS | Source reconciliation maps original ranges to current canonical targets. Peer contracts use named sections and record IDs. |
 | 12 | PASS | Terms and entry points follow the current classifier, phase and state contracts. |
 | 13 | PASS | Notes define six bounded implementation subtasks. |
-| 14 | PASS | Prior review 99/100. Fresh review rounds 80 and 94. Corrected the remaining archive citation for independent final review. The delivery receipt records the final result. |
+| 14 | PASS | Review: 3 rounds, score 100/100, critic: sub-agent, open: none. The compatibility correction received independent review. |
 
 **Verdict: READY FOR DEVELOPMENT.**

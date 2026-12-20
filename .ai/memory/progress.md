@@ -7,6 +7,8 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-20 — Decomposition coverage passed validation.** All 25 active criteria passed. Mandatory execution control now routes both initial entry points through the same checks while retaining the frozen workflow fingerprints. The complete suite passed 932 checks with two private-pattern skips. All 55 focused tests passed. See the [decision](../adr/0053-decomposition-contract.md).
+
 - **2026-12-20 — Risk-based testing passed validation.** All 17 criteria matched after one fixture repair. The full suite on f17dccd4 passed 920 checks with two private-pattern skips. All 63 focused checks passed. The [isolated comparison](../../docs/analysis/2026-12-20-testing-method-pilot.md) found no additional detection over ordinary review. See the [decision](../adr/0052-task-038-testing-methods.md).
 
 - **2026-12-20 — Provider-aware selection passed validation.** An offline seed, permitted background refresh, explicit inherited routes and recoverable checkpoints now span both harnesses. All 26 criteria matched the specification. Full validation on 94bff795 passed 920 checks, with two skips for absent local private patterns. No required scope outstanding. See [the decision](../adr/0051-task-041-provider-aware-selection.md).
