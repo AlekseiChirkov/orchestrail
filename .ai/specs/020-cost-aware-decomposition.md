@@ -9,6 +9,21 @@
   exclusively to the execution specification. Coverage, interface, boundary,
   ordering, resume and overhead requirements remain in this specification.
 
+### Source reconciliation (2026-12-20)
+
+Original numeric ranges below refer to the December 2 source snapshot at 27a8ae50 unless
+explicitly updated. Use the current named sections on main at 78fac02a for implementation.
+The protection list is in `rules/contract-spec-phases.md:50-54`, reached through
+`rules/contract-state-files.md → ## Protected Sections Contract`. The classifier and
+decomposition rules are separate. Use the table in `rules/contract-task-plan.md` and
+progress blocks in `rules/contract-state-progress.md`. Follow the current model checkpoint
+in `workflows/discovery-select-model.md → ### Selection checkpoint (bulk mode)`.
+The batch gate is now in `workflows/spec-run.md:301-326`, with resume in Step 0 and
+stack resolution in Step 3. Apply the gate after the validator and before compression
+in `workflows/discovery-finalize.md:113-127`. Preserve testing-method declarations.
+In delivery mode retain the actual delegated decision source and receipt for batch
+answers. Only direct user answers have user provenance.
+
 ## Context & Problem
 
 Discovery decompose drafts independently verifiable units, applies the classifier and records the
@@ -30,8 +45,7 @@ after decomposition and selection (`workflows/discovery.md:168-176`;
 and the evidence for selecting a merge or split implicit.
 
 The orchestrator creates branch and validation checkpoints for each leaf
-(`workflows/spec-run.md:224-230`, `:272-279`, `:383-395`). Specs 014, 015, 017 and 019 each define
-a planned, separate source of evidence for some of that work (C-6). The roadmap records no
+(`workflows/spec-run.md:224-230`, `:272-279`, `:383-395`). Specs 014, 015 and 017 supply shipped evidence. Spec 019 defines planned repair records (C-6). The roadmap records no
 established monetary or percentage saving (`.ai/specs/README.md:62-65`). This spec makes those
 sources inspectable together without assigning a cost or changing decomposition policy.
 
@@ -245,7 +259,7 @@ REQ-28 defines the quick-flow verifier result.
 
 All structures are new unless marked existing. Parse Markdown headers, section extents, list
 items and progress blocks as specified in spec 017 C-3
-(`.ai/specs/017-scoped-verification.md:1022-1039`). These are format rules for the helper and
+(`.ai/specs/completed/017-scoped-verification.md` (DM-1, DM-2, DM-7, C-3 and row 020)). These are format rules for the helper and
 its fixtures, so verification can run without any optional verification records or runtime.
 Tables: the first line of the section starting with `|` is the header, the next line the
 separator; each following line starting with `|` is a row; the table ends at the first later
@@ -476,7 +490,7 @@ or consumer for that historical format.
 
 | Field | Source and calculation | Missing or invalid observation |
 |---|---|---|
-| `atomic_validation` | Raw leaf block's `atomic-validation:` status | `null`, reason `no-validation-status` |
+| `atomic_validation` | Exactly one leaf header `atomic-validation:` status from rules/contract-state-progress.md | `null`, reason `no-validation-status` for missing, duplicate or noncanonical values |
 | `attempts` | `{"implementer":n,"validator":n}` from spec 015 DM-10 `leaves[<id>].attempts`. Integers ≥ 0, excluding Booleans. No use of event or total counts. | `null` with `controller-summary-absent` when omitted, `not-in-summary` for an absent leaf, `summary-attempts-invalid` for an invalid leaf value |
 | `reviews` | `{records, scopes, checks_executed, checks_reused}`. Enumerate `<task>/verification/reviews/<id>/` once; consume only filenames matching `^[1-9][0-9]*\.json$`. Count records, observed scope values and occurrences of `executed` or `reused` in every `checks[].action`. Leaf scopes are `finding-led` and `full-leaf`; composite scope is `full-integration`. Task scope `full-task` stays with task evidence. | `null` with `no-records` for no matching names. Inaccessible directory gives `reviews-unreadable`. An unreadable, malformed or incompatible record gives `review-record-invalid:<n>.json` for the first such name (numeric order), with no partial count. Require an object with version 1, kind `review_record`, matching `scope_key`, allowed `scope`, and a `checks` array of objects with valid actions. |
 | `packets` | `{count, bytes}`. Parse the leaf's `notes:` entries per spec 014 DM-11. Count each built/passed or successor packet entry carrying a digest, including repeat use of a digest. | `null` with `no-packet-entries` if none. Otherwise preserve the observed count independently of byte availability. |
@@ -487,7 +501,7 @@ or consumer for that historical format.
 to fields present on the subject's row. Report diagnostics from captured task inputs. The helper
 enumerates published review records once and reads each input once. It derives no totals across
 leaves, valuation, ratios or savings. It never follows a symlink in the review store
-(spec 017 DM-1, `.ai/specs/017-scoped-verification.md:627-644`). If a selected record is a symlink,
+(spec 017 DM-1, `.ai/specs/completed/017-scoped-verification.md` (DM-1, DM-2, DM-7, C-3 and row 020)). If a selected record is a symlink,
 report that record as invalid. A symlink on the way to the review directory is `reviews-unreadable`.
 
 ### DM-10 Existing topology and local file comparison
@@ -644,14 +658,14 @@ sorted order. Join other multi-part subjects with one space. Report one violatio
 
 Publish the new contract in on-demand canonical rules using these entry headings. The protection
 list remains in the canonical plan protection section
-(`rules/contract-state-files.md:365-369`). The classifier remains at
+(`rules/contract-spec-phases.md:50-54`). The classifier remains at
 `rules/protocol-subtask-classifier.md → ## Autonomous Subtask Classifier` and
-`## Decomposition Rules` (`:8-49`, `:81-103`).
+`rules/contract-subtask-decomposition.md → ## Decomposition Rules`.
 
 | Rule entry | Source to implement |
 |---|---|
 | `rules/contract-decomposition-coverage.md → ## Coverage and Interfaces` | DM-1–DM-5, with owner and tag checks. |
-| `rules/protocol-decomposition-boundaries.md → ## Structural boundaries` | DM-6 and REQ-33. Add a heading link from the existing classifier's Decomposition Rules. |
+| `rules/protocol-decomposition-boundaries.md → ## Structural boundaries` | DM-6 and REQ-33. Add a heading link from the existing contract-subtask-decomposition Decomposition Rules. |
 | `rules/contract-decomposition-topology.md → ## Sequential plan order` | DM-10, REQ-11–REQ-14 and REQ-35. |
 | `rules/protocol-decomposition-verification.md → ## Verify a decomposition` | C-3, C-4, and the gate and resume rules below. Add linkable subsections for the pre-branch gate and started-record preservation. |
 
@@ -686,7 +700,9 @@ Design edits no covers tag or exclusive-resource line directly. Whenever a descr
 selection-relevant plan cell changes, rerun model selection as currently required
 (`workflows/discovery.md:170-174`; `workflows/discovery-select-model.md:242-247`).
 
-#### Started-record preservation Before any decomposition, design or batch reconciliation writes, compare
+#### Started-record preservation
+
+Before any decomposition, design or batch reconciliation writes, compare
 its proposed changes with the saved records. A subtask is started when its present plan Status
 or any present status field in its progress block differs from `not-started`. The proposal
 under this gate preserves every Coverage or Interfaces row naming a started subtask in any
@@ -714,13 +730,13 @@ flow's consistency route (`workflows/discovery-finalize.md:64-87`).
 
 During the `workflows/spec-run.md:160-176` batch path, persist each accepted answer in
 `## Task Analysis → ### Assumptions` as
-`- Q<n>: <question> → <self-contained resolution> (source: user)`. Expand lettered answers
+`- Q<n>: <question> → <self-contained resolution> (source: user)` for direct answers or with `(source: delivery <receipt>)` for authorized parent decisions. Expand lettered answers
 to the selected option's full meaning, including any user amendments. In the same state update
 record `- Interface <name> (Q<n>) — <agreed shape>` for each interface resolved by that question.
 Use the exact accepted invariant shape text, including any details needed to stand alone.
 Keep the batch entry until these records are saved. If the answer leaves necessary intent
 unknown, retain the unresolved question through the existing batch gate.
-Reuse saved answers and shapes on resume and allocate new question IDs above those in
+For parent answers verify the bound receipt, options, authority, answer and rationale against the current delivery before writing or replaying. Retain unresolved stops for missing or conflicting evidence. Reuse saved answers and shapes on resume and allocate new question IDs above those in
 recorded answers and the open batch. Write each resolved invariant as
 `- Interface <name> — <agreed shape>` using that saved shape verbatim, then bind the row to
 its ordinal. Append in Interfaces row order, preserving existing invariant identities. If an
@@ -763,6 +779,12 @@ existing validation suite as a compatibility test, with no new inventory entry.
 
 ### C-6 Peer contracts
 
+Shipped producers at 78fac02a are `scripts/context-pack.py:341-342`,
+`scripts/controller-step.py:2811-2833` and
+`scripts/scoped_verification_engine.py:1642-1664`, `:1707-1711`, `:2500`.
+Use current amendments from `rules/contract-task-description.md:80-86`
+and phase definitions from `rules/contract-phases.md:22-43`.
+
 | Spec | Contract and boundary |
 |---|---|
 | 006 (completed) | Usage valuation and opaque leaf identifiers stay in the existing reports and adapters (`scripts/usage_telemetry_report.py:697-714`; `scripts/usage_telemetry_adapter.py:20-24`). DM-9 has no 006 payload. |
@@ -772,7 +794,7 @@ existing validation suite as a compatibility test, with no new inventory entry.
 | 014 | Use Task Contract DM-5 for the leaf description and invariant, and the peer's design-basis rule for workers. The owner may produce `--context-records` by saving stdout of `bash scripts/context-pack.sh verify --packet <stored-packet>` once per digest recorded in leaf notes, using the peer's DM-10 packet store. DM-9 takes DM-8 `digest`, `parts.*.bytes` and DM-11 notes (`.ai/specs/completed/014-task-context-and-reuse.md:992-1014`, `:1050-1072`, `:1082-1090`, `:1305`). |
 | 015 | The owner may save stdout of `python3 -I scripts/controller-step.py summary --work W --task T` as `--controller-summary`. Use DM-10 `leaves[<id>].attempts` (`.ai/specs/completed/015-orchestrator-overhead.md:861-866`, `:938-955`, `:1186`). |
 | 016 | Artifact observations reach 006 only through its adapter. DM-9 reports no tool-output bytes (`.ai/specs/completed/016-bounded-tool-output.md:1242`). |
-| 017 | Read DM-1 per-leaf and per-composite DM-7 records to count scopes and check actions. Reuse its C-3 Markdown conventions and DM-2 `INV-<n>` numbering. The verifier needs no review record and writes none (`.ai/specs/017-scoped-verification.md:621-644`, `:854-870`, `:1022-1039`, `:1145`). |
+| 017 | Read DM-1 per-leaf and per-composite DM-7 records to count scopes and check actions. Reuse its C-3 Markdown conventions and DM-2 `INV-<n>` numbering. The verifier needs no review record and writes none (`.ai/specs/completed/017-scoped-verification.md` (DM-1, DM-2, DM-7, C-3 and row 020)). |
 | 018 | The model-selection workflow owns the `effort-input:` record with `quality_floor` and `hard_constraints`. Boundary codes carry no model-effort classification (`.ai/specs/018-reasoning-effort-policy.md:1034`). |
 | 019 | Read its DM-2/DM-3 repair ledger prefixes as evidence in DM-9. The repair policy owns slot state, cancellation semantics and validation. DM-9's reservation counts include cancelled reservations (.ai/specs/019-local-repair-and-escalation.md → DM-2, DM-3 and C-10 row 020). |
 | 027 | 020 supplies the Coverage and Interfaces rows, covers tags, exclusive-resource declarations, boundary rationale and existing dependency rows. The parallel program consumes these as planning inputs while owning invariant coverage projection, revision-bound graph and claims, critical-path evaluation, admission and stack readiness (`.ai/specs/027-parallel-execution-program.md:63-66`, `:104-119`, `:152-185`). In 027 REQ-01, criterion coverage starts with 020's mapping; the parallel projection adds the invariant evidence. DM-7 is a Discovery verification result. The former 020 DM-8 and parallel readiness have no 020 implementation path. |
@@ -809,7 +831,7 @@ under one temporary root as `<root>/.ai/specs/…` and `<root>/.ai/tasks/todo/ta
 
 Created: the two helper modules and `scripts/check-decomposition.py`, the four on-demand rule
 entries from C-5, and one indexed Accepted ADR for the plan contract. Edited: canonical
-protection and classifier rules, the four Discovery child workflows, `workflows/spec-run.md`, `workflows/execution-execute.md` and `workflows/composite-validation.md`,
+protection and subtask decomposition rules, the four Discovery child workflows, `workflows/spec-run.md`, `workflows/execution-execute.md` and `workflows/composite-validation.md`,
 `templates/subtask-description.md`, `.ai/principles/domain.md`, `.ai/adr/index.md`,
 `.ai/memory/architecture.md`, `docs/USAGE.md` and `scripts/README.md`. C-5 identifies
 the placement rule for any successor produced by spec 013.
@@ -940,6 +962,8 @@ means exit 1 and a DM-7 `violations` entry with the given code and subject.
   call before a passing strict gate, exactly one invariant with the saved shape verbatim,
   and no repeated request for a persisted answer. A failed strict check still blocks a subsequent resume with no new evidence.
   Standalone execution of a provisional plan stops before starting a worker.
+  Repeat for direct user and verified delivery decisions. Require correct provenance, matching receipt and no replay when parent authority is missing.
+
 - [ ] **AC-09** (REQ-12, REQ-44) — Given F0 with T-03a and T-03b both targeting `src/app.py` in the
   same repository, when `verify` runs, then it reports `shared-file-unordered` with subject
   `src/app.py T-03a T-03b`. An additional glob in either leaf's target line preserves that
@@ -1033,6 +1057,7 @@ means exit 1 and a DM-7 `violations` entry with the given code and subject.
   `input-invalid` and empty stdout. A wrong-scope review record at `2.json` makes that subject's
   `reviews` null with `review-record-invalid:2.json`. A duplicate packet digest with conflicting
   counts makes the aggregate bytes null with `context-record-conflict` while preserving the count.
+  Invalid, missing and duplicate validation statuses yield null with no-validation-status and expose no raw text.
 - [ ] **AC-19** (REQ-27) — Given the archived task 007 and its archived specification under a
   temporary root in their existing relative layout, when explicitly verified the result contains
   `section-missing` for Coverage, Interfaces and Boundary Alternatives, and
@@ -1058,7 +1083,7 @@ means exit 1 and a DM-7 `violations` entry with the given code and subject.
   anchors remain, and both `python3 tests/workflow-instructions.py` and
   `bash scripts/validate-contracts.sh` exit 0.
 - [ ] **AC-23** (REQ-31, REQ-01, REQ-06, REQ-20, REQ-43) — Given the delivered tree, when the contract
-  is inspected, then each of C-5's canonical rule entry headings resolves uniquely, the
+  is inspected, then each of C-5's current rule headings resolves uniquely, including the protection list in contract-spec-phases and Decomposition Rules in contract-subtask-decomposition, the
   protected plan list contains both tables, the boundary subsection and marker, and the
   workflows cite their canonical rules. The decompose instructions require the DM-2 table, a DM-3 section with a table or `None`,
   and DM-6,
@@ -1159,7 +1184,7 @@ Every AC names at least one REQ above; AC-01–AC-26 appear as active mappings o
 - A-04 | Writer timing | Resolved: decompose writes tags before selection, design links contracts, and authorized scope changes rerun selection | Source: `workflows/discovery.md:170-174`, `workflows/discovery-design.md:69-81` | Reversible: yes
 - A-05 | Source intake | Resolved: only in-scope criterion sections supplement Task Analysis | Source: `workflows/discovery-analyze.md:22-28`, `workflows/discovery-decompose.md:23-29` | Reversible: yes
 - A-06 | Missing input criteria | Resolved: prefix each derived assumption item with its own `DC-<n>` | Source: `workflows/discovery-analyze.md:34-39`; DM-1 | Reversible: yes
-- A-07 | Invariant identity | Resolved: retain the numbered item contract used by spec 017 | Source: `.ai/specs/017-scoped-verification.md:672-675` | Reversible: yes
+- A-07 | Invariant identity | Resolved: retain the numbered item contract used by spec 017 | Source: `.ai/specs/completed/017-scoped-verification.md` (DM-1, DM-2, DM-7, C-3 and row 020) | Reversible: yes
 - A-08 | Interface agreements location | Resolved: one Invariants item with delivery via spec 014 | Source: `.ai/specs/completed/014-task-context-and-reuse.md:1305` | Reversible: yes
 - A-09 | Ordering expression | Resolved: use Depends On for every named edge and retain a derived cross-repository display | Source: `workflows/discovery-decompose.md:126-143`, C-5 | Reversible: yes
 - A-10 | Joint criterion ownership | Resolved: O-1–O-4 govern the allowed owners | Source: `workflows/validation-contract.md:30-34`, DM-2 | Reversible: yes
@@ -1169,7 +1194,7 @@ Every AC names at least one REQ above; AC-01–AC-26 appear as active mappings o
 - A-14 | Decomposition switch or rollback | Resolved: no policy switch, revert source delivery and resume from the last verified checkpoint | Source: `.ai/specs/README.md:100-101`, Notes → Rollback | Reversible: yes
 - A-15 | Complexity classification | Resolved: rely on spec 018's own workflow | Source: `.ai/specs/018-reasoning-effort-policy.md:1034` | Reversible: yes
 - A-16 | Per-leaf money | Resolved: leave monetary valuation with 006's opaque-ID report | Source: `scripts/usage_telemetry_report.py:697-714`, `scripts/usage_telemetry_adapter.py:20-24` | Reversible: yes
-- A-17 | Review evidence | Resolved: read published per-subject records from the task directory | Source: `.ai/specs/017-scoped-verification.md:621-644`, `:1145` | Reversible: yes
+- A-17 | Review evidence | Resolved: read published per-subject records from the task directory | Source: `.ai/specs/completed/017-scoped-verification.md` (DM-1, DM-2, DM-7, C-3 and row 020) | Reversible: yes
 - A-18 | Attempt evidence | Resolved: consume a caller-provided 015 summary | Source: `.ai/specs/completed/015-orchestrator-overhead.md:861-866`, `:1186` | Reversible: yes
 - A-19 | Packet evidence | Resolved: count digest-bearing note entries and measure bytes from matching verified packet records | Source: `.ai/specs/completed/014-task-context-and-reuse.md:992-1014`, `:1050-1072` | Reversible: yes
 - A-22 | Frozen checks | Resolved: preserve anchors and run the inventory unchanged | Source: `.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`, C-5 | Reversible: yes
@@ -1203,6 +1228,10 @@ N/A — autonomous refinement applies the current contracts and records resoluti
 
 - No question was put to the owner (auto mode under standing authorization). Gaps are resolved
   in A-01–A-31.
+
+### Session 2026-12-20
+
+Reconciled the shipped source locations, delegated answer provenance and invalid status handling. Earlier review remains historical.
 
 ### Session 2026-12-02
 
@@ -1270,6 +1299,8 @@ interfaces once both contracts are available. This refinement created no task or
 
 ### Change log
 
+- 2026-12-20 — Reconciled current rule locations, delivery authority and archived verification references.
+
 - 2026-12-02 — current workflow migration, sequential gates and peer handoffs reconciled.
 - 2026-11-06 — implementation/state reconciliation (see Source).
 - 2026-11-14 — auto-mode refinement into English: requirements made checkable, coverage and
@@ -1299,9 +1330,9 @@ interfaces once both contracts are available. This refinement created no task or
 | 8 | PASS | Explicit source withdrawals, malformed records, incomplete evidence, effective cycles, interruption and legacy inputs have defined outcomes. Manual reporting uses a captured directory under the single-writer contract. |
 | 9 | PASS | Assumptions record the resolved scope, data, interaction, audit, integration, naming and validation choices. |
 | 10 | PASS | Open Questions has no blocker. |
-| 11 | PASS | Shipped workflow, rule and code claims cite current verified file and line ranges. Peer contracts use named sections and record IDs. |
+| 11 | PASS | Source reconciliation maps original ranges to current canonical targets. Peer contracts use named sections and record IDs. |
 | 12 | PASS | Terms and entry points follow the current classifier, phase and state contracts. |
 | 13 | PASS | Notes define six bounded implementation subtasks. |
-| 14 | PASS | Review: 3 rounds, score 99/100, critic: sub-agent, open: none. |
+| 14 | PASS | Prior review 99/100. Fresh review rounds 80 and 94. Corrected the remaining archive citation for independent final review. The delivery receipt records the final result. |
 
 **Verdict: READY FOR DEVELOPMENT.**
