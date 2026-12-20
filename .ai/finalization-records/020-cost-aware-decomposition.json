@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "a7505b1eb51fe3d9109b3efc31b5af4ce8b9b09a2a7abd050a2978f96a167b1c",
+  "origin": "finish",
+  "recorded_at": "2026-12-20T16:20:23.074307+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "020-cost-aware-decomposition"
+}

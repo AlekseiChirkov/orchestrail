@@ -34,7 +34,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
-- [Economical decomposition](../tasks/todo/020-cost-aware-decomposition/state.md) | completed: 2026-12-20 | note: full plan verification and observed overhead passed validation. Integration pending.
+- [Economical decomposition](../tasks/completed/020-cost-aware-decomposition/state.md) | completed: 2026-12-20 | note: full plan verification and observed overhead integrated into main at f32230f5 and verified.
 
 - [Risk-based testing methods](../tasks/completed/038-testing-method-integration/state.md) | completed: 2026-12-20 | note: opt-in testing, candidate admission and an isolated matched trial integrated into main at f244dcae and verified.
 - [Provider-aware model selection](../tasks/completed/041-provider-aware-model-selection/state.md) | completed: 2026-12-20 | note: automatic provider routing, offline seed, refresh and recoverable launch checks integrated into main at 4153fcc0 and verified.
