@@ -277,6 +277,11 @@ An absent journal uses existing reconciliation. Route changes follow
 
 ---
 
+For enabled delivery children only, have the parent recheck `testing-policy`
+before Discovery, each dispatch and resume. Apply its verified guide to
+planning, RED, continuation, fixes, composites and Validation. Give each
+worker the applicable guide and binding without hidden assessments. Hold on drift.
+
 ## Step 1 — Discovery, with the batch gate
 
 Pass the resolved `--phase N` for multi-phase specs so the child keeps the selected

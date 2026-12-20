@@ -70,6 +70,13 @@ or a mismatched receipt **stop** before any development branch.
 
 ## Stage 2 — Development
 
+After ownership and prior quick checks, send `begin-development` then `testing-policy`.
+On null keep the existing route. Only for an enabled result verify and apply
+`docs/testing-methods-v1.md` from the session source against `source_digest`
+through Integration. Pass the binding to the child. On resume reconcile pending
+effects first and repeat the lookup in active Development or Integration.
+Errors hold work.
+
 Invoke `/spec-run --allow-pr` with the verified single-repository child binding
 and exact selected base and draft digest. Record sourced autonomous decisions
 within the delegated task boundary. Send `record-decision` with the alternatives,
@@ -80,6 +87,8 @@ Require completed task Validation and authoritative verified ready PRs.
 
 ## Stage 3 — Integration
 
+For enabled runs include reviewed obligations in `accept-ready-stack` and
+verify each applicable guarantee on the current prefix before publication.
 Freeze the manifest under `contract-delivery → ## Protected publication`.
 For each distinct PR oldest first, independently verify the accepted predecessors,
 live generation and merge result tree. Record the exact operation intent, then

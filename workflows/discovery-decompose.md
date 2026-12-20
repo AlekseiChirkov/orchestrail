@@ -66,6 +66,9 @@ use applies the `bootstrap-discovery` bootstrap.
    T-XXa-<slug>, T-XXb-<slug>, … at task level. Children inherit its constraints,
    Off-limits, external dependencies and repository; each child has one component
    and one coherent Acceptance Criteria cluster.
+   For enabled deliveries, complete the bound guide's `testing-method`
+   selection and applicable omission review per block before scenarios. Bind each plan.
+
 4. Create exactly `description.md` inside each leaf/composite directory; no local
    `state.md` or `plan.md`. Use all six sections:
 

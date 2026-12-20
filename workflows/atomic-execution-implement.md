@@ -131,6 +131,9 @@ Output scope summary before making any changes:
 
 ---
 
+For enabled delivery, require current parent `testing-evidence` continuation
+for RED or pins before implementation. Hold on changed inputs.
+
 ## Execute Steps
 
 For each planned step, starting from recorded `last_action:`:

@@ -171,6 +171,11 @@ decomposition defect — report it and stop.
 
 ---
 
+Enabled delivery requires the bound plan before authoring, including
+the blind challenge when full testing or calibration applies.
+Have the parent obtain independent `testing-evidence` review of frozen RED
+or pins before GREEN. Keep passing preservation witnesses outside RED.
+
 ## Step 3 — Write the tests
 
 Follow `testing-standards` for structure, naming, observable assertions, and test doubles.

@@ -85,6 +85,9 @@ the load order, umbrella precedence, conditional sources, and reporting.
 
 ## Instructions
 
+Enabled delivery requires independent `testing-evidence` acceptance for every
+leaf, fix and combined result before passing. Report unresolved guarantees.
+
 If a required check cannot complete, upsert `## Contract Check` holding only
 `blocked: verification check <name> could not complete — <detail>` followed by the
 `verification: review task contract none — blocked` entry. In the same state update,
