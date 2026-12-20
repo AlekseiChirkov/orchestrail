@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Exercise behavioral review through the session on disposable deliveries."""
+
+from pathlib import Path
+import runpy
+import sys
+import unittest
+
+from delivery_state import Blocked
+
+fixture = runpy.run_path(str(Path(__file__).with_name("check-testing-methods.py")))
+NOTE = fixture["NOTE"]
+PRESERVED = dict(NOTE, behavior="preserved")
+CASE = "test_view::test_title[en]"
+OLD = "test_view::test_title[fr]"
+FAIL = '<failure message="assert title == label">assert title == label</failure>'
+
+
+def report(rows):
+    cases = "".join(f'<testcase classname="test_view" name="{name.split("::")[1]}">{body}</testcase>'
+                    for name, body in rows)
+    failures = cases.count("<failure")
+    return (f'<testsuites><testsuite name="pytest" tests="{len(rows)}" errors="0" '
+            f'failures="{failures}" skipped="0">{cases}</testsuite></testsuites>')
+
+
+class EvidenceTests(unittest.TestCase):
+    def invoke(self, op, **fields):
+        request = dict(action="testing-evidence", leaf="title", decision_digest=self.plan["digest"], op=op)
+        return fixture["dispatch"](self.method.controller, request | fields)
+
+    def setup_plan(self, row=NOTE, mixed=False):
+        method = self.method = fixture["MethodTests"]()
+        self.addCleanup(method.doCleanups)
+        method.start(False)
+        critical = row.get("critical")
+        method.assess(triggers=["data-loss"] if critical else [])
+        if critical:
+            method.assess(True, triggers=["data-loss"])
+        method.call("select")
+        guarantees = {"display": row}
+        if mixed:
+            guarantees["translation"] = PRESERVED
+        self.plan = method.call("plan", guarantees=guarantees)
+        repo = self.repo = method.project.repo
+        self.test = repo.write("test_view.py", "def test_title(title, label):\n    assert title == label\n")
+        repo.write("labels", "expected")
+        self.commit("labels", repo.spec)
+        self.baseline = repo.git("rev-parse", "HEAD")
+        self.commit("test_view.py")
+        self.inputs = dict(root=str(repo.root), argv=[sys.executable, "-m", "pytest", "test_view.py"],
+                           cwd=".", environment={"LANG": "C"}, tests=["test_view.py"], fixtures=["labels"])
+        self.cases = {"display": {CASE: "assert title == label"}}
+        if mixed:
+            self.cases["translation"] = {OLD: "assert title == label"}
+        try:
+            self.invoke("designate", baseline=self.baseline, cases={} if row["behavior"] == "n-a"
+                        else self.cases, **self.inputs)
+        except Blocked as error:
+            self.fail(str(error))
+
+    def commit(self, *paths):
+        self.repo.git("add", "--", *paths)
+        self.repo.git("commit", "-qm", "Update title checks")
+
+    def begin(self, phase="red", **changes):
+        return self.invoke("begin", phase=phase, **(self.inputs | changes))["invocation"]
+
+    def finish(self, invocation, rows, **changes):
+        fields = dict(invocation=invocation, native=report(rows), complete=True,
+                      exit_code=int(any(body for _, body in rows)), **self.inputs)
+        return self.invoke("finish", **(fields | changes))["digest"]
+
+    def review(self, digest, **changes):
+        fields = dict(digest=digest, actor=self.method.reviewer, qualified=True, verdict="accept",
+                      reasons={name: "inspected assertion and native result" for name in self.cases})
+        return self.invoke("review", **(fields | changes))
+
+    def observe(self, phase, rows, **changes):
+        self.review(self.finish(self.begin(phase, **changes), rows, **changes))
+
+    def green(self):
+        self.invoke("continue", **self.inputs)
+        self.repo.write("view.py", "title = 'expected'\n")
+        self.commit("view.py")
+
+    def test_red(self):
+        self.setup_plan(mixed=True)
+        with self.assertRaises(Blocked):
+            self.begin("validation")
+        self.observe("red", [(CASE, FAIL), (OLD, "")])
+        self.green()
+        self.observe("validation", [(CASE, ""), (OLD, "")])
+        accepted = self.invoke("accept")
+        self.assertEqual(set(accepted["guarantees"]), {"display", "translation"})
+        self.assertEqual(accepted["tree"], self.repo.git("rev-parse", "HEAD^{tree}"))
+
+    def test_wrong_failure(self):
+        self.setup_plan(mixed=True)
+        for rows in ([(CASE, ""), (OLD, "")], [(CASE, FAIL), (OLD, FAIL)],
+                     [(CASE, FAIL.replace("title", "fixture")), (OLD, "")]):
+            with self.subTest(rows=rows), self.assertRaises(Blocked):
+                self.observe("red", rows)
+                self.invoke("continue", **self.inputs)
+
+    def test_drift(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        self.invoke("continue", **self.inputs)
+        for path in (self.test, self.repo.root / "labels"):
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            with self.assertRaises(Blocked):
+                self.invoke("continue", **self.inputs)
+            path.write_bytes(original)
+        self.repo.write("view.py", "title = 'premature'\n")
+        self.commit("view.py")
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+
+    def test_native(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        for rows, changes in (([(CASE, "<skipped/>")], {}), ([(OLD, "")], {}),
+                              ([(CASE, ""), (CASE, "")], {}), ([(CASE, "")], dict(complete=False)),
+                              ([(CASE, "")], dict(environment={"LANG": "fr"})),
+                              ([(CASE, "")], dict(native="<testsuites>"))):
+            with self.subTest(rows=rows, changes=changes), self.assertRaises(Blocked):
+                self.review(self.finish(self.begin("validation"), rows, exit_code=0, **changes))
+                self.invoke("accept")
+        invocation = self.begin("validation")
+        self.repo.write("labels", "unexpected")
+        with self.assertRaises(Blocked):
+            self.finish(invocation, [(CASE, "")])
+
+    def test_trials(self):
+        self.setup_plan(dict(NOTE, critical=True, consequence="archive lost"))
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        self.observe("validation", [(CASE, "")])
+        with self.assertRaises(Blocked):
+            self.invoke("accept")
+        with self.assertRaises(Blocked):
+            self.observe("healthy", [(CASE, FAIL)], isolated=True)
+        self.observe("healthy", [(CASE, "")], isolated=True)
+        self.repo.write("view.py", "title = 'wrong'\n")
+        self.commit("view.py")
+        trial = dict(isolated=True, fault="replace current title with unrelated caption")
+        for body in ("<error/>", "", FAIL.replace("title", "setup")):
+            with self.assertRaises(Blocked):
+                self.observe("fault", [(CASE, body)], **trial)
+                self.invoke("accept")
+        self.observe("fault", [(CASE, FAIL)], **trial)
+        self.assertIn("display", self.invoke("accept")["guarantees"])
+
+    def test_review(self):
+        self.setup_plan()
+        digest = self.finish(self.begin(), [(CASE, FAIL)])
+        for changes in (dict(actor=self.method.author), dict(qualified=False), dict(reasons={})):
+            with self.assertRaises(Blocked):
+                self.review(digest, **changes)
+        with self.assertRaises(Blocked):
+            self.review("0" * 64)
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+        self.review(digest)
+        self.invoke("continue", **self.inputs)
+
+    def test_pins(self):
+        self.setup_plan(PRESERVED)
+        self.observe("pinned", [(CASE, "")])
+        self.green()
+        self.observe("validation", [(CASE, "")])
+        self.assertIn("display", self.invoke("accept")["guarantees"])
+
+    def test_exemption(self):
+        self.setup_plan(dict(NOTE, behavior="n-a"))
+        with self.assertRaises(Blocked):
+            self.invoke("manual", justification="", observation="")
+        digest = self.invoke("manual", justification="Only prose changes, no executable surface at any level",
+                             observation="Inspected heading spelling in rendered guide")["digest"]
+        self.review(digest)
+        self.assertIn("display", self.invoke("accept")["guarantees"])
+
+
+if __name__ == "__main__":
+    unittest.main()
