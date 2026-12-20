@@ -28,16 +28,15 @@ def policy_lines(text: str):
                 marker = opening[1]
                 fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
                 continue
-        if comment or "<!--" in line:
-            # Never assemble a declaration from fragments split by hidden text.
+        visible = []
+        rest = line
+        while rest:
+            part, token, rest = rest.partition("-->" if comment else "<!--")
             if not comment:
-                yield line.partition("<!--")[0].rstrip()
-            while line:
-                _, token, line = line.partition("-->" if comment else "<!--")
-                if token:
-                    comment = not comment
-            continue
-        yield line
+                visible.append(part)
+            if token:
+                comment = not comment
+        yield "".join(visible), line
 
 
 def declaration(binding: Binding, tip: str) -> str | None:
@@ -53,16 +52,16 @@ def declaration(binding: Binding, tip: str) -> str | None:
         raise Blocked("testing runbook is not UTF-8") from error
     fields = {}
     found = active = False
-    for line in lines:
-        if re.match(r"^\s*#+\s*testing\s+method\s+policy\b", line, re.I):
-            if found or line != HEADER:
+    for line, original in lines:
+        if re.match(r"^\s*#+\s*testing\s+method\s+policy", line, re.I):
+            if found or original != HEADER:
                 raise Blocked("duplicate or malformed testing policy heading")
             found = active = True
         elif re.match(r"^#{1,2}\s", line):
             active = False
         elif active and line.strip():
             key, separator, value = line.partition(": ")
-            if not separator or key in fields:
+            if line != original or not separator or key in fields:
                 raise Blocked("duplicate or malformed testing policy field")
             fields[key] = value
     if not found or fields == {"testing-methods": "off"}:
