@@ -126,6 +126,28 @@ class MethodTests(unittest.TestCase):
         self.assertNotEqual(selected["assessments"]["reviewer"]["actor"], self.reviewer)
         self.assertIn(self.reviewer, json.dumps(self.controller.lease.read()))
 
+    def test_reviewer_only_risk_requires_fresh_challenge_after_exposure(self):
+        self.start(False)
+        self.assess()
+        self.assess(True, triggers=["data-loss"], omissions=["archive"])
+        self.call("expose", actor=self.reviewer)
+        with self.assertRaises(Blocked):
+            self.call("select")
+        self.assess(True, actor=uuid4().hex, triggers=["data-loss"], omissions=["archive"])
+        decision = self.call("select", resolution="cannot restore history", resolved_material_risk=False)
+        self.assertEqual(decision["method"], "full")
+        with self.assertRaises(Blocked):
+            self.call("plan", guarantees={"archive": NOTE | dict(critical=True, consequence="loss")})
+
+    def test_reviewer_only_risk_cannot_be_downgraded(self):
+        self.start()
+        self.assess()
+        self.assess(True, triggers=["charging-input", "unresolved"])
+        decision = self.call("select", resolution="caption safe, charging input remains",
+                             resolved_material_risk=True)
+        self.assertEqual(decision["method"], "full")
+        self.assertEqual(decision["triggers"], ["charging-input"])
+
     def test_amendment(self):
         self.start(False)
         self.assess()

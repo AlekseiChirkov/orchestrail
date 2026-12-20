@@ -37,6 +37,9 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
                                           "confirm-unapplied", "schedule-poll", "poll-pending"}):
         raise Blocked("reconcile the pending provider effect first")
     match request["action"]:
+        case "testing-method":
+            from testing_methods import handle
+            return handle(controller.lease, request)
         case "testing-policy":
             return controller.testing_policy()
         case "selection-write" | "selection-read" | "selection-recover" | "selection-dispatch" | "selection-reconcile":
@@ -51,7 +54,9 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
         case "blockers":
             return unresolved_deliveries(controller.binding.common_dir)
         case "status":
-            return controller.lease.read()
+            # Never expose private assessments through general progress queries.
+            return {key: value for key, value in record.items()
+                    if key == "testing_policy" or not key.startswith("testing_")}
         case "recover":
             return controller.recover_record(request)
         case "abandon":
