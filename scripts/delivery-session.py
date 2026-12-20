@@ -37,6 +37,9 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
                                           "confirm-unapplied", "schedule-poll", "poll-pending"}):
         raise Blocked("reconcile the pending provider effect first")
     match request["action"]:
+        case "testing-candidate":
+            from testing_candidate import handle
+            return handle(controller, request)
         case "testing-evidence":
             from testing_evidence import handle
             return handle(controller.lease, request)
@@ -87,7 +90,8 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.report(request.get("blocker"))
         case "accept-ready-stack":
             entries = controller.ready_stack(Path(request["task"]), request["readiness"],
-                                             [Pull(**row) for row in request["pulls"]])
+                                             [Pull(**row) for row in request["pulls"]],
+                                             testing=request.get("testing"))
             return [asdict(entry) for entry in entries]
         case "next-merge" | "begin-merge":
             plan = controller.next_merge(request["target_tip"])
