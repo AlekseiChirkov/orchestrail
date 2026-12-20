@@ -27,6 +27,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 ## Analysis (`analysis/`)
 
+- [InvestAI testing pilot](analysis/2026-12-20-testing-method-pilot.md) compares three testing approaches on two full-risk tasks and records the missed deadline check and recovery.
 - [Legacy workflow retirement verification](analysis/2026-12-11-legacy-workflow-retirement.md) records the owner-approved validator changes and the independent evidence.
 - [Claude Code capability probe](analysis/2026-12-08-claude-capability-probe.md) — live worker, concurrent, worktree, messaging and local Git probes on Claude Code 2.1.339 that back the Claude capability records
 - [Test suite acceptance](analysis/2026-12-04-test-suite-acceptance.md) — three consecutive qualifying cold-start runs per reference interpreter on a quiet host (666–757 s under CPython 3.12.16, 681–751 s under 3.14), the earlier series repeated after one controller test was tightened, the validator at one and four jobs with identical output and results, ten loaded instruction suite runs, a traced report-directory run, interpreter checks of the controller helper, the runner overhead, the coverage baseline's place in history and the review statement of every test-file change
