@@ -110,6 +110,20 @@ class MethodTests(unittest.TestCase):
         self.assertEqual(decision["method"], "short")
         self.assertEqual(decision["assessments"]["reviewer"]["assessment"]["triggers"], ["unresolved"])
 
+    def test_revealed_resolution_cannot_approve_replacement_risk(self):
+        self.start()
+        self.assess()
+        self.assess(True, triggers=["unresolved"], effect="misleading caption")
+        self.assertEqual(self.call("reveal")["reviewer"]["assessment"]["effect"], "misleading caption")
+        stale = dict(self.inputs, resolution="caption cannot affect the amount",
+                     resolved_material_risk=True)
+        self.inputs.update(self.call("expose", actor=self.reviewer))
+        self.assess(True, actor=uuid4().hex, triggers=["unresolved"], effect="irrecoverable loss")
+        with self.assertRaises(Blocked):
+            self.call("select", **stale)
+        self.assertEqual(self.call("reveal")["reviewer"]["assessment"]["effect"], "irrecoverable loss")
+        self.assertEqual(self.call("select", resolution="loss remains possible")["method"], "full")
+
     def test_exposure(self):
         self.start()
         self.assess()
