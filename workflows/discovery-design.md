@@ -5,6 +5,7 @@ step: 3
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
     - path: rules/contract-state-files.md
@@ -39,6 +40,10 @@ use applies the `bootstrap-discovery` bootstrap.
    parent for this exact rerun. Preserve execution/validation progress.
 
 ## Instructions
+
+Before any write apply
+`protocol-decomposition-verification → ## Verify a decomposition → ### Started-record preservation`.
+Rerun model selection whenever a description or selection-relevant plan cell changes.
 
 1. Read Task Analysis, `plan.md`, relevant descriptions and binding principles/ADRs.
    Generate 2–3 viable approaches with summary, advantages, disadvantages and risks.
@@ -83,6 +88,11 @@ use applies the `bootstrap-discovery` bootstrap.
 
    Autonomous mode also writes `### Autonomous Decision` inside Solution Design
    using the canonical score table, winner, anti-overengineering check and evidence.
+   Under `contract-decomposition-coverage → ## Coverage and Interfaces`,
+   include every `task`-owned criterion ID in design Acceptance Criteria.
+   Write one invariant per resolved interface and bind its Contract to that item's
+   `INV-<n>`. Only under `/spec-run` use `pending:Q<n>` for unresolved intent
+   with one matching question in `## Open Questions (batch)` in the analysis format.
 4. Reconcile the chosen Scope, constraints and criteria into affected unstarted
    descriptions and `plan.md` summaries/dependencies. Preserve the six-section
    format, leaf-health constraints, statuses and progress. Record material changes
@@ -96,6 +106,8 @@ use applies the `bootstrap-discovery` bootstrap.
    assigning or silently changing models here. Started
    work that conflicts with the decision is a reconciliation blocker, not permission
    to rewrite progress.
+   Never edit covers tags or resource declarations directly. Route coverage
+   changes through guarded `/discovery-decompose`.
 5. Apply `/validation-finalize → ## Instructions → ### ADR schema`'s architecture-decision trigger. If it fires,
    invoke `/adr-new <task-directory> --provisional`; final validation promotes the
    record rather than duplicating it. Otherwise record under `### Decision`:

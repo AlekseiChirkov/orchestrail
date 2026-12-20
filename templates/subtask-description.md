@@ -6,6 +6,8 @@ Format: "<Subject> can/does <action> <measurable condition>."
 Example: "Users can authenticate with email/password and receive a JWT token valid for 24h."
 
 ## Context
+- Exclusive resources: none
+<!-- Discovery leaves only. Replace none with comma-separated names when needed. -->
 - working_dir: <relative path from this T-XX directory to the repo where this subtask runs, e.g. ../../../../../service-api — omit entirely for single-repo tasks; required on every leaf of a multi-repository /spec-run>
 - Dependencies: which T-XX this subtask depends on and why.
 - Constraints: technical or architectural limits that apply here.
@@ -30,6 +32,8 @@ Each step must be:
 - Written as: "<action> in <location> so that <verifiable outcome>"
 
 ## Acceptance Criteria
+Example with coverage tags
+- Given a stored token, the route returns its body (covers: AC-02, interface:token-schema).
 Each criterion must be:
 - Binary: passes or fails — no "works correctly" or "functions as expected"
 - Testable without author context

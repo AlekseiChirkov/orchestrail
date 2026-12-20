@@ -48,6 +48,8 @@ validation.
 - `integration-validation:` field — must not be removed
 
 **`plan.md`:**
+- `## Coverage` and `## Interfaces` tables or the explicit absence of interfaces
+- `### Boundary Alternatives` and the `economics:` marker within Decomposition Decisions
 - `## Subtasks` table and all `Status` column values
 - `Type` column values — must not be removed when present
 - `Slice` column values — must not be removed when present
