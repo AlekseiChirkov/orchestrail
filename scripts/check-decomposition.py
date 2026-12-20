@@ -347,5 +347,187 @@ class Criteria(Fixture):
         self.assertEqual((run.returncode, run.stdout, run.stderr), (2, b"", b"internal-error: RuntimeError\n"))
 
 
+class Order(Fixture):
+    ref = "interface:token-schema"
+    conflict = ("shared-file-unordered", "src/app.py T-03a T-03b")
+
+    def test_interface_owners(self):
+        for owner, code in (("T-02", "owner-invalid"), ("T-03", "owner-invalid"),
+                            ("—", "owner-missing"), ("T-07", "id-unresolved")):
+            self.plan.write_text(PLAN.replace("INV-2 | T-03a", f"INV-2 | {owner}"))
+            self.assertIn((code, owner if owner == "T-07" else self.ref), self.violations())
+        self.plan.write_text(PLAN.replace("INV-2 | T-03a", "INV-2 | task"))
+        self.result()
+        edit(self.plan, "INV-2", "INV-3")
+        self.assertIn(("owner-invalid", self.ref), self.violations())
+
+    def test_interface_tags(self):
+        edit(self.docs["T-01"], ", " + self.ref, "")
+        edit(self.docs["T-03b"], "AC-02", "AC-02, " + self.ref)
+        self.assertEqual(self.violations(), {("tag-missing", "T-01 " + self.ref),
+                                             ("tag-unlisted", "T-03b " + self.ref)})
+        start, end = PLAN.index("| Interface |"), PLAN.index("## Decomposition")
+        self.plan.write_text(PLAN[:start] + "None\n" + PLAN[end:])
+        self.assertEqual(self.violations(), {("tag-unlisted", key + " " + self.ref)
+                                             for key in ("T-02", "T-03a", "T-03b")})
+
+    def test_interface_shape(self):
+        row = next(line for line in PLAN.splitlines() if line.startswith("| token-schema"))
+        for old, new, name in (("token-schema", "Token_Schema", "Token_Schema"),
+                               (row, row + "\n" + row, "token-schema"),
+                               ("INV-2", "TBD", "token-schema")):
+            self.plan.write_text(PLAN.replace(old, new))
+            self.assertIn(("cell-invalid", "## Interfaces " + name), self.violations())
+        self.plan.write_text(PLAN.replace("Consumers |", "Readers |"))
+        self.assertEqual(self.violations(), {("table-malformed", "## Interfaces")})
+
+    def test_contracts(self):
+        option = "--allow-pending-interface-questions"
+        for value, suffix in (("pending-design", "pending"), ("INV-3", "unknown"), ("pending:Q1", "pending")):
+            self.plan.write_text(PLAN.replace("INV-2", value))
+            self.assertEqual(self.violations(), {("interface-contract-" + suffix, self.ref)})
+        state = self.state.read_text() + "## Open Questions (batch)\n"
+        question = "- Q1: Token shape?\n"
+        for count in (0, 2):
+            self.state.write_text(state + question * count)
+            self.assertEqual(self.violations(option), {("interface-question-unknown", self.ref)})
+        self.state.write_text(state + question)
+        edit(self.plan, "Q1 | T-03a", "Q1 | task")
+        self.result(option)
+        self.state.write_text(state.replace("### Acceptance Criteria", "- Token includes issuer\n### Acceptance Criteria"))
+        edit(self.plan, "pending:Q1", "INV-3")
+        self.result()
+        edit(self.plan, "| token-schema", "| issuer | T-01 | T-02 | INV-3 | task |\n| token-schema")
+        self.assertEqual({s for c, s in self.violations() if c == "interface-contract-shared"},
+                         {self.ref, "interface:issuer"})
+
+    def test_empty_duplicate_question(self):
+        edit(self.plan, "INV-2", "pending:Q1")
+        batch = self.state.read_text() + "## Open Questions (batch)\n"
+        for questions in ("- Q1: Token shape?\n- Q1:\n", "- Q1:\n"):
+            self.state.write_text(batch + questions)
+            self.assertEqual(self.violations("--allow-pending-interface-questions"),
+                             {("interface-question-unknown", self.ref)})
+
+    def test_invalid_repository_name(self):
+        name = "service one"
+        (self.root / name).mkdir()
+        self.state.write_text(self.state.read_text() + f"## Repositories\n- repo: {name} | base_branch: main\n")
+        edit(self.plan, "| Status |", "| Status | Repo |")
+        edit(self.plan, "|--------|", "|--------|------|")
+        edit(self.plan, "| pending |", f"| pending | {name} |")
+        leaves = self.docs.keys() - {"T-03"}
+        for key in leaves:
+            edit(self.docs[key], "## Context", f"## Context\n- working_dir: {self.root / name}")
+        self.assertEqual(self.violations(), {("repository-unresolved", key) for key in leaves})
+
+    def test_interface_order(self):
+        edit(self.plan, "T-02 | leaf | T-01", "T-02 | leaf | —")
+        self.assertIn(("interface-order-missing", self.ref + " T-02"), self.violations())
+        for consumers in ("T-01, T-03a", "T-02, T-02", ""):
+            self.plan.write_text(PLAN.replace("T-02, T-03a", consumers))
+            self.assertIn(("interface-party-invalid", self.ref), self.violations())
+
+    def test_dependencies(self):
+        self.share_file()
+        for prerequisite, code, subject in (("T-07", "id-unresolved", "T-07"),
+                                            ("T-01 (schema)", "depends-on-malformed", "T-02"),
+                                            ("T-01, T-01", "depends-on-malformed", "T-02"),
+                                            ("T-03", "graph-cycle", "T-02 T-03 T-03a T-03b")):
+            self.plan.write_text(PLAN.replace("T-02 | leaf | T-01", "T-02 | leaf | " + prerequisite))
+            self.assertEqual(self.violations(), {(code, subject)})
+        self.plan.write_text(PLAN.replace("T-01 | leaf | —", "T-01 | leaf | T-01")
+                             .replace("T-03a | leaf | T-02", "T-03a | leaf | T-03"))
+        self.assertEqual(self.violations(), {("graph-cycle", "T-01"), ("graph-cycle", "T-03 T-03a")})
+        self.plan.write_text(PLAN.replace("\n\n## Coverage", "\n| T-04 | leaf | T-03 | pending |\n\n## Coverage")
+                             .replace("T-03b | leaf | T-02", "T-03b | leaf | T-03a"))
+        external = self.task / "T-04"
+        external.mkdir()
+        (external / "description.md").write_text("## Context\n- Exclusive resources: none\n")
+        self.result()
+
+    def test_membership(self):
+        edit(self.state, "children: T-03a", "children: T-03, T-03a")
+        self.assertIn(("composite-membership-invalid", "T-03"), self.violations())
+        edit(self.state, "children: T-03, ", "children: ")
+        edit(self.plan, "T-01 | leaf", "T-01 | composite")
+        self.assertIn(("composite-membership-invalid", "T-01"), self.violations())
+        edit(self.state, "## Subtask Progress", "## Subtask Progress\n[composite] T-01 | issue\n  children: T-03a")
+        self.assertIn(("composite-membership-invalid", "T-03a"), self.violations())
+
+    def share_file(self):
+        for key in ("T-03a", "T-03b"):
+            edit(self.docs[key], f"src/{key}.py", "src/app.py")
+
+    def test_files(self):
+        self.share_file()
+        path = self.docs["T-03b"]
+        doc = path.read_text()
+        for value in ("src/app.py", "src/app.py, src/*", "./src//app.py",
+                      "`src/old.py` -> `src/app.py`", "src/app.py -> src/new.py"):
+            path.write_text(doc.replace("src/app.py", value))
+            self.assertEqual(self.violations(), {self.conflict})
+        path.write_text(doc.replace("src/app.py", "src/, src/*.py, ../src/app.py, src/App.py"))
+        self.result()
+        path.write_text(doc)
+        edit(self.plan, "T-03b | leaf | T-02", "T-03b | leaf | T-02, T-03a")
+        self.result()
+
+    def test_repositories(self):
+        self.share_file()
+        for name in ("service", "client"):
+            (self.root / name).mkdir()
+        self.state.write_text(self.state.read_text() + "## Repositories\n"
+                              "- repo: service | base_branch: main\n- repo: client | base_branch: main\n")
+        edit(self.plan, "| Status |", "| Status | Repo |")
+        edit(self.plan, "|--------|", "|--------|------|")
+        edit(self.plan, "| pending |", "| pending | service |")
+        edit(self.plan, "T-03b | leaf | T-02 | pending | service", "T-03b | leaf | T-02 | pending | client")
+        for key in ("T-01", "T-02", "T-03a"):
+            edit(self.docs[key], "## Context", f"## Context\nworking_dir: {self.root / 'service'}")
+        path = self.docs["T-03b"]
+        doc = path.read_text()
+        route = "working_dir: ../../../../../client\n"
+        for field in ("", route * 2, "working_dir: missing\n", f"working_dir: {self.root / 'service'}\n"):
+            path.write_text(doc.replace("## Context\n", "## Context\n" + field))
+            self.assertEqual(self.violations(), {("repository-unresolved", "T-03b")})
+        path.write_text(doc.replace("## Context\n", "## Context\n" + route))
+        self.result()
+        edit(self.plan, "| client |", "| undeclared |")
+        self.assertEqual(self.violations(), {("repository-unresolved", "T-03b")})
+
+    def test_fixes(self):
+        self.share_file()
+        path = self.docs["T-03b"]
+        folder = path.parent.rename(self.task / "T-03b-fix-token")
+        path = folder / "description.md"
+        self.assertEqual(self.violations(), {self.conflict})
+        line = "- Integration fix for: T-03"
+        doc = path.read_text()
+        for field in (line + "\n" + line, "- Integration fix for: T-01"):
+            path.write_text(doc.replace("- Exclusive resources: none", field))
+            self.assertIn(("fix-origin-invalid", "T-03b"), self.violations())
+        path.write_text(doc.replace("- Exclusive resources: none", line))
+        self.result()
+        edit(self.plan, "\n\n## Coverage", "\n| T-01-fix-parser | leaf | — | pending |\n\n## Coverage")
+        fix = self.task / "T-01-fix-parser"
+        fix.mkdir()
+        (fix / "description.md").write_text("## Scope\n- Target files: src/app.py\n")
+        self.result()
+        edit(self.plan, "T-01-fix-parser | leaf | —", "T-01-fix-parser | leaf | T-07")
+        self.assertEqual(self.violations(), {("id-unresolved", "T-07")})
+
+    def test_resources(self):
+        path = self.docs["T-02"]
+        doc = path.read_text()
+        line = "- Exclusive resources: "
+        for value in ("", line + "none\n" + line + "none", line + "none, port 8080",
+                      line + "api, api", line + "api,"):
+            path.write_text(doc.replace(line + "none", value))
+            self.assertEqual(self.violations(), {("resources-line-invalid", "T-02")})
+        path.write_text(doc.replace(line + "none", line + "port 8080"))
+        self.result()
+
+
 if __name__ == "__main__":
     unittest.main()
