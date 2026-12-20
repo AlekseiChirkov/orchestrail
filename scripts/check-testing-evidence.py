@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Exercise behavioral review through the session on disposable deliveries."""
+
+from pathlib import Path
+import runpy
+import sys
+import unittest
+
+from delivery_state import Blocked
+
+fixture = runpy.run_path(str(Path(__file__).with_name("check-testing-methods.py")))
+NOTE = fixture["NOTE"]
+PRESERVED = dict(NOTE, behavior="preserved")
+CASE = "test_view::test_title[en]"
+OLD = "test_view::test_title[fr]"
+FAIL = '<failure message="assert title == label">assert title == label</failure>'
+
+
+def report(rows):
+    cases = "".join(f'<testcase classname="test_view" name="{name.split("::")[1]}">{body}</testcase>'
+                    for name, body in rows)
+    failures = cases.count("<failure")
+    return (f'<testsuites><testsuite name="pytest" tests="{len(rows)}" errors="0" '
+            f'failures="{failures}" skipped="0">{cases}</testsuite></testsuites>')
+
+
+class EvidenceTests(unittest.TestCase):
+    def invoke(self, op, **fields):
+        request = dict(action="testing-evidence", leaf="title", decision_digest=self.plan["digest"], op=op)
+        return fixture["dispatch"](self.method.controller, request | fields)
+
+    def setup_plan(self, row=NOTE, mixed=False, shared=False, defer=False):
+        method = self.method = fixture["MethodTests"]()
+        self.addCleanup(method.doCleanups)
+        method.start(False)
+        critical = row.get("critical")
+        method.assess(triggers=["data-loss"] if critical else [])
+        if critical:
+            method.assess(True, triggers=["data-loss"])
+        method.call("select")
+        guarantees = {"display": row}
+        if mixed:
+            guarantees["translation"] = PRESERVED
+        if shared:
+            guarantees["caption"] = dict(row, outcome="label visible")
+        self.plan = method.call("plan", guarantees=guarantees)
+        repo = self.repo = method.project.repo
+        self.test = repo.write("test_view.py", "def test_title(title, label):\n    assert title == label\n")
+        repo.write("labels", "expected")
+        self.commit("labels", repo.spec)
+        self.baseline = repo.git("rev-parse", "HEAD")
+        self.commit("test_view.py")
+        self.inputs = dict(root=str(repo.root), argv=[sys.executable, "-m", "pytest", "test_view.py"],
+                           cwd=".", environment={"LANG": "C"}, tests=["test_view.py"], fixtures=["labels"])
+        self.cases = {"display": {CASE: "assert title == label"}}
+        if mixed:
+            self.cases["translation"] = {OLD: "assert title == label"}
+        if shared:
+            self.cases["caption"] = self.cases["display"].copy()
+        if defer:
+            return
+        try:
+            self.invoke("designate", baseline=self.baseline, cases={} if row["behavior"] == "n-a"
+                        else self.cases, **self.inputs)
+        except Blocked as error:
+            self.fail(str(error))
+
+    def commit(self, *paths):
+        self.repo.git("add", "--", *paths)
+        self.repo.git("commit", "-qm", "Update title checks")
+
+    def begin(self, phase="red", **changes):
+        return self.invoke("begin", phase=phase, **(self.inputs | changes))["invocation"]
+
+    def finish(self, invocation, rows, **changes):
+        fields = dict(invocation=invocation, native=report(rows), complete=True,
+                      exit_code=int(any(body for _, body in rows)), **self.inputs)
+        return self.invoke("finish", **(fields | changes))["digest"]
+
+    def review(self, digest, **changes):
+        fields = dict(digest=digest, actor=self.method.reviewer, qualified=True, verdict="accept",
+                      reasons={name: "inspected assertion and native result" for name in self.cases})
+        return self.invoke("review", **(fields | changes))
+
+    def observe(self, phase, rows, **changes):
+        self.review(self.finish(self.begin(phase, **changes), rows, **changes))
+
+    def green(self):
+        self.invoke("continue", **self.inputs)
+        self.repo.write("view.py", "title = 'expected'\n")
+        self.commit("view.py")
+
+    def test_red(self):
+        self.setup_plan(mixed=True)
+        with self.assertRaises(Blocked):
+            self.begin("validation")
+        self.observe("red", [(CASE, FAIL), (OLD, "")])
+        self.green()
+        self.observe("validation", [(CASE, ""), (OLD, "")])
+        accepted = self.invoke("accept")
+        self.assertEqual(set(accepted["guarantees"]), {"display", "translation"})
+        self.assertEqual(accepted["tree"], self.repo.git("rev-parse", "HEAD^{tree}"))
+
+    def test_wrong_failure(self):
+        self.setup_plan(mixed=True)
+        for rows in ([(CASE, ""), (OLD, "")], [(CASE, FAIL), (OLD, FAIL)],
+                     [(CASE, FAIL.replace("title", "fixture")), (OLD, "")]):
+            with self.subTest(rows=rows), self.assertRaises(Blocked):
+                self.observe("red", rows)
+                self.invoke("continue", **self.inputs)
+
+    def test_nested_failure(self):
+        from testing_evidence import parse_native
+
+        body = """<failure message="AssertionError: fixture unavailable">
+&gt;       assert title() == label
+test_view.py:8:
+&gt;       raise AssertionError("fixture unavailable")
+E       AssertionError: fixture unavailable
+
+helper.py:3: AssertionError</failure>"""
+        with self.assertRaises(Blocked):
+            parse_native(report([(CASE, body)]), 1)
+
+    def linked_roots(self):
+        from tempfile import TemporaryDirectory
+
+        directory = Path(self.enterContext(TemporaryDirectory())).resolve()
+        linked, foreign = directory / "linked", directory / "foreign"
+        self.repo.git("worktree", "add", "--detach", str(linked), "HEAD")
+        self.repo.git("clone", "-q", "--local", str(self.repo.root), str(foreign))
+        self.repo.write("labels", "local changes")
+        self.repo.write(".git/info/exclude", "private.data\n")
+        self.repo.write("private.data", "local only")
+        self.addCleanup(self.assert_primary_intact)
+        return str(linked), str(foreign)
+
+    def assert_primary_intact(self):
+        self.assertEqual((self.repo.root / "labels").read_text(), "local changes")
+        self.assertEqual((self.repo.root / "private.data").read_text(), "local only")
+
+    def test_linked_red(self):
+        self.setup_plan(defer=True)
+        linked, foreign = self.linked_roots()
+        designation = dict(self.inputs, baseline=self.baseline, cases=self.cases)
+        with self.assertRaises(Blocked):
+            self.invoke("designate", **dict(designation, root=foreign))
+        self.inputs["root"] = linked
+        try:
+            self.invoke("designate", **dict(designation, root=linked))
+        except Blocked as error:
+            self.fail(str(error))
+        self.observe("red", [(CASE, FAIL)])
+        self.invoke("continue", **self.inputs)
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **dict(self.inputs, root=foreign))
+        self.repo.git("-C", linked, "commit", "--allow-empty", "-qm", "Advance checkout")
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+
+    def test_linked_manual(self):
+        self.setup_plan(dict(NOTE, behavior="n-a"))
+        linked, foreign = self.linked_roots()
+        observation = dict(justification="Heading spelling only, no executable checks",
+                           observation="Inspected the rendered heading")
+        with self.assertRaises(Blocked):
+            self.invoke("manual", root=foreign, **observation)
+        try:
+            result = self.invoke("manual", root=linked, **observation)
+        except Blocked as error:
+            self.fail(str(error))
+        self.review(result["digest"])
+        self.assertEqual(self.invoke("accept")["tree"], self.repo.git("-C", linked, "rev-parse", "HEAD^{tree}"))
+
+    def test_drift(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        self.invoke("continue", **self.inputs)
+        for path in (self.test, self.repo.root / "labels"):
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            with self.assertRaises(Blocked):
+                self.invoke("continue", **self.inputs)
+            path.write_bytes(original)
+        self.repo.write("view.py", "title = 'premature'\n")
+        self.commit("view.py")
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+
+    def test_native(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        for rows, changes in (([(CASE, "<skipped/>")], {}), ([(OLD, "")], {}),
+                              ([(CASE, ""), (CASE, "")], {}), ([(CASE, "")], dict(complete=False)),
+                              ([(CASE, "")], dict(environment={"LANG": "fr"})),
+                              ([(CASE, "")], dict(native="<testsuites>"))):
+            with self.subTest(rows=rows, changes=changes), self.assertRaises(Blocked):
+                self.review(self.finish(self.begin("validation"), rows, exit_code=0, **changes))
+                self.invoke("accept")
+        invocation = self.begin("validation")
+        with self.assertRaises(Blocked):
+            self.finish(invocation, [(CASE, "")], complete=False)
+        with self.assertRaises(Blocked):
+            self.finish(invocation, [(CASE, "")])
+        invocation = self.begin("validation")
+        self.repo.write("labels", "unexpected")
+        with self.assertRaises(Blocked):
+            self.finish(invocation, [(CASE, "")])
+
+    def test_trials(self):
+        self.setup_plan(dict(NOTE, critical=True, consequence="archive lost"))
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        self.observe("validation", [(CASE, "")])
+        with self.assertRaises(Blocked):
+            self.invoke("accept")
+        with self.assertRaises(Blocked):
+            self.observe("healthy", [(CASE, FAIL)], isolated=True)
+        self.observe("healthy", [(CASE, "")], isolated=True)
+        self.repo.write("view.py", "title = 'wrong'\n")
+        self.commit("view.py")
+        trial = dict(isolated=True, fault="replace current title with unrelated caption")
+        for body in ("<error/>", "", FAIL.replace("title", "setup")):
+            with self.assertRaises(Blocked):
+                self.observe("fault", [(CASE, body)], **trial)
+                self.invoke("accept")
+        self.observe("fault", [(CASE, FAIL)], **trial)
+        self.assertIn("display", self.invoke("accept")["guarantees"])
+
+    def test_review(self):
+        self.setup_plan()
+        digest = self.finish(self.begin(), [(CASE, FAIL)])
+        for changes in (dict(actor=self.method.author), dict(qualified=False), dict(reasons={})):
+            with self.assertRaises(Blocked):
+                self.review(digest, **changes)
+        with self.assertRaises(Blocked):
+            self.review("0" * 64)
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+        self.review(digest)
+        self.invoke("continue", **self.inputs)
+
+    def test_pins(self):
+        self.setup_plan(PRESERVED)
+        self.observe("pinned", [(CASE, "")])
+        self.green()
+        self.observe("validation", [(CASE, "")])
+        self.assertIn("display", self.invoke("accept")["guarantees"])
+
+    def test_shared_case_and_distinct_trials(self):
+        from tempfile import TemporaryDirectory
+
+        self.setup_plan(dict(NOTE, critical=True, consequence="archive lost"), shared=True)
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        extra = "test_view::test_addition"
+        self.observe("validation", [(CASE, ""), (extra, "")])
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "isolated"
+            self.repo.git("worktree", "add", "--detach", str(root), "HEAD")
+            for target in self.cases:
+                trial = dict(root=str(root), target=target, isolated=True)
+                self.observe("healthy", [(CASE, "")], **trial)
+                (root / "view.py").write_text(f"title = '{target}'\n")
+                self.repo.git("-C", str(root), "add", "--", "view.py")
+                self.observe("fault", [(CASE, FAIL)], fault="alter " + target, **trial)
+                self.repo.git("-C", str(root), "restore", "--staged", "--worktree", "--", "view.py")
+                if target == "display":
+                    with self.assertRaises(Blocked):
+                        self.invoke("accept")
+        self.assertEqual(set(self.invoke("accept")["guarantees"]), set(self.cases))
+
+    def test_artifact_readback(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        artifact, = self.method.controller.lease.directory.glob("native-*")
+        artifact.write_text(report([(CASE, "")]))
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
+
+    def test_exemption(self):
+        self.setup_plan(dict(NOTE, behavior="n-a"))
+        with self.assertRaises(Blocked):
+            self.invoke("manual", justification="", observation="")
+        digest = self.invoke("manual", justification="Only prose changes, no executable surface at any level",
+                             observation="Inspected heading spelling in rendered guide")["digest"]
+        self.review(digest)
+        self.assertIn("display", self.invoke("accept")["guarantees"])
+
+
+if __name__ == "__main__":
+    unittest.main()
