@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -11,7 +11,7 @@ Provisional
 ## Related Task
 
 - Task: .ai/tasks/todo/038-testing-method-integration
-- Related pull requests: pending
+- Related pull requests: #404 through #411
 - Related files: scripts/delivery_controller.py, scripts/delivery-session.py, workflows/deliver-spec.md
 
 ## Summary
@@ -60,7 +60,9 @@ Broader adoption needs representative measured evidence and a separate owner dec
 
 ## Verification
 
-Pending implementation and independent verification.
+Confirmed on 2026-12-20. The standalone fixtures cover strict opt-in, sealed selection, observed assertions, isolated candidate prefixes, retries, pilot recovery and both offline harness distributions. The full suite passed 920 checks with two private-pattern skips after the fixture correction. See the [matched comparison](../../docs/analysis/2026-12-20-testing-method-pilot.md). Both ordinary and enabled testing detected six of six serious faults. The trial supplies no evidence for wider activation or the short method.
+
+The supported executable route currently requires regular-file checkouts and complete pytest JUnit output. The coordinator verifies participant authority, runner execution and the declared input boundary. Incomplete evidence holds admission.
 
 ## References
 

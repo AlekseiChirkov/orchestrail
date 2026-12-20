@@ -664,3 +664,15 @@ Finalization accepts a composite's recorded integration verdict only when its la
 - Workflow and policy: `## Retroactive binding` in `workflows/finalization.md` and the section `## Delivery-bound acceptance evidence` of the `contract-git-finalization-evidence` rule; the deletion rules are unchanged.
 
 Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (accepted).
+
+## Risk-based testing methods
+
+Owned delivery reads the optional testing declaration from the selected Git base. The lease binds the reviewed draft and the shipped v1 policy. Enabled deliveries recheck the live integration branch, retaining superseded reviews by generation after an owner-approved policy change. Older and disabled deliveries keep their original route.
+
+The coordinator attests separate participant identities and the source scope. The delivery session seals assessments under its lease. After checking live policy, use `testing_methods.current_plan` to bind evidence to a specific decision. Amendments archive the old plan, affected evidence and candidate acceptance.
+
+The delivery session binds pre-change, validation and isolated fault observations to verified decisions and input fingerprints. `testing_evidence` checks regular-file trees and native pytest JUnit reports, retains private artifacts and rechecks them on use. The coordinator observes the runner and confirms the independent reviewer's identity and authority.
+
+`testing_candidate` freezes obligations for active tasks, shared branches and composites at the first applicable PR. Isolated checkout checks and independent impact reviews gate each publication attempt. Reconciliation compares the actual effect with the sealed proof.
+
+`testing_pilot.Pilot` records private matched trials, assertion observations, per-arm costs, suspensions and independent recovery. The evaluator freezes tasks and execution conditions before intake, retains native artifacts and confirms their identity.
