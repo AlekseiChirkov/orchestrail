@@ -158,7 +158,7 @@ def supersede(record: dict, entry: dict, request: dict) -> dict:
         retired["exposed"] = actor
         successor["assessments"] = {role: row for role, row in entry["assessments"].items()
                                     if row["actor"] != actor}
-        if "method" in entry:
+        if "method" in entry or entry.get("revealed"):
             successor["revision"] = uuid4().hex
     if leaf in record.get("testing_evidence", {}):
         retired["testing_evidence"] = record["testing_evidence"].pop(leaf)
@@ -200,7 +200,11 @@ def handle(lease: Lease, request: dict) -> dict:
         result = seal(entry, request)
     elif op == "reveal":
         require("reviewer" in entry["assessments"], "both assessments required before disclosure")
-        return reveal(entry, policy)
+        result = reveal(entry, policy)
+        if "method" in entry or entry.get("revealed"):
+            return result
+        # A coordinator can now prepare a resolution against this revision.
+        entry["revealed"] = True
     elif op == "select":
         if "method" not in entry:
             select(entry, policy, request)
