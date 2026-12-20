@@ -1,0 +1,19 @@
+scripts/check-testing-policy.py
+  s_e237455bde59de::t_5c1fe526e21313 6,9-10,110-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddfffe6f9b53373a20edb05bc2c0220a3bb6cbb4",
+  "prompts": {},
+  "sessions": {
+    "s_e237455bde59de": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290e1-c964-7640-b93b-c95d09564b90",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
