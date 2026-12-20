@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 038-testing-method-integration
+completed_at: 2026-12-20
+---
+
 # Risk-based testing methods in specification delivery
 
 ## Source
