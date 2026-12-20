@@ -1,6 +1,7 @@
 """Offline projection of a decomposition plan, its source criteria and descriptions."""
 
 from collections import Counter, defaultdict
+from itertools import combinations
 from pathlib import Path
 import re
 
@@ -199,6 +200,58 @@ def progress(state):
             yield match[2], bool(match[1]), lines[i:end]
 
 
+def reachable(graph, key):
+    seen = set()
+    pending = [key]
+    while pending:
+        current = pending.pop()
+        if current not in seen:
+            seen.add(current)
+            pending.extend(graph.get(current, ()))
+    return seen
+
+
+def cycles(graph):
+    """Mutual reachability partitions vertices into strongly connected components."""
+    reverse = defaultdict(set)
+    for key, edges in graph.items():
+        for target in edges:
+            reverse[target].add(key)
+    visited = set()
+    for key in graph:
+        if key in visited or not graph[key] or not reverse[key]:
+            continue
+        component = reachable(graph, key) & reachable(reverse, key)
+        visited.update(component)
+        if len(component) > 1 or key in graph[key]:
+            yield " ".join(sorted(component))
+
+
+def targets(doc, repo):
+    for line in section(doc, "## Scope"):
+        match = re.match(r"^\s*-?\s*(?:\*\*)?Target files:(?:\*\*)?\s*(.*)$", line)
+        if not match:
+            continue
+        for entry in match[1].split(","):
+            for value in entry.split(" -> "):
+                name = value.strip().strip("`").strip()
+                path = Path(name)
+                if (name in {"", "-", "—", "none"} or name.endswith("/") or path.is_absolute()
+                        or ".." in path.parts or any(c in name for c in "*?[]{}\\\0")):
+                    continue
+                if not (repo / path).is_dir():
+                    yield str(path)
+        break
+
+
+def resources_valid(context):
+    lines = [line for line in context if line.startswith("- Exclusive resources:")]
+    if len(lines) != 1 or not lines[0].startswith("- Exclusive resources: "):
+        return False
+    names = [name.strip() for name in lines[0].partition(":")[2].split(",")]
+    return names == ["none"] or (len(names) == len(set(names)) and all(names) and "none" not in names)
+
+
 class Plan:
     """One read of each file, with independent checks sharing the same identities."""
 
@@ -212,14 +265,20 @@ class Plan:
         self.children = {}
         for key, composite, block in progress(state):
             if composite:
-                self.children[key] = [part.strip() for line in block if line.startswith("  children:")
-                                      for part in line.partition(":")[2].split(",")]
-        self.deps = {key: set(id_list(row["Depends On"]) or [])
-                     for key, row in (self.rows or {}).items()}
+                self.children.setdefault(key, []).extend(
+                    part.strip() for line in block if line.startswith("  children:")
+                    for part in line.partition(":")[2].split(","))
+        self.deps = {}
+        self.parents = defaultdict(list)
+        self.paths = {}
         self.docs = {}
+        self.fixes = set()
         self.directories = defaultdict(list)
         self.expected = defaultdict(set)
         self.ignore_tags = set()
+        self.paths_valid = self.rows is not None
+        if self.rows is not None:
+            self.membership()
 
     def issue(self, code, subject, detail):
         self.issues[code, subject] = dict(code=code, subject=subject, detail=detail)
@@ -256,17 +315,49 @@ class Plan:
             self.issue("criteria-absent", "criteria", "Supply active criteria or derived assumptions.")
         return criteria
 
-    def ancestors(self, key):
-        seen = set()
-        pending = [key]
-        while pending:
-            current = pending.pop()
-            if current not in seen:
-                seen.add(current)
-                pending.extend(self.deps.get(current, ()))
-        return seen
+    def membership(self):
+        for parent, children in self.children.items():
+            if parent not in self.rows:
+                self.issue("id-unresolved", parent, "List the composite in the plan.")
+            if not children or "" in children:
+                self.issue("composite-membership-invalid", parent, "List the composite's children.")
+            for child in children:
+                if not child:
+                    continue
+                self.parents[child].append(parent)
+                if child not in self.rows:
+                    self.issue("id-unresolved", child, "List the child in the plan.")
+                if child in self.children or len(self.parents[child]) > 1:
+                    self.issue("composite-membership-invalid", child, "List a leaf under only one composite.")
+        for key, row in self.rows.items():
+            kind = "composite" if key in self.children else "leaf"
+            if row.get("Type", kind) != kind:
+                self.issue("composite-membership-invalid", key, "Align Type with the progress block.")
 
-    def ownership(self, ref, parties, owner, task_valid):
+    def dependencies(self):
+        effective = {}
+        for key, row in self.rows.items():
+            cell = row["Depends On"]
+            edges = [] if cell in {"", "-", "—"} else id_list(cell)
+            if edges is None:
+                self.issue("depends-on-malformed", key, "Supply distinct prerequisite IDs.")
+                self.paths_valid = False
+            self.deps[key] = set(edges or [])
+            for missing in self.deps[key] - self.rows.keys():
+                self.issue("id-unresolved", missing, "List the prerequisite in the plan.")
+                self.paths_valid = False
+            # Completion edges participate only in cycle detection.
+            effective[key] = self.deps[key].union(self.children.get(key, ()))
+        for component in cycles(effective):
+            self.issue("graph-cycle", component, "Remove cyclic prerequisites.")
+            self.paths_valid = False
+
+    def ancestors(self, key):
+        if key not in self.paths:
+            self.paths[key] = reachable(self.deps, key)
+        return self.paths[key]
+
+    def ownership(self, ref, parties, owner, task_valid, partial=False):
         if self.rows is None:
             return
         named = owner not in {None, "task", "—"}
@@ -277,7 +368,7 @@ class Plan:
         missing = self.expected[ref] - self.rows.keys()
         for key in missing:
             self.issue("id-unresolved", key, "Reference a subtask in the plan.")
-        if owner is None:
+        if owner is None or partial or (owner == "task" and task_valid is None):
             return
         if owner == "task":
             valid = task_valid
@@ -286,6 +377,8 @@ class Plan:
         elif owner == "—":
             if len(targets) > 1 or targets.intersection(self.children):
                 self.issue("owner-missing", ref, "Name an integration owner.")
+            return
+        elif owner in targets and not self.paths_valid:
             return
         else:
             valid = ((owner in self.children and targets <= {owner, *self.children[owner]})
@@ -339,6 +432,72 @@ class Plan:
             self.ownership(ref, parties, owner, any(re.search(token, a) for a in design))
         return True
 
+    def interfaces(self, allow_pending):
+        body = self.required(INTERFACES)
+        if body is None:
+            return False
+        content = [line for line in body if line]
+        if content == ["None"]:
+            return True
+        rows = table(body, ["Interface", "Producer", "Consumers", "Contract", "Integration owner"])
+        if rows is None:
+            self.issue("table-malformed", INTERFACES, "Supply the five interface columns or None.")
+            return False
+        if len(content) != len(rows) + 2:
+            self.issue("cell-invalid", f"{INTERFACES} body", "Supply only one interface table or None.")
+            return False
+        names = Counter(row["Interface"] for row in rows)
+        invariants = section(self.state, "## Solution Design", "### Invariants")
+        resolved = {f"INV-{i}" for i, _ in enumerate(items(invariants), 1)}
+        questions = Counter(line.split(":")[0][2:] for line in section(self.state, "## Open Questions (batch)")
+                            if re.match(r"^- Q[0-9]+:\s*\S", line))
+        claims = defaultdict(set)
+        for row in rows:
+            name, producer, consumers, contract, owner = row.values()
+            ref = "interface:" + name
+            subject = f"{INTERFACES} {name or 'body'}"
+            if names[name] > 1 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+                self.issue("cell-invalid", subject, "Use a unique lowercase hyphenated interface name.")
+            valid = False
+            if contract in resolved:
+                claims[contract].add(ref)
+                valid = True
+            elif re.fullmatch(r"INV-[0-9]+", contract):
+                self.issue("interface-contract-unknown", ref, "Reference an existing invariant.")
+            elif contract == "pending-design" or re.fullmatch(r"pending:Q[0-9]+", contract):
+                if not allow_pending or contract == "pending-design":
+                    self.issue("interface-contract-pending", ref, "Resolve the contract before execution.")
+                elif questions[contract.removeprefix("pending:")] != 1:
+                    self.issue("interface-question-unknown", ref, "Supply one matching batch question.")
+                else:
+                    valid = True
+            else:
+                self.issue("cell-invalid", subject, "Use an invariant or pending contract reference.")
+                valid = None
+            if owner not in {"task", "—"} and not re.fullmatch(ID, owner):
+                self.issue("cell-invalid", subject, "Supply an integration owner.")
+                self.ignore_tags.add(ref)
+                owner = None
+            readers = id_list(consumers)
+            writer = re.fullmatch(ID, producer)
+            if not writer or not readers or producer in readers:
+                self.issue("interface-party-invalid", ref, "Supply one producer and distinct other consumers.")
+                self.ignore_tags.add(ref)
+                parties = ([producer] if writer else []) + (readers or [])
+                self.ownership(ref, parties, owner if owner != "—" else None, valid, partial=True)
+                continue
+            self.ownership(ref, [producer, *readers], owner, valid)
+            if self.paths_valid and producer in self.rows:
+                for reader in readers:
+                    if reader in self.rows and producer not in self.ancestors(reader):
+                        self.issue("interface-order-missing", f"{ref} {reader}",
+                                   "Add a dependency path to the producer.")
+        for refs in claims.values():
+            if len(refs) > 1:
+                for ref in refs:
+                    self.issue("interface-contract-shared", ref, "Reserve one invariant per interface.")
+        return True
+
     def descriptions(self):
         try:
             for path in self.task.iterdir():
@@ -363,7 +522,10 @@ class Plan:
 
     def tags(self, coverage, interfaces=False):
         actual = defaultdict(set)
+        named = set().union(*self.expected.values())
         for key, doc in self.docs.items():
+            if key in self.fixes and key not in named:
+                continue
             for item in items(section(doc, "## Acceptance Criteria")):
                 for tag in re.findall(r"\(covers: ([^()]+)\)", item):
                     for value in tag.split(","):
@@ -379,6 +541,56 @@ class Plan:
                 for key in actual[ref] - required:
                     self.issue("tag-unlisted", f"{key} {ref}", "Remove the tag or list the subtask.")
 
+    def repository(self, key, context, declared):
+        routes = [match[1].strip("` ") for line in context
+                  if (match := re.match(r"^\s*-?\s*working_dir:\s*(.*)$", line))]
+        if not routes and declared is None:
+            return self.root
+        if len(routes) != 1 or not routes[0]:
+            return None
+        try:
+            repo = (self.directories[key][0] / routes[0]).resolve(strict=True)
+            if declared is not None:
+                name = self.rows[key].get("Repo")
+                if self.root is None or declared[name] != 1 or repo != (self.root / name).resolve(strict=True):
+                    return None
+            return repo if repo.is_dir() else None
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    def files(self):
+        declared = None
+        if "## Repositories" in self.state:
+            declared = Counter(match[1] for line in section(self.state, "## Repositories")
+                               if (match := re.fullmatch(r"- repo: ([^/|]+) \| base_branch: \S+", line))
+                               and match[1] not in {".", ".."})
+        claims = defaultdict(set)
+        for key, doc in self.docs.items():
+            if key in self.children or "-fix-" in key:
+                continue
+            context = section(doc, "## Context")
+            origins = [line for line in context if re.match(r"^\s*-?\s*Integration fix for\b", line)]
+            if origins:
+                parents = self.parents[key]
+                if (len(parents) == 1 and parents[0] in self.rows
+                        and origins == [f"- Integration fix for: {parents[0]}"]):
+                    self.fixes.add(key)
+                    continue
+                self.issue("fix-origin-invalid", key, "Declare the recorded parent exactly once.")
+            if not resources_valid(context):
+                self.issue("resources-line-invalid", key, "Declare exclusive resources exactly once.")
+            repo = self.repository(key, context, declared)
+            if repo is None:
+                self.issue("repository-unresolved", key, "Resolve one matching working directory.")
+            elif self.paths_valid:
+                for path in targets(doc, repo):
+                    claims[repo, path].add(key)
+        for (_, path), keys in claims.items():
+            for left, right in combinations(sorted(keys), 2):
+                if left not in self.ancestors(right) and right not in self.ancestors(left):
+                    self.issue("shared-file-unordered", f"{path} {left} {right}",
+                               "Order these leaves through explicit dependencies.")
+
     def decisions(self):
         body = self.required(DECISIONS)
         if body is not None:
@@ -388,13 +600,16 @@ class Plan:
 
     def verify(self, allow_pending=False):
         criteria = self.criteria()
+        if self.rows is not None:
+            self.dependencies()
         coverage = self.coverage(criteria)
-        self.required(INTERFACES)
+        interfaces = self.interfaces(allow_pending)
         self.decisions()
         counts = None
         if self.rows is not None:
             self.descriptions()
-            self.tags(coverage)
+            self.files()
+            self.tags(coverage, interfaces)
             composites = len(self.rows.keys() & self.children.keys())
             counts = dict(leaves=len(self.rows) - composites, composites=composites)
         return result("fail" if self.issues else "pass", criteria.report, counts,
