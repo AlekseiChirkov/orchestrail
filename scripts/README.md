@@ -18,6 +18,8 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
 | `validate-contracts.sh` | Check repository-wide workflow contracts. |
 | `validate-task.sh` | Validate one task directory passed as an argument. |
+| `scripts/decomposition.py` | Check a full plan with `verify` or inspect recorded work with `overhead`. Both commands run offline and leave task files unchanged. See [Plan coverage and observed overhead](../docs/USAGE.md#plan-coverage-and-observed-overhead). |
+| `check-decomposition.py` | Run standalone decomposition checks with `python3 -I scripts/check-decomposition.py`. |
 | `run-tests.sh` | Run all tests: every unit of `test-set.json` once, in parallel within a 900 s ceiling, with an automatic coverage comparison. See [Test runner](#test-runner). |
 | `run-tests.py` | Engine of `run-tests.sh`: definition checks, scheduling, process ownership, ceiling verdict, report and the coverage baseline commands. Python 3.11+ standard library only. |
 | `run_tests_unit.py` | Unit bootstrap: runs a unittest unit's source as `__main__`, as direct execution would, and records each test's outcome, for one shard when the unit is sharded. |

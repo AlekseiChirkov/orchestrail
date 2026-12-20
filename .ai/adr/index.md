@@ -62,4 +62,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0050 | Delivery recovery and abandonment: evidence-based recovery and a terminal, never-complete abandonment disposition on the existing record and lease, under live owner authorization | Accepted | 2026-12-19 | [0050-delivery-recovery-and-abandonment.md](0050-delivery-recovery-and-abandonment.md) |
 | 0051 | Provider-aware selection and recoverable catalog refresh | Accepted | 2026-12-19 | [0051-task-041-provider-aware-selection.md](0051-task-041-provider-aware-selection.md) |
 | 0052 | Risk-based testing and candidate acceptance | Accepted | 2026-12-20 | [0052-task-038-testing-methods.md](0052-task-038-testing-methods.md) |
-| 0053 | Acceptance coverage in decomposition | Provisional | 2026-12-20 | [0053-decomposition-contract.md](0053-decomposition-contract.md) |
+| 0053 | Acceptance coverage in decomposition | Accepted | 2026-12-20 | [0053-decomposition-contract.md](0053-decomposition-contract.md) |
