@@ -121,6 +121,18 @@ class PolicyTests(unittest.TestCase):
                 except Blocked as error:
                     self.fail(str(error))
 
+    def test_comments_cannot_hide_invalid_declarations(self):
+        for text in (
+            ON.replace("v1", "v1<!-- -->junk"),
+            ON.replace("yes", "yes<!-- hidden\n-->junk"),
+            ON + "<!-- -->testing-<!-- -->methods: off\n",
+            ON.replace(HEADER, "## Testing method policy<!-- -->extra\n"),
+            ON + "<!-- hidden\n-->calibration: no\n",
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(Blocked, "testing"):
+                with self.delivery(text):
+                    self.fail("malformed testing declaration admitted")
+
     def test_bom(self):
         with self.subTest(version="v1"), self.delivery("\ufeff" + ON) as controller:
             self.assertIsNotNone(self.child(controller))
