@@ -3,8 +3,11 @@
 
 from contextlib import contextmanager
 import hashlib
+import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 import unittest
 
 from delivery_controller import Checkpoints
@@ -103,6 +106,51 @@ class PolicyTests(unittest.TestCase):
             text = f"{fence}markdown\n{ON}## Commands\n{fence}\n"
             with self.subTest(fence=fence), self.delivery(text) as controller:
                 self.assertIsNone(self.child(controller))
+
+    def test_owner_reconciliation(self):
+        with self.delivery(ON) as controller:
+            binding = controller.binding
+            record = controller.lease.read()
+            old = record["testing_policy"]
+            record["testing_methods"] = {"checkout": "original"}
+            record["testing_evidence"] = {"red": "retained"}
+            record["testing_candidate"] = {"prefix": "accepted"}
+            controller.lease.write(record)
+            tip = self.publish(ON.replace("yes", "no"))
+            controller.lease.__exit__()
+            command = [sys.executable, "-B", str(HERE / "delivery-session.py"),
+                       "--root", str(binding.root), "--spec", binding.spec, "--origin", ORIGIN,
+                       "--repository-id", "17", "--target-tip", tip, "--base", "dev",
+                       "--resume", "--reconcile-testing-policy"]
+            for stale in (True, False):
+                with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True) as session:
+                    first = session.stdout.readline()
+                    if not first:
+                        self.fail(session.stderr.read())
+                    proposal = json.loads(first)["proposal"]
+                    self.assertEqual(proposal["old_digest"], old["digest"])
+                    self.assertNotEqual(proposal["new_digest"], old["digest"])
+                    if stale:
+                        proposal["new_digest"] = old["digest"]
+                    response, _ = session.communicate(json.dumps({
+                        "authorization": proposal, "approval_reference": "owner-review-807",
+                    }) + "\n", timeout=15)
+                    self.assertEqual(json.loads(response)["ok"], not stale)
+                with Lease(binding) as lease:
+                    updated = lease.read()
+                    if stale:
+                        self.assertEqual(updated, record)
+                        continue
+                    current = self.child(Checkpoints(binding, lease))
+                    self.assertEqual(current["digest"], proposal["new_digest"])
+                    self.assertEqual(current["generation"], 1)
+                    history, = updated["testing_history"]
+                    self.assertEqual(history["approval_reference"], "owner-review-807")
+                    self.assertEqual(history["testing_policy"], old)
+                    for key in ("testing_methods", "testing_evidence", "testing_candidate"):
+                        self.assertNotIn(key, updated)
+                        self.assertEqual(history[key], record[key])
 
     def test_drift(self):
         with self.delivery(ON) as controller:
