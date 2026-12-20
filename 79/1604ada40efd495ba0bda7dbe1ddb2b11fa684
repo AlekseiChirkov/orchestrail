@@ -1,0 +1,19 @@
+scripts/check-testing-candidate.py
+  s_9067231ff02948::t_e3b2db428abeae 190-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "791604ada40efd495ba0bda7dbe1ddb2b11fa684",
+  "prompts": {},
+  "sessions": {
+    "s_9067231ff02948": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29108-406c-79d3-b79c-34438e8f7d52",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
