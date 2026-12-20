@@ -261,6 +261,14 @@ class Criteria(Fixture):
         self.spec.write_text(head + "- AC-01\n## Phase 1\n" + SPEC + "### Phase 2\n" + head + "- AC-02\n- AC-03")
         self.assertEqual(self.result()["criteria"], dict(source="spec-ids", ids=IDS, notes=[], scope="phase 2"))
 
+    def test_withdrawal_requires_requirement_references(self):
+        self.spec.write_text(SPEC + "- AC-04 (account state) — Withdrawn accounts cannot sign in\n"
+                             "- **AC-05** (REQ-01, REQ-02) — Withdrawn\n")
+        data = self.result(status="fail")
+        self.assertEqual(data["criteria"]["ids"], IDS + ["AC-04"])
+        self.assertEqual([(v["code"], v["subject"]) for v in data["violations"]],
+                         [("criterion-uncovered", "AC-04")])
+
     def test_shape(self):
         for old, new, code, subject in (
             ("T-01 | — |\n| AC-02", "T-01 and T-02 | — |\n| AC-02", "cell-invalid", "## Coverage AC-01"),
