@@ -1,0 +1,29 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_4f4e5a5d1ad41a 10-11
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_96fbcccec1a18d 37
+.ai/specs/038-testing-method-integration.md
+  s_65cbc7822b0ec3::t_1b7083bd9eef47 1-6
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_a9ef1cd8613959 156
+.ai/tasks/todo/038-testing-method-integration/plan.md
+  s_65cbc7822b0ec3::t_1d0ca1ed894936 5-12,29
+.ai/tasks/todo/038-testing-method-integration/state.md
+  s_65cbc7822b0ec3::t_092184cb1a40b9 7-8,31-32,38-39,41-74,77-100,103-126,129-152,155-179,181-216,218-246,249,253-340,348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c51220fe6984658dd194a25d6df6370cdc4669a",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
