@@ -705,15 +705,22 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(saved, self.call("read"))
 
     def test_bound_session_requires_matching_spec(self) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "--no-gpg-sign",
+             "-m", "test: establish a baseline without a testing policy"],
+            cwd=self.root, check=True, timeout=10,
+            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+        )
         script = """
 import runpy, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from delivery_state import Binding, Lease, working_repository
+from delivery_state import Binding, Lease, git, working_repository
 from delivery_controller import Checkpoints
 root, common = working_repository(Path.cwd())
 binding = Binding(root, common, "https://github.com/example/test.git", ".ai/specs/example.md",
-                  "dev", "a"*40, "b"*64, None)
+                  "dev", git(root, "rev-parse", "HEAD"), "b"*64, None)
 api = runpy.run_path(str(Path(sys.argv[1]) / "delivery-session.py"))
 with Lease(binding) as lease:
     lease.begin("draft", {"spec": binding.spec})
