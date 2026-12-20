@@ -50,4 +50,4 @@ Covered by the delivery state, Git, closure, host, workflow and handoff checks, 
 
 ## References
 
-- Related documents: `.ai/specs/040-delivery-recovery-and-abandonment.md`
+- Related documents: `.ai/specs/completed/040-delivery-recovery-and-abandonment.md`
