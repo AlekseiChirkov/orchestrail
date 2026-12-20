@@ -29,7 +29,7 @@ class EvidenceTests(unittest.TestCase):
         request = dict(action="testing-evidence", leaf="title", decision_digest=self.plan["digest"], op=op)
         return fixture["dispatch"](self.method.controller, request | fields)
 
-    def setup_plan(self, row=NOTE, mixed=False):
+    def setup_plan(self, row=NOTE, mixed=False, shared=False):
         method = self.method = fixture["MethodTests"]()
         self.addCleanup(method.doCleanups)
         method.start(False)
@@ -41,6 +41,8 @@ class EvidenceTests(unittest.TestCase):
         guarantees = {"display": row}
         if mixed:
             guarantees["translation"] = PRESERVED
+        if shared:
+            guarantees["caption"] = dict(row, outcome="label visible")
         self.plan = method.call("plan", guarantees=guarantees)
         repo = self.repo = method.project.repo
         self.test = repo.write("test_view.py", "def test_title(title, label):\n    assert title == label\n")
@@ -53,6 +55,8 @@ class EvidenceTests(unittest.TestCase):
         self.cases = {"display": {CASE: "assert title == label"}}
         if mixed:
             self.cases["translation"] = {OLD: "assert title == label"}
+        if shared:
+            self.cases["caption"] = self.cases["display"].copy()
         try:
             self.invoke("designate", baseline=self.baseline, cases={} if row["behavior"] == "n-a"
                         else self.cases, **self.inputs)
@@ -130,6 +134,11 @@ class EvidenceTests(unittest.TestCase):
                 self.review(self.finish(self.begin("validation"), rows, exit_code=0, **changes))
                 self.invoke("accept")
         invocation = self.begin("validation")
+        with self.assertRaises(Blocked):
+            self.finish(invocation, [(CASE, "")], complete=False)
+        with self.assertRaises(Blocked):
+            self.finish(invocation, [(CASE, "")])
+        invocation = self.begin("validation")
         self.repo.write("labels", "unexpected")
         with self.assertRaises(Blocked):
             self.finish(invocation, [(CASE, "")])
@@ -173,6 +182,37 @@ class EvidenceTests(unittest.TestCase):
         self.green()
         self.observe("validation", [(CASE, "")])
         self.assertIn("display", self.invoke("accept")["guarantees"])
+
+    def test_shared_case_and_distinct_trials(self):
+        from tempfile import TemporaryDirectory
+
+        self.setup_plan(dict(NOTE, critical=True, consequence="archive lost"), shared=True)
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        extra = "test_view::test_addition"
+        self.observe("validation", [(CASE, ""), (extra, "")])
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "isolated"
+            self.repo.git("worktree", "add", "--detach", str(root), "HEAD")
+            for target in self.cases:
+                trial = dict(root=str(root), target=target, isolated=True)
+                self.observe("healthy", [(CASE, "")], **trial)
+                (root / "view.py").write_text(f"title = '{target}'\n")
+                self.repo.git("-C", str(root), "add", "--", "view.py")
+                self.observe("fault", [(CASE, FAIL)], fault="alter " + target, **trial)
+                self.repo.git("-C", str(root), "restore", "--staged", "--worktree", "--", "view.py")
+                if target == "display":
+                    with self.assertRaises(Blocked):
+                        self.invoke("accept")
+        self.assertEqual(set(self.invoke("accept")["guarantees"]), set(self.cases))
+
+    def test_artifact_readback(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        artifact, = self.method.controller.lease.directory.glob("native-*")
+        artifact.write_text(report([(CASE, "")]))
+        with self.assertRaises(Blocked):
+            self.invoke("continue", **self.inputs)
 
     def test_exemption(self):
         self.setup_plan(dict(NOTE, behavior="n-a"))

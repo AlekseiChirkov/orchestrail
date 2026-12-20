@@ -37,6 +37,9 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
                                           "confirm-unapplied", "schedule-poll", "poll-pending"}):
         raise Blocked("reconcile the pending provider effect first")
     match request["action"]:
+        case "testing-evidence":
+            from testing_evidence import handle
+            return handle(controller.lease, request)
         case "testing-method":
             from testing_methods import handle
             return handle(controller.lease, request)
