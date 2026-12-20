@@ -911,5 +911,51 @@ class Instructions(unittest.TestCase):
             self.require(self.workflow(name), self.verify + " → " + heading)
 
 
+class Guidance(unittest.TestCase):
+    def test_vocabulary(self):
+        domain = (ROOT / ".ai/principles/domain.md").read_text()
+        rows = domain.partition("## Vocabulary\n")[2].partition("\n## ")[0].splitlines()
+        for term in ("Spec criterion", "Coverage", "Covers tag", "Integration owner",
+                     "Interface contract", "Boundary alternative"):
+            with self.subTest(term=term):
+                prefix = f"| **{term}** |"
+                self.assertTrue(any(row.startswith(prefix) and row[len(prefix):].strip(" |")
+                                    for row in rows), prefix)
+
+    def test_decision(self):
+        directory = ROOT / ".ai/adr"
+        index = (directory / "index.md").read_text()
+        records = [[cell.strip() for cell in row.strip("|").split("|")]
+                   for row in index.splitlines() if row.startswith("|")]
+        decisions = [row for row in records if len(row) == 5 and "decomposition" in row[1].lower()]
+        self.assertTrue(decisions, "Missing decomposition decision")
+        for number, title, status, date, link in decisions:
+            with self.subTest(title=title):
+                self.assertRegex(link, r"^\[[^\]]+\]\(\d+-[a-z0-9-]+\.md\)$")
+                path = directory / link.split("(")[1][:-1]
+                self.assertTrue(path.is_file(), path)
+                self.assertEqual(status, "Accepted")
+                self.assertRegex(path.read_text(), r"(?m)^## Status\s+Accepted$")
+
+    def test_reference(self):
+        architecture = (ROOT / ".ai/memory/architecture.md").read_text()
+        surface = architecture.partition("## Contract surface")[2].partition("\n## ")[0]
+        for name, text in (("Contract surface", surface), ("Scripts", (ROOT / "scripts/README.md").read_text())):
+            with self.subTest(name=name):
+                self.assertTrue("scripts/decomposition.py" in text, name)
+
+    def test_usage(self):
+        usage = (ROOT / "docs/USAGE.md").read_text()
+        for token in ("decomposition.py overhead", "--controller-summary", "--context-records",
+                      "controller-step.py summary", "context-pack.sh verify --packet"):
+            self.assertTrue(token in usage, token)
+
+    def test_policy(self):
+        sections = (ROOT / "docs/USAGE.md").read_text().split("\n## ")
+        self.assertTrue(any("decomposition.py overhead" in section and "GOLDEN-RUNS.md" in section
+                            and "strategy_details" in section and "promote" in section
+                            for section in sections), "Missing golden-run policy comparison guidance")
+
+
 if __name__ == "__main__":
     unittest.main()
