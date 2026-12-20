@@ -1,0 +1,19 @@
+scripts/decomposition_engine.py
+  s_6868c60085447e::t_58658653a55db7 4,203-254,268-273,275,279-281,318-354,356-360,371,381-382,435-500,525,527-528,544-593,603-604,606,611-612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1257f95b38b31094e0e637fa71020149ebe595f",
+  "prompts": {},
+  "sessions": {
+    "s_6868c60085447e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29164-f64c-7761-8241-2dc65dc7e800",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
