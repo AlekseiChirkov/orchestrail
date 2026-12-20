@@ -1,0 +1,37 @@
+.ai/adr/0053-decomposition-contract.md
+  s_65cbc7822b0ec3::t_8cc2fca6cbbbea 5,26-28,34-46,49,62
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_fd493ae2b65d0d 65
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_6cad7d64aea3bf 263-267
+.ai/principles/domain.md
+  s_65cbc7822b0ec3::t_c75d5162fd701c 110-115
+docs/USAGE.md
+  s_193de640d9e1e3::t_e34a7a8e78b6d1 1689-1738
+scripts/README.md
+  s_193de640d9e1e3::t_2a934cad386afa 21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "478b4c509533604e58fd869c3cdfe2cc88b513af",
+  "prompts": {},
+  "sessions": {
+    "s_193de640d9e1e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29389-d8c3-7f23-a3e8-5b7ed79d5b52",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
