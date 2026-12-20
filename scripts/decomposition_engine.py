@@ -841,13 +841,16 @@ REPAIR = re.compile(rf"^- ({ID})\.E[1-9][0-9]*(?: \| (opened|closed)|"
                     r"\.A[1-9][0-9]* \| reserved \| slot (local|escalated)) \| ")
 
 
-def repair_counts(state):
+def repair_counts(state, source):
     ledger = next(sections(state, "## Repair Episodes"), None)
     if not ledger:
         return None
     counts = defaultdict(Counter)
-    for line in ledger[1]:
-        if match := REPAIR.match(line):
+    # Markdown masks fenced examples, but the final prefix space is significant.
+    raw = source.splitlines()
+    heading, body = ledger
+    for index, line in enumerate(body, heading + 1):
+        if line and (match := REPAIR.match(raw[index])):
             counts[match[1]][match[2] or match[3]] += 1
     return counts
 
@@ -869,7 +872,8 @@ def validation_status(blocks):
 
 
 def overhead(task, controller_path=None, records_path=None):
-    state = markdown(read(task / "state.md", "state"))
+    source = read(task / "state.md", "state")
+    state = markdown(source)
     plan = Plan(task, state)
     if plan.issues:
         raise InputError("subtasks")
@@ -886,7 +890,7 @@ def overhead(task, controller_path=None, records_path=None):
     for key, composite, block in progress(state):
         if not composite:
             blocks[key].append(block)
-    ledger = repair_counts(state)
+    ledger = repair_counts(state, source)
     leaves, composites, unavailable = [], [], []
     for key in plan.rows:
         composite = key in plan.children
