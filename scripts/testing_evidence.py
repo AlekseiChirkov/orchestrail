@@ -108,9 +108,10 @@ def parse_native(native: str, exit_code: int) -> dict:
                     and failure.get("type", "AssertionError") == "AssertionError", "case skipped or errored")
             message = failure.get("message", "")
             body = (failure.text or "").strip()
-            lines = re.findall(r"^>[ \t]+(assert .+)$", body, re.MULTILINE)
+            lines = re.findall(r"^>[ \t]+(.*)$", body, re.MULTILINE)
             if lines:
-                require(message.startswith(("AssertionError", "assert ")) and
+                require(lines[-1].strip().startswith("assert ") and
+                        message.startswith(("AssertionError", "assert ")) and
                         re.search(r": AssertionError$", body), "unexpected failure type")
                 assertion = lines[-1].strip()
             else:
@@ -155,6 +156,16 @@ def retain(lease: Lease, native: str) -> str:
     return digest
 
 
+def checkout(lease: Lease, request: dict) -> Path:
+    root = request.get("root", str(lease.binding.root))
+    require(text(root), "invalid checkout")
+    path = Path(root)
+    if path != lease.binding.root:
+        common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        require(Path(common).resolve() == lease.binding.common_dir, "unexpected repository")
+    return path
+
+
 def designate(lease: Lease, plan: dict, request: dict) -> dict:
     rows = plan["guarantees"]
     cases = request.get("cases")
@@ -163,7 +174,7 @@ def designate(lease: Lease, plan: dict, request: dict) -> dict:
     for mapping in cases.values():
         require(isinstance(mapping, dict) and mapping and all(map(text, mapping))
                 and all(map(text, mapping.values())), "missing cases or predictions")
-    root = lease.binding.root
+    root = checkout(lease, request)
     fields(request, "baseline")
     baseline = request["baseline"]
     require(is_ancestor(root, lease.binding.starting_tip, baseline), "baseline outside delivery")
@@ -171,7 +182,7 @@ def designate(lease: Lease, plan: dict, request: dict) -> dict:
                  repository=lease.binding.identity, runs={}, reviews={}, latest={})
     if needed:
         frozen = snapshot(root, request)
-        require(request["root"] == str(root) and is_ancestor(root, baseline, frozen["head"])
+        require(is_ancestor(root, baseline, frozen["head"])
                 and frozen["tree"] == git(root, "rev-parse", "HEAD^{tree}"), "invalid baseline checkout")
         stubs = request.get("collection_stubs", {})
         require(isinstance(stubs, dict) and all(map(text, stubs.values())), "missing stub authorization")
@@ -189,11 +200,7 @@ def designation_digest(entry: dict) -> str:
 
 
 def observe_inputs(lease: Lease, entry: dict, request: dict) -> dict:
-    fields(request, "root")
-    root = Path(request["root"])
-    if root != lease.binding.root:
-        common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        require(Path(common).resolve() == lease.binding.common_dir, "unexpected repository")
+    root = checkout(lease, request)
     current = snapshot(root, request)
     require(current["inputs"] == entry["frozen"]["inputs"], "changed effective inputs")
     if root == lease.binding.root:
@@ -349,8 +356,12 @@ def advance(lease: Lease, plan: dict, entry: dict, request: dict) -> dict:
         require(any(row["behavior"] == "n-a" for row in plan["guarantees"].values()),
                 "mandatory testable guarantee")
         fields(request, "justification", "observation")
-        tree, _ = checked_tree(lease.binding.root)
-        run = dict(slot="manual", tree=tree, designation=entry["designation"],
+        root = checkout(lease, request)
+        tree, _ = checked_tree(root)
+        head = git(root, "rev-parse", "HEAD")
+        require(is_ancestor(root, entry["baseline"], head)
+                and tree == git(root, "rev-parse", head + "^{tree}"), "invalid manual checkout")
+        run = dict(slot="manual", root=str(root), head=head, tree=tree, designation=entry["designation"],
                    justification=request["justification"], observation=request["observation"])
         entry.pop("accepted", None)
         return store_run(entry, run)
