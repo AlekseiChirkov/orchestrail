@@ -1,0 +1,21 @@
+scripts/decomposition.py
+  s_65cbc7822b0ec3::t_439514356c2e8d 1,20,22-24,30,32,61-67
+scripts/decomposition_engine.py
+  s_65cbc7822b0ec3::t_aa6b18c8fa2c0b 4,6,9,687-912
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3a87e9d61a21978cf0f463855c69c44c4a023fb",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
