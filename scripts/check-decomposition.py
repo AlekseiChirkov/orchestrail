@@ -695,6 +695,20 @@ class Overhead(Fixture):
             records=1, scopes={"full-integration": 1}, checks_executed=0, checks_reused=0))])
         self.assertEqual(data["not_reported"], ["cost", "tokens", "tool_output_bytes"])
 
+    def test_repair_prefix_requires_space_before_empty_payload(self):
+        ledger = self.state.read_text() + "## Repair Episodes\n"
+        for leaf, suffix in (("T-01", " "), ("T-02", "")):
+            prefix = f"- {leaf}.E1"
+            for event in (" | opened |", ".A1 | reserved | slot local |",
+                          ".A2 | reserved | slot escalated |", " | closed |"):
+                ledger += prefix + event + suffix + "\n"
+        self.state.write_text(ledger)
+        leaves = self.report()["leaves"]
+        self.assertEqual([leaf["repairs"] for leaf in leaves[:2]], [
+            dict(episodes=1, attempts=dict(local=1, escalated=1), closed=1),
+            dict(episodes=0, attempts=dict(local=0, escalated=0), closed=0),
+        ])
+
     def test_absent(self):
         reasons = dict(attempts="controller-summary-absent", packets="no-packet-entries",
                        repairs="no-repair-ledger", reviews="no-records")
