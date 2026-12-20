@@ -1,0 +1,19 @@
+scripts/decomposition_engine.py
+  s_67a48866b097cf::t_16086308968105 452-456,473,567,569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f3a1cd923a8f57560e08b218da402cd763f3874",
+  "prompts": {},
+  "sessions": {
+    "s_67a48866b097cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2936d-689b-7c53-b091-9623ce3b5f25",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
