@@ -9,6 +9,11 @@ ID = r"T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?"
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.+)$")
 PHASE = re.compile(r"^#{2,3} Phase ([0-9]+)\b")
 ITEM = re.compile(r"^(?:[-*+]|[0-9]+[.)]) (.*)")
+WITHDRAWAL = re.compile(
+    r"AC-[0-9]+[*_`]*\s*"
+    r"(?:\(\s*REQ-[0-9]+(?:\s*,\s*REQ-[0-9]+)*\s*\)\s*)?"
+    r"[—:]\s*(?i:Withdrawn)\b"
+)
 COVERAGE = "## Coverage"
 SUBTASKS = "## Subtasks"
 INTERFACES = "## Interfaces"
@@ -104,7 +109,7 @@ def source_items(lines, notes):
             yield None
         for item in entries:
             label = re.sub(r"^\[[ xX]\] ", "", item).lstrip("*_`")
-            if re.match(r"AC-[0-9]+[*_`]*\s*(?:\([^)]*\)\s*)?[—:]\s*(?i:Withdrawn)\b", label):
+            if WITHDRAWAL.match(label):
                 continue
             match = re.match(r"AC-[0-9]+(?![^\W_])", label)
             yield match[0] if match else None
