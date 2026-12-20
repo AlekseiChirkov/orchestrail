@@ -1,9 +1,12 @@
 """Offline projection of a decomposition plan, its source criteria and descriptions."""
 
 from collections import Counter, defaultdict
+import hashlib
 from itertools import combinations
+import json
 from pathlib import Path
 import re
+import stat
 
 
 ID = r"T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?"
@@ -681,3 +684,229 @@ def verify(task, allow_pending=False):
     if flow != "full":
         raise InputError("flow")
     return Plan(task, state).verify(allow_pending)
+
+
+class SummaryMismatch(Exception):
+    """A well-formed controller summary identifies a different task or leaf."""
+
+
+def json_object(text):
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError
+        return data
+
+    def invalid(_):
+        raise ValueError
+
+    data = json.loads(text, object_pairs_hook=unique, parse_constant=invalid)
+    if not isinstance(data, dict):
+        raise ValueError
+    return data
+
+
+def version_one(data, kind):
+    return type(data.get("schema_version")) is int and data["schema_version"] == 1 and data.get("kind") == kind
+
+
+def count(value):
+    return type(value) is int and value >= 0
+
+
+def load_observations(path, name, sources):
+    try:
+        file = Path(path)
+        if not file.is_file():
+            raise InputError(name)
+        raw = file.read_bytes()
+        text = raw.decode("utf-8")
+        sources.append(dict(input=name, sha256=hashlib.sha256(raw).hexdigest()))
+        if name == "context-records":
+            return packet_index(json_object(line) for line in text.split("\n") if line.strip())
+        summary = json_object(text)
+        if (not version_one(summary, "checkpoint_summary") or not isinstance(summary.get("task_id"), str)
+                or not isinstance(summary.get("leaves"), dict)):
+            raise InputError(name)
+        return summary
+    except (OSError, ValueError, RecursionError):
+        raise InputError(name) from None
+
+
+def attempts(summary, key):
+    if summary is None:
+        return None, "controller-summary-absent"
+    if key not in summary:
+        return None, "not-in-summary"
+    leaf = summary[key]
+    values = leaf.get("attempts") if isinstance(leaf, dict) else None
+    roles = ("implementer", "validator")
+    if not isinstance(values, dict) or not all(count(values.get(role)) for role in roles):
+        return None, "summary-attempts-invalid"
+    return {role: values[role] for role in roles}, None
+
+
+def reviews(task, key, composite):
+    directory = task
+    try:
+        for part in ("verification", "reviews", key):
+            directory /= part
+            if not stat.S_ISDIR(directory.lstat().st_mode):
+                return None, "reviews-unreadable"
+        files = [p for p in directory.iterdir() if re.fullmatch(r"[1-9][0-9]*\.json", p.name)]
+    except FileNotFoundError:
+        return None, "no-records"
+    except OSError:
+        return None, "reviews-unreadable"
+    if not files:
+        return None, "no-records"
+
+    allowed = ("full-integration",) if composite else ("full-leaf", "finding-led")
+    scopes = Counter()
+    actions = Counter()
+    for path in sorted(files, key=lambda p: (len(p.name), p.name)):
+        try:
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise ValueError
+            data = json_object(path.read_text(encoding="utf-8"))
+            if (not version_one(data, "review_record") or data.get("scope_key") != key
+                    or data.get("scope") not in allowed or not isinstance(data.get("checks"), list)):
+                raise ValueError
+            scopes[data["scope"]] += 1
+            for check in data["checks"]:
+                if not isinstance(check, dict) or check.get("action") not in ("executed", "reused"):
+                    raise ValueError
+                actions[check["action"]] += 1
+        except (OSError, ValueError, RecursionError):
+            return None, "review-record-invalid:" + path.name
+    return dict(records=len(files), scopes=scopes, checks_executed=actions["executed"],
+                checks_reused=actions["reused"]), None
+
+
+PARTS = ("stable", "contract", "view")
+DIGEST = r"sha256:[a-f0-9]{64}"
+PACKET = re.compile(rf"context-packet: (?:implementer|validator) ({DIGEST})")
+SUCCESSOR = re.compile(rf"context-packet: implementer successor ({DIGEST}) — [a-z-]+(?:,[a-z-]+)*")
+
+
+def packet_index(records):
+    """Keep distinct qualifying measurements per digest to expose conflicts."""
+    index = defaultdict(set)
+    for data in records:
+        digest = data.get("digest")
+        parts = data.get("parts")
+        if (version_one(data, "role-packet") and data.get("command") == "verify"
+                and data.get("status") == "ok" and data.get("verdict") == "fresh"
+                and isinstance(digest, str) and re.fullmatch(DIGEST, digest)
+                and isinstance(parts, dict) and all(isinstance(parts.get(p), dict) for p in PARTS)):
+            sizes = tuple(parts[p].get("bytes") for p in PARTS)
+            if all(map(count, sizes)):
+                index[digest].add(sizes)
+    return index
+
+
+def packet_digests(block):
+    notes = False
+    for line in block[1:]:
+        if not line.startswith("   "):
+            notes = line.startswith("  notes:")
+            line = line.partition(":")[2]
+        if notes:
+            for entry in line.lstrip().split("; "):
+                if match := PACKET.fullmatch(entry) or SUCCESSOR.fullmatch(entry):
+                    yield match[1]
+
+
+def packets(digests, index):
+    uses = Counter(digests)
+    if not uses:
+        return None, "no-packet-entries"
+    result = dict(count=uses.total(), bytes=None)
+    if index is None:
+        return result, "context-records-absent"
+    if any(len(index.get(key, ())) > 1 for key in uses):
+        return result, "context-record-conflict"
+    if not uses.keys() <= index.keys():
+        return result, "context-record-missing"
+    totals = dict.fromkeys(PARTS, 0)
+    for key, times in uses.items():
+        sizes, = index[key]
+        for part, size in zip(PARTS, sizes):
+            totals[part] += times * size
+    result["bytes"] = totals
+    return result, None
+
+
+REPAIR = re.compile(rf"^- ({ID})\.E[1-9][0-9]*(?: \| (opened|closed)|"
+                    r"\.A[1-9][0-9]* \| reserved \| slot (local|escalated)) \| ")
+
+
+def repair_counts(state):
+    ledger = next(sections(state, "## Repair Episodes"), None)
+    if not ledger:
+        return None
+    counts = defaultdict(Counter)
+    for line in ledger[1]:
+        if match := REPAIR.match(line):
+            counts[match[1]][match[2] or match[3]] += 1
+    return counts
+
+
+def repairs(counts, key):
+    if counts is None:
+        return None, "no-repair-ledger"
+    events = counts[key]
+    return dict(episodes=events["opened"], closed=events["closed"],
+                attempts=dict(local=events["local"], escalated=events["escalated"])), None
+
+
+def validation_status(blocks):
+    values = [part.partition(":")[2].strip() for block in blocks for part in block[0].split("|")[2:]
+              if part.strip().startswith("atomic-validation:")]
+    if len(values) == 1 and values[0] in ("not-started", "in-progress", "complete", "blocked", "skipped", "failed"):
+        return values[0], None
+    return None, "no-validation-status"
+
+
+def overhead(task, controller_path=None, records_path=None):
+    state = markdown(read(task / "state.md", "state"))
+    plan = Plan(task, state)
+    if plan.issues:
+        raise InputError("subtasks")
+    sources = []
+    index = load_observations(records_path, "context-records", sources) if records_path else None
+    summary = None
+    if controller_path:
+        data = load_observations(controller_path, "controller-summary", sources)
+        summary = data["leaves"]
+        if data["task_id"] != task.name or not summary.keys() <= plan.rows.keys() - plan.children.keys():
+            raise SummaryMismatch
+
+    blocks = defaultdict(list)
+    for key, composite, block in progress(state):
+        if not composite:
+            blocks[key].append(block)
+    ledger = repair_counts(state)
+    leaves, composites, unavailable = [], [], []
+    for key in plan.rows:
+        composite = key in plan.children
+        fields = {"reviews": reviews(task, key, composite)}
+        row = dict(id=key)
+        if composite:
+            composites.append(row)
+        else:
+            leaves.append(row)
+            row["composite"] = plan.parents[key][0] if plan.parents[key] else None
+            digests = (digest for block in blocks[key] for digest in packet_digests(block))
+            fields.update(atomic_validation=validation_status(blocks[key]), attempts=attempts(summary, key),
+                          packets=packets(digests, index), repairs=repairs(ledger, key))
+        for name, (value, reason) in sorted(fields.items()):
+            row[name] = value
+            if reason:
+                label = "packets.bytes" if name == "packets" and value else name
+                unavailable.append(dict(subject=key, field=label, reason=reason))
+
+    return dict(schema_version=1, kind="decomposition_overhead", sources=sources,
+                subtasks=dict(leaves=len(leaves), composites=len(composites)),
+                leaves=leaves, composites=composites, unavailable=unavailable,
+                not_reported=["cost", "tokens", "tool_output_bytes"])
