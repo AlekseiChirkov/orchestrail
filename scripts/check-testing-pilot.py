@@ -103,6 +103,16 @@ class Comparison(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.attempt(arm="bmad", seconds=-1)
 
+    def test_fault_severity_before_intake(self):
+        for severity, mandatory in (("critical", False), ("Critical", True),
+                                    ("CRITICAL", False), ("unknown", True)):
+            with self.subTest(severity=severity, mandatory=mandatory):
+                plan = protocol()
+                plan["tasks"]["access"]["faults"]["invalid"].update(
+                    severity=severity, mandatory=mandatory)
+                with self.assertRaises(ValueError):
+                    self.create(plan)
+
     def test_independent_review(self):
         with self.assertRaises(ValueError):
             self.attempt(reviewer="accessenabled")
