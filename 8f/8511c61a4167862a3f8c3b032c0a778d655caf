@@ -1,0 +1,29 @@
+docs/README.md
+  s_65cbc7822b0ec3::t_c79ffcb68001fd 30
+docs/analysis/2026-12-20-testing-method-pilot.md
+  s_a7c332d46ba71c::t_c570598143148c 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f8511c61a4167862a3f8c3b032c0a778d655caf",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_a7c332d46ba71c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29125-e188-7332-ba94-6385f7e47d4d",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
