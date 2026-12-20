@@ -43,7 +43,7 @@ names (`docs/audits/2026-11-25-rule-migration-map.md:22`,
 `docs/audits/2026-11-25-rule-migration-map.md:31`,
 `docs/audits/2026-11-25-rule-migration-map.md:347`). Specs 020 and 024 describe
 planned general decomposition and sequential composite delivery respectively
-([spec 020 scope](020-cost-aware-decomposition.md#scope),
+([spec 020 scope](completed/020-cost-aware-decomposition.md#scope),
 [spec 024 scope](024-composite-branch-model.md#scope)).
 
 ## Goal
