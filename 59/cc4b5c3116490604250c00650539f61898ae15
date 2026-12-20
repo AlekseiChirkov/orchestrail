@@ -1,0 +1,31 @@
+scripts/check-testing-methods.py
+  s_65cbc7822b0ec3::t_a01c6600f6573c 129-150
+scripts/delivery-session.py
+  s_995278cc0f8029::t_a7c2c16866e91e 40-42,57-59
+scripts/testing_methods.py
+  s_995278cc0f8029::t_a2ad8019f2aace 1-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59cc4b5c3116490604250c00650539f61898ae15",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_995278cc0f8029": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290f2-6afb-7c80-9462-97e57972ff19",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
