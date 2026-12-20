@@ -1,0 +1,19 @@
+scripts/check-testing-pilot.py
+  s_f03e32f7778fdd::t_bb8fc9628728fb 106-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2ede904212a30408af8d301eb7cbbf49d52e55cf",
+  "prompts": {},
+  "sessions": {
+    "s_f03e32f7778fdd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29115-c584-73d2-8dce-dc3a9a910771",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
