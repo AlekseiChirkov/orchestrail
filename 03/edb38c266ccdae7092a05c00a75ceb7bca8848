@@ -1,0 +1,19 @@
+rules/contract-execution-control.md
+  s_acd8be79418d91::t_537b7aa94fbd9e 20-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "03edb38c266ccdae7092a05c00a75ceb7bca8848",
+  "prompts": {},
+  "sessions": {
+    "s_acd8be79418d91": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a293a4-f3e4-7c31-81a1-120b1774b1a4",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
