@@ -61,6 +61,12 @@ Notes:
   `python3 scripts/check-delivery-closure.py`, `python3 scripts/check-delivery-host.py` and
   `python3 scripts/check-delivery-workflows.py` for the offline delivery checks.
   `python3 scripts/check-delivery-handoffs.py` joins the stage checks in a disposable repository.
+- Run `for check in scripts/check-testing-*.py; do python3 -B "$check" || exit 1; done`
+  for the standalone policy, decision, native evidence, candidate, pilot and packaging
+  checks. Use a physical temporary directory for Git fixtures. If asynchronous global
+  Git integrations write to disposable repositories after teardown starts, set
+  `GIT_CONFIG_GLOBAL=/dev/null` for these fixtures only. See
+  [Testing methods](../../docs/TESTING-METHODS.md) for the opt-in procedure.
 - Run `python3 -I scripts/check-context-pack.py` after changes to the context helper,
   packet rules, dispatch or packet documentation. This standard-library Python 3.11+
   suite uses isolated offline fixtures. Run the full validator and deployment separately.

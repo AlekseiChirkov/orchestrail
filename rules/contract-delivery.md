@@ -57,6 +57,8 @@ parent can pass its scoped authorization to its children.
 
 ## Protected publication
 
+If enabled, require `testing-candidate` approval before retarget/merge.
+
 Freeze distinct ordered ready PRs, original bases, parents, heads,
 path/mode/blob changes and readiness evidence. Verify predecessor integration
 before retargeting. Match live and frozen PR identities. Independently verify
