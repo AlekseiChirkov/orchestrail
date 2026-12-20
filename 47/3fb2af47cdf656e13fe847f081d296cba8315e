@@ -1,0 +1,35 @@
+docs/testing-methods-v1.md
+  s_65cbc7822b0ec3::t_ce31b52d3834d4 1-48
+scripts/delivery-session.py
+  s_e237455bde59de::t_88c65cec49df97 18,33-38,40-41,46,176-192,203,208-209,244-246
+scripts/delivery_controller.py
+  s_e237455bde59de::t_47fa9ab3cd708c 19,142-143,146-151,251,553-554
+scripts/delivery_state.py
+  s_e237455bde59de::t_b6af095c8e23af 487,490,534-544,721,775-780
+scripts/testing_policy.py
+  s_e237455bde59de::t_44c05ec3d5a30f 1-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "473fb2af47cdf656e13fe847f081d296cba8315e",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_e237455bde59de": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290e1-c964-7640-b93b-c95d09564b90",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
