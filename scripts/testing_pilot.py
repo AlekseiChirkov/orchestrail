@@ -12,6 +12,8 @@ from math import isfinite
 
 ARMS = ("ordinary", "enabled", "bmad")
 METRICS = ("seconds", "tokens", "runtime", "tests", "routing_errors")
+SERIOUS = ("critical", "serious", "high")
+SEVERITIES = SERIOUS + ("medium", "low", "minor")
 
 
 def require(condition, reason):
@@ -48,6 +50,9 @@ def validate(plan):
         for name, fault in faults.items():
             required(fault, "severity assertion behavior consequence")
             require(text(name) and isinstance(fault.get("mandatory"), bool), "invalid fault")
+            require(fault["severity"] in SEVERITIES, "invalid fault severity")
+            require(fault["severity"] not in SERIOUS or fault["mandatory"],
+                    "material faults require a mandatory guarantee")
     require(len({task["task"] for task in tasks.values()}) == 2, "duplicate task")
 
 
@@ -151,7 +156,7 @@ class Pilot:
                 row["false_failures"].append(name)
             elif verdict == "missed":
                 row["misses"].append(name)
-                if fault["severity"] in ("critical", "serious", "high"):
+                if fault["severity"] in SERIOUS:
                     row["serious_misses"].append(name)
                 if fault["mandatory"]:
                     local = row["scope"] == "local" and row["cause"] != "unknown"
