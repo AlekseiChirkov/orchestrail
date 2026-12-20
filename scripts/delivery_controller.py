@@ -16,6 +16,7 @@ from time import monotonic, time
 from typing import Any
 
 from delivery_closure import Change, accepted_finish, closure_delta
+import testing_candidate
 from testing_policy import verify as verify_testing_policy
 from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
@@ -145,7 +146,7 @@ class Checkpoints:
 
     def testing_policy(self) -> dict | None:
         current = self.lease.read()
-        if current["stage"] != "development" or not current["intent"]:
+        if current["stage"] != "integration" and (current["stage"] != "development" or not current["intent"]):
             raise Blocked("testing policy requires active development")
         return verify_testing_policy(self.binding, current)
 
@@ -247,12 +248,18 @@ class Checkpoints:
 
     def ready_stack(
         self, task: Path, readiness: dict[str, Any], observed: Iterable[Pull],
+        *, testing: dict | None = None,
     ) -> tuple[Entry, ...]:
-        verify_testing_policy(self.binding, self.lease.read())
+        record = self.lease.read()
+        policy = verify_testing_policy(self.binding, record)
+        if record["stage"] != "development" or not record["intent"]:
+            raise Blocked("no active development to accept")
         expected = active_delivery_task(self.binding)
         if task != expected:
             raise Blocked("development selected a different task")
         entries = freeze_ready_stack(self.binding, task, readiness, observed)
+        if policy:
+            testing_candidate.freeze(self.lease, task, readiness, entries, testing or {})
         self.lease.accept("development", {
             "task": str(task), "stack": [asdict(entry) for entry in entries],
             "readiness": readiness,
@@ -311,6 +318,7 @@ class Checkpoints:
     def begin_merge(self, plan: Merge, verified_tree: str) -> None:
         if plan.tree != verified_tree or self.next_merge(plan.target_tip) != plan:
             raise Blocked("independent candidate check does not match the next stack merge")
+        testing_candidate.check(self.lease, plan)
         self.lease.begin("integration", {
             "number": plan.entry.pull.number, "head": plan.entry.pull.head,
             "original_base": plan.entry.pull.base, "destination": plan.entry.target,
@@ -349,10 +357,12 @@ class Checkpoints:
         if plan.entry.pull.base != plan.entry.target and retarget is None:
             raise Blocked("stack PR retarget has no authoritative receipt")
         merge = verify_merge(self.binding.root, plan, authoritative, live_tip)
+        acceptance = testing_candidate.check(self.lease, plan, observed=True)
         final = len(self.stage_evidence("integration")) + 1 == len(self.frozen_stack())
         self.lease.accept(
             "integration", {**asdict(authoritative), "accepted_target": merge,
-                            "observed_target": live_tip, "retarget": retarget},
+                            "observed_target": live_tip, "retarget": retarget,
+                            **({"candidate_digest": acceptance} if acceptance else {})},
             advance=final,
         )
         return merge
@@ -551,7 +561,7 @@ class Checkpoints:
         if record.get("pending_provider_effects") and not reconciling:
             raise Blocked("reconcile the pending provider effect before another request")
         if stage == "integration" and not reconciling:
-            verify_testing_policy(self.binding, record, target_tip)
+            testing_candidate.check(self.lease, plan)
         if target_tip != plan.target_tip:
             raise Blocked("hosted target revision changed since verification")
         original = plan.entry.pull
@@ -832,6 +842,11 @@ class Checkpoints:
                 break
             try:
                 merge = verify_integrated(root, entry, pull, previous, live_tip)
+                acceptance = None
+                if isinstance(record.get("testing_policy"), dict):
+                    restored = self.pending_merge()
+                    verify_merge(root, restored, pull, live_tip)
+                    acceptance = testing_candidate.check(self.lease, restored, observed=True)
             except Blocked as error:
                 gap = f"pull request #{entry.pull.number}: {error}"
                 break
@@ -845,7 +860,8 @@ class Checkpoints:
             final = index == len(pending) - 1
             updated["receipts"].append({"stage": "integration", "intent": intent, "evidence": {
                 **asdict(pull), "accepted_target": merge, "observed_target": live_tip,
-                "retarget": intent.get("retarget"), "external": True}})
+                "retarget": intent.get("retarget"), "external": True,
+                **({"candidate_digest": acceptance} if acceptance else {})}})
             updated.update(intent=None, pending_provider_effects={}, provider_retry_deadlines={})
             if final:
                 updated["stage"] = "finalization"

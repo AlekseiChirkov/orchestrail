@@ -140,6 +140,9 @@ class CandidateTests(unittest.TestCase):
             self.freeze(actor=self.method.author)
         with self.assertRaises(Blocked):
             self.freeze(task_review="")
+        delayed = dict(self.rows, title=dict(self.rows["title"], prerequisites={"display": ["T-02"]}))
+        with self.assertRaises(Blocked):
+            self.freeze(leaves=delayed)
         self.state.write_text(self.state.read_text() + "T-04 | Omitted | atomic-validation: complete\n")
         with self.assertRaises(Blocked):
             self.freeze()
@@ -173,6 +176,10 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaises(Blocked):
             self.call("finish", invocation=token, **report, **self.inputs)
         labels.write_text("expected")
+        with self.assertRaises(Blocked):
+            self.call("reuse", eligible=True, equivalent=True, **self.review, **self.inputs)
+        with self.assertRaises(Blocked):
+            self.call("finish", invocation=token, **report, **self.inputs)
         token = self.call("begin", **self.inputs)["invocation"]
         digest = self.call("finish", invocation=token, **report, **self.inputs)["digest"]
         with self.assertRaises(Blocked):
@@ -182,11 +189,48 @@ class CandidateTests(unittest.TestCase):
 
     def test_reuse(self):
         self.start()
+        for impact in ("uncertain", "affected"):
+            with self.assertRaises(Blocked):
+                self.call("reuse", eligible=True, equivalent=True, impact=impact, **self.inputs, **self.review)
         self.assertEqual(self.approve(), self.approve())
         self.begin()
         self.assertEqual(self.publish()["action"], "merge")
+        with self.assertRaises(Blocked):
+            self.call("begin", **self.inputs)
         self.merge()
         self.assertEqual(self.controller.lease.read()["stage"], "finalization")
+
+    def test_rematerialize(self):
+        self.start()
+        token = self.call("begin", **self.inputs)["invocation"]
+        digest = self.call("finish", invocation=token, native=PASS, complete=True,
+                           exit_code=0, **self.inputs)["digest"]
+        verdict = self.call("review", digest=digest, **self.review)
+        self.repo.git("worktree", "remove", self.inputs["root"])
+        with self.assertRaises(Blocked):
+            self.begin()
+        self.checkout()
+        self.assertEqual(self.call("restore", **self.inputs), verdict)
+        self.begin()
+
+    def test_advanced_target(self):
+        self.start()
+        self.approve()
+        self.repo.git("checkout", "--detach", self.tip)
+        self.repo.write("unrelated", "upstream")
+        self.evidence.commit("unrelated")
+        self.tip = self.repo.git("rev-parse", "HEAD")
+        self.repo.git("update-ref", "refs/remotes/origin/dev", self.tip)
+        self.plan = self.controller.next_merge(self.tip)
+        with self.assertRaises(Blocked):
+            self.begin()
+        with self.assertRaises(Blocked):
+            self.call("begin", **self.inputs)
+        self.repo.git("-C", self.inputs["root"], "merge", "--no-ff", "--no-commit", self.tip)
+        with self.assertRaises(Blocked):
+            self.call("reuse", eligible=True, equivalent=True, **self.review, **self.inputs)
+        self.approve(impact="unaffected")
+        self.begin()
 
     def test_exemption(self):
         self.start(manual=True)
