@@ -1,0 +1,19 @@
+scripts/check-decomposition.py
+  s_a4fb4913291d0c::t_154717cd3ee5d9 698-711
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "41f861a10667aa018aaa6fdabd9bfd4c96218fc0",
+  "prompts": {},
+  "sessions": {
+    "s_a4fb4913291d0c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2937a-b2a7-7943-8e2e-76350fcb9e79",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
