@@ -107,6 +107,27 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(fence=fence), self.delivery(text) as controller:
                 self.assertIsNone(self.child(controller))
 
+    def test_hidden_declarations(self):
+        hidden = f"<!--\n{ON}## Commands\n-->\n"
+        with self.delivery(hidden) as controller:
+            self.assertIsNone(self.child(controller))
+
+    def test_markdown_boundaries(self):
+        for text in (f"<!--\n```\n-->\n{ON}", f"~~~\n<!--\n~~~\n{ON}## Commands\n<!--\n{OFF}## More\n-->\n"):
+            with self.subTest(text=text):
+                try:
+                    with self.delivery(text) as controller:
+                        self.assertIsNotNone(self.child(controller))
+                except Blocked as error:
+                    self.fail(str(error))
+
+    def test_bom(self):
+        with self.subTest(version="v1"), self.delivery("\ufeff" + ON) as controller:
+            self.assertIsNotNone(self.child(controller))
+        with self.subTest(version="v8"), self.assertRaisesRegex(Blocked, "testing"):
+            with self.delivery("\ufeff" + ON.replace("v1", "v8")):
+                self.fail("unsupported testing policy admitted")
+
     def test_owner_reconciliation(self):
         with self.delivery(ON) as controller:
             binding = controller.binding
