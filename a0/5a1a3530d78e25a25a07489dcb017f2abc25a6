@@ -1,0 +1,21 @@
+.ai/tasks/todo/024-composite-branch-model/plan.md
+  s_65cbc7822b0ec3::t_e3afbbe04f1e1f 8
+.ai/tasks/todo/024-composite-branch-model/state.md
+  s_65cbc7822b0ec3::t_559cfe057cf9d7 91,112-114,116-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a05a1a3530d78e25a25a07489dcb017f2abc25a6",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
