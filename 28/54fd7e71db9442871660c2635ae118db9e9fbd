@@ -1,0 +1,19 @@
+scripts/composite_stack.py
+  s_a97c44d13f29e2::t_24c3c564341495 46-47,92-153,164,206-218,234,241-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2854fd7e71db9442871660c2635ae118db9e9fbd",
+  "prompts": {},
+  "sessions": {
+    "s_a97c44d13f29e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29790-9a18-79c0-8ffd-ecaf3cb40d28",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
