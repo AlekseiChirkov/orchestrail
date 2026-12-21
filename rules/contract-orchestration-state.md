@@ -8,8 +8,7 @@ load: on-demand
 Canonical definitions: `contract-checkpoints → ## Helper route`,
 `contract-delta-operations → ## Delta operations` and `contract-delta-policy → ## Operation policy`.
 
-Role packets are built only by the Orchestrator, the stable pack only by `/context-pack`;
-workers never write either.
+Only the Orchestrator builds role packets and writes composite journals. Only `/context-pack` builds stable packs. Workers never write either.
 
 Sub-agents write **only** their own `## Subtask Progress` block and their own code and test
 files. They must not write to:
@@ -28,7 +27,7 @@ shared file, always. Every such case in the pipeline today:
 | `.ai/memory/architecture.md` | `/atomic-execution-finalize` step 1b (Implementer) | the module entries to add or update |
 | `.ai/memory/state.md`, `.ai/project_state.md` | the finalize workflows | the entry line, in the format `contract-state-files` defines |
 | `plan.md` | `/atomic-execution-finalize` step 2 (Implementer: `Status` → `done`) and `/atomic-validation-close` step 2 (Validator: `Status` → `reviewed`) | the T-XX row and its new `Status` value |
-| `plan.md`, the `[composite]` block, `## Integration Issues (T-XX)`, and any D8 fix-sibling directory + row | `/composite-validation` steps 2 and 3, reached from `/atomic-validation-close` step 5 inside the **Validator** | the composite row's new `Status`, the composite block's new field values, the approve/defer list, and — for a D8 sibling — the directory to create with its `description.md`, its `plan.md` row, and its leaf block |
+| `plan.md`, the `[composite]` block, `## Integration Issues (T-XX)`, and any D8 fix-sibling directory + row | `/composite-validation` steps 2 and 3, via a fresh composite reviewer or legacy `/atomic-validation-close` step 5 inside the **Validator** | the composite row's new `Status`, the composite block's new field values, the approve/defer list, and — for a D8 sibling — the directory to create with its `description.md`, its `plan.md` row, and its leaf block |
 
 `plan.md` is named here explicitly, not left to inference: setting the subtask's `Status` is the
 whole job of `/atomic-execution-finalize` step 2 and `/atomic-validation-close` step 2, so without the delta-return route a
@@ -36,12 +35,11 @@ sub-agent would be instructed to do the thing this section forbids. The carve-ou
 `## Subtask Progress` block" does **not** extend to `plan.md` — a composite's rollup row is not
 any single sub-agent's own row.
 
-`/composite-validation` is the third row for the same reason, and it is the widest case:
-the Validator reaches it through `/atomic-validation-close` step 5 when the last child of a composite closes,
-and every state artifact it produces is shared — the composite's own block, `plan.md`, a task-level
-section, and, on a NEEDS WORK verdict, a whole new sibling subtask. None of that is the
-Validator's own row, so none of it is written by the Validator. It returns the deltas; the
-orchestrator applies them, creates the directory, and writes the rows.
+For `per-composite`, the Validator returns the ready signal through child close.
+Only the root dispatches the independent composite reviewer after integration.
+That reviewer returns all shared changes as deltas, including sibling creation.
+On the legacy route the Validator returns the same deltas at child close.
+Only the orchestrator creates the directory and writes the rows.
 
 The active publisher writes immutable records. In sequential `/spec-run`, the assigned
 independent reviewer may write its own draft and immutable record, including for composite

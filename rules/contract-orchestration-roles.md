@@ -20,12 +20,7 @@ Four roles. A role is a context boundary, not a personality.
 
 ### Orchestrator
 
-Owns sequencing, git, and every shared file. Runs Discovery itself (Discovery is cheap in
-context and produces the artifacts every later agent depends on). For each T-XX in
-topological order: creates the branch, spawns the Implementer, spawns the Validator, commits,
-opens the draft PR, updates task-level state, moves on.
-
-Never writes code. Never writes tests. Never merges.
+Runs Discovery, sequences workers and owns Git and shared files. Integrates validated children locally in order. Dispatches a fresh composite reviewer before authorized draft publication. Never writes code or tests, merges PRs or integrates into the base.
 
 ### Arbiter — the context holder
 

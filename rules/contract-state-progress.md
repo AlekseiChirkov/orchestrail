@@ -20,12 +20,10 @@ T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-val
   pr: <canonical GitHub pull request URL or none — orchestrated mode only>
 ```
 
-The five git fields appear only under `/spec-run`; ordinary manual runs omit them and no
-reader may require them. See `contract-git-flow` for how they are produced and `contract-orchestration` for the
-role that writes them.
+Only `/spec-run` writes Git fields. Manual runs omit them.
 
-Under `per-composite`, the root gives the composite the same five Git fields. Record its predecessor, captured base and ordered unique first-parent `commits:` including promotion, merges, repairs and metadata. Use `<sha> merge: <child domain name>` for merges. Record `validated_tip:` as the reviewed full SHA or `none`. Only verified replay sets `restack_delivery:` from `none` to the latest `<old-tip-sha> <new-base-sha> <new-tip-sha>`.
-Children record the latest attempt on the composite base with `pr: none`, ordered commits through its tip and a `tdd: command — <command>` note for RED or pinned tests. On acceptance replace `none` in `merge_commit:` and `merge_base:` with the merge SHA and its first parent. Preserve historical evidence and the dated restack note after replay.
+Under `per-composite`, give composites these fields with ordered unique first-parent `commits:` including promotion, merges (`<sha> merge: <child domain name>`), repairs and metadata. Record `validated_tip:` (reviewed SHA or `none`). Only verified replay changes `restack_delivery:` from `none` to `<old-tip-sha> <new-base-sha> <new-tip-sha>`.
+Children record latest attempts, `pr: none`, ordered commits and `tdd: command — <command>` for RED or pinned. Acceptance replaces `none` in `merge_commit:` and `merge_base:` with merge and first-parent SHAs. Preserve history and dated restack notes.
 
 Status values for atomic-execution / atomic-validation: `not-started` | `in-progress` | `complete` | `blocked` | `skipped` | `failed`.
 Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `n-a` | `failed` — semantics in the `contract-tdd` rule. `pinned` is characterization mode: tests that pin existing behaviour and pass before a behaviour-preserving change; it transitions only to `green`. A block without the field is a pre-TDD task; read it as `not-started` and never error on its absence.
@@ -44,8 +42,6 @@ Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `
 
 ## Key State-File Markers
 
-Markers are read by orchestrators to determine continuation points:
-
 - `## Task Analysis` — written by `/discovery-analyze`.
 - `## Subtask Progress` — written and updated by `/atomic-execution-tests`, `/atomic-execution-implement`, `/atomic-execution-finalize`, `/atomic-validation-check`, `/atomic-validation-propose` (`notes:` only), `/atomic-validation-close`; git fields by `/spec-run` and `/restack`.
 - `## Improvement Proposals (T-XX)` — written by `/atomic-validation-propose`, read by `/execution-finalize` step 5.
@@ -60,8 +56,7 @@ Markers are read by orchestrators to determine continuation points:
 
 ## Status Translation Table
 
-When updating `plan.md` after atomic-execution or atomic-validation completes,
-use this table to translate atomic status → plan.md Status column:
+Translate atomic results into plan statuses:
 
 | Atomic status (## Subtask Progress) | plan.md Status column | When |
 |--------------------------------------|-----------------------|------|

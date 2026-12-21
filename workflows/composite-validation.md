@@ -39,7 +39,7 @@ Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 Invocation: `/composite-validation <path-to-composite-description>`
 Example: `/composite-validation .ai/tasks/todo/task-01-feature/T-04-component/description.md`
 
-Called by: `/atomic-validation-close` (automatically, when the last child of a composite is reviewed) or manually.
+Called by: the independent reviewer dispatched by `/spec-run` after integration for `per-composite`, `/atomic-validation-close` after legacy child close, or manually.
 
 If path is not provided — ask the user and do not continue.
 Composite task directory = parent directory of the provided `description.md`.
@@ -154,6 +154,9 @@ their existing stop route. Under `/spec-run`, include this initialization and su
 result in the composite delta; only the orchestrator persists shared state. Initialize the
 proposed review state before checks without introducing a separate dispatch checkpoint.
 
+For `per-composite`, verify the assigned branch, active children, recorded base and combined tip before and after review.
+Use full-integration scope. Union `git diff --name-only <composite base_commit>..<composite tip> -- .` with machine-selected paths and all active targets, including net reversions. Exclude only verified task metadata and never drop a product path merely because it is under `.ai/`. Stop on an incomplete machine binding.
+
 Resolve the complete integration surface from every active child's `target_files:` and own
 `working_dir:` before selecting command instances; this is ownership resolution, not inspection.
 Capture the machine binding before the checks. Add `--composite-surface` to the command
@@ -201,7 +204,7 @@ never select finding-led integration scope.
 
 1. Read composite `description.md → ## Acceptance Criteria` (these are integration-level criteria — verified AFTER children, against the combined result of all children's work).
 2. Read parent `state.md → ## Solution Design → ### Invariants` and `### Off-limits`.
-3. Collect all `target_files:` from every active child's leaf block in `## Subtask Progress`. Union of all files changed by active children = the integration surface.
+3. Collect all `target_files:` from every active child's leaf block in `## Subtask Progress`. Include them in the integration surface above.
 4. Read the changed files.
 
 Check each integration Acceptance Criterion with executable evidence; mark partial/unmet

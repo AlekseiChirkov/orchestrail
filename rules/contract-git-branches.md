@@ -5,12 +5,7 @@ load: on-demand
 
 # Git Flow Contract
 
-Governs every workflow that creates a branch, writes a commit, or opens a pull request.
-Owners: `/spec-run` (builds the stack) and `/restack` (repairs it). No other workflow performs
-git write operations.
-
-This rule is about *mechanics and safety rails*. Orchestration roles and the escalation
-protocol live in `contract-orchestration`; the test-first cycle lives in `contract-tdd`.
+Apply to every branch, commit and PR. Only `/spec-run` and `/restack` perform stack writes.
 
 ## Preflight (mandatory, before any branch is created)
 
@@ -84,12 +79,6 @@ under `contract-delivery → ## Child handoffs`.
 Goal that distinguishes it (`feat/oauth-token-schema` and `feat/oauth-token-rotation`), not
 with a numeric suffix that mirrors execution order.
 
-**Stack order is not encoded in the branch name.** It lives in `plan.md`, in each subtask's
-`base_branch:` field, and in the stack-position line of every pull request. Naming branches
-after features rather than after their position is what keeps the repository readable to
-someone who has never seen this pipeline.
+Keep order in `plan.md`, `base_branch:` and each PR’s stack position.
 
-**Consequence to state plainly, never hide:** because branch N contains branches 1…N-1, a PR
-cannot be merged into `<base>` without its predecessors. The human chooses the merge
-*strategy* (merge commit / rebase / squash) and *when* to merge; the dependency order is
-fixed by the code itself. Any deviation is recoverable with `/restack`.
+Explain that branch N contains all predecessors and cannot be merged into `<base>` before them. The owner chooses timing and strategy. Any deviation is recoverable with `/restack`.
