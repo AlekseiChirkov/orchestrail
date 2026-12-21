@@ -2,6 +2,7 @@
 """Run offline composite delivery checks with python3 scripts/check-composite-run.py."""
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import hashlib
 import json
@@ -517,6 +518,104 @@ class Journal(unittest.TestCase):
         a['merge'].update(checks='pass', checked_tip=self.sha(), checked_tree=self.sha('HEAD^{tree}'),
                           failed_command=None)
         self.action('record-accepted')
+
+    def test_cleanup_outcome_contract(self) -> None:
+        workflow = ' '.join((SCRIPTS.parent / 'workflows/spec-run.md').read_text().split())
+        self.assertIn('Set the attempt `cleaned` when the child ref no longer exists after the deletion, '
+                      'also after an owner-approved ask; otherwise keep the branch and record the reason once.',
+                      workflow)
+        self.assertIn('Without hook authority require explicit owner approval.', workflow)
+        self.assertIn('Otherwise retain the branch, record `owner-approval-unavailable` once and continue.', workflow)
+
+    def test_verified_child_cleanup(self) -> None:
+        sys.path.insert(0, str(SCRIPTS.parent / 'hooks'))
+        self.addCleanup(sys.path.pop, 0)
+        import git_rails as rails
+
+        a = self.merging()
+        self.passed(a)
+        a.update(stage='accepted', ended_at=self.stamp)
+        merge = a['merge']
+        self.save()
+        ref = 'refs/heads/' + a['branch']
+        command = f"git update-ref -d {ref} {a['tip']}"
+        config = self.repo / 'config'
+        registry = config / 'orchestrail/projects'
+        registry.parent.mkdir(parents=True)
+        registry.write_text(str(self.repo) + '\n')
+        env = dict(self.env, HOME=str(self.repo), XDG_CONFIG_HOME=str(config))
+        context = rails.Context(str(self.repo), (str(self.repo),), env)
+        invocation, = rails.resolve(command, context).invocations
+        request = rails.DeletionRequest((ref,), (a['tip'],), False)
+
+        def check(case, failure=None, cmd=command, rule='R23'):
+            with self.subTest(case=case):
+                event = dict(session_id='fixture', hook_event_name='PreToolUse', tool_name='Bash',
+                             tool_input=dict(command=cmd), cwd=str(self.repo), permission_mode='default')
+                before = self.git('show-ref'), self.file.read_bytes()
+                result = rails.decide(event, env)
+                self.assertEqual(before, (self.git('show-ref'), self.file.read_bytes()))
+                expected = ('ask', 'branch-delete', rule) if failure else ('allow', None, None)
+                self.assertEqual(expected, (result.decision, result.reason_code, result.rule_id))
+                if cmd == command:
+                    self.assertEqual(rails.DeletionVerdict(not failure, failure),
+                                     rails.DELETION_VERIFIER(request, invocation, context))
+
+        check('accepted')
+        invalid = 'unsupported-deletion-form'
+        check('branch', invalid, 'git branch -d ' + a['branch'], 'R22')
+        check('extra flag', invalid, command.replace('-d', '--no-deref -d'))
+        check('missing expected', invalid, command.rsplit(' ', 1)[0])
+        check('wrong expected', 'tip-mismatch', command.replace(a['tip'], self.base))
+        with self.subTest(case='state changed'):
+            self.assertEqual(rails.DeletionVerdict(False, 'state-changed'),
+                             rails.DELETION_VERIFIER(request, replace(invocation, state_changed=True), context))
+        other = str(self.task.parent / 'other')
+        second = self.file.with_name(hashlib.sha256(other.encode()).hexdigest() + '.json')
+        second.write_text(json.dumps(dict(self.doc, task_path=other)))
+        check('duplicate attempt', 'no-matching-attempt')
+        second.write_bytes(self.file.read_bytes())
+        check('wrong task digest', 'composite-journal-unusable')
+        second.write_text('{')
+        check('invalid json', 'composite-journal-unusable')
+        second.unlink()
+        second.symlink_to(self.file)
+        check('symbolic journal', 'composite-journal-unusable')
+        second.unlink()
+        self.file.with_suffix('.tmp').write_text('{')
+        check('ignore temporary files')
+        for obj, key, value, reason in (
+            (a, 'branch', self.branch + '--other', 'no-matching-attempt'),
+            (a, 'stage', 'checks-passed', 'not-accepted'),
+            (a, 'tip', self.base, 'tip-mismatch'),
+            (merge, 'checks', 'fail', 'composite-journal-unusable'),
+            (merge, 'expected_target', a['tip'], 'not-integrated'),
+            (merge, 'tree', self.sha('main^{tree}'), 'not-integrated'),
+            (merge, 'checked_tree', self.sha('main^{tree}'), 'not-integrated'),
+            (merge, 'checked_tip', a['tip'], 'not-integrated'),
+        ):
+            old = obj[key]
+            obj[key] = value
+            self.save()
+            check(key, reason)
+            obj[key] = old
+        self.save()
+        repaired = self.commit('source', 'repaired', 'fix: repair')
+        merge.update(checked_tip=repaired, checked_tree=self.sha('HEAD^{tree}'))
+        self.unit.update(tip=repaired)
+        self.save()
+        check('checked repair')
+        self.git('config', 'orchestrail.protectedBranch', 'feat/*')
+        check('protected', 'protected-or-checked-out')
+        self.git('config', '--unset', 'orchestrail.protectedBranch')
+        self.git('worktree', 'add', 'linked', a['branch'])
+        check('linked checkout', 'protected-or-checked-out')
+        self.git('worktree', 'remove', 'linked')
+        self.git('update-ref', ref, self.base)
+        check('moved child', 'tip-mismatch')
+        self.git('branch', 'alternate', a['tip'])
+        self.git('symbolic-ref', ref, 'refs/heads/alternate')
+        check('symbolic child', invalid)
 
     def test_sequential_resume_and_cleanup(self) -> None:
         for suffix in ('a', 'b'):
