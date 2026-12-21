@@ -1,0 +1,21 @@
+scripts/composite_run.py
+  s_65cbc7822b0ec3::t_477a7a7dffa939 228-238,246,248-249,302-304,311-312,318-340,349,368-369,372-373,412,421,456-457,475
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_6067a1a0f988b1 598-605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9029818f8096e71517b4be3db4a9672830a99d18",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
