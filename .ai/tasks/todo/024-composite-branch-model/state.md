@@ -4,8 +4,8 @@ flow: full
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: in-progress
 - finalization: not-started
 
 ## Task Analysis
@@ -220,7 +220,7 @@ T-07 | Composite reference history | atomic-tests: green | atomic-execution: com
   branch: feat/composite-examples
   base_branch: feat/verified-replay
   base_commit: 41962269c6c134c11d2ce94e01bad10628d1319a
-  commits: 776ec47e8e5852566e4e4bbd0c7dfc93ccf7bc83, 87150eec7ed2cf0d8ee672b96afc432cb28d3dc3, 7135fafdf9eee264a5655cc08845d1276c36f834, 40c84aa9423b32a1653300b3d2bab35898db430f
+  commits: 776ec47e8e5852566e4e4bbd0c7dfc93ccf7bc83, 87150eec7ed2cf0d8ee672b96afc432cb28d3dc3, 7135fafdf9eee264a5655cc08845d1276c36f834, 40c84aa9423b32a1653300b3d2bab35898db430f, ef0e75734bd598ae9a59a758fe952294c5d3f2b7, cb67a0adb13359edd1637dfd251fdcf615c0a017
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/427
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -241,6 +241,66 @@ T-07 | Composite reference history | atomic-tests: green | atomic-execution: com
          verification: review T-07 check none — unavailable
          Full independent review passed. Verified first-parent continuity and both golden histories. Six example tests and 114 branch contract checks passed.
          Draft publication intent for feat/composite-examples at 40c84aa9423b32a1653300b3d2bab35898db430f against feat/verified-replay.
+
+T-08-fix-cleanup-contract | Cleanup contract compatibility | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 28 safety checks and the independent compatibility test passed, including missing authorization and unchanged lease enforcement.
+  target_files: scripts/check-finalization-safety.py, scripts/check-composite-run.py
+  blocker: none
+  branch: fix/cleanup-contract
+  base_branch: feat/composite-examples
+  base_commit: cb67a0adb13359edd1637dfd251fdcf615c0a017
+  commits: 0e079d43c24e941bc9c4ba1a398aa2e27db86f9b, 0fa2f0ce446f4d1b38f0f9e6fbe65ffbc42e9c2a
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/428
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → cleanup compatibility with the real Finalization safety suite
+         tdd: red output — The installed handler differed from the obsolete no-exception stub in SafetyChecks.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Both focused checks and all 28 Finalization safety tests passed.
+         context-packet: validator none — unavailable
+         tdd: test amended — test_generic_verifier_interfaces_are_preserved — verify installed handler, lease identity and missing proof refusal.
+         verification: review T-08-fix-cleanup-contract check none — unavailable
+         Full independent review passed. All 28 safety checks and the independent compatibility test passed, including missing authorization and unchanged lease enforcement.
+         Draft publication intent for fix/cleanup-contract at 0fa2f0ce446f4d1b38f0f9e6fbe65ffbc42e9c2a against feat/composite-examples.
+
+## Execution Report
+
+- T-01: reviewed — Permanent stack order. Resolve membership and inherited dependencies. Project stable order and diagnose cycles. Persist selection and protect state fields. Compare legacy selection and fallback fixtures.
+- T-02: reviewed — Child journal recovery. Validate the complete journal schema. Reconcile attempts with sanitized Git reads. Expose read-only helper commands and action table. Exercise every crash window and manual fallback.
+- T-03: reviewed — Verified child cleanup. Implement exact local deletion proof. Verify denial cases and independent cleanup paths. Align enforcement vocabulary and companion pins. Run hook and inventory regressions.
+- T-04: reviewed — Sequential integration. Wire worker receipts and tracked commits. Integrate reviewed children and rerun merged commands. Reconcile stopped independent reviews and siblings. Publish only the verified unit.
+- T-05: reviewed — Permanent delivery evidence. Use permanent candidates across readiness and cleanup. Verify original first-parent and metadata history. Map enabled testing obligations to candidate membership. Check missing refs and stale evidence.
+- T-06: reviewed — Replay generation verification. Preflight replay eligibility and retain historical evidence. Verify active generation bindings and leased publication. Exercise interrupted publication and post-merge recovery.
+- T-07: reviewed — Composite reference history. Check permanent ancestry and intervening task commits. Rebuild and compare reference fixtures for both models. Document verified sequential operations and recovery. Audit affected source guard dependencies.
+
+- T-08-fix-cleanup-contract: reviewed — Verified the deletion interface and missing journal refusal. The selection checkpoint retains the short lookup key T-08 required by the paired writer.
+
+All seven original assignments were reviewed. No deferred rows or outstanding proposals. Preserve the earlier failure and repair evidence in each progress block.
+
+## Code Review
+### Findings
+1. Finalization interface check still expects the obsolete deletion stub
+    Severity: important. Staging at cb67a0ad exited 1 after the full validator passed. SafetyChecks.test_generic_verifier_interfaces_are_preserved at scripts/check-finalization-safety.py line 240 rejected the approved verifier.
+### Summary
+One important fixture incompatibility requires correction before staging.
+verification: review task review none — unavailable
+
+## Issue List
+### Approved
+1. Finalization interface check still expects the obsolete deletion stub
+    Reason: Verify the authorized exception and retain refusal coverage in the mandatory suite.
+### Deferred
+(none)
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 1
+Created: T-08-fix-cleanup-contract
+
+### Fix Classification
+| Issue | Severity | Gate 1 | Gate 2 | Gate 3 | Gate 4 | Grouping | Branch |
+|---|---|---|---|---|---|---|---|
+| #1 Finalization interface check still expects the obsolete deletion stub | important | pass | pass | pass | pass | shared | T-08-fix-cleanup-contract |
 
 ## Solution Design
 
@@ -303,4 +363,4 @@ In simplicity, reversibility, fit, testability and blast radius order, shared pr
 - AC-54 (REQ-68) [H] With testing enabled two hidden children share one PR position. Missing or duplicate members and stale prefix proof block publication. Disabled testing and legacy candidate selection remain unchanged.
 
 ## Model Selection
-selection-openai: {"decisions":{"T-01":{"confidence":"preliminary","description_sha256":"d11d01ec69b44452a8367cc87b3c2f43490b7720dc12749c1d29a964ba1996c4","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"f6072a5a458a026bee78b066725ec9b1acf5b831ab1af208551e0febaad08c94","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-02":{"confidence":"preliminary","description_sha256":"3e3983d7dde51b6fc662443f89db5a4a4a5b244d425a2f0d9c15818dc7573bb0","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"e7197ec232c8f458ffb741c2676db6c560fdd76b27a4493a5d744852d564ff08","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-03":{"confidence":"preliminary","description_sha256":"a24e56fe8c647c1174b517ed50a6003edfc4158359690ce7ab2af5409d2c9801","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"1875d5fe4ec1797f043e7b1a6af974b3ad25ab0bfd067fa835bad60e2d922d68","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-04":{"confidence":"preliminary","description_sha256":"306defabc32c05b31afb4840beccaa86ae254a1bd3d9934729eeeb204d041053","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"43d47fe6de3cd09fa9b4a80626c12e38bcdc3dcf4ae84a3ac82918abba1685b1","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-05":{"confidence":"preliminary","description_sha256":"9595f7360fb1157153bddefed9099b4433996ae7bbdd358d55b864f95eaf2cc3","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"38a8b3a8aeb3046d50d5838b0f896c9b3ab717fa3ca15b0403f23400247c30a9","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-06":{"confidence":"preliminary","description_sha256":"fb54b793ba26bdd4841a404f995ec336430837eb0528603dde1dae7fa6b2bb1f","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"c9d76a4751a4661e9ced01742c66d24736a3ea06c7ec1c97a3d823ef94cc9216","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-07":{"confidence":"preliminary","description_sha256":"68289a5465e891eb31012531aeb1918c487b2fcdab6c6dae3fd979918757fcca","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"aaa4646a4a67ba094e0e2909e2bf094a88b076f635780a716ec77f899dd3d930","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]}},"provider":"openai","selection":"complete"}
+selection-openai: {"decisions":{"T-01":{"confidence":"preliminary","description_sha256":"d11d01ec69b44452a8367cc87b3c2f43490b7720dc12749c1d29a964ba1996c4","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"f6072a5a458a026bee78b066725ec9b1acf5b831ab1af208551e0febaad08c94","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-02":{"confidence":"preliminary","description_sha256":"3e3983d7dde51b6fc662443f89db5a4a4a5b244d425a2f0d9c15818dc7573bb0","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"e7197ec232c8f458ffb741c2676db6c560fdd76b27a4493a5d744852d564ff08","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-03":{"confidence":"preliminary","description_sha256":"a24e56fe8c647c1174b517ed50a6003edfc4158359690ce7ab2af5409d2c9801","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"1875d5fe4ec1797f043e7b1a6af974b3ad25ab0bfd067fa835bad60e2d922d68","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-04":{"confidence":"preliminary","description_sha256":"306defabc32c05b31afb4840beccaa86ae254a1bd3d9934729eeeb204d041053","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"43d47fe6de3cd09fa9b4a80626c12e38bcdc3dcf4ae84a3ac82918abba1685b1","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-05":{"confidence":"preliminary","description_sha256":"9595f7360fb1157153bddefed9099b4433996ae7bbdd358d55b864f95eaf2cc3","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"38a8b3a8aeb3046d50d5838b0f896c9b3ab717fa3ca15b0403f23400247c30a9","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-06":{"confidence":"preliminary","description_sha256":"fb54b793ba26bdd4841a404f995ec336430837eb0528603dde1dae7fa6b2bb1f","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"c9d76a4751a4661e9ced01742c66d24736a3ea06c7ec1c97a3d823ef94cc9216","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-07":{"confidence":"preliminary","description_sha256":"68289a5465e891eb31012531aeb1918c487b2fcdab6c6dae3fd979918757fcca","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"aaa4646a4a67ba094e0e2909e2bf094a88b076f635780a716ec77f899dd3d930","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]},"T-08":{"confidence":"preliminary","description_sha256":"a4e70202abcccf3acd6af4ab91f708de3b60ff9e3dc86095a061b7d09b9b8d9f","effort":null,"evidence":["Codex Work fresh worker capability","Fresh dispatch and followup in this session"],"kind":"session-default","model":null,"observation_date":"2026-12-21","observed_default":null,"provider":"openai","reasons":["No verified candidate with current support and requested effort","Observed permitted session route"],"route_observation":"Fresh dispatch and followup in this session","row_sha256":"a1627b36f5e286017187ecb80f065ad11d64c96b554008aaf22dfaf7465068e8","status":"selected","unknowns":["verified-effort-support-unconfirmed","inherited-effort","quality-unknown","default-identity-unknown"]}},"provider":"openai","selection":"complete"}
