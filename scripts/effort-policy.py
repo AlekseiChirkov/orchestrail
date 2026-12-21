@@ -241,11 +241,18 @@ def parse_capability(raw):
     lines = raw.decode("utf-8").splitlines()
     heading = "### sub-agent-effort"
     require(lines.count(heading) == 1)
-    start = lines.index(heading) + 1
-    end = next((i for i in range(start, len(lines)) if re.match(r"^#{1,3} ", lines[i])), len(lines))
+    position = lines.index(heading)
+    parent = next((i for i in range(position - 1, -1, -1)
+                   if lines[i].startswith(("# ", "## "))), None)
+    require(parent is not None and lines[parent] == "## Capability records")
+    start = position + 1
+    while start < len(lines) and not lines[start]:
+        start += 1
+    end = next((i for i in range(start, len(lines))
+                if lines[i].startswith(("# ", "## ", "### "))), len(lines))
+    require(end == len(lines) or not lines[end].startswith("### "))
+    require(lines.count("name: sub-agent-effort") == 1)
     section = lines[start:end]
-    while section and not section[0]:
-        section.pop(0)
     split = section.index("")
     record = {}
     for line in section[:split]:
@@ -266,6 +273,7 @@ def parse_capability(raw):
     require(any(line.startswith("Limitations: ") for line in section[split:]))
     attrs = {}
     for line in section[split:]:
+        require(not line.startswith("name: "))
         if line.startswith("sub-agent-effort "):
             key, _, value = line[17:].partition(": ")
             require(key not in attrs)
