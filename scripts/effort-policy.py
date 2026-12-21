@@ -393,9 +393,69 @@ session-unknown session-parameter-absent session-value-absent
 """.split()
 
 
+def pinned_evidence(ref, key):
+    raw = snapshot(ref[key])
+    require(digest(raw) == ref[key + "_sha256"])
+    obj = parse(raw)
+    require(isinstance(obj, dict) and "schema_version" in obj)
+    schema(obj)
+    return obj
+
+
+def unique_entry(entries, **expected):
+    require(isinstance(entries, list) and all(isinstance(row, dict) for row in entries))
+    found = [row for row in entries if all(row.get(k) == v for k, v in expected.items())]
+    require(len(found) == 1)
+    return found[0]
+
+
+def verify_comparison(report, manifest, baseline, candidate):
+    experiment = report.get("experiment_id")
+    require(isinstance(experiment, str) and experiment and experiment == manifest.get("experiment_id"))
+    require(report.get("kind") == "observed" and manifest.get("baseline_variant") == baseline)
+    config = {key: value for key, value in manifest.items() if key != "approval"}
+    canonical = json.dumps(config, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    require(report.get("config_sha256") == digest(canonical.encode()))
+    comparison = unique_entry(report.get("comparisons"), baseline=baseline, candidate=candidate)
+    require(comparison.get("verdict") == "promote")
+    for name in (baseline, candidate):
+        require(unique_entry(report.get("variants"), variant_id=name).get("measured") is True)
+
+
+def qualified_roles(manifest, name, matched, effort):
+    variant = unique_entry(manifest.get("variants"), variant_id=name)
+    require(variant.get("availability") in ("executable", "recorded"))
+    require(variant.get("adapter") == "claude")
+    roles = variant.get("roles")
+    require(isinstance(roles, dict) and roles.keys() == set(ROLES) | {"orchestrator"})
+    models = {}
+    for role in matched:
+        worker = roles[role]
+        require(isinstance(worker, dict) and worker.get("effort") == effort)
+        model = worker.get("model")
+        require(isinstance(model, str) and model.strip())
+        models[role] = model
+    return models
+
+
 def verifies_qualification(rule, req):
-    # A reference alone cannot establish permission to lower effort.
-    return False
+    # Only Claude has a golden-run adapter. A policy pin cannot add another one.
+    identity = req.get("default_model", req["model"])
+    if req["harness"] != "claude" or not identity.startswith("anthropic/"):
+        return False
+    ref = rule["qualification"]
+    baseline, candidate = ref["baseline"], ref["candidate"]
+    try:
+        require(baseline != candidate)
+        report = pinned_evidence(ref, "report")
+        manifest = pinned_evidence(ref, "manifest")
+        verify_comparison(report, manifest, baseline, candidate)
+        matched = rule["match"]["roles"]
+        before = qualified_roles(manifest, baseline, matched, "session-default")
+        after = qualified_roles(manifest, candidate, matched, rule["levels"]["claude"])
+        return before == after and after[req["dispatch"]["role"]] == identity.split("/", 1)[1]
+    except (OSError, Invalid, RecursionError):
+        return False
 
 
 class EffortOrder:
