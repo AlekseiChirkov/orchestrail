@@ -224,8 +224,13 @@ inspect the reported dirty paths and checkpoint. Restore the proven checkpoint
 or attest the exact metadata-only commit and paths. Unrelated changes block resume.
 
 After `/restack` linearizes a composite, retain child records as historical evidence.
-Run `/spec-run` again to verify the replayed base and tip before publishing with
-`/restack --allow-pr`. A ready PR requiring a base change blocks publication.
+A completed local-only replay cannot authorize publication. Trying to publish
+with its receipt alone stops with `replay-publication-not-authorized`.
+
+For a replay started with `--allow-pr` that stops at `replay-verification-required`,
+keep its journal. Resume `/spec-run` and confirm review of the replayed base and tip.
+After review passes, resume `/restack --allow-pr` for that pending replay.
+A ready PR requiring a base change blocks publication.
 
 ---
 

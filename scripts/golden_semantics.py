@@ -647,7 +647,19 @@ class _CommitEvidence:
     def subject(self, sha: str) -> str:
         return str(self.commits[sha]["subject"])
 
-    def reaches(self, descendant: str, ancestor: str) -> bool:
+    def first_parent_range(self, block: _Fact) -> bool:
+        """Require every listed commit, in order, from the recorded branch point."""
+        previous = self.resolve(block.get("base_commit"))
+        commits = self.listed(block)
+        if previous is None or not commits:
+            return False
+        for sha in commits:
+            if self.parents(sha)[:1] != [previous]:
+                return False
+            previous = sha
+        return True
+
+    def reaches(self, descendant: str, ancestor: str, *, first_parent: bool = False) -> bool:
         pending = [descendant]
         seen: set[str] = set()
         while pending:
@@ -656,7 +668,8 @@ class _CommitEvidence:
                 return True
             if sha not in seen:
                 seen.add(sha)
-                pending.extend(self.parents(sha))
+                parents = self.parents(sha)
+                pending.extend(parents[:1] if first_parent else parents)
         return False
 
     def is_test(self, sha: str) -> bool:
@@ -959,8 +972,7 @@ def _branch_stack(
         if (block["base_branch"] != last_branch
                 or (composite_model and graph.refs.get(f"refs/heads/{branch}") != graph.listed(block)[-1])
                 or (composite_model and graph.resolve(block["base_commit"]) != last_commit)
-                or (composite_model and last_commit is not None
-                    and not graph.reaches(graph.listed(block)[-1], last_commit))):
+                or (composite_model and not graph.first_parent_range(block))):
             return _result("failed", "invalid-branch-base", subtask=identifier)
         last_branch = branch
         last_commit = graph.listed(block)[-1]
@@ -1058,11 +1070,13 @@ def _dependency_order(
             ancestor = graph.resolve(leaves[earlier].get("merge_commit"))
             descendant = graph.resolve(leaves[later].get("base_commit"))
         else:
+            if composite_model and not all(graph.first_parent_range(entries[key]) for key in (before, after)):
+                return _result("failed", "chain-commit-order", earlier=earlier, later=later)
             listed = graph.listed(entries[before])
             ancestor = listed[-1] if listed else None
             descendant = graph.resolve(entries[after].get("base_commit"))
         if (ancestor is None or descendant is None
-                or not (graph.reaches(descendant, ancestor) if composite_model else descendant == ancestor)):
+                or not (graph.reaches(descendant, ancestor, first_parent=True) if composite_model else descendant == ancestor)):
             return _result("failed", "chain-commit-order", earlier=earlier, later=later)
     return _result("passed")
 
