@@ -88,7 +88,7 @@ T-03 | Verified child cleanup | atomic-tests: green | atomic-execution: complete
   branch: feat/verified-child-cleanup
   base_branch: feat/child-journal
   base_commit: 8d76d51c8bc32baf435a95dcdbf1af4e895ade46
-  commits: 6c68e1e5a09efc13edb208ecc361aeafc78efca0, b309cbfce6f23c9fb5ec0e7e127c7135727ff100, ab868d3a9a9add4e1fac21691ea23e053812c17f, 2cbd6bb14789e01212630fe726ef6325627000e1
+  commits: 6c68e1e5a09efc13edb208ecc361aeafc78efca0, b309cbfce6f23c9fb5ec0e7e127c7135727ff100, ab868d3a9a9add4e1fac21691ea23e053812c17f, 2cbd6bb14789e01212630fe726ef6325627000e1, 9c912a77bde3dc79772ab26f5abf48c6c07d58e7
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/423
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -109,11 +109,33 @@ T-03 | Verified child cleanup | atomic-tests: green | atomic-execution: complete
          Full independent review passed. Seven focused checks passed, including independent merge proof and nonblocking retention on refusal without retries.
          Draft publication intent for feat/verified-child-cleanup at 2cbd6bb14789e01212630fe726ef6325627000e1 against feat/child-journal.
 
-T-04 | Sequential integration | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
-  target_files: workflows/spec-run.md, workflows/atomic-validation-close.md, workflows/atomic-execution-tests.md, workflows/composite-validation.md, rules/contract-git-publication.md, rules/contract-git-commits.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh
+T-04 | Sequential integration | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: 33 composite tests and 99 contract checks passed, including real controller fallback and unfinished integration after the last child closes.
+  target_files: workflows/spec-run.md, workflows/atomic-validation-close.md, workflows/atomic-execution-tests.md, workflows/composite-validation.md, rules/contract-git-publication.md, rules/contract-git-commits.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh, scripts/composite_review.py, rules/contract-git-branches.md, rules/contract-state-layout.md, rules/contract-state-progress.md, scripts/check-context-pack.py, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
-  notes:
+  branch: feat/child-integration
+  base_branch: feat/verified-child-cleanup
+  base_commit: 9c912a77bde3dc79772ab26f5abf48c6c07d58e7
+  commits: 4e050c5fa901758ec343f5509818ac9af3935d8b, 5072518d0532579e5df7e60c0f9b87320152a4c7, e13ce5418b2efe513ae267a70c7faefccbff58a1, 08c4705f06a6bc740458a10c23e85153d8f71437
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/424
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → tracked child commits, conflicts, stopped independent review and publication boundaries
+         tdd: red output — 28 new shell checks and six Python tests failed before integration wiring. Three related rules exceed the word limit.
+         context-packet: implementer successor none — no-packet
+         tdd: green — 31 Python, 99 contract and 26 context checks passed with instruction budgets and reviewed source pins.
+         context-packet: validator none — unavailable
+         verification: review T-04 check none — unavailable
+         NEEDS WORK. A separate reviewer cannot use leaf-only controller transactions. All-reviewed shortcut skipped pending integrations after interruption.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → exercise real controller fallback and unfinished work
+         tdd: red output — Three failures for separate review recovery and all-reviewed shortcut.
+         tdd: green — 33 composite, 99 contract, 27 controller and 26 context checks passed with guard and budget checks.
+         context-packet: validator none — unavailable
+         verification: review T-04 check none — unavailable
+         Full independent review passed. 33 composite tests and 99 contract checks passed, including real controller fallback and unfinished integration after the last child closes.
+         Draft publication intent for feat/child-integration at 08c4705f06a6bc740458a10c23e85153d8f71437 against feat/verified-child-cleanup.
 
 T-05 | Permanent delivery evidence | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned
