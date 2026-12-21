@@ -35,7 +35,7 @@ with explicit state on disk. The AI assistant is constrained by:
 | Re-running a single step requires guesswork          | Child workflows callable directly; `## Guard` checks |
 | Tests get written after the code, describing what was built instead of what was required | `/atomic-execution-tests` writes failing tests from Acceptance Criteria before `/atomic-execution-implement`; the RED set is frozen during implementation |
 | One long session runs out of context halfway through a task    | `/spec-run` gives each subtask a fresh, narrowly-scoped agent; a long-lived Arbiter holds the project context the sub-agents deliberately lack |
-| A finished task lands as one giant unreviewable diff            | One stacked branch and one pull request per subtask, each reviewable on its own |
+| A finished task lands as one giant unreviewable diff            | One stacked branch and one pull request per permanent stack entry, each reviewable on its own |
 | Tasks that should be split into pieces get done as one big mess | `/discovery-decompose` enforces 3–15 steps, ≤8 subtasks  |
 
 ### How the pieces fit together
@@ -734,13 +734,20 @@ Run the full validator and deployment separately.
   `/atomic-execution-implement` (GREEN). The failing tests are a frozen contract, not a draft. Non-testable
   work passes an explicit, recorded gate. Contract: `rules/contract-tdd.md`.
 - **Orchestrated mode** — `/spec-run` runs a whole spec with context-bounded sub-agents, one
-  stacked branch per subtask, strictly sequential. Contracts: `rules/contract-orchestration.md`,
+  stacked branch per permanent unit, strictly sequential. Contracts: `rules/contract-orchestration.md`,
   `rules/contract-git-flow.md`. With `--repo <directory>=<base-branch>` flags one shared spec runs
   across several git repositories under a project root that is not itself a repository,
   one stack per repository (`rules/contract-git-flow.md → ## Multi-repository runs`). It never
   merges a PR or pushes to the base branch. Tracked `.ai/`
   knowledge and state follow repository policy; untracked consumer state stays local unless
   the user explicitly authorizes tracking it.
+- **Composite delivery** — fresh single-repository runs use `per-composite`. A top-level
+  leaf or a composite occupies one permanent stack position. Children start from the
+  current composite tip and merge locally in sequence. Only permanent branches can
+  receive PRs with `--allow-pr`. Existing branched tasks and multiple repositories
+  retain `per-leaf`. For a fresh task, a cycle caused by grouping can also select
+  `per-leaf` before work begins. Resume with the original flags and preserve the journal
+  and recorded branch points. See the [recovery guide](SPEC-RUN-QUICKSTART.md#if-it-is-interrupted).
 - **Continue, never restart** — read `state.md` first, resume from last completed step.
 - **Wait for user on ambiguity** — present 2–3 options with trade-offs.
 - **Trust mechanism** — trivial → execute autonomously; non-trivial → stop and ask.
@@ -1073,11 +1080,11 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 | `adr-new.md`                    | Write an ADR at the moment the decision exists, from a task directory or a bare decision. `--provisional` records a Discovery decision before the task finishes; `/validation-finalize` promotes it instead of writing a second record. |
 | `context-pack.md`               | Build or check `.ai/context-pack.md` from six stable sources per present knowledge layer. Reuse requires content-hash verification. Role packets add task context under the packet contract. |
 | `retro.md`                      | The only reader of the run log. Aggregates runs across projects and reports what to change in the workflows, with the evidence each finding rests on. |
-| `spec-run.md`                   | Orchestrator: one spec → stacked branch per subtask → review-ready PRs, via context-bounded sub-agents. |
+| `spec-run.md`                   | Orchestrator: one spec → stacked branch per permanent unit → review-ready PRs, via context-bounded sub-agents. |
 | `deliver-spec.md`               | One-invocation delivery: draft review, validated stack, integration, Finalization and closure publication with existing session access. |
 | `restack.md`                    | Replay the branch stack after the human merges part of it — works with merge, rebase, or squash. |
 | `validation-classify-fixes.md`          | Validation step 4a: classify fixes into shared vs dedicated branches using the quick-flow gate. |
-| `composite-validation.md` | Integration validation for a Type 2 composite, after every child is individually reviewed. Triggered by `atomic-validation-close` when the last child closes. |
+| `composite-validation.md` | Integration validation for a Type 2 composite, after every child is individually reviewed. The root starts review after local integration in `per-composite`. The last child close triggers it in `per-leaf`. |
 | `onboard-legacy-project.md`     | One-time: analyze an existing codebase and fill every `.ai/` file so later phases start from context instead of re-reading the code. Run after `scripts/setup-new-project.sh`. |
 | `suggest-commit-message.md`     | Utility: copy-ready commit message for the current changes (session context by default, git with a flag). |
 | `suggest-pr-description.md`     | Utility: copy-ready PR description — summary, how it works, how to test. |

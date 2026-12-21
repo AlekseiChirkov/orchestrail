@@ -5070,7 +5070,7 @@
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_report.py": "d2e875ca12efcaf974ee622702f3d68524d439027f8c34f682adba2758200365",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "scripts/usage_telemetry_outcomes.py": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17",
       "tests/golden/doubles/claude": "d0206bc447b489f7ccc2c739f5ae7e24450810116e4183c6695793f9c0b5a401"
@@ -5095,7 +5095,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5118,7 +5118,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5141,7 +5141,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5164,7 +5164,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5187,7 +5187,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5210,7 +5210,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5233,7 +5233,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5256,7 +5256,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5279,7 +5279,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f"
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
   },
@@ -5301,7 +5301,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5324,7 +5324,7 @@
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "tests/golden/doubles/attempt-fixture.py": "1f2424e79f1b3afa4d75f7f6693aa19d5bdf3132ca60593cc688ef28f74bbe17"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"
@@ -5371,7 +5371,7 @@
       "scripts/golden_cases.py": "660674378789fcbcf2395d3835e37006eacae72cd77e874b87dcf3823feb2ea3",
       "scripts/golden_hidden.py": "7daa7029c902e49ec358c7d792011841ff1b7fd74109d2f0b46ca53c120e661a",
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
-      "scripts/golden_semantics.py": "0cda0243d08883916dfa0c74d8e5c17251f836a54a3c79442c4036a66fd5a45f",
+      "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9"
     },
     "inventory_sha256": "ec602267ff6091e7609af4888e89378bbec2430a19a46943ae7ddc44eaa34eee"

@@ -70,7 +70,9 @@ appears in a rule.
 | **Class A** | Missing context — the answer exists in project artifacts; the Arbiter resolves it. |
 | **Class B** | Missing intent — only the human may decide; harvested into `## Open Questions (batch)` during Discovery. |
 | **Batch gate** | The one planned stop of `/spec-run`: all class-B questions presented at once, before the first branch. |
-| **Stack** | Subtask branches chained in dependency order; branch N is cut from the tip of N-1 after N-1 is `reviewed`. A multi-repository run keeps one stack per repository. |
+| **Stack** | Permanent branches in dependency order. Each starts at its reviewed predecessor's tip. A multi-repository run keeps one stack per repository. |
+| **Branch model** | `per-composite` gives each top-level leaf and composite a permanent branch and one potential PR. Children integrate locally in sequence. In `per-leaf`, each leaf owns a branch and composites are containers. |
+| **Child attempt** | A temporary branch from the current composite tip. The journal records its base, tip, two-parent merge, checks and cleanup. Accepted history remains evidence after ref removal. |
 | **Multi-repository run** | A `/spec-run` whose project root holds the shared `.ai/` but is not a git repository; its code lives in declared git repositories directly under that root. |
 | **Repository set** | The repositories a multi-repository run declares with `--repo <directory>=<base-branch>`, recorded in task `state.md → ## Repositories`. |
 | **Cross-repository dependency** | A `Depends On` edge between leaves of different repositories: an ordering, merge and deployment fact, never a git base. |

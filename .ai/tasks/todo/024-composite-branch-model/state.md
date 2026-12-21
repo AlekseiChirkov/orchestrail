@@ -175,7 +175,7 @@ T-06 | Replay generation verification | atomic-tests: green | atomic-execution: 
   branch: feat/verified-replay
   base_branch: feat/permanent-delivery
   base_commit: 93e7161fa314def61b643b3306cea229c79fc418
-  commits: 5aea6afcf9338b10bf8a7006758b174780fff576, 01cc58ff639e2300c14386c4e7850aa9375495a4, 445aa48aa9db49ff7576c90f3a9f66ce2b52f2f2, c2a966c627741224711319635f984ae238983633, 29b89464680741cc1917f1491855096028aae029, 5069b370ded767c42988625476020bb6c901fe4b, 653fdf5f5fc932dc73107b30f8514f6864044198, 224919b7e75d55df91d62e83787dc90ad6763464
+  commits: 5aea6afcf9338b10bf8a7006758b174780fff576, 01cc58ff639e2300c14386c4e7850aa9375495a4, 445aa48aa9db49ff7576c90f3a9f66ce2b52f2f2, c2a966c627741224711319635f984ae238983633, 29b89464680741cc1917f1491855096028aae029, 5069b370ded767c42988625476020bb6c901fe4b, 653fdf5f5fc932dc73107b30f8514f6864044198, 224919b7e75d55df91d62e83787dc90ad6763464, 41962269c6c134c11d2ce94e01bad10628d1319a
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/426
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -213,11 +213,34 @@ T-06 | Replay generation verification | atomic-tests: green | atomic-execution: 
          Full independent review passed. Independent checks verified both partial and full pruning, stale evidence refusals and interrupted publication recovery.
          Draft publication intent for feat/verified-replay at 224919b7e75d55df91d62e83787dc90ad6763464 against feat/permanent-delivery.
 
-T-07 | Composite reference history | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
-  target_files: scripts/golden_semantics.py, scripts/check-composite-run.py, scripts/README.md, docs/USAGE.md, docs/SPEC-RUN-QUICKSTART.md, docs/PIPELINE.md, .ai/principles/domain.md, tests/fixtures/validator-runtime/source_guard_exceptions.json
+T-07 | Composite reference history | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Verified first-parent continuity and both golden histories. Six example tests and 114 branch contract checks passed.
+  target_files: scripts/golden_semantics.py, scripts/check-composite-run.py, scripts/README.md, docs/USAGE.md, docs/SPEC-RUN-QUICKSTART.md, docs/PIPELINE.md, .ai/principles/domain.md, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/expected/composite/spec-run/tracked/projection.json, tests/expected/composite/spec-run/tracked/review.json, tests/golden/cases/composite/reference/spec-run/tracked/case.json, tests/golden/cases/composite/reference/spec-run/tracked/history.json, tests/golden/cases/composite/reference/spec-run/tracked/state.md, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
-  notes:
+  branch: feat/composite-examples
+  base_branch: feat/verified-replay
+  base_commit: 41962269c6c134c11d2ce94e01bad10628d1319a
+  commits: 776ec47e8e5852566e4e4bbd0c7dfc93ccf7bc83, 87150eec7ed2cf0d8ee672b96afc432cb28d3dc3, 7135fafdf9eee264a5655cc08845d1276c36f834, 40c84aa9423b32a1653300b3d2bab35898db430f
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/427
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → tracked sibling bases, reviewed reference histories, merge proof and guidance
+         tdd: red output — Four CompositeExamples tests produced 12 failures for tracked ancestry, invalid history, missing projections and guides.
+         context-packet: implementer successor none — no-packet
+         tdd: green — 50 composite tests, 114 contract and 63 guard and inventory tests passed. Both offline golden comparisons matched.
+         context-packet: validator none — unavailable
+         verification: review T-07 check none — unavailable
+         NEEDS WORK. A permanent leaf predecessor reachable only through the second parent passed golden checks.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → cover permanent first-parent continuity and replay limits
+         tdd: red output — Second-parent and omitted commit cases passed incorrectly and quickstart lacked local publication warning.
+         tdd: green — Six example tests, both golden comparisons, 114 branch and 63 guard and inventory checks passed.
+         context-packet: validator none — unavailable
+         tdd: test amended — golden semantics pins — bind existing fixtures to the reviewed first-parent checks.
+         verification: review T-07 check none — unavailable
+         Full independent review passed. Verified first-parent continuity and both golden histories. Six example tests and 114 branch contract checks passed.
+         Draft publication intent for feat/composite-examples at 40c84aa9423b32a1653300b3d2bab35898db430f against feat/verified-replay.
 
 ## Solution Design
 

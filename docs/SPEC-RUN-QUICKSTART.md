@@ -85,10 +85,10 @@ Without `--allow-pr`, no `git push` and no `gh` command runs at any point.
 | 1 | Discovery (`discovery-analyze` → `discovery-decompose` → `discovery-design` → `discovery-finalize`), autonomous. The Arbiter is spawned here and kept alive for the whole run. **→ the batch gate, see below** |
 | 2 | `/discovery-select-model` in bulk mode recommends from the local catalog and updates optional `Model (Claude)` / `Model (Codex)` columns in `plan.md` |
 | 3 | Resolve execution order and print the branch stack before touching anything |
-| 4 | Per subtask: cut the branch → Implementer writes RED tests → **orchestrator commits `test:`** → same agent implements GREEN → orchestrator commits `feat:` → a **separate** Validator reviews → draft PR |
+| 4 | For each leaf, cut the branch → Implementer writes RED tests → **orchestrator commits `test:`** → same agent implements GREEN → orchestrator commits `feat:` → a **separate** Validator reviews → integrate temporary children locally or prepare a permanent draft PR with `--allow-pr` |
 | 5 | Task-level validation on the stack tip (`/validation`) |
 | 6 | Fix-tasks, if the review produced any — grouped into shared or dedicated branches |
-| 7 | All draft PRs promoted to ready for review, in stack order |
+| 7 | Verified permanent draft PRs promoted to ready for review, in stack order |
 | 8 | Final report: branches, commits, tests, PRs, merge order |
 
 Execution is strictly sequential — one subtask at a time. Sub-agents exist to bound context,
@@ -150,7 +150,14 @@ Not planned stops — each means something needs your decision:
 
 ## What you get
 
-A stack, each branch cut from the tip of the previous one:
+Fresh single-repository runs use `per-composite`. For example, if the parser and
+formatter belong to `feat/money-amounts`, the root merges `feat/money-amounts--parse`
+locally before starting `feat/money-amounts--format` from the new tip. The composite
+receives one independent review and, with `--allow-pr`, one PR. Temporary branches
+stay local. Legacy branched tasks, multi-repository tasks and fresh tasks where
+grouping would introduce a cycle use `per-leaf`.
+
+Each permanent branch starts at the previous reviewed tip:
 
 ```
 main
@@ -159,7 +166,7 @@ main
         └── feat/oauth-login-route  PR #143 ready
 ```
 
-Per subtask, at least two commits: `test:` with the failing tests, then `feat:` with the
+Each testable leaf normally adds at least two commits, `test:` with the failing tests, then `feat:` with the
 implementation. The separate RED commit is the reviewable evidence that the tests came first.
 When the test-level gate returned `none`, there is one implementation commit and the
 justification lives in `state.md`.
@@ -173,8 +180,10 @@ Stage explicit paths, including intentional tracked knowledge updates when appli
 
 ## Merging, and `/restack`
 
-**You merge. The orchestrator never does** — it never merges a PR, never pushes to the base
-branch, never deletes a branch, never force-pushes outside `/restack`.
+**You merge the pull requests.** The orchestrator never pushes to the base
+branch and never force-pushes outside `/restack`. Local cleanup of an accepted child
+requires the verified journal and a matching ref. Text-only enforcement requires
+owner approval. A retained child branch remains outside the delivery stack.
 
 Because branch N contains branches 1…N-1, merge them bottom-up. Any strategy is fine —
 merge commit, rebase, or squash. After a rebase or squash merge, replay what is left:
@@ -204,9 +213,24 @@ Re-run the same command with the same flags:
 /spec-run .ai/specs/01-add-oauth.md --allow-pr
 ```
 
-Step 0 reads `state.md`, checks each recorded branch still matches its recorded commits, and
-resumes at the first incomplete subtask. If a branch moved underneath the recorded state —
-someone worked on it by hand — it stops and says so rather than building on an unknown base.
+Step 0 checks permanent branches and reconciles the current attempt against the
+journal. An accepted child may already have lost its temporary ref. Keep the
+journal and both branches on a failed check. A failed post-merge command leaves
+the merge in place. After fixing the cause and committing the cleared blocker,
+resume to rerun the checks. A merge conflict instead aborts the merge. Commit
+the clearance on the composite and merge its tip into the child to resolve the
+conflict before resuming child validation. If a tracked record was interrupted,
+inspect the reported dirty paths and checkpoint. Restore the proven checkpoint
+or attest the exact metadata-only commit and paths. Unrelated changes block resume.
+
+After `/restack` linearizes a composite, retain child records as historical evidence.
+A completed local-only replay cannot authorize publication. Trying to publish
+with its receipt alone stops with `replay-publication-not-authorized`.
+
+For a replay started with `--allow-pr` that stops at `replay-verification-required`,
+keep its journal. Resume `/spec-run` and confirm review of the replayed base and tip.
+After review passes, resume `/restack --allow-pr` for that pending replay.
+A ready PR requiring a base change blocks publication.
 
 ---
 

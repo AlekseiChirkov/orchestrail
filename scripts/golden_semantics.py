@@ -647,7 +647,19 @@ class _CommitEvidence:
     def subject(self, sha: str) -> str:
         return str(self.commits[sha]["subject"])
 
-    def reaches(self, descendant: str, ancestor: str) -> bool:
+    def first_parent_range(self, block: _Fact) -> bool:
+        """Require every listed commit, in order, from the recorded branch point."""
+        previous = self.resolve(block.get("base_commit"))
+        commits = self.listed(block)
+        if previous is None or not commits:
+            return False
+        for sha in commits:
+            if self.parents(sha)[:1] != [previous]:
+                return False
+            previous = sha
+        return True
+
+    def reaches(self, descendant: str, ancestor: str, *, first_parent: bool = False) -> bool:
         pending = [descendant]
         seen: set[str] = set()
         while pending:
@@ -656,7 +668,8 @@ class _CommitEvidence:
                 return True
             if sha not in seen:
                 seen.add(sha)
-                pending.extend(self.parents(sha))
+                parents = self.parents(sha)
+                pending.extend(parents[:1] if first_parent else parents)
         return False
 
     def is_test(self, sha: str) -> bool:
@@ -952,13 +965,14 @@ def _branch_stack(
                 or not graph.listed(block)):
             return _result("failed", "invalid-branch-evidence", subtask=identifier)
     last_branch = "main"
-    last_commit = None
+    last_commit = graph.resolve(facts.get("seed_commit") or graph.refs.get("refs/heads/main"))
     for identifier in stack:
         block = blocks[identifier]
         branch = str(block["branch"])
         if (block["base_branch"] != last_branch
-                or (composite_model and f"refs/heads/{branch}" not in graph.refs)
-                or (composite_model and last_commit is not None and graph.resolve(block["base_commit"]) != last_commit)):
+                or (composite_model and graph.refs.get(f"refs/heads/{branch}") != graph.listed(block)[-1])
+                or (composite_model and graph.resolve(block["base_commit"]) != last_commit)
+                or (composite_model and not graph.first_parent_range(block))):
             return _result("failed", "invalid-branch-base", subtask=identifier)
         last_branch = branch
         last_commit = graph.listed(block)[-1]
@@ -969,32 +983,46 @@ def _branch_stack(
             return _result("failed", "invalid-composite-children")
         for identifier, block in composites.items():
             children = {child: leaf for child, leaf in leaves.items() if owners.get(child) == identifier}
-            invalid = _composite_merges(block, children, graph)
+            invalid = _composite_merges(block, children, graph, str(facts.get("task_directory", "")))
             if invalid is not None:
                 return _result("failed", "invalid-composite-merge", subtask=identifier, detail=invalid)
     return _result("passed")
 
 
-def _composite_merges(composite: _Fact, children: _Blocks, graph: _CommitEvidence) -> str | None:
-    listed = graph.listed(composite)
-    start = graph.resolve(composite["base_commit"])
-    for sha in listed:
-        if len(graph.parents(sha)) > 1 or _MERGE_SUBJECT.fullmatch(graph.subject(sha)):
-            break
-        start = sha
-    merges = {name: graph.resolve(child.get("merge_commit")) for name, child in children.items()}
-    bases = {name: graph.resolve(child["base_commit"]) for name, child in children.items()}
-    if sum(base == start for base in bases.values()) != 1:
-        return "exactly one child must start at the composite tip"
-    for name, child in children.items():
-        base = bases[name]
-        merge = merges[name]
-        other_merges = {value for other, value in merges.items() if other != name}
-        if (child["base_branch"] != composite["branch"] or base not in other_merges | {start}
-                or merge is None or graph.parents(merge) != [base, graph.listed(child)[-1]]
-                or not graph.reaches(listed[-1], merge) or not _MERGE_SUBJECT.fullmatch(graph.subject(merge))):
-            return name
-    return None
+def _composite_merges(
+    composite: _Fact, children: _Blocks, graph: _CommitEvidence, task: str,
+) -> str | None:
+    """Walk the recorded first-parent range, including promotion and acceptance records."""
+    merges = {graph.resolve(child.get("merge_commit")): child for child in children.values()}
+    if not children or None in merges or len(merges) != len(children):
+        return "missing or duplicate child merge"
+    tip = graph.resolve(composite["base_commit"])
+    seen = 0
+    previous_merge = False
+    for sha in graph.listed(composite):
+        parents = graph.parents(sha)
+        if not parents or parents[0] != tip:
+            return "disconnected composite history"
+        child = merges.get(sha)
+        if child is not None:
+            branch = str(child["branch"])
+            subject = f"Merge branch '{branch}' into {composite['branch']}"
+            if (child.get("pr") != "none" or child["base_branch"] != composite["branch"]
+                    or graph.resolve(child["base_commit"]) != tip or graph.subject(sha) != subject
+                    or parents[1:] != [graph.listed(child)[-1]]
+                    or parents[1] == parents[0] or not graph.reaches(parents[1], parents[0])):
+                return branch
+            seen += 1
+        elif len(parents) != 1 or _MERGE_SUBJECT.fullmatch(graph.subject(sha)):
+            return "unlisted child merge"
+        elif 0 < seen < len(children):
+            paths = cast(list[str], graph.commits[sha]["changed_paths"])
+            allowed = {f"{task}/state.md", f"{task}/plan.md"}
+            if not previous_merge or not paths or not set(paths) <= allowed:
+                return "invalid acceptance record"
+        previous_merge = child is not None
+        tip = sha
+    return None if seen == len(children) else "missing child merge"
 
 
 def _completion_order(pairs: list[tuple[str, str]], events: list[_Fact]) -> _Assertion:
@@ -1042,11 +1070,13 @@ def _dependency_order(
             ancestor = graph.resolve(leaves[earlier].get("merge_commit"))
             descendant = graph.resolve(leaves[later].get("base_commit"))
         else:
+            if composite_model and not all(graph.first_parent_range(entries[key]) for key in (before, after)):
+                return _result("failed", "chain-commit-order", earlier=earlier, later=later)
             listed = graph.listed(entries[before])
             ancestor = listed[-1] if listed else None
             descendant = graph.resolve(entries[after].get("base_commit"))
         if (ancestor is None or descendant is None
-                or not (graph.reaches(descendant, ancestor) if composite_model else descendant == ancestor)):
+                or not (graph.reaches(descendant, ancestor, first_parent=True) if composite_model else descendant == ancestor)):
             return _result("failed", "chain-commit-order", earlier=earlier, later=later)
     return _result("passed")
 
