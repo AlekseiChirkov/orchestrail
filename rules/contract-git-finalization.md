@@ -36,7 +36,7 @@ define recovery: recovery packs, recovery commands, local deletion and recorded 
 fields stay bound to them.
 
 This narrow verified exception takes precedence over the deletion and unverified-lease
-fallback rows below. The planned temporary child-branch exception is a separate feature.
+fallback rows. Temporary child cleanup has separate authority under `/spec-run`.
 Original Git audit-field ownership remains with `/spec-run` and `/restack`.
 
 ## Finalization record

@@ -18,7 +18,9 @@ import fnmatch
 import hashlib
 import json
 import os
+from pathlib import Path
 import posixpath
+import runpy
 import re
 import signal
 import stat
@@ -3157,14 +3159,99 @@ DeletionVerifier = Callable[[DeletionRequest, Invocation, Context], DeletionVerd
 
 
 def no_exception_verifier(request: DeletionRequest, invocation: Invocation, context: Context) -> DeletionVerdict:
-    """The verifier used until temporary child-branch deletions can be proven: none is."""
+    """Compatibility verifier for callers that permit no deletion exception."""
     return DeletionVerdict(False, 'no branch-deletion exception is implemented')
 
 
-# Branch deletion calls this name at decision time, so a replacement verifier keeps the interface.
-# It may be called after an earlier part of the command changed state; a replacement that reads
-# repository state checks state_changed(invocation) first.
-DELETION_VERIFIER: DeletionVerifier = no_exception_verifier
+def composite_attempt(common: Path, branch: str) -> tuple[str, dict] | None:
+    """Every journal must be usable, including those without a matching child."""
+    directory = common / 'orchestrail-composite'
+    if not common.is_absolute() or directory.resolve(strict=True) != directory:
+        raise ValueError('journal directory')
+    # Load the deployed reader by absolute path, without importing from the event checkout.
+    reader = Path(__file__).resolve().parents[1] / 'scripts/composite_run.py'
+    if not reader.is_file() or reader.resolve() != reader:
+        raise ValueError('journal reader')
+    load_journal = runpy.run_path(str(reader))['load_journal']
+    matches = []
+    for path in directory.iterdir():
+        if not re.fullmatch(r'[0-9a-f]{64}\.json', path.name):
+            continue
+        for unit in load_journal(path, common)['composites']:
+            for child in unit['children']:
+                for attempt in child['attempts']:
+                    if attempt['branch'] == branch:
+                        matches.append((unit['branch'], attempt))
+    return matches[0] if len(matches) == 1 else None
+
+
+def integrated_child(parent: str, attempt: dict, invocation: Invocation, context: Context) -> bool:
+    """Match both the original merge and any later checked repair on the same first-parent path."""
+    merge = attempt['merge']
+    head = branch_tip(parent, invocation, context)
+    if not head or merge['checks'] != 'pass':
+        return False
+    history = read_git(['--no-replace-objects', 'log', '--first-parent', '--no-show-signature',
+                        '--no-notes', '--format=%H %T %P', head, '^' + merge['expected_target'], '--'],
+                       invocation.directory, context.environ)
+    if history.returncode or not history.stdout.startswith(head + ' '):
+        return False
+    checked = False
+    for line in history.stdout.splitlines():
+        fields = line.split()
+        if len(fields) < 2:
+            return False
+        commit, tree, *parents = fields
+        if commit == merge['checked_tip']:
+            checked = tree == merge['checked_tree']
+        if commit == merge['commit']:
+            return checked and tree == merge['tree'] and parents == [merge['expected_target'], attempt['tip']]
+    return False
+
+
+def composite_deletion(request: DeletionRequest, invocation: Invocation, context: Context) -> DeletionVerdict:
+    """Grant only an exact compare-and-delete of a direct, accepted temporary branch."""
+    unsupported = DeletionVerdict(False, 'unsupported-deletion-form')
+    if (invocation.program != 'git' or invocation.global_options or invocation.subcommand != 'update-ref'
+            or len(invocation.argv) != 3 or invocation.argv[0] != '-d'):
+        return unsupported
+    _, ref, expected = invocation.argv
+    branch = ref.removeprefix(BRANCH_PREFIX)
+    if (branch == ref or not valid_branch_name(branch) or not JOURNAL_SHA.fullmatch(expected)
+            or request != DeletionRequest((ref,), (expected,), False)):
+        return unsupported
+    if state_changed(invocation):
+        return DeletionVerdict(False, 'state-changed')
+    context = replace(context, environ=dict(context.environ, GIT_NO_REPLACE_OBJECTS='1',
+                                            GIT_GRAFT_FILE=os.devnull, GIT_NO_LAZY_FETCH='1',
+                                            GIT_ALLOW_PROTOCOL=''))
+    if symbolic_target(ref, invocation, context) != ref:
+        return unsupported
+    try:
+        if not invocation.common_dir:
+            raise ValueError('missing common directory')
+        match = composite_attempt(Path(invocation.common_dir), branch)
+    except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError, SyntaxError):
+        return DeletionVerdict(False, 'composite-journal-unusable')
+    if match is None:
+        return DeletionVerdict(False, 'no-matching-attempt')
+    parent, attempt = match
+    if attempt['stage'] != 'accepted' or not attempt['merge']['commit']:
+        return DeletionVerdict(False, 'not-accepted')
+    if expected != attempt['tip'] or expected != branch_tip(branch, invocation, context):
+        return DeletionVerdict(False, 'tip-mismatch')
+    if not integrated_child(parent, attempt, invocation, context):
+        return DeletionVerdict(False, 'not-integrated')
+    patterns = local_protected_branches(invocation, context)
+    worktrees = read_git(['worktree', 'list', '--porcelain', '-z'], invocation.directory, context.environ)
+    if (not patterns or is_protected(ref, patterns) or worktrees.returncode
+            or not worktrees.stdout.startswith('worktree ') or not worktrees.stdout.endswith('\0\0')
+            or 'branch ' + ref in worktrees.stdout.split('\0')):
+        return DeletionVerdict(False, 'protected-or-checked-out')
+    return DeletionVerdict(True)
+
+
+DELETION_VERIFIER: DeletionVerifier = composite_deletion
 
 
 def excepted(request: DeletionRequest, invocation: Invocation, context: Context) -> bool:

@@ -671,7 +671,7 @@ tip, protection and worktree checks, and with the required Git authority, use
 require explicit owner approval. Otherwise retain the branch, record
 `owner-approval-unavailable` once and continue. Set `cleanup.worktree_removed` false,
 `branch_deleted` to verified absence and `failure` to the retention reason or null.
-Only verified absence without failure permits cleaned.
+Set the attempt `cleaned` when the child ref no longer exists after the deletion, also after an owner-approved ask; otherwise keep the branch and record the reason once.
 
 ### Worker loop
 
