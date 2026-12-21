@@ -490,6 +490,67 @@ class Journal(unittest.TestCase):
         finally:
             self.state.write_bytes(state)
 
+    def test_independent_review_uses_verified_private_deltas_on_both_routes(self) -> None:
+        fixture = runpy.run_path(str(SCRIPTS / 'check-controller-step.py'))['ControllerRenderingTests']()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.configure('review')
+        work = fixture.fixture
+        leaf = fixture.document(fixture.attempt_command('validator'))
+        self.assertEqual('T-01.validator.1', leaf['attempt_id'])
+        refused = work.command('attempt', '--work', str(work.work), '--task', str(work.task),
+                               '--leaf', 'T-02', '--role', 'validator')
+        self.assertEqual(1, refused.returncode)
+        self.assertIn(b'block-invalid', refused.stdout + refused.stderr)
+
+        private = work.work / '.git/orchestrail-review-recovery/reviewer'
+        private.mkdir(mode=0o700, parents=True)
+        evidence = private / 'review.json'
+        state = work.state.read_bytes()
+        after = state.replace(b'integration-validation: in-progress', b'integration-validation: complete')
+        self.assertNotEqual(state, after)
+        subject = dict(task=str(work.task), branch='main', base=work.base, tip=work.base,
+                       composite='T-02', children=['T-01'], paths=['src/example.py'])
+        path = work.state.relative_to(work.work).as_posix()
+        for route in ('helper', 'manual'):
+            with self.subTest(route=route):
+                work.state.write_bytes(state)
+                record = dict(route=route, subject=subject, status='completed',
+                              preimages={path: hashlib.sha256(state).hexdigest()},
+                              postimages={path: hashlib.sha256(after).hexdigest()})
+                evidence.write_text(json.dumps(record))
+                evidence.chmod(0o600)
+                digest = hashlib.sha256(evidence.read_bytes()).hexdigest()
+                review = self.review()
+                self.assertTrue(hasattr(review, 'private_deltas'), 'Independent review needs private delta recovery')
+                resolve = review.private_deltas
+                args = work.work, route, subject, evidence, digest
+                self.assertEqual([path], resolve(*args))
+                work.state.write_bytes(after)
+                self.assertEqual([], resolve(*args))
+                work.state.write_bytes(after + b'conflict')
+                with self.assertRaises(ValueError):
+                    resolve(*args)
+                work.state.write_bytes(after)
+                evidence.write_bytes(evidence.read_bytes() + b' ')
+                with self.assertRaises(ValueError):
+                    resolve(*args)
+                self.assertFalse((work.task / 'checkpoints').exists())
+
+    def test_pending_composite_work_precedes_reviewed_leaf_shortcut(self) -> None:
+        text = (SCRIPTS.parent / 'workflows/spec-run.md').read_text()
+        resume = text.split('5. Resume the earliest unfinished checkpoint:', 1)[1].split(
+            '- Leaves reviewed, execution finalization missing:', 1)[0]
+        self.assertIn('Before unreviewed leaves or execution finalization, resume pending child integration, '
+                      'independent composite review and authorized publication in stack order, '
+                      'even if every leaf is reviewed.', ' '.join(resume.split()))
+        self.assertIn('Use the helper transaction only for supported leaf checkpoints.', text)
+        rollup = text.split('**4.4 Composite rollup.**', 1)[1].split('**4.5 Pull request**', 1)[0]
+        self.assertIn('private_deltas', rollup)
+        self.assertIn('On both routes use verified private evidence and manual deltas for the independent '
+                      'composite reviewer.', ' '.join(rollup.split()))
+        self.assertIn('Never submit the composite as a controller leaf.', rollup)
+
     def test_resume_acceptance_placeholders(self) -> None:
         a = self.merging()
         self.passed(a)
