@@ -82,4 +82,76 @@ for action in redo-composite-branch redo-branch record-tip inspect-worker redo-m
     cleanup-pending record-cleaned record-composite-tip stop-mismatch none; do
     check "root action $action" contains "$workflow" "| \`$action\` | "
 done
+
+publication=$(<rules/contract-git-publication.md)
+publication=${publication#*'## Pull requests'}
+publication=${publication%%$'\n## '*}
+commits=$(<rules/contract-git-commits.md)
+commits=${commits#*'## Commits'}
+commits=${commits%%$'\n## '*}
+close=$(<workflows/atomic-validation-close.md)
+validation=$(<workflows/composite-validation.md)
+tests=$(<workflows/atomic-execution-tests.md)
+check publication_only_composite_branches_and_top contains "$publication" 'Only composite branches and top-level leaf branches are pushed; child branches are never pushed.'
+check publication_a_composite_gets_one_draft contains "$publication" 'A composite gets one draft pull request whose base is the previous top-level stack branch.'
+check workflow_reuse_the_pull_request_recorded contains "$workflow" 'Reuse the pull request recorded in the composite block'"'"'s `pr:`.'
+check close_in_a_per_composite_task contains "$close" 'In a `per-composite` task, return `composite-ready: <composite id>` instead of invoking `/composite-validation`.'
+check workflow_on_composite_ready_dispatch_one contains "$workflow" 'On `composite-ready`, dispatch one fresh validation agent on the composite branch to run `/composite-validation` once for the composite tip.'
+check validation_git_diff_name_only_composite contains "$validation" 'git diff --name-only <composite base_commit>..<composite tip> -- .'
+check workflow_on_a_child_branch_commit contains "$workflow" 'On a child branch, commit `test:` before the implementation commit for `red` and `pinned`, make one implementation commit for `n-a`, and keep the `pre-TDD task, TDD step skipped` note for a legacy in-progress block.'
+check workflow_composite_validation_runs_once_per contains "$workflow" 'Composite validation runs once per composite tip.'
+check workflow_a_composite_reaches_reviewed_only contains "$workflow" 'A composite reaches `reviewed` only when every child'"'"'s latest attempt is `accepted` or `cleaned` and composite validation passed on its tip.'
+check commits_commit_pending_tracked_task_records contains "$commits" 'Commit pending tracked task records as `chore: update task records` on the child branch before switching to its composite branch, and write no tracked task record until the merge commit exists.'
+check commits_after_acceptance contains "$commits" 'Commit them on the composite branch after recording an accepted integration and before cutting the next child branch or dispatching composite validation.'
+check commits_after_review contains "$commits" 'Commit them on the composite branch after applying the composite validation deltas.'
+check commits_the_switch_that_cuts_the contains "$commits" 'The switch that cuts the next stack branch makes no record commit.'
+check workflow_commit_pending_tracked_task_records contains "$workflow" 'Commit pending tracked task records as `chore: update task records` on the child branch before switching to its composite branch, and write no tracked task record until the merge commit exists.'
+check workflow_after_acceptance contains "$workflow" 'Commit them on the composite branch after recording an accepted integration and before cutting the next child branch or dispatching composite validation.'
+check workflow_after_review contains "$workflow" 'Commit them on the composite branch after applying the composite validation deltas.'
+check workflow_the_switch_that_cuts_the contains "$workflow" 'The switch that cuts the next stack branch makes no record commit.'
+check tests_report_the_exact_command_that contains "$tests" 'Report the exact command that observed the `red` or `pinned` result.'
+check workflow_run_a_composite_s_children contains "$workflow" 'Run a composite'"'"'s children one at a time in the stack order.'
+check workflow_stop_the_run_when_a contains "$workflow" 'Stop the run when a child'"'"'s atomic validation returns NEEDS WORK, its `/atomic-execution-tests` reports `atomic-tests: failed`, or the child is blocked.'
+check workflow_the_next_stack_branch_starts contains "$workflow" 'The next stack branch starts from the composite tip that is pushed.'
+check workflow_only_when_the_repair_policy contains "$workflow" 'Only when the repair policy is active, run the repair loop on a child'"'"'s NEEDS WORK; never repair a `merged`, `accepted` or `cleaned` attempt; an accepted repair sets the attempt `validated`.'
+check workflow_without_the_repair_policy_needs contains "$workflow" 'Without the repair policy, NEEDS WORK stops the run.'
+check workflow_a_fix_sibling_runs_as contains "$workflow" 'A fix sibling runs as the next child; composite validation then runs again on the new composite tip.'
+check command_record contains "$workflow" 'tdd: command — <command>'
+check integration_evidence contains "$workflow" 'composite_review.py'
+packet_contract() {
+    local paragraph
+    paragraph=$(awk -v RS='' '/When `packet` exits non-zero, dispatch without a packet\./ {print; exit}' workflows/spec-run.md)
+    [[ $paragraph == *'--role implementer'* && $paragraph == *'--role validator'* &&
+       $paragraph == *'--base-commit'* && $paragraph == *'available'* ]]
+}
+check packet_roles packet_contract
+
+publication_example() {
+    python3 -IB - <<'PYCODE'
+from pathlib import Path
+import re
+
+text = Path('rules/contract-git-publication.md').read_text().split('## Pull requests', 1)[1].split('\n## ', 1)[0]
+for body in re.findall(r'^```[^\n]*\n(.*?)^```', text, re.M | re.S):
+    sections = re.split(r'^#{2,4} ', body, flags=re.M)[1:]
+    if (len(sections) >= 2 and body.count('Stack position') == 1 and not re.search(r'T-\d', body)
+            and all(re.search(r'\b(unit|integration|contract|smoke)\b', part)
+                    and re.search(r'test:\s+[a-f0-9]{7,40}\b', part) for part in sections)):
+        break
+else:
+    raise SystemExit('missing composite PR example')
+PYCODE
+}
+check composite_pr_example publication_example
+preserve_task_validation() {
+    python3 -IB - <<'PYCODE'
+import hashlib
+from pathlib import Path
+data = Path('workflows/spec-run.md').read_bytes()
+section = data[data.index(b'## Step 5 '):data.index(b'## Step 6 ')]
+raise SystemExit(hashlib.sha256(section).hexdigest() !=
+                 '4dc8914fb302d6cc82b210164b2eb2735b054544133566fdf773238331ed2f98')
+PYCODE
+}
+check unchanged_task_validation preserve_task_validation
 exit "$((failures > 0))"

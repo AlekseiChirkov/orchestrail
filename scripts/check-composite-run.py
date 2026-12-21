@@ -337,6 +337,159 @@ class Journal(unittest.TestCase):
         self.doc['commit_intent'] = None
         self.action('cleanup-pending' if block is self.unit else 'none')
 
+    def review(self):
+        helper = SCRIPTS / 'composite_review.py'
+        self.assertTrue(helper.is_file(), 'Missing read-only integration evidence checks')
+        import composite_review
+        return composite_review
+
+    def test_tracked_children_record_each_commit_once(self) -> None:
+        expected = []
+        for suffix in 'ab':
+            a = self.start(suffix)
+            test = self.commit('test-' + suffix, 'test', 'test: cover child')
+            feature = self.commit('source', suffix, 'feat: deliver child')
+            a.update(tip=feature, stage='validated', test_mode='red', test_command='cmd' + suffix)
+            a['pending_commits'] = [test + ' test: cover child', feature + ' feat: deliver child']
+            key = 'T-01' + suffix
+            records = self.review().project_records
+            state = records(self.state.read_text(), key, a['pending_commits'])
+            self.assertEqual(state, records(state, key, a['pending_commits']))
+            a['pending_commits'].clear()
+            self.intent(a, 'record', self.path, state, self.record)
+            self.git('switch', self.branch)
+            self.assertEqual(a['base_commit'], self.sha())
+            self.assertEqual([], self.git('diff', '--name-only', a['base_commit'], 'HEAD', '--', self.path).splitlines())
+            self.git('merge', '--no-ff', '-m', f"Merge branch '{a['branch']}' into {self.branch}", a['branch'])
+            self.assertEqual(state, self.state.read_text())
+            merge = self.sha()
+            self.assertEqual([a['base_commit'], a['tip']], self.git('show', '-s', '--format=%P').split())
+            a.update(stage='merged', merge=dict(expected_target=a['base_commit'], commit=merge,
+                     tree=self.sha('HEAD^{tree}'), conflict_paths=[], checks=None, checked_tip=None,
+                     checked_tree=None, failed_command=None, check_failures=0))
+            self.unit['tip'] = merge
+            self.passed(a)
+            state = records(state, key, a['pending_commits'])
+            a['pending_commits'].clear()
+            state = records(state, 'T-01', self.unit['pending_commits'] + [merge + ' merge: part-' + suffix])
+            self.unit['pending_commits'].clear()
+            header = state.split(key + ' | ')[1].splitlines()[0]
+            state = state.replace(header, header + f"\n  merge_commit: {merge}\n  merge_base: {a['base_commit']}")
+            self.state.write_text(state)
+            a.update(stage='accepted', ended_at=self.stamp)
+            self.intent(self.unit, 'record', self.path, state, self.record)
+            expected.append((key, test, feature, a['tip'], merge))
+        from composite_run import Reader
+        blocks = Reader.parse_state(self.state.read_text())
+        for key, test, feature, tip, merge in expected:
+            self.assertEqual([test, feature, tip], [x.split()[0] for x in blocks[key]['commits'].split(', ')])
+            self.assertEqual(merge, blocks[key]['merge_commit'])
+        self.assertEqual('', self.git('status', '--porcelain'))
+
+    def test_stopped_child_carries_record_across_clearance(self) -> None:
+        a = self.start()
+        state = self.state.read_text()
+        blocked = state.replace('green\n  blocker: none', 'green\n  blocker: needs-work: fix', 1)
+        stop = self.commit(self.path, blocked, self.record)
+        a.update(stage='failed', tip=stop, blocked_reason='needs-work', ended_at=self.stamp,
+                 stop_detail='needs-work: fix', blocker_recorded=True, pending_commits=[stop + ' ' + self.record])
+        self.action('none')
+        self.commit(self.path, state, 'chore: clear blocker')
+        self.action('record-tip', *self.recovery(self.evidence(a)))
+        a['tip'] = self.sha()
+        projected = self.review().project_records(state, 'T-01a', a['pending_commits'])
+        self.commit(self.path, projected, self.record)
+        a['pending_commits'].clear()
+        self.assertIn('  commits: ' + stop, self.state.read_text().split('T-01a |')[1].split('T-01b |')[0])
+        self.assertEqual([], a['pending_commits'])
+
+    def test_conflict_stop_allows_second_integration(self) -> None:
+        a = self.merging(conflict=True)
+        state = self.state.read_text()
+        blocked = state.replace('blocker: none', 'blocker: ' + a['stop_detail'], 1)
+        stop = self.commit(self.path, blocked, self.record)
+        self.unit.update(tip=stop, pending_commits=[stop + ' ' + self.record])
+        a.update(blocker_recorded=True)
+        self.action('none')
+        self.assertEqual('', self.git('status', '--porcelain'))
+        self.git('switch', a['branch'])
+        self.git('switch', self.branch)
+        self.commit(self.path, state, 'chore: clear conflict')
+        metadata = self.evidence(self.unit, 'record')
+        self.git('switch', a['branch'])
+        self.git('merge', '--no-ff', self.branch, status=1)
+        self.assertEqual('source', self.git('diff', '--name-only', '--diff-filter=U'))
+        self.commit('source', 'resolved', 'fix: resolve conflict')
+        self.action('record-tip', *self.recovery(metadata, self.evidence(a)))
+        self.git('switch', self.branch)
+        self.git('merge', '--no-ff', '-m', f"Merge branch '{a['branch']}' into {self.branch}", a['branch'])
+        self.assertEqual('resolved', (self.repo / 'source').read_text())
+        self.assertEqual(state, self.state.read_text())
+        projected = self.review().project_records(state, 'T-01', self.unit['pending_commits'])
+        self.assertEqual(1, projected.count(stop))
+
+    def test_interrupted_record_reports_dirty_checkpoint(self) -> None:
+        a = self.start()
+        self.save()
+        original = self.state.read_text()
+        self.state.write_text(original + '\n')
+        for dirty in ([self.path], [self.path, 'source']):
+            if len(dirty) == 2:
+                (self.repo / 'source').write_text('unrelated')
+                self.git('add', 'source')
+            before = self.git('status', '--porcelain'), self.file.read_bytes()
+            self.assertEqual((a['branch'], 'dispatched', dirty),
+                             self.review().preflight(self.repo, self.task, self.file))
+            self.assertEqual(before, (self.git('status', '--porcelain'), self.file.read_bytes()))
+        self.git('restore', '--source=HEAD', '--staged', '--worktree', 'source')
+        self.commit(self.path, original + '\n', self.record)
+        owner = self.evidence(a, 'record')
+        self.action('record-tip', *self.recovery(owner))
+        a['tip'] = self.sha()
+        self.action('none', *self.recovery(owner))
+
+    def test_review_includes_reverted_targets_and_product_metadata(self) -> None:
+        self.commit('source', 'temporary', 'feat: change source')
+        self.commit('source', 'base\n', 'fix: restore source')
+        self.commit('.ai/product', 'tracked', 'feat: add asset')
+        self.commit(self.path, self.state.read_text() + '\n', self.record)
+        self.assertEqual(['.ai/product', 'machine', 'source'],
+                         self.review().review_paths(self.repo, self.task, self.base, self.sha(),
+                                                    ['source'], ['machine'], [self.path]))
+
+    def test_resume_child_close_and_stopped_review(self) -> None:
+        a = self.start()
+        tip = self.commit('source', 'changed', 'feat: integrate child')
+        state = self.state.read_bytes()
+        for route in ('manual', 'helper'):
+            with self.subTest(route=route, boundary='child'):
+                self.check_boundary(route, tip, state, 'closed', 'integrate')
+        self.git('switch', self.branch)
+        self.git('merge', '--no-ff', '-m', f"Merge branch '{a['branch']}' into {self.branch}", a['branch'])
+        for route in ('manual', 'helper'):
+            with self.subTest(route=route, boundary='composite'):
+                self.check_boundary(route, self.sha(), state, 'stopped', 'resume-review')
+                self.check_boundary(route, self.sha(), state, 'completed', 'reuse-verdict')
+        self.assertEqual('1', self.git('rev-list', '--count', '--merges', 'HEAD'))
+
+    def check_boundary(self, route: str, tip: str, state: bytes, status: str, expected: str) -> None:
+        subject = dict(task=str(self.task), base=self.base, tip=tip, children=['T-01a'], paths=['source'])
+        record = dict(route=route, subject=subject, status=status,
+                      postimages={self.path: hashlib.sha256(state).hexdigest()})
+        resume = self.review().resume_boundary
+        self.assertEqual(expected, resume(self.repo, route, subject, record, cleared=True))
+        if status == 'stopped':
+            self.assertEqual('stop', resume(self.repo, route, subject, record, cleared=False))
+        for stale in (dict(children=['T-01b']), dict(paths=[]), dict(tip=self.base)):
+            with self.assertRaises(ValueError):
+                resume(self.repo, route, dict(subject, **stale), record, cleared=True)
+        self.state.write_bytes(state + b'conflicting delta')
+        try:
+            with self.assertRaises(ValueError):
+                resume(self.repo, route, subject, record, cleared=True)
+        finally:
+            self.state.write_bytes(state)
+
     def test_resume_acceptance_placeholders(self) -> None:
         a = self.merging()
         self.passed(a)
