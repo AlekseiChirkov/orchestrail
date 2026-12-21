@@ -425,6 +425,26 @@ class PermanentDelivery(unittest.TestCase):
         except reader.Refusal as error:
             self.fail(f'Pruned metadata successor blocked local recovery: {error}')
 
+    def test_replay_pruned_metadata_with_retained_merge(self) -> None:
+        import finalization_evidence as reader
+        self.replay()
+        f, git = self.fixture, self.git
+        merge = self.merges[-1]
+        old = git('commit-tree', merge + '^{tree}', '-p', merge, '-m', 'chore: update task records')
+        original = self.row['restack_delivery']
+        marker = original.replace(merge, old)
+        self.path.write_text(self.current.replace(original, marker))
+        expected = self.row['integration_binding']
+        self.assertEqual(expected, reader.replay_binding(f.repo, f.task, 'feat/next', marker))
+        git('reflog', 'expire', '--expire=now', '--all')
+        git('gc', '--prune=now')
+        self.assertEqual(merge, git('rev-parse', 'refs/remotes/origin/feat/next^{commit}'))
+        self.assertNotIn(old, git('cat-file', '--batch-all-objects', '--batch-check'))
+        try:
+            self.assertEqual(expected, reader.replay_binding(f.repo, f.task, 'feat/next', marker))
+        except reader.Refusal as error:
+            self.fail(f'Retained reviewed merge blocked local recovery: {error}')
+
     def test_replay_without_journal(self) -> None:
         import finalization_evidence as reader
         self.replay()
