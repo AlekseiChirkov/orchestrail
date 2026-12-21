@@ -139,7 +139,7 @@ no output files, state, Git data or telemetry. Existing parents only suggest thi
 Test-first execution: establish RED before GREEN, or admitted characterization (`pinned`)
 before preservation work. `none` needs the recorded gate justification. The frozen test
 set cannot be deleted, skipped or weakened to pass. Canonical process: `contract-tdd`.
-The last reviewed composite child triggers integration validation exactly once; approved
+Once all children pass review and any required local integration, the composite receives independent validation. Approved
 integration fixes are new sibling leaves and keep the composite open until rechecked.
 
 ## Status Glossary
@@ -197,12 +197,23 @@ offline examples are in [MODEL-CATALOG.md](../docs/MODEL-CATALOG.md).
 Workers run sequentially and return shared-file deltas; the Orchestrator owns shared
 state and git. Class-B questions are answered before the first branch, and leaks stop.
 
-`contract-git-flow` defines the stack: each leaf branches from its reviewed predecessor. RED
-gets a test-only commit before the same Implementer continues to GREEN; justified
-`n-a` gets one implementation commit. Composites are containers without branches in the
-current model. Later PRs contain their predecessors and depend on them. PRs require
-`--allow-pr`, start as drafts and become ready after successful task validation.
-The workflow never merges; the human chooses integration timing and strategy.
+For fresh single-repository runs, `per-composite` orders permanent branches by dependency.
+Each top-level leaf or composite starts at its reviewed predecessor's tip. Legacy branched
+tasks and multi-repository runs use `per-leaf`, where each leaf owns a stack position.
+A fresh task can also fall back to this model if grouping creates a cycle in a valid
+leaf order. A cycle in a recorded composite stack stops execution.
+
+The root commits the RED tests before implementation, except for justified `n-a` work.
+It creates each temporary child from the current composite tip, merges it locally with
+`--no-ff` after review and checks the combined tree. For tracked task files, record the
+child before switching and commit acceptance on the composite before the next child.
+The next base therefore includes that record. Keep untracked consumer state local.
+A fresh reviewer verifies the combined result before the next permanent branch starts.
+On interruption, reconcile the journal against the checkout and recorded evidence
+before resuming. Unexplained movement or dirty paths stop execution.
+
+With `--allow-pr`, only permanent branches receive draft PRs. Task validation and
+verified stack evidence precede promotion. The owner integrates PRs.
 With `--repo` flags a shared spec in a project root that is not a git repository runs
 across the declared repositories: per-repository preflight, one stack per repository,
 one shared sequential order and explicit cross-repository dependencies

@@ -449,3 +449,33 @@ equivalent GitHub connector arguments. `Checkpoints.reconcile_publication` accep
 one authoritative effect and retains the pending operation when verification
 fails. The fixture suites use disposable repositories and controlled provider
 results.
+
+## Sequential composite checks
+
+For a `per-composite` stack, use the optional read-only helper with Python 3.11+
+and the journal, repository, task and plan paths selected by the root. Substitute
+the actual composite and child identifiers for the final two arguments.
+
+```sh
+python3 scripts/composite_run.py validate --journal J
+python3 scripts/composite_run.py reconcile --journal J --repo D --task T
+python3 scripts/composite_run.py post-merge-commands --plan P --journal J --composite ID --child ID
+```
+
+Inspect the returned JSON before resuming. Only use `--owner-recovery E` with
+verified owner evidence. The root runs selected checks and records outcomes.
+If the helper is unavailable, perform the same checks manually under Step 4
+of [the workflow](../workflows/spec-run.md). Stop on unverifiable evidence.
+Existing `per-leaf` runs keep their original stack.
+
+Run `bash scripts/check-composite-branch-model.sh` for contract checks and
+`python3 -IB scripts/check-composite-run.py` for offline history and recovery tests.
+
+To reproduce the tracked golden variant, use a disposable checkout with pytest.
+From `tests/golden/cases/composite/reference/spec-run/tracked/`, copy `case.json`
+over the composite case metadata, `history.json` over the parent history and
+`state.md` over the task state in the parent overlay. Copy both documents from
+`tests/expected/composite/spec-run/tracked/` into their parent directory in that
+checkout. Run the [offline reference commands](../docs/GOLDEN-RUNS.md) with
+`--case composite --workflow spec-run`. The original checkout exercises the
+legacy history with the same product changes.
