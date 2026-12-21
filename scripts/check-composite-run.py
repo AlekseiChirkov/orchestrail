@@ -195,6 +195,47 @@ class PermanentDelivery(unittest.TestCase):
                 self.assertEqual('blocked', result['status'], (command, changed, heads))
                 self.assertFalse(result.get('actions'))
 
+    def test_leaf_after_composite_uses_permanent_predecessor(self) -> None:
+        f = self.fixture
+        self.git('checkout', '-b', 'feat/third', self.merges[-1])
+        (f.repo / 'consumer').write_text('uses both children\n')
+        self.git('add', 'consumer')
+        self.git('commit', '-m', 'feat: use combined changes')
+        tip = self.git('rev-parse', 'HEAD')
+        self.git('push', 'origin', 'feat/third')
+        with (f.task / 'plan.md').open('a') as stream:
+            stream.write('| T-03 | Consumer | T-02 | reviewed |\n')
+        leaf = f'''T-03 | Consumer | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  target_files: consumer
+  blocker: none
+  branch: feat/third
+  base_branch: feat/next
+  base_commit: {self.merges[-1]}
+  commits: {tip}
+  pr: {f.STACK_PULL_REQUESTS[2]}
+'''
+        state = self.state.replace('## Solution Design', leaf + '## Solution Design')
+        state = state.replace(f'"source_tips": {{".": "{self.merges[-1]}"}}', f'"source_tips": {{".": "{tip}"}}')
+        self.path.write_text(state)
+        f.put_evidence(pull_requests=[*self.open, f.stack_receipt(2, tip, None, 'OPEN')])
+        candidates = self.ready()['repositories'][0]['candidates']
+        self.assertEqual(['feat/delivery', 'feat/next', 'feat/third'], [c['branch'] for c in candidates])
+        self.assertEqual(self.merges[-1], candidates[-1]['base_commit'])
+        self.assertEqual('feat/next', candidates[-1]['pr_receipt']['base_ref'])
+
+        workflow = ' '.join((SCRIPTS.parent / 'workflows/spec-run.md').read_text().split())
+        branch = workflow.split('**4.1 Branch.**')[1].split('In multi-repository mode')[0]
+        publication = workflow.split('**4.5 Pull request**')[1].split('In multi-repository mode')[0]
+        for section, required, conflicting in (
+            (branch, "the verified tip of the preceding permanent unit", "the previous reviewed leaf's tip"),
+            (publication, "the preceding permanent unit's branch", "base = the previous subtask's branch"),
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, section)
+                self.assertIn('the configured base for the first unit', section)
+                self.assertNotIn(conflicting, section)
+                self.assertNotIn('for T-01', section)
+
     def test_predecessor_metadata(self) -> None:
         f = self.fixture
         self.git('checkout', 'feat/delivery')
