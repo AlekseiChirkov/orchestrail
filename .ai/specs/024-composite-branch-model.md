@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 024-composite-branch-model
+completed_at: 2026-12-21
+---
+
 # 024. One branch per composite subtask, with sequential children on temporary branches
 
 ## Source

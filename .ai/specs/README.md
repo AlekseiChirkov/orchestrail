@@ -19,8 +19,7 @@ parallel-aware Discovery, and preservation of stacked PRs via sequential materia
 [Program specification and implementation plan](027-parallel-execution-program.md)
 records this direction and its unresolved implementation blockers. Former spec 23 was
 consolidated into that specification; spec 020 covers independent decomposition and has passed review.
-Spec 024 retains composite-branch scope and requires a fresh readiness review. The
-existing sequential runtime remains in force until changes are delivered.
+The sequential composite branch model passed independent review. Parallel scheduling remains separate.
 
 The delivery review (`docs/audits/2026-11-06-specification-delivery-review.md`, never
 committed; its conclusions are summarized in the 2026-11-06 progress entry) covers all **23 specifications** at main revision `23bded3`: seven historically
@@ -144,7 +143,7 @@ script names in historical context identify their earlier locations.
 | 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Render metadata without inlining optional context |
 | 16 | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | Split from 21 on 2026-11-16: installer, ownership records, neutral core and profiles |
 | 17 | [023 — public readiness](023-open-source-readiness.md) | 002, 012, 021, 022 | Accurate docs; license/release remain explicit owner actions |
-| 18 | [024 — composite branch model](024-composite-branch-model.md) | 011, 012, 003, 004, 006, 017 (014, 019 when delivered) | Split from 23 on 2026-11-16: one branch per composite, sequential children on temporary branches |
+| Validated | [024 — composite branch model](024-composite-branch-model.md) | 011, 012, 003, 004, 006, 017 (014, 019 when delivered) | Split from 23 on 2026-11-16: one branch per composite, sequential children on temporary branches |
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated; task archival remains separate |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
