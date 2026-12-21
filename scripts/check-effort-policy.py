@@ -533,6 +533,46 @@ def test_qualification(f):
 CASES[4] = test_qualification
 
 
+def test_shared_qualification_snapshot(f):
+    declare(f)
+    f.write_request(request(True))
+    ref = comparison(f)
+    original = os.open
+    failures = []
+    for key in ("report", "manifest"):
+        first = dict(ref, **{key + "_sha256": "0" * 64})
+        f.write_policy(policy(target(level="low", qualification=first),
+                              target(level="low", qualification=ref, rule_id="t2")))
+        for unavailable in (False, True):
+            reads = []
+
+            def observe(path, *args, **kwargs):
+                if path in (ref["report"], ref["manifest"]):
+                    reads.append(path)
+                    if unavailable and path == ref[key] and reads.count(path) == 1:
+                        raise PermissionError
+                return original(path, *args, **kwargs)
+
+            with patch.object(os, "open", observe):
+                status, out, err = in_process(f.resolve + f.use)
+            assert (status, err) == (0, "")
+            data = json.loads(out)
+            count = reads.count(ref[key])
+            reason = "qualification-invalid" if unavailable else "rule-qualified"
+            if (count != 1 or len(reads) != len(set(reads)) or reason not in data["reasons"]
+                    or data["requested"] != (DEFAULT if unavailable else "low")):
+                failures.append((key, unavailable, count, data["requested"], data["reasons"]))
+    assert not failures, failures
+
+
+def test_qualification_and_shared_snapshot(f):
+    test_qualification(f)
+    test_shared_qualification_snapshot(f)
+
+
+CASES[4] = test_qualification_and_shared_snapshot
+
+
 def main():
     failed = False
     for number, test in sorted(CASES.items()):
