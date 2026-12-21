@@ -1,0 +1,47 @@
+rules/contract-git-branches.md
+  s_65cbc7822b0ec3::t_c6ff14e212d592 8,82,84
+rules/contract-git-commits.md
+  s_65cbc7822b0ec3::t_3b12a493795889 15,17-22,43,59
+rules/contract-git-publication.md
+  s_65cbc7822b0ec3::t_c66b7dc219b88e 10-24,32
+rules/contract-orchestration-roles.md
+  s_65cbc7822b0ec3::t_1c50a4a5306ad2 23
+rules/contract-orchestration-state.md
+  s_65cbc7822b0ec3::t_5b89375732bbbd 11,30,38-42
+rules/contract-state-layout.md
+  s_65cbc7822b0ec3::t_10863a0338115e 53
+rules/contract-state-progress.md
+  s_65cbc7822b0ec3::t_09a346e22a01b9 23,25-26,59
+scripts/check-context-pack.py
+  s_65cbc7822b0ec3::t_13f9de7777eec5 2389,2391
+scripts/composite_review.py
+  s_65cbc7822b0ec3::t_786b5f62f20b86 1-89
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_9702ecf531f427 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_b245bc164686ba 3633,3655,4936
+workflows/atomic-execution-tests.md
+  s_65cbc7822b0ec3::t_eb3f1d6f9892fd 277-278
+workflows/atomic-validation-close.md
+  s_65cbc7822b0ec3::t_33ff97b407de79 128-129
+workflows/composite-validation.md
+  s_65cbc7822b0ec3::t_d1019d8d840568 42,157-159,207
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_efefd254cee102 190-193,640-664,711,714,995-996,1075,1079-1091,1098-1100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5072518d0532579e5df7e60c0f9b87320152a4c7",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
