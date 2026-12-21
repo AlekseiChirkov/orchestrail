@@ -2398,7 +2398,7 @@ class ContextWorkflowContractTests(unittest.TestCase):
         )
         self.assertIn("**4.6 Shared state.** " + review_gate, text)
         self.assert_preserved(text.replace(review_gate, "", 1), "**4.6 Shared state.", "\n---\n",
-                              "75b1431c3eba98c713d569c93729b88e823c64d77066df652eaa879b7ce83fb0")
+                              "94408c446d16067e0b6bef1a95c0df9a90d209c903703d1df57d8ca224467ff5")
 
     def test_implementer_packet_and_notes_precede_spawn_without_changing_red_checkpoint(self) -> None:
         section = self.implementer()

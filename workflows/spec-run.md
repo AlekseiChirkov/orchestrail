@@ -282,6 +282,12 @@ An absent journal uses existing reconciliation. Route changes follow
      step 4.3 first, including a reviewed child with any remaining local
      bookkeeping or an authorized draft still pending.
 
+   - In `per-composite`, reconcile the earliest unfinished permanent unit in Step 4.
+     Before unreviewed leaves or execution finalization, resume pending child integration,
+     independent composite review and authorized publication in stack order,
+     even if every leaf is reviewed. Check journal actions, accepted attempts, review
+     assignment and verdict, tracked record writes and draft evidence in that order.
+     Resume only missing work. An approved sibling returns to the child loop.
    - Unreviewed leaves: Step 4 at the first one, at its existing atomic/git checkpoint.
      In multi-repository mode that is `repo-set.py route`'s `next` leaf, the earliest
      unfinished leaf of the shared order, in whichever repository it belongs to.
@@ -732,7 +738,10 @@ Checkpoint isolation: never pass an Implementer report, checkpoint message, prop
 Checkpoint final response: end the GREEN batch and the validation batch with every report form of the batch in step order, then every delta block.
 Checkpoint dry run: `--dry-run` saves no journal record.
 
-On the helper route, execute `contract-checkpoints → ## Helper route` at each boundary.
+Use the helper transaction only for supported leaf checkpoints.
+On the helper route, execute `contract-checkpoints → ## Helper route` at each such boundary.
+For the separate reviewer in Step 4.4 use its private recovery procedure instead,
+including for assignment, report, delta and resume. Keep the leaf route unchanged.
 Its transaction replaces the manual commit/delta mechanics below without duplicating
 commits or effects. Keep all report-evidence, logging, context-packet and status gates.
 Save each attempt after its context entry and before the actual spawn, including recreation;
@@ -1081,7 +1090,12 @@ Composite validation runs once per composite tip.
 Before dispatch save a separate reviewer assignment with task, branch, accepted child identities, base, combined tip, selected paths and exact integration binding. Use full-integration scope.
 On `composite-ready`, dispatch one fresh validation agent on the composite branch to run `/composite-validation` once for the composite tip.
 
-Apply Step 4.3 publication, fallback and stopped-check evidence requirements to this independent reviewer. Keep the completed child receipt separate. On the manual route retain equivalent private evidence and exact deltas without creating a controller receipt. Save command evidence and verified blocker separately for an incomplete check. Preserve the original assignment through verified clearance. Resume only that composite boundary. Never reopen a closed child or repeat a merge. Retry a lost response only with proof of no effect. Ambiguity stops before writes.
+Apply Step 4.3 publication, fallback and stopped-check evidence requirements to this independent reviewer. Keep the completed child receipt separate. On both routes use verified private evidence and manual deltas for the independent composite reviewer. Never submit the composite as a controller leaf. Do not create a controller receipt for it.
+Retain the assignment, original route, full report, publication evidence, authorized deltas and exact preimages and postimages under Step 4.3's private recovery directory. Pin their digests independently before applying any change. Reconcile this evidence before journal actions on resume.
+Compare against the assigned subject and current bytes. Apply only missing effects with matching preimages under the manual rules of Step 4.6, skipping exact postimages. Stop before writing on any conflict. Verify every final postimage.
+For existing task files optionally use `private_deltas(repo, route, subject, evidence, digest)` from `composite_review.py` on a private JSON summary with the assignment subject, original route, status stopped or completed, and repository-relative SHA-256 maps `preimages` and `postimages`. It only lists pending paths. Check creations and other shared changes directly. Without the module compare all images directly. No comparison replaces review verification.
+
+Save command evidence and verified blocker separately for an incomplete check. Preserve the original assignment through verified clearance. Resume only that composite boundary. Never reopen a closed child or repeat a merge. Retry a lost response only with proof of no effect. Ambiguity stops before writes.
 
 Record the verdict and `validated_tip:` in the composite block. Apply verified deltas under Step 4.6, then commit tracked records. Reuse the matching verdict for that tip or proven metadata-only successors with identical active membership and review inputs.
 A composite reaches `reviewed` only when every child's latest attempt is `accepted` or `cleaned` and composite validation passed on its tip.
@@ -1137,13 +1151,13 @@ reject unterminated or elided blocks, and verify each evidence reference with th
 WORK_DIR and parent task directory. Failed or unavailable verification never proves
 acceptance. Request the complete delta or reload/re-run unavailable evidence; preserve
 existing TDD and review status gates without inferring completion from the report.
-On the helper route, apply each accepted checkpoint through its transaction only once;
+On the helper route, apply each accepted leaf checkpoint through its transaction only once;
 Step 4.6 still verifies evidence and compresses state, satisfying `request` operations.
 On the manual route, apply received deltas including the receiptless reports selected by
 `contract-checkpoint-manual → ## Manual route`.
 Apply accepted plan, composite and knowledge deltas per
 `contract-orchestration-state → ## Shared-file discipline`; verify each progress block is intact.
-Compress task state with `/compress-state --auto`. After all leaves are reviewed, run
+Compress task state with `/compress-state --auto`. After all leaves are reviewed and pending integration, independent review and authorized publication are complete, run
 `/execution-finalize` once to record Execution completion and collect batched proposals before
 Task-level Validation. In this mode, retain batched proposals pending and report them
 at delivery; apply none and request no new proposal choice. This named override is

@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import stat
 from pathlib import Path
 import re
 
-from composite_run import Reader, SHA, load_journal, paths, require, sha
+from composite_run import LIMIT, Reader, SHA, invalid_constant, load_journal, paths, require, sha, unique
 
 
 def project_records(state: str, key: str, pending: list[str]) -> str:
@@ -87,3 +90,42 @@ def resume_boundary(repo: Path, route: str, subject: dict, record: dict, *, clea
     if status == 'stopped':
         return 'resume-review' if cleared is True else 'stop'
     return 'integrate' if status == 'closed' else 'reuse-verdict'
+
+
+def private_deltas(repo: Path, route: str, subject: dict, evidence: Path, digest: str) -> list[str]:
+    """Return outstanding paths from the root's pinned independent review, without applying edits."""
+    repo = repo.resolve()
+    task = Path(subject['task']).resolve()
+    require(task.is_relative_to(repo) and task != repo, 'foreign task')
+    reader = Reader(repo, task)
+    git_dir = Path(reader.read('rev-parse', '--absolute-git-dir')).resolve()
+    file = evidence.parent.parent.resolve() / evidence.parent.name / evidence.name
+    require(file.resolve() == file and file.parent.parent == git_dir / 'orchestrail-review-recovery',
+            'foreign review evidence')
+    folder = file.parent.stat()
+    require(folder.st_uid == os.getuid() and stat.S_IMODE(folder.st_mode) == 0o700, 'review directory')
+    with open(file, 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and stat.S_IMODE(info.st_mode) == 0o600, 'review evidence permissions')
+        data = stream.read(LIMIT + 1)
+    require(len(data) <= LIMIT and hashlib.sha256(data).hexdigest() == digest, 'review evidence digest')
+    record = json.loads(data.decode('utf8'), object_pairs_hook=unique, parse_constant=invalid_constant)
+    require(isinstance(record, dict) and route in ('helper', 'manual') and record.get('route') == route
+            and record.get('subject') == subject and record.get('status') in ('completed', 'stopped'),
+            'independent review assignment')
+    before, after = record.get('preimages'), record.get('postimages')
+    require(isinstance(before, dict) and before and isinstance(after, dict) and before.keys() == after.keys(),
+            'review image set')
+    paths(list(after))
+    pending = []
+    for path in sorted(after):
+        target = repo / path
+        require(target.resolve() == target and target.is_relative_to(task), 'invalid task path')
+        require(all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value)
+                    for value in (before[path], after[path])), 'invalid image digest')
+        current = hashlib.sha256(target.read_bytes()).hexdigest()
+        require(current in (before[path], after[path]), 'conflicting review delta')
+        if current != after[path]:
+            pending.append(path)
+    return pending
