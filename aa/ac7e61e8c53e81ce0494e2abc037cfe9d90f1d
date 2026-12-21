@@ -1,0 +1,31 @@
+.ai/principles/domain.md
+  s_65cbc7822b0ec3::t_e6e5b380a0cc64 25-28
+docs/EFFORT-POLICY.md
+  s_65cbc7822b0ec3::t_1fa1c0e77aa9af 1-155
+docs/README.md
+  s_65cbc7822b0ec3::t_e6b96c84b68932 14
+harness/claude/capabilities.md
+  s_65cbc7822b0ec3::t_5b6d339decb3f3 165-176
+harness/codex/capabilities.md
+  s_65cbc7822b0ec3::t_a602fa7d1e9638 72-83
+rules/contract-phases.md
+  s_65cbc7822b0ec3::t_fccfc900c342c6 23-24,26-32,35,60,87-88
+scripts/README.md
+  s_65cbc7822b0ec3::t_811ba7c30051da 19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aaac7e61e8c53e81ce0494e2abc037cfe9d90f1d",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
