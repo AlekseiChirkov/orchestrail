@@ -577,6 +577,8 @@ CASES[4] = test_qualification_and_shared_snapshot
 
 dispatch_checks = runpy.run_path(str(ROOT / "scripts/check_effort_dispatch.py"))
 CASES.update(dispatch_checks["cases"](sys.modules[__name__]))
+guidance_checks = runpy.run_path(str(ROOT / "scripts/check_effort_guidance.py"))
+CASES.update(guidance_checks["cases"](CASES[12]))
 
 
 def main():
