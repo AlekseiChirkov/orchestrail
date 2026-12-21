@@ -108,6 +108,7 @@ T-03 | Verified child cleanup | atomic-tests: green | atomic-execution: complete
          verification: review T-03 check none — unavailable
          Full independent review passed. Seven focused checks passed, including independent merge proof and nonblocking retention on refusal without retries.
          Draft publication intent for feat/verified-child-cleanup at 2cbd6bb14789e01212630fe726ef6325627000e1 against feat/child-journal.
+         tdd: test amended — companion contract pins — Update companion safety vocabulary and authorized inventory entries for the exact verified child exception.
 
 T-04 | Sequential integration | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: 33 composite tests and 99 contract checks passed, including real controller fallback and unfinished integration after the last child closes.
@@ -136,6 +137,7 @@ T-04 | Sequential integration | atomic-tests: green | atomic-execution: complete
          verification: review T-04 check none — unavailable
          Full independent review passed. 33 composite tests and 99 contract checks passed, including real controller fallback and unfinished integration after the last child closes.
          Draft publication intent for feat/child-integration at 08c4705f06a6bc740458a10c23e85153d8f71437 against feat/verified-child-cleanup.
+         tdd: test amended — companion contract pins — Bind protected context sections and dependency hashes to reviewed resume and reporting additions. Step 5 unchanged.
 
 T-05 | Permanent delivery evidence | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
   last_action: Verified original merge ancestry, testing membership and cleanup after temporary branch removal. Three-PR regression and eight ordering checks passed.
@@ -144,7 +146,7 @@ T-05 | Permanent delivery evidence | atomic-tests: green | atomic-execution: com
   branch: feat/permanent-delivery
   base_branch: feat/child-integration
   base_commit: a05a1a3530d78e25a25a07489dcb017f2abc25a6
-  commits: 4e45623bae5646ade22329714ef340ab633fbb95, 6df49403351ba70a8307903238e2489aec7f486d, 56d3d626ab62cabad7be260972cff5d78885680b, 2ed652a346383a7cbe4b4bdb2bb0449a70175a7a
+  commits: 4e45623bae5646ade22329714ef340ab633fbb95, 6df49403351ba70a8307903238e2489aec7f486d, 56d3d626ab62cabad7be260972cff5d78885680b, 2ed652a346383a7cbe4b4bdb2bb0449a70175a7a, 93e7161fa314def61b643b3306cea229c79fc418
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/425
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -164,12 +166,52 @@ T-05 | Permanent delivery evidence | atomic-tests: green | atomic-execution: com
          verification: review T-05 check none — unavailable
          Full independent review passed. Verified original merge ancestry, testing membership and cleanup after temporary branch removal. Three-PR regression and eight ordering checks passed.
          Draft publication intent for feat/permanent-delivery at 2ed652a346383a7cbe4b4bdb2bb0449a70175a7a against feat/child-integration.
+         tdd: test amended — companion contract pins — Include both transitive projection dependencies and reviewed workflow digests in existing inventory.
 
-T-06 | Replay generation verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
-  target_files: workflows/restack.md, workflows/spec-run.md, workflows/composite-validation.md, scripts/finalization_evidence.py, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh
+T-06 | Replay generation verification | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Independent checks verified both partial and full pruning, stale evidence refusals and interrupted publication recovery.
+  target_files: workflows/restack.md, workflows/spec-run.md, workflows/composite-validation.md, scripts/finalization_evidence.py, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh, scripts/check-context-pack.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/validator-runtime-oracle.py
   blocker: none
-  notes:
+  branch: feat/verified-replay
+  base_branch: feat/permanent-delivery
+  base_commit: 93e7161fa314def61b643b3306cea229c79fc418
+  commits: 5aea6afcf9338b10bf8a7006758b174780fff576, 01cc58ff639e2300c14386c4e7850aa9375495a4, 445aa48aa9db49ff7576c90f3a9f66ce2b52f2f2, c2a966c627741224711319635f984ae238983633, 29b89464680741cc1917f1491855096028aae029, 5069b370ded767c42988625476020bb6c901fe4b, 653fdf5f5fc932dc73107b30f8514f6864044198, 224919b7e75d55df91d62e83787dc90ad6763464
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/426
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → replay eligibility, interrupted publication, local receipt and historical object removal
+         tdd: red output — 14 missing workflow checks and four replay scenarios failed on unsupported evidence.
+         context-packet: implementer successor none — no-packet
+         tdd: green — 113 shell checks, nine delivery tests, 13 context checks, guard regressions, inventory and instruction lint passed.
+         context-packet: validator none — unavailable
+         verification: review T-06 check none — unavailable
+         NEEDS WORK. Replay could miss live PRs or accept drifted bases, reject metadata-only heads, accept contradictory markers and apply state too early.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: test amended — companion contract pins — Preserve full context and inventory checks with reviewed replay instruction and dependency digests.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → reject stale replay observations and defer tracked writes
+         tdd: red output — Seven replay assertions and one review-before-deltas check failed.
+         tdd: green — 12 delivery tests, 114 shell, 30 guard regression and 19 inventory checks passed.
+         context-packet: validator none — unavailable
+         verification: review T-06 check none — unavailable
+         NEEDS WORK. A verified historical metadata successor could not be recovered after pruning.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → recover reviewed metadata successors after pruning
+         tdd: red output — The same binding passed before pruning and failed afterward with Unverified previous tip.
+         tdd: green — Six replay tests, source guard, 30 guard regressions and 19 inventory checks passed.
+         context-packet: validator none — unavailable
+         verification: review T-06 check none — unavailable
+         NEEDS WORK. A remote-tracking reference retained the historical merge while only its metadata successor disappeared.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → retain the original merge during metadata pruning
+         tdd: red output — Unverified previous tip when only the metadata successor disappears.
+         tdd: green — Both partial and full pruning passed with contradictory history refusals and guard checks.
+         context-packet: validator none — unavailable
+         verification: review T-06 check none — unavailable
+         Full independent review passed. Independent checks verified both partial and full pruning, stale evidence refusals and interrupted publication recovery.
+         Draft publication intent for feat/verified-replay at 224919b7e75d55df91d62e83787dc90ad6763464 against feat/permanent-delivery.
 
 T-07 | Composite reference history | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned
