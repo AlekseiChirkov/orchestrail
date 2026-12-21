@@ -1,0 +1,27 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_b276503253b769 560-561
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_d2c860e9e5092f 37-38
+.ai/specs/018-reasoning-effort-policy.md
+  s_65cbc7822b0ec3::t_a40c3cead18acc 1-6,231,1571-1572
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_a8687c63ef8a9a 140
+.ai/tasks/todo/018-reasoning-effort-policy/state.md
+  s_65cbc7822b0ec3::t_47f5294db36897 8-9,129,134,159-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1968f50c3d671c540c38a6a353ad1f6381288ce",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
