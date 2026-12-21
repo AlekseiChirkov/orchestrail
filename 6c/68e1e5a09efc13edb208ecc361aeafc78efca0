@@ -1,0 +1,25 @@
+scripts/check-composite-run.py
+  s_65cbc7822b0ec3::t_c23d3ce3ea8de4 5,522-619
+scripts/check-context-tiering.py
+  s_65cbc7822b0ec3::t_1b5e7c5ccbbb7b 2777,2780-2781,2791,2803
+scripts/check-finalization-safety.py
+  s_65cbc7822b0ec3::t_c6b521216c6449 429
+tests/git-rails.sh
+  s_65cbc7822b0ec3::t_293f1eb40007c8 2822-2828
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c68e1e5a09efc13edb208ecc361aeafc78efca0",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
