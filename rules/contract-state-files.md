@@ -17,6 +17,9 @@ The following sections are contracts read by orchestrators and must never be rem
 - `## Task Analysis → ### Assumptions` (decisions taken autonomously — never removed, never archived by `/discovery-archive`)
 - `## Decomposition` (including `decomposition: complete` marker)
 - `## Solution Design` (Invariants, Off-limits, Acceptance Criteria, Decision, Scope)
+- `## Effort Inputs` — provider blocks.
+- `## Effort Decisions` — append-only.
+- `## Effort Bindings` — append-only.
 - `## Model Selection` — preserve the complete checkpoint, evidence and digests until explicitly invalidated or replaced by bulk selection.
 - `## Repositories` (multi-repository `/spec-run` only — the declared repository set and
   `cross_repo_dependencies:`; canonical definition: `contract-phases → ## Canonical Status Formats`)

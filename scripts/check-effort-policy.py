@@ -89,6 +89,8 @@ def document(result, status=0):
     data = json.loads(result.stdout)
     assert result.stdout == (json.dumps(data, sort_keys=True, ensure_ascii=False,
                                         separators=(",", ":")) + "\n").encode()
+    if data.get("kind") == "effort_decision":
+        dispatch_checks["decision"](data)
     return data
 
 
@@ -571,6 +573,10 @@ def test_qualification_and_shared_snapshot(f):
 
 
 CASES[4] = test_qualification_and_shared_snapshot
+
+
+dispatch_checks = runpy.run_path(str(ROOT / "scripts/check_effort_dispatch.py"))
+CASES.update(dispatch_checks["cases"](sys.modules[__name__]))
 
 
 def main():
