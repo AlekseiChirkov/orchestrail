@@ -1,0 +1,29 @@
+rules/contract-effort-inputs.md
+  s_65cbc7822b0ec3::t_c93bfcb719b0b3 1-58
+rules/contract-effort-records.md
+  s_65cbc7822b0ec3::t_9907864c42d0c8 1-55
+rules/contract-effort-recovery.md
+  s_65cbc7822b0ec3::t_e64dc4e357579f 1-64
+rules/contract-effort-resolver.md
+  s_65cbc7822b0ec3::t_9d23c2298d92e4 1-65
+rules/contract-model-reasoning.md
+  s_65cbc7822b0ec3::t_8f387260ef650f 4-10,30-78
+rules/contract-state-files.md
+  s_65cbc7822b0ec3::t_cbf9da4ba315f9 20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0dd6a1d8610415b7f92309e1ad80ac0958fadbea",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
