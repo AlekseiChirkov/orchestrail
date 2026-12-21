@@ -320,6 +320,25 @@ def test_gates(f):
         expect(f, request(True), [], DEFAULT, "baseline", "harness-default capability-invalid", "", "not-requested")
     f.cap.write_text(raw.replace("evidence:", "evidence: other.md\nevidence:") + "## Other\nsub-agent-effort order: unknown\n")
     expect(f, request(True), [target()], "high", "policy-target", ids="t1")
+    check_capability_boundaries(f, raw)
+
+
+def check_capability_boundaries(f, raw):
+    f.cap.write_text(raw.replace("name:", "\n" * 50000 + "name:") + "## Examples\n### Extra\n")
+    expect(f, request(True), [target()], "high", "policy-target", ids="t1")
+    failures = {}
+    for label, text in [
+            ("wrong parent", raw.replace("## Capability records", "## Examples")),
+            ("nonfinal subsection", raw + "\n### Extra\n"),
+            ("duplicate record", raw + "\nname: sub-agent-effort\nstate: no\n")]:
+        f.cap.write_text(text)
+        data = document(invoke(f.resolve + f.use))
+        observed = (data["capability"]["state"], data["outcome"], data["resolved"],
+                    data["resolved_parameter"], data["reasons"])
+        if observed != ("invalid", "not-requested", None, None,
+                        ["rule-unqualified", "harness-default", "capability-invalid"]):
+            failures[label] = observed
+    assert not failures, failures
 
 
 def test_minimum(f):
