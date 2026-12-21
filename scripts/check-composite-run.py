@@ -822,6 +822,14 @@ T-04 | Independent | atomic-tests: not-started
             self.resolve(plan.replace('T-01b | leaf | —', 'T-01b | leaf | T-01a'), self.started_children())
 
 
+class CleanupCompatibility(unittest.TestCase):
+    def test_finalization_verifier_interfaces(self) -> None:
+        suite = runpy.run_path(str(SCRIPTS / 'check-finalization-safety.py'))
+        check = suite['SafetyChecks']('test_generic_verifier_interfaces_are_preserved')
+        result = check.run()
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+
+
 class Journal(unittest.TestCase):
     "Drive the public reader between simulated root checkpoints in a private repository."
 
