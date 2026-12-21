@@ -1790,7 +1790,7 @@
             },
             {
               "path": "scripts/finalization_evidence.py",
-              "sha256": "43b7c6f41e48188cde8bff5b608a155d2168287f5ac91488b9e76a8e66e05ea3",
+              "sha256": "6f4abb882d19b18fc87c4c1ff87ebca7622b7245428f410b3c70e96f4a42d9ca",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2466,7 +2466,7 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2742,
+                "line": 2752,
                 "line_sha256": "3ab536aad4bb9047d54202cd9cb2bf204fbcebe679f9708998b76d525325070f"
               },
               {
@@ -3040,7 +3040,7 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2710,
+                "line": 2720,
                 "line_sha256": "6651436a8572ce6a8000402df4974ce591f482d60d75fe68e554bb6cf9df1f19"
               },
               {

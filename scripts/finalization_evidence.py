@@ -2237,9 +2237,19 @@ def replay_subject(repo: Path, task: Path, branch: str, marker: str, state: str)
     old, base, tip = marker.split()
     reviewed = field(matches[0]['body'], 'validated_tip')
     if old != reviewed:
-        paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
-        require(commit(repo, old) == old, REPLAY, 'Unverified previous tip')
-        metadata_suffix(repo, reviewed, old, paths)
+        # A completed local replay retains its marker even when Git prunes the
+        # historical review and metadata successor. Never ignore available proof.
+        require(len(old) == len(tip) and old != '0' * len(tip), REPLAY, 'Invalid previous tip')
+        for child in matches[0]['active']:
+            body = child['body']
+            require(old not in (field(body, 'base_commit'), field(body, 'merge_commit'))
+                    and old not in delivery_commits(field(body, 'commits'), child['id']),
+                    REPLAY, 'Previous tip contradicts child history')
+        if any(git(repo, 'rev-parse', '--verify', '--quiet', sha + '^{object}', codes=(0, 1))
+               for sha in (old, reviewed)):
+            paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
+            require(commit(repo, old) == old, REPLAY, 'Unverified previous tip')
+            metadata_suffix(repo, reviewed, old, paths)
     require(not git(repo, 'rev-list', '--merges', base + '..' + tip)
             and commit(repo, 'refs/heads/' + valid_branch(repo, branch)) == tip
             and first_parent_suffix(repo, base, tip) == delivery_commits(field(matches[0]['body'], 'commits'), branch)
