@@ -6,7 +6,7 @@
 | T-02 | Effort resolution | Parse capability evidence → Resolve identity and target precedence → Enforce escalation and baseline floors → Verify exact argument binding | T-01 | reviewed |  | @session-default |
 | T-03 | Effort qualification | Verify evidence and owner approval → Bind report and manifest to the exact comparison → Check lowering and rejection paths | T-02 | reviewed |  | @session-default |
 | T-04 | Dispatch and recovery | Bind provider complexity inputs → Define preflight and refusal handling → Protect audit records → Verify dispatch and recovery fixtures | T-03 | reviewed |  | @session-default |
-| T-05 | Capability and usage guidance | Publish capability declarations and behaviour → Document schemas and runnable examples → Define vocabulary and index tools → Verify frozen consumers and shipped guidance | T-04 | pending |  | @session-default |
+| T-05 | Capability and usage guidance | Publish capability declarations and behaviour → Document schemas and runnable examples → Define vocabulary and index tools → Verify frozen consumers and shipped guidance | T-04 | reviewed |  | @session-default |
 
 ## Execution Strategy
 

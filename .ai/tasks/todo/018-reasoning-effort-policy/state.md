@@ -111,7 +111,7 @@ T-04 | Dispatch and recovery | atomic-tests: green | atomic-execution: complete 
   branch: feat/effort-dispatch
   base_branch: feat/effort-qualification
   base_commit: f7e27feb9a33842e5c5040e8e093273375f0e5ef
-  commits: 237f2dae639af1037ef54d4e81d3ded56ff0dcba, 0dd6a1d8610415b7f92309e1ad80ac0958fadbea
+  commits: 237f2dae639af1037ef54d4e81d3ded56ff0dcba, 0dd6a1d8610415b7f92309e1ad80ac0958fadbea, b41fadfb8cd1c3d51b06b7eb265473169e34527a
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/433
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -124,11 +124,37 @@ T-04 | Dispatch and recovery | atomic-tests: green | atomic-execution: complete 
          Full independent review passed. All sixteen groups passed. Four entry points retain mandatory reasoning rules, including inherited settings and refusal recovery.
          Draft publication intent for feat/effort-dispatch at 0dd6a1d8610415b7f92309e1ad80ac0958fadbea against feat/effort-qualification.
 
-T-05 | Capability and usage guidance | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned.
-  target_files: harness/codex/capabilities.md, harness/claude/capabilities.md, rules/contract-phases.md, docs/EFFORT-POLICY.md, docs/README.md, scripts/README.md, .ai/principles/domain.md, scripts/check-effort-policy.py
+T-05 | Capability and usage guidance | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All eighteen scenarios and both compatibility checks passed. Documentation examples work with and without the policy.
+  target_files: harness/codex/capabilities.md, harness/claude/capabilities.md, rules/contract-phases.md, docs/EFFORT-POLICY.md, docs/README.md, scripts/README.md, .ai/principles/domain.md, scripts/check-effort-policy.py, scripts/check_effort_guidance.py
   blocker: none
-  notes:
+  branch: feat/effort-guidance
+  base_branch: feat/effort-dispatch
+  base_commit: b41fadfb8cd1c3d51b06b7eb265473169e34527a
+  commits: 49dbf7604ed9c5466a189dfa52658bcd4fdd4266, abb5fbc9086f8d91f8fb8032200b100e91f836c5, aaac7e61e8c53e81ce0494e2abc037cfe9d90f1d, 29ca7586737f85c267ad7c56285ee79e1078dbde, b48eef420523a8ee3808999aba327e7a9f85ad40
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/434
+  notes: context-receipt: implementer bootstrap — no-packet epoch 1; tdd: contract — 3 checks, AC coverage 3/3; tdd: red digest — AC-12 → test_authority_and_guidance, AC-13 → test_delivery, AC-16 → test_declarations; python3 -I scripts/check-effort-policy.py exited 1 with AssertionError for missing effort behaviour, missing Accepted effort policy decision and claude declaration.
+         context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → capability placement, guidance, accepted decision and frozen inventory
+         tdd: red output — Three cases failed on missing behaviour, decision acceptance and declarations. Fifteen passed.
+         tdd: green — all 18 standalone checks passed unchanged. Instruction lint, context budgets and enabled/disabled examples passed. Architecture already covers the standalone check.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Eighteen groups, lint, context and guide examples passed. Both worker effort capabilities remain unknown.
+         context-packet: validator none — unavailable
+         verification: review T-05 check none — unavailable
+         NEEDS WORK. Two compatibility checks reject the shortened repository field. Preserve context loading before any codebase file read.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         context-receipt: implementer bootstrap — no-packet epoch 2; tdd: red digest — AC-12 → test_authority_and_guidance / check_phase_compatibility; python3 -I scripts/check-effort-policy.py exited 1 for the canonical repo field and phase-specific context before any codebase read. Seventeen groups passed.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → preserve repository and context contracts
+         tdd: red output — Two pre-existing checks and one new group failed on field spelling and context scope.
+         tdd: green — Both focused compatibility checks, instruction budgets and all 18 effort cases passed unchanged. No interface or architecture changes.
+         tdd: green — Both compatibility checks, all eighteen groups and context limits passed.
+         context-packet: validator none — unavailable
+         verification: review T-05 check none — unavailable
+         Full independent review passed. All eighteen scenarios and both compatibility checks passed. Documentation examples work with and without the policy.
+         Draft publication intent for feat/effort-guidance at b48eef420523a8ee3808999aba327e7a9f85ad40 against feat/effort-dispatch.
 
 ## Solution Design
 
