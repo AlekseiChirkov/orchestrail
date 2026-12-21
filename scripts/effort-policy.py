@@ -241,11 +241,18 @@ def parse_capability(raw):
     lines = raw.decode("utf-8").splitlines()
     heading = "### sub-agent-effort"
     require(lines.count(heading) == 1)
-    start = lines.index(heading) + 1
-    end = next((i for i in range(start, len(lines)) if re.match(r"^#{1,3} ", lines[i])), len(lines))
+    position = lines.index(heading)
+    parent = next((i for i in range(position - 1, -1, -1)
+                   if lines[i].startswith(("# ", "## "))), None)
+    require(parent is not None and lines[parent] == "## Capability records")
+    start = position + 1
+    while start < len(lines) and not lines[start]:
+        start += 1
+    end = next((i for i in range(start, len(lines))
+                if lines[i].startswith(("# ", "## ", "### "))), len(lines))
+    require(end == len(lines) or not lines[end].startswith("### "))
+    require(lines.count("name: sub-agent-effort") == 1)
     section = lines[start:end]
-    while section and not section[0]:
-        section.pop(0)
     split = section.index("")
     record = {}
     for line in section[:split]:
@@ -266,6 +273,7 @@ def parse_capability(raw):
     require(any(line.startswith("Limitations: ") for line in section[split:]))
     attrs = {}
     for line in section[split:]:
+        require(not line.startswith("name: "))
         if line.startswith("sub-agent-effort "):
             key, _, value = line[17:].partition(": ")
             require(key not in attrs)
@@ -374,33 +382,131 @@ def session_gate(value, session, reasons):
     return None
 
 
+REASON_ORDER = """
+policy-absent policy-not-used policy-invalid policy-conflict recommendation-unavailable
+recommendation-identity-unknown recommendation-model-mismatch recommendation-not-configurable
+recommendation-precedes-target owner-raise rule-qualified rule-unqualified qualification-invalid
+minimum-raised minimum-unverifiable minimum-unsatisfied baseline-would-lower escalation-raised
+escalation-unverifiable harness-default capability-invalid capability-unknown capability-unsupported
+value-not-declared session-only-recommendation session-runtime-unverified session-parameter-mismatch
+session-unknown session-parameter-absent session-value-absent
+""".split()
+
+
+def verifies_qualification(rule, req):
+    # A reference alone cannot establish permission to lower effort.
+    return False
+
+
+class EffortOrder:
+    def __init__(self, session, cap, attrs):
+        current = cap["state"] == "yes" and cap["runtime"] == session.get("runtime")
+        self.default = attrs["default"] if current else "unknown"
+        self.values = attrs["values"] if current and attrs["order"] == "ascending" else []
+        self.ranks = {value: index for index, value in enumerate(self.values)}
+
+    def compare(self, left, right):
+        """Return -1, 0, 1 or None when the relation cannot be established."""
+        left = self.default if left == DEFAULT else left
+        right = self.default if right == DEFAULT else right
+        if left == right:
+            return 0
+        if left in self.ranks and right in self.ranks:
+            return 1 if self.ranks[left] > self.ranks[right] else -1
+        return None
+
+
+def choose_target(req, targets, order, base, reasons):
+    if base != DEFAULT:
+        if targets:
+            reasons.append("recommendation-precedes-target")
+        return base, "recommendation"
+    if not targets:
+        return base, "baseline"
+    value = targets[0]["levels"][req["harness"]]
+    if order.compare(value, base) in (0, 1):
+        return value, "policy-target"
+    if order.values and value == order.values[-1] and any(t.get("owner_raise") for t in targets):
+        reasons.append("owner-raise")
+        return value, "policy-target"
+    references = [t for t in targets if "qualification" in t]
+    if any(verifies_qualification(t, req) for t in references):
+        reasons.append("rule-qualified")
+        return value, "policy-target"
+    reasons.append("qualification-invalid" if references else "rule-unqualified")
+    return base, "baseline"
+
+
 def resolve(req, cap, attrs, meta, rules, reason):
     harness, session = req["harness"], req["session"]
     matching = [rule for rule in rules if applies(rule, req)]
-    conflicts = []
-    for kind in ("target", "minimum"):
-        group = [rule for rule in matching if rule["kind"] == kind]
+    targets = [r for r in matching if r["kind"] == "target"]
+    minima = [r for r in matching if r["kind"] == "minimum"]
+    listed = set()
+    for group in (targets, minima):
         if len({rule["levels"][harness] for rule in group}) > 1:
-            conflicts.extend(rule["rule_id"] for rule in group)
-    if conflicts:
+            listed.update(rule["rule_id"] for rule in group)
+    if listed:
         reason = "policy-conflict"
+        targets, minima = [], []
     stopped = reason in ("policy-invalid", "policy-conflict")
     reasons = [reason] if reason else []
+    if cap["state"] == "invalid":
+        reasons.append("capability-invalid")
+    order = EffortOrder(session, cap, attrs)
     base = baseline(req, reasons)
-    source = "baseline" if base == DEFAULT else "recommendation"
-    resolved = gate(base, source, session, cap, attrs, [] if stopped else reasons)
-    baseline_resolved = resolved
+    baseline_resolved = gate(base, "recommendation", session, cap, attrs, [])
+    requested, source = choose_target(req, targets, order, base, reasons)
+    if source == "policy-target":
+        listed.update(t["rule_id"] for t in targets)
+    if minima:
+        minimum = minima[0]["levels"][harness]
+        comparison = order.compare(requested, minimum)
+        if comparison == -1:
+            requested, source = minimum, "policy-minimum"
+            reasons.append("minimum-raised")
+            listed.update(m["rule_id"] for m in minima)
+        elif comparison is None:
+            reasons.append("minimum-unverifiable")
+
+    escalation = req["escalation"]
+    check = None
+    if escalation:
+        level = escalation["value"]
+        comparison = order.compare(requested, level)
+        if comparison == -1:
+            requested, source = level, "escalation"
+            reasons.append("escalation-raised")
+        supported = gate(level, "escalation", session, cap, attrs, []) is not None
+        if comparison is None or not supported:
+            reasons.append("escalation-unverifiable")
+        check = dict(declared_supported=supported, resolved_at_least_declared=False)
+
+    resolved = None
+    if not stopped:
+        resolved = gate(requested, source, session, cap, attrs, reasons)
+        for rule in minima:
+            if rule["enforce"] and order.compare(resolved or DEFAULT, rule["levels"][harness]) not in (0, 1):
+                reasons.append("minimum-unsatisfied")
+                listed.add(rule["rule_id"])
+                stopped = True
+        failed_raise = resolved is None and source in ("policy-minimum", "policy-target", "escalation")
+        floors = [req.get("retry_floor"), baseline_resolved if failed_raise else None]
+        if any(floor and order.compare(DEFAULT, floor) not in (0, 1) for floor in floors):
+            reasons.append("baseline-would-lower")
+            stopped = True
     if stopped:
         resolved = None
-    if cap["state"] == "invalid" and "capability-invalid" not in reasons:
-        reasons.append("capability-invalid")
+    if check and resolved:
+        check["resolved_at_least_declared"] = order.compare(resolved, escalation["value"]) in (0, 1)
+    reasons = sorted(set(reasons), key=REASON_ORDER.index)
     outcome = "stop" if stopped else "requested" if resolved else "not-requested"
     return dict(schema_version=1, kind="effort_decision", harness=harness, model=req["model"],
-                dispatch=req["dispatch"], baseline=base, requested=base, source=source,
+                dispatch=req["dispatch"], baseline=base, requested=requested, source=source,
                 resolved=resolved, resolved_parameter=session.get("parameter_name") if resolved else None,
-                baseline_resolved=baseline_resolved, escalation_check=None,
+                baseline_resolved=baseline_resolved, escalation_check=check,
                 session_runtime_sha256=digest(session["runtime"].encode()) if "runtime" in session else None,
-                actual="unknown", outcome=outcome, reasons=reasons, rules=sorted(conflicts),
+                actual="unknown", outcome=outcome, reasons=reasons, rules=sorted(listed),
                 policy=meta, capability=cap, dimension_source=f"requested:{harness}:{resolved or 'none'}")
 
 
