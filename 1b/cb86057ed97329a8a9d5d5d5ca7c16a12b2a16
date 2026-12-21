@@ -1,0 +1,27 @@
+rules/contract-state-files.md
+  s_65cbc7822b0ec3::t_2f2bf440db2654 24,51
+rules/contract-state-layout.md
+  s_65cbc7822b0ec3::t_3c073bb04aa5a9 11-12,25
+rules/contract-state-progress.md
+  s_65cbc7822b0ec3::t_aa22c315438927 20,27-29
+scripts/composite_stack.py
+  s_65cbc7822b0ec3::t_5b2cac114c5f53 1-168
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_84662cc289b5df 195-196,436-441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1bcb86057ed97329a8a9d5d5d5ca7c16a12b2a16",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
