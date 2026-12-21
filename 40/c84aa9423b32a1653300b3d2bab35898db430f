@@ -1,0 +1,25 @@
+docs/SPEC-RUN-QUICKSTART.md
+  s_65cbc7822b0ec3::t_f988de6b3737c8 227-233
+scripts/golden_semantics.py
+  s_65cbc7822b0ec3::t_ec9058717d9426 650-662,671-672,975,1073-1074,1079
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_081b57eae084e0 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_880828ebdd219c 5073,5098,5121,5144,5167,5190,5213,5236,5259,5282,5304,5327,5374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40c84aa9423b32a1653300b3d2bab35898db430f",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
