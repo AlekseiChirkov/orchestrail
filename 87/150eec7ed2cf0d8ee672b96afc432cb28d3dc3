@@ -1,0 +1,43 @@
+.ai/principles/domain.md
+  s_65cbc7822b0ec3::t_bc3a0ac97b9663 73-75
+docs/PIPELINE.md
+  s_65cbc7822b0ec3::t_b065614b1e2f9e 142,200-216
+docs/SPEC-RUN-QUICKSTART.md
+  s_65cbc7822b0ec3::t_3a1df88cb31982 88,91,153-160,169,183-186,216-228
+docs/USAGE.md
+  s_65cbc7822b0ec3::t_01806c5f0c4830 38,737,744-750,1083,1087
+scripts/README.md
+  s_65cbc7822b0ec3::t_d3214e3dd2039b 452-481
+scripts/golden_semantics.py
+  s_65cbc7822b0ec3::t_a35fa1a0d5810a 955,960-963,974,980-1013
+tests/expected/composite/spec-run/tracked/projection.json
+  s_65cbc7822b0ec3::t_8c954e77a5fe3e 1
+tests/expected/composite/spec-run/tracked/review.json
+  s_65cbc7822b0ec3::t_307e653645479c 1
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_1a356c8dfc4669 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_7d540d3d971d2e 5073,5098,5121,5144,5167,5190,5213,5236,5259,5282,5304,5327,5374
+tests/golden/cases/composite/reference/spec-run/tracked/case.json
+  s_65cbc7822b0ec3::t_c56e410387a314 1
+tests/golden/cases/composite/reference/spec-run/tracked/history.json
+  s_65cbc7822b0ec3::t_dd335839313797 1
+tests/golden/cases/composite/reference/spec-run/tracked/state.md
+  s_65cbc7822b0ec3::t_c90e72e20d110c 1-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87150eec7ed2cf0d8ee672b96afc432cb28d3dc3",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
