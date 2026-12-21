@@ -1790,7 +1790,7 @@
             },
             {
               "path": "scripts/finalization_evidence.py",
-              "sha256": "6f4abb882d19b18fc87c4c1ff87ebca7622b7245428f410b3c70e96f4a42d9ca",
+              "sha256": "12f54245c4a521bac8321565eb41bd93c3d469c771a0665fd59e1ca7f821addb",
               "provenance": "static import or dynamic target candidate"
             },
             {

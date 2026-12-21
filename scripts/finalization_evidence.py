@@ -2245,8 +2245,8 @@ def replay_subject(repo: Path, task: Path, branch: str, marker: str, state: str)
             require(old not in (field(body, 'base_commit'), field(body, 'merge_commit'))
                     and old not in delivery_commits(field(body, 'commits'), child['id']),
                     REPLAY, 'Previous tip contradicts child history')
-        if any(git(repo, 'rev-parse', '--verify', '--quiet', sha + '^{object}', codes=(0, 1))
-               for sha in (old, reviewed)):
+        # A retained reviewed merge alone cannot prove ancestry of a pruned successor.
+        if git(repo, 'rev-parse', '--verify', '--quiet', old + '^{object}', codes=(0, 1)):
             paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
             require(commit(repo, old) == old, REPLAY, 'Unverified previous tip')
             metadata_suffix(repo, reviewed, old, paths)
