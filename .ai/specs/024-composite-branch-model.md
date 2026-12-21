@@ -10,7 +10,22 @@
 
 ## Context & Problem
 
-The implementation baseline is `a91f627abecc5044f4e7ad29138c807f7b0d8da7` (2026-12-02).
+The development baseline is `b30a3e6e12100f9bcf9e13ebce1a2c1da557bd53`.
+All numeric source ranges below describe the historical snapshot unless explicitly
+marked current. Resolve implementation targets through C-5 and the following current map,
+which supersedes earlier routing, ownership, helper availability and file locations.
+
+- `workflows/spec-run.md:485-503,582-597,703-706,769-812` governs worker receipts,
+  packet fallback and stopped reviews. `workflows/composite-validation.md:157-165,249-258`
+  defines the review inputs and binding. Preserve decomposition coverage and fix ownership.
+- `scripts/finalization_evidence.py:654-686` computes the subject from active children,
+  base and selected paths. `scripts/testing_candidate.py:34-55` maps obligations to PRs.
+- Current Git contracts split branch ownership, commits and publication across
+  `rules/contract-git-branches.md:43`, `rules/contract-git-commits.md:6` and
+  `rules/contract-git-publication.md:6`. Safety rails remain in the flow table.
+  The current validator pins are `scripts/validate-contracts.sh:6625,6783`.
+
+The historical snapshot is `a91f627abecc5044f4e7ad29138c807f7b0d8da7` (2026-12-02).
 
 - `/spec-run` currently lists composites as containers and schedules their children as ordinary
   leaves (`workflows/spec-run.md:222-233`). A leaf's stack branch comes from the preceding
@@ -72,8 +87,7 @@ delivery records carry the verified composite into pre-review and post-merge Fin
    read-only helper is optional and the documented reconciliation remains available without it.
 
 The owner schedules implementation. Specs 011 and 012 have been delivered and archived
-(`.ai/specs/README.md:117-124`). Specs 014, 015, 017 and 019 supply optional behavior only
-where their contracts are delivered and enabled. A-18 records the available baseline.
+(`.ai/specs/README.md:117-124`). Specs 014, 015 and 017 are delivered. Apply their current routes, including fallback. Spec 019 remains conditional. A-18 records the available baseline.
 
 ## Out of Scope
 
@@ -82,7 +96,7 @@ where their contracts are delivered and enabled. A-18 records the available base
   shipped behavior (`workflows/spec-run.md:39-70`).
 - A separate integration branch, wave branches, or a task-level branch.
 - Pushing or opening pull requests for temporary child branches.
-- PR merges and merges into the repository base remain owner actions (`rules/contract-git-flow.md:181-183`).
+- PR merges and base integration remain with the owner or the verified delivery parent (`rules/contract-git-flow.md:181-183`).
 - The state tool of spec 009 (ADR-0021); the root may use it as its writer when available, but
   nothing here depends on it.
 - Defining the capability keys or their declaration format (spec 011), the context packet
@@ -138,7 +152,7 @@ Identifiers preserve their meanings; this specification covers sequential childr
 
 - **REQ-53 Context packet.** WHERE spec 014's `packet` command is delivered, WHEN the root
   dispatches an execution or validation agent for a child, THE SYSTEM [root] SHALL build the
-  agent's packet per 014 C-8 with `--work` set to the root worktree, `--ai-dir` set to the root worktree's `.ai/`,
+  agent's packet per 014 C-8 with `--work` set to the root worktree and the shipped task, leaf and description arguments,
   `--base-commit` set to the attempt's `base_commit`, and `--role implementer` for execution
   workflows or `--role validator` for validation workflows, and pass that packet as the
   agent's context in addition to the dispatch items `/spec-run` already passes; when `packet` exits non-zero (including
@@ -259,11 +273,11 @@ Identifiers preserve their meanings; this specification covers sequential childr
 - **REQ-12 Single composite validation.** WHEN every child of a composite has its latest
   attempt `accepted` or `cleaned` and plan status `reviewed`, THE SYSTEM [root] SHALL check out
   the composite branch in the root worktree and dispatch one fresh validation agent to run
-  `/composite-validation` once for that composite tip, whose integration surface is
-  `git diff --name-only <composite base_commit>..<composite tip> -- . ':(exclude).ai'` (a full
+  `/composite-validation` once for that composite tip, whose integration surface includes active child targets, machine-selected paths and the following diff, excluding only verified task metadata, never a whole directory:
+  `git diff --name-only <composite base_commit>..<composite tip> -- .` (a full
   review; spec 017 scope `full-integration`, A-28). Record the result and the exact reviewed
   tip. On resume reuse a completed verdict for that tip and its task-record-only successors.
-  A lost worker response with no recorded verdict may be requested again. If there is no
+  Apply C-6.6 before retrying any lost response. If there is no
   approved fix sibling and the composite needs work, preserve the verdict and stop before
   any successor starts or the composite is published.
 - **REQ-40 Close signal.** WHILE a task is `per-composite`, WHEN `/atomic-validation-close` finds every
@@ -736,13 +750,14 @@ references (`docs/audits/2026-11-25-rule-migration-map.md:22-35`, `:317-331`, `:
 
 | File | Change |
 |---|---|
-| `rules/contract-git-flow.md` | Branch ownership, name and merge form; four REQ-43 record-commit points; canonical PR URL and composite PR example; recorded fields; verified restack. Under Safety rails preserve the independent Finalization grant and owner-approval fallback. Add the exact C-4 `update-ref` form as an allowed `/spec-run` cleanup row and add `hook: allow with composite journal` to the declared Enforcement vocabulary. |
-| `rules/contract-orchestration.md` | Document composite validation in Roles and Shared-file discipline; route `composite-ready` through the root for `per-composite`, keeping the current atomic-close route for `per-leaf`. The root owns the C-2 local child integration, Git and shared-state writes. Preserve the owner-only rule for PRs and repository-base merges. |
-| `rules/contract-phases.md`, `rules/contract-state-files.md` | Define additive state fields and protect `branch_model:`, composite Git fields and `validated_tip:`, child `merge_commit:` and `merge_base:`, test command and restack evidence from compression. |
+| `rules/contract-git-flow.md`, `rules/contract-git-enforcement.md`, `rules/contract-git-branches.md`, `rules/contract-git-commits.md`, `rules/contract-git-publication.md` | In the corresponding owners document branch ownership, name and merge form; four REQ-43 record-commit points; canonical PR URL and composite PR example; recorded fields; verified restack. Under Safety rails preserve the independent Finalization grant and owner-approval fallback. Add the exact C-4 `update-ref` form as an allowed `/spec-run` cleanup row and add `hook: allow with composite journal` to the declared Enforcement vocabulary. |
+| `rules/contract-orchestration-roles.md`, `rules/contract-orchestration-state.md` | Document composite validation in Roles and Shared-file discipline; route `composite-ready` through the root for `per-composite`, keeping the current atomic-close route for `per-leaf`. The root owns the C-2 local child integration, Git and shared-state writes. Preserve the separate verified delivery parent authority. |
+| `rules/contract-state-layout.md`, `rules/contract-state-progress.md`, `rules/contract-state-files.md` | Define additive state fields and protect `branch_model:`, composite Git fields and `validated_tip:`, child `merge_commit:` and `merge_base:`, test command and restack evidence from compression. |
 | `rules/contract-tdd.md` | Existing TDD policy remains the authority for REQ-41. |
 | `workflows/spec-run.md`, `workflows/atomic-validation-close.md`, `workflows/composite-validation.md`, `workflows/atomic-execution-tests.md` | Wire C-1, C-2 and C-6, the journal, close signal, new integration checks, historical replay rechecks, fix sibling, report and test command. |
 | `workflows/restack.md`, `workflows/finalization.md`, `scripts/finalization_evidence.py` | Implement and document C-6 delivery selection, history checks and the replay boundary. Finalization's entry point, PR evidence protocol and authorization stay under their own contract. |
 | `scripts/validate-contracts.sh`, `tests/fixtures/validator-runtime/inventory-amendment.json`, `tests/validator-runtime-oracle.py` | Change the pinned Safety rails Enforcement vocabulary (`scripts/validate-contracts.sh:5777`) and deletion expression (`:5934-5935`). Keep existing check count and order. Record changed entries and their requirements through completed spec 011 DM-9/REQ-69 and its verdict record, update the audit digest and re-pin under the source-guard procedure. Preserve the existing checks for base fields and the legacy composite-close trigger (`:729`, `:1120-1132`). |
+| `scripts/check-context-tiering.py`, `scripts/check-finalization-safety.py`, `scripts/testing_candidate.py` | Update companion vocabulary assertions with equivalent coverage and use C-6.8 for candidate obligations. Review affected dependency pins under the existing guard procedure. |
 | `hooks/git_rails.py`, `tests/git-rails.sh` | Implement C-4 at the existing verifier seam. Keep the separate Finalization verifier precedence and shipped refusals. Replace the default-stub test (`tests/git-rails.sh:2801-2802`) with verifier fixtures and re-pin the changed sources. |
 | `scripts/README.md`, `.ai/principles/domain.md`, `docs/USAGE.md`, `docs/SPEC-RUN-QUICKSTART.md`, `docs/PIPELINE.md` | List the optional helper and standalone checks. Update terminology and the sequential branch, publication and resume workflow. |
 | `scripts/golden_semantics.py`, `tests/golden/cases/composite/reference/spec-run/`, `tests/expected/composite/spec-run/` | Preserve per-leaf SA-10/SA-11 behavior. Check the sequential per-composite ancestry, including a tracked record commit between siblings, covered in Notes. Rebuild with `build-reference`, `check --update` and `accept-expected` under the delivered spec 012 reference process. Keep parallel cases outside this delivery. |
@@ -917,9 +932,39 @@ references (`docs/audits/2026-11-25-rule-migration-map.md:22-35`, `:317-331`, `:
    the recorded tip. Verify the remaining OPEN units in pending-stack order using their active
    bases and remote refs. A merged unit after an open unit is a refusal. Promote only OPEN units.
 5. **Keep authority separate.** `/spec-run` obtains evidence and promotes authorized PRs.
-   `/finalization` remains owner-initiated after integration. Existing merge, deployment,
+   `/finalization` follows integration by owner invocation or the bound delivery parent. Existing merge, deployment,
    worktree and cleanup rules continue to apply. For `per-leaf`, manual delivery and existing
    multi-repository tasks the reader keeps its original selection, fields and checks.
+
+6. **Checkpoint precedence (REQ-12, REQ-13).** Save the child close receipt before
+   integrating. Save the independent composite assignment against the accepted children,
+   combined tip and review subject before dispatch. Use the existing checkpoint route
+   when supported, otherwise its private recovery evidence and manual deltas. On resume
+   inspect journal facts read-only, reconcile pending receipts and exact postimages first,
+   then apply C-3. Reuse a matching completed verdict. For an incomplete required check
+   retain the assignment, command evidence and verified blocker under the stopped-review
+   protocol, naming the composite reviewer separately from the already closed child.
+   Resume only the missing composite boundary after verified clearance. Never redispatch
+   a completed child or repeat its merge. Retry a lost review only on proof of no effect.
+   Ambiguous evidence stops before writes.
+7. **Replay subject (REQ-34, REQ-68).** Include the exact fresh machine binding as
+   `integration_binding` in each replay composite receipt. Compute it against the active
+   replay base, verified tip, active children and selected paths before and after review.
+   Preserve old notes. Key the durable Step 7 receipt by task, branch and exact DM-2
+   three-SHA marker. Keep the marker format unchanged. For publication also persist
+   the binding in the pending journal and verify the matching receipt and state
+   marker before clearing that journal. A completed local-only replay may clear its
+   journal with only the verified marker. Later local review uses that marker and
+   stores the fresh binding in the generation-keyed Step 7 receipt without needing
+   the discarded journal. This never authorizes a push.
+   Pre-review and Finalization require the same recomputed binding and current review
+   receipt for that generation, then use existing journal and archive binding persistence.
+   Never substitute the historical subject or require vanished child refs.
+8. **Owned delivery (REQ-68).** Use the permanent unit projection for enabled testing.
+   Candidate members enumerate the active leaves of each unit exactly once. Map each
+   child's obligations to its owner's PR index and the composite to that same index.
+   Validate complete membership and proof on the current prefix before publication.
+   Preserve all existing disabled, legacy and independent delivery checks.
 
 ## Non-Functional Requirements
 
@@ -1015,7 +1060,7 @@ the check fails on the unchanged files.
   `commits:`, and only then set the journal stage `accepted`." With a child tip already in
   composite history, the merge precheck leaves the branch in place and stops with
   `blocker: no-child-commit: <child id>`.
-- [ ] **AC-05** (REQ-08, REQ-33) [C] Given the changed files, then `rules/contract-git-flow.md` contains
+- [ ] **AC-05** (REQ-08, REQ-33) [C] Given the changed files, then `rules/contract-git-publication.md` contains
   "Only composite branches and top-level leaf branches are pushed; child branches are never
   pushed." and "A composite gets one draft pull request whose base is the previous top-level
   stack branch." and a fenced composite PR-body example under `## Pull requests` with one
@@ -1028,7 +1073,7 @@ the check fails on the unchanged files.
   `composite-ready`, dispatch one fresh validation agent on the composite branch to run
   `/composite-validation` once for the composite tip."; and
   `workflows/composite-validation.md` contains
-  "git diff --name-only <composite base_commit>..<composite tip> -- . ':(exclude).ai'".
+  "git diff --name-only <composite base_commit>..<composite tip> -- .".
 - [ ] **AC-09** (REQ-13, REQ-39, REQ-42, REQ-65) [H][C] Given journals and repositories prepared at
   each interruption point (composite branch absent after the journal write, `branched` without
   branch, `dispatched` with one commit matching the journal intent past the recorded `tip`, `dispatched` with
@@ -1059,7 +1104,7 @@ the check fails on the unchanged files.
   before the next Git mutation.", "Add a record commit's SHA to `pending_commits` in the
   journal before the next Git mutation." and one root-action line per action of C-3 → Root actions,
   each naming the action.
-- [ ] **AC-11** (REQ-16, REQ-68) [C][H] Given the changed `rules/contract-phases.md` and
+- [ ] **AC-11** (REQ-16, REQ-68) [C][H] Given the changed `rules/contract-state-layout.md` and
   `workflows/spec-run.md`, then the first contains the anchored line
   `branch_model: per-leaf | per-composite` and the sentence "A missing `branch_model:` reads as
   `per-leaf` when any block records `branch:`", and the second contains "Never change an existing
@@ -1109,7 +1154,7 @@ the check fails on the unchanged files.
   `base_branch:`, `base_commit:` and `commits:` as the composite block's fields, and its children
   start from its current tip." and "Write the composite to the journal before its first child
   starts."
-- [ ] **AC-27** (REQ-43) [C] Given the changed `rules/contract-git-flow.md`, then `## Commits` contains
+- [ ] **AC-27** (REQ-43) [C] Given the changed `rules/contract-git-commits.md`, then `## Commits` contains
   "Commit pending tracked task records as `chore: update task records` on the child branch
   before switching to its composite branch, and write no tracked task record until the merge
   commit exists.", "Commit them on the composite branch after recording an accepted
@@ -1217,6 +1262,19 @@ the check fails on the unchanged files.
   Given a remotely created matching draft whose URL was not recorded, resumption records that
   URL and opens no duplicate PR.
 
+- [ ] **AC-52** (REQ-12, REQ-13) [H] A tracked product path under `.ai/` and a
+  net-reverted active target both enter review. Interrupt after child close and during
+  a stopped composite check. Verify receipt reuse, no duplicate merge or child dispatch,
+  and refusal on conflicting postimages on both checkpoint routes.
+- [ ] **AC-53** (REQ-34, REQ-68) [H] After replay with a different base and deleted
+  child refs, only the new binding passes pre-review and Finalization. Substitution
+  of historical evidence or changed membership fails before cleanup. After local-only
+  journal removal, recover from the marker and record a fresh local binding without
+  remote writes. Refuse a mismatched marker.
+- [ ] **AC-54** (REQ-68) [H] With testing enabled two hidden children share one PR
+  position. Missing or duplicate members and stale prefix proof block publication.
+  Disabled testing and legacy candidate selection remain unchanged.
+
 ## Traceability
 
 | REQ | AC |
@@ -1225,14 +1283,14 @@ the check fails on the unchanged files.
 | REQ-06 | AC-04 |
 | REQ-07 | AC-04 |
 | REQ-08 | AC-05, AC-51 |
-| REQ-12 | AC-08, AC-19 |
-| REQ-13 | AC-09 |
+| REQ-12 | AC-08, AC-19, AC-52 |
+| REQ-13 | AC-09, AC-52 |
 | REQ-16 | AC-11, AC-34 |
 | REQ-30 | AC-04 |
 | REQ-31 | AC-23 |
 | REQ-32 | AC-23 |
 | REQ-33 | AC-05 |
-| REQ-34 | AC-24, AC-51 |
+| REQ-34 | AC-24, AC-51, AC-53 |
 | REQ-35 | AC-02 |
 | REQ-36 | AC-25 |
 | REQ-37 | AC-26 |
@@ -1253,7 +1311,7 @@ the check fails on the unchanged files.
 | REQ-65 | AC-09 |
 | REQ-66 | AC-49 |
 | REQ-67 | AC-50 |
-| REQ-68 | AC-11, AC-51 |
+| REQ-68 | AC-11, AC-51, AC-53, AC-54 |
 
 ## Risks
 
@@ -1305,6 +1363,8 @@ the check fails on the unchanged files.
 - A-46 | A test command can mutate the checkout without moving its ref | Resolved: check the tracked index and worktree around every command and keep a failed checkpoint if either changes | Source: C-3; existing tracked clean gate `workflows/spec-run.md:110-126` | Reversible: yes
 - A-47 | An older base omits reviewed work, or a replay lacks a coherent remote head/base operation | Resolved: require the reviewed predecessor generation, treat completed local-only replay as local evidence, and stop before changing any ready PR that needs retargeting | Source: C-6; `workflows/restack.md:39-41`, `:168-178` | Reversible: yes
 
+- A-60 | Current routes | Resolved: preserve shipped checkpoint, subject, packet and delivery rules with permanent-unit selection per C-6.6–8. | Source: current baseline map and accepted delivery contracts | Reversible: yes
+
 ## Decisions
 
 - D-02 | A child branch name that collides with an existing branch the journal does not own stops preflight; collisions between two children's slugs are refined from their Goals | Overrides: none (original §8.1 named both remedies; `rules/contract-git-flow.md:30-31`, `:69-71` decide which applies where) | Rationale: an existing unowned branch is never reused | Follow-up: none
@@ -1324,6 +1384,11 @@ the check fails on the unchanged files.
 
 - N/A — autonomous refinement. Canonical naming, sequential ownership, delivery evidence and
   the golden fixture are resolved in A-35–A-47.
+
+### Session 2026-12-21
+
+Owner scheduled sequential delivery. Current contract owners supersede historical
+file locations. Parallel scheduling remains separate.
 
 ## Open Questions
 
@@ -1402,6 +1467,8 @@ the check fails on the unchanged files.
 
 Historical source and review details are preserved in Git history.
 
+#### 2026-12-21 — Refresh contract routing, stopped reviews, replay bindings and testing membership
+
 ## Readiness Checklist
 
 | # | Check | Result |
@@ -1410,7 +1477,7 @@ Historical source and review details are preserved in Git history.
 | 2 | Out of scope | PASS — Parallel admission, multi-repository changes, temporary child publication, owner merges and deployment are explicitly excluded. |
 | 3 | Requirements | PASS — Thirty-three stable EARS requirements identify the applicable actors, conditions and outcomes. |
 | 4 | Traceability | PASS — Every requirement and acceptance criterion maps in both directions. |
-| 5 | Acceptance criteria | PASS — Twenty-five criteria use observable Git and reader outcomes or exact instruction checks. |
+| 5 | Acceptance criteria | PASS — Twenty-eight criteria use observable Git and reader outcomes or exact instruction checks. |
 | 6 | Non-functional requirements | PASS — Identical-input output, hook budgets, logging fallback and legacy behavior have verification, and performance targets are explicitly inapplicable. |
 | 7 | Data and contracts | PASS — DM-1–DM-3 and C-1–C-6 define the durable fields, journal checkpoints, verifier inputs and delivery evidence. |
 | 8 | Edge and failure cases | PASS — Empty or cyclic plans, stale refs, dirty or interrupted runs, missing verification and publication retry have specified outcomes. Same-task concurrent writers are outside the sequential contract. |
@@ -1419,6 +1486,6 @@ Historical source and review details are preserved in Git history.
 | 11 | Existing-code evidence | PASS — Current Git, workflow and Finalization behavior is cited at verified paths and lines. Archived migration and golden-suite contracts have separate provenance. |
 | 12 | Terminology | PASS — Composite, child, stack, validation and delivery records match the domain and current canonical rules. |
 | 13 | Implementation size | PASS — The work fits seven slices covering state and ordering, journal and integration, Git rails, workflow wiring, replay, delivery readers and regression fixtures. |
-| 14 | Independent review | PASS — Review: 4 rounds, score 100/100, critic: sub-agent, open: none. |
+| 14 | Independent review | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none. |
 
-**Verdict: READY FOR DEVELOPMENT.** Automated readiness still requires owner review before implementation.
+**Verdict: READY FOR DEVELOPMENT.** Owner scheduled delivery on 2026-12-21.

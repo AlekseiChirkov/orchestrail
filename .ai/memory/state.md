@@ -6,6 +6,8 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
+- [Sequential composite delivery](../tasks/todo/024-composite-branch-model/state.md) — Discovery complete.
+
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
 
