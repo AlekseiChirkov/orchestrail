@@ -1,0 +1,21 @@
+.ai/tasks/todo/018-reasoning-effort-policy/plan.md
+  s_65cbc7822b0ec3::t_6255ef31f2bf1d 6
+.ai/tasks/todo/018-reasoning-effort-policy/state.md
+  s_65cbc7822b0ec3::t_e6f5f83b7b6732 36,49-50,53-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5de89eadbe988361d328a8fb6d0a91ae7cdbbfb",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
