@@ -154,4 +154,17 @@ raise SystemExit(hashlib.sha256(section).hexdigest() !=
 PYCODE
 }
 check unchanged_task_validation preserve_task_validation
+restack=$(<workflows/restack.md)
+check permanent_replay contains "$restack" 'In a `per-composite` task, skip child blocks; collect only composite blocks and top-level leaf blocks with `branch:`.'
+check historical_child_notes contains "$restack" 'restack <date>: merge history linearized; child commit and merge hashes superseded'
+check replay_report contains "$restack" "Report that the composite's merge commits were linearized."
+for setting in rebase.rebaseMerges rebase.forkPoint; do
+    check "$setting" contains "$restack" "$setting"
+done
+for gate in replay-verification-required replay-publication-not-authorized ready-pr-base-change publication_stage push-intent integration_binding; do
+    check "$gate" contains "$restack" "$gate"
+done
+check separate_replay_receipt contains "$workflow" 'replay_verification'
+check local_review contains "$workflow" 'replay-publication-not-authorized'
+check historical_review contains "$(<workflows/composite-validation.md)" 'restack_delivery:'
 exit "$((failures > 0))"
