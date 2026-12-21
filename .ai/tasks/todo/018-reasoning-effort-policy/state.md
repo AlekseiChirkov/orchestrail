@@ -130,7 +130,7 @@ T-05 | Capability and usage guidance | atomic-tests: green | atomic-execution: c
   branch: feat/effort-guidance
   base_branch: feat/effort-dispatch
   base_commit: b41fadfb8cd1c3d51b06b7eb265473169e34527a
-  commits: 49dbf7604ed9c5466a189dfa52658bcd4fdd4266, abb5fbc9086f8d91f8fb8032200b100e91f836c5, aaac7e61e8c53e81ce0494e2abc037cfe9d90f1d, 29ca7586737f85c267ad7c56285ee79e1078dbde, b48eef420523a8ee3808999aba327e7a9f85ad40, 92d2138452142a815630aa3f5aebd992ed93c4d4
+  commits: 49dbf7604ed9c5466a189dfa52658bcd4fdd4266, abb5fbc9086f8d91f8fb8032200b100e91f836c5, aaac7e61e8c53e81ce0494e2abc037cfe9d90f1d, 29ca7586737f85c267ad7c56285ee79e1078dbde, b48eef420523a8ee3808999aba327e7a9f85ad40, 92d2138452142a815630aa3f5aebd992ed93c4d4, f1968f50c3d671c540c38a6a353ad1f6381288ce, 15ee8b8a43e9d952504a25d26c7101b3a1e9c9d7
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/434
   notes: context-receipt: implementer bootstrap — no-packet epoch 1; tdd: contract — 3 checks, AC coverage 3/3; tdd: red digest — AC-12 → test_authority_and_guidance, AC-13 → test_delivery, AC-16 → test_declarations; python3 -I scripts/check-effort-policy.py exited 1 with AssertionError for missing effort behaviour, missing Accepted effort policy decision and claude declaration.
          context-packet: implementer none — unavailable
