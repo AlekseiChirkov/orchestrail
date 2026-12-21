@@ -33,7 +33,7 @@ T-01 | Effort input validation | atomic-tests: green | atomic-execution: complet
   branch: feat/effort-inputs
   base_branch: main
   base_commit: 2fbda00eea604ff9e8ee0ebbd849f142b3ce3556
-  commits: 62bfe6ea19bb130a7352869051e4fe57d67e854b, 999f94d617805af6c78183bb53d506620d1a1b4f, 7207c9697f1942e34a198c20f3b7990f66511251
+  commits: 62bfe6ea19bb130a7352869051e4fe57d67e854b, 999f94d617805af6c78183bb53d506620d1a1b4f, 7207c9697f1942e34a198c20f3b7990f66511251, 06a26a80c2baef68d4b410d76afc6a425043874c
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/430
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -46,11 +46,35 @@ T-01 | Effort input validation | atomic-tests: green | atomic-execution: complet
          Full independent review passed. Four checks passed. Independent checks also confirmed file size limits, safe diagnostics and refusal of unreadable inputs.
          Draft publication intent for feat/effort-inputs at 7207c9697f1942e34a198c20f3b7990f66511251 against main.
 
-T-02 | Effort resolution | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned.
+T-02 | Effort resolution | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Ten groups passed. Malformed records are rejected and a million leading blank lines complete in under a second.
   target_files: scripts/effort-policy.py, scripts/check-effort-policy.py
   blocker: none
-  notes:
+  branch: feat/effort-resolution
+  base_branch: feat/effort-inputs
+  base_commit: 06a26a80c2baef68d4b410d76afc6a425043874c
+  commits: a5598f9aa54f5207318d97731ce9343f859a11a3, 2afa5c5d4c43daee7a20a7cd4e96300a3608be8d, bf7cb773d31b4c21d440aabae757818af0fdaa92, 17afcd796cc2991f6596161f0f19f3bbb17a3d6e, 0bf9162545e9c5e4fc23c3dc105646f8b3a52e21
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/431
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → precedence, identity, evidence, minimums, unknown complexity and escalation
+         tdd: red output — Six groups failed on missing target precedence, reversed reasons, unapplied floors and missing escalation. Four earlier groups passed.
+         tdd: test amended — test_minimum — C-2 places minimum-raised before baseline-would-lower and escalation-raised after it.
+         tdd: test amended — test_identity — replace invalid other/model with valid distinct anthropic/other so the comparison reaches identity resolution.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Ten checks passed with precedence, isolation, declaration gates and escalation. Unverified lowering remains disabled.
+         context-packet: validator none — unavailable
+         verification: review T-02 check none — unavailable
+         NEEDS WORK. Misplaced, nonfinal and duplicated capability records allowed a policy target. Leading blank removal is quadratic.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → reject misplaced and duplicated capability records
+         tdd: red output — All three malformed declarations still admitted high. The valid control passed.
+         tdd: green — All ten groups passed. The million blank line control resolved in 0.09 seconds.
+         context-packet: validator none — unavailable
+         verification: review T-02 check none — unavailable
+         Full independent review passed. Ten groups passed. Malformed records are rejected and a million leading blank lines complete in under a second.
+         Draft publication intent for feat/effort-resolution at 0bf9162545e9c5e4fc23c3dc105646f8b3a52e21 against feat/effort-inputs.
 
 T-03 | Effort qualification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned.
