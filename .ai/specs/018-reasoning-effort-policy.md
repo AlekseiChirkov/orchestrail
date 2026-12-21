@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 018-reasoning-effort-policy
+completed_at: 2026-12-21
+---
+
 # 018. Reasoning effort policy by role, stage, complexity and harness capability
 
 ## Source
@@ -222,7 +228,7 @@ can support it.
 | Owner | Writes, versions, disables or removes the policy file; adds qualification references after adopting a spec 012 `promote` verdict; sets `owner_raise`; collects capability evidence | — |
 | Dispatcher — the `/spec-run` Orchestrator, or the single-session executor (`execution-execute`, `atomic-execution`) when it spawns a leaf worker | Builds the request, runs the resolver, appends `## Effort Decisions` lines, passes the effort parameter only on `outcome: requested`, stops on `outcome: stop` | Editing or deleting decision lines; choosing a value the decision did not resolve; retrying another value after a rejection |
 | Resolver `scripts/effort-policy.py` | Reads the capability file, the policy file, the qualification files the policy names and the request; prints one decision | Writing any file; network access; starting processes; reading other paths |
-| Model-selection workflow | Writes `effort-input:` lines into `## Model Selection` during bulk selection | Running the resolver |
+| Model-selection workflow | Writes `effort-input:` lines into `## Effort Inputs` after verified bulk selection | Running the resolver |
 | Worker (Arbiter, Implementer, Validator) | Runs at the effort it was spawned with | Writing `## Effort Decisions` |
 | Spec 019 policy (future) | Supplies an `escalation` value in the request | Bypassing the capability gate |
 
@@ -1561,6 +1567,8 @@ their own contracts (C-6). Adoption of measured evidence and any later extension
 parallel dispatch require their own recorded authorization.
 
 ### Change log
+
+- 2026-12-21. Task 018, D1 implemented-differently. Corrected the actor summary from inline Model Selection entries to companion Effort Inputs as required by REQ-15 and DM-4 and verified in rules/contract-effort-inputs.md:8-22. Provider checkpoints remain unchanged.
 
 - 2026-12-21. Reconcile provider bindings and mandatory rule loads. Preserve frozen consumers and D-01.
 

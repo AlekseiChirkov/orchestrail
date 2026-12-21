@@ -557,3 +557,5 @@ Six reviewed pull requests are ready for the integration gate.
 ## 2026-12-21 — Sequential composite delivery validation
 
 Verified one permanent branch per composite, journal recovery, scoped temporary cleanup and replay after historical pruning. The staging check exposed an obsolete deletion interface assertion. The corrected fixture also verifies refusal without evidence. Full validation passed 932 checks with two unavailable private patterns. Both offline reference histories matched.
+
+- **2026-12-21 — Reasoning effort policy passed validation.** Verified all 18 criteria, including protected baselines, inherited calls, grant recovery and qualification. No live effort or savings inferred.
