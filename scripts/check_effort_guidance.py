@@ -70,11 +70,27 @@ def test_declarations(f):
             assert prefix + " " + value in extension.splitlines()
 
 
+def check_phase_compatibility():
+    phases = read("rules/contract-phases.md")
+    leaf = phases.split("**Leaf:**", 1)[1].split("**Composite:**", 1)[0]
+    repo = "  repo: <participating repository directory name — multi-repository orchestrated mode only>"
+    bootstrap = " ".join(section(phases, "## Context Bootstrap").split())
+    checks = {
+        "canonical repo field": leaf.splitlines().count(repo) == 1,
+        "phase-specific context before any codebase read": (
+            "load phase-specific `.ai/` context before reading any codebase file" in bootstrap
+        ),
+    }
+    missing = [name for name, preserved in checks.items() if not preserved]
+    assert not missing, missing
+
+
 def check_guidance(root):
     table = section(read("rules/contract-phases.md"), "## Capabilities")
     row = ("| Policy- or escalation-chosen reasoning effort for a spawned worker | "
            "`spec-run`, `atomic-execution`, `execution-execute` | `sub-agent-effort` | ")
     assert sum(line.startswith(row) for line in table.splitlines()) == 1, "missing effort behaviour"
+    check_phase_compatibility()
     result = lint(ROOT)
     assert result.returncode == 0, result.stdout[:500]
     fixture = root / "fixture"
