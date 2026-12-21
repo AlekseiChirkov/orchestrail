@@ -1,0 +1,49 @@
+.ai/adr/0055-task-018-effort-policy.md
+  s_65cbc7822b0ec3::t_9940e30285a1a3 1-36
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_bf9b124ed952fb 67
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_89a4ca25a62560 9-10
+.ai/specs/018-reasoning-effort-policy.md
+  s_65cbc7822b0ec3::t_7173e1e2031f82 11,125-160,202,208,235-237,239,246,248,366,407-410,416,446,448,481,489,564,566,569,578-579,591-593,595,597-604,611-612,886-905,945,1013,1030-1031,1257,1275-1280,1284-1285,1419-1421,1424,1426,1429-1430,1432-1437,1439-1441,1444-1446,1448,1450-1453,1455,1469-1472,1496,1504,1513-1514,1517-1519,1543,1565-1566,1607-1609
+.ai/tasks/todo/018-reasoning-effort-policy/T-01-effort-inputs/description.md
+  s_65cbc7822b0ec3::t_fbd029473f2e7c 1-31
+.ai/tasks/todo/018-reasoning-effort-policy/T-02-effort-resolution/description.md
+  s_65cbc7822b0ec3::t_db05c16e9fd0e0 1-32
+.ai/tasks/todo/018-reasoning-effort-policy/T-03-effort-qualification/description.md
+  s_65cbc7822b0ec3::t_48ed6351736cd2 1-27
+.ai/tasks/todo/018-reasoning-effort-policy/T-04-effort-dispatch/description.md
+  s_65cbc7822b0ec3::t_eecf38cd9d1e6e 1-32
+.ai/tasks/todo/018-reasoning-effort-policy/T-05-effort-guidance/description.md
+  s_65cbc7822b0ec3::t_d02f3846074d91 1-30
+.ai/tasks/todo/018-reasoning-effort-policy/state-archive.md
+  s_65cbc7822b0ec3::t_aa7d634d7b573f 1-10
+.ai/tasks/todo/018-reasoning-effort-policy/state.md
+  s_65cbc7822b0ec3::t_fbd08917e9f198 1-114
+.ai/tasks/todo/018-reasoning-effort-policy/plan.md
+  s_c0c2d7f4c8a1c6::t_a7e0ff622dcde3 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62bfe6ea19bb130a7352869051e4fe57d67e854b",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_c0c2d7f4c8a1c6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29956-6301-77a2-b1a1-d279ae1bf416",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
