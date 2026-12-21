@@ -162,5 +162,42 @@ T-04 | Independent | atomic-tests: not-started
                 self.resolve(plan, state)
 
 
+    def started_units(self) -> str:
+        state = self.pinned('per-composite')
+        return state.replace('T-04 |', '  branch: feat/three\n  base_branch: main\nT-04 |') + (
+            '  branch: feat/four\n  base_branch: feat/three\n')
+
+    def started_children(self) -> str:
+        base, server, client = ('a' * 40, 'b' * 40, 'c' * 40)
+        state = self.started_units()
+        state = state.replace('T-01a |', '  branch: feat/bundle\n  base_branch: feat/four\n'
+                              f'  base_commit: {base}\n  commits: {server}, {client}\nT-01a |')
+        for name, before, after, following in (('client', server, client, 'T-01b'),
+                                               ('server', base, server, 'T-02')):
+            state = state.replace(f'{following} |', f'  branch: feat/{name}\n  base_branch: feat/bundle\n'
+                                  f'  base_commit: {before}\n  merge_base: {before}\n'
+                                  f'  merge_commit: {after}\n{following} |')
+        return state
+
+    def test_started_units_keep_recorded_predecessor_over_rank(self) -> None:
+        stack = self.resolve(self.PLAN, self.started_units())
+        self.assertEqual(('T-03', 'T-04', 'T-01', 'T-02'), stack.order)
+
+    def test_started_units_reject_reversed_prerequisite(self) -> None:
+        plan = self.PLAN.replace('T-03 | leaf | —', 'T-03 | leaf | T-04')
+        with self.assertRaises(ValueError):
+            self.resolve(plan, self.started_units())
+
+    def test_started_children_keep_merge_order_over_rank(self) -> None:
+        plan = self.PLAN.replace('T-01a | leaf | T-01b', 'T-01a | leaf | —')
+        stack = self.resolve(plan, self.started_children())
+        self.assertEqual(('T-01b', 'T-01a'), stack.members['T-01'])
+
+    def test_started_children_reject_reversed_prerequisite(self) -> None:
+        plan = self.PLAN.replace('T-01a | leaf | T-01b', 'T-01a | leaf | —')
+        with self.assertRaises(ValueError):
+            self.resolve(plan.replace('T-01b | leaf | —', 'T-01b | leaf | T-01a'), self.started_children())
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
