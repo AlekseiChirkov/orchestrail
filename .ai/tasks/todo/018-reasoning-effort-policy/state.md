@@ -26,16 +26,25 @@ None.
 
 ## Subtask Progress
 
-T-01 | Effort input validation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned.
+T-01 | Effort input validation | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Four checks passed. Independent checks also confirmed file size limits, safe diagnostics and refusal of unreadable inputs.
   target_files: scripts/effort-policy.py, scripts/check-effort-policy.py
   blocker: none
   branch: feat/effort-inputs
   base_branch: main
   base_commit: 2fbda00eea604ff9e8ee0ebbd849f142b3ce3556
-  commits: none
-  pr: none
-  notes:
+  commits: 62bfe6ea19bb130a7352869051e4fe57d67e854b, 999f94d617805af6c78183bb53d506620d1a1b4f, 7207c9697f1942e34a198c20f3b7990f66511251
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/430
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → fallback, invalid policy, policy check and request privacy
+         tdd: red output — All four cases failed because scripts/effort-policy.py was missing.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Four input checks passed, including policy absence, invalid data and private diagnostics. Nonregular path checks passed.
+         context-packet: validator none — unavailable
+         verification: review T-01 check none — unavailable
+         Full independent review passed. Four checks passed. Independent checks also confirmed file size limits, safe diagnostics and refusal of unreadable inputs.
+         Draft publication intent for feat/effort-inputs at 7207c9697f1942e34a198c20f3b7990f66511251 against main.
 
 T-02 | Effort resolution | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned.

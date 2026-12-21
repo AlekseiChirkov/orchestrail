@@ -2,7 +2,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------|----------------|---------------|
-| T-01 | Effort input validation | Build isolated CLI and bounded readers → Validate requests and policy schemas → Exercise invalid and disabled inputs → Check deterministic fallback output | — | pending |  | @session-default |
+| T-01 | Effort input validation | Build isolated CLI and bounded readers → Validate requests and policy schemas → Exercise invalid and disabled inputs → Check deterministic fallback output | — | reviewed |  | @session-default |
 | T-02 | Effort resolution | Parse capability evidence → Resolve identity and target precedence → Enforce escalation and baseline floors → Verify exact argument binding | T-01 | pending |  | @session-default |
 | T-03 | Effort qualification | Verify evidence and owner approval → Bind report and manifest to the exact comparison → Check lowering and rejection paths | T-02 | pending |  | @session-default |
 | T-04 | Dispatch and recovery | Bind provider complexity inputs → Define preflight and refusal handling → Protect audit records → Verify dispatch and recovery fixtures | T-03 | pending |  | @session-default |
