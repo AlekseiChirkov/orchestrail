@@ -11,6 +11,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 - [SPEC-RUN-QUICKSTART.md](SPEC-RUN-QUICKSTART.md) — operating procedure for `/spec-run`
 - [Golden-run operating manual](GOLDEN-RUNS.md) — offline checks, approved experiments, evaluation and reports
 - [CodeGraph navigation](CODEGRAPH.md) — project setup, direct search fallback and acceptance evidence
+- [Worker reasoning effort](EFFORT-POLICY.md) — policy rules, qualification, offline examples and rollback
 - [MODEL-CATALOG.md](MODEL-CATALOG.md) — optional cached selection, explicit refresh/rollback, provider-column compatibility and offline helper examples
 - [Offline review comparison](offline-review/README.md) — operator procedure, synthetic rehearsal and paired decision checks
 

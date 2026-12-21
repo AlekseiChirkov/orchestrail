@@ -69,6 +69,18 @@ state: unknown
 
 Limitations: No protected delivery host path has been verified for Codex.
 
+### sub-agent-effort
+
+name: sub-agent-effort
+state: unknown
+
+Limitations: Spawn support is unverified. A resolved setting cannot establish actual effort.
+
+sub-agent-effort values: none
+sub-agent-effort order: unknown
+sub-agent-effort default: unknown
+sub-agent-effort parameter: unknown
+
 ## Reproduction
 
 On the recorded runtime, check `codex --version`, `sw_vers -productVersion`,
