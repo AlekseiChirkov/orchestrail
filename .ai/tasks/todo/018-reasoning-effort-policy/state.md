@@ -83,7 +83,7 @@ T-03 | Effort qualification | atomic-tests: green | atomic-execution: complete |
   branch: feat/effort-qualification
   base_branch: feat/effort-resolution
   base_commit: a5de89eadbe988361d328a8fb6d0a91ae7cdbbfb
-  commits: 644d16ec48e8cd35125fb381b6726eda2bbad570, 58fcbc9cd9be05dd661835529663f257f60189e6, b6155c437e5d1f2a15f9d7c4ae8ca0ba478ce8ca, 719d5683c44a6b61c6a699a4e60a24ce3ea4b9ac
+  commits: 644d16ec48e8cd35125fb381b6726eda2bbad570, 58fcbc9cd9be05dd661835529663f257f60189e6, b6155c437e5d1f2a15f9d7c4ae8ca0ba478ce8ca, 719d5683c44a6b61c6a699a4e60a24ce3ea4b9ac, f7e27feb9a33842e5c5040e8e093273375f0e5ef
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/432
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -104,11 +104,25 @@ T-03 | Effort qualification | atomic-tests: green | atomic-execution: complete |
          Full independent review passed. Eleven groups and six independent probes passed. Each decision reads shared evidence once and verifies each pin.
          Draft publication intent for feat/effort-qualification at 719d5683c44a6b61c6a699a4e60a24ce3ea4b9ac against feat/effort-resolution.
 
-T-04 | Dispatch and recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned.
-  target_files: rules/contract-model-reasoning.md, rules/contract-state-files.md, scripts/check-effort-policy.py
+T-04 | Dispatch and recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All sixteen groups passed. Four entry points retain mandatory reasoning rules, including inherited settings and refusal recovery.
+  target_files: rules/contract-model-reasoning.md, rules/contract-state-files.md, scripts/check-effort-policy.py, scripts/check_effort_dispatch.py, rules/contract-effort-inputs.md, rules/contract-effort-records.md, rules/contract-effort-recovery.md, rules/contract-effort-resolver.md
   blocker: none
-  notes:
+  branch: feat/effort-dispatch
+  base_branch: feat/effort-qualification
+  base_commit: f7e27feb9a33842e5c5040e8e093273375f0e5ef
+  commits: 237f2dae639af1037ef54d4e81d3ded56ff0dcba, 0dd6a1d8610415b7f92309e1ad80ac0958fadbea
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/433
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → dispatch arguments, refusal, recovery, inputs, grant isolation and reporting
+         tdd: red output — Seven missing workflow obligations failed. Nine standalone cases passed.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Sixteen groups, instruction lint and context limits passed. Mandatory rules cover dispatch, recording and recovery.
+         context-packet: validator none — unavailable
+         verification: review T-04 check none — unavailable
+         Full independent review passed. All sixteen groups passed. Four entry points retain mandatory reasoning rules, including inherited settings and refusal recovery.
+         Draft publication intent for feat/effort-dispatch at 0dd6a1d8610415b7f92309e1ad80ac0958fadbea against feat/effort-qualification.
 
 T-05 | Capability and usage guidance | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned.
