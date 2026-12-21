@@ -12,16 +12,14 @@ load: on-demand
 | `test: <what the tests assert>` | after `/atomic-execution-tests` reaches RED | test files only |
 | `feat: <what was implemented>` | after `/atomic-execution-implement` reaches GREEN | implementation |
 
-Use `fix:` for fix-subtasks, and the type that matches the change (`refactor`, `perf`,
-`docs`, `chore`) when neither fits. Additional commits within a subtask are allowed when a
-step is independently meaningful; fewer than two are not, because the separate RED commit is
-the reviewable evidence that the tests came first.
+Use `fix:` for fixes or another matching type. Keep meaningful steps separate. Scopes name domain features or modules, never a subtask, spec, or task identifier. For justified `atomic-tests: n-a` make one implementation commit. Commit pinned tests first.
 
-An optional scope is permitted when it names a **feature or module** in domain language —
-`feat(auth): …`, `test(billing): …`. It is never a subtask, spec, or task identifier.
-
-When the test-level gate returned `none` (`atomic-tests: n-a`) there is no RED commit — the
-subtask has a single implementation commit, and the justification lives in `state.md`.
+For tracked task records in sequential composites use these four points.
+Commit pending tracked task records as `chore: update task records` on the child branch before switching to its composite branch, and write no tracked task record until the merge commit exists.
+Commit them on the composite branch after recording an accepted integration and before cutting the next child branch or dispatching composite validation.
+Commit them on the composite branch after applying the composite validation deltas.
+The switch that cuts the next stack branch makes no record commit.
+Before stopping with a blocker, commit pending tracked task records on the current branch. The owner commits clearance there. Never include unrelated edits.
 
 **Message format:**
 
@@ -42,10 +40,7 @@ trailers:
 - Model names, agent names, workflow names, or subtask-orchestration jargon
 - References to this pipeline's internals (`atomic-execution-implement`, `RED`, `sub-agent`, `orchestrator`)
 
-**This overrides any tool default.** Some agent harnesses append an attribution trailer to
-commit messages automatically; when this rule is in force, that trailer is not written. If a
-harness has already added one, remove it before committing. The same applies to pull request
-bodies — see below.
+**This overrides any tool default.** Remove automatic attribution trailers from commits and PRs.
 
 ### Pipeline identifiers stay out of the repository
 
@@ -61,18 +56,7 @@ needed to describe the process. Forbidden in product content and git metadata:
   `plan.md`, `progress.md`, `project_state.md`, or any path under `.ai/`
 - Workflow and role names: `atomic-execution-implement`, `atomic-validation-check`, `spec-run`, `RED`, `Implementer`
 
-**Why this is a correctness rule, not a style preference.** An internal planning reference
-can be a dangling reference when the knowledge base is local or no longer contains the
-original artifact. Product content must explain the decision itself so readers can understand
-it independently of the planning record. This remains true when the repository tracks its
-knowledge base.
-
-Permitted instead: feature and module names, the branch name, and a plain description of what
-changed and why.
-
-**Traceability:** the mapping from a commit back to its subtask lives in
-`state.md → branch:`. Its availability to collaborators follows the repository's tracking
-policy; it does not belong in commit or pull request text.
+Explain decisions independently to avoid a dangling reference. Use feature or branch names. Keep traceability in `state.md → branch:` under repository tracking policy.
 
 **Staging — never blanket-add.** `git add -A`, `git add .`, `git add --all`, and
 `git commit -a` are **forbidden**. Stage an explicit path list, derived from

@@ -50,8 +50,7 @@ in-progress` — record `pre-TDD task, TDD step skipped` in `notes:` and continu
 position (first status field, before `atomic-execution:`) is fixed; parsers must key on the
 field name, never on ordinal position.
 
-*Composite block* (a subtask that owns leaf children — written by `discovery-decompose` when a subtask is classified as Type 2 or is the product of Type 3 re-slicing):
-
+*Composite block* (Type 2 or re-sliced Type 3):
 
 A composite's `plan.md` Status reaches `reviewed` **only** after `integration-validation: complete`.
 

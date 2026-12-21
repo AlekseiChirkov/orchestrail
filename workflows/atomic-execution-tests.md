@@ -274,6 +274,8 @@ read the digest to verify frozen test identities and AC coverage.
 
 ## Report
 
+Report the exact command that observed the `red` or `pinned` result.
+
 Report: "Step 1 (Tests) complete. Mode: <mode>. Outcome: <observed result>."
 Include the OUTPUT line of each captured run.
 Render `contract-reports → ## RED report` and apply

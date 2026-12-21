@@ -125,7 +125,8 @@ Before updating plan.md in step 2, load `contract-state-progress → ## Status T
       - Verify the composite's `description.md` exists (`T-04-<slug>/description.md`) and contains `## Acceptance Criteria`.
       - Preserve a completed result only when its verified evidence matches the current
         combined tree and derived active children; stale or missing evidence requires integration.
-      - If yes and current integration is needed → call `/composite-validation <path-to-composite-description.md>`.
+      - In a `per-composite` task, return `composite-ready: <composite id>` instead of invoking `/composite-validation`. Include the child close deltas.
+      - Otherwise, if yes and current integration is needed → call `/composite-validation <path-to-composite-description.md>`.
         Under `/spec-run`, return shared updates and any new sibling creation as deltas.
       - If no → **stop**: "Composite T-04 has no description.md or missing ## Acceptance Criteria. Re-run `/discovery-decompose` to regenerate."
    d. If NOT all active children are complete → do not trigger yet; report "Waiting for siblings: T-04c (not yet reviewed)."

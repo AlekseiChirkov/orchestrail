@@ -2386,9 +2386,9 @@ class ContextWorkflowContractTests(unittest.TestCase):
             resume = resume.replace(part, "", 1)
         self.assert_preserved(text.replace(self.between(text, "## Step 0 —", "## Step 1 —"), resume, 1),
                               "## Step 0 —", "## Step 1 —",
-                              "badf07693d97c0e7287527308480ad2c10536492eaaacd207ee2fe84df943539")
+                              "362b1277b28b196a4d166ae6037f861c0c22cf9861a9ea1a17b1037a84ce67df")
         self.assert_preserved(text, "## Step 5 —", None,
-                              "e7c4125f6762881fbfc5319c70c6bfb23bbae3bb135f494c65dccc6d7124249c")
+                              "857ee8d5268be9715d759b89c2de776751a5f851fdc1117a839c6f4202f8e878")
         review_gate = (
             "For a review return, verify its actual publication or qualified full-review\n"
             "fallback under step 4.3 before accepting a transaction or applying any review delta. This applies\n"
@@ -2398,7 +2398,7 @@ class ContextWorkflowContractTests(unittest.TestCase):
         )
         self.assertIn("**4.6 Shared state.** " + review_gate, text)
         self.assert_preserved(text.replace(review_gate, "", 1), "**4.6 Shared state.", "\n---\n",
-                              "75b1431c3eba98c713d569c93729b88e823c64d77066df652eaa879b7ce83fb0")
+                              "94408c446d16067e0b6bef1a95c0df9a90d209c903703d1df57d8ca224467ff5")
 
     def test_implementer_packet_and_notes_precede_spawn_without_changing_red_checkpoint(self) -> None:
         section = self.implementer()

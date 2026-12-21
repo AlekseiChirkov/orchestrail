@@ -7,6 +7,21 @@ load: on-demand
 
 PRs are created only when `--allow-pr` was passed.
 
+In `per-composite`, apply subtask publication rules to permanent units only.
+Only composite branches and top-level leaf branches are pushed; child branches are never pushed.
+A composite gets one draft pull request whose base is the previous top-level stack branch.
+Use the verified base for the first unit. Keep child PR fields at `none`.
+
+```markdown
+Stack position 2 of 3 — based on feat/token-schema. Merge that dependency first.
+
+### Token parser
+Unit coverage of valid and expired tokens (unit, test: a312b4d).
+
+### Session endpoint
+Session creation and denial (integration, test: 9f3ea41).
+```
+
 - **Base** = the previous subtask's branch (the stack parent). For T-01, base = `<base>`.
 - **State during the run** = draft. A draft PR cannot be merged, which protects the run from
   the stack shifting underneath it while later subtasks are still being built.
@@ -14,7 +29,7 @@ PRs are created only when `--allow-pr` was passed.
   whole task. Every subtask ends the run with a PR ready for review.
 - A subtask whose status is `blocked`, or whose `atomic-validation` is `failed`, gets **no
   PR** — and since the stack is sequential, the run stops there anyway.
-- **The orchestrator never merges.** No `gh pr merge`, no local merge into `<base>`, ever.
+- **The orchestrator never merges a PR.** Local child integration is separate. No `gh pr merge`, no local merge into `<base>`, ever.
   Merging is the human's action and the human's alone.
   A directly invoked `/deliver-spec` parent can integrate its own verified PR stack through
   `contract-delivery → ## Protected publication` after this child returns.
