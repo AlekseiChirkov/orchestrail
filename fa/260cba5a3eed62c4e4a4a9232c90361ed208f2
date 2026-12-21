@@ -1,0 +1,25 @@
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_a15981ec62f86c 9
+.ai/tasks/todo/024-composite-branch-model/T-08-fix-cleanup-contract/description.md
+  s_65cbc7822b0ec3::t_25b208d503822d 1-25
+.ai/tasks/todo/024-composite-branch-model/plan.md
+  s_65cbc7822b0ec3::t_3c187e6ea7f4f0 12
+.ai/tasks/todo/024-composite-branch-model/state.md
+  s_65cbc7822b0ec3::t_435322ad90e48b 7-8,223,245-304,366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa260cba5a3eed62c4e4a4a9232c90361ed208f2",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
