@@ -1,0 +1,27 @@
+.ai/finalization-records/024-composite-branch-model.json
+  s_65cbc7822b0ec3::t_6dc845024aede5 1-9
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_c19770ab12b671 37
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_1dccd15388066c 146,194
+.ai/specs/completed/024-composite-branch-model.md
+  s_65cbc7822b0ec3::t_e207ceb3c7052e 68-71
+.ai/tasks/completed/024-composite-branch-model/state.md
+  s_65cbc7822b0ec3::t_c537e37621fbef 1,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b16de20cc7501badd19feb9bddcd385daa7feaa1",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
