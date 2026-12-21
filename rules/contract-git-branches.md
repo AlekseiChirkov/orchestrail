@@ -42,6 +42,14 @@ is unchanged.
 
 ## Branch model — the stack
 
+For `per-composite`, apply the stack rules to permanent units only. The root owns each
+temporary `<composite-branch>--<child-slug>` in its worktree. Use the naming rules below
+for each slug independently, preserving the double separator. Cut each child from its
+recorded composite tip, integrate by a two-parent `--no-ff` merge with the composite
+first and child second, and never publish the temporary branch. Require the recorded
+tips and clean checkout before integration. Keep both branches on a failed check.
+For `per-leaf`, retain the ordinary subtask stack.
+
 Subtask branches chain off one another in dependency order. This is a hard requirement, not a
 default.
 

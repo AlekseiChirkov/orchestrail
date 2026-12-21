@@ -172,6 +172,16 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ## Step 0 — Preflight and resume
 
+For `per-composite`, establish the canonical task path independently and apply Step 4's
+journal checks before any mutation. Route completed replay awaiting verification to
+replay verification first. Report unfinished Git operations before tracked dirt. On
+dirty tracked paths report the paths, checkout and last durable stage or intent, then
+stop without writes. The owner restores the proven checkpoint or attests the exact
+metadata commit and paths. Review unrelated dirt separately. Dry-run only reports.
+When Execution is unfinished and a composite records a branch without its journal,
+**stop**: "Composite journal missing for <task>; inspect the composite branches before resuming."
+Without a journal and with no composite started, or after Execution is complete, continue and delete no branch.
+
 For a verified delivery child, apply reviewed-draft admission and check the
 permitted GitHub route under `contract-git-branches` before evaluating item 1.
 Retain the clean-index requirement and refuse unrelated changes. Reconcile
@@ -485,6 +495,185 @@ PRs: draft on creation, promoted to ready after validation | not created (no --a
 ---
 
 ## Step 4 — Subtask loop
+
+### Sequential composite journal
+
+Use this procedure only for `per-composite`. One root owns all journal, state and Git writes.
+Keep each Git mutation in its own shell call. Before the first composite branch, create
+`<git-common-dir>/orchestrail-composite/<sha256 of UTF-8 canonical task path>.json`.
+Write the journal stage that precedes a git operation before running that operation.
+Replace the complete document via same-directory `<journal>.tmp` and atomic rename.
+Ignore leftover temporary files. Never replace an invalid journal.
+
+Invoke `python3 "$ORCHESTRAIL_HOME/scripts/composite_run.py"` with
+`validate --journal J`, `reconcile --journal J --repo D --task T [--owner-recovery E]`
+or `post-merge-commands --plan P --journal J --composite ID --child ID`. Read sorted JSON.
+Stop on any error except expected absence under Step 0. When the helper is missing or
+Python is older than 3.11, perform the same validation, observations and command selection
+manually. Stop if any evidence cannot be established.
+
+Require a canonical regular file at most 1 MiB, strict UTF-8 JSON, unique keys, finite
+numbers and only the fields below. Use full lowercase 40- or 64-hex object names,
+UTC `YYYY-MM-DDTHH:MM:SSZ` times and distinct IDs and branch names. Require
+`schema_version` 1, canonical `repository_common_dir` and `task_path` matching Git and
+Step 0, `branch_model` per-composite, nullable `commit_intent` and ordered `composites`.
+Each composite has `id`, `branch`, `base_branch`, `base_commit`, `tip`, `pending_commits`
+and ordered `children` with `id` and `attempts` containing exactly one entry.
+
+Journal stages: `branched` | `dispatched` | `validated` | `merge-intent` | `merged` | `checks-passed` | `accepted` | `cleaned` | `check-failed` | `conflict` | `failed` | `blocked`
+
+Initialize `attempt` 1, temporary `branch`, `base_commit` and `tip` at the composite tip,
+`stage` branched, `test_mode` pending, empty `pending_commits` and `untracked_at_dispatch`,
+false `blocker_recorded` and null `test_command`, `dispatched_at`, `ended_at`, `merge`,
+`cleanup`, `blocked_reason` and `stop_detail`. Include `repair_episode` only for active repair.
+On dispatch or restart record time, stage dispatched and sorted non-ignored untracked paths
+outside `.ai/` from `git status --porcelain=v1 -z --untracked-files=all`. Clear failure
+fields and ended time on restart. At validation completion record validated with red
+or pinned and its exact nonempty command, or n-a or legacy and null command.
+Set ended time on first failure or acceptance. Persist the complete expected blocker
+in `stop_detail` with `blocker_recorded` false on failure. Use null outside stopped stages.
+
+A leaf promoted to a composite keeps its `branch:`, `base_branch:`, `base_commit:` and `commits:` as the composite block's fields, and its children start from its current tip.
+Write the composite to the journal before its first child starts.
+Use `git switch -c <composite-branch> <previous reviewed tip sha>`, then
+`git switch -c <child-branch> <composite tip sha>` for each child. On restart use
+`git switch <child-branch>`. Fill only missing matching state fields after verifying
+each branch. Stop on a conflicting field, another checkout or an unexpected ref.
+
+Before each commit persist `commit_intent` with `kind` (test, implementation or record),
+short `branch`, sole `parent`, exact `subject`, ordered unique literal relative `paths`
+and lowercase `diff_sha256` of the staged diff. Compare the whole parent-to-commit diff,
+path set, parent and subject. For both diffs use
+`--binary --full-index --no-renames --no-ext-diff --no-textconv --no-color`.
+Records require only tracked task files, `git add <explicit .ai paths>` and
+`git commit -m "chore: update task records"`. Clear an unapplied intent only at the
+verified parent after clean preflight. Otherwise clear it atomically with the confirmed tip.
+After each commit on a child branch, record its SHA as the attempt `tip` in the journal before the next Git mutation.
+Add a record commit's SHA to `pending_commits` in the journal before the next Git mutation.
+At the next record write transfer each pending `<sha> <subject>` once to its block's
+`commits:`, then clear the transferred entries.
+
+Owner recovery requires strict JSON with canonical `task_path` and unique `records`
+by `branch`. Verify `prior_tip`, exact confirmed `approved_tip` on its first-parent
+continuation and exact changed `paths`. Report SHA and paths before import. For `kind`
+record allow only tracked task metadata. For repair require a recorded blocker cleared
+by the owner in the relevant block. Allow product repairs on failed or blocked children,
+on the child resolving a conflict after a metadata-only composite clear, or on the
+composite after check failure. Never admit a new product commit to a reviewed composite.
+Ignore a fully applied row only when its approved tip is already recorded.
+
+### Recovery actions
+
+Apply the first matching row per attempt. For an absent composite ref return
+`redo-composite-branch` only with no children, tip equal to base and no recorded branch.
+Otherwise stop on absence. Validate exact merge parents and original tree, checked
+history and tree, and task fields before acting. Require a matching intent or owner
+evidence for every ref advance outside the expected merge.
+
+| Journal stage | Observation | Action |
+|---|---|---|
+| `merge-intent`/`merged` | `MERGE_HEAD` present in the root worktree | `stop-merge-in-progress` |
+| `branched` | branch absent and the composite still equals the attempt base | `redo-branch` |
+| `dispatched` | the root worktree has an untracked file outside `.ai/` that the repository does not ignore and that is not in the attempt's `untracked_at_dispatch` | `inspect-worker` |
+| `branched`/`dispatched`/`validated`/`failed`/`blocked`/`conflict` | branch tip differs and satisfies the commit-intent rule or applicable owner recovery rule above | `record-tip` |
+| `merged`/`checks-passed`/`check-failed`/`accepted`/`cleaned` | composite history lacks `merge.commit` on its first-parent chain or the recorded parents disagree | `stop-mismatch` |
+| `branched`/`dispatched`/`validated`/`failed`/`blocked`/`conflict`/`merge-intent` | child branch is absent or has an unexplained tip after the preceding rows | `stop-mismatch` |
+| `cleaned` | child ref now exists | `stop-mismatch` |
+| `merge-intent` | composite tip = `expected_target`, no `MERGE_HEAD` | `redo-merge-precheck` |
+| `merge-intent` | composite tip is a merge commit with parents (`expected_target`, `tip`) | `record-merged` |
+| `merge-intent` | any other composite tip | `stop-mismatch` |
+| `merged` | composite tip is `merge.commit` | `run-post-merge-checks` |
+| `merged` | composite tip differs from `merge.commit` and remains its first-parent descendant | `stop-mismatch` |
+| any | composite branch tip differs and satisfies the commit-intent rule or applicable owner recovery rule above | `record-composite-tip` |
+| any | composite branch tip differs from the journal with no preceding explanation | `stop-mismatch` |
+| `check-failed`/`conflict`/`failed`/`blocked` | `blocker_recorded` is false | `record-failure` |
+| `checks-passed` | checked tip/tree resolve to the evidence, and intervening changes consist only of confirmed task records | `record-accepted` |
+| `checks-passed` | checked result contradicts current verified history or existing acceptance fields | `stop-mismatch` |
+| `accepted` | `cleanup.failure` is set | `none` |
+| `accepted` | branch is absent and there is no cleanup failure | `record-cleaned` |
+| `accepted` | branch still present and composite tip is accounted for | `cleanup-pending` |
+| any | a recorded ref is at a commit no row above explains | `stop-mismatch` |
+| otherwise | — | `none` |
+
+Disable Git hooks, filesystem monitors, optional index writes, lazy fetches, configured
+filters, external diff drivers, text conversion and submodule recursion for inspection.
+Stop before any mutation on unexplained movement, even alongside a matching child
+intent. For a tracked conflict, verify the cleared blocker in the composite tip's
+task record and prove that tip is an ancestor of the repaired child. A clean child
+checkout alone cannot establish the clear. Only while completing `checks-passed`,
+treat `merge_commit: none` and `merge_base: none` as missing acceptance fields.
+
+Apply one action and reconcile again after each change. A child repair precedes the
+composite metadata update. Never act on a stale action list.
+
+| Action | Root action |
+|---|---|
+| `redo-composite-branch` | Repeat composite creation from its recorded base. |
+| `redo-branch` | Repeat child creation from its recorded base. |
+| `record-tip` | Atomically advance child tip and add missing first-parent commits oldest first to pending commits. |
+| `inspect-worker` | Record blocked with uncommitted-work and `blocker: uncommitted-work: <paths>`. Record the stop before returning. |
+| `redo-merge-precheck` | Repeat every integration precondition below. |
+| `record-merged` | In one replacement store merge commit, original tree, matching composite tip and merged stage. |
+| `stop-merge-in-progress` | **stop**: "A merge is in progress on <composite-branch>; abort or finish it, then resume." |
+| `run-post-merge-checks` | Run the full ordered list below at the merge tip. |
+| `record-failure` | Complete the matching child blocker for failed or blocked, composite blocker otherwise. Stop on disagreement. Commit tracked stop records once, set `blocker_recorded` true and stop. |
+| `record-accepted` | Complete only missing acceptance fields by SHA without retesting. Stop on conflict. |
+| `cleanup-pending` | Apply the verified cleanup gate below. |
+| `record-cleaned` | Reverify integration and absence and record cleaned without deletion. |
+| `record-composite-tip` | Atomically advance composite tip and append missing first-parent commits oldest first to pending commits. Recheck all children. |
+| `stop-mismatch` | **stop**: "Recorded state of <ref> does not match the repository; inspect it before resuming." |
+| `none` | Dispatch branched, resume dispatched, integrate validated, follow the owner restart below for stops, or leave completed cleanup and retained refs alone. |
+
+For failed or blocked attempts write `blocker: <blocked_reason>: <one-line detail>`.
+Restart a `failed` or `blocked` attempt only after the owner has set `blocker:` to `none`.
+
+| `blocked_reason` | Restart at |
+|---|---|
+| `needs-work` | Atomic validation, fresh agents, on the current child tip (owner fixes, if any, are commits on the child branch) |
+| `tests-failed` | `/atomic-execution-tests` |
+| `uncommitted-work`, `blocker` | The first workflow after the last root checkpoint commit (`/atomic-execution-tests` when there is none) |
+
+### Integration checkpoints
+
+Return with `git switch <composite-branch>`. Check clean tracked index and worktree,
+expected checkout, unprotected composite and both exact recorded tips. For an empty
+or contained child retain its branch and stop with `blocker: no-child-commit: <child id>`.
+Set merge-intent with `merge.expected_target` at the current composite tip,
+empty `conflict_paths`, zero `check_failures` and null `commit`, `tree`, `checks`,
+`checked_tip`, `checked_tree` and `failed_command`. Run
+`git merge --no-ff -m "Merge branch '<child-branch>' into <composite-branch>" <child-branch>`.
+Verify exactly two parents in target, child order and apply `record-merged`.
+On a non-conflict Git error preserve work and refs, report the command and error,
+and stop. For unfinished operations wait for owner reconciliation. Otherwise record
+blocked with reason blocker. Collect conflict paths before abort.
+After a merge conflict, run `git merge --abort`, keep the child branch and stop the run.
+Record conflict, paths and `blocker: conflict: <child id>: <first conflicting path>`.
+The owner commits the clear on the composite and merges that tip into the child.
+When the owner has cleared `blocker:` after a merge conflict, set the attempt `dispatched`, run atomic validation again on the current child tip, then merge again.
+
+In plan Subtasks row order run each non-null command of accepted children (including
+cleaned ones) and the merged child. Check exact composite checkout, tip and clean
+tracked index and worktree before and after every command, also for an empty list.
+Stop at first failure or drift, even on exit zero. Preserve edits and report paths.
+Record `checks` fail, `checked_tip`, `checked_tree`, `failed_command` and increment
+`check_failures`. Never overwrite the original merge tree.
+A failing post-merge check keeps the merge commit, sets the attempt `check-failed`, writes the failing command and child to the composite `blocker:` and stops the run.
+If dirty, persist the journal failure and report it without committing over edits.
+Finish the blocker after clean owner reconciliation before accepting a cleared restart.
+On resume with `blocker: none`, rerun the post-merge commands on the composite tip; when every command exits 0, record `checks-passed` with the checked tip and tree before recording acceptance; otherwise stop again.
+Atomically persist pass and both checked object names before changing task state.
+Record `merge_commit:` and `merge_base:` in the child block and the merge in the composite block's `commits:`, and only then set the journal stage `accepted`.
+Use first parent as base and `<sha> merge: <child domain name>` once as the entry.
+
+Only after independent verification of the accepted journal, current history, exact
+tip, protection and worktree checks, and with the required Git authority, use
+`git update-ref -d refs/heads/<child-branch> <attempt tip sha>`. Without hook authority
+require explicit owner approval. Otherwise retain the branch, record
+`owner-approval-unavailable` once and continue. Set `cleanup.worktree_removed` false,
+`branch_deleted` to verified absence and `failure` to the retention reason or null.
+Only verified absence without failure permits cleaned.
+
+### Worker loop
 
 For each pending leaf in order. Never start N+1 before N is `reviewed`. On resume,
 reuse its branch and skip completed checkpoints: existing RED resumes at its test commit,
@@ -991,6 +1180,8 @@ dependency is a merge and deployment order, not a git base. Use `/restack --repo
 per repository.
 
 If blocked, report the exact checkpoint and resume command; never label it complete.
+Report children, merge commits and branch disposition with retention reasons by composite.
+Delete the composite journal after the Step 8 report when Execution is complete and every attempt is `cleaned`, after a record write that empties every `pending_commits` list.
 
 ---
 
@@ -999,7 +1190,7 @@ If blocked, report the exact checkpoint and resume command; never label it compl
 - Never merges a pull request, locally or via `gh`.
 - Never pushes to the base branch.
 - Never force-pushes — that lives only in `/restack`.
-- Never deletes a branch.
+- Never deletes a branch except through the verified temporary child gate in Step 4.
 - Never commits untracked consumer state without explicit user authorization; tracked `.ai/`
   knowledge and state follow repository policy.
 - Never runs `git add -A`, `git reset --hard`, or `git clean`.

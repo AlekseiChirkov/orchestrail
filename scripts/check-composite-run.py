@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
+import json
+import os
 import runpy
+import subprocess
+import tempfile
 import sys
 import unittest
 
@@ -197,6 +202,484 @@ T-04 | Independent | atomic-tests: not-started
         plan = self.PLAN.replace('T-01a | leaf | T-01b', 'T-01a | leaf | —')
         with self.assertRaises(ValueError):
             self.resolve(plan.replace('T-01b | leaf | —', 'T-01b | leaf | T-01a'), self.started_children())
+
+
+class Journal(unittest.TestCase):
+    "Drive the public reader between simulated root checkpoints in a private repository."
+
+    stamp = '2026-11-20T10:00:00Z'
+    branch = 'feat/bundle'
+    record = 'chore: update task records'
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name).resolve()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+        self.git('init', '-b', 'main')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.task = self.repo / '.ai/tasks/todo/bundle'
+        self.task.mkdir(parents=True)
+        self.state = self.task / 'state.md'
+        self.path = str(self.state.relative_to(self.repo))
+        self.state.write_text('branch_model: per-composite\n## Subtask Progress\n'
+                              '[composite] T-01 | Bundle | rollup: in-progress | integration-validation: not-started\n'
+                              '  children: T-01a, T-01b\n  blocker: none\n'
+                              'T-01a | Client | atomic-tests: green\n  blocker: none\n'
+                              'T-01b | Server | atomic-tests: green\n  blocker: none\n')
+        (self.repo / 'source').write_text('base\n')
+        self.git('add', self.path, 'source')
+        self.git('commit', '-m', 'feat: start')
+        self.base = self.sha()
+        self.unit = dict(id='T-01', branch=self.branch, base_branch='main', base_commit=self.base,
+                         tip=self.base, pending_commits=[], children=[])
+        common = self.repo / '.git'
+        self.doc = dict(schema_version=1, repository_common_dir=str(common), task_path=str(self.task),
+                        branch_model='per-composite', commit_intent=None, composites=[self.unit])
+        digest = hashlib.sha256(str(self.task).encode()).hexdigest()
+        self.file = common / 'orchestrail-composite' / (digest + '.json')
+        self.file.parent.mkdir()
+        self.owner = common / 'owner.json'
+
+    def git(self, *args: str, status: int = 0) -> str:
+        result = subprocess.run(['git', *args], cwd=self.repo, env=self.env, capture_output=True)
+        self.assertEqual(status, result.returncode, result.stderr)
+        return result.stdout.decode().strip()
+
+    def sha(self, ref: str = 'HEAD') -> str:
+        return self.git('rev-parse', ref)
+
+    def call(self, *args: object, error: str = '') -> dict:
+        helper = SCRIPTS / 'composite_run.py'
+        self.assertTrue(helper.is_file(), f'Missing composite journal CLI for {args[0]}')
+        result = subprocess.run([sys.executable, '-IB', str(helper), *map(str, args)], cwd=self.repo,
+                                env=dict(self.env, GIT_DIR='/absent', GIT_WORK_TREE='/absent'),
+                                text=True, capture_output=True)
+        self.assertEqual(2 if error else 0, result.returncode, result.stderr)
+        if error:
+            self.assertEqual('', result.stdout)
+            self.assertTrue(result.stderr.startswith(f'composite-run: {error}: '), result.stderr)
+            return {}
+        obj = json.loads(result.stdout)
+        self.assertEqual(sorted(obj), list(obj))
+        return obj
+
+    def save(self) -> None:
+        temp = Path(str(self.file) + '.tmp')
+        temp.write_text(json.dumps(self.doc))
+        temp.replace(self.file)
+
+    def reconcile(self, *args: object, error: str = '') -> dict:
+        return self.call('reconcile', '--journal', self.file, '--repo', self.repo, '--task', self.task,
+                         *args, error=error)
+
+    def action(self, expected: str, *args: object, unit: bool = False) -> None:
+        self.save()
+        before = self.file.read_bytes(), self.git('show-ref')
+        result = self.reconcile(*args)
+        self.assertEqual(before, (self.file.read_bytes(), self.git('show-ref')))
+        self.assertEqual(['T-01'], [r['composite'] for r in result['composites']])
+        entries = result['attempts']
+        self.assertEqual([(c['id'], c['attempts'][0]['stage']) for c in self.unit['children']],
+                         [(r['child'], r['stage']) for r in entries])
+        for row in entries:
+            self.assertEqual(('T-01', 1), (row['composite'], row['attempt']))
+        row = result['composites'][0] if unit else entries[-1]
+        self.assertIsInstance(row['detail'], str)
+        self.assertEqual(expected, row['action'], result)
+
+    def child(self, suffix: str = 'a') -> dict:
+        attempt = dict(attempt=1, branch=self.branch + '--part-' + suffix, base_commit=self.unit['tip'],
+                       tip=self.unit['tip'], stage='branched', test_mode='pending', test_command=None,
+                       pending_commits=[], untracked_at_dispatch=[], dispatched_at=None, ended_at=None,
+                       merge=None, cleanup=None, blocked_reason=None, stop_detail=None, blocker_recorded=False)
+        self.unit['children'].append(dict(id='T-01' + suffix, attempts=[attempt]))
+        return attempt
+
+    def start(self, suffix: str = 'a') -> dict:
+        if not self.unit['children']:
+            self.git('switch', '-c', self.branch, self.base)
+        a = self.child(suffix)
+        self.action('redo-branch')
+        self.git('switch', '-c', a['branch'], a['base_commit'])
+        self.assertEqual(self.sha(), a['base_commit'])
+        self.action('none')
+        a.update(stage='dispatched', dispatched_at=self.stamp)
+        return a
+
+    def commit(self, path: str, text: str, subject: str) -> str:
+        (self.repo / path).write_text(text)
+        self.git('add', path)
+        self.git('commit', '-m', subject)
+        return self.sha()
+
+    def intent(self, block: dict, kind: str, path: str, content: str, subject: str) -> None:
+        (self.repo / path).write_text(content)
+        self.git('add', path)
+        diff = subprocess.check_output(['git', 'diff', '--cached', '--binary', '--full-index', '--no-renames',
+                                        '--no-ext-diff', '--no-textconv', '--no-color'], cwd=self.repo, env=self.env)
+        intent = dict(branch=block['branch'], parent=block['tip'], kind=kind, subject=subject,
+                      paths=[path], diff_sha256=hashlib.sha256(diff).hexdigest())
+        self.doc['commit_intent'] = intent
+        self.save()
+        self.git('commit', '-m', subject)
+        for key, bad in [('subject', 'feat: wrong'), ('paths', ['other']), ('diff_sha256', '0' * 64)]:
+            if kind != 'record':
+                self.doc['commit_intent'] = dict(intent, **{key: bad})
+                self.action('stop-mismatch')
+        self.doc['commit_intent'] = intent
+        self.action('record-composite-tip' if block is self.unit else 'record-tip')
+        block.update(tip=self.sha())
+        block['pending_commits'].append(f'{self.sha()} {subject}')
+        self.doc['commit_intent'] = None
+        self.action('cleanup-pending' if block is self.unit else 'none')
+
+    def test_resume_acceptance_placeholders(self) -> None:
+        a = self.merging()
+        self.passed(a)
+        state = self.state.read_text()
+        for commit in ('none', a['merge']['commit']):
+            fields = f'  merge_commit: {commit}\n  merge_base: none\n'
+            self.state.write_text(state.replace('T-01b |', fields + 'T-01b |'))
+            with self.subTest(commit=commit):
+                self.action('record-accepted')
+        a.update(stage='accepted', ended_at=self.stamp)
+        self.action('stop-mismatch')
+
+    def test_resume_conflict_requires_composite_clear_and_merge(self) -> None:
+        a = self.merging(conflict=True)
+        state = self.state.read_text()
+        blocked = state.replace('blocker: none', 'blocker: ' + a['stop_detail'], 1)
+        self.unit['tip'] = self.commit(self.path, blocked, self.record)
+        a.update(blocker_recorded=True)
+        self.save()
+        self.git('switch', a['branch'])
+        self.commit('source', 'unrelated', 'fix: change child')
+        row = self.evidence(a)
+        with self.subTest(checkpoint='uncleared'):
+            self.reconcile(*self.recovery(row), error='journal-invalid')
+        self.git('switch', self.branch)
+        self.commit(self.path, state, 'chore: clear conflict')
+        metadata = self.evidence(self.unit, 'record')
+        self.git('switch', a['branch'])
+        with self.subTest(checkpoint='clear not merged'):
+            self.reconcile(*self.recovery(row, metadata), error='journal-invalid')
+
+    def test_resume_intent_cannot_mask_unexplained_movement(self) -> None:
+        a = self.start()
+        self.git('switch', self.branch)
+        self.commit('source', 'unexpected', 'feat: unexpected movement')
+        self.git('switch', a['branch'])
+        (self.repo / 'tests').write_text('red')
+        self.git('add', 'tests')
+        diff = subprocess.check_output(['git', 'diff', '--cached', '--binary', '--full-index', '--no-renames',
+                                        '--no-ext-diff', '--no-textconv', '--no-color'], cwd=self.repo, env=self.env)
+        self.doc['commit_intent'] = dict(branch=a['branch'], parent=a['tip'], kind='test', subject='test: cover',
+                                         paths=['tests'], diff_sha256=hashlib.sha256(diff).hexdigest())
+        self.save()
+        self.git('commit', '-m', 'test: cover')
+        self.action('stop-mismatch', unit=True)
+        self.action('stop-mismatch')
+
+    def test_resume_status_avoids_configured_filters(self) -> None:
+        self.start()
+        marker = self.repo / '.git/filter-ran'
+        (self.repo / '.git/info/attributes').write_text('source filter=probe\n')
+        self.git('config', 'filter.probe.clean', 'touch .git/filter-ran && cat')
+        (self.repo / 'source').write_text('EDIT\n')
+        self.git('status', '--porcelain')
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        self.action('none')
+        self.assertFalse(marker.exists(), 'read-only reconciliation ran a clean filter')
+
+    def test_binding_and_promotion(self) -> None:
+        self.assertEqual({'version': '1'}, self.call('--version'))
+        self.action('redo-composite-branch', unit=True)
+        self.state.write_text(self.state.read_text().replace('  children:', '  branch: feat/bundle\n  children:'))
+        self.action('stop-mismatch', unit=True)
+        self.file.unlink()
+        Path(str(self.file) + '.tmp').write_text('invalid')
+        self.assertEqual({'composites': [], 'attempts': []}, self.reconcile())
+        self.call('validate', '--journal', self.file, error='journal-missing')
+        self.git('switch', '-c', self.branch, self.base)
+        self.unit['tip'] = self.commit('source', 'promoted', 'feat: promote')
+        self.action('none', unit=True)
+        self.assertEqual(dict(valid=True, attempts=0), self.call('validate', '--journal', self.file))
+        sibling = self.task.with_name('sibling')
+        sibling.mkdir()
+        self.call('reconcile', '--journal', self.file, '--repo', self.repo, '--task', sibling,
+                  error='journal-invalid')
+        wrong = self.file.with_name('0' * 64 + '.json')
+        wrong.write_bytes(self.file.read_bytes())
+        self.call('reconcile', '--journal', wrong, '--repo', self.repo, '--task', self.task,
+                  error='journal-invalid')
+
+    def test_strict_schema(self) -> None:
+        a = self.child()
+        validate = ('validate', '--journal', self.file)
+        self.save()
+        self.assertEqual(dict(valid=True, attempts=1), self.call(*validate))
+        good = self.file.read_bytes()
+        for raw in [b'\xff', b' ' * 1048576 + good, b'{"schema_version":1,' + good[1:],
+                    good.replace(b'null', b'NaN', 1), b'{}']:
+            self.file.write_bytes(raw)
+            self.call(*validate, error='journal-invalid')
+        for obj in (self.doc, self.unit, self.unit['children'][0], a):
+            for key in [*obj, 'unknown']:
+                with self.subTest(key=key):
+                    original = obj.copy()
+                    if key in obj:
+                        del obj[key]
+                    else:
+                        obj[key] = None
+                    self.save()
+                    obj.clear()
+                    obj.update(original)
+                    self.call(*validate, error='journal-invalid')
+        for key, value in [('attempt', True), ('attempt', 2), ('branch', 'feat/other--part'),
+                           ('stage', 'done'), ('tip', 'A' * 40), ('test_mode', 'green'),
+                           ('stage', 'validated'), ('blocked_reason', 'other'), ('pending_commits', ['bad']),
+                           ('untracked_at_dispatch', ['../foo']), ('ended_at', 'today'), ('blocker_recorded', 0)]:
+            with self.subTest(field=key):
+                orig = a[key]
+                a[key] = value
+                self.save()
+                a[key] = orig
+                self.call(*validate, error='journal-invalid')
+        for seq in (self.doc['composites'], self.unit['children'], self.unit['children'][0]['attempts']):
+            seq.append(seq[0])
+            self.save()
+            seq.pop()
+            self.call(*validate, error='journal-invalid')
+
+    def test_worker_and_record_intents(self) -> None:
+        a = self.start()
+        (self.repo / 'known').touch()
+        (self.repo / '.ai/new').touch()
+        (self.repo / '.git/info/exclude').write_text('ignored\n')
+        (self.repo / 'ignored').touch()
+        a['untracked_at_dispatch'] = ['known']
+        self.action('none')
+        (self.repo / 'new file').touch()
+        self.action('inspect-worker')
+        (self.repo / 'new file').unlink()
+        self.intent(a, 'test', 'tests', 'red', 'test: cover feature')
+        self.intent(a, 'implementation', 'source', 'green', 'feat: deliver feature')
+        a.update(stage='validated', test_mode='red', test_command='cmdA')
+        state = self.state.read_text() + '  commits: ' + ', '.join(a['pending_commits']) + '\n'
+        a['pending_commits'].clear()
+        self.intent(a, 'record', self.path, state, self.record)
+        self.action('none')
+        self.assertEqual([f'{self.sha()} {self.record}'], a['pending_commits'])
+        self.assertNotIn(a['tip'], self.state.read_text())
+        self.state.write_text(state.rstrip() + ', ' + a['pending_commits'].pop() + '\n')
+        self.action('none')
+        self.assertEqual(1, self.state.read_text().count(a['tip']))
+        self.commit('source', 'extra', 'feat: unexpected')
+        self.action('stop-mismatch')
+
+    def merging(self, suffix: str = 'a', conflict: bool = False) -> dict:
+        a = self.start(suffix)
+        test = self.commit('test-' + suffix, 'test', 'test: cover child')
+        tip = self.commit('source', suffix + '\n', 'feat: change source')
+        self.assertEqual(test, self.sha('HEAD^'))
+        self.git('switch', self.branch)
+        if conflict:
+            self.unit['tip'] = self.commit('source', 'competing\n', 'feat: change bundle')
+        m = dict(expected_target=self.unit['tip'], commit=None, tree=None, conflict_paths=[], checks=None,
+                 checked_tip=None, checked_tree=None, failed_command=None, check_failures=0)
+        a.update(stage='merge-intent', test_mode='red', test_command='cmd' + suffix.upper(), merge=m, tip=tip)
+        self.action('redo-merge-precheck')
+        self.git('merge', '--no-ff', '-m', f"Merge branch '{a['branch']}' into {self.branch}", a['branch'],
+                 status=int(conflict))
+        if conflict:
+            self.action('stop-merge-in-progress')
+            self.git('merge', '--abort')
+            self.assertFalse((self.repo / '.git/MERGE_HEAD').exists())
+            self.assertEqual(m['expected_target'], self.sha())
+            self.assertEqual(tip, self.sha(a['branch']))
+            m.update(conflict_paths=['source'])
+            a.update(stage='conflict', ended_at=self.stamp, stop_detail='conflict: T-01a: source')
+            return a
+        self.action('record-merged')
+        self.assertEqual([m['expected_target'], tip], self.git('show', '-s', '--format=%P').split())
+        self.unit['tip'] = self.sha()
+        m.update(commit=self.sha(), tree=self.sha('HEAD^{tree}'))
+        a.update(stage='merged')
+        self.action('run-post-merge-checks')
+        return a
+
+    def passed(self, a: dict) -> None:
+        a.update(stage='checks-passed', stop_detail=None, blocker_recorded=False)
+        a['merge'].update(checks='pass', checked_tip=self.sha(), checked_tree=self.sha('HEAD^{tree}'),
+                          failed_command=None)
+        self.action('record-accepted')
+
+    def test_sequential_resume_and_cleanup(self) -> None:
+        for suffix in ('a', 'b'):
+            a = self.merging(suffix)
+            self.passed(a)
+            m = a['merge']
+            target = 'T-01' + suffix
+            state = self.state.read_text()
+            marker = state.split(target + ' | ')[1].splitlines()[0]
+            partial = state.replace(marker, marker + '\n  merge_commit: ' + m['commit'])
+            self.state.write_text(partial.replace(m['commit'], self.base))
+            self.action('stop-mismatch')
+            self.state.write_text(partial)
+            self.action('record-accepted')
+            full = partial.replace(marker, marker + '\n  merge_base: ' + m['expected_target'])
+            if suffix == 'a':
+                full = full.replace('  children:', '  commits: \n  children:')
+            full = full.replace('  commits: ', f"  commits: {m['commit']} merge: part-{suffix}, ", 1)
+            self.state.write_text(full)
+            self.action('record-accepted')
+            self.assertEqual(2, full.count(m['commit']))
+            a.update(stage='accepted', ended_at=self.stamp)
+            self.action('cleanup-pending')
+            self.intent(self.unit, 'record', self.path, full, self.record)
+            a['cleanup'] = dict(branch_deleted=False, worktree_removed=False, failure='approval unavailable')
+            self.action('none')
+            a['cleanup'] = None
+            self.git('update-ref', '-d', 'refs/heads/' + a['branch'], a['tip'])
+            self.action('record-cleaned')
+            a.update(stage='cleaned', cleanup=dict(branch_deleted=True, worktree_removed=False, failure=None))
+            self.action('none')
+        self.assertEqual('2', self.git('rev-list', '--count', '--merges', 'HEAD'))
+        self.assertEqual(dict(valid=True, attempts=2), self.call('validate', '--journal', self.file))
+        self.assertEqual(['none', 'none'], [row['action'] for row in self.reconcile()['attempts']])
+        self.git('branch', a['branch'], a['tip'])
+        self.action('stop-mismatch')
+
+    def test_post_merge_commands(self) -> None:
+        plan = self.task / 'plan.md'
+        plan.write_text('## Subtasks\n| ID | Type | Depends On | Status |\n|---|---|---|---|\n'
+                        '| T-01 | composite | — | pending |\n' +
+                        ''.join(f'| T-01{s} | leaf | — | pending |\n' for s in 'abcd'))
+        for suffix in 'badc':
+            a = self.child(suffix)
+            merged = suffix == 'c'
+            sha = suffix * 40
+            m = dict(expected_target=a['base_commit'], commit=sha, tree=sha, conflict_paths=[],
+                     checks=None if merged else 'pass', checked_tip=None if merged else sha,
+                     checked_tree=None if merged else sha, failed_command=None, check_failures=0)
+            a.update(stage='merged' if merged else 'accepted', test_mode='n-a' if suffix == 'd' else 'red',
+                     dispatched_at=self.stamp, ended_at=None if merged else self.stamp, merge=m,
+                     tip='e' * 40, test_command=None if suffix == 'd' else 'cmd' + suffix.upper())
+            self.unit['tip'] = sha
+        self.save()
+        args = ('post-merge-commands', '--plan', plan, '--journal', self.file, '--composite')
+        self.assertEqual(dict(commands=[dict(child='T-01' + s, command='cmd' + s.upper()) for s in 'abc']),
+                         self.call(*args, 'T-01', '--child', 'T-01c'))
+        self.call(*args, 'T-02', '--child', 'T-01c', error='unknown-composite')
+        self.call(*args, 'T-01', '--child', 'T-01z', error='unknown-child')
+        plan.write_text('missing table')
+        self.call(*args, 'T-01', '--child', 'T-01c', error='plan-invalid')
+
+    def evidence(self, block: dict, kind: str = 'repair') -> dict:
+        return dict(branch=block['branch'], prior_tip=block['tip'], approved_tip=self.sha(),
+                    paths=self.git('diff', '--name-only', block['tip'], 'HEAD').splitlines(), kind=kind)
+
+    def recovery(self, *rows: dict) -> tuple[str, str]:
+        self.owner.write_text(json.dumps(dict(task_path=str(self.task), records=rows)))
+        return '--owner-recovery', str(self.owner)
+
+    def test_blocked_worker_recovery(self) -> None:
+        a = self.start()
+        a.update(stage='blocked', blocked_reason='uncommitted-work', ended_at=self.stamp,
+                 stop_detail='uncommitted-work: source')
+        self.action('record-failure')
+        state = self.state.read_text()
+        child = state.index('T-01a |')
+        blocked = state[:child] + state[child:].replace('blocker: none', 'blocker: ' + a['stop_detail'], 1)
+        a['tip'] = self.commit(self.path, blocked, self.record)
+        a.update(blocker_recorded=True)
+        self.action('none')
+        self.commit('source', 'saved', 'fix: keep worker edits')
+        self.reconcile(*self.recovery(self.evidence(a)), error='journal-invalid')
+        self.commit(self.path, state, 'chore: clear blocker')
+        self.action('record-tip', *self.recovery(self.evidence(a)))
+
+    def test_failed_child_recovery(self) -> None:
+        a = self.start()
+        a.update(stage='failed', blocked_reason='needs-work', ended_at=self.stamp, stop_detail='needs-work: fix')
+        self.action('record-failure')
+        a.update(blocker_recorded=True)
+        self.action('none')
+        self.commit('source', 'fixed', 'fix: repair child')
+        self.action('stop-mismatch')
+        row = self.evidence(a)
+        for invalid in [dict(paths=['wrong']), dict(branch='feat/wrong'), dict(approved_tip=self.base),
+                        dict(kind='record'), dict(prior_tip='1' * 40)]:
+            self.reconcile(*self.recovery(dict(row, **invalid)), error='journal-invalid')
+        self.reconcile(*self.recovery(row, row), error='journal-invalid')
+        args = self.recovery(row)
+        self.action('record-tip', *args)
+        a.update(tip=self.sha())
+        self.action('none', *args)
+
+    def test_conflict_recovery(self) -> None:
+        a = self.merging(conflict=True)
+        self.action('record-failure')
+        self.assertEqual(dict(valid=True, attempts=1), self.call('validate', '--journal', self.file))
+        state = self.state.read_text()
+        self.unit['tip'] = self.commit(self.path, state.replace('blocker: none', 'blocker: ' + a['stop_detail'], 1),
+                                       self.record)
+        a.update(blocker_recorded=True)
+        self.commit(self.path, state + '\n', 'chore: clear conflict')
+        metadata = self.evidence(self.unit, 'record')
+        self.git('switch', a['branch'])
+        self.git('merge', '--no-ff', self.branch, status=1)
+        self.commit('source', 'resolved', 'fix: resolve conflict')
+        args = self.recovery(metadata, self.evidence(a))
+        self.action('record-tip', *args)
+        a.update(tip=self.sha())
+        self.action('record-composite-tip', *args)
+        self.unit['tip'] = metadata['approved_tip']
+        self.action('none', *args)
+
+    def test_failed_checks_and_repaired_tree(self) -> None:
+        a = self.merging()
+        m = a['merge']
+        m.update(checks='fail', checked_tip=self.sha(), checked_tree=m['tree'], failed_command='cmdA',
+                 check_failures=1)
+        a.update(stage='check-failed', stop_detail='T-01a: cmdA', ended_at=self.stamp)
+        for staged in (False, True):
+            subprocess.run([sys.executable, '-c', "open('source','w').write('dirty')"], cwd=self.repo, check=True)
+            if staged:
+                self.git('add', 'source')
+            before = self.git('status', '--porcelain')
+            self.action('record-failure')
+            self.assertEqual('dirty', (self.repo / 'source').read_text())
+            self.assertEqual(before, self.git('status', '--porcelain'))
+        self.git('restore', '--source=HEAD', '--staged', '--worktree', 'source')
+        self.action('record-failure')
+        a.update(blocker_recorded=True)
+        self.commit('source', 'fixed', 'fix: repair integration')
+        self.action('stop-mismatch')
+        self.action('record-composite-tip', *self.recovery(self.evidence(self.unit)))
+        self.unit['tip'] = self.sha()
+        self.passed(a)
+        self.assertNotEqual(m['tree'], m['checked_tree'])
+        m['checked_tree'] = m['tree']
+        self.action('stop-mismatch')
+
+    def test_merge_evidence_mismatch(self) -> None:
+        a = self.merging()
+        m = a['merge']
+        for key in ('tree', 'expected_target', 'commit'):
+            old = m[key]
+            m[key] = a['tip']
+            self.action('stop-mismatch')
+            m[key] = old
+        self.commit('source', 'unexpected', 'feat: advance')
+        self.action('stop-mismatch')
+        self.git('switch', 'main')
+        self.git('update-ref', 'refs/heads/' + self.branch, self.base)
+        self.action('stop-mismatch')
 
 
 if __name__ == '__main__':
