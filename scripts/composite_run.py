@@ -225,6 +225,17 @@ class Reader:
         self.env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
         self.env.update(GIT_OPTIONAL_LOCKS='0', GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1',
                         GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='', LC_ALL='C')
+        # Porcelain can refresh tracked content even when we only need untracked names.
+        # Disable every configured driver, including required and long-running filters.
+        self.options = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
+                        '-c', 'core.untrackedCache=false', '-c', 'submodule.recurse=false',
+                        '-c', 'status.submoduleSummary=false', '-c', 'diff.submodule=short',
+                        '-c', 'core.pager=cat', '-c', 'core.splitIndex=false']
+        keys = self.read('config', '-z', '--name-only', '--get-regexp',
+                         r'^filter\..*\.(clean|smudge|process|required)$', missing=True)
+        for key in sorted(set(keys.split('\0')) - {''}):
+            require('=' not in key and text(key), 'invalid filter name')
+            self.options.extend(['-c', key + ('=false' if key.endswith('.required') else '=')])
         self.common = Path(self.read('rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
         require(self.repo == Path(self.read('rev-parse', '--show-toplevel')).resolve(), 'repository root')
         self.state = {}
@@ -232,11 +243,10 @@ class Reader:
         self.refs = {}
         self.chains = {}
 
-    def raw(self, *args: str, missing: bool = False) -> bytes:
+    def raw(self, *args: str, missing: bool = False, data: bytes = b'') -> bytes:
         try:
-            result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null',
-                                     '-c', 'core.untrackedCache=false', *args], cwd=self.repo, env=self.env,
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+            result = subprocess.run(['git', '--no-pager', *self.options, *args], cwd=self.repo, env=self.env,
+                                    input=data, capture_output=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise JournalError(args[0], 'git-failed') from exc
         if missing and result.returncode == 1:
@@ -289,21 +299,44 @@ class Reader:
         return (self.changes(old, new) == set(intent['paths']) and
                 hashlib.sha256(self.raw('diff', *DIFF, old, new, '--')).hexdigest() == intent['diff_sha256'])
 
-    def read_state(self) -> None:
-        path = self.task / 'state.md'
-        state = path.read_text(encoding='utf8')
+    @staticmethod
+    def parse_state(state: str) -> dict:
+        blocks = {}
         progress = state.partition('## Subtask Progress')[2].split('\n## ')[0]
         current = None
         for line in progress.splitlines():
             match = re.match(r'^(?:\[composite\] )?([^\s|]+)\s*\|', line)
             if match:
                 key = match[1]
-                require(key not in self.state, 'duplicate state block')
-                current = self.state[key] = {}
+                require(key not in blocks, 'duplicate state block')
+                current = blocks[key] = {}
             field = re.match(r'^  (branch|blocker|merge_commit|merge_base|base_commit|base_branch|commits):\s*(.*)', line)
             if field and current is not None:
                 require(field[1] not in current, 'duplicate state field')
                 current[field[1]] = field[2].strip()
+
+        return blocks
+
+    def confirm_conflict(self, key: str, child: str) -> None:
+        unit = next(u for u in self.doc['composites'] if u['id'] == key)
+        parent = self.refs[unit['branch']]
+        require(parent and (parent == unit['tip'] or unit['branch'] in self.confirmed),
+                'unconfirmed composite movement')
+        try:
+            self.raw('merge-base', '--is-ancestor', parent, child)
+        except JournalError as exc:
+            raise JournalError('missing conflict merge') from exc
+        pathname = (self.task / 'state.md').relative_to(self.repo).as_posix()
+        # An untracked consumer state has no blob. Never substitute the child's
+        # checkout for tracked state on the branch that owns the blocker.
+        for tip in {unit['tip'], parent}:
+            spec = f'{tip}:{pathname}'
+            info = self.raw('cat-file', '--batch-check', data=(spec + '\n').encode()).strip()
+            if info.endswith(b' missing'):
+                continue
+            state = self.parse_state(self.read('cat-file', 'blob', f'{parent}:{pathname}'))
+            require(state.get(key, {}).get('blocker') == 'none', 'composite blocker not cleared')
+            break
 
     def owner(self, path: Path, entries: dict) -> None:
         try:
@@ -313,6 +346,7 @@ class Reader:
         fields(proof, 'task_path records')
         require(proof['task_path'] == str(self.task) and isinstance(proof['records'], list), 'owner task')
         seen = set()
+        conflicts = []
         for row in proof['records']:
             fields(row, 'branch prior_tip approved_tip paths kind')
             name, old, new = row['branch'], row['prior_tip'], row['approved_tip']
@@ -331,8 +365,12 @@ class Reader:
                 require(row['kind'] == 'repair' and failure and failure['stage'] in allowed
                         and failure['blocker_recorded'] and self.state.get(key, {}).get('blocker') == 'none',
                         'unconfirmed repair')
+                if failure['stage'] == 'conflict':
+                    conflicts.append((key, new))
             if block['tip'] != new:
                 self.confirmed.add(name)
+        for key, child in conflicts:
+            self.confirm_conflict(key, child)
 
     def movement(self, block: dict, action: str) -> str:
         name = block['branch']
@@ -371,7 +409,7 @@ class Reader:
         current, target = self.refs[name], self.refs[parent]
         if stage in ('merge-intent', 'merged') and self.read('rev-parse', '-q', '--verify', 'MERGE_HEAD', missing=True):
             return 'stop-merge-in-progress', parent
-        if not target:
+        if not target or movement == 'stop-mismatch':
             return 'stop-mismatch', parent
         saved = self.state.get(child['id'], {})
         if any(saved[k] != v for k, v in [('branch', name), ('base_branch', parent),
@@ -380,7 +418,7 @@ class Reader:
         if stage == 'branched' and not current and target == a['base_commit'] == unit['tip']:
             return 'redo-branch', ''
         if stage == 'dispatched':
-            status = self.read('status', '--porcelain=v1', '-z', '--untracked-files=all')
+            status = self.read('status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all')
             new = sorted(p[3:] for p in status.split('\0') if p.startswith('?? ') and
                          not p.startswith('?? .ai/') and p[3:] not in a['untracked_at_dispatch'])
             if new:
@@ -415,6 +453,8 @@ class Reader:
         if stage in PASS:
             state = saved
             for key, value in [('merge_commit', m['commit']), ('merge_base', m['expected_target'])]:
+                if stage == 'checks-passed' and state.get(key) == 'none':
+                    continue
                 if key in state and state[key] != value:
                     return 'stop-mismatch', key
             if stage == 'checks-passed':
@@ -432,7 +472,7 @@ class Reader:
                 raise
             require(not recovery, 'owner evidence without journal')
             return result
-        self.read_state()
+        self.state = self.parse_state((self.task / 'state.md').read_text(encoding='utf8'))
         entries = {}
         for unit in self.doc['composites']:
             last = unit['children'][-1]['attempts'][0] if unit['children'] else None

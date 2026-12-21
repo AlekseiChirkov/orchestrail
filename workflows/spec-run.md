@@ -595,6 +595,14 @@ evidence for every ref advance outside the expected merge.
 | any | a recorded ref is at a commit no row above explains | `stop-mismatch` |
 | otherwise | — | `none` |
 
+Disable Git hooks, filesystem monitors, optional index writes, lazy fetches, configured
+filters, external diff drivers, text conversion and submodule recursion for inspection.
+Stop before any mutation on unexplained movement, even alongside a matching child
+intent. For a tracked conflict, verify the cleared blocker in the composite tip's
+task record and prove that tip is an ancestor of the repaired child. A clean child
+checkout alone cannot establish the clear. Only while completing `checks-passed`,
+treat `merge_commit: none` and `merge_base: none` as missing acceptance fields.
+
 Apply one action and reconcile again after each change. A child repair precedes the
 composite metadata update. Never act on a stale action list.
 
