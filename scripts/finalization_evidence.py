@@ -1069,6 +1069,17 @@ def check_composite_bindings(root: Path, task: Path, state: str,
         require(provenance is None or not native, 'composite-incomplete', unauthorized)
         stored = [row for row in journal_rows(journal, 'composite_bindings') if row.get('composite') == item['id']]
         require(len(stored) <= 1, 'composite-incomplete', f'Composite {item["id"]} has ambiguous persisted bindings')
+        if (field(state, 'branch_model', top=True) == 'per-composite'
+                and field(item['body'], 'restack_delivery') not in (None, 'none')):
+            if stored and journal:
+                computed = stored[0].get('binding')
+            else:
+                receipt = (evidence or {}).get('replay_verification')
+                reviews = replay_generation(task, state, receipt, publish=False)
+                branch = field(item['body'], 'branch')
+                require(branch in reviews, REPLAY, 'Missing replay review')
+                computed = reviews[branch]['integration_binding']
+            provenance = None
         if stored:
             require(stored[0].get('binding') == computed, 'composite-incomplete',
                     f'Composite {item["id"]} persisted binding differs from its recorded integration evidence')
@@ -1993,6 +2004,19 @@ def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str
                               'body': body, 'commits': row.get('commits')})
     units = permanent_units(task, state, items, inactive) if flow == 'full' else None
     if units is not None:
+        for unit in units:
+            unit['marker'] = replay_marker(unit)
+        if any(unit['marker'] for unit in units):
+            receipt = evidence.get('replay_verification')
+            if receipt is not None or not journal:
+                replay_generation(task, state, receipt, publish=False)
+                start = len(units) - len(receipt['stack'])
+            else:
+                start = next(i for i, unit in enumerate(units) if unit['marker'])
+            for i, unit in enumerate(units):
+                for member in ([unit] if unit['composite'] else unit['active']):
+                    member['replay_start'] = i == start
+                    member['integrated_prefix'] = i < start
         items = [dict(member, permanent=True) for unit in units
                  for member in ([unit] if unit['composite'] else unit['active'])] + [
                      item for item in items if item['id'] in inactive]
@@ -2052,6 +2076,206 @@ def metadata_scope(root: Path, task: Path, spec: Path, repo: Path, inventory: li
     return {path.relative_to(repo).as_posix() for path in paths if path.is_relative_to(repo)}
 
 
+SUPERSEDED = re.compile(r'restack \d{4}-\d\d-\d\d: merge history linearized; child commit and merge hashes superseded')
+REPLAY = 'replay-verification-required'
+
+
+def replay_marker(unit: dict) -> str | None:
+    if not unit['composite']:
+        return None
+    value = field(unit['body'], 'restack_delivery')
+    marker = None if value in (None, 'none') else value
+    for child in unit['active']:
+        notes = '\n'.join(re.findall(r'^  notes:([^\n]*(?:\n {4}[^\n]*)*)', child['body'], re.M))
+        require(bool(SUPERSEDED.search(notes)) == bool(marker), REPLAY, 'Mixed child supersession evidence')
+        if marker:
+            require(field(child['body'], 'base_commit') == field(child['body'], 'merge_base')
+                    and field(child['body'], 'merge_commit') not in
+                    delivery_commits(field(unit['body'], 'commits'), unit['id']), REPLAY, 'Mixed generation')
+            require(reviewed_leaf(child) and all(SHA.fullmatch(field(child['body'], key) or '')
+                    for key in ('merge_base', 'merge_commit', 'base_commit')), REPLAY, 'Incomplete historical child')
+            delivery_commits(field(child['body'], 'commits'), child['id'])
+    if marker:
+        require(SHA.fullmatch(field(unit['body'], 'validated_tip') or ''), REPLAY, 'Missing historical verdict')
+        parts = marker.split(' ')
+        require(len(parts) == 3 and all(SHA.fullmatch(part) for part in parts)
+                and parts[1] == field(unit['body'], 'base_commit') and parts[0] != parts[2],
+                REPLAY, 'Invalid restack_delivery generation')
+    return marker
+
+
+def replay_units(task: Path, state: str) -> list[dict]:
+    items = blocks(state)
+    units = permanent_units(task, state, items, inactive_fixes(state, task, items))
+    require(units and '- execution: complete' in section(state, '## Phases').splitlines(),
+            REPLAY, 'Execution must be complete')
+    for unit in units:
+        require(all(reviewed_leaf(child) and field(child['body'], 'blocker') in (None, 'none')
+                    for child in unit['active'])
+                and (not unit['composite'] or ('integration-validation: complete' in unit['header']
+                and 'rollup: done' in unit['header'] and field(unit['body'], 'blocker') == 'none')),
+                REPLAY, 'Incomplete validation or active child work')
+    return units
+
+
+def replay_preflight(repo: Path, task: Path) -> list[str]:
+    """Check the original ranges before journal creation or patch comparison."""
+    state = text(task / 'state.md')
+    units = replay_units(task, state)
+    require(git(repo, 'rev-parse', '--is-shallow-repository') == 'false', REPLAY, 'Shallow repository')
+    for key in ('rebase.rebaseMerges', 'rebase.forkPoint', 'rebase.updateRefs'):
+        setting = process(['git', 'config', '--type=bool', '--get', key], repo)
+        require((setting.returncode == 1 and not setting.stderr and not setting.stdout) or
+                (setting.returncode == 0 and setting.stdout.strip() == 'false'), REPLAY, key)
+    paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
+    order = []
+    for unit in units:
+        branch = valid_branch(repo, field(unit['body'], 'branch'))
+        order.append(branch)
+        candidate, = grouped_items(repo, [unit] if unit['composite'] else unit['active'])
+        base, tip = candidate['base_commit'], candidate['original_tip']
+        require(first_parent_suffix(repo, base, tip) == candidate['original_commits']
+                and commit(repo, 'refs/heads/' + branch) in (None, tip), REPLAY, branch)
+        accepted = set()
+        if unit['composite'] and not replay_marker(unit):
+            for child in unit['active']:
+                source = child['body']
+                merge = field(source, 'merge_commit')
+                second = delivery_commits(field(source, 'commits'), child['id'])[-1]
+                require(merge and SHA.fullmatch(merge)
+                        and field(source, 'merge_base') == field(source, 'base_commit')
+                        and metadata_only(repo, second, merge, paths), REPLAY, f'Unsafe merge {merge}')
+                accepted.add(merge)
+            original_members(repo, unit, candidate, paths)
+        for merge in git(repo, 'rev-list', '--merges', base + '..' + tip).splitlines():
+            require(merge in accepted, REPLAY, f'Unsupported merge {merge}')
+    return order
+
+
+def replay_binding(repo: Path, task: Path, branch: str, marker: str) -> str:
+    """Compute local evidence without consulting old refs, journals or hosting."""
+    state = text(task / 'state.md')
+    matches = [unit for unit in replay_units(task, state) if field(unit['body'], 'branch') == branch]
+    require(len(matches) == 1 and marker and replay_marker(matches[0]) == marker, REPLAY, 'Marker mismatch')
+    _, base, tip = marker.split()
+    require(commit(repo, 'refs/heads/' + valid_branch(repo, branch)) == tip
+            and first_parent_suffix(repo, base, tip) == delivery_commits(field(matches[0]['body'], 'commits'), branch)
+            and not dirty_paths(repo), REPLAY, 'Replay checkout changed')
+    items = blocks(state)
+    return composite_subject(repo, task, state, matches[0], {item['id']: item for item in items},
+                             inactive_fixes(state, task, items))[0]
+
+
+def replay_checks(record: object, tip: str) -> None:
+    parsed = recorded_verification('verification-record: ' + json.dumps(record), required=True)
+    require(parsed['source_tips'] == {'.': tip}, REPLAY, 'Wrong replay verification tip')
+
+
+def replay_generation(task: Path, state: str, receipt: dict, *, publish: bool) -> dict:
+    """Match one contiguous pending suffix, preserving historical integrated units."""
+    require(isinstance(receipt, dict) and receipt.get('task_path') == str(task)
+            and isinstance(receipt.get('stack'), list) and receipt['stack']
+            and isinstance(receipt.get('composites'), list), REPLAY, 'Missing replay generation')
+    if publish:
+        require(receipt.get('publication_authorized') is True, 'replay-publication-not-authorized',
+                'replay-publication-not-authorized')
+    units = replay_units(task, state)
+    start = len(units) - len(receipt['stack'])
+    require(start >= 0, REPLAY, 'Invalid pending stack')
+    rows = iter(receipt['composites'])
+    result = {}
+    for index, unit in enumerate(units):
+        marker = replay_marker(unit)
+        if index < start:
+            require(not marker, REPLAY, 'Skipped replayed unit')
+            continue
+        body = unit['body']
+        branch = field(body, 'branch')
+        base = field(body, 'base_commit')
+        tip = marker.split()[2] if marker else delivery_commits(field(body, 'commits'), branch)[-1]
+        entry = receipt['stack'][index - start]
+        require(entry == dict(branch=branch, base_commit=base, tip=tip)
+                and (index == start or base == receipt['stack'][index - start - 1]['tip']),
+                REPLAY, 'Replay stack mismatch')
+        if unit['composite']:
+            row = next(rows, None)
+            require(marker and isinstance(row, dict) and row.get('branch') == branch
+                    and row.get('restack_delivery') == marker and row.get('verdict') == 'passed'
+                    and isinstance(row.get('integration_binding'), str), REPLAY, 'Missing current composite review')
+            replay_checks(row.get('verification'), tip)
+            result[branch] = row
+    require(len(receipt['composites']) == len(result), REPLAY, 'Extra review')
+    replay_checks(receipt.get('task'), receipt['stack'][-1]['tip'])
+    return result
+
+
+def replay_publication(repo: Path, task: Path, journal: dict, receipt: dict,
+                       refs: dict, pulls: list[dict]) -> dict:
+    """Return one next action per branch only after checking the whole batch."""
+    require(isinstance(journal, dict) and journal.get('publication_authorized') is True,
+            'replay-publication-not-authorized', 'replay-publication-not-authorized')
+    try:
+        state = text(task / 'state.md')
+        reviews = replay_generation(task, state, receipt, publish=True)
+        require(journal['task_path'] == str(task) and journal['schema_version'] == 1
+                and journal['repository_common_dir'] == git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+                and journal['order'] == [entry['branch'] for entry in receipt['stack']], REPLAY, 'Journal mismatch')
+        planned, base = journal['target']['branch'], journal['target']['sha']
+        first_parent_suffix(repo, base, commit(repo, 'refs/heads/' + valid_branch(repo, planned)) or '')
+        units = replay_units(task, state)[-len(receipt['stack']):]
+        actions = {}
+        for unit, entry in zip(units, receipt['stack']):
+            branch, tip = entry['branch'], entry['tip']
+            row = journal['branches'][branch]
+            old, stage = row['expected_remote_tip'], row['publication_stage']
+            require(SHA.fullmatch(row['original_base_commit']) and SHA.fullmatch(row['original_tip'])
+                    and old in ('absent', row['original_tip'])
+                    and first_parent_suffix(repo, base, tip)
+                    == delivery_commits(field(unit['body'], 'commits'), branch)
+                    and not git(repo, 'rev-list', '--merges', base + '..' + tip),
+                    REPLAY, 'Invalid replay history or lease')
+            url = row['pr_url']
+            require(entry['base_commit'] == base and row['planned_base'] == planned
+                    and field(unit['body'], 'base_branch') == planned
+                    and field(unit['body'], 'pr') == (url or 'none')
+                    and row['replayed_tip'] == tip and commit(repo, 'refs/heads/' + valid_branch(repo, branch)) == tip
+                    and (old == 'absent' or SHA.fullmatch(old))
+                    and stage in ('pending', 'push-intent', 'pushed', 'complete'), REPLAY, 'Branch mismatch')
+            if branch in reviews:
+                marker = reviews[branch]['restack_delivery']
+                require(marker.split()[0] == row['original_tip'] and
+                        row['integration_binding'] == reviews[branch]['integration_binding']
+                        == replay_binding(repo, task, branch, marker), REPLAY, 'Subject mismatch')
+            current = refs[branch]
+            changing = False
+            if url is not None:
+                matches = [pull for pull in pulls if pull['url'] == url]
+                require(PR_URL.fullmatch(url) and len(matches) == 1, REPLAY, 'Ambiguous PR')
+                pull = matches[0]
+                require(pull['state'] == 'OPEN' and pull['head_ref'] == branch and pull['repository'] == str(repo)
+                        and type(pull['draft']) is bool and pull['base_ref'], REPLAY, 'PR changed')
+                changing = pull['base_ref'] != planned
+                require(not changing or pull['draft'], 'ready-pr-base-change',
+                        f"ready-pr-base-change {url} {pull['base_ref']} -> {planned}")
+                require(pull['head_sha'] == current or (stage == 'push-intent' and current == tip
+                        and pull['head_sha'] == old), REPLAY, 'PR head changed')
+            if stage == 'push-intent' and current == tip:
+                action = 'pushed'
+            elif stage in ('pending', 'push-intent'):
+                require(current == old, REPLAY, 'Lease changed')
+                action = 'push-intent' if stage == 'pending' else 'push'
+            else:
+                require(current == tip and (not changing or stage == 'pushed'), REPLAY, 'Published ref changed')
+                action = 'retarget' if changing else 'complete'
+            actions[branch] = action
+            planned, base = branch, tip
+        return actions
+    except (KeyError, TypeError, ValueError, Refusal) as error:
+        if isinstance(error, Refusal) and error.check in ('ready-pr-base-change', 'replay-publication-not-authorized'):
+            raise
+        raise Refusal(REPLAY, f'{REPLAY}: {error}') from error
+
+
 def branch_candidates(root: Path, task: Path, spec: Path, entry: dict, items: list[dict],
                       protected: list[str], heads: dict, inventory: list[dict], integration_tip: str | None) -> list[dict]:
     repo = Path(entry['path'])
@@ -2077,6 +2301,8 @@ def branch_candidates(root: Path, task: Path, spec: Path, entry: dict, items: li
             unit = units[candidate['leaf']]
             paths = metadata_scope(root, task, spec, repo, inventory)
             base = candidate['base_commit']
+            if unit.get('replay_start'):
+                predecessor = None
             expected_branch = predecessor['branch'] if predecessor else entry['base_branch']
             require(field(unit['body'], 'base_branch') == expected_branch,
                     'original-ancestry-invalid', f'{branch}: incorrect stack predecessor')
@@ -2088,7 +2314,13 @@ def branch_candidates(root: Path, task: Path, spec: Path, entry: dict, items: li
                 first_parent_suffix(repo, base, integration_tip)
             require(first_parent_suffix(repo, base, candidate['original_tip']) == candidate['original_commits'],
                     'original-ancestry-invalid', f'{branch}: incomplete first-parent history')
-            if unit['composite']:
+            if unit.get('marker'):
+                tip = unit['marker'].split()[2]
+                require(tip in candidate['original_commits'] and not git(repo, 'rev-list', '--merges',
+                        base + '..' + tip), REPLAY, 'Invalid linearized range')
+                metadata_suffix(repo, tip, candidate['original_tip'], paths)
+                candidate['members'] = [dict(candidate['members'][0], leaf=child['id']) for child in unit['active']]
+            elif unit['composite']:
                 candidate['members'] = original_members(repo, unit, candidate, paths)
             candidate['base_branch'] = expected_branch
             predecessor = candidate
@@ -2194,6 +2426,7 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
         protected = ['main', 'master', 'release/*', base, *configured, *([remote_default] if remote_default else [])]
         candidates = branch_candidates(root, task, spec, entry, assigned[entry['name']], protected, heads,
                                        inventory, refs.get('refs/heads/' + base))
+        prefix = {field(item['body'], 'branch') for item in assigned[entry['name']] if item.get('integrated_prefix')}
         for candidate in candidates:
             branch = candidate['branch']
             label = f'{task / "state.md"}:{branch}'
@@ -2209,6 +2442,10 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
             except Refusal as error:
                 raise Refusal(error.check, f'{label} pr: {error.reason}') from error
             check_pr_head(candidate, receipt)
+            if branch in prefix:
+                target = {'branch': expected_base, 'tip': refs['refs/heads/' + base]}
+                verify_merged_pull(repo, candidate, target, receipt)
+                continue
             require(receipt['state'] == 'OPEN' and receipt['base_ref'] == expected_base, 'pr-state-mismatch',
                     f'{candidate["pr"]}: state/baseRefName must be OPEN/{expected_base}')
             ref = candidate['local_ref']
@@ -2219,9 +2456,13 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
             require(candidate['original_commits'] == expected_commits, 'original-ancestry-invalid',
                     f'{label} commits: recorded SHAs do not cover the branch range from base_commit to headRefOid')
             candidate['pr_receipt'] = receipt
-        repositories.append({**entry, 'candidates': candidates})
+        repositories.append({**entry, 'candidates': [c for c in candidates if c['branch'] not in prefix]})
     require(not heads, 'delivery-head-invalid', f'delivery_heads contains unrecorded branches: {sorted(heads)}')
     record = validation_info['recorded_verification']
+    if any(unit.get('marker') for units in assigned.values() for unit in units):
+        receipt = evidence.get('replay_verification')
+        replay_generation(task, state, receipt, publish=True)
+        record = receipt['task']
     check_verification_sources(record, root, task, spec, repositories, inventory)
     return {'schema_version': 1, 'command': 'pre-review', 'status': 'ready', 'complete': False,
             'resolution': {'task_path': str(task), 'spec_path': str(spec)}, 'repositories': repositories,

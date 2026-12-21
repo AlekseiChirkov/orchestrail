@@ -1790,7 +1790,7 @@
             },
             {
               "path": "scripts/finalization_evidence.py",
-              "sha256": "9ba06c5872637dc6c014513bfb03d15e2dd9fe8507920b68f104c9d3992035e8",
+              "sha256": "fc75095e870cc385c1b1937febb9b633d61346dff42883a966e43ac929cae7cb",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2337,12 +2337,12 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1797,
+                "line": 1808,
                 "line_sha256": "1e45c84cbddd3292e570cb5694291d36e55558e4b444275bfdba2ad44bcca98b"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1818,
+                "line": 1829,
                 "line_sha256": "6db5b3e0ed43093d9db4663a940213ab68f122e7c88ddd0051461b6585629b75"
               }
             ],
@@ -2456,17 +2456,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1366,
+                "line": 1377,
                 "line_sha256": "842dd98a213d2fc9e0918072132f8dadfffccb0359c9808e8f284fce158dc9ec"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1526,
+                "line": 1537,
                 "line_sha256": "076d4151041a78f3b91f5f621b696587748949cb4d51ebd28e5c02c3c8209d90"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2400,
+                "line": 2641,
                 "line_sha256": "3ab536aad4bb9047d54202cd9cb2bf204fbcebe679f9708998b76d525325070f"
               },
               {
@@ -2613,17 +2613,17 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1350,
+                "line": 1361,
                 "line_sha256": "3b6eb33a44c9f912c13ea89f766075bc1725bdc8f4148da210ebab5f9993e8b0"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1369,
+                "line": 1380,
                 "line_sha256": "375a32ac60c14690ae5bf2abe71f1425f97fe8f8c34b3200b434df10f91fe7ec"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1658,
+                "line": 1669,
                 "line_sha256": "2f8a9a8642ef3e0046596c4fc350a60e98f3f57c09d09b4b952fcf7cdfa64e0b"
               },
               {
@@ -3020,17 +3020,22 @@
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1432,
+                "line": 1443,
                 "line_sha256": "89c84f8551b21e99e3268f529f3d53d3d537f7e4a24492fc6f0b2b90f6bea6cd"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 1990,
+                "line": 2001,
                 "line_sha256": "50fcd678599a4c79094d9f461d165f0011c274312b55fe8682f3f2735e119d90"
               },
               {
                 "path": "scripts/finalization_evidence.py",
-                "line": 2368,
+                "line": 2089,
+                "line_sha256": "f72ee9f81076de67186cf5c43f8e1956757b1f0a85fe36f54cdb3690032dd460"
+              },
+              {
+                "path": "scripts/finalization_evidence.py",
+                "line": 2609,
                 "line_sha256": "6651436a8572ce6a8000402df4974ce591f482d60d75fe68e554bb6cf9df1f19"
               },
               {

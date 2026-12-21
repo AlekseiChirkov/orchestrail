@@ -37,7 +37,9 @@ untouched. Without `--repo` on such a task → **stop** and list the recorded re
    to replay: require a clean tracked tree, no unresolved git operation, and a resolvable
    target base. Resolve `--onto` or the repository's configured default branch; do not
    guess `main` or silently fetch a different revision.
-4. Collect branch-owning subtask blocks in plan order. Verify each branch belongs to this
+4. In a `per-composite` task, skip child blocks; collect only composite blocks and top-level leaf blocks with `branch:`.
+   Resolve them in permanent stack order through `composite_stack.py`. Apply the completed-generation
+   checks below before classification on a fresh replay. Otherwise collect branch-owning subtask blocks in plan order. Verify each branch belongs to this
    task and is not the target/default base. If none → report "No task branches to restack."
    and **stop**.
 5. If a block is missing `base_commit:` → **stop**: "No recorded branch point for `<branch>`.
@@ -125,6 +127,19 @@ The journal records only what this workflow observed. Never edit it to make a co
 the hook; a command the hook asks about follows the owner-approval protocol in
 `contract-git-flow → ## Safety rails`.
 
+## Completed composite generation
+
+Before patch comparison, any ref movement or journal creation, run
+`finalization_evidence.replay_preflight(repo, task)` with canonical paths or verify the same facts.
+Require complete Execution, reviewed active members and accepted integrations. Check full
+first-parent ranges, both merge parents and ordered child commits. Each merge must be a recorded
+integration whose first parent equals the child's original base and whose product tree equals
+the second parent's tree, excluding only verified task metadata. Refuse any other merge,
+including in a child or promoted leaf. Refuse shallow or missing history. Require effective
+`rebase.rebaseMerges`, `rebase.forkPoint` and `rebase.updateRefs` unset or false.
+On failure **stop** and identify the merge, setting or missing proof. Preserve refs,
+journal and original delivery. On resume reconcile against the captured original checks.
+
 ## Step 1 — Classify each branch
 
 Classify against the resolved target base, using only each branch's own range
@@ -139,6 +154,11 @@ Classify against the resolved target base, using only each branch's own range
 - **Pending:** the branch is known to be unmerged and contains work to replay.
 - **Uncertain/missing:** unavailable tip or ambiguous merger evidence → **stop**: report
   what must be established. A deleted local branch is not evidence that its work landed.
+
+For `per-composite`, patch equivalence alone never permits skipping. Keep the integrated
+prefix in its original order with original records. Prove containment of each skipped tip
+or match its merged PR to the original head and a reachable merge, using equivalent owner
+evidence locally. Replay the contiguous pending suffix only.
 
 Do not classify squash candidates as definitely pending merely because commit hashes or
 individual patch IDs differ. Record the evidence for every skipped branch.
@@ -169,6 +189,10 @@ For each pending branch, in stack order:
 3. On success, record new `base_commit:` (the captured new base SHA), `base_branch:`, and
    `commits:` for the replayed own range. Preserve the old values in the recovery journal;
    add `notes: restack <date>: prior hashes superseded` without removing existing notes.
+   For a composite record `restack_delivery: <old-tip-sha> <new-base-sha> <new-tip-sha>`
+   from this journal. Keep validated_tip, previous review notes, child commits and merge
+   hashes historical. Append to each child once per generation, using the ISO date,
+   `restack <date>: merge history linearized; child commit and merge hashes superseded`.
 4. Use this branch's new tip as the next pending branch's base.
 
 Never replay the target/default branch or an unrecorded branch. Apply final state deltas
@@ -179,6 +203,31 @@ Validation receipt with the SHA actually tested before replay. Retain the journa
 state and any requested publication are complete; remove only this workflow's journal.
 
 ## Step 3 — Publish (only with `--allow-pr`)
+
+For a completed local-only replay, retain the marker before clearing the journal. Its
+receipt alone cannot authorize remote changes. **Stop** with `replay-publication-not-authorized`
+on such a request. For authorized composite replay, hold state deltas and publication
+until the owner-confirmed replay review in `spec-run → ## Replay verification` passes.
+On absent, stale or failed verification **stop** with `replay-verification-required`,
+list affected refs and retain journal and local tips. Apply the verified deltas and
+compare the exact marker, receipt, local tips and journal before publishing and clearing.
+
+Persist each branch's canonical `pr_url` or null, `planned_base`, `publication_stage`
+(initially `pending`) and each composite's fresh `integration_binding` in the journal.
+Use `finalization_evidence.replay_publication(repo, task, journal, receipt, refs, pulls)`
+or the same checks before any remote write. Supply canonical repository paths, the
+verified Step 7 replay receipt, live branch-to-SHA mapping (or `absent`) and verified
+OPEN PR observations including boolean `draft`. Inspect the whole batch by URL and
+recheck immediately before each push. If any ready PR would change base, **stop**
+with `ready-pr-base-change`, reporting URL and both bases before changing any ref or PR.
+Keep a matching ready PR ready and a draft draft. Persist `push-intent` before pushing.
+Only the original captured value permits that lease. After intent a live replayed
+tip records `pushed` without another push. Any third value stops. From `pushed`, verify
+head and state again, retarget only a draft still needing the edit, then recheck.
+Persist `complete` only on verified matching head and base. For null URLs verify only
+the remote tip and leave creation to authorized draft publication. Keep the journal
+until every branch completes. On this route use the commands below only for the
+authorized next action.
 
 For each changed branch, push using its captured `expected_remote_tip` as `<sha>`:
 `git push --force-with-lease=refs/heads/<b>:<sha> origin <b>`.
@@ -192,6 +241,7 @@ Without `--allow-pr`, keep all replay results local.
 
 ## Step 4 — Report
 
+Report that the composite's merge commits were linearized.
 Report the task, target branch/SHA, each branch's classification and evidence, replayed
 commit counts, state changes, publication/PR results, and remaining merge order. On a
 halt, identify the branch, recovery journal and whether a rebase remains in progress.

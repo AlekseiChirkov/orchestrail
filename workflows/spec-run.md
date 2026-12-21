@@ -170,6 +170,37 @@ In multi-repository mode pass `--project "$ROOT"`.
 
 ---
 
+## Replay verification
+
+On Step 0 resume after completed composite replay, handle this checkpoint before
+Step 7 and ordinary child reconciliation. Require the usual clean tracked checkout.
+Inspect the verified restack journal and pending deltas or the completed local
+`restack_delivery:` marker. Treat old attempts as historical. Never retry cleanup.
+Obtain explicit owner confirmation for this exact generation before reopening review.
+If declined or unavailable, **stop**, report pending verification and leave all refs
+and PRs unchanged. Do not rewrite completed phase records, dispatch children or create fixes.
+
+Pin the pending suffix from the target SHA through each previous replayed tip.
+Request independent `/composite-validation` replay review for each composite, then
+fresh task contract, code review and final verification at the pinned stack tip.
+Require all criteria and commands to pass and no critical or important findings.
+On failure or movement **stop**, report the evidence and keep the old remote generation.
+Store the separate Step 7 `replay_verification` object outside delivery commits with
+canonical `task_path`, ordered `stack` of `{branch, base_commit, tip}`, ordered
+`composites` of `{branch, restack_delivery, integration_binding, verdict, verification}`
+and `task`. Key each review by task, branch and exact three-SHA marker. Require
+`passed` verdicts. Use the full Final Verification verification-record format
+for each verification and task, including command results and exact source tips.
+Copy `publication_authorized` only from a live verified lease journal, otherwise false.
+Retain the matching binding in that journal. Verify against pending state before
+applying it and again before clearing the journal.
+
+Local-only review ends with the local integration report. On promotion or publication
+from that receipt **stop** with `replay-publication-not-authorized`. Otherwise direct
+publication to the verified `/restack --allow-pr` continuation. Never force-push in
+Step 7. After publication use pre-review with the original task review and fresh receipt,
+skip the verified merged prefix and promote only returned OPEN candidates.
+
 ## Step 0 — Preflight and resume
 
 For `per-composite`, establish the canonical task path independently and apply Step 4's
