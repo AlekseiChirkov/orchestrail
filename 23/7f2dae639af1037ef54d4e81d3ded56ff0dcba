@@ -1,0 +1,21 @@
+scripts/check-effort-policy.py
+  s_65cbc7822b0ec3::t_3cd4b6e60b6c6e 92-93,578-581
+scripts/check_effort_dispatch.py
+  s_65cbc7822b0ec3::t_1ccfdbe925dda5 1-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "237f2dae639af1037ef54d4e81d3ded56ff0dcba",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
