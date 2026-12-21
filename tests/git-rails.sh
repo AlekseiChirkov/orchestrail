@@ -2819,8 +2819,13 @@ class DeletionVerifierInterface(OperationFixture):
         request = calls[0][0]
         return tuple(request.refs), tuple(request.expected), request.forced
 
-    def test_default_verifier_is_the_no_exception_implementation(self) -> None:
-        self.assertIs(self.api('DELETION_VERIFIER'), self.api('no_exception_verifier'))
+    def test_default_verifier_checks_composite_evidence(self) -> None:
+        verifier = self.api('DELETION_VERIFIER')
+        self.assertIsNot(verifier, self.api('no_exception_verifier'))
+        self.setup_push()
+        calls = self.install(False)
+        self.run_command('git branch -d feat/x')
+        self.assertEqual(verifier(*calls[0]), self.api('DeletionVerdict')(False, 'unsupported-deletion-form'))
 
     def test_branch_delete_reaches_the_verifier(self) -> None:
         self.setup_push()

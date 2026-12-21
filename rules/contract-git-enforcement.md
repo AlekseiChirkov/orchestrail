@@ -10,8 +10,16 @@ hook does when the harness runs it (Claude Code, in a registered project): `hook
 blocks the command, `hook: ask` blocks it until the owner approves that one execution, or
 denies it with `owner-approval-unavailable` where no person can be prompted,
 `hook: allow with restack journal` lets it through only when the `/restack` recovery
-journal verifies it, and `text only` means the hook does not check it. A harness without
-the hook applies the whole table as text.
+journal verifies it. The `text only` value means the hook does not check the operation.
+A harness without the hook applies the whole table as text.
+
+`hook: allow with composite journal` applies only to the deletion in
+`contract-git-flow → ## Safety rails`. Verify unchanged command state, canonical task-bound
+journals, one accepted attempt, matching direct child tip, ordered merge parents and tree,
+and passing checked tip and tree on the direct composite first-parent path at or after
+the merge. Refuse protected or checked-out children in any worktree. Missing or ambiguous
+evidence preserves the ask or deny. Without hook enforcement, require explicit
+owner approval after verification.
 
 The rules check no read-only or unlisted operation. In a registered project the hook still
 denies any git or gh command it cannot verify: opaque forms such as `xargs git …`,

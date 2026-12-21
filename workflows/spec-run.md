@@ -665,13 +665,17 @@ Atomically persist pass and both checked object names before changing task state
 Record `merge_commit:` and `merge_base:` in the child block and the merge in the composite block's `commits:`, and only then set the journal stage `accepted`.
 Use first parent as base and `<sha> merge: <child domain name>` once as the entry.
 
-Only after independent verification of the accepted journal, current history, exact
-tip, protection and worktree checks, and with the required Git authority, use
-`git update-ref -d refs/heads/<child-branch> <attempt tip sha>`. Without hook authority
+For an `accepted` attempt with no `cleanup.failure`, independently verify the journal,
+current history, exact tip, protection and worktree checks. Without hook authority
 require explicit owner approval. Otherwise retain the branch, record
-`owner-approval-unavailable` once and continue. Set `cleanup.worktree_removed` false,
+`owner-approval-unavailable` once and continue. Only after verification and authorization run
+`git update-ref -d refs/heads/<child-branch> <attempt tip sha>` as a separate Bash call.
+Set `cleanup.worktree_removed` false,
 `branch_deleted` to verified absence and `failure` to the retention reason or null.
-Only verified absence without failure permits cleaned.
+Set the attempt `cleaned` when the child ref no longer exists after the deletion, also after an owner-approved ask; otherwise keep the branch and record the reason once.
+If verification fails, the owner rejects the ask, the hook denies deletion, approval is unavailable
+or Git fails, keep the branch, record the reason once in `cleanup.failure` and continue.
+Never retry or rephrase the deletion in this or any later run.
 
 ### Worker loop
 

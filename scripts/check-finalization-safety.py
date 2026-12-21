@@ -426,7 +426,7 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
         for term in ('takes precedence', 'journal-bound', 'recovery pack', 'SHA-256',
                      'git branch -d', '--force-with-lease=', 'Restack verifier defaults'):
             self.assertIn(term, section)
-        self.assertIn('Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`.', (SOURCE / 'rules/contract-git-flow.md').read_text())
+        self.assertIn('Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `hook: allow with composite journal` | `text only`.', (SOURCE / 'rules/contract-git-flow.md').read_text())
 
     def test_policy_and_helper_header_document_stack_merge_heads_and_original_tip_recovery(self) -> None:
         policy = (SOURCE / 'rules/contract-git-finalization.md').read_text()

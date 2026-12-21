@@ -6622,7 +6622,7 @@ check "GIT-RAILS: Codex declares textual rules only" \
 # The capability record carries the residual risks found while building the hook. Text
 # that consumer projects receive names no spec, subtask, decision record or task path.
 SAFETY_RAILS_RULE=rules/contract-git-flow.md
-SAFETY_RAILS_VOCABULARY='Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`.'
+SAFETY_RAILS_VOCABULARY='Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `hook: allow with composite journal` | `text only`.'
 SAFETY_RAILS_HEADER='| Operation | Policy | Enforcement |'
 RESTACK_WORKFLOW=workflows/restack.md
 RESTACK_REBASE_FORM='git rebase --onto <new-sha> <old-sha> <branch>'
@@ -6780,7 +6780,7 @@ check "SAFETY: git reset --hard is recorded as a hook ask" \
   "$(safety_rail_enforced_as '`git reset --hard`' '`hook: ask`')"
 
 check "SAFETY: branch deletion needs owner approval, and no rule file names a spec by number" \
-  "$(safety_rails_rows | grep -F 'Branch deletion' | head -n 1 | grep -qiF 'owner approval required; a verified temporary child-branch exception is planned' && ! grep -rqiE '\bspecs? #?[0-9]+' rules/ 2>/dev/null && ! safety_rails_section | grep -qE -- "$PIPELINE_IDENTIFIER_RE" && echo pass || echo "contract-git-flow.md branch-deletion row must read 'owner approval required; a verified temporary child-branch exception is planned', and no rule file or Safety rails text may name a spec, subtask or decision record")"
+  "$(safety_rails_rows | grep -F 'Branch deletion' | head -n 1 | grep -qiF 'owner approval required unless verified child cleanup or Finalization applies' && ! grep -rqiE '\bspecs? #?[0-9]+' rules/ 2>/dev/null && ! safety_rails_section | grep -qE -- "$PIPELINE_IDENTIFIER_RE" && echo pass || echo "contract-git-flow.md branch-deletion row must read 'owner approval required unless verified child cleanup or Finalization applies', and no rule file or Safety rails text may name a spec, subtask or decision record")"
 
 check "SAFETY: no reader keeps the unconditional branch-deletion ban" \
   "$(grep -rniE 'Branch deletion \| \*\*Forbidden|branch deletion (is|stays) forbidden|child exception pending' rules/ workflows/ templates/ docs/USAGE.md docs/SPEC-RUN-QUICKSTART.md 2>/dev/null | grep -q . && echo "a reader still states the old branch-deletion policy: $(grep -rlniE 'Branch deletion \| \*\*Forbidden|branch deletion (is|stays) forbidden|child exception pending' rules/ workflows/ templates/ docs/USAGE.md docs/SPEC-RUN-QUICKSTART.md 2>/dev/null | tr '\n' ' ')" || echo pass)"

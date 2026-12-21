@@ -2774,11 +2774,11 @@ class DeliveredGitLoggingStateContractTests(unittest.TestCase):
         lines = section.splitlines()
         self.assertEqual(lines.count("| Operation | Policy | Enforcement |"), 1)
         self.assertEqual(lines.count(
-            "Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `text only`."), 1)
+            "Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `hook: allow with composite journal` | `text only`."), 1)
         rows = [line.split("|")[1:-1] for line in lines if line.startswith("| ")
                 and line != "| Operation | Policy | Enforcement |"]
-        self.assertEqual(len(rows), 23, "Preserve every existing operation/policy/enforcement row.")
-        allowed = {"`hook: deny`", "`hook: ask`", "`hook: allow with restack journal`", "`text only`"}
+        self.assertEqual(len(rows), 24, "Preserve every existing row alongside verified cleanup.")
+        allowed = {"`hook: deny`", "`hook: ask`", "`hook: allow with restack journal`", "`hook: allow with composite journal`", "`text only`"}
         for row in rows:
             self.assertEqual(len(row), 3, row)
             self.assertTrue(all(cell.strip() for cell in row), row)
@@ -2788,6 +2788,7 @@ class DeliveredGitLoggingStateContractTests(unittest.TestCase):
             "any protected branch": "`hook: ask`",
             "`git push --force`": "`hook: ask`",
             "git push --force-with-lease=refs/heads/<b>:<sha> origin <b>": "`hook: allow with restack journal`",
+            "git update-ref -d refs/heads/<child> <full-sha>": "`hook: allow with composite journal`",
             "Branch deletion": "`hook: ask`",
             "`gh pr merge`": "`hook: ask`",
             "`git add -A`": "`hook: deny`",
@@ -2799,7 +2800,7 @@ class DeliveredGitLoggingStateContractTests(unittest.TestCase):
             matches = [row for row in rows if operation in row[0]]
             self.assertEqual(len(matches), 1, operation)
             self.assertEqual(matches[0][2].strip(), enforcement, operation)
-        self.assertIn("owner approval required; a verified temporary child-branch exception is planned",
+        self.assertIn("owner approval required",
                       " ".join(cell for row in rows if "Branch deletion" in row[0]
                                for cell in row).lower())
         flat = " ".join(section.split())

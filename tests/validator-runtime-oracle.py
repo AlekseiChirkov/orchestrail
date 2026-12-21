@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "8b14e8696c176a289a9baad0a21e239a4f53ddd31d239fca7c8ed642f441a040"
+AMENDMENT_SHA256 = "5f45cf5126b9e8d4e5de012d5c6395d1b89fab15e2c2181a620a199df50f44b7"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
 APPROVED_PATHS = frozenset({
@@ -125,7 +125,7 @@ ADDED_RESOURCE_PATHS = {
 ADDED_ANCHORS_SHA256 = "78e554e1f91d812327afc59258bdafea581c133cb6f599225af27c79d1757607"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
-    "REQ-23", "REQ-36", "REQ-55", "REQ-66", "REQ-TASK-NAMING",
+    "REQ-23", "REQ-32", "REQ-36", "REQ-55", "REQ-66", "REQ-TASK-NAMING",
 })
 # Acceptance group output kept for the opt-in results file. A contract change under this
 # requirement may only add the guarded keep line after a wrapper's captured assignment and

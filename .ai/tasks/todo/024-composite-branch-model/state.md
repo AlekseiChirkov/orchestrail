@@ -60,7 +60,7 @@ T-02 | Child journal recovery | atomic-tests: green | atomic-execution: complete
   branch: feat/child-journal
   base_branch: feat/delivery-units
   base_commit: e0e591e395480cf339bead032aa3fd79eed1d72f
-  commits: 9e4d87eeae64d326ddf62d502ea2667a7fabf695, 7d7e43bf74161a806acd7dc4c9fbbc10510747e0, 4c5667593465110f2cf14c0474598ccccd47260c, 9029818f8096e71517b4be3db4a9672830a99d18
+  commits: 9e4d87eeae64d326ddf62d502ea2667a7fabf695, 7d7e43bf74161a806acd7dc4c9fbbc10510747e0, 4c5667593465110f2cf14c0474598ccccd47260c, 9029818f8096e71517b4be3db4a9672830a99d18, 8d76d51c8bc32baf435a95dcdbf1af4e895ade46
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/422
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -81,11 +81,33 @@ T-02 | Child journal recovery | atomic-tests: green | atomic-execution: complete
          Full independent review passed. 23 Python tests and 70 contract checks passed, including clearance, ancestry, interrupted acceptance and filter isolation.
          Draft publication intent for feat/child-journal at 9029818f8096e71517b4be3db4a9672830a99d18 against feat/delivery-units.
 
-T-03 | Verified child cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
-  target_files: hooks/git_rails.py, tests/git-rails.sh, scripts/check-composite-run.py, rules/contract-git-flow.md, rules/contract-git-enforcement.md, rules/contract-git-finalization.md, scripts/validate-contracts.sh, scripts/check-context-tiering.py, scripts/check-finalization-safety.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json
+T-03 | Verified child cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Seven focused checks passed, including independent merge proof and nonblocking retention on refusal without retries.
+  target_files: hooks/git_rails.py, tests/git-rails.sh, scripts/check-composite-run.py, rules/contract-git-flow.md, rules/contract-git-enforcement.md, rules/contract-git-finalization.md, scripts/validate-contracts.sh, scripts/check-context-tiering.py, scripts/check-finalization-safety.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, workflows/spec-run.md, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
-  notes:
+  branch: feat/verified-child-cleanup
+  base_branch: feat/child-journal
+  base_commit: 8d76d51c8bc32baf435a95dcdbf1af4e895ade46
+  commits: 6c68e1e5a09efc13edb208ecc361aeafc78efca0, b309cbfce6f23c9fb5ec0e7e127c7135727ff100, ab868d3a9a9add4e1fac21691ea23e053812c17f, 2cbd6bb14789e01212630fe726ef6325627000e1
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/423
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → verified child cleanup, policy vocabulary, hook refusals and workflow outcomes
+         tdd: red output — 21 Journal failures plus three failing companion checks on stub verifier, vocabulary and missing cleanup guidance.
+         context-packet: implementer successor none — no-packet
+         tdd: green — All five focused tests, 42 guard regressions and 27 inventory checks passed.
+         context-packet: validator none — unavailable
+         verification: review T-03 check none — unavailable
+         NEEDS WORK. Cleanup guidance lacked standalone command and continuation after refusal, unavailable approval or Git failure.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → check nonblocking cleanup refusals
+         tdd: red output — Three assertions failed on missing standalone command, continuation and retry ban.
+         tdd: green — All three new checks, 70 contract checks and source guard passed.
+         context-packet: validator none — unavailable
+         verification: review T-03 check none — unavailable
+         Full independent review passed. Seven focused checks passed, including independent merge proof and nonblocking retention on refusal without retries.
+         Draft publication intent for feat/verified-child-cleanup at 2cbd6bb14789e01212630fe726ef6325627000e1 against feat/child-journal.
 
 T-04 | Sequential integration | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned
