@@ -1,0 +1,21 @@
+scripts/check-composite-branch-model.sh
+  s_65cbc7822b0ec3::t_022bf389d1ceb1 1-36
+scripts/check-composite-run.py
+  s_65cbc7822b0ec3::t_1248dcff9c97c2 1-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "29535216c69a5f8602ce63dc482e1a707645e4bc",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
