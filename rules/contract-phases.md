@@ -24,7 +24,7 @@ T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-val
   target_files: <required, possibly empty comma-separated modified paths including tests>
   blocker: <none | description of blocker>
   notes: <decisions or deviations — required even if empty>
-  repo: <repository directory, multi-repository orchestration only>
+  repo: <participating repository directory name — multi-repository orchestrated mode only>
   branch: <branch name — orchestration only>
   base_branch: <parent branch — orchestration only>
   base_commit: <branch-point SHA — orchestration only>
@@ -57,7 +57,7 @@ continue without retroactive RED and record `pre-TDD task, TDD step skipped`.
 
 ## Context Bootstrap
 
-Every invocation must load phase-specific `.ai/` context before code reads or project writes.
+Every invocation must load phase-specific `.ai/` context before reading any codebase file or modifying any project file.
 
 | Phase | Skill | Loaded by |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ mechanism, use the listed fallback or stop before side effects. Report mechanism
 | Parallel children | `spec-run` | `worktrees`, `concurrent-sub-agents` | Run sequentially and record why parallel support is unavailable. |
 | Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Review inline and record `critic: inline`. |
 | Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | Stop for required explicit switches. Otherwise run inline. |
-| Policy- or escalation-chosen reasoning effort for a spawned worker | `spec-run`, `atomic-execution`, `execution-execute` | `sub-agent-effort` | Apply the standalone recommendation gate in the reasoning contract only where permitted. Otherwise omit effort and record the decision, or stop at a declared floor or policy guard. |
+| Policy- or escalation-chosen reasoning effort for a spawned worker | `spec-run`, `atomic-execution`, `execution-execute` | `sub-agent-effort` | Apply the standalone recommendation gate only where permitted. Otherwise omit effort and record the decision, or stop at a declared floor or policy guard. |
 | Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `spec-run`, `retro` | `hooks` | Log from the prompt with `note: approximate`. |
 | Autonomous specification delivery | `deliver-spec` | `sub-agents`, `agent-messaging`, `git` | Report unavailable required tools before editing the spec or creating delivery state. |
 
