@@ -429,6 +429,150 @@ CASES.update({1: test_precedence, 2: test_gates, 7: test_minimum, 9: test_unknow
               10: test_identity, 14: test_escalation})
 
 
+def comparison(f, level="low", adapter="claude", mutate=None, transform=None):
+    """Pin the consumed golden-run fields, with independent raw and config digests."""
+    variants = []
+    for name, effort in (("A", "session-default"), ("B", level)):
+        roles = {role: dict(model="example", effort=effort)
+                 for role in ("orchestrator", "arbiter", "implementer", "validator")}
+        variants.append(dict(variant_id=name, adapter=adapter, availability="executable", roles=roles))
+    manifest = dict(schema_version=1, experiment_id="trial", baseline_variant="A",
+                    variants=variants, approval="approval.json", extra="café")
+    report = dict(schema_version=1, experiment_id="trial", kind="observed",
+                  variants=[dict(variant_id=name, measured=True) for name in "AB"],
+                  comparisons=[dict(candidate="B", baseline="A", verdict="promote", reasons=[])])
+    if mutate:
+        mutate(manifest, report)
+    config = {k: v for k, v in manifest.items() if k != "approval"}
+    canonical = json.dumps(config, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    report.setdefault("config_sha256", hashlib.sha256(canonical.encode()).hexdigest())
+    ref = dict(candidate="B", baseline="A")
+    for key, obj in (("manifest", manifest), ("report", report)):
+        path = f.root / (key + ".json")
+        raw = json.dumps(obj).encode()
+        if transform and key == "report":
+            raw = transform(raw)
+        path.write_bytes(raw)
+        ref[key] = str(path)
+        ref[key + "_sha256"] = hashlib.sha256(raw).hexdigest()
+    return ref
+
+
+def test_qualification(f):
+    declare(f)
+    worker = dict(request(True), model="session-default", default_model="anthropic/example")
+
+    def check(ref, req=worker, valid=False, roles=("validator",)):
+        harness = req["harness"]
+        item = target(level="low", levels={harness: "low"})
+        item["match"]["roles"] = list(roles)
+        if ref:
+            item["qualification"] = ref
+        if valid:
+            data = expect(f, req, [item], "low", "policy-target", "rule-qualified", "t1")
+        else:
+            reason = "qualification-invalid" if ref else "rule-unqualified"
+            data = expect(f, req, [item], DEFAULT, "baseline", reason + " harness-default", "", "not-requested")
+        assert data["dimension_source"] == f"requested:{harness}:{'low' if valid else 'none'}"
+        assert str(f.root) not in json.dumps(data)
+        assert not any(isinstance(value, (float, int)) for key, value in data.items() if key != "schema_version")
+
+    check(None)
+    ref = comparison(f)
+    check(dict(ref, report_sha256="0" * 64))
+    check(dict(ref, manifest_sha256="0" * 64))
+    check(dict(ref, baseline="B"))
+    check(dict(ref, report=str(f.root)))
+    check(dict(ref, manifest=str(f.root / "missing")))
+    check(ref, dict(worker, default_model="anthropic/other"))
+    check(ref, dict(worker, default_model="openai/example"))
+    check(ref, dict(request(True), model="session-default"))
+    check(comparison(f, level="medium"))
+    for mutation in (
+        lambda m, r: r["comparisons"][0].update(verdict="insufficient-data"),
+        lambda m, r: r["comparisons"].extend(r["comparisons"]),
+        lambda m, r: r.update(kind="planned"),
+        lambda m, r: r.update(experiment_id="other"),
+        lambda m, r: r.update(schema_version=True),
+        lambda m, r: r["variants"][0].update(measured=1),
+        lambda m, r: r["variants"].pop(),
+        lambda m, r: r.update(comparisons=[None]),
+        lambda m, r: m.update(schema_version=1.0),
+        lambda m, r: m.update(baseline_variant="B"),
+        lambda m, r: m["variants"].extend(m["variants"]),
+        lambda m, r: m["variants"][0].update(availability="unknown"),
+        lambda m, r: m["variants"][1].update(adapter=None),
+        lambda m, r: m["variants"][0]["roles"].pop("orchestrator"),
+        lambda m, r: m["variants"][0]["roles"]["validator"].update(effort="medium"),
+        lambda m, r: m["variants"][0]["roles"]["validator"].update(model="other"),
+        lambda m, r: m["variants"][1]["roles"].update(validator=[]),
+    ):
+        check(comparison(f, mutate=mutation))
+    check(comparison(f, mutate=lambda m, r: m["variants"][1]["roles"]["implementer"].update(effort="high")),
+          roles=("implementer", "validator"))
+    original = comparison(f)
+    other = comparison(f, mutate=lambda m, r: m.update(extra="different"))
+    # Restore the original report alongside a different, independently pinned manifest.
+    changed = Path(other["manifest"]).read_bytes()
+    comparison(f)
+    Path(other["manifest"]).write_bytes(changed)
+    check(dict(other, report_sha256=original["report_sha256"]))
+    for transform in (lambda raw: b"[]", lambda raw: b"{", lambda raw: raw.ljust(1048577),
+                      lambda raw: raw.replace(b'"measured":', b'"measured": true, "measured":')):
+        check(comparison(f, transform=transform))
+    codex = f.root / "codex/capabilities.md"
+    codex.parent.mkdir()
+    codex.write_bytes(f.cap.read_bytes())
+    f.resolve[2] = str(codex)
+    check(comparison(f, adapter="codex"), dict(request(True), harness="codex", model="openai/example"))
+    f.resolve[2] = str(f.cap)
+    check(comparison(f), valid=True)
+    check(comparison(f, transform=lambda raw: raw.ljust(1048576)), request(True), valid=True)
+
+
+CASES[4] = test_qualification
+
+
+def test_shared_qualification_snapshot(f):
+    declare(f)
+    f.write_request(request(True))
+    ref = comparison(f)
+    original = os.open
+    failures = []
+    for key in ("report", "manifest"):
+        first = dict(ref, **{key + "_sha256": "0" * 64})
+        f.write_policy(policy(target(level="low", qualification=first),
+                              target(level="low", qualification=ref, rule_id="t2")))
+        for unavailable in (False, True):
+            reads = []
+
+            def observe(path, *args, **kwargs):
+                if path in (ref["report"], ref["manifest"]):
+                    reads.append(path)
+                    if unavailable and path == ref[key] and reads.count(path) == 1:
+                        raise PermissionError
+                return original(path, *args, **kwargs)
+
+            with patch.object(os, "open", observe):
+                status, out, err = in_process(f.resolve + f.use)
+            assert (status, err) == (0, "")
+            data = json.loads(out)
+            count = reads.count(ref[key])
+            reason = "qualification-invalid" if unavailable else "rule-qualified"
+            if (count != 1 or len(reads) != len(set(reads)) or reason not in data["reasons"]
+                    or data["requested"] != (DEFAULT if unavailable else "low")):
+                failures.append((key, unavailable, count, data["requested"], data["reasons"]))
+    assert not failures, failures
+
+
+def test_qualification_and_shared_snapshot(f):
+    test_qualification(f)
+    test_shared_qualification_snapshot(f)
+
+
+CASES[4] = test_qualification_and_shared_snapshot
+
+
 def main():
     failed = False
     for number, test in sorted(CASES.items()):
