@@ -192,6 +192,8 @@ preflight keep their existing order and stop behavior. No deferred decision auth
 unrelated changes: only tracked paths fully attributed to a recoverable checkpoint may
 proceed through its reconciliation action; report and stop on all other tracked dirt.
 
+For existing tasks verify Step 3 membership and model before any Git or journal mutation. In dry-run report the selection without writing it.
+
 1. Resolve the project `WORK_DIR` and run `contract-git-branches → ## Preflight (mandatory, before any branch is created)`. Report any failure
    and **stop**. Dry-run performs read-only checks and reads an existing plan if available;
    otherwise report "unknown until Discovery" and stop after closing telemetry.
@@ -431,10 +433,12 @@ receipt with caller provenance; successful spawning alone is insufficient.
 
 ## Step 3 — Resolve the stack
 
-Read `plan.md → ## Subtasks`. Build the execution order exactly as `/execution-execute` does:
-topological order over `Depends On`, honouring any ordering policy in `## Execution Strategy`.
-Composite rows are containers — they get no branch and no agent; their children appear in the
-order as ordinary leaves.
+Before branch creation resolve `scripts/composite_stack.py` function `resolve_stack(plan, state, multi_repo=...)` with the full plan and state texts. For an empty list or a child missing its plan row or leaf block, **stop**: "Composite <id> has no runnable children. Re-run /discovery-decompose."
+Require unique, non-nested membership from `children:` consistent with plan types. Stop on other invalid input with the offending field, composite and child. Reject unknown or duplicate models and recorded `per-composite` outside sequential single-repository mode.
+
+Each child inherits parent prerequisites. A composite prerequisite requires all its children and its passing integration gate. Reject unresolved dependencies and leaf cycles. Topologically sort with `## Execution Strategy` then row order for ties. For fresh single-repository tasks select `per-composite`. Project cross-unit edges to permanent owners and sort each unit's internal edges separately. Print each composite once with temporary children indented. Keep shared task-level fixes grouped. After promotion or an approved sibling recompute only the unstarted suffix, preserving started positions and branch points.
+On a projection cycle report `unsupported-stack-order`. Stop with the responsible edges before ref or journal writes for recorded `per-composite`. For fresh tasks with valid leaf order fall back to `per-leaf`. Use `per-leaf` also for multiple repositories and legacy branched tasks. In this model only, composites remain containers and children run as ordinary leaves.
+Never change an existing `branch_model:` value. Outside dry-run, write the missing selection once after `flow:` in task state before starting the stack.
 
 Derive the branch stack per `contract-git-branches → ## Branch model — the stack`: subtask N branches from the tip of
 subtask N-1, with subtask 1 branching from the verified base. For a standalone

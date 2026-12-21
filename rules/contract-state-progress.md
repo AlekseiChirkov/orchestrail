@@ -17,12 +17,15 @@ T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-val
   base_branch: <branch this one was cut from — orchestrated mode only>
   base_commit: <sha of the branch point — orchestrated mode only>
   commits: <sha <type>: <summary>, ... — orchestrated mode only; the commit scope is a feature or module name, never a subtask identifier (see `contract-git-flow`)>
-  pr: <#N draft | #N ready | none — orchestrated mode only>
+  pr: <canonical GitHub pull request URL or none — orchestrated mode only>
 ```
 
 The five git fields appear only under `/spec-run`; ordinary manual runs omit them and no
 reader may require them. See `contract-git-flow` for how they are produced and `contract-orchestration` for the
 role that writes them.
+
+Under `per-composite`, the root gives the composite the same five Git fields. Record its predecessor, captured base and ordered unique first-parent `commits:` including promotion, merges, repairs and metadata. Use `<sha> merge: <child domain name>` for merges. Record `validated_tip:` as the reviewed full SHA or `none`. Only verified replay sets `restack_delivery:` from `none` to the latest `<old-tip-sha> <new-base-sha> <new-tip-sha>`.
+Children record the latest attempt on the composite base with `pr: none`, ordered commits through its tip and a `tdd: command — <command>` note for RED or pinned tests. On acceptance replace `none` in `merge_commit:` and `merge_base:` with the merge SHA and its first parent. Preserve historical evidence and the dated restack note after replay.
 
 Status values for atomic-execution / atomic-validation: `not-started` | `in-progress` | `complete` | `blocked` | `skipped` | `failed`.
 Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `n-a` | `failed` — semantics in the `contract-tdd` rule. `pinned` is characterization mode: tests that pin existing behaviour and pass before a behaviour-preserving change; it transitions only to `green`. A block without the field is a pre-TDD task; read it as `not-started` and never error on its absence.
