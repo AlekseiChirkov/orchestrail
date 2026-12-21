@@ -1,0 +1,53 @@
+.ai/adr/0054-composite-delivery.md
+  s_65cbc7822b0ec3::t_b6f443fe33d361 1-55
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_a0b1e924e884a6 66
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_cb42a25eee7216 9-10
+.ai/specs/024-composite-branch-model.md
+  s_65cbc7822b0ec3::t_f2d3c50c26b8d1 13-28,90,99,155,276-277,280,753-755,760,935,939-968,1063,1076,1107,1157,1265-1277,1286-1287,1293,1314,1366-1367,1388-1392,1470-1471,1480,1489,1491
+.ai/tasks/todo/024-composite-branch-model/T-01-delivery-units/description.md
+  s_65cbc7822b0ec3::t_37e0c5c96768c1 1-29
+.ai/tasks/todo/024-composite-branch-model/T-02-child-journal/description.md
+  s_65cbc7822b0ec3::t_70f10f55152139 1-37
+.ai/tasks/todo/024-composite-branch-model/T-03-verified-child-cleanup/description.md
+  s_65cbc7822b0ec3::t_51ec608ce32c93 1-28
+.ai/tasks/todo/024-composite-branch-model/T-04-child-integration/description.md
+  s_65cbc7822b0ec3::t_cd512ed4dd8b62 1-41
+.ai/tasks/todo/024-composite-branch-model/T-05-permanent-delivery/description.md
+  s_65cbc7822b0ec3::t_ae138be9f2e752 1-32
+.ai/tasks/todo/024-composite-branch-model/T-06-verified-replay/description.md
+  s_65cbc7822b0ec3::t_39b978cd0a661c 1-31
+.ai/tasks/todo/024-composite-branch-model/T-07-composite-examples/description.md
+  s_65cbc7822b0ec3::t_56cdafa050f237 1-33
+.ai/tasks/todo/024-composite-branch-model/state-archive.md
+  s_65cbc7822b0ec3::t_e482f21a32dcee 1-10
+.ai/tasks/todo/024-composite-branch-model/state.md
+  s_65cbc7822b0ec3::t_8660b1284baddd 1-136
+.ai/tasks/todo/024-composite-branch-model/plan.md
+  s_44ca51ac053afc::t_fb7f9cf3a5845e 1-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d0a8fc0a3fa0d5aee1e5a79aa7a33e02ec50f92",
+  "prompts": {},
+  "sessions": {
+    "s_44ca51ac053afc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29787-accd-76a2-a01d-55fe13bd518e",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
