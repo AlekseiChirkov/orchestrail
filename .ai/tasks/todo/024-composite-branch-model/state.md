@@ -25,16 +25,33 @@ None.
 
 ## Subtask Progress
 
-T-01 | Permanent stack order | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
+T-01 | Permanent stack order | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 15 contract checks and nine Python tests passed, including stable started positions, conflicting dependencies and legacy compatibility.
   target_files: scripts/composite_stack.py, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh, rules/contract-state-layout.md, rules/contract-state-progress.md, rules/contract-state-files.md, workflows/spec-run.md
   blocker: none
   branch: feat/delivery-units
   base_branch: main
   base_commit: b30a3e6e12100f9bcf9e13ebce1a2c1da557bd53
-  commits: none
-  pr: none
-  notes:
+  commits: 9d0a8fc0a3fa0d5aee1e5a79aa7a33e02ec50f92, 29535216c69a5f8602ce63dc482e1a707645e4bc, 1bcb86057ed97329a8a9d5d5d5ca7c16a12b2a16, 58e7ff9f5f2cd7248f32b5178e9bc5109c2b88cf, 2854fd7e71db9442871660c2635ae118db9e9fbd
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/421
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → membership validation, projected and internal order, cycle fallback, legacy selection and protected progress fields
+         tdd: red output — 15 missing contract assertions and four missing resolver failures. LegacyReader passed for both original modes before implementation.
+         context-packet: implementer successor none — no-packet
+         tdd: green — 15 contract checks, five Python tests and instruction lint passed.
+         context-packet: validator none — unavailable
+         verification: review T-01 check none — unavailable
+         NEEDS WORK. Started units were re-ranked despite recorded predecessor links.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → pin started branch and child order
+         tdd: red output — Four failures in test_started for reversed ranks and new dependencies.
+         tdd: green — 15 contract checks and nine Python tests passed including four order regressions.
+         context-packet: validator none — unavailable
+         verification: review T-01 check none — unavailable
+         Full independent review passed. All 15 contract checks and nine Python tests passed, including stable started positions, conflicting dependencies and legacy compatibility.
+         Draft publication intent for feat/delivery-units at 2854fd7e71db9442871660c2635ae118db9e9fbd against main.
 
 T-02 | Child journal recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned

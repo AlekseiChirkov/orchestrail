@@ -2,7 +2,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) | Model (Codex) |
 |----|------|---------------------|------------|--------|----------------|---------------|
-| T-01 | Permanent stack order | Resolve membership and inherited dependencies → Project stable order and diagnose cycles → Persist selection and protect state fields → Compare legacy selection and fallback fixtures | — | not-started |  | @session-default |
+| T-01 | Permanent stack order | Resolve membership and inherited dependencies → Project stable order and diagnose cycles → Persist selection and protect state fields → Compare legacy selection and fallback fixtures | — | reviewed |  | @session-default |
 | T-02 | Child journal recovery | Validate the complete journal schema → Reconcile attempts with sanitized Git reads → Expose read-only helper commands and action table → Exercise every crash window and manual fallback | T-01 | not-started |  | @session-default |
 | T-03 | Verified child cleanup | Implement exact local deletion proof → Verify denial cases and independent cleanup paths → Align enforcement vocabulary and companion pins → Run hook and inventory regressions | T-02 | not-started |  | @session-default |
 | T-04 | Sequential integration | Wire worker receipts and tracked commits → Integrate reviewed children and rerun merged commands → Reconcile stopped independent reviews and siblings → Publish only the verified unit | T-03 | not-started |  | @session-default |
