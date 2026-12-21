@@ -526,6 +526,14 @@ class Journal(unittest.TestCase):
                       workflow)
         self.assertIn('Without hook authority require explicit owner approval.', workflow)
         self.assertIn('Otherwise retain the branch, record `owner-approval-unavailable` once and continue.', workflow)
+        for requirement in (
+            '`git update-ref -d refs/heads/<child-branch> <attempt tip sha>` as a separate Bash call.',
+            'If verification fails, the owner rejects the ask, the hook denies deletion, approval is unavailable '
+            'or Git fails, keep the branch, record the reason once in `cleanup.failure` and continue.',
+            'Never retry or rephrase the deletion in this or any later run.',
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, workflow)
 
     def test_verified_child_cleanup(self) -> None:
         sys.path.insert(0, str(SCRIPTS.parent / 'hooks'))
