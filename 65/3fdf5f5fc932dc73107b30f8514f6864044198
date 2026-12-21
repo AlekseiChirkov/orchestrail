@@ -1,0 +1,19 @@
+scripts/check-composite-run.py
+  s_e7caa8e2b487f5::t_935c555393dc00 428-447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "653fdf5f5fc932dc73107b30f8514f6864044198",
+  "prompts": {},
+  "sessions": {
+    "s_e7caa8e2b487f5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e00-0352-7a62-9bc1-f182029add44",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
