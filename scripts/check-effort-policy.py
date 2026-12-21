@@ -196,6 +196,220 @@ def test_invalid_request(f):
 CASES = {5: test_fallback, 6: test_invalid_policy, 11: test_check_policy, 15: test_invalid_request}
 
 
+DEFAULT = "harness-default"
+
+
+def declare(f, default="medium", order="ascending", values="low, medium, high"):
+    f.declare()
+    raw = f.cap.read_text().replace("default: unknown", "default: " + default)
+    f.cap.write_text(raw.replace("ascending", order).replace("low, medium, high", values))
+
+
+def target(role="validator", level="high", **options):
+    item = rule("t1", level)
+    del item["enforce"]
+    item["match"]["roles"] = [role]
+    return dict(item, kind="target", **options)
+
+
+def recommended(value):
+    req = request()
+    req["recommendation"]["value"] = value
+    return req
+
+
+def expect(f, req, rules, value, source, reasons="", ids="", outcome="requested"):
+    f.write_request(req)
+    if rules:
+        f.write_policy(policy(*rules))
+    data = document(invoke(f.resolve + (f.use if rules else ["--no-policy"])), int(outcome == "stop"))
+    expected = dict(requested=value, source=source, rules=ids.split(), outcome=outcome,
+                    reasons=([] if rules else ["policy-not-used"]) + reasons.split(),
+                    resolved=value if outcome == "requested" else None, actual="unknown",
+                    resolved_parameter=req["session"].get("parameter_name") if outcome == "requested" else None)
+    for key, want in expected.items():
+        assert data[key] == want, (key, data[key], want, reasons)
+    runtime = req["session"].get("runtime")
+    assert data["session_runtime_sha256"] == (hashlib.sha256(runtime.encode()).hexdigest() if runtime else None)
+    assert data["capability"]["sha256"] == hashlib.sha256(f.cap.read_bytes()).hexdigest()
+    return data
+
+
+def test_precedence(f):
+    declare(f)
+    validator = request(True)
+    expect(f, recommended("low"), [target("implementer")], "low", "recommendation",
+           "recommendation-precedes-target")
+    expect(f, validator, [target()], "high", "policy-target", ids="t1")
+    declare(f, "unknown")
+    expect(f, validator, [target()], DEFAULT, "baseline", "rule-unqualified harness-default", "", "not-requested")
+    expect(f, validator, [target(owner_raise=True)], "high", "policy-target", "owner-raise", "t1")
+    expect(f, validator, [target(level="medium", owner_raise=True)], DEFAULT, "baseline",
+           "rule-unqualified harness-default", "", "not-requested")
+    minimum = rule(level="medium")
+    expect(f, recommended("low"), [minimum], "medium", "policy-minimum", "minimum-raised", "m1")
+    minimum["match"]["roles"] = ["validator"]
+    expect(f, validator, [minimum], DEFAULT, "baseline", "minimum-unverifiable harness-default", "", "not-requested")
+    declare(f)
+    arbiter = dict(validator, dispatch=dict(role="arbiter", stage="context", scope="task", leaf_kind=None),
+                   complexity=dict(quality_floor=None, hard_constraints=None))
+    scoped = target("arbiter")
+    scoped["match"]["quality_floors"] = [4]
+    expect(f, arbiter, [scoped], DEFAULT, "baseline", "harness-default", "", "not-requested")
+    hard = rule()
+    hard["match"].update(quality_floors=[5], hard_constraints="present")
+    req = dict(request(), complexity=dict(quality_floor=5, hard_constraints=["security"]))
+    expect(f, req, [hard], "high", "policy-minimum", "minimum-raised", "m1")
+    validator["dispatch"].update(scope="T-04-fix-x", leaf_kind="fix")
+    ordinary = target()
+    ordinary["match"]["leaf_kinds"] = ["ordinary"]
+    expect(f, validator, [ordinary], DEFAULT, "baseline", "harness-default", "", "not-requested")
+    declare(f, order="unknown")
+    expect(f, validator, [target(level="medium")], "medium", "policy-target", ids="t1")
+
+
+def test_gates(f):
+    declare(f)
+    for runtime in ("Fixture 2", None):
+        req = recommended("high")
+        if runtime:
+            req["session"]["runtime"] = runtime
+        else:
+            del req["session"]["runtime"]
+        for name in ("effort", "reasoning_effort"):
+            req["session"]["parameter_name"] = name
+            expect(f, req, [], "high", "recommendation", "session-only-recommendation session-runtime-unverified")
+    expect(f, request(True), [target()], "high", "policy-target", ids="t1")
+    for change, reason in [
+            (dict(values=["low", "medium"]), "session-value-absent"),
+            (dict(parameter="absent", values=None, parameter_name=None), "session-parameter-absent"),
+            (dict(parameter="unknown", values=None, parameter_name=None), "session-unknown"),
+            (dict(values=None), "session-unknown"),
+            (dict(parameter_name="reasoning_effort"), "session-parameter-mismatch")]:
+        req = request(True)
+        req["session"].update(change)
+        expect(f, req, [target()], "high", "policy-target", reason, "t1", "not-requested")
+    req = recommended("high")
+    req["session"]["parameter_name"] = "reasoning_effort"
+    expect(f, req, [], "high", "recommendation", "session-only-recommendation session-parameter-mismatch")
+    del req["session"]["parameter_name"]
+    expect(f, req, [], "high", "recommendation", "session-unknown", "", "not-requested")
+    declare(f, values="low, medium")
+    expect(f, recommended("high"), [], "high", "recommendation", "value-not-declared", "", "not-requested")
+    f.declare("no")
+    expect(f, recommended("high"), [], "high", "recommendation", "capability-unsupported", "", "not-requested")
+    f.declare("unknown")
+    expect(f, recommended("high"), [], "high", "recommendation", "capability-unknown session-only-recommendation")
+    declare(f)
+    raw = f.cap.read_text()
+    for before, after in [
+            (raw, ""), ("### sub-agent-effort", "### sub-agent-effort\n### sub-agent-effort"),
+            ("name: sub-agent-effort", "name: other"), ("state: yes", "state: yes\nstate: yes"),
+            ("runtime: Fixture 1\n", ""), ("Fixture 1", "bad/path"), ("2026-01-01", "2026-02-30"),
+            ("docs/example.md", "two words"), ("evidence: docs/example.md\n", ""),
+            ("Limitations:", "Note:"), ("low, medium, high", "medium"),
+            ("low, medium, high", "low,medium, high"), ("low, medium, high", "medium, medium"),
+            ("ascending", "descending"), ("default: medium", "default: other"),
+            ("parameter: effort", "parameter: unknown"), ("state: yes", "state: no"),
+            ("sub-agent-effort values:", "### Other\nsub-agent-effort values:"),
+            ("parameter: effort", "parameter: effort\nsub-agent-effort parameter: effort")]:
+        f.cap.write_text(raw.replace(before, after))
+        data = expect(f, recommended("high"), [], "high", "recommendation",
+                      "capability-invalid session-only-recommendation")
+        assert data["capability"]["state"] == "invalid", before
+        expect(f, request(True), [], DEFAULT, "baseline", "harness-default capability-invalid", "", "not-requested")
+    f.cap.write_text(raw.replace("evidence:", "evidence: other.md\nevidence:") + "## Other\nsub-agent-effort order: unknown\n")
+    expect(f, request(True), [target()], "high", "policy-target", ids="t1")
+
+
+def test_minimum(f):
+    minimum = dict(rule(), enforce=True)
+    minimum["match"]["roles"] = ["validator"]
+    declare(f)
+    expect(f, request(True), [minimum], "high", "policy-minimum", "minimum-raised", "m1")
+    validator = request(True)
+    validator["session"]["values"] = ["low", "medium"]
+    expect(f, validator, [minimum], "high", "policy-minimum",
+           "minimum-raised minimum-unsatisfied session-value-absent", "m1", "stop")
+    for order, default in [("unknown", "medium"), ("ascending", "unknown")]:
+        declare(f, default, order)
+        expect(f, request(True), [minimum], DEFAULT, "baseline",
+               "minimum-unverifiable minimum-unsatisfied harness-default", "m1", "stop")
+    for default, outcome in [("medium", "stop"), ("high", "not-requested")]:
+        declare(f, default, values="low, medium, high, max")
+        for escalation in (False, True):
+            req = recommended("high")
+            req["session"]["values"] = ["high"]
+            if escalation:
+                req["escalation"] = dict(value="max", reference="review")
+            reasons = "baseline-would-lower " if outcome == "stop" else ""
+            reasons += "escalation-raised escalation-unverifiable" if escalation else "minimum-raised"
+            data = expect(f, req, [] if escalation else [rule(level="max")], "max",
+                          "escalation" if escalation else "policy-minimum",
+                          reasons + " session-value-absent", "" if escalation else "m1", outcome)
+            assert data["baseline_resolved"] == "high"
+    retry = dict(request(), retry_floor="high")
+    retry["session"].update(parameter="absent", parameter_name=None, values=None)
+    declare(f)
+    expect(f, retry, [], "medium", "recommendation", "baseline-would-lower session-parameter-absent", "", "stop")
+
+
+def test_unknown_complexity(f):
+    declare(f)
+    req = dict(request(), complexity=dict(quality_floor=None, hard_constraints=None))
+    rules = [rule()]
+    for name, match in [("floor", dict(quality_floors=[1])), ("empty", dict(hard_constraints="absent")),
+                        ("hard", dict(hard_constraints="present"))]:
+        item = rule(name, "low")
+        item["match"].update(match)
+        rules.append(item)
+    expect(f, req, rules, "high", "policy-minimum", "minimum-raised", "m1")
+
+
+def test_identity(f):
+    declare(f)
+    model = request()["model"]
+    req = dict(request(), model="session-default", default_model=model)
+    expect(f, req, [target("implementer")], "medium", "recommendation", "recommendation-precedes-target")
+    for observed, identity, value, reason in [
+            ("other/model", model, "medium", "model-mismatch"),
+            ("other/model", model, "not-configurable", "model-mismatch"),
+            (None, "session-default", "high", "identity-unknown"),
+            (None, model, "high", "identity-unknown"),
+            (model, model, "not-configurable", "not-configurable"),
+            (model, model, None, "unavailable")]:
+        req = dict(request(), model="session-default", recommendation={"value": value, "for": identity} if value else None)
+        if observed:
+            req["default_model"] = observed
+        data = expect(f, req, [], DEFAULT, "baseline", "recommendation-" + reason + " harness-default", "", "not-requested")
+        assert data["baseline"] == DEFAULT and data["baseline_resolved"] is None
+
+
+def test_escalation(f):
+    declare(f)
+    for rec, level, resolved, source, reasons, supported, enough in [
+            ("low", "high", "high", "escalation", "escalation-raised", True, True),
+            ("high", "low", "high", "recommendation", "", True, True),
+            ("medium", "zz", "medium", "recommendation", "escalation-unverifiable", False, False),
+            (None, "high", "high", "escalation", "escalation-raised", True, True),
+            ("high", "medium", "high", "recommendation", "escalation-unverifiable", False, True),
+            ("high", "high", "high", "recommendation",
+             "escalation-unverifiable capability-unknown session-only-recommendation", False, True)]:
+        req = recommended(rec) if rec else request(True)
+        req["escalation"] = dict(value=level, reference="review")
+        if rec == "high" and level == "medium":
+            req["session"]["values"] = ["high"]
+        if rec == level:
+            f.declare("unknown")
+        data = expect(f, req, [], resolved, source, reasons)
+        assert data["escalation_check"] == dict(declared_supported=supported, resolved_at_least_declared=enough)
+        assert data["baseline_resolved"] == rec
+
+
+CASES.update({1: test_precedence, 2: test_gates, 7: test_minimum, 9: test_unknown_complexity,
+              10: test_identity, 14: test_escalation})
+
+
 def main():
     failed = False
     for number, test in sorted(CASES.items()):
