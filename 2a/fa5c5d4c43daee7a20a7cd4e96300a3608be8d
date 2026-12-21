@@ -1,0 +1,19 @@
+scripts/check-effort-policy.py
+  s_f4ab865de78e45::t_77ab1b8de97558 345-346,375-376
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2afa5c5d4c43daee7a20a7cd4e96300a3608be8d",
+  "prompts": {},
+  "sessions": {
+    "s_f4ab865de78e45": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2995f-daea-7961-a34e-3322a7c4ebc5",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
