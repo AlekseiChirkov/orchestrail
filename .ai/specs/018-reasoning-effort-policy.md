@@ -8,7 +8,7 @@
 - **2026-11-25 scope reconciliation:** Spec 027 consolidated the former spec 23. The historical
   design remains at Git revision `42325d2` and supplies provenance only.
 
-- **Current dependencies:** 005, 006, 012, 015 and 017 (`.ai/specs/README.md:130`).
+- **Current dependencies:** 005, 006, 012, 015 and 017 (`.ai/specs/README.md`).
   The original roadmap labels below are historical.
 
 - **Origin:** workstream 7 ("reasoning effort") of the owner's token-optimization request of
@@ -122,50 +122,42 @@
 
 ## Context & Problem
 
-1. The current model-selection workflow recommends effort for each leaf and records the
-   recommendation, rationale and observed support or uncertainty at bulk selection. The
-   offline helper supports the owner fallback's `reasoning_effort` string. The current dispatch
-   rule rechecks current model/tool support, keeps legacy execution when no recommendation
-   applies and separates recommendation, request and actual effort.
-   (`workflows/discovery-select-model.md:213-246`, `scripts/model_selection.py:320-322`,
-   `scripts/model_selection.py:429-434`, `rules/contract-state-files.md:149-159`.)
-2. The sequential `/spec-run` creates the Arbiter and independent Validator as session-default
-   model workers and admits leaf model intent for Implementers. The single-session paths
-   resolve model eligibility before a worker request and retain their authorized inline paths.
-   (`workflows/spec-run.md:148-155`, `workflows/spec-run.md:188-218`,
-   `workflows/spec-run.md:323-328`, `workflows/spec-run.md:378-387`,
-   `workflows/execution-execute.md:46-70`, `workflows/atomic-execution.md:80-102`,
-   `.ai/adr/0015-task-04-cached-model-selection.md:59-67`.)
-3. The source capability records for Claude and Codex do not claim an effort-specific
-   worker-spawn mechanism. Their generic `sub-agents` records are `unknown`. The phase contract
-   requires both declared support and actual session access and permissions. In the
-   authoring session on 2026-12-02, the exposed worker-spawn schema listed a
-   `reasoning_effort` override with explicit model and fork restrictions (current session
-   tool metadata). That interface observation is limited to this session. The golden CLI
-   `--effort` pair is a separate interface.
-   (`harness/claude/capabilities.md:106-144`, `harness/codex/capabilities.md:17-52`,
-   `rules/contract-phases.md:362-376`, `scripts/golden_runner.py:655-664`,
-   `.ai/specs/completed/012-golden-run-tests.md:921-930`.)
-4. The shipped linter reads extension keys inside `## Capability records`, up to the next
-   level-one or level-two heading. Behaviour rows may use a valid extension key shared by
-   all harness declarations. Deployment appends capability bytes to the always-on context.
-   (`scripts/lint-instructions.py:635-682`, `scripts/lint-instructions.py:881-953`,
-   `scripts/deploy-skills.py:547-552`, `.ai/specs/completed/011-model-only-harnesses-and-rule-naming.md:676-714`.)
-5. The telemetry schema exposes an `effort` capability and an opaque effort dimension,
-   and source-profile parameters currently cover model, tier, region and modality.
-   The golden report binds a comparison to a configuration digest and has an advisory
-   promotion verdict. The roadmap requires an approved comparative evaluation before
-   promoting a cheaper default.
-   (`scripts/usage_telemetry_contract.py:500-502`, `scripts/usage_telemetry_contract.py:536-545`,
-   `scripts/usage_telemetry_contract.py:2900-2916`, `scripts/golden_report.py:813-839`,
-   `scripts/golden_report.py:869-879`, `.ai/specs/completed/012-golden-run-tests.md:1248-1272`,
-   `.ai/specs/README.md:86-101`.)
-6. The accepted source-guard policy freezes validator checks and test sources. The model
-   workflow test reads the parent plan section of the current state-files contract and
-   still expects reasoning recommendation and actual/observed wording there.
-   (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-76`,
-   `scripts/validate-contracts.sh:6135-6143`, `tests/model-workflow.py:101-108`,
-   `tests/model-workflow.py:173-181`.)
+Baseline 2026-12-21, revision 2fbda00e. See ADR-0051, rules/contract-model-selection.md
+and rules/contract-model-reasoning.md for paired overrides and the separate legacy path.
+scripts/model_plan.py and scripts/selection_checkpoint.py enforce active-provider bindings.
+workflows/spec-run.md covers early Arbiter creation and sequential delivery including
+composite scopes. Both harnesses have scoped generic sub-agent support in their capability
+records. Neither establishes an effort argument. A schema alone or a golden CLI option
+cannot establish permitted worker configuration. scripts/lint-instructions.py reads
+extensions inside Capability records. scripts/deploy-skills.py deploys them.
+scripts/usage_telemetry_contract.py supports opaque effort dimensions. Comparative reports
+remain advisory. See the shared roadmap gates and scripts/golden_report.py.
+tests/model-workflow.py checks the split contracts. The guard inventory in
+tests/fixtures/validator-runtime/source_guard_exceptions.json pins consumers and catalog
+documentation. Preserve every pinned dependency through the mandatory reasoning rule.
+
+Baseline citations for current-code claims throughout (line numbers before implementation):
+- Selection and source checks: rules/contract-model-selection.md:12-65,
+  rules/contract-model-guidance.md:6-23, rules/contract-model-reasoning.md:7-21,
+  workflows/discovery-select-model.md:227-245, scripts/model_plan.py:382-395,
+  scripts/selection_checkpoint.py:105-185 and scripts/selection_checkpoint.py:324-357.
+- Roles and routing: rules/contract-orchestration-roles.md:25-80,
+  workflows/spec-run.md:366-383, workflows/spec-run.md:439-460,
+  workflows/spec-run.md:982-987, workflows/spec-run.md:1125-1126,
+  workflows/atomic-execution.md:117, workflows/execution-execute.md:58-69,
+  docs/MODEL-CATALOG.md:175-181.
+- Current evidence: harness/claude/capabilities.md:111-118, harness/codex/capabilities.md:25-33,
+  rules/contract-phases.md:75, scripts/lint-instructions.py:753-770,
+  scripts/lint-instructions.py:1059, scripts/deploy-skills.py:611,
+  scripts/usage_telemetry_contract.py:537 and scripts/usage_telemetry_contract.py:2911,
+  scripts/golden_report.py:813-875, scripts/golden_manifest.py:366-369,
+  tests/model-workflow.py:164-177 and .ai/specs/README.md:140.
+
+- Frozen dependencies and comparative evidence: tests/fixtures/validator-runtime/source_guard_exceptions.json:3624-3633,
+  scripts/golden_manifest.py:862-865, scripts/golden_cases.py:112-115,
+  scripts/usage_telemetry_contract.py:499-502, scripts/usage_telemetry_contract.py:2911-2915,
+  scripts/usage_telemetry_adapter.py:20-24, scripts/deploy-skills.py:610-614,
+  .ai/specs/README.md:96-111.
 
 A leaf recommendation can guide today's explicit request without an effort-specific
 declaration. The repository has no common effort policy decision and dispatch record for
@@ -207,13 +199,13 @@ can support it.
 ## Out of Scope
 
 - Model or provider selection, replacement, eligibility and fallback, which stay with
-  `contract-state-files → ### Model columns and resolution` and spec 005.
+  `contract-model-selection → ### Model columns and resolution` and spec 005.
 - Orchestrator-session effort, per-message or live-worker changes, inline execution,
   inline Discovery children, the quick tier, `/spec-draft` critics and `/bugfix`.
 - Worker spawns admitted by the parallel scheduler. Spec 027 owns parallel dispatch,
   claims and recovery. Including those spawns in the effort policy requires a later
   policy version with its own schema and writer contract (C-6).
-- Changing the current recommendation heuristic (`workflows/discovery-select-model.md:215-228`),
+- Changing the current recommendation heuristic (`workflows/discovery-select-model.md`),
   adding a shipped policy, asserting effort targets or budgets, or equating provider levels.
 - Running, scheduling or approving a golden experiment or any other paid model run.
 - Repair and escalation authorization (019), new decomposition signals (020), and
@@ -240,20 +232,20 @@ can support it.
 |---|---|---|
 | Reasoning effort | A harness-specific setting, chosen when a worker is spawned, that the harness documents as controlling how much the model reasons. Values are exact strings of one harness; equal strings on different harnesses are unrelated. | Previous §3 invariant 1 |
 | Effort value | One exact token from a harness's declared `sub-agent-effort values:` line (DM-1), or a token the session exposes. | New |
-| Harness default | Spawning without any effort parameter. Its level is unknown unless DM-1 declares `default:`. Written `harness-default` in records. | New; `rules/contract-state-files.md:154-159` |
-| Recommended effort | The per-leaf level from the model-selection workflow (existing). | `workflows/discovery-select-model.md:213-230` |
-| Requested effort | The effort the precedence of C-3 settles on before the capability gate: an effort value or `harness-default`. Only DM-5's unavailable line writes `unknown`, because no decision exists. | Previous §3; model analogue `.ai/memory/architecture.md:310-328` |
+| Harness default | Spawning without any effort parameter. Its level is unknown unless DM-1 declares `default:`. Written `harness-default` in records. | New; `rules/contract-model-reasoning.md:7-21` |
+| Recommended effort | The per-leaf level from the model-selection workflow (existing). | `workflows/discovery-select-model.md` |
+| Requested effort | The effort the precedence of C-3 settles on before the capability gate: an effort value or `harness-default`. Only DM-5's unavailable line writes `unknown`, because no decision exists. | Previous §3; model analogue `.ai/memory/architecture.md` |
 | Resolved effort | The permitted parameter value selected for the contemplated spawn, or `none`. The decision is recorded before the tool call. See C-4 for rejection and interruption. | Previous §3 |
-| Actual effort | The effort the execution used, from separate execution evidence. Always `unknown` in this spec. | Previous §3 "observed"; `rules/contract-state-files.md:157-159` |
+| Actual effort | The effort the execution used, from separate execution evidence. Always `unknown` in this spec. | Previous §3 "observed"; `rules/contract-model-reasoning.md:7-21` |
 | Baseline | Today's behaviour for a spawn: the recommended effort for an Implementer whose recommendation applies (C-3 step 2), otherwise `harness-default`. | New; G4/G7 |
 | Effort policy | The optional owner file DM-2. | Previous REQ-01 |
 | Target rule / minimum rule | A policy rule that sets the requested effort when no recommendation applies / that raises a lower requested effort. | New |
 | Owner raise | `owner_raise: true` on a target rule whose value is the highest declared value: the owner's explicit acceptance that the top value is not a lowering (C-3 step 3). | Previous REQ-03 "explicit approved owner override" |
 | Provably at least / provably lower | The C-3 comparisons on a declared ascending order. | New |
 | Qualification | A DM-3 reference to a spec 012 comparison whose verdict is `promote` and bound to its manifest and applicable to the same model and the matched role effort (DM-3). | spec 012 DM-6 Manifest, `Promotion rule (REQ-12)` |
-| Spawn (dispatch) | One start of a worker, including recreation after interruption or rejection. A message to a live worker is not a spawn. Not the run-log `dispatch` marker (`rules/contract-run-log.md:428-447`). | `rules/contract-orchestration.md:40-41`, `rules/contract-orchestration.md:63-67` |
+| Spawn (dispatch) | One start of a worker, including recreation after interruption or rejection. A message to a live worker is not a spawn. Not the run-log `dispatch` marker (`rules/contract-run-log.md`). | `rules/contract-orchestration-roles.md:25-80`, `rules/contract-orchestration-roles.md:25-80` |
 | Decision | The resolver's output DM-7 for one spawn. | New |
-| Quality floor | The ordinal 1–5 demand floor computed by `quality_floor` (`scripts/model_selection.py:106`). Used here as the complexity signal. | Spec 005 |
+| Quality floor | The ordinal 1–5 demand floor computed by `quality_floor` (`scripts/model_selection.py:30-107`). Used here as the complexity signal. | Spec 005 |
 
 Rejected synonyms: "reasoning level" for an effort value outside quotations of existing text;
 "applied effort" (use resolved for what was sent and actual for what ran); "budget" for
@@ -371,7 +363,7 @@ effort.
 
 - **REQ-15 Complexity line.** WHEN the model-selection workflow records `selection: complete`
   in bulk mode, THE workflow SHALL write one DM-4 `effort-input:` line per current leaf in
-  `## Model Selection`.
+  a separate protected `## Effort Inputs` provider block after verified selection-read.
 - **REQ-16 Unknown complexity.** IF a leaf has no `effort-input:` line, or the spawn is an
   Arbiter, THEN THE dispatcher SHALL send `complexity.quality_floor: null` and
   `complexity.hard_constraints: null`.
@@ -412,20 +404,16 @@ effort.
 
 ### Delivery
 
-- **REQ-22 Dispatcher text.** THE SYSTEM SHALL define C-4 in
-  `rules/contract-state-files.md → ### Reasoning effort resolution`, directly after
-  the model-resolution subsection in the parent plan table section. Replace the
-  current effort paragraph (`rules/contract-state-files.md:149-159`) with a reference
-  to that procedure. Cite the procedure at the three `/spec-run` spawn sites and
-  the two single-session model-resolution sites listed in C-4.
-- **REQ-23 Protected section.** THE delivery SHALL list `## Effort Decisions` under task-level
+- **REQ-22 Dispatcher text.** THE SYSTEM SHALL define C-4 in the mandatory
+  rules/contract-model-reasoning.md closure under ### Reasoning effort resolution.
+  Name all C-4 sites there. Preserve the mandatory selection load in each frozen workflow.
+- **REQ-23 Protected section.** THE delivery SHALL list `## Effort Decisions`, `## Effort Inputs` and `## Effort Bindings` under task-level
   `state.md` in the state-files contract's `## Protected Sections Contract`.
 - **REQ-24 Capability behaviour row.** THE SYSTEM SHALL publish the C-4 capability
   row in `rules/contract-phases.md → ## Capabilities`.
 - **REQ-25 Guide.** THE delivery SHALL add `docs/EFFORT-POLICY.md` with the DM-1, DM-2, DM-3
   schemas, one runnable fictional example per command and the disable and rollback procedure;
-  an entry for it in `docs/README.md`; one sentence citing it in `docs/MODEL-CATALOG.md →
-  ## Reasoning effort`; and table rows for `effort-policy.py` and `check-effort-policy.py` in
+  an entry for it in `docs/README.md`; one sentence cross-linking it and `docs/MODEL-CATALOG.md` in the reasoning rule; and table rows for `effort-policy.py` and `check-effort-policy.py` in
   `scripts/README.md`.
 - **REQ-26 Standalone suite.** THE delivery SHALL add `scripts/check-effort-policy.py`
   (C-7), SHALL NOT register it in `scripts/validate-contracts.sh` or `scripts/sync.sh`, and
@@ -455,9 +443,9 @@ explicitly. A parameter name matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. "Model ide
 Position: the last subsection inside `## Capability records`, before the next level-one or
 level-two heading or end of file. Place the single `name: sub-agent-effort` block directly
 under its subsection heading. This structure lets the shipped linter collect the key
-without a second declaration (`scripts/lint-instructions.py:881-931`) and leaves the
+without a second declaration (`scripts/lint-instructions.py`) and leaves the
 earlier `## git-rails` section outside the edit
-(`harness/claude/capabilities.md:29-106`, `scripts/validate-contracts.sh:5578-5582`).
+(`harness/claude/capabilities.md`, `scripts/validate-contracts.sh`).
 
 ```text
 ### sub-agent-effort
@@ -490,7 +478,7 @@ Meaning of `state: yes`: the harness's worker-spawn mechanism used by the shippe
 accepts an effort setting at spawn with the listed values, per the cited evidence for the
 named runtime. `no`: the documented mechanism has no such setting for that runtime. The
 section contains no `.ai/` path, `T-NN` id or `ADR-NNNN` (it is deployed into the always-on
-context, `scripts/deploy-skills.py:547-552`). The resolver reads the source checkout's file
+context, `scripts/deploy-skills.py`). The resolver reads the source checkout's file
 (`$SOURCE_ROOT/harness/<id>/capabilities.md`), which is authoritative; the deployed always-on
 copy is refreshed by sync and is not read by the resolver.
 
@@ -498,7 +486,7 @@ copy is refreshed by sync and is not read by the resolver.
 
 Path: `${XDG_CONFIG_HOME}/orchestrail/effort-policy.json` when `XDG_CONFIG_HOME` is set and
 non-empty, otherwise `~/.config/orchestrail/effort-policy.json` (the pattern of
-`workflows/discovery-select-model.md:89-93`). Optional; never created by any workflow.
+`workflows/discovery-select-model.md`). Optional; never created by any workflow.
 
 ```json
 {
@@ -573,12 +561,12 @@ verifies when all hold:
 2. The report has `kind: "observed"`, its nonempty `experiment_id` matches the manifest's,
    and its `config_sha256` equals SHA-256 of the canonical manifest object with its
    top-level `approval` member omitted. Reuse the digest semantics in
-   `scripts/golden_manifest.py:862-865`; canonical JSON is UTF-8 with sorted keys,
+   `scripts/golden_manifest.py`; canonical JSON is UTF-8 with sorted keys,
    compact separators, unescaped Unicode and no trailing newline
-   (`scripts/golden_cases.py:111-115`). The report contains exactly
+   (`scripts/golden_cases.py`). The report contains exactly
    one comparison for the two distinct named IDs with verdict `promote`, has measured
    entries for both IDs and uses the manifest's `baseline_variant`.
-   (`scripts/golden_report.py:813-839`, `scripts/golden_report.py:855-875`.)
+   (`scripts/golden_report.py`, `scripts/golden_report.py`.)
 3. The manifest contains exactly one variant for each named ID. Both variants have
    availability `recorded` or `executable`, `adapter: h`, and the four role keys in
    spec 012 DM-6. For every role in the rule's `match.roles`, both variants name the
@@ -587,8 +575,8 @@ verifies when all hold:
    compared model ID for the dispatched role equals the exact ID part of the request's
    `<provider>/<id>` identity, with provider corresponding to the harness. A request
    model of `session-default` may use DM-6 `default_model` for that comparison.
-   (`scripts/golden_manifest.py:359-376`, `.ai/specs/completed/012-golden-run-tests.md:883-899`,
-   `.ai/specs/completed/012-golden-run-tests.md:921-930`.)
+   (`scripts/golden_manifest.py`, `.ai/specs/completed/012-golden-run-tests.md`,
+   `.ai/specs/completed/012-golden-run-tests.md`.)
 4. The owner selects and pins the report and manifest for the rule only after adopting
    the comparison for the matched roles and runtime scope. Hash and configuration
    matching guard against mixing evidence; the local policy is the trust boundary.
@@ -600,23 +588,28 @@ the matched role and deployed worker-spawn mechanism. The resolver checks exact
 model and matched-role effort, and does not infer that the CLI gives a spawn tool
 effort support. The current spec 012 adapter enum is `claude` or `null`, so it supplies
 no verifying Codex reference. This describes the current evidence limit.
-(`scripts/golden_manifest.py:363-369`,
-`.ai/specs/completed/012-golden-run-tests.md:883-899`,
-`.ai/specs/completed/012-golden-run-tests.md:1868-1880`.)
+(`scripts/golden_manifest.py`,
+`.ai/specs/completed/012-golden-run-tests.md`,
+`.ai/specs/completed/012-golden-run-tests.md`.)
 
-### DM-4 `effort-input:` line (extends `## Model Selection`)
+### DM-4 `effort-input:` line (companion to `## Model Selection`)
 
-Written by the model-selection workflow, one line per current leaf, after the leaf's existing
-checkpoint lines:
+After successful selection-read, the sole writer atomically replaces only the active
+provider block in ## Effort Inputs. Header "provider: <openai|anthropic> sha256 <hex64>"
+binds SHA-256 of canonical JSON (UTF-8, sorted keys, compact separators, ensure_ascii)
+of the ordered active provider selection rows including row and description hashes.
+Use the same verified bulk inputs for floor and constraints. Require matching current
+provider, digest and complete ordered leaf set on read. Preserve other providers and
+all checkpoint bytes. Interrupted or stale companion data is missing. Invalid automatic
+selection always stops. Write one line per current leaf:
 
 ```text
 effort-input: <leaf_id> floor <1-5> hard <none|c1,c2> recommended <token|not-configurable|none> for <model identity>
 ```
 
 Pattern: `^effort-input: (T-[0-9]{2,}[a-z]?(-fix-[a-z0-9]+(-[a-z0-9]+)*)?) floor [1-5] hard (none|[a-z-]+(,[a-z-]+)*) recommended ([A-Za-z0-9][A-Za-z0-9._-]{0,31}|not-configurable|none) for ((anthropic|openai)/[^\s|;]{1,256}|session-default)$`.
-`floor` is the helper's `quality_floor` (`scripts/model_selection.py:106`, reported at
-`:366`); `hard` lists the leaf's hard constraints in `HARD_CONSTRAINTS` order
-(`scripts/model_selection.py:29`); `recommended` is an effort token or one of the two explicit sentinels, recording the reasoning recommendation already
+`floor` is the helper's `quality_floor` (`scripts/model_selection.py:30-107`); `hard` lists the leaf's hard constraints in `HARD_CONSTRAINTS` order
+(`scripts/model_selection.py:30-107`); `recommended` is an effort token or one of the two explicit sentinels, recording the reasoning recommendation already
 recorded for that leaf (`none` when the record holds no single level); `for` is the identity
 the recommendation was made for. Existing checkpoint lines are unchanged. Legacy checkpoints
 without these lines remain valid under C-4 step 2 (REQ-16, REQ-36). A DM-4 row is
@@ -890,7 +883,26 @@ ranks are defined and `rank(a) < rank(b)`.
 `policy-conflict`; every enforced minimum rule that caused `minimum-unsatisfied`. Empty
 otherwise, and always empty on `policy-invalid`.
 
-### C-4 Dispatcher procedure (state-files contract → `### Reasoning effort resolution`)
+### C-4 Dispatcher procedure (mandatory reasoning rule → `### Reasoning effort resolution`)
+
+**Binding precedence over all steps, examples and retries.** ADR-0051 remains binding.
+For automatic Implementers read verified active provider selection first. Prepare C-4
+before selection-dispatch. @session-default maps to session-default with null recommendation,
+never to an observed named choice. Omit both overrides even with a known default.
+A literal provider/session-default is a named model. Named overrides must equal the
+authorized pair including effort omission. Stop conflicting policy, fallback or escalation
+before authorization. Keep existing explicit eligibility and D-01. Task-wide Arbiter,
+independent Validator and eligible unpaired manual paths have no automatic Implementer grant.
+After grant but before launch the sole writer must durably append exactly one
+`grant: <decision-key> execution_id <execution_id>` to protected ## Effort Bindings
+outside DM-5. Each key and execution_id is unique. Check both against DM-5 and the
+unchanged selection ledger. Missing, corrupt or ambiguous bindings or failed persistence
+prevent launch and require reconciliation. Recheck the exact
+overrides and inputs before use. After reservation, drift, refusal, interruption and
+uncertain outcomes require selection reconciliation. Never retry or omit arguments on
+a spent grant, including after reconciliation. Step 7 retry applies only without a grant.
+Test these boundaries and reject Codex qualification even with fabricated adapter data
+(scripts/golden_manifest.py).
 
 1. **When.** Apply before sequential `/spec-run` Arbiter (Step 1),
    Implementer (4.2, after model eligibility) and Validator (4.3) worker calls
@@ -930,7 +942,7 @@ otherwise, and always empty on `policy-invalid`.
    Take `session.runtime` from verified local runtime/version evidence when available.
    Never probe with a network or paid call.
 3. **Run.** Use the read-only source guidance preflight from the model
-   contract (`rules/contract-state-files.md:102-134`), including before the
+   contract (`rules/contract-model-guidance.md:6-23`), including before the
    Arbiter's Step 1 worker call. Reuse an already verified source root only
    under that preflight. Unavailable source preflight takes REQ-14 with cause
    `resolver-missing`. With the verified `SOURCE_ROOT`, invoke
@@ -998,7 +1010,7 @@ otherwise, and always empty on `policy-invalid`.
 
 The subsection also states that adding effort to Arbiter and Validator spawns leaves them
 session-default *model* roles: ADR-0015 Decision 3 concerns model identity, and effort is
-recommended separately from model identity (`docs/MODEL-CATALOG.md:84`).
+recommended separately from model identity (`docs/MODEL-CATALOG.md`).
 
 **Capability row** (REQ-24), in the header of spec 011 DM-4's behaviour table:
 
@@ -1015,8 +1027,8 @@ sent while the record is `unknown` (C-3 step 6a refuses it for `state: no`).
 `dimension_source` = `requested:<harness>:<resolved token>` when `outcome` is `requested`,
 otherwise `requested:<harness>:none`. It labels the requested configuration, never the actual
 one. A spec 006 producer that attributes a spawn's usage maps this string to the opaque
-`effort` dimension value through its keyed mapping (`scripts/usage_telemetry_adapter.py:20-24`;
-values must be `sha256:` identifiers, `scripts/usage_telemetry_contract.py:350-353`,
+`effort` dimension value through its keyed mapping (`scripts/usage_telemetry_adapter.py`;
+values must be `sha256:` identifiers, `scripts/usage_telemetry_contract.py`,
 `:2911-2915`; ADR-0016 Decision 3, last paragraph). This spec writes no telemetry record.
 
 ### C-6 Contracts with other specs
@@ -1242,7 +1254,7 @@ reference.
   not-requested`, `requested unknown`, `resolved none`, `reasons resolver-unavailable`) matches
   its DM-5 regex.
 - **AC-09** (REQ-15, REQ-16) — Given the delivered model-selection workflow, then its selection
-  checkpoint text requires one DM-4 line per current leaf and contains the DM-4 pattern; and
+  mandatory reasoning rule requires one DM-4 line per current leaf and contains the DM-4 pattern; and
   given a request with `quality_floor: null` and `hard_constraints: null`, then a rule with
   `quality_floors: null` and `hard_constraints: "any"` matches and rules with
   `quality_floors: [1]`, `hard_constraints: "present"` or `hard_constraints: "absent"` do not.
@@ -1260,16 +1272,17 @@ reference.
   1, 1, `valid` is `true`, `false`, `false`, `false`, and the `errors` arrays of the last three
   contain the codes `policy-invalid`, `policy-absent` and `value-not-declared` respectively.
 - **AC-12** (REQ-22, REQ-23, REQ-24, REQ-25, REQ-32) — Given the delivered tree, then the
-  state-files contract has `### Reasoning effort resolution` directly after
-  `### Model columns and resolution` in the same `##` section, and the former effort paragraph
-  is one sentence citing it; `workflows/spec-run.md` cites it in Step 1, 4.2 and 4.3; both
-  single-session executors cite it; `## Protected Sections Contract` lists
-  `## Effort Decisions`; the C-4 capability row is present where the phases contract has `## Capabilities`,
+  four workflows each require contract-model-selection which requires contract-model-reasoning.
+  Its mandatory closure contains ### Reasoning effort resolution and explicitly covers all
+  C-4 sites including early Arbiter and composite leaves. Verify inherited omission, exact
+  named pairs, provider isolation, blocked drift and no grant reuse against the current
+  checkpoint and dispatch contracts. The state-files Protected Sections Contract lists
+  `## Effort Decisions`, `## Effort Inputs` and `## Effort Bindings`. Verify binding persistence failure blocks launch and requires reconciliation; the C-4 capability row is present where the phases contract has `## Capabilities`,
   and every harness's `capabilities.md` holds the DM-1 extension inside
   `## Capability records`; `python3 scripts/lint-instructions.py` passes with
   both extensions and reports `capability-behaviour-table-invalid` on a fixture
-  that moves one extension outside the canonical section; `docs/EFFORT-POLICY.md` exists and is listed in `docs/README.md`, cited from
-  `docs/MODEL-CATALOG.md → ## Reasoning effort` and both helpers are listed in
+  that moves one extension outside the canonical section; `docs/EFFORT-POLICY.md` exists and is listed in `docs/README.md`, cross-linked with
+  `docs/MODEL-CATALOG.md` in the reasoning rule and both helpers are listed in
   `scripts/README.md`; and `.ai/principles/domain.md` defines the four REQ-32 terms.
 - **AC-13** (REQ-26, REQ-27, REQ-28) — Given the delivered tree and its base commit (the
   merge-base with `main` at delivery), then `scripts/check-effort-policy.py` exists, neither
@@ -1403,43 +1416,43 @@ Every AC names at least one REQ; AC-01–AC-18 are all covered above.
 
 ## Assumptions
 
-- A-01 | Capability record placement | Resolved: one `### sub-agent-effort` subsection within `## Capability records` | Source: supersedes the earlier placement based on `scripts/lint-instructions.py:881-931` | Reversible: yes
-- A-02 | Declared worker effort | Resolved: ship unknown unless implementation cites installed-runtime evidence | Source: `harness/claude/capabilities.md:106-142`, `harness/codex/capabilities.md:17-52` and archived 011 DM-4 | Reversible: yes
-- A-03 | Policy location and ownership | Resolved: optional owner file under the XDG configuration directory; never created by workflows | Source: `workflows/discovery-select-model.md:89-101` pattern; ADR-0015 Decision 1 | Reversible: yes
+- A-01 | Capability record placement | Resolved: one `### sub-agent-effort` subsection within `## Capability records` | Source: supersedes the earlier placement based on `scripts/lint-instructions.py` | Reversible: yes
+- A-02 | Declared worker effort | Resolved: ship unknown unless implementation cites installed-runtime evidence | Source: `harness/claude/capabilities.md`, `harness/codex/capabilities.md` and archived 011 DM-4 | Reversible: yes
+- A-03 | Policy location and ownership | Resolved: optional owner file under the XDG configuration directory; never created by workflows | Source: `workflows/discovery-select-model.md` pattern; ADR-0015 Decision 1 | Reversible: yes
 - A-04 | Default when no evidence establishes one | Resolved: today's behaviour (baseline, including the session-observed recommendation) | Source: owner standing decision; G4, G7; previous REQ-06 | Reversible: yes
 - A-05 | What counts as lowering | Resolved: any target value not provably at least the baseline; unknown order or default makes values incomparable | Source: previous invariants 1, 5; `.ai/specs/README.md` → "Shared acceptance gates" | Reversible: yes
-- A-06 | Qualification evidence | Resolved: verify an owner-adopted, hash-pinned report and manifest using the canonical configuration digest and exact comparable model/role effort | Source: archived spec 012 DM-6/DM-12, `scripts/golden_manifest.py:862-865` and `scripts/golden_report.py:855-875` | Reversible: yes
+- A-06 | Qualification evidence | Resolved: verify an owner-adopted, hash-pinned report and manifest using the canonical configuration digest and exact comparable model/role effort | Source: archived spec 012 DM-6/DM-12, `scripts/golden_manifest.py` and `scripts/golden_report.py` | Reversible: yes
 - A-07 | Precedence between a leaf recommendation and a target rule | Resolved: recommendation wins; target rules only fill spawns without one; minimum rules apply to both | Source: ADR-0015 Decision 3; previous REQ-03 order (task override before role policy) | Reversible: yes
-- A-08 | Behaviour on unsupported value | Resolved: omit the argument, with a stop for an unsatisfied enforced floor or loss of a supported baseline to a lower or incomparable default | Source: `rules/contract-state-files.md:149-159`, roadmap G4/G8 and REQ-42 | Reversible: yes
+- A-08 | Behaviour on unsupported value | Resolved: omit the argument, with a stop for an unsatisfied enforced floor or loss of a supported baseline to a lower or incomparable default | Source: `rules/contract-model-reasoning.md:7-21`, roadmap G4/G8 and REQ-42 | Reversible: yes
 - A-09 | Enforced floors | Resolved: `enforce: true` makes the minimum a stop. REQ-42 independently checks the baseline | Source: P5 and original conflict-with-floor rule | Reversible: yes
 - A-10 | Invalid or conflicting policy | Resolved: stop before the spawn | Source: G4 ("unsafe or ambiguous state stops before mutation"); previous §9 | Reversible: yes
-- A-11 | Complexity signal | Resolved: spec 005's quality floor and hard constraints, persisted by DM-4 | Source: `scripts/model_selection.py:29`, `:106`, `:366`; `workflows/discovery-select-model.md:117-121` | Reversible: yes
-- A-12 | Ambiguity and risk dimensions of the previous REQ-01 | Resolved: covered through the quality floor, which weights ambiguity A and risk R and forces floor 5 for hard constraints | Source: `workflows/discovery-select-model.md:117-119` | Reversible: yes
+- A-11 | Complexity signal | Resolved: spec 005's quality floor and hard constraints, persisted by DM-4 | Source: `scripts/model_selection.py:30`, `scripts/model_selection.py:107`, `scripts/model_selection.py:324`; `workflows/discovery-select-model.md` | Reversible: yes
+- A-12 | Ambiguity and risk dimensions of the previous REQ-01 | Resolved: covered through the quality floor, which weights ambiguity A and risk R and forces floor 5 for hard constraints | Source: `workflows/discovery-select-model.md` | Reversible: yes
 - A-13 | Where per-spawn facts are recorded | Resolved: protected append-only `## Effort Decisions` in task `state.md`, not 015's DM-2 | Source: P2, P4; 015 DM-1/DM-2; C-6 | Reversible: yes
-- A-14 | Roles in scope | Resolved: Arbiter, Implementer and Validator in the ordinary sequential paths, with the exclusions above | Source: `rules/contract-orchestration.md:19-35`, `rules/contract-state-files.md:155-159` and C-6 row 027 | Reversible: yes
-- A-15 | Stage vocabulary | Resolved: `context` for Arbiter, `execution` for Implementer, and `validation` for Validator | Source: `rules/contract-orchestration.md:39-44`, `rules/contract-orchestration.md:57-67` and `rules/contract-orchestration.md:82-89` | Reversible: yes
-- A-16 | Effort inside a live worker | Resolved: never changed; set only at spawn | Source: previous §7; `rules/contract-orchestration.md:63-67` | Reversible: no (harness limitation unknown)
-- A-17 | Recording actual effort | Resolved: always `unknown`; no source in 006's profile parameters | Source: `scripts/usage_telemetry_contract.py:500-502`; `rules/contract-state-files.md:157-159` | Reversible: yes
-- A-18 | Telemetry attribution | Resolved: offer a dimension source string; 006's producer maps it | Source: `scripts/usage_telemetry_contract.py:2900-2916`; ADR-0016 Decision 3 (keyed opaque identifiers) | Reversible: yes
-- A-19 | Test placement | Resolved: `scripts/check-effort-policy.py`, standalone | Source: ADR-0019 Decision 3; precedent `scripts/check-spec-draft.sh` (`scripts/README.md:20`) | Reversible: yes
+- A-14 | Roles in scope | Resolved: Arbiter, Implementer and Validator in the ordinary sequential paths, with the exclusions above | Source: `rules/contract-orchestration-roles.md:25-80`, `rules/contract-model-reasoning.md:7-21` and C-6 row 027 | Reversible: yes
+- A-15 | Stage vocabulary | Resolved: `context` for Arbiter, `execution` for Implementer, and `validation` for Validator | Source: `rules/contract-orchestration-roles.md:25-80` | Reversible: yes
+- A-16 | Effort inside a live worker | Resolved: never changed; set only at spawn | Source: previous §7; `rules/contract-orchestration-roles.md:25-80` | Reversible: no (harness limitation unknown)
+- A-17 | Recording actual effort | Resolved: always `unknown`; no source in 006's profile parameters | Source: `scripts/usage_telemetry_contract.py`; `rules/contract-model-reasoning.md:7-21` | Reversible: yes
+- A-18 | Telemetry attribution | Resolved: offer a dimension source string; 006's producer maps it | Source: `scripts/usage_telemetry_contract.py`; ADR-0016 Decision 3 (keyed opaque identifiers) | Reversible: yes
+- A-19 | Test placement | Resolved: `scripts/check-effort-policy.py`, standalone | Source: ADR-0019 Decision 3; precedent `scripts/check-spec-draft.sh` (`scripts/README.md`) | Reversible: yes
 - A-20 | Helper form | Resolved: one stdlib CLI, `-I`, exit codes 0–3 | Source: `.ai/principles/coding.md`; `scripts/model-catalog.py` precedent | Reversible: yes
-- A-21 | Unusable resolver | Resolved: ordinary dispatch stops with an enabled policy and otherwise preserves today's rule. Required 019 escalation and bound refusal retries follow C-4's own stops | Source: G4, D-01, `workflows/spec-run.md:201-216` and C-4 | Reversible: yes
-- A-22 | Disable switch | Resolved: `ORCHESTRAIL_EFFORT_POLICY=off`. Values other than unset, empty or `on` disable policy evaluation | Source: spec 014 REQ-32 and the configuration pattern in `workflows/discovery-select-model.md:89-101` | Reversible: yes
-- A-23 | Legacy checkpoints without usable DM-4 | Resolved: keep unknown complexity and reuse applicable unambiguous evidence for the same leaf and model | Source: `rules/contract-state-files.md:149-159`, `workflows/discovery-select-model.md:239-248` and A-34 | Reversible: yes
+- A-21 | Unusable resolver | Resolved: ordinary dispatch stops with an enabled policy and otherwise preserves today's rule. Required 019 escalation and bound refusal retries follow C-4's own stops | Source: G4, D-01, `workflows/spec-run.md` and C-4 | Reversible: yes
+- A-22 | Disable switch | Resolved: `ORCHESTRAIL_EFFORT_POLICY=off`. Values other than unset, empty or `on` disable policy evaluation | Source: spec 014 REQ-32 and the configuration pattern in `workflows/discovery-select-model.md` | Reversible: yes
+- A-23 | Legacy checkpoints without usable DM-4 | Resolved: keep unknown complexity and reuse applicable unambiguous evidence for the same leaf and model | Source: `rules/contract-model-reasoning.md:7-21`, `workflows/discovery-select-model.md` and A-34 | Reversible: yes
 - A-24 | Previous REQ-01 "prefer deterministic tools for mechanical actions" | Resolved: out of scope here | Source: roadmap ownership `.ai/specs/README.md` → "Nine token optimization workstreams" | Reversible: yes
 - A-25 | Previous "explicit owner/run override" | Resolved: expressed through the owner's policy file, including `owner_raise` for the top declared value; no new command flag | Source: previous REQ-03; P5/P6 | Reversible: yes
-- A-26 | Today's session-observed recommendation while no declaration exists | Resolved: kept (REQ-37); policy-chosen values still need `state: yes` | Source: owner standing decision (default is today's behaviour); `rules/contract-state-files.md:149-153`; 011 REQ-16 governs new capability-dependent behaviour | Reversible: yes
-- A-27 | Arbiter and Validator as "session-default roles" | Resolved: the phrase concerns model identity; effort is a separate setting | Source: ADR-0015 Decision 3; `docs/MODEL-CATALOG.md:84` | Reversible: yes
-- A-28 | Target tree | Resolved: current canonical paths in the integrated spec 011 migration | Source: `docs/audits/2026-11-25-rule-migration-map.md:65-81` and `.ai/memory/state.md:35-36` | Reversible: yes
+- A-26 | Today's session-observed recommendation while no declaration exists | Resolved: kept (REQ-37); policy-chosen values still need `state: yes` | Source: owner standing decision (default is today's behaviour); `rules/contract-model-reasoning.md:7-21`; 011 REQ-16 governs new capability-dependent behaviour | Reversible: yes
+- A-27 | Arbiter and Validator as "session-default roles" | Resolved: the phrase concerns model identity; effort is a separate setting | Source: ADR-0015 Decision 3; `docs/MODEL-CATALOG.md` | Reversible: yes
+- A-28 | Target tree | Resolved: current canonical paths in the integrated spec 011 migration | Source: `docs/audits/2026-11-25-rule-migration-map.md` and `.ai/memory/state.md` | Reversible: yes
 - A-29 | Parallel-worker scope | Resolved: v1 excludes parallel-scheduler dispatch. The ordinary sequential route retains the policy and the former spec 23 design is historical | Source: 027 → Scope, C-1 and Git prototype and design provenance | Reversible: yes
-- A-30 | Live applicability | Resolved: positive support uses the exact current runtime/version and applicable, permitted spawn schema. Keep the compatible recommendation fallback with unknown, invalid or stale positive evidence | Source: P11 and `rules/contract-phases.md:362-369` | Reversible: yes
+- A-30 | Live applicability | Resolved: positive support uses the exact current runtime/version and applicable, permitted spawn schema. Keep the compatible recommendation fallback with unknown, invalid or stale positive evidence | Source: P11 and `rules/contract-phases.md` | Reversible: yes
 - A-31 | File and process failure | Resolved: one bounded regular-file snapshot, original bytes for hashes, and resolver output that agrees with the exit status and request identity | Source: P2/P3/P5 and C-1–C-4 | Reversible: yes
-- A-32 | State sequence and rejection | Resolved: one writer allocates and persists before spawn, damaged state stops, uncertain worker creation follows normal recovery, explicit refusal allows at most one ordinary retry | Source: P2/P4/P5, `workflows/spec-run.md:275-281`, 019 C-8 and C-4 | Reversible: yes
-- A-33 | Unsupported raise | Resolved: stop if default would lower a request the eligible recommendation path otherwise sends | Source: roadmap G4/G8 and `rules/contract-state-files.md:149-159` | Reversible: yes
-- A-34 | Legacy migration | Resolved: use the existing current checkpoint only for an exact unambiguous recommendation and require no migration | Source: P3, `workflows/discovery-select-model.md:239-248` and D-01. Supersedes A-23's former unconditional null recommendation outcome | Reversible: yes
-- A-35 | Actual effort and economics | Resolved: report requested configuration with actual unknown. Ordinary resolution never runs a comparative experiment | Source: `rules/contract-state-files.md:157-159`, `.ai/specs/README.md:86-101` and C-5 | Reversible: yes
+- A-32 | State sequence and rejection | Resolved: one writer allocates and persists before spawn, damaged state stops, uncertain worker creation follows normal recovery, explicit refusal allows at most one ordinary retry | Source: P2/P4/P5, `workflows/spec-run.md`, 019 C-8 and C-4 | Reversible: yes
+- A-33 | Unsupported raise | Resolved: stop if default would lower a request the eligible recommendation path otherwise sends | Source: roadmap G4/G8 and `rules/contract-model-reasoning.md:7-21` | Reversible: yes
+- A-34 | Legacy migration | Resolved: use the existing current checkpoint only for an exact unambiguous recommendation and require no migration | Source: P3, `workflows/discovery-select-model.md` and D-01. Supersedes A-23's former unconditional null recommendation outcome | Reversible: yes
+- A-35 | Actual effort and economics | Resolved: report requested configuration with actual unknown. Ordinary resolution never runs a comparative experiment | Source: `rules/contract-model-reasoning.md:7-21`, `.ai/specs/README.md` and C-5 | Reversible: yes
 
-- A-36 | Conditional dispatch | Resolved: the existing caller prepares only an authorized worker call. Verify source early for the Arbiter | Source: `workflows/spec-run.md:148-155` and `workflows/atomic-execution.md:80-102` | Reversible: yes
+- A-36 | Conditional dispatch | Resolved: the existing caller prepares only an authorized worker call. Verify source early for the Arbiter | Source: `workflows/spec-run.md` and `workflows/atomic-execution.md` | Reversible: yes
 - A-37 | Dispatch provenance | Resolved: bind the exact observed field and preserve non-sensitive evidence digests, matched rule IDs and the prior refusal floor | Source: P2, G1, DM-5 and DM-7 | Reversible: yes
 - A-38 | Repair admission | Resolved: prepare before reservation. Required escalation uses 019's failure path, and a post-reservation drift check stops without changing the bound decision | Source: spec 019 C-5 steps 5–9 and C-8 step 3, and C-4 | Reversible: yes
 
@@ -1452,6 +1465,10 @@ and REQ-27. One owner decision is recorded:
 - D-01 | With no policy file and an unusable resolver, the dispatcher applies today's rule (REQ-39) instead of spawning without an effort parameter; the DM-5 UNAVAILABLE grammar is widened to carry the decision and a cause code | Overrides: none (replaces the earlier REQ-14 / C-4 step 8 / A-21 wording, which departed from the Goal) | Rationale: the Goal and gate G4 say nothing changes without an owner policy; reusing the existing rule for the failure case is more conservative than a new "spawn without effort" variant | Follow-up: REQ-14, REQ-39–REQ-41, DM-5, C-2, C-4 step 8, AC-08 and AC-18 amended; with a policy file present the stop stays (REQ-40); no change in other specs required
 
 ## Clarifications
+
+### Session 2026-12-21
+
+Preserve paired dispatch authority and D-01. Keep protected extensions separate from provider data.
 
 ### Session 2026-11-14
 
@@ -1476,7 +1493,7 @@ are recorded in A-01, A-06, A-23 and A-28–A-35.
 
 - Q-01 | resolved | Spec 011 admits registered extension keys in the `Requires` cell: resolved
   by spec 011 REQ-67 and the shipped shared-record check
-  (`scripts/lint-instructions.py:635-682`). REQ-02 supplies the records and REQ-24
+  (`scripts/lint-instructions.py`). REQ-02 supplies the records and REQ-24
   publishes the row.
 - Q-02 | non-blocker | Can the Claude Code worker-spawn mechanism's effort setting be evidenced
   for the installed runtime? Impact: until it is, only session-observed recommendations are
@@ -1484,7 +1501,7 @@ are recorded in A-01, A-06, A-23 and A-28–A-35.
 - Q-03 | resolved | With no enabled policy and an unusable resolver (Python older than 3.11
   or the helper missing), REQ-14, C-4 step 8 and A-21 spawned without an effort parameter, while
   the Goal requires that with no policy and no escalation the request sent equals today's, and
-  today's rule (historical dispatch paragraph, now `rules/contract-state-files.md:149-159`) sends the leaf's recommendation when the session exposes the setting.
+  today's rule (historical dispatch paragraph, now `rules/contract-model-reasoning.md:7-21`) sends the leaf's recommendation when the session exposes the setting.
   Resolved 2026-11-14: apply today's rule in that case (REQ-39: send the DM-4 recommendation only
   when REQ-35 observes it exposed, otherwise no parameter) and widen the DM-5 UNAVAILABLE grammar
   (DM-5; AC-08, AC-18). Owner decision D-01. An existing policy file still stops (REQ-40).
@@ -1493,15 +1510,13 @@ are recorded in A-01, A-06, A-23 and A-28–A-35.
 
 ### Canonical names
 
-Use the shipped names verified by the canonical migration map. The state-files contract
-`rules/contract-state-files.md` owns the plan model-resolution and state protection
-sections. The phase and orchestration contracts are `rules/contract-phases.md` and
-`rules/contract-orchestration.md`. The relevant entry points are
+Use the shipped names verified by the canonical migration map. The model-selection contract owns model resolution. The state-files contract owns state protection. The phase and role contracts are `rules/contract-phases.md` and
+`rules/contract-orchestration-roles.md:25-80`. The relevant entry points are
 `workflows/discovery-select-model.md`, `workflows/execution-execute.md`,
 `workflows/atomic-execution.md` and `workflows/spec-run.md`. Use heading anchors in
-workflow references. See `docs/audits/2026-11-25-rule-migration-map.md:31-35`,
-`docs/audits/2026-11-25-rule-migration-map.md:65-81` and
-`docs/audits/2026-11-25-rule-migration-map.md:319-329`.
+workflow references. See `docs/audits/2026-11-25-rule-migration-map.md`,
+`docs/audits/2026-11-25-rule-migration-map.md` and
+`docs/audits/2026-11-25-rule-migration-map.md`.
 
 ### Implementation hints (nonbinding)
 
@@ -1525,7 +1540,7 @@ working with the baseline. Full rollback: revert the delivery; `## Effort Decisi
 - A per-model capability registry keyed by model version (previous §5): no evidence source
   exists per model; the session and harness declaration are the only checkable facts.
 - Stopping on every unsupported value: changes today's behaviour of
-  `rules/contract-state-files.md:149-159`.
+  `rules/contract-model-reasoning.md:7-21`.
 - Treating the top declared value as at least an unknown default without an owner statement:
   assumes the default is one of the declared values, which no evidence states.
 - Dropping today's session-only recommendation until a declaration exists: would change the
@@ -1546,6 +1561,8 @@ their own contracts (C-6). Adoption of measured evidence and any later extension
 parallel dispatch require their own recorded authorization.
 
 ### Change log
+
+- 2026-12-21. Reconcile provider bindings and mandatory rule loads. Preserve frozen consumers and D-01.
 
 - 2026-11-14 — reconciliation with refined peer specs: parallel-mode spawns kept outside policy
   version 1 with the later amendment stated (C-6 row 23, A-29; agrees with spec 23 A-27);
@@ -1587,7 +1604,9 @@ parallel dispatch require their own recorded authorization.
 | 11 | Evidence | PASS — current implementation claims have verified repository anchors. Active peer contracts use stable section references. |
 | 12 | Terminology | PASS — canonical roles and model identities are reused, with effort values and protocol markers defined independently. |
 | 13 | Feature size | PASS — five implementation groups are outlined in Notes. |
-| 14 | Devil's Advocate review | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none |
+| 14 | Devil's Advocate review | PASS — Review: 4 rounds, score 100/100, critic: sub-agent, open: none |
+
+Independent review 2026-12-21: 69, 87, 94, 100. All seven findings resolved.
 
 Verdict: **READY FOR DEVELOPMENT**. Review before implementation. Automated readiness
 is separate from owner sign-off.

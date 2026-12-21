@@ -64,3 +64,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0052 | Risk-based testing and candidate acceptance | Accepted | 2026-12-20 | [0052-task-038-testing-methods.md](0052-task-038-testing-methods.md) |
 | 0053 | Acceptance coverage in decomposition | Accepted | 2026-12-20 | [0053-decomposition-contract.md](0053-decomposition-contract.md) |
 | 0054 | Sequential composite delivery | Accepted | 2026-12-21 | [0054-task-024-composite-delivery.md](0054-task-024-composite-delivery.md) |
+| 0055 | Reasoning effort policy | Proposed | 2026-12-21 | [0055-task-018-effort-policy.md](0055-task-018-effort-policy.md) |
