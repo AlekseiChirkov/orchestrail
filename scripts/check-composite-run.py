@@ -17,6 +17,103 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 
 
+class CompositeExamples(unittest.TestCase):
+    """Check the golden assertion interface independently of branch cleanup."""
+
+    def history(self, tracked=True):
+        seed, parser, first, record, formatter, last = (f'{n:040x}' for n in range(6))
+        base = record if tracked else first
+        task = '.ai/tasks/todo/money'
+        commits = []
+
+        def add(sha, parents, subject, *paths):
+            commits.append(dict(sha=sha, parents=parents, subject=subject, changed_paths=list(paths)))
+
+        add(seed, [], 'seed: Initial project')
+        add(parser, [seed], 'feat: Parse', 'parse.py')
+        add(first, [seed, parser], "Merge branch 'feat/parse' into feat/money", 'parse.py')
+        if tracked:
+            add(record, [first], 'docs: Record acceptance', task + '/state.md')
+        add(formatter, [base], 'feat: Format', 'format.py')
+        add(last, [base, formatter], "Merge branch 'feat/format' into feat/money", 'format.py')
+        return dict(
+            branch_model='per-composite', plan_order=['unit', 'parser', 'formatter'],
+            task_directory=task, refs={'refs/heads/main': seed, 'refs/heads/feat/money': last},
+            commits=commits, head=last,
+            composites={'unit': dict(branch='feat/money', base_branch='main', base_commit=seed,
+                                     children='parser, formatter',
+                                     commits=', '.join([first, record, last] if tracked else [first, last]))},
+            leaves={
+                'parser': dict(branch='feat/parse', base_branch='feat/money', base_commit=seed,
+                               commits=parser, merge_commit=first, target_files='parse.py', pr='none', test_names=[], test_nodes={}),
+                'formatter': dict(branch='feat/format', base_branch='feat/money', base_commit=base,
+                                  commits=formatter, merge_commit=last, target_files='format.py', pr='none', test_names=[], test_nodes={}),
+            },
+        )
+
+    def check_history(self, facts, stack='passed', order='passed'):
+        from golden_semantics import ExtractedFacts, evaluate_assertions
+
+        case = dict(dependency_chain=['parse.py', 'format.py'], pinned_tests=[])
+        workflow = dict(commits=True, entry='spec-run', expect_flow='full')
+        with tempfile.TemporaryDirectory() as directory:
+            checks = evaluate_assertions(Path(directory), Path(directory), case, workflow,
+                                         pytest_available=False, normalize_path=str, extraction=ExtractedFacts(facts))
+        for identifier, expected in [('SA-10', stack), ('SA-11', order)]:
+            self.assertEqual(checks[identifier]['status'], expected, checks[identifier])
+
+    def test_tracked_sibling_base(self):
+        self.check_history(self.history())
+        for path in ['product.py', '.ai/tasks/todo/other/state.md']:
+            facts = self.history()
+            facts['commits'][3]['changed_paths'].append(path)
+            self.check_history(facts, stack='failed')
+        facts = self.history()
+        facts['leaves']['formatter']['base_commit'] = facts['refs']['refs/heads/main']
+        self.check_history(facts, stack='failed', order='failed')
+
+    def test_permanent_merge_evidence(self):
+        for mutation in ['subject', 'missing', 'ref', 'published', 'detached']:
+            with self.subTest(mutation=mutation):
+                facts = self.history(tracked=False)
+                first = facts['commits'][2]['sha']
+                if mutation == 'subject':
+                    facts['commits'][2]['subject'] = "Merge branch 'feat/other' into feat/money"
+                elif mutation == 'missing':
+                    facts['composites']['unit']['commits'] = facts['head']
+                elif mutation == 'ref':
+                    facts['refs']['refs/heads/feat/money'] = first
+                elif mutation == 'published':
+                    facts['leaves']['parser']['pr'] = 'https://github.com/example/money/pull/1'
+                else:
+                    facts['commits'][3]['parents'] = [facts['refs']['refs/heads/main']]
+                self.check_history(facts, stack='failed')
+
+    def test_reviewed_composite_histories(self):
+        expected = SCRIPTS.parent / 'tests/expected/composite/spec-run'
+        projections = [json.loads(path.read_text()) for path in expected.rglob('projection.json')]
+        by_model = {item['branch_model']: item for item in projections}
+        self.assertEqual(set(by_model), {'per-leaf', 'per-composite'})
+        commits = by_model['per-composite']['commits']
+        first, last = [item for item in commits if len(item['parents']) == 2]
+        record, = [item for item in commits if item['id'] == last['parents'][0]]
+        self.assertEqual(record['parents'], [first['id']])
+        self.assertTrue(record['paths'] and all(path.startswith('.ai/tasks/') for path in record['paths']))
+
+    def test_operator_guidance(self):
+        root = SCRIPTS.parent
+        for path in ['docs/USAGE.md', 'docs/PIPELINE.md', 'docs/SPEC-RUN-QUICKSTART.md',
+                     '.ai/principles/domain.md', 'scripts/README.md']:
+            with self.subTest(path=path):
+                body = (root / path).read_text()
+                required = ['per-composite', 'per-leaf']
+                if path == 'scripts/README.md':
+                    required.extend(['composite_run.py', 'validate --journal', 'reconcile --journal',
+                                     'post-merge-commands --plan', 'check-composite-run.py',
+                                     'check-composite-branch-model.sh'])
+                self.assertEqual([word for word in required if word not in body], [])
+
+
 class LegacyReader(unittest.TestCase):
     """Preservation witness recorded before changing delivery readers."""
 
