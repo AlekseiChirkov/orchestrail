@@ -71,6 +71,13 @@ facts and continues the existing journal; it never overwrites a completed artifa
 Completed reruns prefer persisted journal evidence. Do not resubmit an optional input file
 bound to raw state before the completion marker as newly observed evidence.
 
+For `per-composite`, use the shared permanent stack for integration and cleanup.
+The reader checks the original first-parent range, predecessor branch point,
+accepted merge parents and reviewed tip against Git objects. Only verified task
+metadata may follow a reviewed composite tip. Retained and deleted child refs
+have the same effect. Exclude both from delivery evidence and cleanup actions.
+Require ancestry or matching merged PR evidence before planning any deletion.
+
 `--dry-run` takes precedence over every write below. Call only `inspect ... --dry-run`,
 using existing evidence if available; report resolution, blockers, original/current full
 SHAs, PR outcomes, independent outcomes, exact candidate commands, recovery packs and

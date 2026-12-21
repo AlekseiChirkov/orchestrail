@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from delivery_git import Entry, Merge
 from delivery_state import Blocked, Lease, git, record_digest, refuse_credentials
-from finalization_evidence import blocks, composite_leaves, inactive_fixes
+from finalization_evidence import blocks, composite_leaves, inactive_fixes, permanent_units
 from finalization_support import Refusal, field
 from testing_evidence import accepted, artifact, checked_tree, checkout, parse_native, retain, snapshot
 from testing_methods import current_plan, fields, require, text, unique
@@ -36,10 +36,19 @@ def prerequisites(task: Path, readiness: dict, stack: tuple[Entry, ...]) -> dict
         positions = {}
         candidates = readiness["repositories"][0]["candidates"]
         require(len(stack) == len(candidates), "ambiguous stack")
+        units = permanent_units(task, state, items, inactive)
+        if units is not None:
+            require(len(units) == len(stack), "incomplete permanent stack")
         for index, entry in enumerate(stack):
             branch = entry.pull.branch
-            expected = {name for name, item in indexed.items()
-                        if not item["composite"] and field(item["body"], "branch") == branch}
+            if units is not None:
+                unit = units[index]
+                require(branch == field(unit["body"], "branch") == candidates[index]["branch"]
+                        and "members" in candidates[index], "incomplete permanent candidate")
+                expected = {item["id"] for item in unit["active"]}
+            else:
+                expected = {name for name, item in indexed.items()
+                            if not item["composite"] and field(item["body"], "branch") == branch}
             require(expected, "missing task membership for " + branch)
             if "members" in candidates[index]:
                 members = [row.get("leaf", row.get("id")) for row in candidates[index]["members"]]

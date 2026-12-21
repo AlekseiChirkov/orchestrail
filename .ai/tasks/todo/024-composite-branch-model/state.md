@@ -116,7 +116,7 @@ T-04 | Sequential integration | atomic-tests: green | atomic-execution: complete
   branch: feat/child-integration
   base_branch: feat/verified-child-cleanup
   base_commit: 9c912a77bde3dc79772ab26f5abf48c6c07d58e7
-  commits: 4e050c5fa901758ec343f5509818ac9af3935d8b, 5072518d0532579e5df7e60c0f9b87320152a4c7, e13ce5418b2efe513ae267a70c7faefccbff58a1, 08c4705f06a6bc740458a10c23e85153d8f71437
+  commits: 4e050c5fa901758ec343f5509818ac9af3935d8b, 5072518d0532579e5df7e60c0f9b87320152a4c7, e13ce5418b2efe513ae267a70c7faefccbff58a1, 08c4705f06a6bc740458a10c23e85153d8f71437, a05a1a3530d78e25a25a07489dcb017f2abc25a6
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/424
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -137,11 +137,33 @@ T-04 | Sequential integration | atomic-tests: green | atomic-execution: complete
          Full independent review passed. 33 composite tests and 99 contract checks passed, including real controller fallback and unfinished integration after the last child closes.
          Draft publication intent for feat/child-integration at 08c4705f06a6bc740458a10c23e85153d8f71437 against feat/verified-child-cleanup.
 
-T-05 | Permanent delivery evidence | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
-  target_files: scripts/finalization_evidence.py, scripts/testing_candidate.py, workflows/finalization.md, scripts/check-composite-run.py
+T-05 | Permanent delivery evidence | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Verified original merge ancestry, testing membership and cleanup after temporary branch removal. Three-PR regression and eight ordering checks passed.
+  target_files: scripts/check-composite-run.py, scripts/finalization_evidence.py, scripts/testing_candidate.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/validator-runtime-oracle.py, workflows/finalization.md, workflows/spec-run.md
   blocker: none
-  notes:
+  branch: feat/permanent-delivery
+  base_branch: feat/child-integration
+  base_commit: a05a1a3530d78e25a25a07489dcb017f2abc25a6
+  commits: 4e45623bae5646ade22329714ef340ab633fbb95, 6df49403351ba70a8307903238e2489aec7f486d, 56d3d626ab62cabad7be260972cff5d78885680b, 2ed652a346383a7cbe4b4bdb2bb0449a70175a7a
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/425
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → permanent readiness and cleanup, predecessor metadata and testing membership
+         tdd: red output — PermanentDelivery failed on absent child PR and missing task membership. LegacyReader passed.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Permanent and legacy delivery, testing, shared fixes, source guard and 57 regression and inventory checks passed.
+         context-packet: validator none — unavailable
+         verification: review T-05 check none — unavailable
+         NEEDS WORK. A top-level leaf after a composite could branch from the temporary child instead of its permanent predecessor.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → check the next permanent branch after a composite
+         tdd: red output — Three-PR fixture passed, but both workflow assertions failed.
+         tdd: green — Three-PR regression and 13 delivery and ordering checks passed. Eight isolated context assertions require newer system Python than 3.9.6. Direct context checks passed.
+         context-packet: validator none — unavailable
+         verification: review T-05 check none — unavailable
+         Full independent review passed. Verified original merge ancestry, testing membership and cleanup after temporary branch removal. Three-PR regression and eight ordering checks passed.
+         Draft publication intent for feat/permanent-delivery at 2ed652a346383a7cbe4b4bdb2bb0449a70175a7a against feat/child-integration.
 
 T-06 | Replay generation verification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned

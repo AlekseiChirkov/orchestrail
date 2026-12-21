@@ -769,8 +769,12 @@ reads. Append each `context-packet:` entry to the leaf's notes before dispatch, 
 usable result exists.
 
 **4.1 Branch.** Derive the branch name from the subtask's `## Goal` as `<type>/<feature-slug>`
-in domain language — never from its identifier (`contract-git-branches → ## Branch model — the stack`). For a new leaf, create it from
-the previous reviewed leaf's tip (verified base for the first) and check it out.
+in domain language — never from its identifier (`contract-git-branches → ## Branch model — the stack`).
+For a new top-level leaf in `per-composite`, create and check out its branch from
+the verified tip of the preceding permanent unit, or the configured base for the first unit
+after verifying its tip. Use Step 3 stack order regardless of subtask identifier.
+After a composite, use its reviewed branch even if a temporary child ref remains.
+In `per-leaf`, start from the last reviewed leaf's tip or the verified base for the first leaf.
 For a resumed leaf, check out its reconciled existing branch.
 Immediately record in the subtask's `## Subtask Progress` block: `branch:`, `base_branch:`,
 and `base_commit:` (the sha of the branch point — `git rev-parse HEAD` before any work).
@@ -1109,7 +1113,12 @@ In multi-repository mode that is the current branch of the composite's one repos
 
 **4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`).
 
-In `per-composite` publish permanent units only. Verify the reviewed tip and every metadata successor before pushing. Use the previous permanent branch as base or the verified initial base.
+In `per-composite` publish permanent units only. Before pushing, verify the complete
+first-parent range, both parents of each accepted merge in order, the child's base
+ancestry and the reviewed tip with every metadata successor. Compare the branch
+point with the previous permanent tip, allowing only verified task metadata since
+branching. For the first unit check the initial base on the integration branch's
+first-parent history. Keep every child local with `pr: none`.
 Reuse the pull request recorded in the composite block's `pr:`.
 For any interrupted composite publication use the same authoritative lookup as for a stopped resume.
 For a stopped composite resume, look up the authoritative result for the recorded
@@ -1121,8 +1130,11 @@ verified URL without pushing. Proceed to normal
 publication only after an authoritative absence of a draft for that branch and a
 fresh head check. Stop on a conflicting or uncertain result before hosted effects.
 
-Push the branch, then open a **draft** PR with base = the previous subtask's branch (for T-01, base =
-the verified base). Build the body per `contract-git-publication → ## Pull requests`, including
+In `per-composite`, verify that the recorded PR base is the preceding permanent unit's branch
+or the configured base for the first unit in Step 3 stack order. In `per-leaf`, verify the
+preceding leaf's branch or the configured base for the first leaf. Reuse a shared branch's PR.
+For a new publication, push the branch, then open a **draft** PR against the verified base.
+Build the body per `contract-git-publication → ## Pull requests`, including
 the stack position and the dependency warning. Record the canonical URL returned by
 `gh pr view --json url` as `pr: https://github.com/OWNER/REPO/pull/N`. For a fix sharing
 a branch, reuse that branch's existing PR and record the same URL. Track draft/ready
@@ -1196,8 +1208,11 @@ leaf carries `Repo` and `working_dir:` like any other leaf.
 
 Only with `--allow-pr`, after `/validation` completes with no unresolved critical
 findings, finish and push all approved commits while the PRs are drafts. Append each
-full SHA to the owning leaf's `commits:`, including shared-branch fixes and metadata
+full SHA to the owning permanent block's `commits:`, including shared-branch fixes and metadata
 commits. Preserve the recorded branch points and all earlier SHAs.
+For `per-composite`, resolve the active stack again with `composite_stack.py`.
+Keep child commits in their own blocks. Include only permanent branches in
+`delivery_heads` and promote only canonical URLs from the verified candidates.
 
 Keep a task-scoped evidence JSON file with `schema_version: 1`. Supply any intended
 `knowledge_inventory` as project-relative `{path, kind}` entries, using the established
