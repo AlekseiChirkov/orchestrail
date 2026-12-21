@@ -1,0 +1,31 @@
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_286ae1df054360 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_1c33bc064fb8a9 3633,3655,4936
+workflows/spec-run.md
+  s_3220717cb3a98f::t_3b26ff77e6ae4d 668-669,671-673,676-678
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cbd6bb14789e01212630fe726ef6325627000e1",
+  "prompts": {},
+  "sessions": {
+    "s_3220717cb3a98f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297ac-14a7-7333-ae71-bfa1291ffcaf",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
