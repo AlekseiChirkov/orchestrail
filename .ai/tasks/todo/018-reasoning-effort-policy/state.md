@@ -53,7 +53,7 @@ T-02 | Effort resolution | atomic-tests: green | atomic-execution: complete | at
   branch: feat/effort-resolution
   base_branch: feat/effort-inputs
   base_commit: 06a26a80c2baef68d4b410d76afc6a425043874c
-  commits: a5598f9aa54f5207318d97731ce9343f859a11a3, 2afa5c5d4c43daee7a20a7cd4e96300a3608be8d, bf7cb773d31b4c21d440aabae757818af0fdaa92, 17afcd796cc2991f6596161f0f19f3bbb17a3d6e, 0bf9162545e9c5e4fc23c3dc105646f8b3a52e21
+  commits: a5598f9aa54f5207318d97731ce9343f859a11a3, 2afa5c5d4c43daee7a20a7cd4e96300a3608be8d, bf7cb773d31b4c21d440aabae757818af0fdaa92, 17afcd796cc2991f6596161f0f19f3bbb17a3d6e, 0bf9162545e9c5e4fc23c3dc105646f8b3a52e21, a5de89eadbe988361d328a8fb6d0a91ae7cdbbfb
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/431
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -76,11 +76,33 @@ T-02 | Effort resolution | atomic-tests: green | atomic-execution: complete | at
          Full independent review passed. Ten groups passed. Malformed records are rejected and a million leading blank lines complete in under a second.
          Draft publication intent for feat/effort-resolution at 0bf9162545e9c5e4fc23c3dc105646f8b3a52e21 against feat/effort-inputs.
 
-T-03 | Effort qualification | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned.
+T-03 | Effort qualification | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: Eleven groups and six independent probes passed. Each decision reads shared evidence once and verifies each pin.
   target_files: scripts/effort-policy.py, scripts/check-effort-policy.py
   blocker: none
-  notes:
+  branch: feat/effort-qualification
+  base_branch: feat/effort-resolution
+  base_commit: a5de89eadbe988361d328a8fb6d0a91ae7cdbbfb
+  commits: 644d16ec48e8cd35125fb381b6726eda2bbad570, 58fcbc9cd9be05dd661835529663f257f60189e6, b6155c437e5d1f2a15f9d7c4ae8ca0ba478ce8ca, 719d5683c44a6b61c6a699a4e60a24ce3ea4b9ac
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/432
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → approved comparison, digest mismatch, model binding and incomplete evidence
+         tdd: red output — A valid comparison still kept harness-default instead of applying low. Ten prior groups passed.
+         context-packet: implementer successor none — no-packet
+         tdd: green — Eleven groups and four extra probes passed. Verified comparison remains subject to runtime and capability gates.
+         context-packet: validator none — unavailable
+         verification: review T-03 check none — unavailable
+         NEEDS WORK. Two matching rules with different expected digests reread the same report path instead of sharing a single snapshot.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → check shared evidence snapshot consistency
+         tdd: red output — Failure followed by a second read of the same evidence wrongly admitted low.
+         tdd: green — Eleven groups passed. Repeated evidence references retain one snapshot or failure with independent pin checks.
+         context-packet: validator none — unavailable
+         verification: review T-03 check none — unavailable
+         Full independent review passed. Eleven groups and six independent probes passed. Each decision reads shared evidence once and verifies each pin.
+         Draft publication intent for feat/effort-qualification at 719d5683c44a6b61c6a699a4e60a24ce3ea4b9ac against feat/effort-resolution.
 
 T-04 | Dispatch and recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned.
