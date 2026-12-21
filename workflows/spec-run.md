@@ -1109,7 +1109,12 @@ In multi-repository mode that is the current branch of the composite's one repos
 
 **4.5 Pull request** (only with `--allow-pr`, only when the subtask is `reviewed`).
 
-In `per-composite` publish permanent units only. Verify the reviewed tip and every metadata successor before pushing. Use the previous permanent branch as base or the verified initial base.
+In `per-composite` publish permanent units only. Before pushing, verify the complete
+first-parent range, both parents of each accepted merge in order, the child's base
+ancestry and the reviewed tip with every metadata successor. Compare the branch
+point with the previous permanent tip, allowing only verified task metadata since
+branching. For the first unit check the initial base on the integration branch's
+first-parent history. Keep every child local with `pr: none`.
 Reuse the pull request recorded in the composite block's `pr:`.
 For any interrupted composite publication use the same authoritative lookup as for a stopped resume.
 For a stopped composite resume, look up the authoritative result for the recorded
@@ -1196,8 +1201,11 @@ leaf carries `Repo` and `working_dir:` like any other leaf.
 
 Only with `--allow-pr`, after `/validation` completes with no unresolved critical
 findings, finish and push all approved commits while the PRs are drafts. Append each
-full SHA to the owning leaf's `commits:`, including shared-branch fixes and metadata
+full SHA to the owning permanent block's `commits:`, including shared-branch fixes and metadata
 commits. Preserve the recorded branch points and all earlier SHAs.
+For `per-composite`, resolve the active stack again with `composite_stack.py`.
+Keep child commits in their own blocks. Include only permanent branches in
+`delivery_heads` and promote only canonical URLs from the verified candidates.
 
 Keep a task-scoped evidence JSON file with `schema_version: 1`. Supply any intended
 `knowledge_inventory` as project-relative `{path, kind}` entries, using the established

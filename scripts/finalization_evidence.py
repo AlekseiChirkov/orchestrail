@@ -626,8 +626,12 @@ def composite_subject(root: Path, task: Path, state: str, item: dict,
     require(all(reviewed_leaf(child) and statuses.get(child['id']) ==
                 ('done' if child['id'] == pending_reviewed_child else 'reviewed') for child in leaves),
             'composite-incomplete', 'Every active composite child needs its current independent review')
+    scope = leaves
+    if field(state, 'branch_model', top=True) == 'per-composite':
+        scope = [dict(block, permanent=True) for key, block in indexed.items()
+                 if key not in inactive and field(block['body'], 'branch')]
     specs = ([{'name': '.', 'path': str(root), 'base_branch': None}] if native
-             else repository_specs(root, state, leaves, require_base=False))
+             else repository_specs(root, state, scope, require_base=False))
     assigned: dict[str, list[dict]] = {}
     for leaf in leaves:
         repository = field(leaf['body'], 'repo') or ('.' if len(specs) == 1 and specs[0]['name'] == '.' else None)
@@ -1721,8 +1725,8 @@ def repository_specs(root: Path, state: str, items: list[dict], *, require_base:
         return [{'name': name, 'path': str(safe_path(root / name, root)), 'base_branch': base} for name, base in pairs]
     root_git = process(['git', 'rev-parse', '--show-toplevel'], root)
     require(root_git.returncode == 0 and Path(root_git.stdout.strip()) == root, 'repository-set-missing', 'Non-Git umbrella requires its recorded repository set')
-    bases = {field(item['body'], 'base_branch') for item in items if not item['composite']}
-    branches = {field(item['body'], 'branch') for item in items if not item['composite']}
+    bases = {field(item['body'], 'base_branch') for item in items if not item['composite'] or item.get('permanent')}
+    branches = {field(item['body'], 'branch') for item in items if not item['composite'] or item.get('permanent')}
     base = field(state, 'base_branch', top=True)
     if base is None:
         targets = bases - branches - {None}
@@ -1883,6 +1887,88 @@ def pristine_allocation_checkouts(repo: Path, branch: str, base: str) -> None:
                 'withdrawal-unresolved', 'Allocated branch checkout contains tracked or untracked work')
 
 
+def permanent_units(task: Path, state: str, items: list[dict], inactive: set[str]) -> list[dict] | None:
+    """Use the same plan order and ownership for readiness, cleanup and testing."""
+    model = field(state, 'branch_model', top=True)
+    if model in (None, 'per-leaf'):
+        return None
+    from composite_stack import resolve_stack
+    try:
+        stack = resolve_stack(text(task / 'plan.md'), state)
+    except ValueError as error:
+        raise Refusal('branch-evidence-missing', str(error)) from error
+    require(model == stack.model == 'per-composite', 'branch-evidence-missing', 'Invalid branch model')
+    indexed = {item['id']: item for item in items}
+    units = []
+    temporary = set()
+    for owner in stack.order:
+        members = [indexed[key] for key in stack.members[owner] if key not in inactive]
+        if not members:
+            continue
+        unit = indexed[owner] if indexed[owner]['composite'] else members[0]
+        branch = field(unit['body'], 'branch')
+        for member in members:
+            body = member['body']
+            name = field(body, 'branch')
+            if unit['composite']:
+                require(name and name not in temporary and field(body, 'base_branch') == branch
+                        and field(body, 'pr') == 'none', 'composite-incomplete',
+                        f'{member["id"]}: invalid temporary branch or PR')
+                temporary.add(name)
+            else:
+                require(name == branch, 'branch-evidence-missing', 'Shared branch membership changed')
+        units.append(dict(unit, active=members))
+    require(not temporary.intersection(field(unit['body'], 'branch') for unit in units),
+            'composite-incomplete', 'Temporary branch also owns a delivery unit')
+    return units
+
+
+def first_parent_suffix(repo: Path, base: str, tip: str) -> list[str]:
+    require(base and SHA.fullmatch(base) and commit(repo, base) == base,
+            'original-sha-invalid', 'Missing or invalid first-parent base')
+    commits = git(repo, 'rev-list', '--first-parent', '--reverse', base + '..' + tip).splitlines()
+    require((not commits and base == commit(repo, tip)) or (commits and commit(repo, commits[0] + '^1') == base),
+            'original-ancestry-invalid', f'{base} is not on the first-parent history of {tip}')
+    return commits
+
+
+def metadata_suffix(repo: Path, base: str, tip: str, paths: set[str]) -> None:
+    for sha in first_parent_suffix(repo, base, tip):
+        require(not commit(repo, sha + '^2') and metadata_only(repo, base, sha, paths),
+                'original-ancestry-invalid', f'Unexpected change after reviewed tip: {sha}')
+        base = sha
+
+
+def original_members(repo: Path, unit: dict, candidate: dict, paths: set[str]) -> list[dict]:
+    """Check historical child evidence using Git objects exclusively."""
+    body = unit['body']
+    tip = field(body, 'validated_tip')
+    require('integration-validation: complete' in unit['header'].split(' | ') and tip in candidate['original_commits'],
+            'composite-incomplete', 'Missing integrated review tip')
+    metadata_suffix(repo, tip, candidate['original_tip'], paths)
+    merges = []
+    records = []
+    for child in unit['active']:
+        label = child['id']
+        source = child['body']
+        merge = field(source, 'merge_commit')
+        parent = field(source, 'merge_base')
+        base = field(source, 'base_commit')
+        commits = delivery_commits(field(source, 'commits'), label)
+        require(merge in candidate['original_commits'] and parent and SHA.fullmatch(parent)
+                and git(repo, 'rev-list', '--parents', '-1', merge).split() == [merge, parent, commits[-1]]
+                and first_parent_suffix(repo, base, commits[-1]) == commits
+                and ancestor(repo, base, parent), 'original-ancestry-invalid',
+                f'{label}: child does not match its merge parents')
+        merges.append(merge)
+        records.append(dict(leaf=label, base_commit=base, original_commits=commits, original_tip=commits[-1],
+                            pr=field(body, 'pr'), base_branch=field(body, 'base_branch')))
+    history = candidate['original_commits']
+    require(merges == [sha for sha in history if sha in merges] and history.index(merges[-1]) <= history.index(tip),
+            'composite-incomplete', 'Merged children do not match reviewed order')
+    return records
+
+
 def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str, *,
                    journal: dict | None = None) -> tuple[list[dict], dict]:
     items = blocks(state)
@@ -1905,10 +1991,15 @@ def delivery_scope(root: Path, task: Path, state: str, evidence: dict, flow: str
                                  if key in {'repo', 'branch', 'base_branch', 'base_commit', 'pr'})
                 items.append({'id': row.get('id', 'delivery'), 'composite': False, 'header': '',
                               'body': body, 'commits': row.get('commits')})
+    units = permanent_units(task, state, items, inactive) if flow == 'full' else None
+    if units is not None:
+        items = [dict(member, permanent=True) for unit in units
+                 for member in ([unit] if unit['composite'] else unit['active'])] + [
+                     item for item in items if item['id'] in inactive]
     specs = repository_specs(root, state, [item for item in items if item['id'] not in inactive])
     assigned: dict[str, list[dict]] = {item['name']: [] for item in specs}
     for item in items:
-        if item['composite']:
+        if item['composite'] and not item.get('permanent'):
             continue
         if item['id'] in inactive:
             name, branch, base = withdrawal_allocation(state, item['body'])
@@ -1962,10 +2053,12 @@ def metadata_scope(root: Path, task: Path, spec: Path, repo: Path, inventory: li
 
 
 def branch_candidates(root: Path, task: Path, spec: Path, entry: dict, items: list[dict],
-                      protected: list[str], heads: dict, inventory: list[dict]) -> list[dict]:
+                      protected: list[str], heads: dict, inventory: list[dict], integration_tip: str | None) -> list[dict]:
     repo = Path(entry['path'])
     require(items, 'branch-evidence-missing', f'{repo}: no original branch evidence')
     candidates = grouped_items(repo, items)
+    units = {item['id']: item for item in items if item.get('permanent')}
+    predecessor = None
     for candidate in candidates:
         branch = candidate['branch']
         require(not any(fnmatch.fnmatchcase(branch, pattern) for pattern in protected),
@@ -1980,6 +2073,25 @@ def branch_candidates(root: Path, task: Path, spec: Path, entry: dict, items: li
                     'delivery-head-invalid', f'delivery_heads[{label}].head_sha must be one task metadata commit following commits ({recorded})')
             candidate['original_commits'].append(head)
             candidate['original_tip'] = head
+        if units:
+            unit = units[candidate['leaf']]
+            paths = metadata_scope(root, task, spec, repo, inventory)
+            base = candidate['base_commit']
+            expected_branch = predecessor['branch'] if predecessor else entry['base_branch']
+            require(field(unit['body'], 'base_branch') == expected_branch,
+                    'original-ancestry-invalid', f'{branch}: incorrect stack predecessor')
+            if predecessor:
+                metadata_suffix(repo, base, predecessor['original_tip'], paths)
+            else:
+                require(integration_tip and commit(repo, integration_tip) == integration_tip,
+                        'integration-unverified', 'Missing verified integration tip')
+                first_parent_suffix(repo, base, integration_tip)
+            require(first_parent_suffix(repo, base, candidate['original_tip']) == candidate['original_commits'],
+                    'original-ancestry-invalid', f'{branch}: incomplete first-parent history')
+            if unit['composite']:
+                candidate['members'] = original_members(repo, unit, candidate, paths)
+            candidate['base_branch'] = expected_branch
+            predecessor = candidate
         candidate['local_ref'] = ref = 'refs/heads/' + branch
         local_tip = commit(repo, ref)
         require(local_tip is None or local_tip == candidate['original_tip'], 'branch-tip-changed',
@@ -1996,6 +2108,8 @@ def check_verification_sources(record: dict, root: Path, task: Path, spec: Path,
         repo = Path(entry['path'])
         verified = tips[entry['name']]
         expected = entry['candidates'][-1]['original_tip']
+        if 'base_branch' in entry['candidates'][-1]:
+            metadata_suffix(repo, verified, expected, metadata_scope(root, task, spec, repo, inventory))
         require(commit(repo, verified) == verified
                 and metadata_only(repo, verified, expected, metadata_scope(root, task, spec, repo, inventory)),
                 'validation-evidence-missing',
@@ -2078,7 +2192,8 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
         refs, remote_default = remote_refs(repo)
         configured = git(repo, 'config', '--get-all', 'orchestrail.protectedBranch', codes=(0, 1)).splitlines()
         protected = ['main', 'master', 'release/*', base, *configured, *([remote_default] if remote_default else [])]
-        candidates = branch_candidates(root, task, spec, entry, assigned[entry['name']], protected, heads, inventory)
+        candidates = branch_candidates(root, task, spec, entry, assigned[entry['name']], protected, heads,
+                                       inventory, refs.get('refs/heads/' + base))
         for candidate in candidates:
             branch = candidate['branch']
             label = f'{task / "state.md"}:{branch}'
@@ -2087,7 +2202,7 @@ def pre_review(root: Path, task: Path, spec: Path, evidence: dict) -> dict:
             require(len(references) == 1 and PR_URL.fullmatch(next(iter(references))),
                     'pr-authority-unverified', f'{label} pr: use one canonical GitHub pull request URL per branch')
             candidate['pr'] = next(iter(references))
-            expected_base = next(member['base_branch'] for member in members if member['base_commit'] == candidate['base_commit'])
+            expected_base = candidate.get('base_branch') or next(member['base_branch'] for member in members if member['base_commit'] == candidate['base_commit'])
             valid_branch(repo, expected_base)
             try:
                 receipt = pr_evidence(root, repo, candidate, {'branch': expected_base}, evidence, proof_required=False)
@@ -2184,7 +2299,7 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
         locations = worktree_locations(repo)
         target = {'branch': base, 'ref': integration_ref, 'tip': integration_tip}
         candidates = branch_candidates(root, original_task, original_spec, entry,
-                                       assigned[entry['name']], protected, heads, metadata_inventory)
+                                       assigned[entry['name']], protected, heads, metadata_inventory, integration_tip)
         for candidate in candidates:
             branch = candidate['branch']
             ref = candidate['local_ref']
@@ -2210,6 +2325,10 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                     raise Refusal('remote-tip-changed', f'Remote {ref} has unrelated work; {accepted}')
                 stack_merge_heads.append({'source': 'remote', 'reference': ref, **accepted})
             recorded_prs = [member['pr'] for member in candidate['members'] if member['pr']]
+            if 'base_branch' in candidate:
+                require(len(set(recorded_prs) - {'none'}) <= 1 and
+                        all(pr == 'none' or PR_URL.fullmatch(pr) for pr in recorded_prs),
+                        'pr-authority-unverified', 'A permanent branch can have only one canonical PR')
             selected_pr = next((pr for pr in reversed(recorded_prs) if pr.casefold() != 'none'),
                                recorded_prs[-1] if recorded_prs else None)
             candidate.update(expected_tip=original_tip, remote='origin' if remote_configured else None,
@@ -2221,6 +2340,10 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                 actual = pr_evidence(root, repo, {**candidate, 'pr': reference}, target, evidence,
                                      proof_required=False, renamed=renamed)
                 if actual is not None:
+                    if 'base_branch' in candidate:
+                        require(actual.get('base_ref') == candidate['base_branch'],
+                                'pr-state-mismatch', 'Permanent PR base changed')
+                        check_pr_head(candidate, actual)
                     by_reference[reference] = actual
             actual_receipts = list(by_reference.values())
             candidate['pr_receipts'] = actual_receipts
