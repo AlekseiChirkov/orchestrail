@@ -6,8 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Sequential composite delivery](../tasks/todo/024-composite-branch-model/state.md) — Discovery complete.
-
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
 
@@ -35,6 +33,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+
+- [Sequential composite delivery](../tasks/todo/024-composite-branch-model/state.md) | completed: 2026-12-21 | note: verified permanent branches, child recovery, replay and cleanup. Integration pending.
 
 - [Economical decomposition](../tasks/completed/020-cost-aware-decomposition/state.md) | completed: 2026-12-20 | note: full plan verification and observed overhead integrated into main at f32230f5 and verified.
 

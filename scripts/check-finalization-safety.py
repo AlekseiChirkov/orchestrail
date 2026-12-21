@@ -237,8 +237,9 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
                 self.assert_guarded(command)
 
     def test_generic_verifier_interfaces_are_preserved(self) -> None:
-        self.assertIs(CORE.DELETION_VERIFIER, CORE.no_exception_verifier)
+        self.assertIs(CORE.DELETION_VERIFIER, CORE.composite_deletion)
         self.assertIs(CORE.LEASE_VERIFIER, CORE.journal_lease_verifier)
+        self.assert_guarded(f'git update-ref -d refs/heads/feat/delivery {self.tip}')
 
     def test_real_remote_lease_rejects_changed_tip_and_exact_lease_deletes(self) -> None:
         prior = self.prepared()

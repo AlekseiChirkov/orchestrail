@@ -9,6 +9,7 @@
 | T-05 | Permanent delivery evidence | Use permanent candidates across readiness and cleanup → Verify original first-parent and metadata history → Map enabled testing obligations to candidate membership → Check missing refs and stale evidence | T-04 | reviewed |  | @session-default |
 | T-06 | Replay generation verification | Preflight replay eligibility and retain historical evidence → Verify active generation bindings and leased publication → Exercise interrupted publication and post-merge recovery | T-05 | reviewed |  | @session-default |
 | T-07 | Composite reference history | Check permanent ancestry and intervening task commits → Rebuild and compare reference fixtures for both models → Document verified sequential operations and recovery → Audit affected source guard dependencies | T-06 | reviewed |  | @session-default |
+| T-08-fix-cleanup-contract | Cleanup contract compatibility | Verify installed handler → retain refusal and lease checks | T-07 | reviewed |  | @session-default |
 
 ## Execution Strategy
 
