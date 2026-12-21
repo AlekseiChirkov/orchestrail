@@ -7,7 +7,7 @@
 | T-03 | Verified child cleanup | Implement exact local deletion proof → Verify denial cases and independent cleanup paths → Align enforcement vocabulary and companion pins → Run hook and inventory regressions | T-02 | reviewed |  | @session-default |
 | T-04 | Sequential integration | Wire worker receipts and tracked commits → Integrate reviewed children and rerun merged commands → Reconcile stopped independent reviews and siblings → Publish only the verified unit | T-03 | reviewed |  | @session-default |
 | T-05 | Permanent delivery evidence | Use permanent candidates across readiness and cleanup → Verify original first-parent and metadata history → Map enabled testing obligations to candidate membership → Check missing refs and stale evidence | T-04 | reviewed |  | @session-default |
-| T-06 | Replay generation verification | Preflight replay eligibility and retain historical evidence → Verify active generation bindings and leased publication → Exercise interrupted publication and post-merge recovery | T-05 | not-started |  | @session-default |
+| T-06 | Replay generation verification | Preflight replay eligibility and retain historical evidence → Verify active generation bindings and leased publication → Exercise interrupted publication and post-merge recovery | T-05 | reviewed |  | @session-default |
 | T-07 | Composite reference history | Check permanent ancestry and intervening task commits → Rebuild and compare reference fixtures for both models → Document verified sequential operations and recovery → Audit affected source guard dependencies | T-06 | not-started |  | @session-default |
 
 ## Execution Strategy

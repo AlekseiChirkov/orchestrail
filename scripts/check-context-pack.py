@@ -2388,7 +2388,7 @@ class ContextWorkflowContractTests(unittest.TestCase):
                               "## Step 0 —", "## Step 1 —",
                               "362b1277b28b196a4d166ae6037f861c0c22cf9861a9ea1a17b1037a84ce67df")
         self.assert_preserved(text, "## Step 5 —", None,
-                              "857ee8d5268be9715d759b89c2de776751a5f851fdc1117a839c6f4202f8e878")
+                              "34b1386d02967e089ef5207401331fc0b22f8a58bcb3dfa5750f3cbe82dcecd8")
         review_gate = (
             "For a review return, verify its actual publication or qualified full-review\n"
             "fallback under step 4.3 before accepting a transaction or applying any review delta. This applies\n"

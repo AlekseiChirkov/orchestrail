@@ -96,6 +96,9 @@ class PermanentDelivery(unittest.TestCase):
         self.addCleanup(f.doCleanups)
         git = self.git = lambda *args: f.git(f.repo, *args)
         git('checkout', '-b', 'feat/next', f.tip)
+        if self._testMethodName.startswith('test_replay'):
+            # The inherited fixture already integrated the first branch with a merge.
+            git('update-ref', 'refs/heads/main', f.base, git('rev-parse', 'main'))
         self.merges, self.tips = [], []
         children = ''
         for name in ('a', 'b'):
@@ -258,6 +261,286 @@ class PermanentDelivery(unittest.TestCase):
                                                 ', '.join((f.tip, metadata, later))))
         f.put_evidence(pull_requests=[dict(self.open[0], head_sha=later), self.open[1]])
         self.assertEqual('blocked', f.call('pre-review')['status'])
+
+    def test_replay_metadata_successor(self) -> None:
+        import finalization_evidence as reader
+        from inspect import signature
+        f = self.fixture
+        self.git('checkout', 'feat/delivery')
+        self.git('add', '-f', str(f.task / 'state-archive.md'))
+        self.git('commit', '-m', 'docs: retain review history')
+        metadata = self.git('rev-parse', 'HEAD')
+        heads = [dict(repository='.', branch='feat/delivery', head_sha=metadata)]
+        evidence = dict(delivery_heads=heads)
+        args = [evidence] if 'evidence' in signature(reader.replay_preflight).parameters else []
+        try:
+            self.assertEqual(list(self.heads), reader.replay_preflight(f.repo, f.task, *args))
+        except reader.Refusal as error:
+            self.fail(f'Verified metadata successor rejected: {error}')
+        with self.assertRaises(reader.Refusal):
+            reader.replay_preflight(f.repo, f.task)
+        heads[0]['head_sha'] = self.tips[0]
+        with self.assertRaises(reader.Refusal):
+            reader.replay_preflight(f.repo, f.task, evidence)
+
+    def test_replay_drift(self) -> None:
+        import finalization_evidence as reader
+        base, tip = self.replay()
+        f, branch, old = self.fixture, 'feat/next', self.merges[-1]
+        row = dict(original_tip=old, original_base_commit=f.tip, replayed_tip=tip, expected_remote_tip=old,
+                   pr_url=self.open[1]['url'], planned_base='main', prior_base='feat/delivery',
+                   publication_stage='push-intent', integration_binding=self.row['integration_binding'])
+        journal = dict(schema_version=1, task_path=str(f.task), repository_common_dir=str(f.repo / '.git'),
+                       order=[branch], branches={branch: row}, target=dict(branch='main', sha=base),
+                       publication_authorized=True)
+        live = dict(self.open[1], draft=True)
+        def action(remote=old):
+            return reader.replay_publication(f.repo, f.task, journal, self.receipt, {branch: remote}, [live])[branch]
+        self.assertEqual('push', action())
+        with self.subTest(case='contradictory original base'):
+            row.update(original_base_commit=tip)
+            with self.assertRaises(reader.Refusal):
+                action()
+        row.update(original_base_commit=f.tip, publication_stage='pushed')
+        live.update(head_sha=tip, base_ref='feat/unrelated')
+        with self.subTest(case='draft retarget drift'), self.assertRaises(reader.Refusal):
+            action(tip)
+        row.update(publication_stage='push-intent', pr_url=None)
+        self.path.write_text(self.current.replace(live['url'], 'none'))
+        live.update(head_sha=old, draft=False, base_ref='feat/delivery')
+        with self.subTest(case='unrecorded matching head'), self.assertRaises(reader.Refusal):
+            action()
+        marker = self.row['restack_delivery']
+        for sha in (base, f.base):
+            wrong = marker.replace(old, sha)
+            self.path.write_text(self.current.replace(marker, wrong))
+            with self.subTest(case='contradictory old tip', sha=sha), self.assertRaises(reader.Refusal):
+                reader.replay_binding(f.repo, f.task, branch, wrong)
+
+    def test_replay_pending_review(self) -> None:
+        import finalization_evidence as reader
+        self.replay()
+        f = self.fixture
+        self.path.write_text(self.state)
+        before = self.path.read_bytes()
+        verify = getattr(reader, 'pending_replay_binding', None)
+        self.assertTrue(callable(verify), 'missing pending_replay_binding')
+        marker = self.row['restack_delivery']
+        self.assertEqual(self.row['integration_binding'],
+                         verify(f.repo, f.task, 'feat/next', marker, self.current))
+        with self.assertRaises(reader.Refusal):
+            verify(f.repo, f.task, 'feat/next', marker, self.current.replace('target_files: b', 'target_files: z'))
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_replay_preflight(self) -> None:
+        import finalization_evidence as reader
+        f, git = self.fixture, self.git
+        preflight = getattr(reader, 'replay_preflight', None)
+        self.assertTrue(callable(preflight), 'missing replay_preflight')
+        journal = f.repo / '.git/orchestrail-restack'
+        journal.mkdir()
+        file = journal / (hashlib.sha256(str(f.task).encode()).hexdigest() + '.json')
+        self.assertEqual(list(self.heads), preflight(f.repo, f.task))
+
+        def refuse(reason):
+            before = git('show-ref'), list(journal.iterdir())
+            with self.assertRaisesRegex(reader.Refusal, reason):
+                preflight(f.repo, f.task)
+            self.assertEqual(before, (git('show-ref'), list(journal.iterdir())))
+            self.assertFalse(file.exists())
+
+        for key in ('rebase.rebaseMerges', 'rebase.forkPoint', 'rebase.updateRefs'):
+            git('config', key, 'true')
+            refuse(key)
+            git('config', key, 'false')
+        self.path.write_text(self.state.replace('- execution: complete', '- execution: in-progress'))
+        refuse('Execution')
+        self.path.write_text(self.state.replace('atomic-validation: complete', 'atomic-validation: blocked'))
+        refuse('validation')
+        (f.repo / 'resolution').write_text('owner-only change\n')
+        git('add', 'resolution')
+        changed = git('commit-tree', git('write-tree'), '-p', self.merges[0], '-p', self.tips[1],
+                      '-m', 'merge: resolve conflict')
+        git('update-ref', 'refs/heads/feat/next', changed, self.merges[-1])
+        self.path.write_text(self.state.replace(self.merges[-1], changed))
+        refuse(changed)
+
+    def replay(self):
+        import finalization_evidence as reader
+        from datetime import datetime, timezone
+        f, git = self.fixture, self.git
+        git('checkout', 'main')
+        git('merge', '--squash', f.tip)
+        git('commit', '-m', 'feat: integrate predecessor')
+        base = git('rev-parse', 'HEAD')
+        git('push', 'origin', 'main')
+        git('rebase', '--onto', base, f.tip, 'feat/next')
+        commits = git('rev-list', '--reverse', base + '..HEAD').splitlines()
+        self.assertEqual(4, len(commits))
+        tip = commits[-1]
+        marker = ' '.join((self.merges[-1], base, tip))
+        self.note = ('restack ' + datetime.now(timezone.utc).date().isoformat()
+                     + ': merge history linearized; child commit and merge hashes superseded')
+        state = self.state.replace('base_branch: feat/delivery', 'base_branch: main', 1)
+        state = state.replace('base_commit: ' + f.tip, 'base_commit: ' + base, 1)
+        state = state.replace(', '.join(self.merges), ', '.join(commits) + '\n  restack_delivery: ' + marker)
+        self.current = state.replace('  pr: none', '  pr: none\n  notes: ' + self.note)
+        self.path.write_text(self.current)
+        items = {item['id']: item for item in reader.blocks(self.current)}
+        binding, _ = reader.composite_subject(f.repo, f.task, self.current, items['T-02'], items, set())
+        self.assertNotIn(binding, self.state)
+        self.historical = reader.field(items['T-02']['body'], 'notes')
+        record = json.loads(self.state.split('verification-record: ')[1].splitlines()[0])
+        record.update(source_tips={'.': tip}, observed_at=datetime.now(timezone.utc).isoformat())
+        record['commands'][0]['argv'] = ['git', 'show', tip + ':product']
+        self.assertEqual('delivered', git('show', tip + ':product'))
+        self.row = dict(branch='feat/next', restack_delivery=marker, integration_binding=binding,
+                        verdict='passed', verification=record)
+        self.stack = dict(branch='feat/next', base_commit=base, tip=tip)
+        self.receipt = dict(task_path=str(f.task), stack=[self.stack], composites=[self.row], task=record,
+                            publication_authorized=True)
+        self.pulls = [f.stack_receipt(0, f.tip, base),
+                      dict(f.stack_receipt(1, tip, None, 'OPEN'), base_ref='main')]
+        return base, tip
+
+    def test_replay_pruned_metadata_successor(self) -> None:
+        import finalization_evidence as reader
+        self.replay()
+        f, git = self.fixture, self.git
+        merge = self.merges[-1]
+        old = git('commit-tree', merge + '^{tree}', '-p', merge, '-m', 'chore: update task records')
+        original = self.row['restack_delivery']
+        marker = original.replace(merge, old)
+        self.path.write_text(self.current.replace(original, marker))
+        expected = self.row['integration_binding']
+        self.assertEqual(expected, reader.replay_binding(f.repo, f.task, 'feat/next', marker))
+        git('update-ref', '-d', 'refs/remotes/origin/feat/next', merge)
+        git('reflog', 'expire', '--expire=now', '--all')
+        git('gc', '--prune=now')
+        remaining = git('cat-file', '--batch-all-objects', '--batch-check')
+        for historical in (old, merge):
+            self.assertNotIn(historical, remaining)
+        try:
+            self.assertEqual(expected, reader.replay_binding(f.repo, f.task, 'feat/next', marker))
+        except reader.Refusal as error:
+            self.fail(f'Pruned metadata successor blocked local recovery: {error}')
+
+    def test_replay_pruned_metadata_with_retained_merge(self) -> None:
+        import finalization_evidence as reader
+        self.replay()
+        f, git = self.fixture, self.git
+        merge = self.merges[-1]
+        old = git('commit-tree', merge + '^{tree}', '-p', merge, '-m', 'chore: update task records')
+        original = self.row['restack_delivery']
+        marker = original.replace(merge, old)
+        self.path.write_text(self.current.replace(original, marker))
+        expected = self.row['integration_binding']
+        self.assertEqual(expected, reader.replay_binding(f.repo, f.task, 'feat/next', marker))
+        git('reflog', 'expire', '--expire=now', '--all')
+        git('gc', '--prune=now')
+        self.assertEqual(merge, git('rev-parse', 'refs/remotes/origin/feat/next^{commit}'))
+        self.assertNotIn(old, git('cat-file', '--batch-all-objects', '--batch-check'))
+        try:
+            self.assertEqual(expected, reader.replay_binding(f.repo, f.task, 'feat/next', marker))
+        except reader.Refusal as error:
+            self.fail(f'Retained reviewed merge blocked local recovery: {error}')
+
+    def test_replay_without_journal(self) -> None:
+        import finalization_evidence as reader
+        self.replay()
+        f = self.fixture
+        verify = getattr(reader, 'replay_binding', None)
+        self.assertTrue(callable(verify), 'missing replay_binding')
+        before = self.git('ls-remote', 'origin'), self.path.read_bytes()
+        marker = self.row['restack_delivery']
+        self.assertEqual(self.row['integration_binding'], verify(f.repo, f.task, 'feat/next', marker))
+        with self.assertRaises(reader.Refusal):
+            verify(f.repo, f.task, 'feat/next', marker.replace(self.stack['base_commit'], f.tip))
+        self.assertEqual(before, (self.git('ls-remote', 'origin'), self.path.read_bytes()))
+
+    def test_replay_publication_recovery(self) -> None:
+        import finalization_evidence as reader
+        base, tip = self.replay()
+        f = self.fixture
+        plan = getattr(reader, 'replay_publication', None)
+        self.assertTrue(callable(plan), 'missing replay_publication')
+        branch = 'feat/next'
+        old = self.merges[-1]
+        row = dict(original_tip=old, original_base_commit=f.tip, replayed_tip=tip, expected_remote_tip=old,
+                   pr_url=self.open[1]['url'], planned_base='main', publication_stage='pending',
+                   integration_binding=self.row['integration_binding'])
+        journal = dict(schema_version=1, task_path=str(f.task), repository_common_dir=str(f.repo / '.git'),
+                       order=[branch], branches={branch: row}, target=dict(branch='main', sha=base),
+                       publication_authorized=True)
+        live = dict(self.open[1], draft=False, base_ref='main')
+
+        def action(remote=old, receipt=self.receipt):
+            return plan(f.repo, f.task, journal, receipt, {branch: remote}, [live])[branch]
+
+        for invalid in (None, dict(self.receipt, task=dict(self.receipt['task'], source_tips={'.': old})),
+                        dict(self.receipt, composites=[dict(self.row, verdict='failed')]),
+                        dict(self.receipt, stack=[dict(self.stack, base_commit=f.tip)])):
+            with self.assertRaisesRegex(reader.Refusal, 'replay-verification-required'):
+                action(receipt=invalid)
+        self.assertEqual('push-intent', action())
+        live.update(base_ref='feat/delivery')
+        with self.assertRaisesRegex(reader.Refusal, 'ready-pr-base-change'):
+            action()
+        live.update(draft=True)
+        self.assertEqual('push-intent', action())
+        row.update(publication_stage='push-intent')
+        self.assertEqual('push', action())
+        with self.assertRaises(reader.Refusal):
+            action(f.tip)
+        self.assertEqual('pushed', action(tip))
+        row.update(publication_stage='pushed')
+        live.update(head_sha=tip)
+        self.assertEqual('retarget', action(tip))
+        live.update(base_ref='main')
+        self.assertEqual('complete', action(tip))
+        self.assertTrue(live['draft'])
+        with self.assertRaisesRegex(reader.Refusal, 'replay-publication-not-authorized'):
+            plan(f.repo, f.task, None, dict(self.receipt, publication_authorized=False), {}, [])
+
+    def test_replayed_delivery(self) -> None:
+        f, git = self.fixture, self.git
+        base, tip = self.replay()
+        git('push', '--force-with-lease=refs/heads/feat/next:' + self.merges[-1], 'origin', 'feat/next')
+        git('checkout', 'main')
+        git('reflog', 'expire', '--expire=now', '--all')
+        git('gc', '--prune=now')
+        self.assertNotIn(self.merges[-1], git('cat-file', '--batch-all-objects', '--batch-check'))
+        for command in ('pre-review', 'inspect'):
+            kwargs = {}
+            if command == 'inspect':
+                merged = f.integrate(tip)
+                git('push', 'origin', 'main')
+                self.pulls[1] = dict(f.stack_receipt(1, tip, merged), base_ref='main')
+                kwargs['attestations'] = [f.final_verification_receipt()]
+            f.put_evidence(pull_requests=self.pulls, replay_verification=self.receipt, **kwargs)
+            result = self.ready(command)
+            if command == 'pre-review':
+                self.assertEqual(['feat/next'], [c['branch'] for c in result['repositories'][0]['candidates']])
+                self.assertEqual({'.': tip}, result['checked_source_tips'])
+            else:
+                self.assertEqual(set(self.heads), {action['branch'] for action in result['actions']})
+            for invalid in [None, dict(self.receipt, stack=[dict(self.stack, base_commit=f.tip)]),
+                            dict(self.receipt, composites=[dict(self.row, integration_binding=self.historical)]),
+                            dict(self.receipt, task=dict(self.receipt['task'], source_tips={'.': base})),
+                            dict(self.receipt, composites=[dict(self.row, verdict='failed')])]:
+                f.put_evidence(pull_requests=self.pulls, replay_verification=invalid, **kwargs)
+                self.assertEqual('blocked', f.call(command)['status'], invalid)
+            f.put_evidence(pull_requests=self.pulls, replay_verification=self.receipt, **kwargs)
+            for before, after in [(self.note, ''), ('T-02a, T-02b', 'T-02a'),
+                                  (self.row['restack_delivery'], 'none'), ('target_files: b', 'target_files: c')]:
+                self.path.write_text(self.current.replace(before, after, 1))
+                refusal = f.call(command)
+                self.assertEqual('blocked', refusal['status'], before)
+                self.assertFalse(refusal.get('actions'))
+            self.path.write_text(self.current)
+            f.put_evidence(pull_requests=[dict(self.pulls[0], head_sha=tip), self.pulls[1]],
+                           replay_verification=self.receipt, **kwargs)
+            self.assertEqual('blocked', f.call(command)['status'])
 
     def test_owned_testing_membership(self) -> None:
         from delivery_git import Pull, freeze

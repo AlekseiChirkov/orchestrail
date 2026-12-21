@@ -96,6 +96,19 @@ Step 0 — Prerequisites
 2. Read parent `state.md`. Locate the composite block `[composite] T-XX | …` in `## Subtask Progress`.
    If block is missing → **stop**: "No composite block found for T-XX in state.md. Run `/discovery-decompose` first."
 
+For the owner-confirmed replay entry only, use the pinned state or verified pending
+restack deltas. Require every active child independently reviewed with
+`atomic-validation: complete` and the supersession note. Check the exact
+`restack_delivery:` marker, current base, linear first-parent range and pinned tip.
+Use `finalization_evidence.replay_binding(repo, task, branch, marker)` on applied
+state or equivalent comparisons on pending deltas. Compute the active membership
+and selected-path binding before and after independent review of the entire replayed
+range and all Step 1 integration criteria. Require identical results. Historical
+child objects, refs and composite journal are unnecessary. Return the binding,
+verdict and fresh command verification to the root for the separate receipt.
+On failure **stop** with the failed evidence. Skip ordinary reuse, close and fix
+handling on this entry. Leave historical notes and completed phases intact.
+
 Compute current approval readiness under `/validation-execute-fixes → ### Current approval readiness`.
 Derive active children from the actual `children:` list, excluding only proven inactive historical
 fixes; preserve stored membership. Keep ordinary, approved and completed children active.
