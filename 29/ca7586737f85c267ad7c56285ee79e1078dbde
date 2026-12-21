@@ -1,0 +1,19 @@
+scripts/check_effort_guidance.py
+  s_cd7cb598cd474f::t_ccf31e490caff3 73-87,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "29ca7586737f85c267ad7c56285ee79e1078dbde",
+  "prompts": {},
+  "sessions": {
+    "s_cd7cb598cd474f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29974-3b9a-7880-b5d1-ebe9b97acee0",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
