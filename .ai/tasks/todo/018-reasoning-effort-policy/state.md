@@ -12,8 +12,7 @@ branch_model: per-composite
 → archived to state-archive.md
 
 ### Assumptions
-- flow: full
-branch_model: per-composite — gate: 1fail 2fail 3fail 4pass. New policy, dispatch stops and multiple contracts exceed the quick limits. No database migration.
+- flow: full — gate: 1fail 2fail 3fail 4pass. New policy, dispatch stops and multiple contracts exceed the quick limits. No database migration.
 - All prerequisites integrated. Main is the only target. No test override or prior task.
 - No paid calls or verified positive declarations. Retain separate local runtime records.
 
