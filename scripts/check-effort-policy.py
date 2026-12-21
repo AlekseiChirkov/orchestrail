@@ -342,8 +342,8 @@ def test_minimum(f):
             req["session"]["values"] = ["high"]
             if escalation:
                 req["escalation"] = dict(value="max", reference="review")
-            reasons = "baseline-would-lower " if outcome == "stop" else ""
-            reasons += "escalation-raised escalation-unverifiable" if escalation else "minimum-raised"
+            loss = "baseline-would-lower " if outcome == "stop" else ""
+            reasons = loss + "escalation-raised escalation-unverifiable" if escalation else ("minimum-raised " + loss).strip()
             data = expect(f, req, [] if escalation else [rule(level="max")], "max",
                           "escalation" if escalation else "policy-minimum",
                           reasons + " session-value-absent", "" if escalation else "m1", outcome)
@@ -372,8 +372,8 @@ def test_identity(f):
     req = dict(request(), model="session-default", default_model=model)
     expect(f, req, [target("implementer")], "medium", "recommendation", "recommendation-precedes-target")
     for observed, identity, value, reason in [
-            ("other/model", model, "medium", "model-mismatch"),
-            ("other/model", model, "not-configurable", "model-mismatch"),
+            ("anthropic/other", model, "medium", "model-mismatch"),
+            ("anthropic/other", model, "not-configurable", "model-mismatch"),
             (None, "session-default", "high", "identity-unknown"),
             (None, model, "high", "identity-unknown"),
             (model, model, "not-configurable", "not-configurable"),
