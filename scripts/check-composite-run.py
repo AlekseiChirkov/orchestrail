@@ -336,6 +336,65 @@ class Journal(unittest.TestCase):
         self.doc['commit_intent'] = None
         self.action('cleanup-pending' if block is self.unit else 'none')
 
+    def test_resume_acceptance_placeholders(self) -> None:
+        a = self.merging()
+        self.passed(a)
+        state = self.state.read_text()
+        for commit in ('none', a['merge']['commit']):
+            fields = f'  merge_commit: {commit}\n  merge_base: none\n'
+            self.state.write_text(state.replace('T-01b |', fields + 'T-01b |'))
+            with self.subTest(commit=commit):
+                self.action('record-accepted')
+        a.update(stage='accepted', ended_at=self.stamp)
+        self.action('stop-mismatch')
+
+    def test_resume_conflict_requires_composite_clear_and_merge(self) -> None:
+        a = self.merging(conflict=True)
+        state = self.state.read_text()
+        blocked = state.replace('blocker: none', 'blocker: ' + a['stop_detail'], 1)
+        self.unit['tip'] = self.commit(self.path, blocked, self.record)
+        a.update(blocker_recorded=True)
+        self.save()
+        self.git('switch', a['branch'])
+        self.commit('source', 'unrelated', 'fix: change child')
+        row = self.evidence(a)
+        with self.subTest(checkpoint='uncleared'):
+            self.reconcile(*self.recovery(row), error='journal-invalid')
+        self.git('switch', self.branch)
+        self.commit(self.path, state, 'chore: clear conflict')
+        metadata = self.evidence(self.unit, 'record')
+        self.git('switch', a['branch'])
+        with self.subTest(checkpoint='clear not merged'):
+            self.reconcile(*self.recovery(row, metadata), error='journal-invalid')
+
+    def test_resume_intent_cannot_mask_unexplained_movement(self) -> None:
+        a = self.start()
+        self.git('switch', self.branch)
+        self.commit('source', 'unexpected', 'feat: unexpected movement')
+        self.git('switch', a['branch'])
+        (self.repo / 'tests').write_text('red')
+        self.git('add', 'tests')
+        diff = subprocess.check_output(['git', 'diff', '--cached', '--binary', '--full-index', '--no-renames',
+                                        '--no-ext-diff', '--no-textconv', '--no-color'], cwd=self.repo, env=self.env)
+        self.doc['commit_intent'] = dict(branch=a['branch'], parent=a['tip'], kind='test', subject='test: cover',
+                                         paths=['tests'], diff_sha256=hashlib.sha256(diff).hexdigest())
+        self.save()
+        self.git('commit', '-m', 'test: cover')
+        self.action('stop-mismatch', unit=True)
+        self.action('stop-mismatch')
+
+    def test_resume_status_avoids_configured_filters(self) -> None:
+        self.start()
+        marker = self.repo / '.git/filter-ran'
+        (self.repo / '.git/info/attributes').write_text('source filter=probe\n')
+        self.git('config', 'filter.probe.clean', 'touch .git/filter-ran && cat')
+        (self.repo / 'source').write_text('EDIT\n')
+        self.git('status', '--porcelain')
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        self.action('none')
+        self.assertFalse(marker.exists(), 'read-only reconciliation ran a clean filter')
+
     def test_binding_and_promotion(self) -> None:
         self.assertEqual({'version': '1'}, self.call('--version'))
         self.action('redo-composite-branch', unit=True)
