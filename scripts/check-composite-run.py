@@ -89,6 +89,35 @@ class CompositeExamples(unittest.TestCase):
                     facts['commits'][3]['parents'] = [facts['refs']['refs/heads/main']]
                 self.check_history(facts, stack='failed')
 
+    def test_permanent_leaf_follows_first_parent(self):
+        for mutation in ['second-parent', 'omitted-commit']:
+            with self.subTest(mutation=mutation):
+                facts = self.history()
+                base = facts['head']
+                intermediate, tip = (f'{n:040x}' for n in (6, 7))
+                facts['leaves']['formatter']['target_files'] = 'internal.py'
+                facts['plan_order'].append('display')
+                facts['leaves']['display'] = dict(
+                    branch='feat/display', base_branch='feat/money', base_commit=base, commits=tip,
+                    target_files='format.py', pr='none', test_names=[], test_nodes={},
+                )
+                facts['refs']['refs/heads/feat/display'] = facts['head'] = tip
+                parents = [facts['refs']['refs/heads/main'], base]
+                if mutation == 'omitted-commit':
+                    facts['commits'].append(dict(sha=intermediate, parents=[base], subject='feat: Render',
+                                                 changed_paths=['render.py']))
+                    parents = [intermediate]
+                facts['commits'].append(dict(sha=tip, parents=parents, subject='feat: Display',
+                                             changed_paths=['format.py']))
+                self.check_history(facts, stack='failed', order='failed')
+                facts['commits'][-1]['parents'] = [base]
+                self.check_history(facts)
+
+    def test_local_replay_publication_guidance(self):
+        guide = (SCRIPTS.parent / 'docs/SPEC-RUN-QUICKSTART.md').read_text()
+        self.assertIn('replay-publication-not-authorized', guide)
+        self.assertIn('local-only', guide)
+
     def test_reviewed_composite_histories(self):
         expected = SCRIPTS.parent / 'tests/expected/composite/spec-run'
         projections = [json.loads(path.read_text()) for path in expected.rglob('projection.json')]
