@@ -32,7 +32,7 @@ T-01 | Permanent stack order | atomic-tests: green | atomic-execution: complete 
   branch: feat/delivery-units
   base_branch: main
   base_commit: b30a3e6e12100f9bcf9e13ebce1a2c1da557bd53
-  commits: 9d0a8fc0a3fa0d5aee1e5a79aa7a33e02ec50f92, 29535216c69a5f8602ce63dc482e1a707645e4bc, 1bcb86057ed97329a8a9d5d5d5ca7c16a12b2a16, 58e7ff9f5f2cd7248f32b5178e9bc5109c2b88cf, 2854fd7e71db9442871660c2635ae118db9e9fbd
+  commits: 9d0a8fc0a3fa0d5aee1e5a79aa7a33e02ec50f92, 29535216c69a5f8602ce63dc482e1a707645e4bc, 1bcb86057ed97329a8a9d5d5d5ca7c16a12b2a16, 58e7ff9f5f2cd7248f32b5178e9bc5109c2b88cf, 2854fd7e71db9442871660c2635ae118db9e9fbd, e0e591e395480cf339bead032aa3fd79eed1d72f
   pr: https://github.com/AlekseiChirkov/orchestrail/pull/421
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 1/1
@@ -53,11 +53,33 @@ T-01 | Permanent stack order | atomic-tests: green | atomic-execution: complete 
          Full independent review passed. All 15 contract checks and nine Python tests passed, including stable started positions, conflicting dependencies and legacy compatibility.
          Draft publication intent for feat/delivery-units at 2854fd7e71db9442871660c2635ae118db9e9fbd against main.
 
-T-02 | Child journal recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Planned
+T-02 | Child journal recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: 23 Python tests and 70 contract checks passed, including clearance, ancestry, interrupted acceptance and filter isolation.
   target_files: scripts/composite_run.py, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh, workflows/spec-run.md, rules/contract-git-branches.md
   blocker: none
-  notes:
+  branch: feat/child-journal
+  base_branch: feat/delivery-units
+  base_commit: e0e591e395480cf339bead032aa3fd79eed1d72f
+  commits: 9e4d87eeae64d326ddf62d502ea2667a7fabf695, 7d7e43bf74161a806acd7dc4c9fbbc10510747e0, 4c5667593465110f2cf14c0474598ccccd47260c, 9029818f8096e71517b4be3db4a9672830a99d18
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/422
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 1/1
+         tdd: red digest — AC-1 → post-merge commands, strict journal schema, recovery after worker failure, merge conflicts and interrupted commits
+         tdd: red output — 10 Journal tests failed on missing CLI and 55 shell assertions failed on absent recovery contracts.
+         context-packet: implementer successor none — no-packet
+         tdd: green — 19 Python tests and 70 shell checks passed, including interrupted recovery.
+         context-packet: validator none — unavailable
+         verification: review T-02 check none — unavailable
+         NEEDS WORK. Review reproduced stale conflict clearance, hidden composite drift, rejected empty merge placeholders and a Git clean filter side effect.
+         Previous green evidence retained. Add failing coverage before repair and repeat independent review.
+         tdd: contract, integration — additive regression
+         tdd: red digest — AC-1 → cover interrupted acceptance and read-only recovery
+         tdd: red output — Four new resume scenarios failed six assertions on missing proofs and checkout side effects.
+         tdd: green — 23 Python tests and 70 shell assertions passed, including four additional recovery tests.
+         context-packet: validator none — unavailable
+         verification: review T-02 check none — unavailable
+         Full independent review passed. 23 Python tests and 70 contract checks passed, including clearance, ancestry, interrupted acceptance and filter isolation.
+         Draft publication intent for feat/child-journal at 9029818f8096e71517b4be3db4a9672830a99d18 against feat/delivery-units.
 
 T-03 | Verified child cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Planned
