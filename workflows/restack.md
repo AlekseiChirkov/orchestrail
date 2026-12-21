@@ -130,7 +130,7 @@ the hook; a command the hook asks about follows the owner-approval protocol in
 ## Completed composite generation
 
 Before patch comparison, any ref movement or journal creation, run
-`finalization_evidence.replay_preflight(repo, task)` with canonical paths or verify the same facts.
+`finalization_evidence.replay_preflight(repo, task, evidence)` with canonical paths and Step 7 delivery_heads or verify the same facts.
 Require complete Execution, reviewed active members and accepted integrations. Check full
 first-parent ranges, both merge parents and ordered child commits. Each merge must be a recorded
 integration whose first parent equals the child's original base and whose product tree equals
@@ -173,9 +173,15 @@ repository/task identity, the chosen target, `publication_authorized`, the repla
 original branch points and tips, `replayed_tip: null` for every branch still to replay and
 the expected remote tips.
 After each successful replay, write that branch's `replayed_tip` before the next replay.
-Keep state deltas there until no further replay requires a clean tree; then apply them to
-task state. This also supports tracked task state
-without making subsequent replays fail on this workflow's own edits.
+Keep all pending state deltas in the journal while replay requires a clean tree.
+For authorized composite publication require the owner-confirmed review of the entire
+projected stack before applying any tracked state delta. Use
+`finalization_evidence.pending_replay_binding(repo, task, branch, marker, pending, evidence)`
+with original state on disk, the verified journal's complete proposed state text, and
+original Step 7 evidence. Confirm original bases, old tips, branch order, active members
+and exact projected ranges against Git and the journal. Require identical bindings
+before and after review. For local-only and legacy replay apply completed deltas once
+the final replay no longer needs a clean checkout.
 
 For each pending branch, in stack order:
 
@@ -183,7 +189,7 @@ For each pending branch, in stack order:
    `<old-sha>`, its recorded `base_commit`, then run:
    `git rebase --onto <new-sha> <old-sha> <branch>`.
 2. **On conflict** → **stop immediately**. Do not attempt automatic resolution. Preserve
-   the journal, apply completed-branch state deltas, record the halt and conflicting paths,
+   the journal and its pending deltas, record the halt and conflicting paths,
    and leave the rebase in progress. Tell the user to finish with `git rebase --continue`
    or abandon with `git rebase --abort`. Do not publish a partial stack.
 3. On success, record new `base_commit:` (the captured new base SHA), `base_branch:`, and
@@ -195,8 +201,8 @@ For each pending branch, in stack order:
    `restack <date>: merge history linearized; child commit and merge hashes superseded`.
 4. Use this branch's new tip as the next pending branch's base.
 
-Never replay the target/default branch or an unrecorded branch. Apply final state deltas
-before publishing, and verify the recorded new tips match git. If the task recorded
+Never replay the target/default branch or an unrecorded branch. Verify the recorded new
+tips against Git. Keep authorized composite deltas pending until Step 3. If the task recorded
 a final metadata SHA in `delivery_heads`, retain it with the original history;
 reconcile the active entry against the replayed state and published PR tip. Keep the
 Validation receipt with the SHA actually tested before replay. Retain the journal until
@@ -209,15 +215,20 @@ receipt alone cannot authorize remote changes. **Stop** with `replay-publication
 on such a request. For authorized composite replay, hold state deltas and publication
 until the owner-confirmed replay review in `spec-run → ## Replay verification` passes.
 On absent, stale or failed verification **stop** with `replay-verification-required`,
-list affected refs and retain journal and local tips. Apply the verified deltas and
-compare the exact marker, receipt, local tips and journal before publishing and clearing.
+list affected refs and retain journal and local tips. Only after successful review apply
+the verified deltas. Enforce the tracked-clean gate again, using the ordinary owner
+metadata reconciliation path if necessary. Compare the exact marker, receipt, local
+tips and journal before publishing and clearing.
 
-Persist each branch's canonical `pr_url` or null, `planned_base`, `publication_stage`
+At initial capture persist each branch's canonical `pr_url` or null, original live PR base
+`prior_base`, `planned_base`, `publication_stage`
 (initially `pending`) and each composite's fresh `integration_binding` in the journal.
 Use `finalization_evidence.replay_publication(repo, task, journal, receipt, refs, pulls)`
 or the same checks before any remote write. Supply canonical repository paths, the
 verified Step 7 replay receipt, live branch-to-SHA mapping (or `absent`) and verified
-OPEN PR observations including boolean `draft`. Inspect the whole batch by URL and
+OPEN PR observations including boolean `draft`. Enumerate by repository and head even
+for null URLs. Refuse any unrecorded match, missing observation, duplicate or unexpected
+draft base. Retarget only from the captured prior base. Inspect the whole batch by URL and
 recheck immediately before each push. If any ready PR would change base, **stop**
 with `ready-pr-base-change`, reporting URL and both bases before changing any ref or PR.
 Keep a matching ready PR ready and a draft draft. Persist `push-intent` before pushing.

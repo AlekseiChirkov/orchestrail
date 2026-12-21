@@ -2099,7 +2099,7 @@ def replay_marker(unit: dict) -> str | None:
         require(SHA.fullmatch(field(unit['body'], 'validated_tip') or ''), REPLAY, 'Missing historical verdict')
         parts = marker.split(' ')
         require(len(parts) == 3 and all(SHA.fullmatch(part) for part in parts)
-                and parts[1] == field(unit['body'], 'base_commit') and parts[0] != parts[2],
+                and parts[1] == field(unit['body'], 'base_commit') and len(set(parts)) == 3,
                 REPLAY, 'Invalid restack_delivery generation')
     return marker
 
@@ -2118,7 +2118,7 @@ def replay_units(task: Path, state: str) -> list[dict]:
     return units
 
 
-def replay_preflight(repo: Path, task: Path) -> list[str]:
+def replay_preflight(repo: Path, task: Path, evidence: dict | None = None) -> list[str]:
     """Check the original ranges before journal creation or patch comparison."""
     state = text(task / 'state.md')
     units = replay_units(task, state)
@@ -2128,12 +2128,20 @@ def replay_preflight(repo: Path, task: Path) -> list[str]:
         require((setting.returncode == 1 and not setting.stderr and not setting.stdout) or
                 (setting.returncode == 0 and setting.stdout.strip() == 'false'), REPLAY, key)
     paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
+    heads = delivery_heads(evidence or {}, [{'name': '.'}])
     order = []
     for unit in units:
         branch = valid_branch(repo, field(unit['body'], 'branch'))
         order.append(branch)
         candidate, = grouped_items(repo, [unit] if unit['composite'] else unit['active'])
         base, tip = candidate['base_commit'], candidate['original_tip']
+        head = heads.pop(('.', branch), None)
+        if head is not None:
+            require(commit(repo, head) == head and commit(repo, head + '^') == tip,
+                    REPLAY, 'Expected one metadata successor')
+            metadata_suffix(repo, tip, head, paths)
+            candidate['original_commits'].append(head)
+            candidate['original_tip'] = tip = head
         require(first_parent_suffix(repo, base, tip) == candidate['original_commits']
                 and commit(repo, 'refs/heads/' + branch) in (None, tip), REPLAY, branch)
         accepted = set()
@@ -2149,16 +2157,91 @@ def replay_preflight(repo: Path, task: Path) -> list[str]:
             original_members(repo, unit, candidate, paths)
         for merge in git(repo, 'rev-list', '--merges', base + '..' + tip).splitlines():
             require(merge in accepted, REPLAY, f'Unsupported merge {merge}')
+    require(not heads, REPLAY, 'Unknown metadata branch')
     return order
 
 
 def replay_binding(repo: Path, task: Path, branch: str, marker: str) -> str:
     """Compute local evidence without consulting old refs, journals or hosting."""
-    state = text(task / 'state.md')
+    return replay_subject(repo, task, branch, marker, text(task / 'state.md'))
+
+
+def pending_replay_binding(repo: Path, task: Path, branch: str, marker: str, pending: str,
+                           evidence: dict | None = None) -> str:
+    """Verify the projected delivery delta without writing tracked state."""
+    original = text(task / 'state.md')
+    before = replay_units(task, original)
+    after = replay_units(task, pending)
+    require([unit['id'] for unit in before] == [unit['id'] for unit in after],
+            REPLAY, 'Changed delivery order')
+    heads = delivery_heads(evidence or {}, [{'name': '.'}])
+    paths = metadata_scope(repo, task, repo / (field(original, 'spec_path', top=True) or ''), repo, [])
+    changed = set()
+    children = set()
+    previous = None
+    for prior, unit in zip(before, after):
+        if prior == unit:
+            require(previous is None, REPLAY, 'Incomplete pending suffix')
+            continue
+        name = field(prior['body'], 'branch')
+        changed.add(unit['id'])
+        base = field(unit['body'], 'base_commit')
+        target = valid_branch(repo, field(unit['body'], 'base_branch'))
+        tip = commit(repo, 'refs/heads/' + valid_branch(repo, name))
+        require(tip and first_parent_suffix(repo, base, tip)
+                == delivery_commits(field(unit['body'], 'commits'), name)
+                and not git(repo, 'rev-list', '--merges', base + '..' + tip), REPLAY, 'Incorrect pending range')
+        if previous:
+            require((target, base) == previous, REPLAY, 'Incorrect pending predecessor')
+        else:
+            target_tip = commit(repo, 'refs/heads/' + target)
+            require(target_tip, REPLAY, 'Missing target')
+            first_parent_suffix(repo, base, target_tip)
+        previous = name, tip
+        if unit['composite']:
+            children.update(child['id'] for child in unit['active'])
+            old = delivery_commits(field(prior['body'], 'commits'), name)[-1]
+            head = heads.get(('.', name), old)
+            if head != old:
+                require(commit(repo, head + '^') == old, REPLAY, 'Wrong original delivery head')
+                metadata_suffix(repo, old, head, paths)
+            require((replay_marker(unit) or '').split(' ')[0] == head, REPLAY, 'Wrong original tip')
+
+    def protected(value: str) -> str:
+        result = []
+        key = None
+        for line in value.splitlines():
+            match = re.match(r'^(?:\[composite\] )?(T-\d+[a-z]?(?:-fix-[a-z0-9-]+)?) \|', line)
+            if match or line.startswith('#'):
+                key = match[1] if match else None
+            if key in changed and re.match(r'^  (base_branch|base_commit|commits|restack_delivery):', line):
+                continue
+            if key in children and SUPERSEDED.search(line):
+                line = SUPERSEDED.sub('', line).rstrip('; ')
+                if line in ('', '  notes:'):
+                    continue
+            if key in changed and re.search(r'restack \d{4}-\d\d-\d\d: prior hashes superseded$', line):
+                line = line.rsplit('restack ', 1)[0].rstrip('; ')
+                if line in ('', '  notes:'):
+                    continue
+            result.append(line)
+        return '\n'.join(result)
+
+    require(changed and protected(original) == protected(pending), REPLAY, 'Pending delta changed protected state')
+    return replay_subject(repo, task, branch, marker, pending)
+
+
+def replay_subject(repo: Path, task: Path, branch: str, marker: str, state: str) -> str:
     matches = [unit for unit in replay_units(task, state) if field(unit['body'], 'branch') == branch]
     require(len(matches) == 1 and marker and replay_marker(matches[0]) == marker, REPLAY, 'Marker mismatch')
-    _, base, tip = marker.split()
-    require(commit(repo, 'refs/heads/' + valid_branch(repo, branch)) == tip
+    old, base, tip = marker.split()
+    reviewed = field(matches[0]['body'], 'validated_tip')
+    if old != reviewed:
+        paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
+        require(commit(repo, old) == old, REPLAY, 'Unverified previous tip')
+        metadata_suffix(repo, reviewed, old, paths)
+    require(not git(repo, 'rev-list', '--merges', base + '..' + tip)
+            and commit(repo, 'refs/heads/' + valid_branch(repo, branch)) == tip
             and first_parent_suffix(repo, base, tip) == delivery_commits(field(matches[0]['body'], 'commits'), branch)
             and not dirty_paths(repo), REPLAY, 'Replay checkout changed')
     items = blocks(state)
@@ -2222,13 +2305,18 @@ def replay_publication(repo: Path, task: Path, journal: dict, receipt: dict,
                 and journal['order'] == [entry['branch'] for entry in receipt['stack']], REPLAY, 'Journal mismatch')
         planned, base = journal['target']['branch'], journal['target']['sha']
         first_parent_suffix(repo, base, commit(repo, 'refs/heads/' + valid_branch(repo, planned)) or '')
-        units = replay_units(task, state)[-len(receipt['stack']):]
+        stack = replay_units(task, state)
+        units = stack[-len(receipt['stack']):]
+        prior_branch = (field(stack[-len(units)-1]['body'], 'branch')
+                        if len(stack) > len(units) else planned)
         actions = {}
         for unit, entry in zip(units, receipt['stack']):
             branch, tip = entry['branch'], entry['tip']
             row = journal['branches'][branch]
             old, stage = row['expected_remote_tip'], row['publication_stage']
             require(SHA.fullmatch(row['original_base_commit']) and SHA.fullmatch(row['original_tip'])
+                    and commit(repo, row['original_tip']) == row['original_tip']
+                    and first_parent_suffix(repo, row['original_base_commit'], row['original_tip'])
                     and old in ('absent', row['original_tip'])
                     and first_parent_suffix(repo, base, tip)
                     == delivery_commits(field(unit['body'], 'commits'), branch)
@@ -2243,13 +2331,23 @@ def replay_publication(repo: Path, task: Path, journal: dict, receipt: dict,
                     and stage in ('pending', 'push-intent', 'pushed', 'complete'), REPLAY, 'Branch mismatch')
             if branch in reviews:
                 marker = reviews[branch]['restack_delivery']
+                original = first_parent_suffix(repo, row['original_base_commit'], row['original_tip'])
+                merges = [field(child['body'], 'merge_commit') for child in unit['active']]
+                require([sha for sha in original if sha in merges] == merges, REPLAY, 'Incorrect original merge range')
+                first_base = field(unit['active'][0]['body'], 'base_commit')
+                paths = metadata_scope(repo, task, repo / (field(state, 'spec_path', top=True) or ''), repo, [])
+                metadata_suffix(repo, row['original_base_commit'], first_base, paths)
                 require(marker.split()[0] == row['original_tip'] and
                         row['integration_binding'] == reviews[branch]['integration_binding']
                         == replay_binding(repo, task, branch, marker), REPLAY, 'Subject mismatch')
             current = refs[branch]
             changing = False
-            if url is not None:
+            observed = [pull for pull in pulls if pull['head_ref'] == branch and pull['state'] == 'OPEN']
+            if url is None:
+                require(not observed, REPLAY, 'Unrecorded open PR for ' + branch)
+            else:
                 matches = [pull for pull in pulls if pull['url'] == url]
+                require(observed == matches, REPLAY, 'Unrecorded or ambiguous PR')
                 require(PR_URL.fullmatch(url) and len(matches) == 1, REPLAY, 'Ambiguous PR')
                 pull = matches[0]
                 require(pull['state'] == 'OPEN' and pull['head_ref'] == branch and pull['repository'] == str(repo)
@@ -2257,6 +2355,8 @@ def replay_publication(repo: Path, task: Path, journal: dict, receipt: dict,
                 changing = pull['base_ref'] != planned
                 require(not changing or pull['draft'], 'ready-pr-base-change',
                         f"ready-pr-base-change {url} {pull['base_ref']} -> {planned}")
+                require(not changing or pull['base_ref'] == row.get('prior_base', prior_branch),
+                        REPLAY, 'Draft base changed since capture')
                 require(pull['head_sha'] == current or (stage == 'push-intent' and current == tip
                         and pull['head_sha'] == old), REPLAY, 'PR head changed')
             if stage == 'push-intent' and current == tip:
@@ -2268,7 +2368,8 @@ def replay_publication(repo: Path, task: Path, journal: dict, receipt: dict,
                 require(current == tip and (not changing or stage == 'pushed'), REPLAY, 'Published ref changed')
                 action = 'retarget' if changing else 'complete'
             actions[branch] = action
-            planned, base = branch, tip
+            prior_branch = planned = branch
+            base = tip
         return actions
     except (KeyError, TypeError, ValueError, Refusal) as error:
         if isinstance(error, Refusal) and error.check in ('ready-pr-base-change', 'replay-publication-not-authorized'):
