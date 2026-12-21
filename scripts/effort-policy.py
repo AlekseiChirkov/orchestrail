@@ -12,6 +12,7 @@ import math
 import os
 import re
 import stat
+from collections import Counter
 
 LIMIT = 1048576
 DEFAULT = "harness-default"
@@ -393,8 +394,16 @@ session-unknown session-parameter-absent session-value-absent
 """.split()
 
 
-def pinned_evidence(ref, key):
-    raw = snapshot(ref[key])
+def pinned_evidence(ref, key, shared):
+    path = ref[key]
+    if path not in shared:
+        raw = snapshot(path)
+    else:
+        # Preserve an unsuccessful first read as unavailable for this whole decision.
+        if shared[path] is Ellipsis:
+            shared[path] = None
+            shared[path] = snapshot(path)
+        raw = shared[path]
     require(digest(raw) == ref[key + "_sha256"])
     obj = parse(raw)
     require(isinstance(obj, dict) and "schema_version" in obj)
@@ -438,7 +447,7 @@ def qualified_roles(manifest, name, matched, effort):
     return models
 
 
-def verifies_qualification(rule, req):
+def verifies_qualification(rule, req, shared):
     # Only Claude has a golden-run adapter. A policy pin cannot add another one.
     identity = req.get("default_model", req["model"])
     if req["harness"] != "claude" or not identity.startswith("anthropic/"):
@@ -447,8 +456,8 @@ def verifies_qualification(rule, req):
     baseline, candidate = ref["baseline"], ref["candidate"]
     try:
         require(baseline != candidate)
-        report = pinned_evidence(ref, "report")
-        manifest = pinned_evidence(ref, "manifest")
+        report = pinned_evidence(ref, "report", shared)
+        manifest = pinned_evidence(ref, "manifest", shared)
         verify_comparison(report, manifest, baseline, candidate)
         matched = rule["match"]["roles"]
         before = qualified_roles(manifest, baseline, matched, "session-default")
@@ -490,7 +499,9 @@ def choose_target(req, targets, order, base, reasons):
         reasons.append("owner-raise")
         return value, "policy-target"
     references = [t for t in targets if "qualification" in t]
-    if any(verifies_qualification(t, req) for t in references):
+    paths = Counter(t["qualification"][key] for t in references for key in ("report", "manifest"))
+    shared = {path: Ellipsis for path, count in paths.items() if count > 1}
+    if any(verifies_qualification(t, req, shared) for t in references):
         reasons.append("rule-qualified")
         return value, "policy-target"
     reasons.append("qualification-invalid" if references else "rule-unqualified")
