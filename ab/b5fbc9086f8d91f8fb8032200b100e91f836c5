@@ -1,0 +1,23 @@
+.ai/adr/0055-task-018-effort-policy.md
+  s_65cbc7822b0ec3::t_d72dd0d4ffeda5 5,14,25-29,35-38,42,45-71
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_90d8cde775b98a 67
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_9fdc7fcb5c1438 716-719
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "abb5fbc9086f8d91f8fb8032200b100e91f836c5",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
