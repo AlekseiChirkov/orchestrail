@@ -1,0 +1,19 @@
+scripts/check-effort-policy.py
+  s_4389845cfabf17::t_ce4015acc26723 199-412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5598f9aa54f5207318d97731ce9343f859a11a3",
+  "prompts": {},
+  "sessions": {
+    "s_4389845cfabf17": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59fcd8c2-7275-4b3c-9bff-57e872f761c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
