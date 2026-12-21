@@ -167,4 +167,12 @@ done
 check separate_replay_receipt contains "$workflow" 'replay_verification'
 check local_review contains "$workflow" 'replay-publication-not-authorized'
 check historical_review contains "$(<workflows/composite-validation.md)" 'restack_delivery:'
+pending_review() {
+    local replay=${restack#*'## Step 2 — Replay'}
+    replay=${replay%%'## Step 3 — Publish'*}
+    [[ $replay == *'pending_replay_binding'* && $replay == *'before applying any tracked state delta'* &&
+       $replay != *'the journal, apply completed-branch state deltas'* &&
+       $replay != *'then apply them to'* && $replay != *'Apply final state deltas'* ]]
+}
+check review_before_tracked_deltas pending_review
 exit "$((failures > 0))"

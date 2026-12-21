@@ -262,6 +262,76 @@ class PermanentDelivery(unittest.TestCase):
         f.put_evidence(pull_requests=[dict(self.open[0], head_sha=later), self.open[1]])
         self.assertEqual('blocked', f.call('pre-review')['status'])
 
+    def test_replay_metadata_successor(self) -> None:
+        import finalization_evidence as reader
+        from inspect import signature
+        f = self.fixture
+        self.git('checkout', 'feat/delivery')
+        self.git('add', '-f', str(f.task / 'state-archive.md'))
+        self.git('commit', '-m', 'docs: retain review history')
+        metadata = self.git('rev-parse', 'HEAD')
+        heads = [dict(repository='.', branch='feat/delivery', head_sha=metadata)]
+        evidence = dict(delivery_heads=heads)
+        args = [evidence] if 'evidence' in signature(reader.replay_preflight).parameters else []
+        try:
+            self.assertEqual(list(self.heads), reader.replay_preflight(f.repo, f.task, *args))
+        except reader.Refusal as error:
+            self.fail(f'Verified metadata successor rejected: {error}')
+        with self.assertRaises(reader.Refusal):
+            reader.replay_preflight(f.repo, f.task)
+        heads[0]['head_sha'] = self.tips[0]
+        with self.assertRaises(reader.Refusal):
+            reader.replay_preflight(f.repo, f.task, evidence)
+
+    def test_replay_drift(self) -> None:
+        import finalization_evidence as reader
+        base, tip = self.replay()
+        f, branch, old = self.fixture, 'feat/next', self.merges[-1]
+        row = dict(original_tip=old, original_base_commit=f.tip, replayed_tip=tip, expected_remote_tip=old,
+                   pr_url=self.open[1]['url'], planned_base='main', prior_base='feat/delivery',
+                   publication_stage='push-intent', integration_binding=self.row['integration_binding'])
+        journal = dict(schema_version=1, task_path=str(f.task), repository_common_dir=str(f.repo / '.git'),
+                       order=[branch], branches={branch: row}, target=dict(branch='main', sha=base),
+                       publication_authorized=True)
+        live = dict(self.open[1], draft=True)
+        def action(remote=old):
+            return reader.replay_publication(f.repo, f.task, journal, self.receipt, {branch: remote}, [live])[branch]
+        self.assertEqual('push', action())
+        with self.subTest(case='contradictory original base'):
+            row.update(original_base_commit=tip)
+            with self.assertRaises(reader.Refusal):
+                action()
+        row.update(original_base_commit=f.tip, publication_stage='pushed')
+        live.update(head_sha=tip, base_ref='feat/unrelated')
+        with self.subTest(case='draft retarget drift'), self.assertRaises(reader.Refusal):
+            action(tip)
+        row.update(publication_stage='push-intent', pr_url=None)
+        self.path.write_text(self.current.replace(live['url'], 'none'))
+        live.update(head_sha=old, draft=False, base_ref='feat/delivery')
+        with self.subTest(case='unrecorded matching head'), self.assertRaises(reader.Refusal):
+            action()
+        marker = self.row['restack_delivery']
+        for sha in (base, f.base):
+            wrong = marker.replace(old, sha)
+            self.path.write_text(self.current.replace(marker, wrong))
+            with self.subTest(case='contradictory old tip', sha=sha), self.assertRaises(reader.Refusal):
+                reader.replay_binding(f.repo, f.task, branch, wrong)
+
+    def test_replay_pending_review(self) -> None:
+        import finalization_evidence as reader
+        self.replay()
+        f = self.fixture
+        self.path.write_text(self.state)
+        before = self.path.read_bytes()
+        verify = getattr(reader, 'pending_replay_binding', None)
+        self.assertTrue(callable(verify), 'missing pending_replay_binding')
+        marker = self.row['restack_delivery']
+        self.assertEqual(self.row['integration_binding'],
+                         verify(f.repo, f.task, 'feat/next', marker, self.current))
+        with self.assertRaises(reader.Refusal):
+            verify(f.repo, f.task, 'feat/next', marker, self.current.replace('target_files: b', 'target_files: z'))
+        self.assertEqual(before, self.path.read_bytes())
+
     def test_replay_preflight(self) -> None:
         import finalization_evidence as reader
         f, git = self.fixture, self.git
