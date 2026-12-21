@@ -8,7 +8,8 @@ load: on-demand
 These formats are the contract between all workflows. Do not rename, reformat, or extend them without updating every workflow that reads them.
 
 **Top-level task `state.md`:**
-
+branch_model: per-leaf | per-composite
+A missing `branch_model:` reads as `per-leaf` when any block records `branch:`. Otherwise leave it unselected until `/spec-run` Step 3 writes it once after `flow:`. Manual runs omit it.
 
 `flow:` is a top-of-file field (alongside `spec_path:`), set during Discovery by `/discovery-analyze` and defaulting to `full`. It selects the tier — see `contract-flow-tiers → ## Flow tiers (quick | full)` and the `contract-quick-flow` rule. `## Phases` uses the same format in both tiers. Finalization is additive: a missing `finalization:` marker means `not-started` for every reader and never invalidates prior Validation. Multi-phase fields (`active_phase:`, `spec_phase_count:`) keep their existing position after `spec_path:`.
 
@@ -21,7 +22,7 @@ The five git fields are written only when the task runs under `/spec-run` (see t
 `contract-orchestration` and `contract-git-flow` rules). They are absent in ordinary manual runs, and readers
 must not require them. `repo:` is written with them, at branch creation, only in a
 multi-repository run (`contract-git-repositories → ## Multi-repository runs`); a block without it belongs to
-the single repository of its task. `base_commit` is written once, at branch creation, and never
+the single repository of its task. `base_commit` is written once, at branch creation, and only replaced by verified replay, never
 recomputed — it is the only input that lets `/restack` replay a branch after its parent was
 squash-merged.
 

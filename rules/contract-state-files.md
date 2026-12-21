@@ -21,7 +21,7 @@ The following sections are contracts read by orchestrators and must never be rem
 - `## Repositories` (multi-repository `/spec-run` only — the declared repository set and
   `cross_repo_dependencies:`; canonical definition: `contract-phases → ## Canonical Status Formats`)
 - `## Subtask Progress`, including the `repo:` field and the git fields `branch:` … `pr:` of
-  orchestrated leaf blocks
+  orchestrated leaf and composite blocks, `validated_tip:`, `restack_delivery:`, `merge_commit:`, `merge_base:`, `tdd: command` and dated restack notes
 - `state_receipts:` lines in `## Subtask Progress` blocks — tool-managed operation receipts written
   only by `scripts/state-tool.py`; never removed, edited, merged or summarized (canonical
   definition: `contract-phases → ## Canonical Status Formats`)
@@ -48,7 +48,7 @@ The following sections are contracts read by orchestrators and must never be rem
   answered; no other workflow may remove or summarize them)
 - Top-of-file lines that must never be removed or modified:
   - `spec_path:` — current-location pointer to the original spec; only verified Finalization relocation may change its path
-  - `flow:` — the tier selector (`quick` | `full`) set during Discovery
+  - `flow:` — the tier selector (`quick` | `full`) set during Discovery, and `branch_model:` once selected
   - `active_phase:` — active spec phase number (multi-phase only)
   - `spec_phase_count:` — total number of spec phases (multi-phase only)
 

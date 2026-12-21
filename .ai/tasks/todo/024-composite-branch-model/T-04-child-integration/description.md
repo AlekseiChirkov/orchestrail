@@ -1,0 +1,41 @@
+## Goal
+Wire worker receipts and tracked commits. Integrate reviewed children and rerun merged commands. Reconcile stopped independent reviews and siblings. Publish only the verified unit.
+
+## Context
+- Dependencies: T-03. Apply the reviewed source specification and the contract for sequential integration.
+- Exclusive resources: none
+- Constraints: Preserve old tasks and existing refusal paths. Keep writes with the root and use disposable Git fixtures.
+- Purpose: Verify sequential integration independently before advancing the stack.
+
+## Scope
+- **In scope:** Wire worker receipts and tracked commits. Integrate reviewed children and rerun merged commands. Reconcile stopped independent reviews and siblings. Publish only the verified unit. Include necessary companion modules and fixtures within this boundary.
+- **Out of scope:** Parallel scheduling, live fixture publication and branch migration.
+- **Target files:** workflows/spec-run.md, workflows/atomic-validation-close.md, workflows/atomic-execution-tests.md, workflows/composite-validation.md, rules/contract-git-publication.md, rules/contract-git-commits.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, scripts/check-composite-run.py, scripts/check-composite-branch-model.sh
+
+## Steps
+1. Wire worker receipts and tracked commits.
+2. Integrate reviewed children and rerun merged commands.
+3. Reconcile stopped independent reviews and siblings.
+4. Publish only the verified unit.
+
+## Acceptance Criteria
+- Verify sequential integration for the assigned scenarios and interface obligations below. (covers: AC-05, AC-08, AC-12, AC-19, AC-27, AC-29, AC-34, AC-36, AC-37, AC-48, AC-50, AC-52, interface:stack-order, interface:child-attempt, interface:integrated-subject)
+
+## Test Plan
+- **Level:** contract, integration
+- **Scenarios:**
+  - AC-05 (REQ-08, REQ-33) [C] Given the changed files, then `rules/contract-git-publication.md` contains "Only composite branches and top-level leaf branches are pushed; child branches are never pushed." and "A composite gets one draft pull request whose base is the previous top-level stack branch." and a fenced composite PR-body example under `## Pull requests` with one stack-position line and one section per child naming its test level and `test:` commit, in which no `T-` is followed by a digit; and `workflows/spec-run.md` contains "Reuse the pull request recorded in the composite block's `pr:`."
+  - AC-08 (REQ-12, REQ-40) [C] Given the changed files, then `workflows/atomic-validation-close.md` contains "In a `per-composite` task, return `composite-ready: <composite id>` instead of invoking `/composite-validation`."; `workflows/spec-run.md` contains "On `composite-ready`, dispatch one fresh validation agent on the composite branch to run `/composite-validation` once for the composite tip."; and `workflows/composite-validation.md` contains "git diff --name-only <composite base_commit>..<composite tip> -- .".
+  - AC-12 (REQ-41) [C] Given the changed `workflows/spec-run.md`, then it contains "On a child branch, commit `test:` before the implementation commit for `red` and `pinned`, make one implementation commit for `n-a`, and keep the `pre-TDD task, TDD step skipped` note for a legacy in-progress block."
+  - AC-19 (REQ-12) [C] Given the changed workflows, then `workflows/spec-run.md` contains "Composite validation runs once per composite tip." and "A composite reaches `reviewed` only when every child's latest attempt is `accepted` or `cleaned` and composite validation passed on its tip.", and its `## Step 5` section is byte-identical to that section at the delivery's base commit on `main` (the commit the delivery's first branch is cut from).
+  - AC-27 (REQ-43) [C] Given the changed `rules/contract-git-commits.md`, then `## Commits` contains "Commit pending tracked task records as `chore: update task records` on the child branch before switching to its composite branch, and write no tracked task record until the merge commit exists.", "Commit them on the composite branch after recording an accepted integration and before cutting the next child branch or dispatching composite validation.", "Commit them on the composite branch after applying the composite validation deltas." and "The switch that cuts the next stack branch makes no record commit."
+  - AC-29 (REQ-46) [C] Given the changed files, then `workflows/atomic-execution-tests.md` contains "Report the exact command that observed the `red` or `pinned` result." and `workflows/spec-run.md` contains `tdd: command — <command>`.
+  - AC-34 (REQ-16, REQ-51, REQ-43) [C][H] Given the changed `workflows/spec-run.md`, then it contains "Run a composite's children one at a time in the stack order.", "Stop the run when a child's atomic validation returns NEEDS WORK, its `/atomic-execution-tests` reports `atomic-tests: failed`, or the child is blocked." and the four sentences of AC-27, and "The next stack branch starts from the composite tip that is pushed." [H] A plan with two ordinary composite children and an external prerequisite follows the projected topological order, preserving the Execution Strategy tie order. A leaf order `A1 → X → A2` with A1/A2 children of A yields `unsupported-stack-order` and selects `per-leaf` for a fresh run. The same projection cycle on a recorded `per-composite` stops without ref or journal writes.
+  - AC-36 (REQ-53) [C] Given the changed `workflows/spec-run.md`, then, in a passage conditioned on spec 014's `packet` command, it contains `--role implementer`, `--role validator`, `--base-commit` and "When `packet` exits non-zero, dispatch without a packet."
+  - AC-37 (REQ-54) [C] Given the changed `workflows/spec-run.md`, then it contains "Only when the repair policy is active, run the repair loop on a child's NEEDS WORK; never repair a `merged`, `accepted` or `cleaned` attempt; an accepted repair sets the attempt `validated`." and "Without the repair policy, NEEDS WORK stops the run."
+  - AC-48 (REQ-43) [H] Given a disposable repository that tracks `.ai/` with a task `state.md`, when two children are driven through the C-2 forms and the REQ-43 record points (child records committed before each switch, composite records committed after each accepted integration), then no `git switch` or `git merge` is refused or conflicts, each merge changes `state.md` on one side only, and the final `state.md` lists each child's commits including its record commit and its `merge_commit:`; and given a merge conflict stop instead, the stop's `blocker:` is committed (point (d)), `git status --porcelain` is empty after the stop, and a switch to the child branch succeeds; and when the owner then commits the cleared `blocker:` on the composite branch and merges the composite tip into the child branch, the REQ-64 second merge succeeds without a conflict in `state.md`; and after a REQ-51 stop and a resume, the point (d) record commit's SHA is listed in the child block's `commits:` and the attempt's `pending_commits` is empty. Given an interruption after a tracked state delta but before its record commit, resume reports dirty paths and the journal checkpoint without changing them. After the owner restores the proven checkpoint or explicitly attests the exact metadata-only SHA and paths, resume records the intended data once. An unrelated dirty tracked file stops even alongside a task record.
+  - AC-50 (REQ-67) [C] Given the changed workflows, then `workflows/spec-run.md` contains "A fix sibling runs as the next child; composite validation then runs again on the new composite tip."
+  - AC-52 (REQ-12, REQ-13) [H] A tracked product path under `.ai/` and a net-reverted active target both enter review. Interrupt after child close and during a stopped composite check. Verify receipt reuse, no duplicate merge or child dispatch, and refusal on conflicting postimages on both checkpoint routes.
+  - stack-order — Ordered units have one permanent owner per leaf and retain explicit internal dependencies.
+  - child-attempt — The task-bound journal ties each temporary ref to one attempt, expected tip, merge parents, tree and checked outcome.
+  - integrated-subject — The review binds the active child set, base and selected paths to a verified combined tip with metadata-only successors.
