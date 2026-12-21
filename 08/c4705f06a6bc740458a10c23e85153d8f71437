@@ -1,0 +1,27 @@
+scripts/check-context-pack.py
+  s_65cbc7822b0ec3::t_9897408ec788b8 2401
+scripts/composite_review.py
+  s_65cbc7822b0ec3::t_ed1ae5046dcf8a 5-7,11,93-131
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_240f937fcb49f8 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_0bfe56d85e2eb2 3633,3655,4936
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_b51f24a8caf85a 285-290,741-744,1093-1098,1154,1160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08c4705f06a6bc740458a10c23e85153d8f71437",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
