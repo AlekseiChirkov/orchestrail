@@ -34,7 +34,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
-- [Sequential composite delivery](../tasks/todo/024-composite-branch-model/state.md) | completed: 2026-12-21 | note: verified permanent branches, child recovery, replay and cleanup. Integration pending.
+- [Sequential composite delivery](../tasks/completed/024-composite-branch-model/state.md) | completed: 2026-12-21 | note: verified permanent branches, child recovery, replay and cleanup. Integrated at d260d52b. Recovery pack verified and all eight task branches cleaned up.
 
 - [Economical decomposition](../tasks/completed/020-cost-aware-decomposition/state.md) | completed: 2026-12-20 | note: full plan verification and observed overhead integrated into main at f32230f5 and verified.
 

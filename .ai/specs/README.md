@@ -143,7 +143,7 @@ script names in historical context identify their earlier locations.
 | 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Render metadata without inlining optional context |
 | 16 | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | Split from 21 on 2026-11-16: installer, ownership records, neutral core and profiles |
 | 17 | [023 — public readiness](023-open-source-readiness.md) | 002, 012, 021, 022 | Accurate docs; license/release remain explicit owner actions |
-| Validated | [024 — composite branch model](024-composite-branch-model.md) | 011, 012, 003, 004, 006, 017 (014, 019 when delivered) | Split from 23 on 2026-11-16: one branch per composite, sequential children on temporary branches |
+| Delivered | [024 — composite branch model](completed/024-composite-branch-model.md) | 011, 012, 003, 004, 006, 017 (014, 019 when delivered) | Split from 23 on 2026-11-16: one branch per composite, sequential children on temporary branches |
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated; task archival remains separate |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
@@ -191,7 +191,7 @@ is recorded in ADR-0023.
 | 19 | 021 | [generated-reference-docs](021-generated-reference-docs.md) |
 | 20 | 022 | [public-installer-and-profiles](022-public-installer-and-profiles.md) |
 | 21 | 023 | [open-source-readiness](023-open-source-readiness.md) |
-| 22 | 024 | [composite-branch-model](024-composite-branch-model.md) |
+| 22 | 024 | [composite-branch-model](completed/024-composite-branch-model.md) |
 | 24 | 025 | [task-finalization](completed/025-task-finalization.md) |
 | 25 | 026 | [spec-driven-pr-review](completed/026-spec-driven-pr-review.md) |
 | 26 | 027 | [parallel-execution-program](027-parallel-execution-program.md) |

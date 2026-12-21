@@ -1,4 +1,4 @@
-spec_path: .ai/specs/024-composite-branch-model.md
+spec_path: .ai/specs/completed/024-composite-branch-model.md
 contract_version: 0.9.0
 flow: full
 
@@ -6,7 +6,7 @@ flow: full
 - discovery: complete
 - execution: complete
 - validation: complete
-- finalization: not-started
+- finalization: complete
 
 ## Task Analysis
 → archived to state-archive.md

@@ -65,10 +65,10 @@ The historical snapshot is `a91f627abecc5044f4e7ad29138c807f7b0d8da7` (2026-12-0
   permanent delivery branches when children are integrated and their refs disappear.
 - ADR-0009 Decision 4 supplies the per-composite branch and PR decision. The canonical names
   in this specification follow the delivered naming migration documented in the
-  [migration map](../../docs/audits/2026-11-25-rule-migration-map.md) and
-  [completed spec 011](completed/011-model-only-harnesses-and-rule-naming.md). The delivered
-  [golden suite](completed/012-golden-run-tests.md) provides the compatibility fixture and
-  structural checks. [Spec 027](027-parallel-execution-program.md) owns parallel admission and
+  [migration map](../../../docs/audits/2026-11-25-rule-migration-map.md) and
+  [completed spec 011](011-model-only-harnesses-and-rule-naming.md). The delivered
+  [golden suite](012-golden-run-tests.md) provides the compatibility fixture and
+  structural checks. [Spec 027](../027-parallel-execution-program.md) owns parallel admission and
   its Git and checkout paths. This specification owns the sequential, single-repository
   composite delivery path, including when that baseline is selected.
 
