@@ -86,6 +86,173 @@ T-02a | Next | atomic-tests: green | atomic-execution: complete | atomic-validat
                          [(a['kind'], a['branch'], a['expected_tip']) for a in plans[0]])
 
 
+class PermanentDelivery(unittest.TestCase):
+    """Two permanent branches, two independently committed temporary children."""
+
+    def setUp(self) -> None:
+        import finalization_evidence as reader
+        f = self.fixture = runpy.run_path(str(SCRIPTS / 'check-finalization-workflow.py'))['WorkflowBehavior']()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        git = self.git = lambda *args: f.git(f.repo, *args)
+        git('checkout', '-b', 'feat/next', f.tip)
+        self.merges, self.tips = [], []
+        children = ''
+        for name in ('a', 'b'):
+            base = git('rev-parse', 'HEAD')
+            git('checkout', '--detach')
+            commits = []
+            for file, kind in [('test-' + name, 'test'), (name, 'feat')]:
+                (f.repo / file).write_text(file + '\n')
+                git('add', file)
+                git('commit', '-m', kind + ': deliver ' + name)
+                commits.append(git('rev-parse', 'HEAD'))
+            self.tips.append(commits[-1])
+            git('checkout', 'feat/next')
+            git('merge', '--no-ff', commits[-1], '-m', 'merge: accept ' + name)
+            self.merges.append(git('rev-parse', 'HEAD'))
+            children += f'''T-02{name} | Child | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  target_files: {name}, test-{name}
+  blocker: none
+  branch: feat/{name}
+  base_branch: feat/next
+  base_commit: {base}
+  commits: {', '.join(commits)}
+  merge_base: {base}
+  merge_commit: {self.merges[-1]}
+  pr: none
+'''
+        first, second = f.STACK_PULL_REQUESTS[:2]
+        f.write_state(extra=f'''  pr: {first}
+[composite] T-02 | Bundle | rollup: done | integration-validation: complete
+  children: T-02a, T-02b
+  blocker: none
+  notes: integration validation passed
+  branch: feat/next
+  base_branch: feat/delivery
+  base_commit: {f.tip}
+  commits: {', '.join(self.merges)}
+  validated_tip: {self.merges[-1]}
+  pr: {second}
+''' + children)
+        with (f.task / 'plan.md').open('a') as stream:
+            stream.write('| T-02 | Bundle | T-01 | reviewed |\n| T-02a | A | — | reviewed |\n'
+                         '| T-02b | B | T-02a | reviewed |\n')
+        f.record_verification(self.merges[-1])
+        self.path = f.task / 'state.md'
+        state = self.path.read_text().replace('flow: full', 'flow: full\nbranch_model: per-composite')
+        items = {item['id']: item for item in reader.blocks(state)}
+        binding, _ = reader.composite_subject(f.repo, f.task, state, items['T-02'], items, set())
+        self.state = state.replace('integration validation passed', binding)
+        self.path.write_text(self.state)
+        remote = f.repo / '.git/origin.git'
+        git('init', '--bare', '-b', 'main', str(remote))
+        git('remote', 'add', 'origin', str(remote))
+        git('push', 'origin', 'main', 'feat/delivery', 'feat/next')
+        self.heads = {'feat/delivery': f.tip, 'feat/next': self.merges[-1]}
+        self.open = [f.stack_receipt(i, sha, None, 'OPEN') for i, sha in enumerate(self.heads.values())]
+        f.put_evidence(pull_requests=self.open)
+
+    def ready(self, command='pre-review'):
+        result = self.fixture.call(command)
+        self.assertEqual('ready', result['status'], result.get('failures'))
+        return result
+
+    def test_permanent_readiness_and_cleanup(self) -> None:
+        f = self.fixture
+        for retained in (False, True):
+            if retained:
+                self.git('branch', 'feat/a', self.tips[0])
+            candidates = self.ready()['repositories'][0]['candidates']
+            self.assertEqual(list(zip(self.heads, f.STACK_PULL_REQUESTS[:2])),
+                             [(c['branch'], c['pr']) for c in candidates])
+            self.assertEqual(self.merges, candidates[1]['original_commits'])
+            self.assertEqual(['T-02a', 'T-02b'], [m['leaf'] for m in candidates[1]['members']])
+        self.git('checkout', 'main')
+        merge = f.integrate(self.merges[-1])
+        self.git('push', 'origin', 'main')
+        merged = [f.stack_receipt(i, sha, merge) for i, sha in enumerate(self.heads.values())]
+        for command, pulls, attestations in [('inspect', merged, [f.final_verification_receipt()]),
+                                             ('pre-review', self.open, [])]:
+            f.put_evidence(pull_requests=pulls, attestations=attestations)
+            if command == 'inspect':
+                self.assertEqual([(kind, branch) for kind in ('remote-delete', 'local-delete')
+                                  for branch in self.heads],
+                                 [(a['kind'], a['branch']) for a in self.ready(command)['actions']])
+            for old, new in [(self.merges[0] + ', ', ''), (self.tips[0], self.tips[1]),
+                             ('validated_tip: ' + self.merges[-1], 'validated_tip: ' + self.merges[0]),
+                             ('pr: none', 'pr: ' + f.STACK_PULL_REQUESTS[2])]:
+                self.path.write_text(self.state.replace(old, new, 1))
+                result = f.call(command)
+                self.assertEqual('blocked', result['status'], (command, old))
+                self.assertFalse(result.get('actions'))
+            self.path.write_text(self.state)
+            for changed, heads in [({'head_sha': f.tip}, []), ({'base_ref': 'feat/unrelated'}, []),
+                                   ({}, [dict(repository='.', branch='feat/a', head_sha=self.tips[0])])]:
+                f.put_evidence(pull_requests=[pulls[0], dict(pulls[1], **changed)],
+                               attestations=attestations, delivery_heads=heads)
+                result = f.call(command)
+                self.assertEqual('blocked', result['status'], (command, changed, heads))
+                self.assertFalse(result.get('actions'))
+
+    def test_predecessor_metadata(self) -> None:
+        f = self.fixture
+        self.git('checkout', 'feat/delivery')
+        self.git('add', '-f', str(f.task / 'state-archive.md'))
+        self.git('commit', '-m', 'docs: retain review history')
+        metadata = self.git('rev-parse', 'HEAD')
+        self.git('push', 'origin', 'feat/delivery')
+        f.put_evidence(pull_requests=[dict(self.open[0], head_sha=metadata), self.open[1]],
+                       delivery_heads=[dict(repository='.', branch='feat/delivery', head_sha=metadata)])
+        self.ready()
+        unrelated = self.git('commit-tree', 'HEAD^{tree}', '-m', 'feat: unrelated root')
+        self.path.write_text(self.state.replace('base_commit: ' + f.tip, 'base_commit: ' + unrelated, 1))
+        self.assertEqual('blocked', f.call('pre-review')['status'])
+        (f.repo / 'new').write_text('later product\n')
+        self.git('add', 'new')
+        self.git('commit', '-m', 'feat: extend delivery')
+        later = self.git('rev-parse', 'HEAD')
+        self.git('push', 'origin', 'feat/delivery')
+        self.path.write_text(self.state.replace(f.tip + ' feat: deliver product',
+                                                ', '.join((f.tip, metadata, later))))
+        f.put_evidence(pull_requests=[dict(self.open[0], head_sha=later), self.open[1]])
+        self.assertEqual('blocked', f.call('pre-review')['status'])
+
+    def test_owned_testing_membership(self) -> None:
+        from delivery_git import Pull, freeze
+        from dataclasses import asdict
+        from delivery_state import Blocked, record_digest
+        from testing_candidate import prerequisites, prefix
+        f = self.fixture
+        stack = freeze(f.repo, 'fixture-org/product', 'main', [
+            (Pull('fixture-org/product', 201 + i, row['base_ref'], row['head_ref'],
+                  row['head_sha'], 'open', False), point)
+            for i, (row, point) in enumerate(zip(self.open, [f.base, f.tip]))])
+        members = [{'leaf': 'T-02a'}, {'leaf': 'T-02b'}]
+        candidates = [dict(branch='feat/delivery', members=[{'leaf': 'T-01'}]),
+                      dict(branch='feat/next', members=members)]
+        readiness = dict(repositories=[dict(candidates=candidates)])
+        try:
+            positions = prerequisites(f.task, readiness, stack)
+        except Blocked as error:
+            self.fail(str(error))
+        self.assertEqual({'T-01': [0], 'T-02': [1], 'T-02a': [1], 'T-02b': [1]}, positions)
+        entries = list(map(asdict, stack))
+        inventory = dict(evidence=dict.fromkeys(positions), stack=record_digest(dict(entries=entries)))
+        entries[1]['pull']['head'] = self.merges[0]
+        record = dict(testing_inventory=inventory, testing_methods=dict.fromkeys(positions),
+                      receipts=[dict(stage='development', evidence=dict(stack=entries))])
+        with self.assertRaisesRegex(Blocked, 'accepted stack'):
+            prefix(None, record, None)
+        for invalid in (members[:1], members + members[:1], None):
+            if invalid is None:
+                del candidates[1]['members']
+            else:
+                candidates[1]['members'] = invalid
+            with self.assertRaises(Blocked):
+                prerequisites(f.task, readiness, stack)
+
+
 class StackOrder(unittest.TestCase):
     PLAN = """## Subtasks
 | ID | Type | Depends On | Status |
