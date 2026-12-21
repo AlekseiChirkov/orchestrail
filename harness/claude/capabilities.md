@@ -162,6 +162,18 @@ state: unknown
 
 Limitations: Verify the active host before delivery.
 
+### sub-agent-effort
+
+name: sub-agent-effort
+state: unknown
+
+Limitations: Spawn support is unverified. A resolved setting cannot establish actual effort.
+
+sub-agent-effort values: none
+sub-agent-effort order: unknown
+sub-agent-effort default: unknown
+sub-agent-effort parameter: unknown
+
 ## Current finalization policy
 
 The receipt verification record preserves its original citation. The current policy is

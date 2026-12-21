@@ -713,3 +713,7 @@ The delivery session binds pre-change, validation and isolated fault observation
 `testing_candidate` freezes obligations for active tasks, shared branches and composites at the first applicable PR. Isolated checkout checks and independent impact reviews gate each publication attempt. Reconciliation compares the actual effect with the sealed proof.
 
 `testing_pilot.Pilot` records private matched trials, assertion observations, per-arm costs, suspensions and independent recovery. The evaluator freezes tasks and execution conditions before intake, retains native artifacts and confirms their identity.
+
+## Worker reasoning effort
+
+The standalone offline resolver in scripts/effort-policy.py validates bounded requests and owner policy, computes a protected baseline and checks invocation-specific support. Lowering requires a pinned qualifying comparison. The mandatory reasoning rules preserve exact provider grants and separate recommendation, request, resolution and actual observations. Protected Effort Inputs accompany provider selections. Effort Decisions and Effort Bindings preserve dispatch and recovery evidence. The standalone check scripts/check-effort-policy.py exercises this contract separately from the frozen validator.

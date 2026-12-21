@@ -16,6 +16,8 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `atomic_filesystem.py` | Provide native no-replace publication and archive operations on Linux and macOS. |
 | `install-hooks.sh` | Install or uninstall owned user hook entries with the adjacent standard-library Python engine. |
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
+| `effort-policy.py` | Check owner policy or resolve one worker request offline. See [Worker reasoning effort](../docs/EFFORT-POLICY.md). |
+| `check-effort-policy.py` | Run standalone offline acceptance checks with `python3 -I scripts/check-effort-policy.py` in a checkout with local `main`. |
 | `validate-contracts.sh` | Check repository-wide workflow contracts. |
 | `validate-task.sh` | Validate one task directory passed as an argument. |
 | `scripts/decomposition.py` | Check a full plan with `verify` or inspect recorded work with `overhead`. Both commands run offline and leave task files unchanged. See [Plan coverage and observed overhead](../docs/USAGE.md#plan-coverage-and-observed-overhead). |

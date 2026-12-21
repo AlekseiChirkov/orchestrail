@@ -6,8 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [Reasoning effort policy](../specs/018-reasoning-effort-policy.md) | in-progress | Sequential worker policy and recovery.
-
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
 
@@ -35,6 +33,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+
+- [Reasoning effort policy](../tasks/todo/018-reasoning-effort-policy/state.md) | completed: 2026-12-21 | note: checked offline policy, qualification and dispatch safeguards. Integration pending.
 
 - [Sequential composite delivery](../tasks/completed/024-composite-branch-model/state.md) | completed: 2026-12-21 | note: verified permanent branches, child recovery, replay and cleanup. Integrated at d260d52b. Recovery pack verified and all eight task branches cleaned up.
 

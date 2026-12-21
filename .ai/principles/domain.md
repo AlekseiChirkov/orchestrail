@@ -22,6 +22,10 @@ appears in a rule.
 | **Load mode** | The `always` or `on-demand` loading requirement. Actual presence in the current context must be established separately. |
 | **Capability** | An operation offered by a harness to shipped workflows. Its record declares state, runtime, date and evidence. At dispatch, verify the actual session tool and permission separately. |
 | **Capability record** | A block in `capabilities.md` that starts with `name:`. |
+| **Reasoning effort** | A harness-specific setting for reasoning at worker launch. Equal labels across harnesses need independent evidence. |
+| **Harness default** | Omit the effort parameter (`harness-default`). The level stays unknown without scoped default evidence. |
+| **Effort policy** | Optional versioned owner rules for worker targets and minimums within dispatch authority. |
+| **Effort decision** | A pre-dispatch record distinguishing requested and resolved effort from actual effort, which remains unknown without independent observation. |
 | **Registry** | The list of physical consumer roots at `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`, written by project setup. |
 | **Active project** | A registered root with at least one task phase `in-progress` or an unreadable task state. |
 | **Active consumer** | An active project counted when a global deployment change is planned. A registered, active source checkout also counts. |

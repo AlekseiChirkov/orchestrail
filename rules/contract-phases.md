@@ -20,19 +20,19 @@ flow: quick | full
 **Leaf:**
 ```
 T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-validation: <status>
-  last_action: <one line — what was done last>
-  target_files: <comma-separated list of files modified, test files included — required, write even if empty>
+  last_action: <latest action, one line>
+  target_files: <required, possibly empty comma-separated modified paths including tests>
   blocker: <none | description of blocker>
-  notes: <key decisions or deviations — required, write even if empty>
+  notes: <decisions or deviations — required even if empty>
   repo: <participating repository directory name — multi-repository orchestrated mode only>
-  branch: <branch name — orchestrated mode only>
-  base_branch: <branch this one was cut from — orchestrated mode only>
-  base_commit: <sha of the branch point — orchestrated mode only>
-  commits: <ordered, comma-separated full SHAs — orchestrated mode only>
-  pr: <canonical GitHub pull request URL or none — orchestrated mode only>
+  branch: <branch name — orchestration only>
+  base_branch: <parent branch — orchestration only>
+  base_commit: <branch-point SHA — orchestration only>
+  commits: <ordered, comma-separated full SHAs — orchestration only>
+  pr: <canonical GitHub pull request URL or none — orchestration only>
 ```
 
-Repository set line: `- repo: <directory name under the project root> | base_branch: <local base branch>` — one line per participating repository, in declaration order; written once by `/discovery` from the set `/spec-run` supplies, never edited by another workflow.
+Repository set line: `- repo: <directory name under the project root> | base_branch: <local base branch>` — `/discovery` writes one immutable line per repository in `/spec-run` declaration order.
 
 Status values for atomic-execution / atomic-validation: `not-started` | `in-progress` | `complete` | `blocked` | `skipped` | `failed`.
 Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `n-a` | `failed`.
@@ -57,7 +57,7 @@ continue without retroactive RED and record `pre-TDD task, TDD step skipped`.
 
 ## Context Bootstrap
 
-**Mandatory for every phase invocation.** Before reading any codebase file or modifying any project file, load `.ai/` context using the phase-specific rule skill:
+Every invocation must load phase-specific `.ai/` context before reading any codebase file or modifying any project file.
 
 | Phase | Skill | Loaded by |
 | --- | --- | --- |
@@ -84,7 +84,8 @@ mechanism, use the listed fallback or stop before side effects. Report mechanism
 | Orchestrated run with Implementer, Validator and Arbiter workers | `spec-run` | `sub-agents`, `agent-messaging`, `git` | Stop before Step 0. Restore capability or use an eligible standalone phase. |
 | Parallel children | `spec-run` | `worktrees`, `concurrent-sub-agents` | Run sequentially and record why parallel support is unavailable. |
 | Devil's Advocate critic | `spec-draft` | `sub-agents`, `agent-messaging` | Review inline and record `critic: inline`. |
-| Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | Run inline when no explicit switch is required. Stop when the switch is required. |
+| Model-specific worker for a leaf | `atomic-execution`, `execution-execute` | `sub-agents` | Stop for required explicit switches. Otherwise run inline. |
+| Policy- or escalation-chosen reasoning effort for a spawned worker | `spec-run`, `atomic-execution`, `execution-execute` | `sub-agent-effort` | Apply the standalone recommendation gate only where permitted. Otherwise omit effort and record the decision, or stop at a declared floor or policy guard. |
 | Hook-covered step logging | `discovery`, `execution`, `validation`, `finalization`, `spec-run`, `retro` | `hooks` | Log from the prompt with `note: approximate`. |
 | Autonomous specification delivery | `deliver-spec` | `sub-agents`, `agent-messaging`, `git` | Report unavailable required tools before editing the spec or creating delivery state. |
 
