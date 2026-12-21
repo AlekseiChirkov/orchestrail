@@ -1,0 +1,19 @@
+scripts/check-composite-run.py
+  s_3220717cb3a98f::t_153de43fbbf74f 529-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab868d3a9a9add4e1fac21691ea23e053812c17f",
+  "prompts": {},
+  "sessions": {
+    "s_3220717cb3a98f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297ac-14a7-7333-ae71-bfa1291ffcaf",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
