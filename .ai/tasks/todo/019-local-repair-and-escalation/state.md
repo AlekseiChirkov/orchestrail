@@ -143,11 +143,24 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
          Full independent review passed. All 81 tests passed. Three independent routes reached FINALIZED with one recheck each. Tracked worker, interruption and composite findings resolved. No proposals.
          Draft publication intent for feat/repair-recovery at 5470685e1eefda65d552c5ac6f9bd78caf4cafed against feat/repair-outcomes.
 
-T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Awaiting execution
-  target_files: rules/contract-repair.md, workflows/atomic-execution-repair.md, workflows/spec-run.md, workflows/atomic-validation-check.md, workflows/atomic-validation-propose.md, workflows/atomic-validation-close.md, workflows/composite-validation.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, rules/protocol-orchestration-escalation.md, rules/contract-phase-control.md, rules/contract-state-files.md, rules/contract-state-progress.md, rules/contract-tdd-lifecycle.md, scripts/check-lint-instructions.py, scripts/setup-new-project.sh, .gitignore, scripts/README.md, docs/USAGE.md, docs/PIPELINE.md, docs/SPEC-RUN-QUICKSTART.md, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, scripts/check-repair-episode.py
-  blocker: none
-  notes:
+T-05 | Sequential repair workflow | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
+  last_action: Verified setup correction and isolated the remaining workflow dependency conflict
+  target_files: .ai/adr/0056-task-019-bounded-repair.md, rules/contract-repair-attempt.md, rules/contract-repair-classification.md, rules/contract-repair-ledger.md, rules/contract-repair-loop.md, rules/contract-repair-stop-classes.md, rules/contract-repair.md, workflows/atomic-execution-repair.md, .ai/adr/index.md, .ai/context/runbook.md, .ai/memory/architecture.md, .ai/principles/domain.md, .gitignore, docs/PIPELINE.md, docs/SPEC-RUN-QUICKSTART.md, docs/USAGE.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, rules/contract-phase-control.md, rules/contract-state-files.md, rules/contract-state-progress.md, rules/contract-tdd-lifecycle.md, rules/protocol-orchestration-escalation.md, scripts/README.md, scripts/repair-episode.py, scripts/setup-new-project.sh, workflows/atomic-validation-check.md, workflows/atomic-validation-close.md, workflows/atomic-validation-propose.md, workflows/composite-validation.md, workflows/spec-run.md, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/check-repair-episode.py, scripts/check-lint-instructions.py
+  blocker: REQ-64 requires editing workflows/spec-run.md. REQ-68 permits five setup and manifest hash substitutions only. Three reviewed workflow dependency digests still require an owner decision.
+  branch: feat/repair-workflow
+  base_branch: feat/repair-recovery
+  base_commit: 1259dcabd2b4dc04ab9c2f8e465cb8b4ccc3a421
+  commits: 143097d2bd03a8474fb41c8c4097c85cdfbbaf1b, fd14a838d09c20147bc073f22ba6724769c49849, 9760d63a665ba1ed0291ba5390101c061c2c08c5, 7612856e29deac5d64151a37ed1e042e9d1c1587, 504e91307629dd4dcd6a39aa19827cb68ce62889, 07a19de822447eaf08778556949b0c40e37395c3
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 2/2
+         tdd: red digest — WorkflowTests → AC-01/05–07/13/15–18/21/26/30–31/33–35/37/41/47. Instruction suite → AC-32/52. Verify ADR and vocabulary separately. SHA-256 9e21076c4a8ecff616d382026d8c8f0e13a5102f23174981656970f6c42c43a0 and c45e2373ef41a6c076eafcc6c234d59bb5f2af138f8917b27f48173f573184fb.
+         tdd: red output — 18 missing workflow assertions and six missing protection and inventory assertions failed as expected.
+         context-packet: implementer successor none — no-packet
+         Compatibility amendment after lint. Preserve exact persisted marker values and use the public attempt heading to comply with the safety check. Eight workflow tests passed. SHA-256 477b5d517069a6cc508ea5a07a4ac3fb38dfba055fcee064a29c7f817ea09392.
+         Instruction suite reconciliation. Clean parent failed 10 tests. Pin previous rule, protected-line and reader deltas, historical audit digest and exact supersession. Six targeted cases passed. Four mutation probes refused. No audit or baseline changes.
+         All 89 repair cases passed, 130 instruction checks passed with one filesystem skip, 88 deployment cases passed. Assembly found three additional workflow dependency hashes in the guard. Await owner scope decision. Initial golden run lacked pytest, used a symlinked temporary root and lacked host permissions. A duplicate manual link on main was corrected and its test passed.
+         Initial stage on 504e9130 passed 960 checks with 3 failures and 2 private pattern skips. The setup message failure was corrected in 07a19de8 and all 12 setup and 8 workflow cases passed. Isolated source guard with original workflow passed and rejected altered setup at all four sites.
+         Linux offline golden suite on 504e9130 passed 321 of 323 with one skip. Only source guard failed. Native macOS fixtures selected system Bash 3.2 via os.defpath, causing 74 failures. The source guard and runtime oracle both report tests/model-workflow.py:133,159 and tests/golden-runs.py:6048. No extra digest changes applied. No quality, token, cost or time effect measured. Comparison belongs to spec 012.
 
 ## Solution Design
 
@@ -155,6 +168,8 @@ T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution
 → archived to state-archive.md
 
 ### Decision
+adr: .ai/adr/0056-task-019-bounded-repair.md (Provisional)
+
 Use an offline, read-only CLI. Preserve write-once evidence and a single orchestrator for mutations. Bind all transitions to the actual candidate.
 
 ### Scope
@@ -265,9 +280,11 @@ effort-input: T-05 floor 5 hard core-invariant recommended none for session-defa
 - T-03.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-04.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-04.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-05.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id a79e643cb7ef45f587e15de67cc3f234
 grant: T-02.implementer.1 execution_id 3e5deee6d1f3418c93538ee5f88785d1
 grant: T-03.implementer.1 execution_id 547e79fa7374484fae852287ce1fdc63
 grant: T-04.implementer.1 execution_id dbd792fe1ac44154b3b16946116f3c0d
+grant: T-05.implementer.1 execution_id 69506f9b90ee4216922ac742bf3ce30d
