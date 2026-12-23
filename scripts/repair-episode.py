@@ -170,7 +170,7 @@ def blocks(text: str) -> dict:
     result = {}
     current = None
     for line in section(text, "## Subtask Progress").splitlines():
-        match = re.match(rf"^({LEAF}) \| ", line)
+        match = re.match(rf"^(?:\[composite\] )?({LEAF}) \| ", line)
         if match:
             require(match[1] not in result, "leaf-state")
             current = result[match[1]] = {}
@@ -258,7 +258,7 @@ def ledger(task: Path, state: str) -> dict:
         entry = episodes.get(ep)
         require(entry and entry["last"] in PREVIOUS[action], BAD)
         if action == "finalized":
-            require(entry["closed"][0] == "accepted" and ((values[1] == "ready") == (values[2] == "none")), BAD)
+            require(entry["closed"][0] == "accepted" and (values[1] == "ready" or values[2] != "none"), BAD)
         if action == "classified":
             require(int(values[0]) > entry["seq"], BAD)
             entry["seq"] = int(values[0])
@@ -1455,7 +1455,7 @@ def journal_files(task, leaf):
         yield path, item
 
 
-def phase_files(task, ident, phase, current, ref):
+def phase_files(task, ident, phase, current, ref, result_hash=None):
     folder = task / "repairs/validation"
     intents = list(folder.glob(f"{ident}.{phase}.*.intent.json"))
     if not intents:
@@ -1473,7 +1473,10 @@ def phase_files(task, ident, phase, current, ref):
                 continue
             obj = validation_file(path, BAD)
             if kind == "intent":
-                require(obj == dict(current, schema_version=1, phase=phase, seq=seq, review=ref, **{key: ident})
+                candidate = current
+                if key == "episode_id" and seq < len(intents):
+                    candidate = {k: obj[k] for k in ("branch", "worktree_id", "head")}
+                require(obj == dict(candidate, schema_version=1, phase=phase, seq=seq, review=ref, **{key: ident})
                         and type(obj["seq"]) is int, BAD)
             elif kind == "dispatch":
                 require(fields(obj, "schema_version intent_sha256 worker_ref")
@@ -1491,9 +1494,45 @@ def phase_files(task, ident, phase, current, ref):
             saved[kind] = obj
             saved[kind + "_hash"] = digest(canonical(obj))
         require("intent" in saved, BAD)
+        if result_hash and saved.get("result_hash") == result_hash:
+            require(all(saved["intent"][k] == v for k, v in current.items()), BAD)
+            return saved
         if seq < len(intents):
             require("retired" in saved if key == "episode_id" else "dispatch" in saved and "result" not in saved, BAD)
     return saved
+
+
+def prospective(task, ep, history):
+    """Associate each retirement with its own initializer and terminal postimage."""
+    import base64
+    pending = False
+    initial = None
+    sequence = 0
+    for item in history:
+        source = item["source"]
+        require(item["attempt_id"] is None and item["path"] == "state.md", BAD)
+        data = base64.b64decode(item["after_base64"], validate=True)
+        require(digest(data) == item["after_sha256"], BAD)
+        if source["kind"] == "check-init":
+            require(not pending, BAD)
+            initial = item
+            sequence += 1
+            pending = True
+            continue
+        require(initial and pending and item["before_sha256"] == initial["after_sha256"]
+                and source["kind"] in ("opening", "check-result"), BAD)
+        if source["kind"] == "opening":
+            continue
+        candidate = {k: initial[k] for k in ("branch", "worktree_id", "head")}
+        phase = phase_files(task, ep, "check", candidate, None, source["result_sha256"])
+        require(phase.get("result_hash") == source["result_sha256"] and phase["intent"]["seq"] == sequence
+                and all(item[k] == value for k, value in candidate.items()), BAD)
+        if "retired" in phase:
+            require(phase["retired"] == dict(schema_version=1, result_sha256=phase["result_hash"],
+                                             applied_sha256=item["after_sha256"]), BAD)
+            pending = False
+    require(initial and len(list((task / "repairs/validation").glob(ep + ".check.*.intent.json"))) <= sequence, BAD)
+    return pending
 
 
 def scan(task, state, episodes):
@@ -1512,8 +1551,7 @@ def scan(task, state, episodes):
             receipts = list(applied.glob(f"{ep}.A{entry['attempt']}.close.*.applied.json"))
             if receipts:
                 require(len(receipts) == 1 and file_hash(receipts[0]) == sha, BAD)
-            if release == "composite-stop" and not (
-                    progress.get(parent, {}).get("integration-validation") == "complete" and plan_reviewed(task, parent)):
+            if release == "composite-stop" and not composite_resolved(task, state, leaf, parent, receipts):
                 stops.add(leaf)
     require(not store.is_symlink(), BAD)
     for file in store.rglob("*"):
@@ -1563,20 +1601,12 @@ def scan(task, state, episodes):
     for leaf in progress:
         by_ep = {}
         for path, item in journal_files(task, leaf):
-            by_ep[item["episode_id"]] = item
-        for ep, latest in by_ep.items():
+            by_ep.setdefault(item["episode_id"], []).append(item)
+        for ep, history in by_ep.items():
             if ep in episodes:
                 continue
             require(ep == f"{leaf}.E{1 + sum(e.startswith(leaf + '.') for e in episodes)}", BAD)
-            candidate = {key: latest[key] for key in ("branch", "worktree_id", "head")}
-            phase = phase_files(task, ep, "check", candidate, None)
-            if "retired" in phase:
-                require(fields(phase["retired"], "schema_version result_sha256 applied_sha256")
-                        and latest["source"]["kind"] == "check-result"
-                        and latest["source"]["result_sha256"] == phase["result_hash"]
-                        and latest["after_sha256"] == phase["retired"]["applied_sha256"]
-                        and file_hash(task / "state.md") == latest["after_sha256"], BAD)
-            else:
+            if prospective(task, ep, history):
                 pending.add(leaf)
     return dict(pending_leaves=sorted(pending), composite_stops=sorted(stops))
 
@@ -1602,6 +1632,45 @@ def check_event(path):
     return e
 
 
+def dispatch_preflight(task, work, leaf, state, entry, current, action):
+    if not task.is_relative_to(work):
+        return
+    journal = list(journal_files(task, leaf))
+    if journal and journal[-1][1]["head"] == current["head"]:
+        require(not recover(task, work, leaf)["pending_writes"], BAD)
+        if action == "spawn-check":
+            init = journal[-1][1]
+            require(init["source"]["kind"] == "check-init"
+                    and init["attempt_id"] == entry["contracts"]["attempt_id"], BAD)
+        return
+    rel = str((task / "state.md").relative_to(work))
+    tracked = git(work, "ls-files", "--stage", "--", rel)
+    changes = git(work, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames")
+    if not changes:
+        require(not tracked or action != "spawn-check", BAD)
+        return
+    require(tracked and changes == b" M " + os.fsencode(rel) + b"\0"
+            and action in ("prepare-check", "continue-red", "spawn-check"), BAD)
+    original = git(work, "cat-file", "blob", current["head"] + ":" + rel).decode()
+    suffix = blocks(state)[leaf]["commits"].split(", ")[-1]
+    expected = checked_commit(work, task, leaf, original, current, suffix)
+    # A coverage-only test commit can introduce the previously untracked task.
+    # Its single acknowledged continuation may add the exact no-fix GREEN note.
+    if action == "spawn-check" or expected != state:
+        ident = entry["contracts"]["attempt_id"]
+        sent = task / f"repairs/continuations/{ident}.sent.json"
+        intent = task / f"repairs/continuations/{ident}.intent.json"
+        diff = commit_diff(work, current["head"], "--name-status").decode().split("\0")[:-1]
+        require(("A", rel) in zip(diff[::2], diff[1::2])
+                and all(f["reproduction"]["kind"] == "coverage" for f in entry["classification"]["findings"])
+                and validation_file(sent, BAD) == dict(schema_version=1, intent_sha256=file_hash(intent))
+                and validation_file(intent, BAD) == dict(schema_version=1, attempt_id=ident,
+                    worker_ref=entry["dispatched"][0], test_commit=current["head"]), BAD)
+        findings = ",".join(f["finding"] for f in entry["classification"]["findings"])
+        expected = update_leaf(expected, leaf, {"notes": f"tdd: repair green — {ident} — {findings}"})
+    require(state == expected, BAD)
+
+
 def next_action(task, work, leaf, state, episodes, event):
     action, ident = event["action"], event["attempt_id"]
     owner, worker, delivery = event["ownership"], event["worker_ref"], event["delivery"]
@@ -1624,9 +1693,7 @@ def next_action(task, work, leaf, state, episodes, event):
                 and not dirty_paths(work, task) and "finalized" not in entry, BAD)
         block = blocks(state)[leaf]
         require(block["branch"] == current["branch"], BAD)
-        journal = list(journal_files(task, leaf))
-        if journal and journal[-1][1]["head"] == current["head"]:
-            require(not recover(task, work, leaf)["pending_writes"], BAD)
+        dispatch_preflight(task, work, leaf, state, entry, current, action)
         if action != "prepare-implementer":
             require(ident == entry["contracts"]["attempt_id"], BAD)
         if action == "recover-dispatch":
@@ -1704,7 +1771,7 @@ def update_leaf(state, leaf, delta):
     """Apply only fields of this unique leaf in the progress section."""
     current = blocks(state)[leaf]
     portion = section(state, "## Subtask Progress", raw=True)
-    line = re.search(rf"^{re.escape(leaf)} \| [^\n]*(?:\n  [^\n]*)*", portion, re.M)
+    line = re.search(rf"^(?:\[composite\] )?{re.escape(leaf)} \| [^\n]*(?:\n  [^\n]*)*", portion, re.M)
     require(line and state.count(line[0]) == 1, TREE)
     body = line[0]
     for field, value in delta.items():
@@ -1725,11 +1792,16 @@ def update_leaf(state, leaf, delta):
 
 def check_delta(task, current, leaf, result):
     change = result["leaf_delta"]
+    if result["review"] is None and fields(change, "atomic-validation blocker notes"):
+        require(change["atomic-validation"] == "in-progress"
+                and change["notes"] == f"verification: review {leaf} check none — blocked"
+                and matches(r"verification check [^\r\n]+ could not complete — [^\r\n]+", change["blocker"]), TREE)
+        return change
     require(fields(change, "atomic-validation last_action notes"), TREE)
     reference = result["review"]
     if reference is None:
         require(matches(rf"verification: review {leaf} check none — "
-                        r"(?:unavailable|disabled|helper-error|multi-repository|native-required|blocked)", change["notes"]), TREE)
+                        r"(?:unavailable|disabled|helper-error|multi-repository|native-required)", change["notes"]), TREE)
         done = change["last_action"] == "pav-check DONE"
     else:
         match = re.fullmatch(rf"#({NUM}) ({SHA})", reference)
@@ -1778,22 +1850,227 @@ def close_results(task, entry, current):
     return close
 
 
-def parent_result(task, state, leaf, close):
-    composite = close["result"]["close"]["composite"]
-    if composite is None:
-        return "ready", "none"
-    require(fields(composite, "id integration-validation") and matches(LEAF, composite["id"])
-            and composite["integration-validation"] in ("complete", "failed"), ATTEMPT)
-    parent = composite["id"]
+def plan_rows(plan):
+    table = section(plan, "## Subtasks", raw=True)
+    rows = [line for line in table.splitlines() if line.startswith("|")]
+    headers = [r for r in rows if {"ID", "Status", "Type"} <= {c.strip() for c in r.split("|")}]
+    require(len(headers) == 1, TREE)
+    columns = [c.strip() for c in headers[0].strip("|").split("|")]
+    require(len(set(columns)) == len(columns), TREE)
+    indexed = {}
+    for row in rows:
+        values = [v.strip() for v in row.strip("|").split("|")]
+        require(len(values) == len(columns), TREE)
+        fields_by_name = dict(zip(columns, values))
+        ident = fields_by_name["ID"]
+        if matches(LEAF, ident):
+            require(ident not in indexed, TREE)
+            indexed[ident] = (row, fields_by_name)
+    return columns, indexed
+
+
+def composite_description(task, parent):
+    require(matches(LEAF, parent), TREE)
     paths = list(task.glob(parent + "-*/description.md"))
-    require(len(paths) == 1 and paths[0].resolve() == paths[0], ATTEMPT)
-    context = section(read(paths[0]).decode(), "## Context")
-    require(re.search(r"^(?:- )?type: composite$", context, re.M)
-            and re.search(rf"^(?:- )?children: [^\n]*\b{re.escape(leaf)}(?=,|\s|$)", context, re.M)
-            and re.search(rf"^\|\s*{parent}\s*\|[^\n]*\|\s*composite\s*\|",
-                          section(read(task / "plan.md").decode(), "## Subtasks"), re.M), ATTEMPT)
-    require(blocks(state)[parent]["integration-validation"] == composite["integration-validation"], ATTEMPT)
-    return ("ready" if composite["integration-validation"] == "complete" else "composite-stop"), parent
+    require(len(paths) == 1 and paths[0].resolve() == paths[0], TREE)
+    return paths[0]
+
+
+def description_members(text):
+    context = section(text, "## Context")
+    require(re.findall(r"^(?:- )?type: (.+)$", context, re.M) == ["composite"], TREE)
+    members = re.findall(r"^(?:- )?children: (.+)$", context, re.M)
+    require(len(members) == 1, TREE)
+    ids = members[0].split(", ")
+    require(len(set(ids)) == len(ids) and all(matches(LEAF, child) for child in ids), TREE)
+    return ids
+
+
+def composite_contract(task, state, leaf, comp):
+    """Validate the returned decision against the reviewed membership, before new assignments."""
+    require(fields(comp, "id integration-validation rollup blocker notes children description plan_status fixes issues"), TREE)
+    parent, children, fixes = comp["id"], comp["children"], comp["fixes"]
+    description = composite_description(task, parent)
+    require(str(description.relative_to(task)) == comp["description"] and isinstance(children, list)
+            and all(matches(LEAF, child) for child in children) and len(set(children)) == len(children)
+            and leaf in children and parent not in children and isinstance(fixes, list), TREE)
+    progress = blocks(state)
+    require(re.search(rf"^\[composite\] {re.escape(parent)} \| ", section(state, "## Subtask Progress"), re.M), TREE)
+    require(all(progress[c]["atomic-validation"] == "complete" and plan_reviewed(task, c) for c in children), TREE)
+    require(matches(r"[^\r\n]+", comp["notes"]), TREE)
+    notes_list = comp["notes"].split("; ")
+    blocked = comp["integration-validation"] == "in-progress"
+    if blocked:
+        require(matches(r"verification check [^\r\n]+ could not complete — [^\r\n]+", comp["blocker"])
+                and notes_list == [f"verification: review {parent} integration none — blocked"]
+                and not fixes and comp["issues"] is None and comp["plan_status"] == "done", TREE)
+    else:
+        require(comp["blocker"] == "none" and len(notes_list) >= 3
+                and matches(rf"verification: integration {parent} subject_digest={SHA} active_children="
+                            + re.escape(",".join(sorted(children))), notes_list[-2]), TREE)
+        marker = re.fullmatch(rf"verification: review {parent} integration (?:#({NUM}) full-integration ({SHA})"
+                              r"|none — (?:unavailable|disabled|native-required|multi-repository|helper-error))", notes_list[-1])
+        require(marker, TREE)
+        if marker[1]:
+            require(file_hash(task / f"verification/reviews/{parent}/{marker[1]}.json") == marker[2], TREE)
+        if comp["integration-validation"] == "complete":
+            require(comp["rollup"] == "done" and comp["plan_status"] == "reviewed" and not fixes
+                    and comp["issues"] is None and notes_list[0].startswith("integration validation passed — "), TREE)
+        else:
+            require(comp["rollup"] == "in-progress" and comp["plan_status"] == ("in-progress" if fixes else "done")
+                    and comp["integration-validation"] == ("not-started" if fixes else "failed"), TREE)
+            issues = comp["issues"]
+            require(isinstance(issues, str) and re.findall(r"^#{1,3} .+$", issues, re.M) ==
+                    [f"## Integration Issues ({parent})", "### Approved", "### Deferred"], TREE)
+            titles = re.findall(r"^\d+\. (.+)$", section(issues, "### Approved"), re.M)
+            require(titles == [fix["title"] for fix in fixes] and len(set(titles)) == len(titles), TREE)
+    letter = max((ord(c[-1]) for c in children if matches(parent + "[a-z]", c)), default=ord("a") - 1)
+    for index, fix in enumerate(fixes, 1):
+        require(fields(fix, "id title description sha256") and fix["id"] == parent + chr(letter + index)
+                and matches(LEAF, fix["id"]) and matches(r"[^|\r\n]+", fix["title"])
+                and matches(fix["id"] + r"-fix-[a-z0-9]+(?:-[a-z0-9]+)*/description\.md", fix["description"])
+                and matches(SHA, fix["sha256"]), TREE)
+    final = children + [f["id"] for f in fixes]
+    require(description_members(read(description).decode()) in (children, final)
+            and progress[parent]["children"].split(", ") in (children, final), TREE)
+    return final
+
+
+def fix_evidence(task, comp):
+    for fix in comp["fixes"]:
+        path = task / fix["description"]
+        require(file_hash(path) == fix["sha256"], TREE)
+        text = read(path).decode()
+        require(all(section(text, "## " + name).strip() for name in
+                    ("Goal", "Context", "Scope", "Steps", "Acceptance Criteria", "Test Plan"))
+                and f"- Integration fix for: {comp['id']}" in section(text, "## Context").splitlines(), TREE)
+
+
+def composite_state(task, text, leaf, comp, kind):
+    parent = comp["id"]
+    if fields(comp, "id integration-validation"):
+        require(kind == "composite" and comp["integration-validation"] == "failed"
+                and "children" not in blocks(text)[parent], TREE)
+        after = update_leaf(text, parent, {"integration-validation": "failed"})
+        require(leaf in description_members(read(composite_description(task, parent)).decode()), TREE)
+        return after
+    final = composite_contract(task, text, leaf, comp)
+    current = blocks(text)[parent]
+    require(current["children"].split(", ") == comp["children"], TREE)
+    if kind == "composite":
+        require(current["blocker"] == "none" or current["blocker"].startswith("verification check "), TREE)
+        change = {key: comp[key] for key in ("integration-validation", "rollup", "blocker", "notes")}
+        after = update_leaf(text, parent, change)
+        if comp["issues"]:
+            after += "\n" + comp["issues"]
+        return after
+    require(kind == "composite-fixes" and comp["fixes"] and comp["issues"] in text, TREE)
+    fix_evidence(task, comp)
+    result = update_leaf(text, parent, {"children": ", ".join(final)})
+    progress = section(result, "## Subtask Progress", raw=True)
+    added = ""
+    for fix in comp["fixes"]:
+        require(fix["id"] not in blocks(text), TREE)
+        added += (f"{fix['id']} | {fix['title']} | atomic-tests: not-started | atomic-execution: not-started"
+                  " | atomic-validation: not-started\n  last_action: not-started\n  target_files:\n"
+                  "  blocker: none\n  notes:\n")
+    result = result.replace(progress, progress.rstrip("\n") + "\n" + added + "\n", 1)
+    prior = section(result, "## Fix-Tasks", raw=True)
+    if prior:
+        names = re.findall(r"^Created: (.+)$", prior, re.M)
+        require(len(names) == 1, TREE)
+        all_fixes = [] if names[0] == "none" else names[0].split(", ")
+        require(re.findall(r"^fixes-count: (\d+)$", prior, re.M) == [str(len(all_fixes))], TREE)
+        all_fixes.extend(Path(fix["description"]).parent.name for fix in comp["fixes"])
+        require(len(all_fixes) == len(set(all_fixes)), TREE)
+        updated = re.sub(r"^fixes-count: \d+$", f"fixes-count: {len(all_fixes)}", prior, flags=re.M)
+        updated = updated.replace("Created: " + names[0], "Created: " + ", ".join(all_fixes))
+        result = result.replace(prior, updated, 1)
+    return result
+
+
+def composite_file(task, text, state, item, current):
+    source = item["source"]
+    entry = ledger(task, state)[item["episode_id"]]
+    require(entry["closed"] == ("accepted", "recheck-done") and fields(source, "kind result_sha256")
+            and entry["contracts"]["attempt_id"] == item["attempt_id"], TREE)
+    close = close_results(task, entry, current)
+    require(close["result_hash"] == source["result_sha256"], TREE)
+    comp = close["result"]["close"]["composite"]
+    members = composite_contract(task, state, item["leaf_id"], comp)
+    parent = comp["id"]
+    fix_evidence(task, comp)
+    if source["kind"] == "composite-description":
+        require(comp["fixes"] and item["path"] == comp["description"] and description_members(text) == comp["children"], TREE)
+        context = section(text, "## Context", raw=True)
+        updated = re.sub(r"^((?:- )?children: ).+$", lambda m: m[1] + ", ".join(members), context, flags=re.M)
+        return text.replace(context, updated, 1)
+    require(source["kind"] == "composite-plan" and item["path"] == "plan.md"
+            and blocks(state)[parent]["children"].split(", ") == members, TREE)
+    columns, rows = plan_rows(text)
+    line, values = rows[parent]
+    require(values["Type"] == "composite" and values["Status"] == "done", TREE)
+    parts = line.split("|")
+    idx = columns.index("Status") + 1
+    parts[idx] = parts[idx].replace("done", comp["plan_status"])
+    table = section(text, "## Subtasks", raw=True)
+    result = table.replace(line, "|".join(parts), 1)
+    anchor = next(row for row in reversed(result.splitlines()) if row.startswith("|"))
+    added = []
+    for fix in comp["fixes"]:
+        require(fix["id"] not in rows, TREE)
+        values = {"ID": fix["id"], "Name": fix["title"], "Depends On": "—", "Type": "leaf", "Status": "not-started"}
+        added.append("| " + " | ".join(values.get(c, "") for c in columns) + " |")
+    if added:
+        result = result.replace(anchor, "\n".join([anchor, *added]), 1)
+    return text.replace(table, result, 1)
+
+
+def parent_result(task, state, leaf, close):
+    comp = close["result"]["close"]["composite"]
+    if comp is None:
+        return "ready", "none"
+    parent = comp["id"]
+    path = composite_description(task, parent)
+    members = description_members(read(path).decode())
+    progress = blocks(state)
+    block = progress[parent]
+    _, rows = plan_rows(read(task / "plan.md").decode())
+    require(leaf in members and rows[parent][1]["Type"] == "composite"
+            and block["integration-validation"] == comp["integration-validation"], ATTEMPT)
+    if fields(comp, "id integration-validation"):
+        require(comp["integration-validation"] == "failed" and "children" not in block, TREE)
+        return "composite-stop", parent
+    require(members == composite_contract(task, state, leaf, comp) == block["children"].split(", ")
+            and rows[parent][1]["Status"] == comp["plan_status"]
+            and block["rollup"] == comp["rollup"] and block["blocker"] == comp["blocker"]
+            and block["notes"].endswith(comp["notes"]), TREE)
+    if comp["issues"]:
+        require(comp["issues"] in state, TREE)
+    fix_evidence(task, comp)
+    for fix in comp["fixes"]:
+        row = rows[fix["id"]][1]
+        sibling = progress[fix["id"]]
+        require(row["Type"] == "leaf" and row["Status"] == "not-started" and row["Name"] == fix["title"]
+                and all(sibling[k] == "not-started" for k in ("atomic-validation", "atomic-execution", "atomic-tests", "last_action"))
+                and sibling["blocker"] == "none" and not sibling["target_files"] and not sibling["notes"], TREE)
+    return ("ready" if comp["integration-validation"] == "complete" else "composite-stop"), parent
+
+
+def composite_resolved(task, state, leaf, parent, receipts):
+    try:
+        if blocks(state)[parent]["integration-validation"] == "complete" and plan_reviewed(task, parent):
+            return leaf in description_members(read(composite_description(task, parent)).decode())
+        if len(receipts) != 1:
+            return False
+        applied = validation_file(receipts[0], BAD)
+        result_path = receipts[0].with_name(receipts[0].name.replace(".applied.", ".result."))
+        require(file_hash(result_path) == applied["result_sha256"], BAD)
+        result = validation_file(result_path, BAD)
+        comp = result["close"]["composite"]
+        return bool(comp.get("fixes")) and parent_result(task, state, leaf, {"result": result})[1] == parent
+    except (Failure, OSError, KeyError, TypeError, IndexError, ValueError, AttributeError):
+        return False
 
 
 def finalize(task, work, state, episodes, ep):
@@ -1828,6 +2105,15 @@ def checked_commit(work, task, leaf, before, current, entry):
     product = [p for p in changes if not (work / p).is_relative_to(task)]
     require(product and all(p in allowed or title.startswith("test: ") and p.startswith("tests/") for p in product), TREE)
     return update_leaf(before, leaf, {"commits": block["commits"] + ", " + entry})
+
+
+def append_ledger(text, line):
+    section_bytes = section(text, "## Repair Episodes", raw=True)
+    if not section_bytes:
+        return text + "\n## Repair Episodes\n" + line + "\n"
+    require(text.count(section_bytes) == 1, TREE)
+    offset = text.index(section_bytes) + len(section_bytes.rstrip("\n"))
+    return text[:offset] + "\n" + line + (text[offset:] or "\n")
 
 
 def projected_state(task, work, current, text, item, init):
@@ -1865,7 +2151,7 @@ def projected_state(task, work, current, text, item, init):
                               current["head"])
         require(meta["verdict"] == "NEEDS WORK", TREE)
         line = source["output"]["line"]
-        after = projected + ("\n## Repair Episodes\n" if "## Repair Episodes" not in projected else "") + line + "\n"
+        after = append_ledger(projected, line)
         parsed = ledger(task, after)[ep]
         require(fields(source["output"], "ok subcommand line") and source["output"]["ok"] is True
                 and source["output"]["subcommand"] == "open" and "\n" not in line
@@ -1878,7 +2164,7 @@ def projected_state(task, work, current, text, item, init):
         if at:
             answer = entry["contracts"]["review"]
             ref = f"#{answer['seq']} {answer['file_sha256']}"
-        phase = phase_files(task, at or ep, "check", current, ref)
+        phase = phase_files(task, at or ep, "check", current, ref, source["result_sha256"])
         require(phase["result_hash"] == source["result_sha256"], TREE)
         delta = check_delta(task, current, leaf, phase["result"])
         require(at or not phase["result"]["review"] or delta["last_action"] == "pav-check DONE", TREE)
@@ -1890,7 +2176,7 @@ def projected_state(task, work, current, text, item, init):
         command = {"classified": "classify", "reserved": "reserve", "dispatched": "dispatch",
                    "cancelled": "cancel", "outcome": "outcome", "closed": "close", "finalized": "finalize"}[kind]
         require(output["ok"] is True and output["subcommand"] == command and matches(r"[^\r\n]+", output["line"]), TREE)
-        after = text + output["line"] + "\n"
+        after = append_ledger(text, output["line"])
         verified = ledger(task, after)[ep]
         require(verified["line"] == output["line"] and verified["last"] == kind, TREE)
         if kind == "classified":
@@ -1926,11 +2212,9 @@ def projected_state(task, work, current, text, item, init):
     if kind == "close":
         require(block["last_action"] == "pav-propose done" and block["atomic-validation"] == "in-progress", TREE)
         return update_leaf(text, leaf, close["result"]["leaf_delta"])
-    require(kind == "composite" and block["atomic-validation"] == "complete", TREE)
+    require(kind in ("composite", "composite-fixes") and block["atomic-validation"] == "complete", TREE)
     composite = close["result"]["close"]["composite"]
-    after = update_leaf(text, composite["id"], {"integration-validation": composite["integration-validation"]})
-    parent_result(task, after, leaf, close)
-    return after
+    return composite_state(task, text, leaf, composite, kind)
 
 
 def reviewed_plan(text, state, item, task, current):
@@ -1981,7 +2265,8 @@ def recover(task, work, leaf):
                 continue
             require(all(current[key] == item[key] for key in current), TREE)
             name = item["path"]
-            require(name in ("state.md", "plan.md"), TREE)
+            require(name in ("state.md", "plan.md") or (item["source"]["kind"] == "composite-description"
+                    and matches(rf"{LEAF}-[a-z0-9-]+/description\.md", name)), TREE)
             failed = {name}
             file = task / name
             if name not in paths:
@@ -1998,6 +2283,8 @@ def recover(task, work, leaf):
             require(digest(before) == item["before_sha256"], TREE)
             if name == "state.md":
                 after = projected_state(task, work, current, before.decode(), item, init)
+            elif item["source"]["kind"] in ("composite-plan", "composite-description"):
+                after = composite_file(task, before.decode(), paths["state.md"].decode(), item, current)
             else:
                 after = reviewed_plan(before.decode(), paths["state.md"].decode(), item, task, current)
             data = after.encode()
