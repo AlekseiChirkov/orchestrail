@@ -887,5 +887,63 @@ class ReservationTests(ReservationCase):
             self.invoke("status", *self.leaf, *self.config, status=1, reason="ledger-invalid")
 
 
+class ReservationRegressionTests(ReservationCase):
+    def test_intent_to_add(self) -> None:
+        self.fixture()
+        new = "src/new.py"
+        self.replace("target_files: src/a.py", f"target_files: {new}, src/a.py")
+        self.begin()
+        result = self.book()
+        self.save(result)
+        self.append(f"- {AT} | dispatched")
+        write(self.repo / new, "new = 1\n")
+        self.git("add", "-N", "--", new)
+        stage = self.invoke("check", *self.attempt, "--stage", "green")
+        self.assertEqual(stage["dirty"], [new])
+        self.assertEqual(stage["violations"], ["scope-exceeded"])
+        self.assertEqual(stage["stage_paths"], [])
+        self.assertEqual(result["record"]["allowed_paths"], ["src/a.py"])
+
+    def test_required_check_placeholders(self) -> None:
+        self.fixture()
+        self.begin()
+        runbook = self.repo / ".ai/context/runbook.md"
+        for lint, check, expected in (("<command>", "(not defined)", ["test"]),
+                                      ("", "mypy src", ["test", "typecheck"]),
+                                      ("ruff check", "mypy src", ["test", "lint", "typecheck"])):
+            write(runbook, f"## Commands\ntypecheck:  {check}\nlint:\t{lint} \ntest: python3 -m unittest\n"
+                  "lint: ignored\ntypecheck: ignored\nbuild: ignored\n")
+            self.assertEqual(self.book()["record"]["required_checks"], expected)
+
+    def test_malformed_receipts(self) -> None:
+        for defect in ("incomplete", "status", "stream", "manifest"):
+            with self.subTest(defect=defect):
+                self.fixture()
+                response = json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "scoped-verification.py",
+                                      "run", "--check", "test", *self.work], cwd=self.repo, env=self.env))
+                path = Path(response["receipt_path"])
+                receipt = json.loads(path.read_bytes())
+                receipt.pop("receipt_id")
+                if defect == "incomplete":
+                    receipt = dict(schema_version=1, kind="check_receipt", check="test",
+                                   inputs=dict(inputs_digest=receipt["inputs"]["inputs_digest"]),
+                                   output=dict(mode="direct", capture_status="invalid", stdout={}, stderr={}, fallback=None))
+                elif defect == "status":
+                    receipt["output"]["capture_status"] = "invalid"
+                elif defect == "stream":
+                    receipt["output"]["stderr"]["bytes"] = -1
+                else:
+                    receipt["output"] = dict(mode="capture-output", reference="OUTPUT invalid", artifact_id="a" * 32,
+                                             manifest_sha256="b" * 64, manifest={})
+                rid = digest(canonical(receipt)[:-1])
+                write(path.with_name(rid[7:] + ".json"), canonical(receipt | dict(receipt_id=rid)))
+                self.record["checks"][0].update(receipt_id=rid, command_status=response["command_status"])
+                self.publish()
+                self.begin()
+                self.assertEqual(self.book()["record"]["evidence_refs"]["checks"], [
+                    dict(check="test", receipt_id=rid, mode=None, stdout_sha256=None, stderr_sha256=None,
+                         reference=None, artifact_id=None, manifest_sha256=None)])
+
+
 if __name__ == "__main__":
     unittest.main()
