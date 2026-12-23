@@ -287,6 +287,65 @@ class PermanentDelivery(unittest.TestCase):
         self.assertEqual('ready', result['status'], result.get('failures'))
         return result
 
+    def test_finalization_requires_verified_retarget(self):
+        f, git = self.fixture, self.git
+        ready = self.ready()
+        git('checkout', 'main')
+        first = git('rev-parse', 'HEAD')
+        merged = f.integrate(self.merges[-1])
+        git('push', 'origin', 'main')
+        pulls = [f.stack_receipt(0, f.tip, first),
+                 dict(f.stack_receipt(1, self.merges[-1], merged), base_ref='main')]
+        identity = dict(base='main', origin='fixture-org/product', repository_id=123,
+                        spec=f.spec.relative_to(f.root).as_posix())
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        path = f.repo / '.git/orchestrail-delivery' / (key + '.json')
+        path.parent.mkdir(exist_ok=True)
+        stack = []
+        dev = dict(task=str(f.task), readiness=ready, stack=stack)
+        receipts = [dict(stage='development', evidence=dev)]
+        for i, live in enumerate(pulls):
+            head, branch = live['head_sha'], live['head_ref']
+            previous = self.open[i]['base_ref']
+            original = dict(number=201+i, branch=branch, base=previous, head=head, draft=False,
+                            repository=identity['origin'], state='open', merge_commit=None, merged_at=None)
+            stack.append(dict(pull=original, target='main'))
+            retarget = dict(original, base='main')
+            del retarget['merge_commit'], retarget['merged_at']
+            intent = dict(original_base=previous, destination='main', number=201+i, head=head,
+                          expected_tree=git('rev-parse', live['merge_commit'] + '^{tree}'),
+                          target_tip=first if i else f.base)
+            if i:
+                intent['retarget'] = retarget
+            result = dict(original, state='merged', base='main', merge_commit=live['merge_commit'],
+                          accepted_target=live['merge_commit'], merged_at=live['merged_at'],
+                          retarget=retarget if i else None)
+            receipts.append(dict(stage='integration', intent=intent, evidence=result))
+        record = dict(schema_version=1, identity=identity, root=str(f.root), stage='finalization',
+                      receipts=receipts, pending_provider_effects=[])
+        f.put_evidence(pull_requests=pulls, attestations=[f.final_verification_receipt()])
+
+        def refused():
+            outcome = f.call('inspect')
+            self.assertEqual('blocked', outcome['status'])
+            self.assertFalse(outcome.get('actions'))
+
+        refused()
+        for obj, field, bad in [(stack[0]['pull'], 'number', 999), (receipts[1]['evidence'], 'head', f.base),
+                                (dev, 'task', 'another'), (original, 'base', 'feat/unrelated'),
+                                (intent, 'retarget', None), (result, 'retarget', None),
+                                (intent, 'target_tip', f.base), (intent, 'expected_tree', first),
+                                (result, 'head', f.tip), (result, 'merge_commit', first),
+                                (retarget, 'number', 999), (result, 'state', 'open')]:
+            old, obj[field] = obj[field], bad
+            path.write_text(json.dumps(record))
+            refused()
+            obj[field] = old
+        path.write_text(json.dumps(record))
+        verified = self.ready('inspect')['repositories'][0]['candidates'][1]
+        self.assertEqual('feat/delivery', verified['base_branch'])
+        self.assertEqual('main', verified['pr_receipt']['base_ref'])
+
     def test_permanent_readiness_and_cleanup(self) -> None:
         f = self.fixture
         for retained in (False, True):
