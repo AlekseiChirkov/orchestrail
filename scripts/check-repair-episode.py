@@ -1268,5 +1268,43 @@ class OutcomeTests(OutcomeCase):
                 self.outcome("--review", path, reason="review-invalid")
 
 
+class OutcomeRegressionTests(OutcomeCase):
+    def merge_change(self, kind, side, added):
+        self.start()
+        self.git("switch", "-qc", "side")
+        self.change(side, kind)
+        self.git("switch", "-q", "feat/alpha")
+        self.git("merge", "--no-ff", "--no-commit", "side")
+        self.change(added, kind)
+        self.committed[-1]["paths"] = sorted([side, added])
+        self.assertEqual(len(self.git("rev-list", "--parents", "-1", "HEAD").split()), 3)
+
+    def test_merge_scope(self):
+        self.merge_change("fix", "src/a.py", "src/b.py")
+        path = self.publish_check(self.candidate_review())
+        self.expect(self.outcome("--review", path), "scope-exceeded", "violation", "scope-exceeded")
+
+    def test_merge_freeze(self):
+        self.merge_change("test", "tests/side.py", "tests/merged.py")
+        write(self.repo / "tests/merged.py", "changed")
+        stage = self.invoke("check", *self.attempt, "--stage", "green")
+        self.assertIn("frozen-tests-changed", stage["violations"])
+        self.expect(self.outcome(), "frozen-tests-changed", "violation", "frozen-tests-changed")
+
+    def test_check_sequence_gap(self):
+        self.start()
+        self.change()
+        path = self.publish_check(self.candidate_review())
+        previous = None
+        for kind, field in (("intent", "seq"), ("dispatch", "intent_sha256"), ("result", "dispatch_sha256")):
+            original = Path(f"{self.prefix}.{kind}.json")
+            obj = json.loads(original.read_bytes())
+            obj[field] = 9 if previous is None else digest(previous)
+            previous = canonical(obj)
+            original.unlink()
+            write(original.with_name(f"{AT}.check.9.{kind}.json"), previous)
+        self.outcome("--review", path, reason="review-invalid")
+
+
 if __name__ == "__main__":
     unittest.main()
