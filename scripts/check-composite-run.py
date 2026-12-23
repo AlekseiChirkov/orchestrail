@@ -331,7 +331,8 @@ class PermanentDelivery(unittest.TestCase):
             self.assertFalse(outcome.get('actions'))
 
         refused()
-        for obj, field, bad in [(dev, 'task', 'another'), (original, 'base', 'feat/unrelated'),
+        for obj, field, bad in [(stack[0]['pull'], 'number', 999), (receipts[1]['evidence'], 'head', f.base),
+                                (dev, 'task', 'another'), (original, 'base', 'feat/unrelated'),
                                 (intent, 'retarget', None), (result, 'retarget', None),
                                 (intent, 'target_tip', f.base), (intent, 'expected_tree', first),
                                 (result, 'head', f.tip), (result, 'merge_commit', first),
