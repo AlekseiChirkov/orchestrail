@@ -1,4 +1,4 @@
-spec_path: .ai/specs/018-reasoning-effort-policy.md
+spec_path: .ai/specs/completed/018-reasoning-effort-policy.md
 contract_version: 0.9.0
 flow: full
 branch_model: per-composite
@@ -8,6 +8,7 @@ branch_model: per-composite
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 → archived to state-archive.md
 

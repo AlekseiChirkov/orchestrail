@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "3689dd4c6c96d7492ef46ddb12cb5f201a2d7820fdb3393cc3c20585fd9955b9",
+  "origin": "finish",
+  "recorded_at": "2026-12-23T08:59:47.686973+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "018-reasoning-effort-policy"
+}
