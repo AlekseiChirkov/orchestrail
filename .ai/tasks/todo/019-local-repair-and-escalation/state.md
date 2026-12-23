@@ -101,14 +101,14 @@ T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | at
          Full independent review passed. All 51 tests passed. Recheck confirmed merge scope, frozen tests and check sequence binding. No proposals.
          Draft publication intent for feat/repair-outcomes at fa11db5067a1610c51a9857e0e9831556370e08b against feat/repair-reservation.
 
-T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK
+T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 81 tests passed. Three independent routes reached FINALIZED with one recheck each. Tracked worker, interruption and composite findings resolved. No proposals.
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
   branch: feat/repair-recovery
   base_branch: feat/repair-outcomes
   base_commit: 68c4cf6c4a62eac490c947bbe64d499bd4e41c5e
-  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba, 6432ab3d9bde086d79965920f79d264eba587992, bdd587c049477305e509ed204c19bc295e80deb7, 06fa6092a680d52e533f22ab39a634702ff1e5f6, 5d02d694a70a2206995774889fd100abbc84ab47, d279e49bdde4d53f7e1a3fb8fe9fc5191ffaa520, b17d74b4e7991428aad40cc087df3b758cd2366c, c6c6b1a6e492ac1c80296cfeb05f262fcfa4f3f4, 1942e7852dfb3016eed0d621e527a97815a00812, 383f47452d02c00d53bb1fa9de3a67bc2ca422b5, 27c135623b357bd7f0ba2cb8af11a88bab8a3ab1
+  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba, 6432ab3d9bde086d79965920f79d264eba587992, bdd587c049477305e509ed204c19bc295e80deb7, 06fa6092a680d52e533f22ab39a634702ff1e5f6, 5d02d694a70a2206995774889fd100abbc84ab47, d279e49bdde4d53f7e1a3fb8fe9fc5191ffaa520, b17d74b4e7991428aad40cc087df3b758cd2366c, c6c6b1a6e492ac1c80296cfeb05f262fcfa4f3f4, 1942e7852dfb3016eed0d621e527a97815a00812, 383f47452d02c00d53bb1fa9de3a67bc2ca422b5, 27c135623b357bd7f0ba2cb8af11a88bab8a3ab1, 318fa78204d28855b84e818a2c263dfa3559b5e8, a7ff9beef8fb4b48fe3e0e7d56ee7ce2ff47f7cf, 5470685e1eefda65d552c5ac6f9bd78caf4cafed
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-43/53 → test_permission, test_dispatch_recovery. AC-44/48/50/55/58 → test_ownership, test_red, test_outside_location, test_finalization_fence. AC-49 → test_inactive. AC-56 → driver audit. AC-59/60 → test_effort_binding. AC-57/61/62 → test_tracked_close, test_repository_boundary, test_opening, test_retired, test_preflight.
@@ -135,6 +135,12 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
          tdd: green — All 78 tests passed in 393.672s. Tracked coverage and direct or test-first fixes verified. Shell syntax and Python parsing passed.
          verification: review T-04 check none — unavailable
          78 tests and three end-to-end FINALIZED probes passed. AC-55/58/61 additional regressions for tests outside tests/, committed mode drift, and missing worker-green intent at prepare-check.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-55/58/61 → test_boundary_colocated_test, test_boundary_committed_mode, test_boundary_missing_report. Seven failures across three cases. No-report control passed. SHA-256 c405c812511102c00d6c8eb349a3053d94017bfa40ef7791297d31d10ebbc108.
+         tdd: green — All 81 tests passed in 358.056s. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         Full independent review passed. All 81 tests passed. Three independent routes reached FINALIZED with one recheck each. Tracked worker, interruption and composite findings resolved. No proposals.
+         Draft publication intent for feat/repair-recovery at 5470685e1eefda65d552c5ac6f9bd78caf4cafed against feat/repair-outcomes.
 
 T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
