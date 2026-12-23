@@ -101,11 +101,24 @@ T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | at
          Full independent review passed. All 51 tests passed. Recheck confirmed merge scope, frozen tests and check sequence binding. No proposals.
          Draft publication intent for feat/repair-outcomes at fa11db5067a1610c51a9857e0e9831556370e08b against feat/repair-reservation.
 
-T-04 | Dispatch recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Awaiting execution
+T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
-  notes:
+  branch: feat/repair-recovery
+  base_branch: feat/repair-outcomes
+  base_commit: 68c4cf6c4a62eac490c947bbe64d499bd4e41c5e
+  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 2/2
+         tdd: red digest — AC-43/53 → test_permission, test_dispatch_recovery. AC-44/48/50/55/58 → test_ownership, test_red, test_outside_location, test_finalization_fence. AC-49 → test_inactive. AC-56 → driver audit. AC-59/60 → test_effort_binding. AC-57/61/62 → test_tracked_close, test_repository_boundary, test_opening, test_retired, test_preflight.
+         tdd: red output — 14 failures from missing next-action and pending behavior including invalid event diagnostics.
+         context-packet: implementer successor none — no-packet
+         tdd: test amended — test_effort_binding — the fixture used check_output for a policy stop that exits 1. Check exit 0 initially and 1 on refusal explicitly, retaining the refusal assertions.
+         tdd: green — 65 tests passed in 221.159s, shell syntax and Python parse passed. Parent plan and description effects need independent assessment.
+         context-packet: validator none — unavailable
+         verification: review T-04 check none — unavailable
+         AC-57/61/62 failed. Reconcile successful composite release, full parent plan, state and description membership effects, historical retired initial checks and later dispatch, blocked verdict and missing tracked initialization. Original 65 tests passed.
 
 T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
@@ -227,8 +240,11 @@ effort-input: T-05 floor 5 hard core-invariant recommended none for session-defa
 - T-02.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-03.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-03.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-04.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-04.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id a79e643cb7ef45f587e15de67cc3f234
 grant: T-02.implementer.1 execution_id 3e5deee6d1f3418c93538ee5f88785d1
 grant: T-03.implementer.1 execution_id 547e79fa7374484fae852287ce1fdc63
+grant: T-04.implementer.1 execution_id dbd792fe1ac44154b3b16946116f3c0d
