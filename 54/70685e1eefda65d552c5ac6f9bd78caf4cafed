@@ -1,0 +1,19 @@
+scripts/repair-episode.py
+  s_df17e1ccc8fb06::t_f20ec6d99f2db5 1657,1661-1662,1664,2118,2120,2128-2139,2362,2366,2368-2372,2377-2378,2390,2400-2401,2416,2427,2430,2432-2434,2481,2483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5470685e1eefda65d552c5ac6f9bd78caf4cafed",
+  "prompts": {},
+  "sessions": {
+    "s_df17e1ccc8fb06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a34f-0d0e-7b80-99d6-92ea7abd0137",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
