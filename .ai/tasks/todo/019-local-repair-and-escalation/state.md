@@ -5,7 +5,7 @@ branch_model: per-composite
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: in-progress
 - validation: not-started
 
 ## Task Analysis
@@ -26,14 +26,14 @@ None.
 
 ## Subtask Progress
 
-T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK
+T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 17 tests passed. Independent recheck resolved repeated notes and exact fix directory ownership. No proposals.
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
   branch: feat/repair-eligibility
   base_branch: main
   base_commit: e6330db5a228887d943a9ae8e587d4c3338d1164
-  commits: 002603df5f93136a5f8c6734c268d1126ac64ccf, 1c8a2f2ea006b502815a3721dd38a4ccb1196514, 5b056dc1b1beb02435bb103ab6340ec777131ca5
+  commits: 002603df5f93136a5f8c6734c268d1126ac64ccf, 1c8a2f2ea006b502815a3721dd38a4ccb1196514, 5b056dc1b1beb02435bb103ab6340ec777131ca5, f4bca531f508b608a4235934ca4b36a5fe7214b8, f77d526552ee4242dfd14c64cc7ba15641a23f3c, 2a84da303271d2183a180e998785daf7d68141ca
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-08 → test_review_binding, AC-09 → test_reopen, AC-10 → test_draft, AC-11 → test_overrides, AC-12 → test_obligations and test_reproduction, AC-13 → test_close, AC-29 → test_ledger_integrity, AC-38 → test_history, AC-39 → test_frozen_paths, AC-42 → test_locations, interface:eligibility → test_policy and test_registry
@@ -43,6 +43,12 @@ T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | 
          context-packet: validator none — unavailable
          verification: review T-01 check none — unavailable
          AC-08, AC-11 incomplete. Repeated notes reject the final marker. Exact-ID fix descriptions bypass cross-leaf checks.
+         2026-12-23: Owner approved corrective test-first cycles throughout this task. Preserve every earlier test and verdict. Recheck independently after corrections. Original test commit 1c8a2f2ea006b502815a3721dd38a4ccb1196514.
+         tdd: red digest — AC-08/12 → test_repeated_notes, AC-11/39 → test_cross_leaf_fix_directory, test_own_fix_directory, test_fix_prefix_is_not_parent. Four new cases failed on leaf-state or missing cross-leaf override.
+         tdd: green — All 17 focused cases passed. Original tests preserved.
+         verification: review T-01 check none — unavailable
+         Full independent review passed. All 17 tests passed. Independent recheck resolved repeated notes and exact fix directory ownership. No proposals.
+         Draft publication intent for feat/repair-eligibility at 2a84da303271d2183a180e998785daf7d68141ca against main.
 
 T-02 | Attempt reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
