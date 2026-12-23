@@ -1875,5 +1875,221 @@ class TransactionTests(Driver):
             self.assertEqual(self.calls, [("spawn-" + name, None) for name in ("check", "propose", "close")])
 
 
+
+    def test_regression_retired_history(self):
+        self.initial(missing=True)
+        self.replace("last_action: none", "last_action: ordinary sibling reviewed")
+        self.pending(())
+        self.assertEqual(self.invoke("status", *self.base_args, "--recovery-only")["next_action"], "none")
+        self.assertEqual(self.calls, [("initial-check", "validator")])
+
+    def test_regression_retired_rerun(self):
+        self.initial(missing=True)
+        before = self.state.read_text()
+        after = before.replace("atomic-validation: failed", "atomic-validation: in-progress")
+        after = after.replace("last_action: verification check NEEDS WORK", "last_action: verification check pending")
+        self.journal("check-init", after, commit=None)
+        self.resume()
+        self.pending()
+        first = json.loads(Path(f"{self.prefix}.intent.json").read_bytes())
+        self.prefix = self.store / "validation" / f"{EP}.check.2"
+        self.intent_hash = self.persist(Path(f"{self.prefix}.intent.json"), dict(first, seq=2))
+        self.acknowledge("second")
+        self.pending()
+        self.proof()
+        self.assertNotIn("## Repair Episodes", self.state.read_text())
+
+    def test_regression_initial_blocked(self):
+        self.fixture()
+        self.initialize()
+        self.phase("check", None, ident=EP)
+        self.acknowledge()
+        delta = {"blocker": "verification check test could not complete — unavailable",
+                 "atomic-validation": "in-progress", "notes": "verification: review T-01 check none — blocked"}
+        result = self.result(None, delta)
+        after = self.state.read_text().replace("blocker: none", "blocker: " + delta["blocker"], 1)
+        after = after.replace("→ test_f", "→ test_f; " + delta["notes"])
+        self.journal("check-result", after, result_sha256=result)
+        self.resume()
+        self.persist(Path(f"{self.prefix}.retired.json"), dict(schema_version=1, result_sha256=result,
+                     applied_sha256=self.intent["after_sha256"]))
+        self.pending(())
+        self.assertEqual(self.state.read_text(), after)
+        self.assertNotIn("## Repair Episodes", after)
+
+    def tracked_recheck(self):
+        self.replace(self.note, self.note + f"; tdd: repair green — {AT} — T-01/F1")
+        write(self.repo / "src/a.py", "def f(): return 2\n")
+        self.candidate = self.commit("fix: revise function")
+        self.replace(self.commits, self.commits + ", " + self.candidate)
+        self.commits += ", " + self.candidate
+        self.gate("prepare-check", owner="ended")
+        self.phase("check", "#1 " + digest(self.review.read_bytes()))
+        self.initialize(initial=False)
+
+    def test_regression_dispatch_preflight(self):
+        for change in ("missing", "staged", "unrelated"):
+            with self.subTest(change=change):
+                self.calls = []
+                self.start()
+                self.tracked_recheck()
+                if change == "staged":
+                    self.git("add", "--", str(self.state))
+                if change == "unrelated":
+                    self.replace("last_action: none", "last_action: unexpected change")
+                self.latest.unlink()
+                self.proof(bad=True)
+                self.gate("spawn-check", "stop", "repair-state")
+                self.assertEqual(self.calls, [])
+
+    def composite_effect(self, kind, after, path, receipt, *, reject=False):
+        import base64
+        relative = str(path.relative_to(self.task))
+        folder = self.store / "bookkeeping/T-01"
+        self.latest = folder / f"{len(list(folder.glob('*.json'))) + 1}.json"
+        self.intent = dict(schema_version=1, leaf_id="T-01", episode_id=EP, attempt_id=AT,
+                           branch="feat/alpha", worktree_id=digest(os.fsencode(self.repo)), head=self.candidate,
+                           path=relative, source=dict(kind=kind, result_sha256=receipt),
+                           before_sha256=digest(path.read_bytes()), after_sha256=digest(after.encode()),
+                           after_base64=base64.b64encode(after.encode()).decode())
+        self.persist(self.latest, self.intent)
+        if reject:
+            self.proof(bad=True)
+            self.latest.unlink()
+        else:
+            self.paths.add(relative)
+            self.resume()
+
+    def composite_return(self, approved):
+        self.start()
+        self.restart()
+        parent = "T-03"
+        description = self.task / "T-03-group/description.md"
+        write(description, "## Context\n- type: composite\n- children: T-01, T-03a\n"
+              "## Acceptance Criteria\n- The two functions agree.\n")
+        write(self.task / "T-03a-peer/description.md", "## Scope\nTarget files: src/b.py\n")
+        write(self.plan, self.plan.read_text() + "| T-03a | peer | — | leaf | reviewed |\n"
+              "| T-03 | group | — | composite | done |\n")
+        self.replace("## Subtask Progress", """## Subtask Progress
+T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: DoD verified
+  target_files: src/b.py
+  blocker: none
+  notes: reviewed
+[composite] T-03 | group | rollup: in-progress | integration-validation: not-started
+  children: T-01, T-03a
+  blocker: verification check test interrupted
+  notes: grouped by interface""")
+        self.tracked_recheck()
+        self.gate("spawn-check")
+        self.acknowledge()
+        record = self.candidate_review()
+        seal(record)
+        review = self.review.with_name("2.json")
+        sha = self.persist(review, record)
+        ref = "#2 " + sha
+        marker = "verification: review T-01 check #2 full-leaf " + sha
+        receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": "pav-check DONE", "notes": marker})
+        after = self.state.read_text().replace("verification check pending", "pav-check DONE")
+        after = after.replace("\n  branch:", "; " + marker + "\n  branch:")
+        self.journal("check-result", after, result_sha256=receipt)
+        self.resume()
+        out = self.outcome("--review", review)
+        self.persist(self.task / out["record_path"], out["record"])
+        for kind, line in (("outcome", out["line"]), ("closed", out["close_line"])):
+            output = out if kind == "outcome" else self.invoke("close", *self.episode)
+            self.journal(kind, self.state.read_text() + line + "\n", output=output)
+            self.resume()
+        for name in ("propose", "close"):
+            self.gate("prepare-" + name, owner="ended")
+            self.phase(name, ref)
+            self.gate("spawn-" + name)
+            self.acknowledge(name)
+            if name == "propose":
+                receipt = self.result(ref, {"last_action": "pav-propose done"}, proposal=[])
+                after = self.state.read_text().replace("pav-check DONE", "pav-propose done")
+                self.journal("propose", after, result_sha256=receipt)
+                self.resume()
+        integration = "not-started" if approved else "complete"
+        rollup = "in-progress" if approved else "done"
+        note = "important integration AC-1 — functions disagree" if approved else "integration validation passed — both agree"
+        note += f"; verification: integration T-03 subject_digest={digest(b'candidate')} active_children=T-01,T-03a"
+        note += "; verification: review T-03 integration none — native-required"
+        returned = {"id": parent, "integration-validation": integration, "rollup": rollup, "blocker": "none",
+                    "notes": note, "children": ["T-01", "T-03a"], "description": "T-03-group/description.md",
+                    "plan_status": "in-progress" if approved else "reviewed", "fixes": [], "issues": None}
+        if approved:
+            fix = self.task / "T-03b-fix-align/description.md"
+            fix_data = ("## Goal\nAlign return values\n## Context\n- Integration fix for: T-03\n"
+                        "## Scope\nTarget files: src/b.py\n## Steps\n1. Align the functions.\n"
+                        "## Acceptance Criteria\n- Values agree.\n## Test Plan\n- Compare both values.\n")
+            returned["issues"] = ("## Integration Issues (T-03)\n\n### Approved\n1. Align return values\n"
+                                  "    Reason: important interface mismatch\n\n### Deferred\nNone\n")
+            returned["fixes"] = [dict(id="T-03b", title="Align return values", description=str(fix.relative_to(self.task)),
+                                      sha256=digest(fix_data.encode()))]
+        receipt = self.result(ref, {"atomic-validation": "complete", "last_action": "DoD verified"},
+                              close=dict(reviewed_delta={"T-01": "reviewed"}, composite=returned))
+        after = self.state.read_text().replace("pav-propose done", "DoD verified")
+        after = after.replace("atomic-validation: in-progress", "atomic-validation: complete")
+        self.journal("close", after, result_sha256=receipt)
+        self.resume()
+        self.journal("reviewed", self.plan.read_text().replace("| done |", "| reviewed |", 1),
+                     path=self.plan, result_sha256=receipt)
+        self.resume()
+        after = self.state.read_text().replace("rollup: in-progress", f"rollup: {rollup}")
+        after = after.replace("integration-validation: not-started", f"integration-validation: {integration}")
+        after = after.replace("blocker: verification check test interrupted", "blocker: none")
+        after = after.replace("grouped by interface", "grouped by interface; " + note)
+        if approved:
+            after += "\n" + returned["issues"]
+        self.composite_effect("composite", after.replace("notes: reviewed", "notes: forged"), self.state, receipt, reject=True)
+        self.composite_effect("composite", after, self.state, receipt)
+        if approved:
+            self.assertFalse(fix.exists())
+            write(fix, fix_data)
+            desc = description.read_text().replace("T-01, T-03a", "T-01, T-03a, T-03b")
+            self.composite_effect("composite-description", desc + "unrelated\n", description, receipt, reject=True)
+            self.composite_effect("composite-description", desc, description, receipt)
+            sibling = ("T-03b | Align return values | atomic-tests: not-started | atomic-execution: not-started"
+                       " | atomic-validation: not-started\n  last_action: not-started\n  target_files:\n"
+                       "  blocker: none\n  notes:\n")
+            after = after.replace("children: T-01, T-03a", "children: T-01, T-03a, T-03b")
+            after = after.replace("\n## Repair Episodes", sibling + "\n## Repair Episodes")
+            self.composite_effect("composite-fixes", after, self.state, receipt)
+        plan = self.plan.read_text().replace("| composite | done |", "| composite | " + returned["plan_status"] + " |")
+        if approved:
+            plan += "| T-03b | Align return values | — | leaf | not-started |\n"
+        release = "composite-stop" if approved else "ready"
+        applied = Path(f"{self.prefix}.applied.json")
+        data = dict(schema_version=1, result_sha256=receipt, task_state_sha256=digest(self.state.read_bytes()),
+                    release=release, composite_id=parent)
+        # Matching receipt hashes alone cannot authorize a missing parent plan update.
+        self.persist(applied, dict(data, plan_sha256=digest(self.plan.read_bytes())))
+        self.invoke("finalize", *self.episode, status=1, reason="attempt-state")
+        applied.unlink()
+        self.composite_effect("composite-plan", plan.replace("beta", "other"), self.plan, receipt, reject=True)
+        self.composite_effect("composite-plan", plan, self.plan, receipt)
+        evidence = self.persist(applied, dict(data, plan_sha256=digest(self.plan.read_bytes())))
+        final = self.invoke("finalize", *self.episode)
+        self.assertEqual(final["line"], f"- {EP} | finalized | head {self.candidate} | release {release}"
+                         f" | composite {parent} | evidence {evidence}")
+        self.journal("finalized", self.state.read_text() + final["line"] + "\n", output=final)
+        self.resume()
+        self.pending(())
+        self.proof()
+        if approved:
+            self.assertEqual(fix.read_text(), fix_data)
+            write(fix, fix_data + "unrelated\n")
+            self.proof(bad=True)
+            self.pending((), ["T-01"])
+        self.assertEqual(self.calls, [("spawn-check", None), ("spawn-propose", None), ("spawn-close", None)])
+
+    def test_regression_composite_ready(self):
+        self.composite_return(False)
+
+    def test_regression_composite_approved(self):
+        self.composite_return(True)
+
+
 if __name__ == "__main__":
     unittest.main()
