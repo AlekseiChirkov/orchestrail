@@ -2459,6 +2459,82 @@ def check_verification_sources(record: dict, root: Path, task: Path, spec: Path,
                 f'{task / "state.md"}: verification-record.source_tips[{entry["name"]}] {verified} does not verify delivery head {expected}')
 
 
+def verify_stack_retarget(repo: Path, common: Path, task: Path, spec: Path, target: dict,
+                          candidate: dict, previous: dict | None, actual: dict) -> None:
+    """Verify the original PR base, authorized retarget and actual two-parent merge."""
+    def check(condition: object) -> None:
+        require(condition, 'pr-state-mismatch', 'Permanent PR base changed without verified retarget')
+
+    check(previous is not None and previous['branch'] == candidate['base_branch'])
+    verify_merged_pull(repo, candidate, target, actual)
+    predecessor = previous['pr_receipt']
+    check(predecessor and predecessor['state'] == 'MERGED')
+    verify_merged_pull(repo, previous, target, predecessor)
+    match = PR_URL.fullmatch(actual['url'])
+    check(match and spec.is_relative_to(repo))
+    origin, number = match[1].casefold(), int(match[2])
+    branch, head = candidate['branch'], candidate['original_tip']
+    destination, original = target['branch'], candidate['base_branch']
+    merge = actual['merge_commit']
+    parents = git(repo, 'rev-list', '--parents', '-n', '1', merge).split()
+    check(len(parents) == 3 and parents[2] == head and ancestor(repo, predecessor['merge_commit'], parents[1]))
+    tree = git(repo, 'rev-parse', merge + '^{tree}')
+    expected = dict(repository=origin, number=number, branch=branch, head=head, draft=False)
+    transfer = dict(expected, base=destination, state='open')
+    records = []
+    for path in safe_path(common / 'orchestrail-delivery').glob('*.json'):
+        if not re.fullmatch(r'[0-9a-f]{64}', path.stem):
+            continue
+        record = read_json(path)
+        identity = record.get('identity')
+        if not isinstance(identity, dict) or any(identity.get(k) != v for k, v in
+                dict(origin=origin, spec=spec.relative_to(repo).as_posix(), base=destination).items()):
+            continue
+        key = json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()
+        check(path.stem == hashlib.sha256(key).hexdigest())
+        if record.get('stage') in ('finalization', 'closure', 'complete'):
+            records.append(record)
+    check(len(records) == 1)
+    record = records[0]
+    check(record.get('schema_version') == 1 and record.get('root') == str(repo)
+          and not record.get('pending_provider_effects'))
+    try:
+        rows = record['receipts']
+        dev, = [row['evidence'] for row in rows if row['stage'] == 'development']
+        check(dev['task'] == str(task) and dev['readiness']['status'] == 'ready')
+        ready, = dev['readiness']['repositories']
+        check(ready['path'] == str(repo) and ready['base_branch'] == destination)
+        index, = [i for i, unit in enumerate(dev['stack']) if unit['pull']['number'] == number]
+        unit = dev['stack'][index]
+        check(index > 0 and unit['target'] == destination and unit['pull'] == dict(
+            expected, base=original, state='open', merge_commit=None, merged_at=None))
+        frozen = ready['candidates'][index]
+        check(frozen['branch'] == branch and frozen['original_tip'] == head and frozen['pr'] == candidate['pr']
+              and frozen['base_commit'] == candidate['base_commit'] and frozen['pr_receipt']['state'] == 'OPEN'
+              and frozen['pr_receipt']['head_sha'] == head and frozen['pr_receipt']['base_ref'] == original)
+        merges = [row for row in rows if row['stage'] == 'integration']
+        check(len(merges) == len(dev['stack']) == len(ready['candidates']))
+        prior = PR_URL.fullmatch(predecessor['url'])
+        check(prior and prior[1].casefold() == origin)
+        prior_id = dict(repository=origin, number=int(prior[2]), branch=previous['branch'],
+                        head=previous['original_tip'], draft=False)
+        prior_pull = dev['stack'][index-1]['pull']
+        prior_result = merges[index-1]['evidence']
+        check(prior_pull == dict(prior_id, base=previous['base_branch'], state='open',
+                                 merge_commit=None, merged_at=None))
+        check(all(prior_result[k] == v for k, v in dict(prior_id, base=destination, state='merged',
+                  merge_commit=predecessor['merge_commit'], accepted_target=predecessor['merge_commit'],
+                  merged_at=predecessor['merged_at']).items()))
+        intent, result = merges[index]['intent'], merges[index]['evidence']
+        check(intent['retarget'] == transfer == result['retarget'] and intent['original_base'] == original
+              and intent['destination'] == destination and intent['head'] == head and intent['number'] == number
+              and intent['target_tip'] == parents[1] and intent['expected_tree'] == tree)
+        check(all(result[k] == v for k, v in dict(expected, base=destination, state='merged',
+                  merge_commit=merge, accepted_target=merge, merged_at=actual['merged_at']).items()))
+    except (KeyError, TypeError, ValueError, IndexError):
+        check(False)
+
+
 def check_pr_head(candidate: dict, receipt: dict) -> None:
     require(receipt['head_ref'] == candidate['branch'], 'pr-head-mismatch',
             f'{candidate["pr"]}: headRefName {receipt["head_ref"]} differs from branch {candidate["branch"]}')
@@ -2693,9 +2769,11 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                                      proof_required=False, renamed=renamed)
                 if actual is not None:
                     if 'base_branch' in candidate:
-                        require(actual.get('base_ref') == candidate['base_branch'],
-                                'pr-state-mismatch', 'Permanent PR base changed')
                         check_pr_head(candidate, actual)
+                        if actual.get('base_ref') != candidate['base_branch']:
+                            position = candidates.index(candidate)
+                            verify_stack_retarget(repo, common, original_task, original_spec, target,
+                                                  candidate, candidates[position - 1] if position else None, actual)
                     by_reference[reference] = actual
             actual_receipts = list(by_reference.values())
             candidate['pr_receipts'] = actual_receipts
