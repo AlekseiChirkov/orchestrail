@@ -274,50 +274,50 @@ an explicit decision and a separate evaluation, not a technical restart.
 
 ## Context & Problem
 
-Current source was inspected at `a91f627`. The roadmap calls for optional bounded repair of
+The original baseline was `a91f627`. Active anchors below refer to `e6330db5`. The roadmap calls for optional bounded repair of
 one leaf while preserving verified work, with an independent recheck and explicit escalation
-(`.ai/specs/README.md:61`).
+(`.ai/specs/README.md:71`).
 
 1. **Default stop and resume.** Sequential `/spec-run` keeps a failed leaf open, records
    findings, preserves the branch and commits, and stops at step 4.3
-   (`workflows/spec-run.md:378-394`). It bars N+1 before N is `reviewed` and sends a resumed
-   `done` leaf back to validation (`workflows/spec-run.md:272-279`). A resumed failed
+   (`workflows/spec-run.md:1110-1121`). It bars N+1 before N is `reviewed` and sends a resumed
+   `done` leaf back to validation (`workflows/spec-run.md:748-754`). A resumed failed
    atomic validation requires repaired implementation and a fresh `/atomic-validation-check`
-   (`workflows/atomic-validation.md:78-85`). A standalone NEEDS WORK records
+   (`workflows/atomic-validation.md:107-114`). A standalone NEEDS WORK records
    `atomic-validation: failed`, reports findings and stops before proposals or close
-   (`workflows/atomic-validation-check.md:102-113`).
+   (`workflows/atomic-validation-check.md:208-233`).
 2. **Other fix paths.** Composite integration failures use D8 fix siblings
-   (`workflows/composite-validation.md:91-139`). Task-level validation creates and executes
+   (`workflows/composite-validation.md:295-335`). Task-level validation creates and executes
    approved fix-task leaves (`workflows/validation-create-fixes.md:45-105`,
    `workflows/validation-execute-fixes.md:31-49`). Quick `/bugfix` reproduces and fixes inline
    (`workflows/bugfix.md:108-135`). These entry points have distinct contracts.
 3. **Authority.** The Orchestrator owns Git, sequencing and shared-file writes. The Validator
    receives task, tests and diff independently. Workers write only their own progress block,
    code and tests, and return shared-file deltas
-   (`rules/contract-orchestration.md:30-37`, `:82-110`). The Arbiter supplies cited context,
+   (`rules/contract-orchestration-roles.md:21-83`, `rules/contract-orchestration-state.md:6-24`). The Arbiter supplies cited context,
    and the owner decides missing intent. Existing class-B, guard, git-rail and worker-blocker
-   stops still apply (`rules/contract-orchestration.md:138-192`). Git preflight stops on
-   tracked changes and allows untracked files (`rules/contract-git-flow.md:17-30`).
+   stops still apply (`rules/protocol-orchestration-escalation.md:6-60`). Git preflight stops on
+   tracked changes and allows untracked files (`rules/contract-git-branches.md:16-24`).
 4. **Test evidence.** RED requires observed failure for the expected reason. The rules govern
    characterization, GREEN freeze, permitted additions and missing dependencies
-   (`rules/contract-tdd.md:87-103`, `:120-167`, `:170-217`). The test step writes a RED
-   digest in every mode (`workflows/atomic-execution-tests.md:214-233`). Git separates
+   (`rules/contract-tdd-tests.md:36-50`, `rules/contract-tdd-characterization.md:6-24`, `rules/contract-tdd-green.md:6-25`). The test step writes a RED
+   digest in every mode (`workflows/atomic-execution-tests.md:262-270`). Git separates
    test and implementation commits and restricts staging to intended paths and permitted
-   bookkeeping (`rules/contract-git-flow.md:87-99`, `:158-168`).
+   bookkeeping (`rules/contract-git-commits.md:6-22`, `rules/contract-git-commits.md:65-70`).
 5. **Permission and identity.** The existing resolver evaluates actual invocation support
    and restrictions. It stops on unavailable spawning, requires authorization and eligibility
    for a fallback from an explicit model, and keeps actual identity unknown until matching
-   execution evidence exists (`workflows/spec-run.md:188-218`,
-   `rules/contract-state-files.md:163-193`). Independent Validators use ordinary default-role
-   dispatch under current permissions (`workflows/spec-run.md:378-387`).
+   execution evidence exists (`workflows/spec-run.md:437-475`,
+   `rules/contract-model-selection.md:75-90`). Independent Validators use ordinary default-role
+   dispatch under current permissions (`workflows/spec-run.md:445-449`).
 6. **Instruction delivery.** The integrated naming evidence records the rule owners and
    moved headings (`docs/audits/2026-11-25-rule-migration-map.md:13-34`, `:55-79`,
    `:340-357`). Active files include the `/spec-run` autonomy and limited overrides
-   (`rules/contract-phases.md:62-91`) and protected section contract
-   (`rules/contract-state-files.md:285-337`). The engine discovers canonical rule and workflow
-   files (`scripts/deploy-skills.py:23-24`, `:520-544`). The frozen validator checks workflow
-   discoverability and shared-write discipline (`scripts/validate-contracts.sh:1506-1517`,
-   `:1691-1702`). New feature checks use a standalone suite under ADR-0019 Decision 3
+   (`rules/contract-phase-control.md:25-44`) and protected section contract
+   (`rules/contract-state-files.md:10-32`). The engine discovers canonical rule and workflow
+   files (`scripts/deploy-skills.py:559-589`). The frozen validator checks workflow
+   discoverability and shared-write discipline (`scripts/validate-contracts.sh:2138-2143`,
+   `:2316-2324`). New feature checks use a standalone suite under ADR-0019 Decision 3
    (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`).
 7. **Peer contracts.** Spec 015 supplies write-once persistence and dispatch lineage.
    Spec 014 supplies fresh role packets. Spec 016 owns bounded output and integrity.
@@ -390,7 +390,7 @@ the opt-in, behaviour is exactly today's.
 - Amending frozen tests inside a repair, recreating a lost repair worker within its attempt,
   more than one local and one escalated attempt per episode, automatic reopening of a closed
   episode.
-- Changing `scripts/validate-contracts.sh` or any file under `tests/`; new run-log events,
+- Changing `scripts/validate-contracts.sh` or any file under `tests/` except the exact REQ-68 digest updates; new run-log events,
   fields or markers; spec 006 records.
 - The state tool of spec 009.
 
@@ -422,13 +422,13 @@ the opt-in, behaviour is exactly today's.
 | Repair class | `local-defect`, `test-missing`, `missing-context`, `test-basis`, `infrastructure`, `contract-divergence`, `hard-stop` (DM-6) | Original §5 |
 | Eligible | Every open finding has an eligible class and a valid reproduction, and no episode-level reason applies (DM-7) | Original §5 |
 | Repair escalation | A repair attempt in the `escalated` slot, with the owner-declared model and/or effort applied exactly; or, when that is impossible, the stop that hands the decision to the owner | Original §3 |
-| Frozen test set | The paths of every `test`-type commit recorded for the leaf, with their current digests (DM-14) | `rules/contract-tdd.md:170-196` |
+| Frozen test set | The paths of every `test`-type commit recorded for the leaf, with their current digests (DM-14) | `rules/contract-tdd-green.md:6-25` |
 | Allowed paths | The paths a repair may modify (DM-15) | Original REQ-03 |
 | Outcome | The result of one attempt (DM-10) | This spec |
 | Progress | `resolved`, `progress`, `no-progress` or `regression` from the recheck record (DM-16) | Original §7 |
 | Terminal | The reason an episode closed (DM-3) | Original §6 |
-| Recheck | The spec 017 leaf review of the tree an attempt produced | `.ai/specs/017-scoped-verification.md` DM-5 and Terminology "Finding-led recheck" |
-| Finding, outcome (`resolved` …), `same_as`, review record, DM-8 notes entry | As spec 017 defines them | `.ai/specs/017-scoped-verification.md` DM-5, DM-7, DM-7a, DM-8 |
+| Recheck | The spec 017 leaf review of the tree an attempt produced | `.ai/specs/completed/017-scoped-verification.md` DM-5 and Terminology "Finding-led recheck" |
+| Finding, outcome (`resolved` …), `same_as`, review record, DM-8 notes entry | As spec 017 defines them | `.ai/specs/completed/017-scoped-verification.md` DM-5, DM-7, DM-7a, DM-8 |
 | Canonical JSON, self-digest | As spec 015 defines them | `.ai/specs/completed/015-orchestrator-overhead.md` Data Model introduction |
 | Leaf, RED, Pinned, `n-a`, Orchestrator, Implementer, Validator, Arbiter, Class A/B | As defined | `.ai/principles/domain.md` vocabulary |
 
@@ -447,7 +447,7 @@ spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
 
 - **REQ-01 Default stop.** IF `/spec-run` runs without `--repair-policy bounded-local`, or with
   `ORCHESTRAIL_REPAIR_POLICY` disabling it (REQ-11), or the helper's `version` does not exit 0, THEN THE
-  Orchestrator SHALL handle a leaf NEEDS WORK exactly as `workflows/spec-run.md:392-394` does
+  Orchestrator SHALL handle a leaf NEEDS WORK exactly as `workflows/spec-run.md:1119-1121` does
   today and SHALL invoke only the optional `version` and the REQ-83 recovery probe, append no ledger line and
   instruct no Validator to classify. The read-only recovery fence in REQ-83 applies to
   repair checkpoints that already exist.
@@ -546,7 +546,7 @@ spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
   reserving, and pass every cited answer to `reserve` in a DM-8 `context_answers` file.
 - **REQ-28 Uncited answer.** IF the Arbiter's answer to a `missing-context` question has no
   citation, THEN THE Orchestrator SHALL record the question in `## Open Questions (batch)` under
-  `rules/contract-orchestration.md:175-180`, close the episode `ineligible` with detail
+  `rules/protocol-orchestration-escalation.md:49-59`, close the episode `ineligible` with detail
   `intent-unresolved`, and stop.
 
 ### Reservation and dispatch
@@ -594,7 +594,7 @@ spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
 - **REQ-40 Stage check.** WHEN a repair Implementer returns a RED or GREEN report, THE Orchestrator
   SHALL run `check --stage red` or `check --stage green` and, only when it exits 0 with no violation,
   commit its `stage_paths` plus the tracked bookkeeping paths inside the task directory or `AI_DIR`
-  that the repository's tracking policy allows (`rules/contract-git-flow.md:158-168`), and no other path.
+  that the repository's tracking policy allows (`rules/contract-git-commits.md:65-70`), and no other path.
 - **REQ-41 Scope.** IF at stage `green` a dirty path lies outside the contract's allowed paths or
   is a new file, or at stage `red` a dirty path is a tracked file or a frozen test path, THEN
   `check` SHALL report violation `scope-exceeded`.
@@ -697,14 +697,18 @@ spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
   the consumer entry list of `scripts/setup-new-project.sh` and `docs/USAGE.md` SHALL contain
   `.ai/tasks/*/*/repairs/`.
 - **REQ-68 Frozen validator.** THE delivered change SHALL leave every check expression of
-  `scripts/validate-contracts.sh` and every file under `tests/` byte-identical, and the full
+  `scripts/validate-contracts.sh` and every file under `tests/` byte-identical except for four
+  reviewed SHA-256 values for `scripts/setup-new-project.sh` in
+  `tests/fixtures/validator-runtime/source_guard_exceptions.json` and the corresponding
+  manifest SHA-256 in its sibling `source_guard.py`. Preserve all classifications, counts,
+  assertions and call sites. The full
   validator SHALL finish with zero failures.
 - **REQ-69 Golden regression.** THE delivered change SHALL pass `python3 -I tests/golden-runs.py`
   with no change to its expectations.
 - **REQ-70 Standalone suite.** THE acceptance suite SHALL be `scripts/check-repair-episode.py`, run
   directly and called by neither `scripts/validate-contracts.sh` nor `scripts/sync.sh`.
 - **REQ-71 Rule deployment.** THE delivered change SHALL register `rules/contract-repair.md` in the
-  canonical source inventory consumed by `scripts/deploy-skills.py:520-544`. The new rule
+  canonical source inventory consumed by `scripts/deploy-skills.py:559-589`. The new rule
   installs as `rule-contract-repair` (or with C-4 sibling rules); the new workflow installs as
   `atomic-execution-repair`.
 - **REQ-72 Decision record and knowledge.** THE delivered change SHALL add an Accepted ADR indexed in
@@ -713,7 +717,7 @@ spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
 - **REQ-73 Vocabulary.** THE delivered change SHALL add the terms Repair episode, Repair attempt,
   Repair contract, Repair classification and Repair escalation to `.ai/principles/domain.md` before
   the rule uses them (Repair escalation is distinct from the class-A/B escalation protocol,
-  `rules/contract-orchestration.md:138-155`).
+  `rules/protocol-orchestration-escalation.md:6-28`).
 - **REQ-74 No saving claim.** THE delivered documentation, ADR and reports SHALL state that no
   quality, token, cost or time effect of the repair policy has been measured and that comparison
   belongs to spec 012.
@@ -807,7 +811,7 @@ without the section has no episodes.
 | Classification number | `C<n>`, `n` per REQ-62 | `C2` |
 | Review reference | `#<seq> sha256:<hex>`: the spec 017 record `reviews/<leaf_id>/<seq>.json` and its file SHA-256 | `#3 sha256:9f…` |
 
-`attempt_id` matches spec 018's `reference` pattern (`.ai/specs/018-reasoning-effort-policy.md`
+`attempt_id` matches spec 018's `reference` pattern (`.ai/specs/completed/018-reasoning-effort-policy.md`
 DM-6) and is distinct from spec 015's `<leaf>.<role>.<n>`; the spawn of a repair attempt's Implementer
 has its own spec 015 `attempt_id` (REQ-35, C-5 step 8).
 
@@ -963,7 +967,7 @@ Permitted reproduction kinds by class and test mode (DM-17):
 under `<task>/verification/`, at most 1,048,576 bytes, parses as JSON with `schema_version` 1,
 `kind` `review_record`, `level` `leaf`, `step` `check`, `scope_key` equal to the leaf, a
 self-digest `record_digest` that verifies, and a SHA-256 equal to the leaf's last spec 017 DM-8
-entry for step `check` (`.ai/specs/017-scoped-verification.md` DM-8). For an initial or
+entry for step `check` (`.ai/specs/completed/017-scoped-verification.md` DM-8). For an initial or
 classification review require `subject.head` to equal current `HEAD` and the re-read
 contract digest to equal the open episode's when it exists. A recheck supplied to
 `outcome` must also have a sequence strictly greater than the answered review, match the
@@ -1061,7 +1065,7 @@ audits the new test commit and the unchanged original freeze.
 |---|---|---|
 | `foreign-change` | REQ-49 | `violation` / `foreign-change` |
 | `frozen-tests-changed` | REQ-42 | `violation` / `frozen-tests-changed` |
-| `scope-exceeded` | A commit of the attempt fails DM-9's stage rule for its type (`test` → stage `red`, `fix` → stage `green`), ignoring bookkeeping paths inside the task directory or `AI_DIR` (`rules/contract-git-flow.md:158-168`); or the tree is dirty with `worker: reported` | `violation` / `scope-exceeded` |
+| `scope-exceeded` | A commit of the attempt fails DM-9's stage rule for its type (`test` → stage `red`, `fix` → stage `green`), ignoring bookkeeping paths inside the task directory or `AI_DIR` (`rules/contract-git-commits.md:65-70`); or the tree is dirty with `worker: reported` | `violation` / `scope-exceeded` |
 | `contract-changed` | REQ-43 | `contract-changed` / `contract-changed` |
 | `provider-stopped` | `worker: provider-stopped` | `stopped` / `provider-stopped` |
 | `worker-blocked` | `worker: blocked` | `stopped` / `worker-blocked-<code>` |
@@ -1133,20 +1137,24 @@ the paths of `git diff-tree -r -z --no-commit-id --name-only --no-renames <sha>`
 task directory and `AI_DIR`. Their union, sorted, each with the SHA-256 of its current bytes
 (`null` when deleted), is the frozen set — including a RED test file that a later commit also
 touched (an added test or a recorded amendment) and a collection-only stub committed with the
-tests (`workflows/atomic-execution-tests.md:148-167`), which has no machine-readable marker. Test files that the
-implementation commit added are not frozen, as `rules/contract-tdd.md:170-196` define the frozen set; the
+tests (`workflows/atomic-execution-tests.md:185-189`), which has no machine-readable marker. Test files that the
+implementation commit added are not frozen, as `rules/contract-tdd-green.md:6-25` define the frozen set; the
 recheck judges changes to them. It includes the `test:` commits of earlier repair attempts. A leaf
 with test mode `n-a` or `pre-tdd` and no `test` commit has an empty set.
 
 ### DM-18 `commits:` parsing
 
-The value is split on `, `; a piece starts a new entry only when it matches
-`^[0-9a-f]{7,40} [a-z]+(\([^)]*\))?: `, otherwise it is joined to the previous piece with `, `
-(summaries may contain commas, `rules/contract-state-files.md:210-225`). A leading piece that matches
-nothing, or an entry whose sha does not resolve to exactly one commit through
-`git rev-parse --verify --quiet <sha>^{commit}`, makes every subcommand that reads the frozen set
-or the attempt's commits exit 1 `commits-invalid`. Entries are matched to commits by full object
-name after resolution. The type is the word before the optional scope.
+Read canonical comma-separated full commit IDs (`rules/contract-phases.md:31`,
+`workflows/spec-run.md:895,937`) and historical entries with summaries. Split on
+commas followed by a space. A full bare ID begins an entry, as does a legacy piece
+matching `^[0-9a-f]{7,40} [a-z]+(\([^)]*\))?: `. Join other pieces only to a preceding
+legacy summary, restoring the comma and space. Support mixed lists in order.
+Resolve each ID with `git rev-parse --verify --quiet <sha>^{commit}`, requiring a
+unique commit and the complete object name for bare IDs. Read the actual type
+before the optional scope from its subject with `git cat-file commit`. Reject malformed
+pieces, unreadable commits, unknown types and disagreement with a legacy type
+with exit 1 `commits-invalid` whenever the frozen set or attempt commits are read.
+Use full resolved IDs for comparisons.
 
 ### DM-15 Allowed paths
 
@@ -1322,7 +1330,7 @@ bindings. It does not re-invoke the resolver or infer tool permission.
 This exception applies to an already-started active repair in a single
 repository that tracks the task files. In the supported multi-repository
 layout the shared task state is outside each declared worktree
-(`workflows/spec-run.md:372-374`, `scripts/repo-set.py:308-320`), so each
+(`workflows/spec-run.md:948-950`, `scripts/repo-set.py:308-320`), so each
 repository uses its existing preflight without this exception. It permits no Git mutation. The Orchestrator
 remains the sole writer of tracked state for this route. At the repair and
 validation handoffs, workers return the changes to their own leaf block,
@@ -1400,7 +1408,7 @@ The `check-init` intent validates from the tracked state bytes at current HEAD. 
 an existing ordinary append of the exact current implementation commit to the
 same leaf's `commits:` only when that is the sole difference from those bytes,
 the full SHA equals HEAD and its type and staged scope are verified under the
-existing test/implementation commit contract (`workflows/spec-run.md:352-372`).
+existing test/implementation commit contract (`workflows/spec-run.md:903-947`).
 Record the exact canonical commit entry in the initializer and verify that
 deterministic prefix before accepting its before digest. From then on the
 only accepted pre-opening state is the exact persisted initialization from
@@ -1631,7 +1639,7 @@ python3 -I … close    --work W --task T --episode E [--terminal CODE --detail 
 ### C-3 Parsing rules
 
 Headings, sections, list items and leaf blocks follow spec 017 C-3
-(`.ai/specs/017-scoped-verification.md` C-3); notes entries follow spec 015's note-entry rule
+(`.ai/specs/completed/017-scoped-verification.md` C-3); notes entries follow spec 015's note-entry rule
 (`.ai/specs/completed/015-orchestrator-overhead.md` Data Model → Note entries). The `## Solution Design` extent for
 `design_sha256` runs from its heading line to the line before the next `## ` heading. The ledger
 section is the single `## Repair Episodes` heading outside fences; a second one → `ledger-invalid`.
@@ -1668,7 +1676,7 @@ keeping its heading and anchored lines.
 0. **Step 0.** Resolve the policy state per REQ-10–REQ-14. On potential active
    repair resume only, resolve the existing task and repository read-only ahead of
    the clean-tree decision, without starting Discovery. Run every existing preflight
-   and owner gate (`workflows/spec-run.md:108-129`). A sole clean-tree failure
+   and owner gate (`workflows/spec-run.md:204-226`). A sole clean-tree failure
    due to documented task bookkeeping may be satisfied by `recover-bookkeeping`
    for that exact leaf and pinned candidate (DM-23). This exception is only for
    a single repository with tracked task state. In multi-repository mode every
@@ -1710,7 +1718,7 @@ keeping its heading and anchored lines.
 4. **Context.** For `missing-context` findings, ask the Arbiter (REQ-27, REQ-28); write
    `<task>/repairs/context/<next_attempt_id>.json`.
 5. **Resolve.** Slot from `status`. Always compute the leaf's ordinary model resolution
-   (`workflows/spec-run.md:188-218`), called the *local resolution*. Local slot: use it and a
+   (`workflows/spec-run.md:437-475`), called the *local resolution*. Local slot: use it and a
    spec 018 decision with `escalation: null`. Escalated slot: C-8 steps 2–3. A spec 018 `stop`, or a
    local resolution that stops, is that existing stop (no repair ledger line; the episode stays
    open). Use spec 018 C-4 steps 1–4 to prepare before admission and its bound-decision checks before dispatch. Record a usable effort stop before stopping and never swap a booked decision. Spec 018 resolver unusable while an escalation declares `effort` → `close --terminal
@@ -1839,7 +1847,7 @@ stop instead. Existing class-B, provider and git-rail stops take priority.
 | `stop` | On `dispatch-unknown`, apply DM-19's positive launch reconciliation before giving the C-9 stop. Other reasons use C-9. |
 
 Uncommitted tracked code or unexpected task changes still stop at the ordinary
-clean-tree preflight (`rules/contract-git-flow.md:17-30`, `workflows/spec-run.md:119-126`).
+clean-tree preflight (`rules/contract-git-branches.md:16-24`, `workflows/spec-run.md:204-226`).
 The exception at step 0 is only for verified DM-23 bookkeeping. After the worker
 is confirmed ended, a commit absent from `commits:` is `foreign-change`. A clean
 unchanged candidate goes to `outcome --worker lost` with source `unchanged-tree`.
@@ -1899,8 +1907,8 @@ that no other spec prescribes them for this file): `reads`, `writes` and `called
 whose text begins with the backticked command, the form `Called by: ` followed by the backticked
 `/spec-run` and the words `(repair loop)`, so that its leading caller list is `spec-run` and agrees
 with `called_by` (spec 021 REQ-35, Data Model → Leading caller list). Before registration only the
-shipped `description`, `phase` and `step` keys are emitted
-(`scripts/lint-instructions.py:15-16`, `:730-735`); keep the `Called by:` line in both modes.
+shipped `description`, `phase`, `step` and `loads` keys are emitted
+(`scripts/lint-instructions.py:19`, `:838-847`); keep the `Called by:` line in both modes.
 `reads` and `writes` use spec
 021's Location grammar (REQ-46) and list only what steps 1–5 below already read and write; nothing is
 added for the generator's sake: `reads` holds the atomic description (`<subtask-dir>/description.md`),
@@ -1917,7 +1925,7 @@ constraints). Sections:
    supplied); read the contract, frozen tests, description and Solution Design. Per finding:
    `frozen-test` → run that test, it must fail; `failing-check` → run that check, it must exit
    non-zero (spec 016 kind `exit`); `new-test` → write tests in new files, run them, each must fail
-   for the expected reason (`rules/contract-tdd.md:87-103`); `coverage` → write tests in new files and record
+   for the expected reason (`rules/contract-tdd-tests.md:36-50`); `coverage` → write tests in new files and record
    pass or fail; `inspection` → inspect and record. A `frozen-test` or `failing-check` reproduction that passes → blocker
    `not-reproduced`; a `new-test` that passes before the fix → `red-not-established`.
    An inspection must identify the listed defect. A `coverage` test may pass or fail
@@ -1929,7 +1937,7 @@ constraints). Sections:
    commit: pending — created by the orchestrator`) and wait.
 3. **Fix** — change only allowed paths, the minimal sufficient change for the listed findings; never
    create a file; a needed change elsewhere → `repair-scope`; a frozen test that would have to
-   change → `test-basis`; a class-A question → the Arbiter as `rules/contract-orchestration.md:140-148`
+   change → `test-basis`; a class-A question → the Arbiter as `rules/protocol-orchestration-escalation.md:6-28`
    states; missing intent → `contract-question`.
 4. **Verify** — run the whole frozen set, this attempt's new tests and every required check; each
    finding's reproduction must now show the expected behaviour; iterate within step 3 until all pass
@@ -1952,20 +1960,20 @@ Order: observe every reproduction before editing any allowed path.
 
 | File | Edit |
 |---|---|
-| `workflows/spec-run.md` | Invocation gains `[--repair-policy bounded-local]` with one bullet; `## Guard` gains REQ-10; Step 0 gains "Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates."; 4.3 inserts before its verbatim NEEDS WORK stop paragraph (from "If the verdict is NEEDS WORK" to "failing base.", `workflows/spec-run.md:392-394`) the instruction "On NEEDS WORK with an active repair policy on this sequential path, follow `contract-repair → ## Repair loop` before the stop below. Only its accepted or owner-resolved continuation skips that stop."; `## What this workflow never does` gains "Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits."; a `loads:` entry for `contract-repair` when spec 013's extension is registered |
-| `workflows/atomic-validation-check.md` | Under the active tracked repair handoff, verify that the Orchestrator persisted the spec 017 C-5 check initialization after the guard and before any checks. Publish the immutable record as usual and return the leaf's notes and verdict delta under DM-23 for the first NEEDS WORK and for an admitted recheck. An initial DONE still follows ordinary atomic validation without creating a repair episode. After the NEEDS WORK bullet of the verdict writes and before the paragraph beginning `**If NEEDS WORK**` (`workflows/atomic-validation-check.md:109-111`): "Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`." No standalone change |
+| `workflows/spec-run.md` | Invocation gains `[--repair-policy bounded-local]` with one bullet; `## Guard` gains REQ-10; Step 0 gains "Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates."; 4.3 inserts before its verbatim NEEDS WORK stop paragraph (from "For a child use Sequential child handoff first." to "failing base.", `workflows/spec-run.md:1119-1121`) the instruction "For a non-child leaf on NEEDS WORK with an active repair policy on this sequential path, follow `contract-repair → ## Repair loop` before the stop below. Only its accepted or owner-resolved continuation skips that stop."; `## What this workflow never does` gains "Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits."; a `loads:` entry for `contract-repair` under the current schema (mandatory on the relevant workflows) |
+| `workflows/atomic-validation-check.md` | Under the active tracked repair handoff, verify that the Orchestrator persisted the spec 017 C-5 check initialization after the guard and before any checks. Publish the immutable record as usual and return the leaf's notes and verdict delta under DM-23 for the first NEEDS WORK and for an admitted recheck. An initial DONE still follows ordinary atomic validation without creating a repair episode. After the NEEDS WORK bullet of the verdict writes and before the paragraph beginning `**If NEEDS WORK**` (`workflows/atomic-validation-check.md:213-233`): "Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`." No standalone change |
 | `workflows/atomic-execution-repair.md` (new) | C-6 |
-| `rules/contract-orchestration.md` | `### Conditions that always stop the run` gains "- A repair outcome classified stop by `contract-repair → ## Stop classes`."; `## Shared-file discipline` gains "Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator."; `### Implementer` gains "A repair attempt is a fresh Implementer running `/atomic-execution-repair` under `contract-repair → ## Repair attempt`." |
-| `rules/contract-tdd.md` | `## Interaction with existing mechanisms` gains "**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`." |
-| `rules/contract-phases.md` | After the paragraph beginning "`/spec-run` additionally defers the `/execution-finalize` batched proposal decision" (`rules/contract-phases.md:85-86`): "`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance." |
-| `rules/contract-state-files.md` | `## Protected Sections Contract` lists `## Repair Episodes`; `## Key State-File Markers` gains "`## Repair Episodes` — repair ledger lines, written only by `/spec-run`." |
+| `rules/protocol-orchestration-escalation.md:49`, `rules/contract-orchestration-state.md:6`, `rules/contract-orchestration-roles.md:42` respectively | `### Conditions that always stop the run` gains "- A repair outcome classified stop by `contract-repair → ## Stop classes`."; `## Shared-file discipline` gains "Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator."; `### Implementer` gains "A repair attempt is a fresh Implementer running `/atomic-execution-repair` under `contract-repair → ## Repair attempt`." |
+| `rules/contract-tdd-lifecycle.md:20` | `## Interaction with existing mechanisms` gains "**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`." |
+| `rules/contract-phase-control.md` | After the paragraph beginning "`/spec-run` defers the `/execution-finalize` batched proposal decision" (`rules/contract-phase-control.md:39-40`): "`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance." |
+| `rules/contract-state-files.md:10`, `rules/contract-state-progress.md:43` respectively | `## Protected Sections Contract` lists `## Repair Episodes`; `## Key State-File Markers` gains "`## Repair Episodes` — repair ledger lines, written only by `/spec-run`." |
 | `workflows/atomic-validation-propose.md`, `workflows/atomic-validation-close.md`, `workflows/composite-validation.md` | When invoked through the active repair finalization handoff, return the existing canonical state, plan and composite effects to the Orchestrator as DM-23 deltas, using the existing result fields first. Keep standalone semantics. |
 | `docs/USAGE.md`, `docs/PIPELINE.md`, `docs/SPEC-RUN-QUICKSTART.md` | The flag, the switch, the policy file, `/atomic-execution-repair`, the ignore entry, REQ-74's statement |
 
 Constraints from the frozen and standalone checks: keep existing protected branch, stop,
 and TDD marker text intact. Keep the existing no-write/shared-delta boundary
-(`scripts/validate-contracts.sh:1691-1702`). Document the new workflow in
-`docs/USAGE.md` (`scripts/validate-contracts.sh:1506-1517`). Add feature acceptance
+(`scripts/validate-contracts.sh:2316-2324`). Document the new workflow in
+`docs/USAGE.md` (`scripts/validate-contracts.sh:2138-2143`). Add feature acceptance
 to C-11 and run the existing instruction-lint and deploy suites. Keep implementation-specific
 tests and goldens under their existing owners.
 
@@ -1978,7 +1986,7 @@ tests and goldens under their existing owners.
    the separator `|---|---|---|` and one row `| <leaf_id> | done | <id> |`; run `model-catalog.py --catalog <catalog> --today
    <date> --resolve-plan <temp> --provider <provider> --row <leaf_id> --resolution <input>` with the
    same `selection` the leaf's step 2 resolution uses, `fallback: {"authorized": false, "model":
-   null}` and `execution: null` (`rules/contract-state-files.md:163-193`). Use the report only if status is `resolved` and both its requested and resolved
+   null}` and `execution: null` (`rules/contract-model-selection.md:75-90`). Use the report only if status is `resolved` and both its requested and resolved
    provider/ID equal the exact authorized policy model. Any other status or identity,
    including a fallback, gives `model-unresolved`. When `model` is null, the leaf's ordinary resolution is
    used.
@@ -2100,14 +2108,14 @@ synthetic spec 018 decisions.
 
 New: `scripts/repair-episode.py`, `scripts/check-repair-episode.py`, `rules/contract-repair.md`,
 `workflows/atomic-execution-repair.md`, `.ai/adr/<NNNN>-*.md`. Changed: the files of C-7, `.gitignore`,
-`scripts/setup-new-project.sh` (`GITIGNORE_ENTRIES` only),
+`scripts/setup-new-project.sh` (append to `GITIGNORE_ENTRIES` for tracked knowledge only, after the existing tracking check and before the loop at lines 197–199),
 `scripts/check-lint-instructions.py` (the additive existing suite below), `scripts/README.md`, `.ai/principles/domain.md` (REQ-73),
 `.ai/memory/architecture.md` (scripts table, inventory counts, workflow list),
 `.ai/context/runbook.md` (suite command, switch), `.ai/adr/index.md`.
 
 Update the existing standalone instruction suite in the bounded assertions at
-`scripts/check-lint-instructions.py:1004-1040`, `:1398-1422`, `:1500-1521` and
-`:1751-1784`. Preserve the historical name map, audit baseline, and every prior
+`scripts/check-lint-instructions.py:1229-1270`, `:1937-1970`, `:2071-2182` and
+`:2445-2504`. Preserve the historical name map, audit baseline, and every prior
 normalized protected line. Add the exact new on-demand rule inventory entry
 and its C-4 siblings if split to the source metadata assertions. Add the exact
 workflow to the source metadata inventory with phase `atomic-execution` and
@@ -2120,7 +2128,7 @@ markers added by C-4, C-6 and C-7 in an explicit expected-additions table. Add t
 one exact `atomic-execution-repair` entry to the installed workflow set and compare
 its bytes as for existing workflows. Removing or changing an old protected line,
 adding an undeclared skill, or adding any unlisted protected marker still fails.
-Keep `scripts/validate-contracts.sh`, all `tests/` files, the migration audit and
+Keep `scripts/validate-contracts.sh`, all `tests/` files except the REQ-68 digest updates, the migration audit and
 the migration baseline fixture byte-identical.
 
 ## Non-Functional Requirements
@@ -2205,10 +2213,10 @@ the migration baseline fixture byte-identical.
 
 ## Acceptance Criteria
 
-Helper cases run on fixture R1 (C-11); text cases read the delivered files.
+All criteria are invariants unless explicitly marked. Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 
 - **AC-01** (REQ-01, REQ-02, REQ-11, REQ-12) — Given `workflows/spec-run.md`, then 4.3 still contains
-  the current stop paragraph verbatim (`workflows/spec-run.md:392-394`), its added sentence conditions the repair loop on an active policy, and C-5
+  the current stop paragraph verbatim (`workflows/spec-run.md:1119-1121`), its added sentence conditions ordinary non-child repair on an active policy, an eligible composite child enters the loop exactly once via the existing sequential handoff with its dispatched attempt and episode ID preserved, merged, accepted and cleaned children never enter, and C-5
   step 1's Validator instruction is given only with an active policy; given R1 and
   `ORCHESTRAIL_REPAIR_POLICY=off` (and separately `=yes`), every subcommand except `version`,
   `check-policy` and the two read-only recovery routes exits 4 `disabled` and writes
@@ -2344,10 +2352,10 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   verbatim, `## Repair Episodes` appears in the Protected Sections Contract, `atomic-execution-repair` appears in
   `docs/USAGE.md` and the pipeline reference, every phrase listed in C-7's constraints is
   unchanged. With the spec 021 extension registered, the front matter holds `reads`, `writes`
-  and `called_by` naming `spec-run`. Without it, only the shipped three keys are emitted. In
+  and `called_by` naming `spec-run`. Without it, only the four keys including `loads` are emitted. In
   both modes the `Called by:` line begins with the backticked `/spec-run`.
 - **AC-32** (REQ-68, REQ-69, REQ-71) — Given the delivered tree, `bash scripts/validate-contracts.sh`
-  and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` and no
+  and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` except the five exact digest substitutions of REQ-68 and no
   byte of the validator differs from the parent revision, and a staged deployment discovers `rule-contract-repair` and
   `atomic-execution-repair` through the canonical source inventory. The existing instruction-lint
   and deployment suites finish with exit 0.
@@ -2374,7 +2382,7 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
 - **AC-38** (REQ-42, REQ-49) — Given R1 with the `commits:` value
   `<C1> test: f returns two, three and four, <C2> feat: f returns two` (a summary with commas) and
   abbreviated 12-character shas, the frozen set is `[tests/test_a.py]`; given a piece `zz test: x`
-  as the first piece, `reserve` exits 1 `commits-invalid`.
+  as the first piece, `reserve` exits 1 `commits-invalid`. Full bare C1 and C2 IDs and mixed bare and legacy entries freeze the same paths. A legacy `feat` label hiding C1 fails with `commits-invalid`.
 - **AC-39** (REQ-41, REQ-42, REQ-25) — Given an R1 variant whose C2 also edits `tests/test_a.py`,
   the frozen set contains `tests/test_a.py` and `allowed_paths` does not; given a variant whose C1
   also adds the stub `src/c.py` that C2 implements and a finding located only in `src/c.py`, the
@@ -2467,7 +2475,7 @@ Helper cases run on fixture R1 (C-11); text cases read the delivered files.
   `resolved-outside`. An accepted outcome lacking its `CLOSED` line is completed
   before finalization, and a pending close receipt never duplicates composite work.
 - **AC-56** (REQ-87, NFR-02) — Given the C-11 instrumented helper cases and fake harness
-  with the eligibility, permission and checkpoint observations of AC-43–AC-62 except this instrumentation assertion, THEN
+  across all eligibility, permission, dispatch, recovery and finalization scenarios except the instrumentation assertion itself, THEN
   the allowed next actions produce the named trace and every additional process
   event is limited to a listed read-only Git invocation.
 
@@ -2654,55 +2662,64 @@ DM-1 (disable, resume, preserved evidence); G8 — REQ-05, REQ-74 (no invented e
 - A-03 | Disable switch | Resolved: `ORCHESTRAIL_REPAIR_POLICY=off`; any value other than unset, empty or `on` disables | Source: spec 014 REQ-32 rule, shared by specs 015, 017, 016, 018 | Reversible: yes
 - A-04 | Where the tooling lives | Resolved: helper and suite under `scripts/`, outside the validator inventory and `tests/` | Source: ADR-0019 Decision 3 (`.ai/adr/0019-task-unknown-spec-draft-devils-advocate-review.md:68-80`) | Reversible: yes
 - A-05 | Who classifies | Resolved: the Validator (independent, already holds the findings) writes a draft; the helper applies deterministic, more restrictive overrides | Source: original §3 roles; G3; spec 017 C-6 row 019 leaves classification to this spec | Reversible: yes
-- A-06 | Critical findings | Resolved: any `critical` finding makes the episode ineligible | Source: original §7 step 10 and REQ-02; `workflows/atomic-validation-check.md:64-90` (weakened tests and missing GREEN are critical) | Reversible: yes
+- A-06 | Critical findings | Resolved: any `critical` finding makes the episode ineligible | Source: original §7 step 10 and REQ-02; `workflows/atomic-validation-check.md:158-163,185-187` (weakened tests or `red`, `not-started` or `failed` with complete execution are critical) | Reversible: yes
 - A-07 | Repair requires a spec 017 record | Resolved: no record → today's stop | Source: spec 017 C-6 (finding ids, outcomes); G4 conservative path | Reversible: yes
 - A-08 | Ledger location | Resolved: protected append-only lines in task `state.md` as the authority on limits, write-once JSON under the ignored `<task>/repairs/` for detail | Source: original §6 (protected from compression); spec 018 DM-5 precedent; spec 015 REQ-37 ignore precedent | Reversible: yes
 - A-09 | Economic choice | Resolved: the owner's `start` value; no probability or cost in this spec; arithmetic belongs to spec 012's calculator | Source: original REQ-05 and §10; `.ai/specs/completed/012-golden-run-tests.md` `## Source` (original text, break-even example), REQ-11, DM-13 | Reversible: yes
 - A-10 | Escalation authorization | Resolved: only an owner policy file naming a model and/or effort per harness; without it no escalation | Source: original REQ-06 ("no permitted candidate means an explicit stop") | Reversible: yes
 - A-11 | Partial escalation | Resolved: every declared component must be applied, else `escalation-unavailable` | Source: G4 no hidden substitution; spec 018 C-6 row 019 leaves the handling to this spec | Reversible: yes
-- A-12 | New files in a repair | Resolved: only new test files, only at stage `red`; no edits to existing test files outside allowed paths | Source: `rules/contract-tdd.md:170-196` (frozen set; added tests allowed); best practice, smallest reversible choice for deterministic frozen-file checks | Reversible: yes
-- A-13 | Characterization and `n-a` leaves | Resolved: no new tests in either; repairs there rely on frozen pins or failing checks (or inspection for `n-a`) | Source: `rules/contract-tdd.md:120-131` (a fix in a refactor must be split), original §9 | Reversible: yes
+- A-12 | New files in a repair | Resolved: only new test files, only at stage `red`; no edits to existing test files outside allowed paths | Source: `rules/contract-tdd-green.md:6-25` (frozen set; added tests allowed); best practice, smallest reversible choice for deterministic frozen-file checks | Reversible: yes
+- A-13 | Characterization and `n-a` leaves | Resolved: no new tests in either; repairs there rely on frozen pins or failing checks (or inspection for `n-a`) | Source: `rules/contract-tdd-characterization.md:27-32` (a fix in a refactor must be split), original §9 | Reversible: yes
 - A-14 | Lost repair worker | Resolved: never recreated within the attempt; its commits get a recheck, an unchanged tree keeps the prior verdict | Source: original §7 "a failure/timeout does not return the slot"; spec 015 C-7 | Reversible: yes
-- A-15 | Blocked attempts | Resolved: end the episode `stopped` without a further review | Source: `rules/contract-orchestration.md:182-192` (a blocker stops the run) | Reversible: yes
-- A-16 | Missing context | Resolved: the Orchestrator asks the Arbiter; a cited answer enters the contract; an uncited answer is class B and stops | Source: `rules/contract-orchestration.md:46-50`, `:140-153`, `:173-178` | Reversible: yes
-- A-17 | Model escalation mechanics | Resolved: a temporary one-row plan resolved through the existing `--resolve-plan` CLI, no fallback | Source: `scripts/model_plan.py:167-180`, `scripts/model-catalog.py:330-345`; `rules/contract-state-files.md:163-193` | Reversible: yes
+- A-15 | Blocked attempts | Resolved: end the episode `stopped` without a further review | Source: `rules/protocol-orchestration-escalation.md:49-59` (a blocker stops the run) | Reversible: yes
+- A-16 | Missing context | Resolved: the Orchestrator asks the Arbiter; a cited answer enters the contract; an uncited answer is class B and stops | Source: `rules/contract-orchestration-roles.md:25-40`, `rules/protocol-orchestration-escalation.md:6-28` | Reversible: yes
+- A-17 | Model escalation mechanics | Resolved: a temporary one-row plan resolved through the existing `--resolve-plan` CLI, no fallback | Source: `scripts/model_plan.py:167-180`, `scripts/model-catalog.py:397,433-457`; `rules/contract-model-selection.md:75-90` | Reversible: yes
 - A-18 | Plan row during repair | Resolved: the Orchestrator writes `done` over `blocked` at reservation and before the recheck | Source: spec 015 DM-5 validator transitions and DM-9 predicates (`.ai/specs/completed/015-orchestrator-overhead.md` DM-5 and DM-9) | Reversible: yes
 - A-19 | Spawn refusal | Resolved: one cancellation per slot, then stop | Source: spec 018 REQ-10 (one new spawn after a refusal); P5 | Reversible: yes
 - A-20 | Reopening and unknown dispatch | Resolved: only by owner decision lines in `### Assumptions` | Source: original §8; spec 017 DM-7a decision-section precedent | Reversible: yes
 - A-21 | Sequential and concurrent callers | Superseded by A-35 | Source: earlier reconciliation with the pre-consolidation spec 23 | Reversible: yes
 - A-22 | Policy disabled mid-episode | Resolved: episode paused, not closed; re-enabling continues it with its slots | Source: original §11 row "policy disabled"; reset protection §8 | Reversible: yes
-- A-23 | Commit types | Resolved: repair commits are `test:` (new tests) and `fix:` | Source: `rules/contract-git-flow.md:87-99` | Reversible: yes
-- A-24 | Run log | Resolved: no new events or fields; `atomic-execution-repair` steps logged with existing vocabulary as step names derive from workflow files | Source: `rules/contract-run-log.md:220-229`; spec 015 REQ-31 precedent | Reversible: yes
+- A-23 | Commit types | Resolved: repair commits are `test:` (new tests) and `fix:` | Source: `rules/contract-git-commits.md:12-16` | Reversible: yes
+- A-24 | Run log | Resolved: no new events or fields; `atomic-execution-repair` steps logged with existing vocabulary as step names derive from workflow files | Source: `rules/contract-run-log-values.md:30-34`; spec 015 REQ-31 precedent | Reversible: yes
 - A-25 | Timeouts and caps | Resolved: none | Source: ADR-0020; G8 | Reversible: yes
-- A-26 | Fix leaves and composite children | Resolved: covered when validated through step 4.3; composite integration excluded | Source: `workflows/spec-run.md:440-449` (step 6 reuses step 4 handoffs); `workflows/composite-validation.md:91-139` | Reversible: yes
+- A-26 | Fix leaves and composite children | Resolved: covered when validated through step 4.3; composite integration excluded | Source: `workflows/spec-run.md:1224-1232` (step 6 reuses step 4 handoffs); `workflows/composite-validation.md:295-335` | Reversible: yes
 - A-27 | Escalation with unknown effort capability | Resolved: `effort-not-applied`, stop | Source: coordinator note (both harnesses declare `unknown`); spec 018 C-3 step 6 | Reversible: yes
 - A-28 | Spec 016 evidence lines | Resolved: copied verbatim as `Evidence` items (DM-8 `evidence_refs`; not spec 013 DM-7 evidence references); the repair's own captured runs append OUTPUT lines inside DM-13 entries | Source: `.ai/specs/completed/016-bounded-tool-output.md` DM-9, C-7 row 019 | Reversible: yes
-- A-29 | Tree cleanliness at reservation | Resolved: this spec's own definition (outside the task directory and `AI_DIR`); spec 017's `subject.clean` is not read | Source: `.ai/specs/017-scoped-verification.md` DM-3 `clean` (counts `AI_DIR` paths); ADR-0012 (tracked `.ai/` here) | Reversible: yes
-- A-30 | Collection stubs and touched test files | Resolved: every path of a `test` commit stays frozen (stubs have no machine-readable marker); findings located in a frozen path are ineligible; test files added by GREEN follow `rules/contract-tdd.md:189-196` and are not frozen | Source: `workflows/atomic-execution-tests.md:148-167`; `rules/contract-tdd.md:179-196`; G3 | Reversible: yes
-- A-31 | Effective escalation | Resolved: every declared component must resolve and at least one must change the dispatch (model differs from the local resolution, or spec 018 raised effort with source `escalation`) | Source: G4; spec 018 C-3 step 5 (`.ai/specs/018-reasoning-effort-policy.md` C-3 step 5) | Reversible: yes
+- A-29 | Tree cleanliness at reservation | Resolved: this spec's own definition (outside the task directory and `AI_DIR`); spec 017's `subject.clean` is not read | Source: `.ai/specs/completed/017-scoped-verification.md` DM-3 `clean` (counts `AI_DIR` paths); ADR-0012 (tracked `.ai/` here) | Reversible: yes
+- A-30 | Collection stubs and touched test files | Resolved: every path of a `test` commit stays frozen (stubs have no machine-readable marker); only local-defect or missing-context findings with nonempty locations entirely outside allowed paths trigger frozen-location; test files added by GREEN follow `rules/contract-tdd-green.md:8-28` and are not frozen | Source: `workflows/atomic-execution-tests.md:185-189`; `rules/contract-tdd-green.md:8-28`; G3 | Reversible: yes
+- A-31 | Effective escalation | Resolved: every declared component must resolve and at least one must change the dispatch (model differs from the local resolution, or spec 018 raised effort with source `escalation`) | Source: G4; spec 018 C-3 step 5 (`.ai/specs/completed/018-reasoning-effort-policy.md` C-3 step 5) | Reversible: yes
 - A-34 | Former spec 23 naming and writer | Superseded by A-35 | Source: historical spec 23 at `42325d2` | Reversible: yes
-- A-33 | Dirty tree on resume | Superseded by A-46 for narrowly verified tracked repair bookkeeping; ordinary dirty changes keep the same preflight stop | Source: `rules/contract-git-flow.md:17-30`; G4 (ambiguous state stops before mutation) | Reversible: yes
+- A-33 | Dirty tree on resume | Superseded by A-46 for narrowly verified tracked repair bookkeeping; ordinary dirty changes keep the same preflight stop | Source: `rules/contract-git-branches.md:16-24`; G4 (ambiguous state stops before mutation) | Reversible: yes
 - A-32 | Concurrent Orchestrators | Resolved: unsupported, no lock; sequential re-reservation refused `attempt-pending` | Source: `.ai/specs/completed/015-orchestrator-overhead.md` Out of Scope | Reversible: yes
 
 - A-35 | Scheduler ownership | Resolved: 019 delivers the sequential loop and stable episode handoff. 027 owns later concurrent admission, stop mapping and recovery; 024 owns its sequential composite caller | Source: spec 027 REQ-06–REQ-09 and REQ-11–REQ-17, spec 024 REQ-54 | Reversible: yes
-- A-36 | Permission and live writer evidence | Resolved: verify current permission for each affected action; ambiguous dispatch or worker state leaves the reservation intact for reconciliation | Source: `.ai/principles/architecture.md:82-89`, `workflows/spec-run.md:194-218`, original §7 and §8 | Reversible: yes
+- A-36 | Permission and live writer evidence | Resolved: verify current permission for each affected action; ambiguous dispatch or worker state leaves the reservation intact for reconciliation | Source: `.ai/principles/architecture.md:82-89`, `workflows/spec-run.md:445-460`, original §7 and §8 | Reversible: yes
 - A-37 | Owner file changes during an episode | Resolved: pin validated policy identity and exact bytes to the opened episode, including absence | Source: original §8 reset protection and C-8 exact owner authorization | Reversible: yes
 - A-38 | Recheck binding | Resolved: require new publication for the current branch, worktree, head, contract and exact answered record; current evidence governs continuation | Source: spec 017 DM-5 and DM-7, original REQ-07–REQ-08 | Reversible: yes
-- A-39 | Delivery and regression | Resolved: use the current automated inventory, standalone lint and deployment tests, and the archived 012 offline regression suite | Source: `scripts/deploy-skills.py:520-544`, archived specs 011 DM-3 and 012 REQ-81 | Reversible: yes
+- A-39 | Delivery and regression | Resolved: use the current automated inventory, standalone lint and deployment tests, and the archived 012 offline regression suite | Source: `scripts/deploy-skills.py:559-589`, archived specs 011 DM-3 and 012 REQ-81 | Reversible: yes
 
 - A-40 | Validation handoff durability | Resolved: durable intent per phase and candidate, independent check before acceptance, ordinary atomic proposal and close after its durable accepted terminal | Source: `workflows/atomic-validation-propose.md:33-39`, `workflows/atomic-validation-close.md:20-47`, spec 017 DM-7 and original REQ-08 | Reversible: yes
 
 - A-41 | Existing partial repair with opt-in off | Resolved: a read-only recovery fence preserves any already-open checkpoint and blocks overlapping writers | Source: `.ai/principles/architecture.md:29-44`, original §8 and DM-19 | Reversible: yes
 - A-42 | Additive lint and deploy assertions | Resolved: append exact named repair cases in the standalone instruction suite; keep historical evidence and official validator unchanged | Source: `scripts/check-lint-instructions.py:1398-1422`, `:1500-1521`, `:1751-1784` and archived 011 | Reversible: yes
 
-- A-44 | Task-wide recovery order | Resolved: scan all repair episodes before selecting a leaf, even with repair inactive or a reviewed plan row | Source: `workflows/spec-run.md:118-135`, DM-3 and DM-20 | Reversible: yes
+- A-44 | Task-wide recovery order | Resolved: scan all repair episodes before selecting a leaf, even with repair inactive or a reviewed plan row | Source: `workflows/spec-run.md:204-226`, DM-3 and DM-20 | Reversible: yes
 - A-45 | Exact effort evidence | Resolved: bind the current request, resolver result and persisted decision key to the reserved attempt and pinned owner policy | Source: spec 018 DM-5–DM-7 and C-4 | Reversible: yes
 - A-43 | Offline behavioral tests | Resolved: drive production helper gates with synthetic events in R1 and assert actual fake calls, resulting records and helper process events | Source: C-11 and archived 012's offline discipline | Reversible: yes
 
-- A-46 | Tracked repair resume | Resolved: only the exact active repair branch and candidate may resume through saved, proven tracked bookkeeping deltas; the normal clean-tree stop continues for every other tracked change | Source: `workflows/spec-run.md:108-129`, `rules/contract-git-flow.md:17-30`, DM-23 | Reversible: yes
+- A-46 | Tracked repair resume | Resolved: only the exact active repair branch and candidate may resume through saved, proven tracked bookkeeping deltas; the normal clean-tree stop continues for every other tracked change | Source: `workflows/spec-run.md:204-226`, `rules/contract-git-branches.md:16-24`, DM-23 | Reversible: yes
 - A-47 | Unrecoverable canonical close response | Resolved: retain the accepted checkpoint and stop until its bound original response is recovered; inferred owner reconciliation cannot fabricate a repair close receipt | Source: spec 017 publication and C-5 / DM-20 | Reversible: yes
 
+- A-48 | Consumer setup | Resolved: append the repair entry only for tracked knowledge. The default ignore already covers the whole directory. | Source: `scripts/setup-new-project.sh:177-207`, `tests/state-tool.py:5590-5650` | Reversible: yes
+- A-49 | Metadata | Resolved: include mandatory `loads:` declarations under the current schema independently of generated reference metadata. | Source: `workflows/atomic-execution-finalize.md:1-42`, `rules/contract-loads.md:6-26` | Reversible: yes
+
 ## Decisions
+
+- 2026-12-23 — The owner authorized only checksum maintenance for REQ-68.
+  Adding REQ-67 alone to the clean integration tree invalidated the dependency checks at
+  `scripts/validate-contracts.sh:2884,2897,2910` and `tests/state-tool.py:5482`.
+  Review their executable paths and arguments before updating the five digests.
+  Require the guard to reject an altered dependency after the change.
 
 N/A — auto mode; every resolution is recorded under Assumptions.
 
@@ -2719,6 +2736,16 @@ N/A — auto mode; every resolution is recorded under Assumptions.
 - The in-place refinement was authorized in auto mode. Current naming, peer ownership, exact
   authorization and recovery were reconciled from the sources named in A-35–A-40. No new
   owner question was required.
+
+### Session 2026-12-23
+
+The delivery request authorizes implementation after independent review. Keep the original
+Source and earlier snapshots as provenance. The following current anchors take precedence
+over older line numbers for the same operations. Use the existing sequential child handoff at
+`workflows/spec-run.md:677-690` for an active, unintegrated failed child. Preserve
+the stop for inactive repair and all integration failures. Keep tracked
+review deltas inside the existing verified publication or manual fallback transaction
+(`workflows/spec-run.md:1110-1121`). Keep all other gates in force.
 
 ## Open Questions
 
@@ -2794,11 +2821,11 @@ references to canonical sections. Historic source and changelog names remain pro
 | 6 | Non-functional targets are measurable or N/A | PASS — NFR-01–NFR-06 have checks and NFR-07 delegates evaluation |
 | 7 | Model and interfaces are defined | PASS — DM-1–DM-23 and C-1–C-12 define the records and caller contracts |
 | 8 | Boundary, failure and concurrency cases are covered | PASS — malformed evidence, lost permission, interrupted dispatch, stale candidate and sequential fallback cases |
-| 9 | Ambiguities are recorded | PASS — A-01–A-47 and Q-01–Q-03 |
+| 9 | Ambiguities are recorded | PASS — A-01–A-49 and Q-01–Q-03 |
 | 10 | No blocker question remains | PASS — Q-01–Q-03 are non-blockers |
-| 11 | Current-code claims cite verified anchors | PASS — canonical anchors inspected at `a91f627`; historical Source stays pinned |
+| 11 | Current-code claims cite verified anchors | PASS — current anchors at `e6330db5`; historical Source stays pinned |
 | 12 | Terminology follows the domain | PASS — separate repair slots, episode, escalation and independent review |
 | 13 | Feature is sized for 1–8 subtasks | PASS — ledger and recovery, classification, reservation, repair workflow, outcome and validation, rule integration, and docs |
-| 14 | Devil's Advocate review | PASS — Review: 7 rounds, score 100/100, critic: sub-agent, open: none. |
+| 14 | Devil's Advocate review | PASS — Review: 3 rounds, score 100/100, critic: sub-agent, open: none. |
 
-Verdict: **READY FOR DEVELOPMENT**. Owner review remains required before implementation.
+Verdict: **READY FOR DEVELOPMENT**.
