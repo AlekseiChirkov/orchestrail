@@ -1651,7 +1651,8 @@ def dispatch_preflight(task, work, leaf, state, entry, current, action):
         return
     require(tracked and changes == b" M " + os.fsencode(rel) + b"\0"
             and action in ("prepare-check", "continue-red", "spawn-check"), BAD)
-    original = git(work, "cat-file", "blob", current["head"] + ":" + rel).decode()
+    original = prior_dispatch_state(work, task, leaf, current, journal,
+                                    git(work, "cat-file", "blob", current["head"] + ":" + rel)).decode()
     suffix = blocks(state)[leaf]["commits"].split(", ")[-1]
     expected = checked_commit(work, task, leaf, original, current, suffix)
     # A coverage-only test commit can introduce the previously untracked task.
@@ -1777,10 +1778,11 @@ def update_leaf(state, leaf, delta):
     for field, value in delta.items():
         require(matches(r"[^\r\n]+", value), TREE)
         if field == "notes":
-            rows = list(re.finditer(r"^  notes:[^\n]*", body, re.M))
+            rows = list(re.finditer(r"^  notes:[^\n]*(?:\n  (?![a-z_-]+:)[^\n]*)*", body, re.M))
             require(rows, TREE)
             pos = rows[-1].end()
-            body = body[:pos] + ("; " if rows[-1][0][8:].strip() else " ") + value + body[pos:]
+            last = rows[-1][0][8:].split("\n")[-1].strip()
+            body = body[:pos] + ("; " if last else " ") + value + body[pos:]
         else:
             old = field + ": " + current[field]
             require(old in body, TREE)
@@ -2026,7 +2028,7 @@ def composite_file(task, text, state, item, current):
     return text.replace(table, result, 1)
 
 
-def parent_result(task, state, leaf, close):
+def parent_result(task, state, leaf, close, *, historical=False):
     comp = close["result"]["close"]["composite"]
     if comp is None:
         return "ready", "none"
@@ -2051,7 +2053,21 @@ def parent_result(task, state, leaf, close):
     for fix in comp["fixes"]:
         row = rows[fix["id"]][1]
         sibling = progress[fix["id"]]
-        require(row["Type"] == "leaf" and row["Status"] == "not-started" and row["Name"] == fix["title"]
+        require(row["Type"] == "leaf" and row["Name"] == fix["title"], TREE)
+        if historical and row["Status"] != "not-started":
+            # Finalization already proved the pristine sibling. Ordinary work may now advance it.
+            tests = sibling["atomic-tests"]
+            execution, validation = sibling["atomic-execution"], sibling["atomic-validation"]
+            phases = ("not-started", "in-progress", "complete", "blocked", "skipped", "failed")
+            require(execution in phases and validation in phases
+                    and tests in ("not-started", "red", "pinned", "green", "n-a", "failed")
+                    and sibling["last_action"] and {"target_files", "blocker", "notes"} <= sibling.keys(), TREE)
+            if row["Status"] in ("reviewed", "done"):
+                require(execution == "complete" and (validation == "complete") == (row["Status"] == "reviewed"), TREE)
+            else:
+                require(row["Status"] in ("in-progress", "blocked") and validation != "complete", TREE)
+            continue
+        require(row["Status"] == "not-started"
                 and all(sibling[k] == "not-started" for k in ("atomic-validation", "atomic-execution", "atomic-tests", "last_action"))
                 and sibling["blocker"] == "none" and not sibling["target_files"] and not sibling["notes"], TREE)
     return ("ready" if comp["integration-validation"] == "complete" else "composite-stop"), parent
@@ -2068,7 +2084,7 @@ def composite_resolved(task, state, leaf, parent, receipts):
         require(file_hash(result_path) == applied["result_sha256"], BAD)
         result = validation_file(result_path, BAD)
         comp = result["close"]["composite"]
-        return bool(comp.get("fixes")) and parent_result(task, state, leaf, {"result": result})[1] == parent
+        return bool(comp.get("fixes")) and parent_result(task, state, leaf, {"result": result}, historical=True)[1] == parent
     except (Failure, OSError, KeyError, TypeError, IndexError, ValueError, AttributeError):
         return False
 
@@ -2126,6 +2142,22 @@ def projected_state(task, work, current, text, item, init):
     entry = episodes.get(ep)
     if at and kind != "reserved":
         require(entry and at == entry["contracts"]["attempt_id"], TREE)
+    if kind == "green-no-fix":
+        require(at and fields(source, "kind commit sent_sha256") and source["commit"] == current["head"]
+                and entry["last"] == "dispatched" and entry["dispatched"][0]
+                and dispatched_status(work, task, block, entry) == "red-checkpoint", TREE)
+        prefix = task / "repairs/continuations" / at
+        intent, sent = Path(f"{prefix}.intent.json"), Path(f"{prefix}.sent.json")
+        require(file_hash(sent) == source["sent_sha256"]
+                and validation_file(sent, TREE) == dict(schema_version=1, intent_sha256=file_hash(intent))
+                and validation_file(intent, TREE) == dict(schema_version=1, attempt_id=at,
+                    worker_ref=entry["dispatched"][0], test_commit=current["head"]), TREE)
+        findings = entry["classification"]["findings"]
+        require(findings and all(row["reproduction"]["kind"] == "coverage" for row in findings)
+                and stage_check(argparse.Namespace(work=work, stage="green", attempt=at), task, text,
+                                entry["contracts"])["violations"] == ["nothing-to-stage"], TREE)
+        answered = ",".join(row["finding"] for row in findings)
+        return update_leaf(text, leaf, {"notes": f"tdd: repair green — {at} — {answered}"})
     if kind == "check-init":
         require(set(source) <= {"kind", "commit"} and block["atomic-execution"] == "complete"
                 and block["branch"] == current["branch"] and block["atomic-validation"] in
@@ -2238,6 +2270,55 @@ def reviewed_plan(text, state, item, task, current):
     return text.replace(rows[0], "|".join(parts), 1)
 
 
+def prior_dispatch_state(work, task, leaf, current, journal, committed):
+    """Carry only replayable state through a direct test commit that omitted bookkeeping."""
+    import base64
+    prior = [(path, item) for path, item in journal if item["head"] != current["head"]]
+    if not prior or prior[-1][1]["source"]["kind"] != "dispatched":
+        return committed
+    previous = prior[-1][1]["head"]
+    require(matches(r"[0-9a-f]{40}|[0-9a-f]{64}", previous), TREE)
+    head = git(work, "cat-file", "commit", current["head"])
+    header, _, message = head.partition(b"\n\n")
+    if not re.match(rb"test(?:\([^)]+\))?: ", message):
+        return committed
+    require([row[7:].decode() for row in header.splitlines() if row.startswith(b"parent ")] == [previous], TREE)
+    rel = str((task / "state.md").relative_to(work))
+    original = git(work, "cat-file", "blob", previous + ":" + rel)
+    data = original
+    init = None
+    before = dict(current, head=previous)
+    for path, item in prior:
+        if item["head"] != previous or item["path"] != "state.md":
+            continue
+        require(all(item[k] == v for k, v in before.items()) and item["leaf_id"] == leaf, TREE)
+        if item["source"]["kind"] == "check-init" and init is None:
+            data = checked_commit(work, task, leaf, data.decode(), before, item["source"].get("commit")).encode()
+        require(digest(data) == item["before_sha256"], TREE)
+        data = projected_state(task, work, before, data.decode(), item, init).encode()
+        require(len(data) <= LIMIT and digest(data) == item["after_sha256"]
+                and base64.b64encode(data).decode() == item["after_base64"], TREE)
+        if item["source"]["kind"] == "check-init":
+            init = file_hash(path)
+    require(committed in (original, data), TREE)
+    return data
+
+
+def red_base(task, work, leaf, current, journal):
+    """Prove an interrupted test commit before its no-fix or recheck intent exists."""
+    path = task / "state.md"
+    rel = str(path.relative_to(work))
+    require(path.resolve() == path and journal[-1][1]["source"]["kind"] == "dispatched", TREE)
+    committed = git(work, "cat-file", "blob", current["head"] + ":" + rel)
+    before = prior_dispatch_state(work, task, leaf, current, journal, committed)
+    live = read(path, TREE).decode()
+    suffix = blocks(live)[leaf]["commits"].split(", ")[-1]
+    require(checked_commit(work, task, leaf, before.decode(), current, suffix) == live, TREE)
+    entry = ledger(task, live)[journal[-1][1]["episode_id"]]
+    require(entry["last"] == "dispatched" and entry["contracts"]["start"]["head"] == journal[-1][1]["head"]
+            and dispatched_status(work, task, blocks(live)[leaf], entry) == "red-checkpoint", TREE)
+
+
 def recover(task, work, leaf):
     """Prove the ordered chain against Git objects without editing the index or the worktree."""
     import base64
@@ -2257,11 +2338,18 @@ def recover(task, work, leaf):
         pending = []
         init = None
         journal = list(journal_files(task, leaf))
-        require(journal and journal[-1][1]["head"] == current["head"], TREE)
+        require(journal, TREE)
+        if journal[-1][1]["head"] != current["head"]:
+            require(dirty == {"state.md"}, TREE)
+            red_base(task, work, leaf, current, journal)
+            return dict(current, authorized_paths=["state.md"], pending_writes=[])
+        ancestors = set()
         for path, item in journal:
             if item["head"] != current["head"]:
                 require(not paths and matches(r"[0-9a-f]{40}|[0-9a-f]{64}", item["head"]), TREE)
-                git(work, "merge-base", "--is-ancestor", item["head"], current["head"])
+                if item["head"] not in ancestors:
+                    git(work, "merge-base", "--is-ancestor", item["head"], current["head"])
+                    ancestors.add(item["head"])
                 continue
             require(all(current[key] == item[key] for key in current), TREE)
             name = item["path"]
@@ -2275,7 +2363,8 @@ def recover(task, work, leaf):
                 mode = git(work, "ls-files", "--stage", "--", rel).split()[0]
                 require(mode == (b"100755" if file.stat().st_mode & 0o111 else b"100644"), TREE)
                 before = git(work, "cat-file", "blob", current["head"] + ":" + rel)
-                if item["source"]["kind"] == "check-init":
+                if name == "state.md" and item["source"]["kind"] in ("check-init", "green-no-fix"):
+                    before = prior_dispatch_state(work, task, leaf, current, journal, before)
                     before = checked_commit(work, task, leaf, before.decode(), current, item["source"].get("commit")).encode()
                 paths[name] = before
                 images[name] = file_hash(file)
