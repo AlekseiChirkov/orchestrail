@@ -108,7 +108,7 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
   branch: feat/repair-recovery
   base_branch: feat/repair-outcomes
   base_commit: 68c4cf6c4a62eac490c947bbe64d499bd4e41c5e
-  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba
+  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba, 6432ab3d9bde086d79965920f79d264eba587992, bdd587c049477305e509ed204c19bc295e80deb7, 06fa6092a680d52e533f22ab39a634702ff1e5f6, 5d02d694a70a2206995774889fd100abbc84ab47
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-43/53 → test_permission, test_dispatch_recovery. AC-44/48/50/55/58 → test_ownership, test_red, test_outside_location, test_finalization_fence. AC-49 → test_inactive. AC-56 → driver audit. AC-59/60 → test_effort_binding. AC-57/61/62 → test_tracked_close, test_repository_boundary, test_opening, test_retired, test_preflight.
@@ -119,6 +119,12 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
          context-packet: validator none — unavailable
          verification: review T-04 check none — unavailable
          AC-57/61/62 failed. Reconcile successful composite release, full parent plan, state and description membership effects, historical retired initial checks and later dispatch, blocked verdict and missing tracked initialization. Original 65 tests passed.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-57/61 → test_regression_composite_approved and composite_ready, AC-61/62 → dispatch_preflight, AC-62 → initial_blocked, retired_history and retired_rerun. Six regressions failed with eight assertions. Suite SHA-256 f6ed6e93889988ec9ea9e71b7e3933345853acdf9accac9200704e2de30e4496.
+         Fixture correction approved within the owner-authorized retry. Retain the invalid EOF append after Integration Issues as a negative case and insert FINALIZED inside the ledger for the positive case. SHA-256 1f642700cbec181b397997c14abda94baefa5fd78126cd25b46a765bf37f76d7. Ledger insertion edits were in progress before the amended fixture commit.
+         tdd: green — All 71 tests passed in 286.077s, including the six regression cases. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         Independent recheck passed original findings and all 71 cases. AC-55/61 already tracked coverage-only GREEN, AC-57/61 historical assignment after sibling starts, AC-62 multiline notes append require corrections.
 
 T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
