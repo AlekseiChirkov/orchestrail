@@ -1,0 +1,21 @@
+scripts/check-lint-instructions.py
+  s_65cbc7822b0ec3::t_f41ad46370a31d 1229-1233,1239,1264,1967,2082-2085,2098-2103,2105-2110,2469
+scripts/check-repair-episode.py
+  s_65cbc7822b0ec3::t_506d9253843b36 2439-2613
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "143097d2bd03a8474fb41c8c4097c85cdfbbaf1b",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
