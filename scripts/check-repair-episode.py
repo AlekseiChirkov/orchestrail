@@ -2357,5 +2357,84 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
         self.proof()
 
 
+
+    def test_boundary_colocated_test(self):
+        self.worker_fixture("coverage")
+        self.new_test = "src/test_callable.py"
+        write(self.repo / self.new_test, "from src.a import f\n\ndef test_callable(): assert callable(f)\ntest_callable()\n")
+        check = [sys.executable, "-B", "-c", "import runpy; runpy.run_path('src/test_callable.py')"]
+        subprocess.run(check, cwd=self.repo, env=self.env, check=True)
+        self.worker_report("red", [self.new_test])
+        self.gate("continue-red", worker="repair", owner="live", delivery="not-sent")
+        self.sent = self.persist(Path(f"{self.continuation}.sent.json"), dict(schema_version=1, intent_sha256=self.delivery))
+        subprocess.run(check, cwd=self.repo, env=self.env, check=True)
+        self.worker_report("green", [])
+        self.assertIn("target_files: src/a.py, tests/test_a.py, src/test_callable.py\n", self.state.read_text())
+        self.gate("prepare-check", owner="ended")
+        self.phase("check", "#1 " + digest(self.review.read_bytes()))
+        after = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
+        after = after.replace(f"repair {AT} complete — callable verified", "verification check pending")
+        self.journal("check-init", after, commit=None)
+        self.resume()
+        self.gate("spawn-check")
+        self.assertEqual(self.calls.count(("spawn-check", None)), 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.test_sha)
+
+    def test_boundary_committed_mode(self):
+        self.worker_fixture("coverage")
+        write(self.repo / self.new_test, "from src.a import f\n\ndef test_callable(): assert callable(f)\n")
+        checked = self.invoke("check", *self.attempt, "--stage", "red")
+        self.assertEqual(checked["stage_paths"], [self.new_test])
+        after = self.state.read_text().replace("\n  branch:", "; " + self.red_marker + "\n  branch:")
+        self.journal("worker-red", after, worker_ref="repair",
+                     contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()),
+                     check=checked, leaf_delta={"notes": [self.red_marker]}, sent_sha256=None)
+        self.resume()
+        self.state.chmod(0o755)
+        self.worker_commit("red", [self.new_test])
+        self.assertIn("mode change 100644 => 100755", self.git("diff-tree", "--summary", "-r", "HEAD"))
+        with self.subTest(boundary="proof"):
+            self.proof(bad=True)
+        with self.subTest(boundary="gate"):
+            self.gate("continue-red", "stop", "repair-state", worker="repair", owner="live", delivery="not-sent")
+            self.assertNotIn(("continue-red", "repair"), self.calls)
+
+    def test_boundary_missing_report(self):
+        for reported in (False, True):
+            self.calls = []
+            self.worker_fixture("failing-check")
+            write(self.repo / "src/a.py", "def f(value=None): return 2\n")
+            if reported:
+                self.worker_report("green", ["src/a.py"])
+                self.latest.unlink()
+                self.proof(bad=True)
+                with self.subTest(boundary="prepare"):
+                    self.gate("prepare-check", "stop", "repair-state", owner="ended")
+                last = f"repair {AT} complete — callable verified"
+            else:
+                # The worker ended without a report. Only the original dispatch is present.
+                self.worker_commit("green", ["src/a.py"])
+                self.gate("prepare-check", owner="ended")
+                last = "verification check NEEDS WORK"
+            self.phase("check", "#1 " + digest(self.review.read_bytes()))
+            after = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
+            after = after.replace(last, "verification check pending")
+            self.journal("check-init", after, commit=self.candidate)
+            if not reported:
+                self.resume()
+                self.gate("spawn-check")
+                self.assertEqual(self.calls.count(("spawn-check", None)), 1)
+                continue
+            with self.subTest(boundary="before"):
+                self.proof(bad=True)
+            # Neither a pre-existing phase intent nor its exact postimage restores a missing report.
+            write(self.state, after)
+            with self.subTest(boundary="after"):
+                self.proof(bad=True)
+            with self.subTest(boundary="spawn"):
+                self.gate("spawn-check", "stop", "repair-state")
+                self.assertNotIn(("spawn-check", None), self.calls)
+
+
 if __name__ == "__main__":
     unittest.main()
