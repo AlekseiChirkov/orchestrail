@@ -469,14 +469,23 @@ def history(work: Path, value: str, length: int) -> list:
     return result
 
 
+def commit_diff(work: Path, sha: str, format_flag: str) -> bytes:
+    """Include merge resolutions relative to the first parent and root additions."""
+    header = git(work, "cat-file", "commit", sha, code="commits-invalid").partition(b"\n\n")[0]
+    first = next((line[7:].decode() for line in header.splitlines() if line.startswith(b"parent ")), None)
+    if first is not None:
+        require(matches(r"[0-9a-f]{40}|[0-9a-f]{64}", first), "commits-invalid")
+    return git(work, "diff-tree", "-r", "-z", "--no-commit-id", format_flag, "--no-renames",
+               first or "--root", sha, code="commits-invalid")
+
+
 def paths(work: Path, task: Path, leaf: str, all_blocks: dict, length: int) -> tuple:
     root = Path(git(work, "rev-parse", "--show-toplevel").decode().strip()).resolve()
     commits = history(work, all_blocks[leaf].get("commits", ""), length)
     frozen = set()
     for sha, kind in commits:
         if kind == "test":
-            data = git(work, "diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames",
-                       sha, code="commits-invalid")
+            data = commit_diff(work, sha, "--name-only")
             for name in data.decode().split("\0"):
                 if name and not (root / name).is_relative_to(task.parents[2]):
                     frozen.add(name)
@@ -958,7 +967,7 @@ def attempt_changes(root: Path, task: Path, block: dict, contract: dict, current
                 message = git(root, "cat-file", "commit", sha).partition(b"\n\n")[2]
                 label = re.match(rb"([a-z]+)(?:\([^)]*\))?!?: ", message)
                 kind = label[1].decode() if label else "unknown"
-        changes = git(root, "diff-tree", "-r", "-z", "--no-commit-id", "--name-status", "--no-renames", sha)
+        changes = commit_diff(root, sha, "--name-status")
         pairs = changes.decode().split("\0")[:-1]
         names = []
         for code, name in zip(pairs[::2], pairs[1::2]):
@@ -1004,7 +1013,8 @@ def verify_check(task: Path, contract: dict, head: str, ref: dict | None, worker
     require(len(intents) == 1, code)
     intent = validation_file(intents[0])
     seq = intent.get("seq")
-    require(type(seq) is int and seq > 0, code)
+    # A proven non-dispatch reuses the intent. A started check cannot be replaced.
+    require(type(seq) is int and seq == 1, code)
     stem = f"{ident}.check.{seq}"
     answered = contract["review"]
     require(intents[0].name == stem + ".intent.json" and intent == dict(
@@ -1370,7 +1380,7 @@ def stage_check(args: argparse.Namespace, task: Path, state: str, contract: dict
     for sha in git(root, "rev-list", "--reverse", contract["start"]["head"] + "..HEAD").decode().split():
         message = git(root, "cat-file", "commit", sha).partition(b"\n\n")[2]
         if re.match(rb"test(?:\([^)]*\))?!?: ", message):
-            paths = git(root, "diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", sha)
+            paths = commit_diff(root, sha, "--name-only")
             for name in paths.decode().split("\0"):
                 if not name or (root / name).is_relative_to(task.parents[2]):
                     continue
