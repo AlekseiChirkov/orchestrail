@@ -108,7 +108,7 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
   branch: feat/repair-recovery
   base_branch: feat/repair-outcomes
   base_commit: 68c4cf6c4a62eac490c947bbe64d499bd4e41c5e
-  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba, 6432ab3d9bde086d79965920f79d264eba587992, bdd587c049477305e509ed204c19bc295e80deb7, 06fa6092a680d52e533f22ab39a634702ff1e5f6, 5d02d694a70a2206995774889fd100abbc84ab47
+  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba, 6432ab3d9bde086d79965920f79d264eba587992, bdd587c049477305e509ed204c19bc295e80deb7, 06fa6092a680d52e533f22ab39a634702ff1e5f6, 5d02d694a70a2206995774889fd100abbc84ab47, d279e49bdde4d53f7e1a3fb8fe9fc5191ffaa520, b17d74b4e7991428aad40cc087df3b758cd2366c, c6c6b1a6e492ac1c80296cfeb05f262fcfa4f3f4
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-43/53 → test_permission, test_dispatch_recovery. AC-44/48/50/55/58 → test_ownership, test_red, test_outside_location, test_finalization_fence. AC-49 → test_inactive. AC-56 → driver audit. AC-59/60 → test_effort_binding. AC-57/61/62 → test_tracked_close, test_repository_boundary, test_opening, test_retired, test_preflight.
@@ -125,6 +125,11 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
          tdd: green — All 71 tests passed in 286.077s, including the six regression cases. Shell syntax and Python parsing passed.
          verification: review T-04 check none — unavailable
          Independent recheck passed original findings and all 71 cases. AC-55/61 already tracked coverage-only GREEN, AC-57/61 historical assignment after sibling starts, AC-62 multiline notes append require corrections.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-55/61 → test_recheck_tracked_coverage, AC-57/61 → test_recheck_active_sibling, AC-62 → test_recheck_multiline_notes. Three tests failed with four assertions on staged and unstaged coverage, sibling progress and notes. SHA-256 fc25344569010128534cb3dcf5364c931f2b54dd5fc0d568747ea3ec53f81400.
+         tdd: green — All 74 tests passed in 344.179s, plus interruption probes against unrelated sibling edits. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         74 tests passed and all three prior regressions cleared. AC-55/58/61 require canonical tracked RED and GREEN worker deltas, and mode checks before RED continuation. REQ-40 includes allowed bookkeeping in test and fix commits.
 
 T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
