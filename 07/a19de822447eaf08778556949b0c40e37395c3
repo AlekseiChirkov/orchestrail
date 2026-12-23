@@ -1,0 +1,23 @@
+scripts/setup-new-project.sh
+  s_65cbc7822b0ec3::t_a7ac6335748e4e 222-223
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_7ea3fb233da8bc 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_dd3a2c3ebcd897 336,352,367,4667
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07a19de822447eaf08778556949b0c40e37395c3",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
