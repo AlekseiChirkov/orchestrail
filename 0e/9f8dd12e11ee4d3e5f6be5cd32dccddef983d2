@@ -1,0 +1,19 @@
+.ai/specs/019-local-repair-and-escalation.md
+  s_65cbc7822b0ec3::t_0888b7cb7e9f65 810,2682
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e9f8dd12e11ee4d3e5f6be5cd32dccddef983d2",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
