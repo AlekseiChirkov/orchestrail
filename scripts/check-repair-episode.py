@@ -2073,7 +2073,14 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
         final = self.invoke("finalize", *self.episode)
         self.assertEqual(final["line"], f"- {EP} | finalized | head {self.candidate} | release {release}"
                          f" | composite {parent} | evidence {evidence}")
-        self.journal("finalized", self.state.read_text() + final["line"] + "\n", output=final)
+        before = self.state.read_text()
+        if approved:
+            self.journal("finalized", before + final["line"] + "\n", output=final)
+            self.proof(bad=True)
+            self.latest.unlink()
+        self.assertEqual(before.count(out["close_line"]), 1)
+        after = before.replace(out["close_line"], out["close_line"] + "\n" + final["line"], 1)
+        self.journal("finalized", after, output=final)
         self.resume()
         self.pending(())
         self.proof()
