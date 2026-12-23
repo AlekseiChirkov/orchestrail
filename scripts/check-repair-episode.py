@@ -2203,5 +2203,159 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
         self.assertEqual(after.count(delta["notes"]), 1)
 
 
+
+    def worker_fixture(self, reproduction):
+        self.initial()
+        self.leaf = [*self.base_args, "--harness", "claude"]
+        self.config = ["--no-policy"]
+        self.attempt = [*self.work, "--attempt", AT]
+        if reproduction != "failing-check":
+            row = self.draft["findings"][0]
+            if reproduction == "coverage":
+                row["class"] = "test-missing"
+            row["reproduction"] = dict(kind=reproduction, test=None, check=None)
+            write(self.draft_path, canonical(self.draft))
+        for kind in ("classified", "reserved", "dispatched"):
+            if kind == "classified":
+                result = self.classify()
+            elif kind == "reserved":
+                self.gate("prepare-implementer")
+                self.identity = AT
+                result = self.book()
+            else:
+                self.gate("spawn-implementer")
+                result = self.invoke("dispatch", *self.attempt, "--worker-ref", "repair")
+            if "record" in result:
+                self.persist(self.task / result["record_path"], result["record"])
+            self.journal(kind, self.state.read_text() + result["line"] + "\n", output=result)
+            self.resume()
+        self.targets = ["src/a.py", TEST]
+        self.new_test = "tests/test_callable.py"
+        self.test_sha = None
+        self.sent = None
+        self.red_marker = f"tdd: repair red — {AT} — T-01/F1 — {reproduction} → "
+        self.red_marker += {"coverage": "test_callable passed", "new-test": "test_callable fails",
+                            "failing-check": "test fails"}[reproduction]
+
+    def worker_commit(self, stage, paths):
+        self.git("add", "--", *paths, str(self.state))
+        title = "test: verify callable" if stage == "red" else "fix: accept the optional input"
+        self.git("commit", "-qm", title)
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.git("diff-tree", "-r", "--no-commit-id", "--name-only", "HEAD").splitlines(),
+                         sorted([str(self.state.relative_to(self.repo)), *paths]))
+        self.replace(self.commits, self.commits + ", " + self.candidate)
+        self.commits += ", " + self.candidate
+        if stage == "red":
+            self.test_sha = self.candidate
+            self.status("red-checkpoint")
+            self.continuation = self.store / "continuations" / AT
+            self.delivery = self.persist(Path(f"{self.continuation}.intent.json"),
+                        dict(schema_version=1, attempt_id=AT, worker_ref="repair", test_commit=self.test_sha))
+
+    def worker_report(self, stage, paths):
+        checked = self.invoke("check", *self.attempt, "--stage", stage)
+        self.assertEqual(checked["stage_paths"], paths)
+        self.assertEqual(checked["violations"], [] if paths else ["nothing-to-stage"])
+        before = self.state.read_text()
+        entries = [] if self.test_sha else [self.red_marker]
+        delta = {"notes": entries}
+        after = before
+        if stage == "green":
+            entries.append(f"tdd: repair green — {AT} — T-01/F1")
+            action = f"repair {AT} complete — callable verified"
+            targets = self.targets + ([self.new_test] if self.test_sha else [])
+            delta.update(last_action=action, target_files=targets)
+            after = after.replace("verification check NEEDS WORK", action)
+            after = after.replace("target_files: " + ", ".join(self.targets), "target_files: " + ", ".join(targets))
+        after = after.replace("\n  branch:", "; " + "; ".join(entries) + "\n  branch:")
+        source = dict(worker_ref="repair", contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()),
+                      check=checked, leaf_delta=delta, sent_sha256=self.sent)
+        self.journal("worker-" + stage, after, **source)
+        record = self.latest
+        if stage == "green" and paths:
+            # A dirty product remains ineligible for clean-tree recovery. Apply the live report only.
+            self.proof(bad=True)
+            write(self.state, after)
+        else:
+            self.resume()
+        self.assertEqual(self.state.read_text(), after)
+        if paths:
+            self.worker_commit(stage, paths)
+        self.proof()
+        original = record.read_bytes()
+        for invalid in (dict(worker_ref="different"), dict(contract_sha256=digest(b"other")),
+                        dict(leaf_delta=dict(delta, notes=entries + ["unrelated"]))):
+            write(record, canonical(dict(self.intent, source=self.intent["source"] | invalid)))
+            self.proof(bad=True)
+        write(record, original)
+        self.proof()
+
+    def worker_route(self, reproduction):
+        self.worker_fixture(reproduction)
+        if reproduction != "failing-check":
+            expression = "callable(f)" if reproduction == "coverage" else "f(None) == 2"
+            write(self.repo / self.new_test, f"from src.a import f\n\ndef test_callable(): assert {expression}\ntest_callable()\n")
+            check = [sys.executable, "-B", "-c", "import runpy; runpy.run_path('tests/test_callable.py')"]
+            result = subprocess.run(check, cwd=self.repo, env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 0 if reproduction == "coverage" else 1)
+            if reproduction == "new-test":
+                self.assertIn(b"TypeError", result.stderr)
+            self.worker_report("red", [self.new_test])
+            self.gate("continue-red", worker="repair", owner="live", delivery="not-sent")
+            self.sent = self.persist(Path(f"{self.continuation}.sent.json"),
+                                     dict(schema_version=1, intent_sha256=self.delivery))
+        else:
+            check = [sys.executable, "-B", "-c", "from src.a import f; assert f(None) == 2"]
+            result = subprocess.run(check, cwd=self.repo, env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"TypeError", result.stderr)
+        if reproduction != "coverage":
+            write(self.repo / "src/a.py", "def f(value=None): return 2\n")
+        subprocess.run(check, cwd=self.repo, env=self.env, check=True)
+        subprocess.run([sys.executable, "-B", "-c", "from tests.test_a import test_f; test_f()"],
+                       cwd=self.repo, env=self.env, check=True)
+        self.worker_report("green", [] if reproduction == "coverage" else ["src/a.py"])
+        self.assertEqual(self.state.read_text().count(self.red_marker), 1)
+        self.assertEqual(self.state.read_text().count(f"tdd: repair green — {AT}"), 1)
+        self.status("recheck")
+        self.gate("prepare-check", owner="ended")
+        self.phase("check", "#1 " + digest(self.review.read_bytes()))
+        self.gate("spawn-check", "stop", "repair-state")
+        after = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
+        after = after.replace(f"repair {AT} complete — callable verified", "verification check pending")
+        self.journal("check-init", after, commit=self.candidate if reproduction != "coverage" else None)
+        self.resume()
+        self.gate("spawn-check")
+        self.acknowledge()
+        self.pending()
+        self.assertEqual(self.calls.count(("spawn-check", None)), 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.candidate)
+
+    def test_worker_coverage(self):
+        self.worker_route("coverage")
+
+    def test_worker_direct_fix(self):
+        self.worker_route("failing-check")
+
+    def test_worker_new_test_then_fix(self):
+        self.worker_route("new-test")
+
+    def test_worker_mode(self):
+        self.worker_fixture("coverage")
+        write(self.repo / self.new_test, "from src.a import f\n\ndef test_callable(): assert callable(f)\n")
+        self.assertEqual(self.invoke("check", *self.attempt, "--stage", "red")["stage_paths"], [self.new_test])
+        self.worker_commit("red", [self.new_test])
+        self.proof()
+        self.state.chmod(0o755)
+        with self.subTest(boundary="proof"):
+            self.proof(bad=True)
+        with self.subTest(boundary="gate"):
+            self.gate("continue-red", "stop", "repair-state", worker="repair", owner="live", delivery="not-sent")
+            self.assertNotIn(("continue-red", "repair"), self.calls)
+        self.state.chmod(0o644)
+        self.proof()
+
+
 if __name__ == "__main__":
     unittest.main()
