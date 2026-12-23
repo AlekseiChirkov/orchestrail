@@ -1,0 +1,19 @@
+scripts/repair-episode.py
+  s_65cbc7822b0ec3::t_086e194e3c15b1 211,214,317-322,329-334,341-345,387,389-393,938-1283,1295-1296,1328-1329,1339-1341,1400-1401,1474,1478,1494-1496,1533-1540
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e8097e93e288bdf8af9bbca4cfb5d109691b0ad",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
