@@ -24,8 +24,8 @@ At dispatch, still check session tool availability and permission.
 
 name: sub-agents
 state: yes
-runtime: Codex Work with codex-cli 0.173.0-alpha.4.1 on macOS 26.3.2 arm64
-verified: 2026-12-04
+runtime: Codex Work with codex-cli 0.179.0-alpha.5.1 on macOS 26.3.2 arm64
+verified: 2026-12-19
 evidence: harness/codex/capabilities.md#reproduction
 
 Limitations: Scoped to this runtime and a session with fresh worker dispatch (`fork_turns: none`). Confirm the session exposes and permits that operation.
@@ -37,8 +37,8 @@ Limitations: Multiple simultaneous workers lack versioned verification.
 
 name: agent-messaging
 state: yes
-runtime: Codex Work with codex-cli 0.173.0-alpha.4.1 on macOS 26.3.2 arm64
-verified: 2026-12-04
+runtime: Codex Work with codex-cli 0.179.0-alpha.5.1 on macOS 26.3.2 arm64
+verified: 2026-12-19
 evidence: harness/codex/capabilities.md#reproduction
 
 Limitations: Scoped to this runtime and a session with follow-up delivery to the same worker. Confirm the session exposes and permits that operation.
@@ -58,8 +58,8 @@ Limitations: Isolated Git worktrees for workers lack versioned verification.
 
 name: git
 state: yes
-runtime: Codex Work with codex-cli 0.173.0-alpha.4.1 on macOS 26.3.2 arm64, Git 2.56.1
-verified: 2026-12-04
+runtime: Codex Work with codex-cli 0.179.0-alpha.5.1 on macOS 26.3.2 arm64, Git 2.56.1
+verified: 2026-12-19
 evidence: harness/codex/capabilities.md#reproduction
 
 Limitations: Scoped to local command execution using this runtime. The probe verifies a commit and a branch in a disposable repository. Check write permissions for the target checkout and GitHub access separately.
@@ -93,8 +93,8 @@ Git executable selected on the session PATH.
 2. After the first turn ends, use `followup_task` on the same worker. Ask for
    the original plaintext from its prior turn. Hash the returned text with
    `printf '%s' "$marker" | shasum -a 256` and compare it with the commitment.
-   On 2026-12-04, `95c2533de85c6e5068a5facd29c7f6d3` matched the commitment
-   `c8842af5cb3e5a05065a345e71ec5d15b6b52f0255ae2ba66666eeec2d94f040`.
+   On 2026-12-19, `adace91eb77f865780ae3299dfce57dd` matched the commitment
+   `db1a6fcb3392ce03a2bae8ffaec6fde31f3ec2a56c165933a282895aa7febcb0`.
 3. In a disposable directory, run the local Git probe:
 
    ```bash
@@ -107,5 +107,5 @@ Git executable selected on the session PATH.
    git show-ref --verify refs/heads/probe-worker
    ```
 
-   On 2026-12-04, Git 2.56.1 created the commit and `probe-worker` resolved to
-   `5609a95ae642d7ebb6a41c86b4a81d2e2cf078c6`. The commit ID varies across runs.
+   On 2026-12-19, Git 2.56.1 created the commit and `probe-worker` resolved to
+   `4642b46f11e7580a8e35945c7230371e3b7c3e5e`. The commit ID varies across runs.
