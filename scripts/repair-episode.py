@@ -44,9 +44,10 @@ SCHEMAS = {name: 1 for name in ("repair_classification_draft", "repair_classific
 
 
 class Failure(Exception):
-    def __init__(self, code: str, status: int = 1):
+    def __init__(self, code: str, status: int = 1, paths=None):
         self.code = code
         self.status = status
+        self.paths = paths
 
 
 def require(condition: object, code: str, status: int = 1) -> None:
@@ -1427,6 +1428,600 @@ def transition(cmd: str, args: argparse.Namespace, task: Path, state: str, episo
     return dict(line=f"- {ident} | cancelled | {args.reason}")
 
 
+
+WORKER = r"[A-Za-z0-9._:-]{1,128}"
+TREE = "tree-changed"
+ATTEMPT = "attempt-state"
+
+
+def file_hash(path):
+    require(path.resolve() == path, BAD)
+    return digest(read(path, BAD))
+
+
+def journal_files(task, leaf):
+    folder = task / "repairs/bookkeeping" / leaf
+    paths = list(folder.glob("*"))
+    expected = [folder / f"{n}.json" for n in range(1, len(paths) + 1)]
+    require(set(paths) == set(expected), BAD)
+    for path in expected:
+        item = validation_file(path, BAD)
+        require(fields(item, "schema_version leaf_id episode_id attempt_id branch worktree_id head path source "
+                       "before_sha256 after_sha256 after_base64") and item["leaf_id"] == leaf
+                and matches(leaf + rf"\.E{NUM}", item["episode_id"])
+                and (item["attempt_id"] is None or matches(re.escape(item["episode_id"]) + rf"\.A{NUM}", item["attempt_id"]))
+                and isinstance(item["source"], dict) and isinstance(item["source"].get("kind"), str)
+                and matches(SHA, item["before_sha256"]) and matches(SHA, item["after_sha256"]), BAD)
+        yield path, item
+
+
+def phase_files(task, ident, phase, current, ref):
+    folder = task / "repairs/validation"
+    intents = list(folder.glob(f"{ident}.{phase}.*.intent.json"))
+    if not intents:
+        require(not list(folder.glob(f"{ident}.{phase}.*")), BAD)
+        return {}
+    key = "episode_id" if matches(EP, ident) else "attempt_id"
+    saved = {}
+    for seq in range(1, len(intents) + 1):
+        require(phase != "check" or key == "episode_id" or seq == 1, BAD)
+        prefix = f"{ident}.{phase}.{seq}"
+        saved = {}
+        for kind in ("intent", "dispatch", "result", "applied", "retired"):
+            path = folder / (prefix + f".{kind}.json")
+            if not path.exists() and not path.is_symlink():
+                continue
+            obj = validation_file(path, BAD)
+            if kind == "intent":
+                require(obj == dict(current, schema_version=1, phase=phase, seq=seq, review=ref, **{key: ident})
+                        and type(obj["seq"]) is int, BAD)
+            elif kind == "dispatch":
+                require(fields(obj, "schema_version intent_sha256 worker_ref")
+                        and obj["intent_sha256"] == saved["intent_hash"]
+                        and (obj["worker_ref"] is None or matches(WORKER, obj["worker_ref"])), BAD)
+            elif kind == "result":
+                require(fields(obj, "schema_version dispatch_sha256 review leaf_delta proposal close")
+                        and obj["dispatch_sha256"] == saved["dispatch_hash"]
+                        and (phase == "check" or obj["review"] == ref)
+                        and (phase == "propose" or obj["proposal"] is None)
+                        and (phase == "close" or obj["close"] is None), BAD)
+            else:
+                require((kind == "applied" and phase == "close" or kind == "retired" and key == "episode_id")
+                        and obj["result_sha256"] == saved["result_hash"], BAD)
+            saved[kind] = obj
+            saved[kind + "_hash"] = digest(canonical(obj))
+        require("intent" in saved, BAD)
+        if seq < len(intents):
+            require("retired" in saved if key == "episode_id" else "dispatch" in saved and "result" not in saved, BAD)
+    return saved
+
+
+def scan(task, state, episodes):
+    pending, stops = set(), set()
+    store = task / "repairs"
+    progress = blocks(state)
+    for ep, entry in episodes.items():
+        leaf = ep.split(".")[0]
+        if "closed" not in entry or entry["closed"][0] == "accepted" and "finalized" not in entry:
+            pending.add(leaf)
+        if "finalized" in entry:
+            head, release, parent, sha = entry["finalized"]
+            if "outcomes" in entry:
+                require(entry["outcomes"]["commits"] and head == entry["outcomes"]["commits"][-1]["sha"], BAD)
+            applied = store / "validation"
+            receipts = list(applied.glob(f"{ep}.A{entry['attempt']}.close.*.applied.json"))
+            if receipts:
+                require(len(receipts) == 1 and file_hash(receipts[0]) == sha, BAD)
+            if release == "composite-stop" and not (
+                    progress.get(parent, {}).get("integration-validation") == "complete" and plan_reviewed(task, parent)):
+                stops.add(leaf)
+    require(not store.is_symlink(), BAD)
+    for file in store.rglob("*"):
+        require(not file.is_symlink(), BAD)
+        if file.is_dir():
+            continue
+        relative = str(file.relative_to(store))
+        if matches(rf"drafts/{LEAF}\.classification\.json", relative):
+            require(file.name.split(".")[0] in progress, BAD)
+            continue
+        if relative.startswith("bookkeeping/"):
+            require(matches(rf"bookkeeping/{LEAF}/{NUM}\.json", relative) and file.parent.name in progress, BAD)
+            continue
+        match = re.fullmatch(rf"(?:classifications/({EP})\.C{NUM}|(?:contracts|context|effort|outcomes)/({AT})"
+                             rf"|continuations/({AT})\.(?:intent|sent)|validation/({AT}|{EP})\."
+                             rf"(?:check|propose|close)\.{NUM}\.(?:intent|dispatch|result|retired|applied))\.json", relative)
+        require(match, BAD)
+        ident = next(v for v in match.groups() if v)
+        ep = ident.split(".A")[0]
+        leaf = ep.split(".")[0]
+        if ep not in episodes:
+            require(ident == ep and file.name.startswith(ep + ".check.") and
+                    (store / f"bookkeeping/{leaf}").is_dir() and leaf in progress, BAD)
+        elif match[3] or match[4]:
+            require(ident == ep or ident in episodes[ep]["attempts"], BAD)
+            if match[3]:
+                intent = store / f"continuations/{ident}.intent.json"
+                require(intent.is_file(), BAD)
+                if file.name.endswith(".sent.json"):
+                    require(validation_file(file, BAD) == dict(schema_version=1, intent_sha256=file_hash(intent)), BAD)
+            else:
+                prefix, kind, _ = file.name.rsplit(".", 2)
+                intent = file.with_name(prefix + ".intent.json")
+                require(intent.is_file(), BAD)
+                phase = prefix.split(".")[-2]
+                require((phase == "check" or matches(AT, ident))
+                        and (kind != "retired" or matches(EP, ident))
+                        and (kind != "applied" or phase == "close"), BAD)
+                if kind == "intent":
+                    obj = validation_file(file, BAD)
+                    require(obj.get("attempt_id" if matches(AT, ident) else "episode_id") == ident
+                            and obj.get("phase") == phase and str(obj.get("seq")) == prefix.split(".")[-1], BAD)
+                else:
+                    prior = {"dispatch": "intent", "result": "dispatch", "applied": "result", "retired": "result"}[kind]
+                    require(validation_file(file, BAD).get(prior + "_sha256") ==
+                            file_hash(file.with_name(prefix + "." + prior + ".json")), BAD)
+    for leaf in progress:
+        by_ep = {}
+        for path, item in journal_files(task, leaf):
+            by_ep[item["episode_id"]] = item
+        for ep, latest in by_ep.items():
+            if ep in episodes:
+                continue
+            require(ep == f"{leaf}.E{1 + sum(e.startswith(leaf + '.') for e in episodes)}", BAD)
+            candidate = {key: latest[key] for key in ("branch", "worktree_id", "head")}
+            phase = phase_files(task, ep, "check", candidate, None)
+            if "retired" in phase:
+                require(fields(phase["retired"], "schema_version result_sha256 applied_sha256")
+                        and latest["source"]["kind"] == "check-result"
+                        and latest["source"]["result_sha256"] == phase["result_hash"]
+                        and latest["after_sha256"] == phase["retired"]["applied_sha256"]
+                        and file_hash(task / "state.md") == latest["after_sha256"], BAD)
+            else:
+                pending.add(leaf)
+    return dict(pending_leaves=sorted(pending), composite_stops=sorted(stops))
+
+
+def recovery(task, state, episodes, leaf):
+    found = scan(task, state, episodes)
+    stop = leaf in found["pending_leaves"] or leaf in found["composite_stops"]
+    return dict(schema_version=1, kind="repair_status", leaf_id=leaf, episode=None, next_attempt_id=None,
+                next_action="stop" if stop else "none", detail="repair-recovery-required" if stop else None)
+
+
+def check_event(path):
+    data = read(Path(path))
+    e = decode(data, "json-invalid")
+    require(fields(e, "schema_version action attempt_id permission ownership delivery worker_ref")
+            and canonical(e) == data and schema(e)
+            and matches(r"(?:(?:prepare|spawn)-(?:implementer|check|propose|close)|continue-red|recover-dispatch|inactive-resume)", e["action"])
+            and (e["attempt_id"] is None if e["action"] == "inactive-resume" else matches(AT, e["attempt_id"]))
+            and e["permission"] in ("allowed", "unknown", "denied")
+            and e["ownership"] in ("not-started", "live", "ended", "unknown")
+            and e["delivery"] in (None, "not-sent", "acknowledged", "unknown")
+            and (e["worker_ref"] is None or matches(WORKER, e["worker_ref"])), "json-invalid", 2)
+    return e
+
+
+def next_action(task, work, leaf, state, episodes, event):
+    action, ident = event["action"], event["attempt_id"]
+    owner, worker, delivery = event["ownership"], event["worker_ref"], event["delivery"]
+    phase = action.split("-")[-1]
+
+    def decision(value, reason=None):
+        return dict(decision=value, reason=reason, phase=phase if phase in ("check", "propose", "close") else None)
+
+    try:
+        if action == "inactive-resume":
+            reason = "repair-recovery-required" if any(scan(task, state, episodes).values()) else None
+            return decision("stop" if reason else "permit", reason)
+        fence = scan(task, state, episodes)
+        require(fence["pending_leaves"] == [leaf] and not fence["composite_stops"], BAD)
+        ep = ident.split(".A")[0]
+        require(ep.split(".")[0] == leaf and ep in episodes, BAD)
+        entry = episodes[ep]
+        current = location(work)
+        require(entry["opened"][4:6] == (current["branch"], current["worktree_id"])
+                and not dirty_paths(work, task) and "finalized" not in entry, BAD)
+        block = blocks(state)[leaf]
+        require(block["branch"] == current["branch"], BAD)
+        journal = list(journal_files(task, leaf))
+        if journal and journal[-1][1]["head"] == current["head"]:
+            require(not recover(task, work, leaf)["pending_writes"], BAD)
+        if action != "prepare-implementer":
+            require(ident == entry["contracts"]["attempt_id"], BAD)
+        if action == "recover-dispatch":
+            require(entry["last"] == "reserved", BAD)
+            if worker and owner in ("live", "ended") and delivery == "acknowledged":
+                return decision("record")
+            return decision("stop", "repair-dispatch-unknown")
+        if phase == "implementer" and action == "spawn-implementer" and delivery == "unknown":
+            return decision("stop", "repair-dispatch-unknown")
+        if owner == "unknown" or owner == "live" and not worker:
+            return decision("stop", "repair-worker-unknown")
+        if owner == "live" and action != "continue-red":
+            return decision("wait")
+        if action == "continue-red":
+            require(entry["last"] == "dispatched" and owner == "live" and worker
+                    and worker == entry["dispatched"][0] and dispatched_status(work, task, block, entry) == "red-checkpoint", BAD)
+            prefix = task / "repairs/continuations" / ident
+            intent = Path(f"{prefix}.intent.json")
+            sent = Path(f"{prefix}.sent.json")
+            require(validation_file(intent, BAD) == dict(schema_version=1, attempt_id=ident,
+                    worker_ref=worker, test_commit=current["head"]), BAD)
+            if sent.exists():
+                require(validation_file(sent, BAD) == dict(schema_version=1, intent_sha256=file_hash(intent)), BAD)
+                return decision("wait")
+            if delivery == "acknowledged":
+                return decision("record")
+            if delivery != "not-sent":
+                return decision("stop", "repair-continuation-unknown")
+        if event["permission"] != "allowed":
+            return decision("stop", "repair-permission-unavailable")
+        prepare = action.startswith("prepare-")
+        if phase == "implementer":
+            require(block["atomic-validation"] == "failed" and block["atomic-execution"] == "complete"
+                    and entry["classification"]["eligible"]
+                    and current["head"] == entry["classification"]["review"]["subject_head"], BAD)
+            if prepare:
+                require(entry["last"] in ("classified", "cancelled", "outcome") and not terminal(entry)
+                        and not cancellation_stop(entry) and not slots(entry)["escalated"]["used"]
+                        and ident == ep + ".A" + str(next_number(task, ep, "A", entry["attempt"])), BAD)
+            else:
+                require(entry["last"] == "reserved" and entry["contracts"]["start"] == current
+                        and owner == "not-started" and delivery in (None, "not-sent"), BAD)
+        elif phase in ("check", "propose", "close"):
+            if phase == "check":
+                require(entry["last"] == "dispatched" and dispatched_status(work, task, block, entry)
+                        in ("recheck", "red-checkpoint"), BAD)
+                require(stage_check(argparse.Namespace(work=work, stage="green", attempt=ident),
+                                    task, state, entry["contracts"])["violations"] == ["nothing-to-stage"], BAD)
+                ref = entry["contracts"]["review"]
+            else:
+                require(entry.get("closed") == ("accepted", "recheck-done"), BAD)
+                accepted_candidate(work, task, state, entry)
+                ref = entry["outcomes"]["review"]
+            reference = f"#{ref['seq']} {ref['file_sha256']}"
+            if phase == "close":
+                proposal = phase_files(task, ident, "propose", current, reference)
+                require(proposal["result"]["leaf_delta"] == {"last_action": "pav-propose done"}
+                        and proposal["result"]["proposal"] is not None
+                        and block["last_action"] == "pav-propose done" and block["atomic-validation"] == "in-progress", BAD)
+            if phase == "propose":
+                require(block["last_action"] == "pav-check DONE" and block["atomic-validation"] == "in-progress", BAD)
+            receipts = phase_files(task, ident, phase, current, reference)
+            if prepare:
+                replacement = (phase == "close" and "dispatch" in receipts and "result" not in receipts)
+                require(owner == "ended" and (not receipts or replacement), BAD)
+            else:
+                require(owner == "not-started" and delivery in (None, "not-sent") and set(receipts) == {"intent", "intent_hash"}, BAD)
+        return decision("permit")
+    except (Failure, KeyError, IndexError, ValueError, TypeError, OSError, AttributeError):
+        return decision("stop", "repair-state")
+
+
+
+def update_leaf(state, leaf, delta):
+    """Apply only fields of this unique leaf in the progress section."""
+    current = blocks(state)[leaf]
+    portion = section(state, "## Subtask Progress", raw=True)
+    line = re.search(rf"^{re.escape(leaf)} \| [^\n]*(?:\n  [^\n]*)*", portion, re.M)
+    require(line and state.count(line[0]) == 1, TREE)
+    body = line[0]
+    for field, value in delta.items():
+        require(matches(r"[^\r\n]+", value), TREE)
+        if field == "notes":
+            rows = list(re.finditer(r"^  notes:[^\n]*", body, re.M))
+            require(rows, TREE)
+            pos = rows[-1].end()
+            body = body[:pos] + ("; " if rows[-1][0][8:].strip() else " ") + value + body[pos:]
+        else:
+            old = field + ": " + current[field]
+            require(old in body, TREE)
+            body = body.replace(old, field + ": " + value, 1)
+    result = state.replace(line[0], body, 1)
+    require(all(blocks(result)[leaf][k] == v for k, v in delta.items() if k != "notes"), TREE)
+    return result
+
+
+def check_delta(task, current, leaf, result):
+    change = result["leaf_delta"]
+    require(fields(change, "atomic-validation last_action notes"), TREE)
+    reference = result["review"]
+    if reference is None:
+        require(matches(rf"verification: review {leaf} check none — "
+                        r"(?:unavailable|disabled|helper-error|multi-repository|native-required|blocked)", change["notes"]), TREE)
+        done = change["last_action"] == "pav-check DONE"
+    else:
+        match = re.fullmatch(rf"#({NUM}) ({SHA})", reference)
+        require(match, TREE)
+        path = task / f"verification/reviews/{leaf}/{match[1]}.json"
+        record, ref = review(task, leaf, change, str(path), current["head"])
+        require(ref["file_sha256"] == match[2] and change["notes"] ==
+                f"verification: review {leaf} check #{match[1]} {record['scope']} {match[2]}", TREE)
+        done = ref["verdict"] == "DONE"
+    require(change["atomic-validation"] == ("in-progress" if done else "failed")
+            and change["last_action"] == ("pav-check DONE" if done else "verification check NEEDS WORK"), TREE)
+    return change
+
+
+def initial_projection(task, current, state, ep, verdict, init):
+    leaf = ep.split(".")[0]
+    require(fields(verdict, "schema_version leaf_id branch worktree_id head review verdict_delta validator_ref initialization_sha256")
+            and schema(verdict) and verdict["leaf_id"] == leaf and all(verdict[k] == v for k, v in current.items())
+            and verdict["initialization_sha256"] == init and blocks(state)[leaf]["atomic-validation"] == "in-progress", TREE)
+    phase = phase_files(task, ep, "check", current, None)
+    require(phase["result_hash"] == verdict["validator_ref"] and "retired" not in phase
+            and phase["result"]["review"] == verdict["review"] and verdict["review"] is not None, TREE)
+    delta = check_delta(task, current, leaf, phase["result"])
+    require(delta == verdict["verdict_delta"] and delta["atomic-validation"] == "failed", TREE)
+    return update_leaf(state, leaf, delta)
+
+
+def close_results(task, entry, current):
+    contract = entry["contracts"]
+    ident = contract["attempt_id"]
+    ref = entry["outcomes"]["review"]
+    reference = f"#{ref['seq']} {ref['file_sha256']}"
+    proposal = phase_files(task, ident, "propose", current, reference)
+    require(proposal["result"]["leaf_delta"] == {"last_action": "pav-propose done"}
+            and proposal["result"]["proposal"] is not None, ATTEMPT)
+    close = phase_files(task, ident, "close", current, reference)
+    result = close["result"]
+    require(fields(result["close"], "reviewed_delta composite")
+            and result["close"]["reviewed_delta"] == {contract["leaf_id"]: "reviewed"}
+            and fields(result["leaf_delta"], "atomic-validation last_action")
+            and result["leaf_delta"]["atomic-validation"] == "complete"
+            and matches(r"[^\r\n]+", result["leaf_delta"]["last_action"]), ATTEMPT)
+    for phase in (proposal, close):
+        worker = phase["dispatch"]["worker_ref"]
+        require(worker is None or worker != entry["dispatched"][0], ATTEMPT)
+    return close
+
+
+def parent_result(task, state, leaf, close):
+    composite = close["result"]["close"]["composite"]
+    if composite is None:
+        return "ready", "none"
+    require(fields(composite, "id integration-validation") and matches(LEAF, composite["id"])
+            and composite["integration-validation"] in ("complete", "failed"), ATTEMPT)
+    parent = composite["id"]
+    paths = list(task.glob(parent + "-*/description.md"))
+    require(len(paths) == 1 and paths[0].resolve() == paths[0], ATTEMPT)
+    context = section(read(paths[0]).decode(), "## Context")
+    require(re.search(r"^(?:- )?type: composite$", context, re.M)
+            and re.search(rf"^(?:- )?children: [^\n]*\b{re.escape(leaf)}(?=,|\s|$)", context, re.M)
+            and re.search(rf"^\|\s*{parent}\s*\|[^\n]*\|\s*composite\s*\|",
+                          section(read(task / "plan.md").decode(), "## Subtasks"), re.M), ATTEMPT)
+    require(blocks(state)[parent]["integration-validation"] == composite["integration-validation"], ATTEMPT)
+    return ("ready" if composite["integration-validation"] == "complete" else "composite-stop"), parent
+
+
+def finalize(task, work, state, episodes, ep):
+    try:
+        entry = episodes[ep]
+        leaf = ep.split(".")[0]
+        require(entry["last"] == "closed" and entry["closed"] == ("accepted", "recheck-done"), ATTEMPT)
+        current = accepted_candidate(work, task, state, entry)
+        close = close_results(task, entry, current)
+        require(plan_reviewed(task, leaf) and all(blocks(state)[leaf][k] == v
+                for k, v in close["result"]["leaf_delta"].items()), ATTEMPT)
+        release, parent = parent_result(task, state, leaf, close)
+        require(close["applied"] == dict(schema_version=1, result_sha256=close["result_hash"],
+                plan_sha256=file_hash(task / "plan.md"), task_state_sha256=digest(state.encode()),
+                release=release, composite_id=parent), ATTEMPT)
+        return dict(line=f"- {ep} | finalized | head {current['head']} | release {release}"
+                    f" | composite {parent} | evidence {close['applied_hash']}")
+    except (Failure, KeyError, TypeError, ValueError, OSError, AttributeError, IndexError):
+        raise Failure(ATTEMPT)
+
+
+def checked_commit(work, task, leaf, before, current, entry):
+    if not entry:
+        return before
+    sha = current["head"]
+    title = git(work, "cat-file", "commit", sha).partition(b"\n\n")[2].splitlines()[0].decode()
+    require(entry in (sha, sha + " " + title) and matches(r"(?:test|feat|fix|refactor|perf|docs|chore)(?:\([^)]+\))?: .+", title), TREE)
+    block = blocks(before)[leaf]
+    require(sha not in block["commits"], TREE)
+    allowed = set(block["target_files"].split(", "))
+    changes = [p for p in commit_diff(work, sha, "--name-only").decode().split("\0") if p]
+    product = [p for p in changes if not (work / p).is_relative_to(task)]
+    require(product and all(p in allowed or title.startswith("test: ") and p.startswith("tests/") for p in product), TREE)
+    return update_leaf(before, leaf, {"commits": block["commits"] + ", " + entry})
+
+
+def projected_state(task, work, current, text, item, init):
+    """Rebuild a single authorized replacement from the prior bytes and immutable evidence."""
+    leaf, ep, at = item["leaf_id"], item["episode_id"], item["attempt_id"]
+    source = item["source"]
+    kind = source["kind"]
+    block = blocks(text)[leaf]
+    episodes = ledger(task, text)
+    entry = episodes.get(ep)
+    if at and kind != "reserved":
+        require(entry and at == entry["contracts"]["attempt_id"], TREE)
+    if kind == "check-init":
+        require(set(source) <= {"kind", "commit"} and block["atomic-execution"] == "complete"
+                and block["branch"] == current["branch"] and block["atomic-validation"] in
+                ("failed", "not-started", "in-progress"), TREE)
+        if at:
+            answer = entry["contracts"]["review"]
+            receipts = phase_files(task, at, "check", current, f"#{answer['seq']} {answer['file_sha256']}")
+            require(entry["last"] == "dispatched" and "intent" in receipts, TREE)
+        else:
+            require(not entry and ep == f"{leaf}.E{1 + sum(e.startswith(leaf + '.') for e in episodes)}", TREE)
+        delta = {"atomic-validation": "in-progress"}
+        if block["atomic-validation"] != "not-started":
+            delta["last_action"] = "verification check pending"
+        if block.get("blocker", "").startswith("verification check "):
+            delta["blocker"] = "none"
+        return update_leaf(text, leaf, delta)
+    if kind == "opening":
+        require(not at and not entry and fields(source, "kind verdict output") and init, TREE)
+        projected = initial_projection(task, current, text, ep, source["verdict"], init)
+        ref = source["verdict"]["review"]
+        seq = ref.split()[0][1:]
+        record, meta = review(task, leaf, blocks(projected)[leaf], str(task / f"verification/reviews/{leaf}/{seq}.json"),
+                              current["head"])
+        require(meta["verdict"] == "NEEDS WORK", TREE)
+        line = source["output"]["line"]
+        after = projected + ("\n## Repair Episodes\n" if "## Repair Episodes" not in projected else "") + line + "\n"
+        parsed = ledger(task, after)[ep]
+        require(fields(source["output"], "ok subcommand line") and source["output"]["ok"] is True
+                and source["output"]["subcommand"] == "open" and "\n" not in line
+                and parsed["opened"][:3] == (meta["contract_digest"], seq, meta["file_sha256"])
+                and parsed["opened"][4:6] == (current["branch"], current["worktree_id"]), TREE)
+        return after
+    if kind == "check-result":
+        require(init and fields(source, "kind result_sha256") and block["atomic-validation"] == "in-progress", TREE)
+        ref = None
+        if at:
+            answer = entry["contracts"]["review"]
+            ref = f"#{answer['seq']} {answer['file_sha256']}"
+        phase = phase_files(task, at or ep, "check", current, ref)
+        require(phase["result_hash"] == source["result_sha256"], TREE)
+        delta = check_delta(task, current, leaf, phase["result"])
+        require(at or not phase["result"]["review"] or delta["last_action"] == "pav-check DONE", TREE)
+        return update_leaf(text, leaf, delta)
+    require(at or kind in ("classified", "closed"), TREE)
+    if kind in ("classified", "reserved", "dispatched", "cancelled", "outcome", "closed", "finalized"):
+        require(fields(source, "kind output"), TREE)
+        output = source["output"]
+        command = {"classified": "classify", "reserved": "reserve", "dispatched": "dispatch",
+                   "cancelled": "cancel", "outcome": "outcome", "closed": "close", "finalized": "finalize"}[kind]
+        require(output["ok"] is True and output["subcommand"] == command and matches(r"[^\r\n]+", output["line"]), TREE)
+        after = text + output["line"] + "\n"
+        verified = ledger(task, after)[ep]
+        require(verified["line"] == output["line"] and verified["last"] == kind, TREE)
+        if kind == "classified":
+            require(output["record"] == verified["classification"]
+                    and verified["classification"]["review"]["subject_head"] == current["head"], TREE)
+        elif kind == "reserved":
+            require(output["record"] == verified["contracts"] and verified["contracts"]["start"] == current
+                    and at == verified["contracts"]["attempt_id"] and block["atomic-validation"] == "failed", TREE)
+        elif kind in ("dispatched", "cancelled"):
+            require(entry["last"] == "reserved" and entry["contracts"]["start"] == current, TREE)
+            if kind == "cancelled" and verified["cancelled"][0] == "owner-confirmed-undispatched":
+                require(owner_cancel(text, at), TREE)
+        elif kind == "outcome":
+            require(entry["last"] == "dispatched" and verified["last"] == "outcome"
+                    and output["record"] == verified["outcomes"] and output["record_path"] == f"repairs/outcomes/{at}.json", TREE)
+            if output["record"]["outcome"] == "accepted":
+                accepted_candidate(work, task, text, verified)
+        elif kind == "closed":
+            require(terminal(entry) == verified["closed"] and verified["last"] == "closed", TREE)
+        else:
+            require(finalize(task, work, text, episodes, ep)["line"] == output["line"], TREE)
+        return after
+    require(entry.get("closed") == ("accepted", "recheck-done") and fields(source, "kind result_sha256"), TREE)
+    if kind == "propose":
+        ref = entry["outcomes"]["review"]
+        phase = phase_files(task, at, "propose", current, f"#{ref['seq']} {ref['file_sha256']}")
+        require(block["last_action"] == "pav-check DONE" and phase["result_hash"] == source["result_sha256"]
+                and phase["result"]["leaf_delta"] == {"last_action": "pav-propose done"}
+                and phase["result"]["proposal"] is not None, TREE)
+        return update_leaf(text, leaf, phase["result"]["leaf_delta"])
+    close = close_results(task, entry, current)
+    require(close["result_hash"] == source["result_sha256"], TREE)
+    if kind == "close":
+        require(block["last_action"] == "pav-propose done" and block["atomic-validation"] == "in-progress", TREE)
+        return update_leaf(text, leaf, close["result"]["leaf_delta"])
+    require(kind == "composite" and block["atomic-validation"] == "complete", TREE)
+    composite = close["result"]["close"]["composite"]
+    after = update_leaf(text, composite["id"], {"integration-validation": composite["integration-validation"]})
+    parent_result(task, after, leaf, close)
+    return after
+
+
+def reviewed_plan(text, state, item, task, current):
+    leaf = item["leaf_id"]
+    source = item["source"]
+    entry = ledger(task, state)[item["episode_id"]]
+    require(source["kind"] == "reviewed" and item["attempt_id"] == entry["contracts"]["attempt_id"]
+            and blocks(state)[leaf]["atomic-validation"] == "complete"
+            and source["result_sha256"] == close_results(task, entry, current)["result_hash"], TREE)
+    table = section(text, "## Subtasks", raw=True)
+    lines = table.splitlines()
+    header = next(line for line in lines if line.startswith("|") and "Status" in line)
+    columns = [v.strip() for v in header.split("|")]
+    rows = [line for line in lines if line.startswith("|") and len(line.split("|")) == len(columns)
+            and line.split("|")[columns.index("ID")].strip() == leaf]
+    require(len(rows) == 1 and text.count(rows[0]) == 1, TREE)
+    parts = rows[0].split("|")
+    index = columns.index("Status")
+    require(parts[index].strip() == "done", TREE)
+    parts[index] = parts[index].replace("done", "reviewed")
+    return text.replace(rows[0], "|".join(parts), 1)
+
+
+def recover(task, work, leaf):
+    """Prove the ordered chain against Git objects without editing the index or the worktree."""
+    import base64
+    failed = {"state.md"}
+    try:
+        current = location(work)
+        require(task.is_relative_to(work) and work.resolve() == work, TREE)
+        changes = git(work, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames")
+        dirty = set()
+        for row in changes.decode().split("\0"):
+            if row:
+                failed = {row[3:]}
+                require(row[:3] == " M " and (work / row[3:]).is_relative_to(task), TREE)
+                dirty.add(str((work / row[3:]).relative_to(task)))
+        failed = dirty or {"state.md"}
+        paths, images = {}, {}
+        pending = []
+        init = None
+        journal = list(journal_files(task, leaf))
+        require(journal and journal[-1][1]["head"] == current["head"], TREE)
+        for path, item in journal:
+            if item["head"] != current["head"]:
+                require(not paths and matches(r"[0-9a-f]{40}|[0-9a-f]{64}", item["head"]), TREE)
+                git(work, "merge-base", "--is-ancestor", item["head"], current["head"])
+                continue
+            require(all(current[key] == item[key] for key in current), TREE)
+            name = item["path"]
+            require(name in ("state.md", "plan.md"), TREE)
+            failed = {name}
+            file = task / name
+            if name not in paths:
+                require(file.resolve() == file and file.is_file(), TREE)
+                rel = str(file.relative_to(work))
+                mode = git(work, "ls-files", "--stage", "--", rel).split()[0]
+                require(mode == (b"100755" if file.stat().st_mode & 0o111 else b"100644"), TREE)
+                before = git(work, "cat-file", "blob", current["head"] + ":" + rel)
+                if item["source"]["kind"] == "check-init":
+                    before = checked_commit(work, task, leaf, before.decode(), current, item["source"].get("commit")).encode()
+                paths[name] = before
+                images[name] = file_hash(file)
+            before = paths[name]
+            require(digest(before) == item["before_sha256"], TREE)
+            if name == "state.md":
+                after = projected_state(task, work, current, before.decode(), item, init)
+            else:
+                after = reviewed_plan(before.decode(), paths["state.md"].decode(), item, task, current)
+            data = after.encode()
+            require(len(data) <= LIMIT and base64.b64encode(data).decode() == item["after_base64"]
+                    and digest(data) == item["after_sha256"], TREE)
+            if item["source"]["kind"] == "check-init":
+                init = file_hash(path)
+            paths[name] = data
+        last = journal[-1][1]
+        for name, data in paths.items():
+            if images[name] != digest(data):
+                require(name == last["path"] and images[name] == last["before_sha256"], TREE)
+                pending.append(str(journal[-1][0].relative_to(task)))
+        failed = dirty - paths.keys()
+        require(not failed, TREE)
+        return dict(current, authorized_paths=sorted(paths), pending_writes=pending)
+    except Failure as exc:
+        if exc.status in (2, 3):
+            raise
+        raise Failure(TREE, paths=sorted(failed))
+    except (KeyError, TypeError, ValueError, OSError, AttributeError, IndexError, StopIteration):
+        raise Failure(TREE, paths=sorted(failed))
+
+
 COMMANDS = {
     "version": "", "check-policy": "policy", "pending": "task", "status": "work task leaf",
     "recover-bookkeeping": "work task leaf", "next-action": "work task leaf event", "finalize": "work task episode",
@@ -1480,11 +2075,27 @@ def decide(cmd: str, args: argparse.Namespace) -> dict:
     task = Path(args.task).resolve()
     require(task.is_dir() and len(task.parents) >= 3 and not (task / "state.md").is_symlink(), "path-invalid", 2)
     state = read(task / "state.md").decode()
+    if cmd == "next-action":
+        event = check_event(args.event)
+        try:
+            return next_action(task, Path(args.work), args.leaf, state, ledger(task, state), event)
+        except Failure as exc:
+            if event["action"] == "inactive-resume" or exc.status != 1:
+                raise
+            phase = event["action"].split("-")[-1]
+            return dict(decision="stop", reason="repair-state", phase=phase if phase in ("check", "propose", "close") else None)
     episodes = ledger(task, state)
-    require(cmd in ("open", "classify", "reserve", "close", "status", "dispatch", "cancel", "check", "outcome"), "attempt-state")
+    if cmd == "pending":
+        return scan(task, state, episodes)
+    if cmd == "status" and args.recovery_only:
+        return recovery(task, state, episodes, args.leaf)
     work = Path(args.work)
     require(work.is_absolute() and work.is_dir(), "path-invalid", 2)
     work = work.resolve()
+    if cmd == "recover-bookkeeping":
+        return recover(task, work, args.leaf)
+    if cmd == "finalize":
+        return finalize(task, work, state, episodes, args.episode)
     if cmd in ("dispatch", "cancel", "check", "outcome"):
         return transition(cmd, args, task, state, episodes)
     all_blocks = blocks(state)
@@ -1495,9 +2106,21 @@ def decide(cmd: str, args: argparse.Namespace) -> dict:
         return status(args, task, state, block, episodes, prior)
     if cmd == "open":
         require(not prior or "closed" in episodes[prior[-1]], "episode-open")
-        require(not args.initial_verdict, "leaf-state")
+        if args.initial_verdict:
+            try:
+                proof = recover(task, work, leaf)
+                path, init = list(journal_files(task, leaf))[-1]
+                require(not proof["pending_writes"] and init["source"]["kind"] == "check-init"
+                        and init["attempt_id"] is None and init["after_sha256"] == digest(state.encode()), TREE)
+                projected = initial_projection(task, location(work), state, init["episode_id"],
+                                               validation_file(Path(args.initial_verdict), TREE), file_hash(path))
+                block = blocks(projected)[leaf]
+            except (Failure, KeyError, TypeError, IndexError, ValueError):
+                raise Failure("leaf-state")
     else:
         ep = args.episode
+        if cmd == "reserve":
+            require(block.get("atomic-validation") == "failed", "leaf-state")
         entry = episodes.get(ep)
         require(entry and "closed" not in entry, "attempt-state")
         if cmd == "close":
@@ -1558,17 +2181,21 @@ def decide(cmd: str, args: argparse.Namespace) -> dict:
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    paths = None
     try:
         result = decide(cmd, arguments(cmd))
         sys.stdout.buffer.write(canonical(dict(ok=True, subcommand=cmd, **result)))
         return 0
     except Failure as exc:
         code, status = exc.code, exc.status
+        paths = exc.paths
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RuntimeError):
         code, status = "json-invalid", 2
     detail = "repair request refused"
     print(f"{code}: {detail}", file=sys.stderr)
     error = dict(reasons=[code]) if status == 1 else dict(error=code, detail=detail)
+    if paths:
+        error["failing_paths"] = paths
     sys.stdout.buffer.write(canonical(dict(ok=False, subcommand=cmd, **error)))
     return status
 
