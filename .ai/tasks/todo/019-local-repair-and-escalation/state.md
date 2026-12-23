@@ -83,7 +83,8 @@ T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | at
   branch: feat/repair-outcomes
   base_branch: feat/repair-reservation
   base_commit: 4e8fa07a105648d8cad3f3cfb90f7896b69cb509
-  commits: bf66fc75b1145a17cdc5055bc812cabe142a0ac8, 9e8097e93e288bdf8af9bbca4cfb5d109691b0ad, 8a064677bba7a9973bd74d149ea8d01fb3137a55, 833210fd1148fc93099a3fdc324372cdcc48ff12, fa11db5067a1610c51a9857e0e9831556370e08b
+  commits: bf66fc75b1145a17cdc5055bc812cabe142a0ac8, 9e8097e93e288bdf8af9bbca4cfb5d109691b0ad, 8a064677bba7a9973bd74d149ea8d01fb3137a55, 833210fd1148fc93099a3fdc324372cdcc48ff12, fa11db5067a1610c51a9857e0e9831556370e08b, 53770ce51f913c9f3f4fd90117523b47490b7deb
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/439
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-22 → test_review_required, test_unchanged; AC-23 → test_foreign; AC-24 → test_progress, test_read_only_replay; AC-25 → test_unchanged, test_rejection; AC-26 → test_stops, test_recheck_stops, test_violations; AC-27 → test_accepted; AC-28 → test_resume, test_outside; AC-46 → test_candidate; AC-51 → test_receipt
