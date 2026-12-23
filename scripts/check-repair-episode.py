@@ -2098,5 +2098,110 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
         self.composite_return(True)
 
 
+
+    def test_recheck_tracked_coverage(self):
+        for stage_state in (True, False):
+            with self.subTest(stage_state=stage_state):
+                self.calls = []
+                self.initial()
+                self.leaf = [*self.base_args, "--harness", "claude"]
+                self.config = ["--no-policy"]
+                self.attempt = [*self.work, "--attempt", AT]
+                self.draft["findings"][0].update({"class": "test-missing",
+                                                  "reproduction": dict(kind="coverage", test=None, check=None)})
+                write(self.draft_path, canonical(self.draft))
+                for kind in ("classified", "reserved", "dispatched"):
+                    if kind == "classified":
+                        result = self.classify()
+                    elif kind == "reserved":
+                        self.gate("prepare-implementer")
+                        self.identity = AT
+                        result = self.book()
+                    else:
+                        self.gate("spawn-implementer")
+                        result = self.invoke("dispatch", *self.attempt, "--worker-ref", "repair")
+                    if "record" in result:
+                        self.persist(self.task / result["record_path"], result["record"])
+                    self.journal(kind, self.state.read_text() + result["line"] + "\n", output=result)
+                    self.resume()
+                path = "tests/test_callable.py"
+                write(self.repo / path, "from src.a import f\n\ndef test_callable(): assert callable(f)\ntest_callable()\n")
+                subprocess.run([sys.executable, "-B", "-c", "import runpy; runpy.run_path('tests/test_callable.py')"],
+                               cwd=self.repo, env=self.env, check=True)
+                self.assertEqual(self.invoke("check", *self.attempt, "--stage", "red")["stage_paths"], [path])
+                self.git("add", "--", path)
+                if stage_state:
+                    self.git("add", "--", str(self.state))
+                self.git("commit", "-qm", "test: verify callable")
+                self.candidate = self.git("rev-parse", "HEAD")
+                self.replace(self.commits, self.commits + ", " + self.candidate)
+                self.status("red-checkpoint")
+                prefix = self.store / "continuations" / AT
+                intent = self.persist(Path(f"{prefix}.intent.json"), dict(schema_version=1, attempt_id=AT,
+                                      worker_ref="repair", test_commit=self.candidate))
+                self.gate("continue-red", worker="repair", owner="live", delivery="not-sent")
+                sent = Path(f"{prefix}.sent.json")
+                receipt = self.persist(sent, dict(schema_version=1, intent_sha256=intent))
+                self.assertEqual(self.invoke("check", *self.attempt, "--stage", "green")["violations"], ["nothing-to-stage"])
+                marker = f"tdd: repair green — {AT} — T-01/F1"
+                after = self.state.read_text().replace("\n  branch:", "; " + marker + "\n  branch:")
+                self.journal("green-no-fix", after, commit=self.candidate, sent_sha256=receipt)
+                self.resume()
+                self.status("recheck")
+                self.gate("prepare-check", owner="ended")
+                self.phase("check", "#1 " + digest(self.review.read_bytes()))
+                self.gate("spawn-check", "stop", "repair-state")
+                after = after.replace("atomic-validation: failed", "atomic-validation: in-progress")
+                after = after.replace("verification check NEEDS WORK", "verification check pending")
+                self.journal("check-init", after, commit=None)
+                self.resume()
+                acknowledged = sent.read_bytes()
+                sent.unlink()
+                self.proof(bad=True)
+                self.gate("spawn-check", "stop", "repair-state")
+                write(sent, acknowledged)
+                self.gate("spawn-check")
+                self.assertEqual(self.calls, [("initial-check", "validator"), ("spawn-implementer", None),
+                                             ("continue-red", "repair"), ("spawn-check", None)])
+                self.assertEqual(self.state.read_text().count(marker), 1)
+                self.assertEqual(self.git("rev-parse", "HEAD"), self.candidate)
+
+    def test_recheck_active_sibling(self):
+        self.composite_return(True)
+        fix = self.task / "T-03b-fix-align/description.md"
+        self.assertTrue(fix.read_text().endswith("unrelated\n"))
+        write(fix, fix.read_text().removesuffix("unrelated\n"))
+        self.pending(())
+        self.replace("T-03b | Align return values | atomic-tests: not-started",
+                     "T-03b | Align return values | atomic-tests: red")
+        self.replace("  last_action: not-started\n  target_files:\n  blocker: none\n  notes:\n",
+                     "  last_action: RED reached\n  target_files: tests/test_alignment.py\n"
+                     "  blocker: none\n  notes: tdd: red digest — AC-1 → test_alignment\n")
+        write(self.plan, self.plan.read_text().replace("T-03b | Align return values | — | leaf | not-started",
+                                                     "T-03b | Align return values | — | leaf | in-progress"))
+        self.pending(())
+        self.replace("1. Align return values", "1. Different assignment")
+        self.pending((), ["T-01"])
+        self.replace("1. Different assignment", "1. Align return values")
+        self.replace("children: T-01, T-03a, T-03b", "children: T-01, T-03a")
+        self.pending((), ["T-01"])
+
+    def test_recheck_multiline_notes(self):
+        self.fixture()
+        self.replace("notes: tdd: red digest", "notes: tdd: unit — 1 test, AC coverage 1/1\n         tdd: red digest")
+        self.initialize()
+        self.phase("check", None, ident=EP)
+        self.acknowledge()
+        delta = {"blocker": "verification check test could not complete — unavailable",
+                 "atomic-validation": "in-progress", "notes": "verification: review T-01 check none — blocked"}
+        result = self.result(None, delta)
+        after = self.state.read_text().replace("blocker: none", "blocker: " + delta["blocker"], 1)
+        after = after.replace("→ test_f", "→ test_f; " + delta["notes"])
+        self.journal("check-result", after, result_sha256=result)
+        self.resume()
+        self.assertEqual(self.state.read_text(), after)
+        self.assertEqual(after.count(delta["notes"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
