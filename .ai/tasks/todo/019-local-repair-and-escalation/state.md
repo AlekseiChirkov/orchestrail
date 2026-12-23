@@ -58,7 +58,8 @@ T-02 | Attempt reservation | atomic-tests: green | atomic-execution: complete | 
   branch: feat/repair-reservation
   base_branch: feat/repair-eligibility
   base_commit: ed77b809a6593183490ae42a9d29ebacb7e7064e
-  commits: 412c6a51b37f54503085490db0575db4cd766a47, 21438261748022bf7d2d1efa52524f1e46f737ae, 61113fe80dbd75a1cbc7e17905ce9d51ddb3d321, 974841b1e83fa1f73d10b6ba2083654812bdbfc8, d4951d4df10a719694514caaf408e87f30302f7a
+  commits: 412c6a51b37f54503085490db0575db4cd766a47, 21438261748022bf7d2d1efa52524f1e46f737ae, 61113fe80dbd75a1cbc7e17905ce9d51ddb3d321, 974841b1e83fa1f73d10b6ba2083654812bdbfc8, d4951d4df10a719694514caaf408e87f30302f7a, a9d20f600bd8d69ec54640b0528432c1b1b583b1
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/438
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-02 → test_contract_stages, test_evidence; AC-03/40/54 → test_slots, test_escalated_first; AC-04/45 → test_policy_binding; AC-14 → test_context; AC-16 → test_save_conflict; AC-17 → test_cancellation, test_dispatch, test_denied; AC-19/20 → test_stage_drift; AC-36/40 → test_effort, test_models
