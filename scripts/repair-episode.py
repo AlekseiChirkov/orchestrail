@@ -491,7 +491,9 @@ def paths(work: Path, task: Path, leaf: str, all_blocks: dict, length: int) -> t
             if token.strip() and path.is_relative_to(root):
                 (targets if key == leaf else other).add(path.relative_to(root).as_posix())
     require(description, "leaf-state")
-    return root, frozen, targets - frozen, other, description, any(t == "test" for _, t in commits)
+    tracked = set(git(root, "ls-files", "--cached", "-z").decode().split("\0"))
+    allowed = {path for path in (targets & tracked) - frozen if (root / path).is_file()}
+    return root, frozen, allowed, other, description, any(t == "test" for _, t in commits)
 
 
 def draft(path: Path, leaf: str, ref: dict, opened: list) -> list | None:
@@ -802,21 +804,17 @@ def check_reference(store: Path, item: dict) -> dict:
         if len(paths) != 1 or paths[0].resolve() != paths[0]:
             return gap
         receipt = decode(read(paths[0]), BAD)
-        if (receipt["kind"] != "check_receipt" or not schema(receipt) or receipt["check"] != item["check"]
-                or receipt.pop("receipt_id") != rid or digest(canonical(receipt)[:-1]) != rid
-                or receipt["inputs"]["inputs_digest"] != "sha256:" + paths[0].parent.name):
+        # Validate the published receipt without opening any referenced output.
+        verifier = runpy.run_path(str(Path(__file__).with_name("scoped_verification_engine.py")))
+        if (receipt.get("check") != item["check"] or receipt.get("receipt_id") != rid
+                or not verifier["valid_receipt"](receipt, paths[0], "sha256:" + paths[0].parent.name)):
             return gap
         output = receipt["output"]
-        if output["mode"] == "direct" and fields(output, "mode capture_status stdout stderr fallback"):
-            streams = [(output[name] or {}).get("sha256") for name in ("stdout", "stderr")]
-            if all(v is None or matches(SHA, v) for v in streams):
-                return gap | dict(mode="direct", stdout_sha256=streams[0], stderr_sha256=streams[1])
-        if (output["mode"] == "capture-output" and fields(output, "mode reference artifact_id manifest_sha256 manifest")
-                and (output["reference"] is None or isinstance(output["reference"], str))
-                and (output["artifact_id"] is None or matches("[0-9a-f]{32}", output["artifact_id"]))
-                and (output["manifest_sha256"] is None or matches("[0-9a-f]{64}", output["manifest_sha256"]))):
-            return gap | {k: output[k] for k in ("mode", "reference", "artifact_id", "manifest_sha256")}
-    except (Failure, KeyError, OSError, TypeError, AttributeError):
+        if output["mode"] == "direct":
+            return gap | dict(mode="direct", stdout_sha256=(output["stdout"] or {}).get("sha256"),
+                              stderr_sha256=(output["stderr"] or {}).get("sha256"))
+        return gap | {k: output[k] for k in ("mode", "reference", "artifact_id", "manifest_sha256")}
+    except (Failure, KeyError, OSError, TypeError, AttributeError, ValueError, OverflowError):
         pass
     return gap
 
@@ -879,9 +877,14 @@ def reserve(args: argparse.Namespace, task: Path, ep: str, entry: dict, state: s
         summary["obligations"] = [{k: obligations[i][k] for k in ("id", "kind", "state")} for i in f["obligations"]]
         findings.append(summary | {k: row[k] for k in ("finding", "class", "reproduction", "expected")}
                         | {"context_answer": context.get(row["finding"])})
-    runbook = section(read(task.parents[2] / "context/runbook.md").decode(), "## Commands")
-    checks = [name for name in ("test", "lint", "typecheck") if re.search(
-        rf"^{name}:[ \t]*(?!\(none\))[^\s].*$", runbook, re.M)]
+    runbook = task.parents[2] / "context/runbook.md"
+    commands = section(read(runbook).decode(), "## Commands") if runbook.exists() else ""
+    checks = []
+    for name in ("test", "lint", "typecheck"):
+        value = next((line[len(name) + 1:].strip() for line in commands.splitlines()
+                      if line.startswith(name + ":")), "")
+        if value and not value.startswith(("<", "(")):
+            checks.append(name)
     store = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip())
     checks_by_name = {item["check"]: item for item in record["checks"]}
     evidence = []
@@ -1009,7 +1012,7 @@ def stage_check(args: argparse.Namespace, task: Path, state: str, contract: dict
         if args.stage == "red":
             allowed = code == "??" and name not in frozen
         else:
-            allowed = code != "??" and not code.startswith("A") and name in contract["allowed_paths"]
+            allowed = code != "??" and "A" not in code and name in contract["allowed_paths"]
         if not allowed:
             violations.add("scope-exceeded")
     if not dirty:
