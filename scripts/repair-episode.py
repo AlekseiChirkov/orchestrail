@@ -181,9 +181,12 @@ def blocks(text: str) -> dict:
             field = re.fullmatch(r"  ([a-z_-]+):\s*(.*)", line)
             if field:
                 key, value = field.groups()
-                require(key not in current, "leaf-state")
-                current[key] = value
                 notes = key == "notes"
+                if notes and key in current:
+                    current[key] += "; " + value
+                else:
+                    require(key not in current, "leaf-state")
+                    current[key] = value
             elif notes:
                 current["notes"] += "; " + line.strip()
         else:
@@ -422,7 +425,12 @@ def paths(work: Path, task: Path, leaf: str, all_blocks: dict, length: int) -> t
     targets, other = set(), set()
     description = None
     for key, block in all_blocks.items():
-        candidates = list(task.glob(key + "-*/description.md"))
+        # A fix directory's entire name is its ID, including the issue slug.
+        exact = task / key / "description.md"
+        candidates = [exact] if exact.is_file() else []
+        if "-fix-" not in key:
+            candidates.extend(path for path in task.glob(key + "-*/description.md")
+                              if not path.parent.name.startswith(key + "-fix-"))
         require(len(candidates) <= 1, "leaf-state")
         base = work
         listed = block.get("target_files", "").split(",")
