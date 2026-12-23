@@ -1,0 +1,83 @@
+.ai/adr/0056-task-019-bounded-repair.md
+  s_65cbc7822b0ec3::t_bf3ba0f90595c6 1-65
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_881a128b61d49f 68
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_9826f301ca500a 279-286
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_a86ad2be16d59e 24,27,42,74,108-109,211-212
+.ai/principles/domain.md
+  s_65cbc7822b0ec3::t_33f851c1f4154a 122-126
+.gitignore
+  s_65cbc7822b0ec3::t_f71d2b4ae0283e 22
+docs/PIPELINE.md
+  s_65cbc7822b0ec3::t_36a6de82a2cc6f 257-264
+docs/SPEC-RUN-QUICKSTART.md
+  s_65cbc7822b0ec3::t_90e2a0fa2c443c 307-314
+docs/USAGE.md
+  s_65cbc7822b0ec3::t_83179e76a2992e 1746-1753
+rules/contract-orchestration-roles.md
+  s_65cbc7822b0ec3::t_7ce6a5e4833f15 44-45
+rules/contract-orchestration-state.md
+  s_65cbc7822b0ec3::t_974029d64ac3e9 8-9
+rules/contract-phase-control.md
+  s_65cbc7822b0ec3::t_0d845b45374edc 42-43
+rules/contract-repair-attempt.md
+  s_65cbc7822b0ec3::t_d6c7c9f4f1febe 1-18
+rules/contract-repair-classification.md
+  s_65cbc7822b0ec3::t_0d8ddbd5c8b316 1-36
+rules/contract-repair-ledger.md
+  s_65cbc7822b0ec3::t_a7f3ebc6c07860 1-38
+rules/contract-repair-loop.md
+  s_65cbc7822b0ec3::t_cb3580165f90fd 1-37
+rules/contract-repair-stop-classes.md
+  s_65cbc7822b0ec3::t_ba5616a3077b46 1-26
+rules/contract-repair.md
+  s_65cbc7822b0ec3::t_a5b06cf895054d 1-54
+rules/contract-state-files.md
+  s_65cbc7822b0ec3::t_de95aa6e061d21 23
+rules/contract-state-progress.md
+  s_65cbc7822b0ec3::t_9f2c549ad9663c 45-46
+rules/contract-tdd-lifecycle.md
+  s_65cbc7822b0ec3::t_567b5c595ba3cd 22-23
+rules/protocol-orchestration-escalation.md
+  s_65cbc7822b0ec3::t_a8a6154d9f73a9 51-52
+scripts/README.md
+  s_65cbc7822b0ec3::t_cb759d08bcda45 481-482,485-558
+scripts/repair-episode.py
+  s_65cbc7822b0ec3::t_248643b882e449 20-23,1765,1767,1769,1818,1828,1851,2294,2330-2331,2337
+scripts/setup-new-project.sh
+  s_65cbc7822b0ec3::t_64d2de7d2ec12e 198-200
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_80d8f56fad0e22 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_46a4a9debc6cd0 336,352,367,4667
+workflows/atomic-execution-repair.md
+  s_65cbc7822b0ec3::t_ef66c38ff8f58b 1-53
+workflows/atomic-validation-check.md
+  s_65cbc7822b0ec3::t_189dede65c5b85 8,58-59,236-237
+workflows/atomic-validation-close.md
+  s_65cbc7822b0ec3::t_8b1b8efb78c4b1 8,46-47
+workflows/atomic-validation-propose.md
+  s_65cbc7822b0ec3::t_deaeff5659e248 8,53-54
+workflows/composite-validation.md
+  s_65cbc7822b0ec3::t_791f7d0768b0b1 8,90-91
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_3a68f744125dc0 8-13,55-58,77-78,217-218,968-969,1134-1135,1317-1318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7612856e29deac5d64151a37ed1e042e9d1c1587",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
