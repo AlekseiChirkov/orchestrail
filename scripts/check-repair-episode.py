@@ -14,6 +14,11 @@ SCRIPTS = Path(__file__).resolve().parent
 EP = "T-01.E1"
 AT = EP + ".A1"
 TEST = "tests/test_a.py"
+# Persisted validation markers are fixture data, independent of the helper.
+LEGACY_PREFIX = "pav-"
+CHECK_NEEDS_WORK = LEGACY_PREFIX + "check NEEDS WORK"
+CHECK_DONE = LEGACY_PREFIX + "check DONE"
+PROPOSAL_DONE = LEGACY_PREFIX + "propose done"
 STATE = """## Task Analysis
 ### Assumptions
 
@@ -27,7 +32,7 @@ Use f.
 
 ## Subtask Progress
 T-01 | alpha | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: pav-check NEEDS WORK
+  last_action: """ + CHECK_NEEDS_WORK + """
   target_files: src/a.py, tests/test_a.py
   blocker: none
   notes: tdd: red digest — AC-1 → test_f
@@ -1685,7 +1690,7 @@ class TransactionTests(Driver):
             self.commits = self.c1 + " test: f returns two, " + self.candidate + " feat: verify return value"
             self.replace(self.c1 + " test: f returns two", self.commits)
         state = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
-        state = state.replace("last_action: pav-check NEEDS WORK", "last_action: verification check pending")
+        state = state.replace("last_action: " + CHECK_NEEDS_WORK, "last_action: verification check pending")
         if blocker.startswith("verification check "):
             state = state.replace("blocker: " + blocker, "blocker: none")
         self.init_hash = self.journal("check-init", state, commit=self.commits.split(", ")[-1])
@@ -1814,8 +1819,8 @@ class TransactionTests(Driver):
             sha = self.persist(review, record)
             ref = "#2 " + sha
             marker = "verification: review T-01 check #2 full-leaf " + sha
-            receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": "pav-check DONE", "notes": marker})
-            state = self.state.read_text().replace("verification check pending", "pav-check DONE")
+            receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": CHECK_DONE, "notes": marker})
+            state = self.state.read_text().replace("verification check pending", CHECK_DONE)
             state = state.replace("\n  branch:", "; " + marker + "\n  branch:")
             self.journal("check-result", state, result_sha256=receipt)
             self.resume()
@@ -1836,13 +1841,13 @@ class TransactionTests(Driver):
                 self.acknowledge(worker=name)
                 self.pending()
                 if name == "propose":
-                    receipt = self.result(ref, {"last_action": "pav-propose done"}, proposal=[])
-                    after = self.state.read_text().replace("pav-check DONE", "pav-propose done")
+                    receipt = self.result(ref, {"last_action": PROPOSAL_DONE}, proposal=[])
+                    after = self.state.read_text().replace(CHECK_DONE, PROPOSAL_DONE)
                 else:
                     returned = {"id": parent, "integration-validation": "failed"} if stopped else None
                     close = dict(reviewed_delta={"T-01": "reviewed"}, composite=returned)
                     receipt = self.result(ref, {"atomic-validation": "complete", "last_action": "DoD verified"}, close=close)
-                    after = self.state.read_text().replace("pav-propose done", "DoD verified")
+                    after = self.state.read_text().replace(PROPOSAL_DONE, "DoD verified")
                     after = after.replace("atomic-validation: in-progress", "atomic-validation: complete")
                 self.journal(name, after, result_sha256=receipt)
                 self.resume()
@@ -1989,8 +1994,8 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
         sha = self.persist(review, record)
         ref = "#2 " + sha
         marker = "verification: review T-01 check #2 full-leaf " + sha
-        receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": "pav-check DONE", "notes": marker})
-        after = self.state.read_text().replace("verification check pending", "pav-check DONE")
+        receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": CHECK_DONE, "notes": marker})
+        after = self.state.read_text().replace("verification check pending", CHECK_DONE)
         after = after.replace("\n  branch:", "; " + marker + "\n  branch:")
         self.journal("check-result", after, result_sha256=receipt)
         self.resume()
@@ -2006,8 +2011,8 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
             self.gate("spawn-" + name)
             self.acknowledge(name)
             if name == "propose":
-                receipt = self.result(ref, {"last_action": "pav-propose done"}, proposal=[])
-                after = self.state.read_text().replace("pav-check DONE", "pav-propose done")
+                receipt = self.result(ref, {"last_action": PROPOSAL_DONE}, proposal=[])
+                after = self.state.read_text().replace(CHECK_DONE, PROPOSAL_DONE)
                 self.journal("propose", after, result_sha256=receipt)
                 self.resume()
         integration = "not-started" if approved else "complete"
@@ -2029,7 +2034,7 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
                                       sha256=digest(fix_data.encode()))]
         receipt = self.result(ref, {"atomic-validation": "complete", "last_action": "DoD verified"},
                               close=dict(reviewed_delta={"T-01": "reviewed"}, composite=returned))
-        after = self.state.read_text().replace("pav-propose done", "DoD verified")
+        after = self.state.read_text().replace(PROPOSAL_DONE, "DoD verified")
         after = after.replace("atomic-validation: in-progress", "atomic-validation: complete")
         self.journal("close", after, result_sha256=receipt)
         self.resume()
@@ -2501,7 +2506,7 @@ repair <episode_id> closed <terminal> (<detail>)""".splitlines():
         loop = self.rule("-loop")
         steps = [line for line in loop.splitlines() if line.partition(". ")[0].isdigit()]
         self.assertEqual([line.split(". ")[0] for line in steps], list(map(str, range(15))))
-        for i, title in enumerate(("Resolve", "Pre-dispatch and packet", "Reserve", "Plan row and spec 015 record",
+        for i, title in enumerate(("Resolve", "Pre-dispatch and packet", "Reserve", "Plan row and attempt record",
                                    "Spawn", "RED", "GREEN", "Recheck"), 5):
             self.assertIn(title, steps[i])
 
