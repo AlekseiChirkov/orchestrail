@@ -34,7 +34,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
-- [Reasoning effort policy](../tasks/todo/018-reasoning-effort-policy/state.md) | completed: 2026-12-21 | note: checked offline policy, qualification and dispatch safeguards. Integration pending.
+- [Reasoning effort policy](../tasks/completed/018-reasoning-effort-policy/state.md) | completed: 2026-12-21 | note: checked offline policy, qualification and dispatch safeguards. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435.
 
 - [Sequential composite delivery](../tasks/completed/024-composite-branch-model/state.md) | completed: 2026-12-21 | note: verified permanent branches, child recovery, replay and cleanup. Integrated at d260d52b. Recovery pack verified and all eight task branches cleaned up.
 

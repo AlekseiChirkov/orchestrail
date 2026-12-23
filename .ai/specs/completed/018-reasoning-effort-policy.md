@@ -1005,7 +1005,7 @@ Test these boundaries and reject Codex qualification even with fabricated adapte
    cancellation and retry admission on its route.
 8. **Unusable resolver.** In 019 preparation for required escalation effort,
    return `resolver-unusable` without a DM-5 line, reservation or spawn.
-   See [spec 019 C-8 step 3](019-local-repair-and-escalation.md#c-8-escalation-resolution).
+   See [spec 019 C-8 step 3](../019-local-repair-and-escalation.md#c-8-escalation-resolution).
    A refusal retry with a non-null prior floor also stops if the resolver is
    unusable. For an ordinary spawn with an enabled policy, **stop**: "Effort
    policy present but the effort resolver is unusable: <cause>. Restore

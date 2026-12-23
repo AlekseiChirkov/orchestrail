@@ -67,7 +67,7 @@ consumers reference its contract rather than redefining it.
 | 4 | Orchestrator overhead | [015 — controller overhead](completed/015-orchestrator-overhead.md) | Fewer status turns, bounded history, deterministic inspection and delta rendering; shared state stays single-writer |
 | 5 | Review overhead | [017 — scoped verification](completed/017-scoped-verification.md) | Independent review, evidence reuse for unchanged inputs, finding-led repair review with impact expansion |
 | 6 | Bounded tool output | [016 — tool output](completed/016-bounded-tool-output.md) | Bounded previews, full local artifacts, preserved errors and exit status, complete retrieval |
-| 7 | Reasoning effort | [018 — effort policy](018-reasoning-effort-policy.md) | Role/stage/complexity-based effort, capability checks, conservative fallback, measured quality |
+| 7 | Reasoning effort | [018 — effort policy](completed/018-reasoning-effort-policy.md) | Role/stage/complexity-based effort, capability checks, conservative fallback, measured quality |
 | 8 | Local repair and escalation | [019 — repair policy](019-local-repair-and-escalation.md) | Opt-in bounded repair, preserved correct code and RED evidence, independent recheck, explicit escalation |
 | 9 | Economical decomposition | [020 — decomposition](completed/020-cost-aware-decomposition.md) | Coherent leaves, measured setup/review overhead, architectural boundaries, integration and AC coverage |
 
@@ -137,7 +137,7 @@ script names in historical context identify their earlier locations.
 | Done | [015 — orchestrator](completed/015-orchestrator-overhead.md) | 007, 012, 014 | Integrated at `5ed94179ede9413e4424401cfcc53ae4313664dc` through PRs #212, #214, #217, #220, #222, #223. Verified checkpoint inspection, immutable receipts and recovery. |
 | Done | [016 — tool output](completed/016-bounded-tool-output.md) | 007, 012, 014 | Integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Verified bounded previews, byte-exact local artifacts and complete retrieval. The deferred optional findings were resolved on 2026-12-03 and the specification archived. |
 | Done | [017 — verification](completed/017-scoped-verification.md) | 012, 014, 015, 016 | Verified receipts, independent review records, bounded repair rechecks and approval gates in PRs #264–#270 |
-| Validated | [018 — effort](018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | Offline resolver and protected dispatch. Integration pending. |
+| Done | [018 — effort](completed/018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | Offline resolver and protected dispatch. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435. |
 | 13 | [019 — repair/escalation](019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | New workstream 8 |
 | Delivered | [020 — decomposition](completed/020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | New workstream 9 |
 | 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Render metadata without inlining optional context |
@@ -185,7 +185,7 @@ is recorded in ADR-0023.
 | 13 | 015 | [orchestrator-overhead](completed/015-orchestrator-overhead.md) |
 | 14 | 016 | [bounded-tool-output](completed/016-bounded-tool-output.md) |
 | 15 | 017 | [scoped-verification](completed/017-scoped-verification.md) |
-| 16 | 018 | [reasoning-effort-policy](018-reasoning-effort-policy.md) |
+| 16 | 018 | [reasoning-effort-policy](completed/018-reasoning-effort-policy.md) |
 | 17 | 019 | [local-repair-and-escalation](019-local-repair-and-escalation.md) |
 | 18 | 020 | [cost-aware-decomposition](completed/020-cost-aware-decomposition.md) |
 | 19 | 021 | [generated-reference-docs](021-generated-reference-docs.md) |
