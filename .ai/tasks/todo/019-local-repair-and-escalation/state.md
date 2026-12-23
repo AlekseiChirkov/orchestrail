@@ -33,7 +33,8 @@ T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | 
   branch: feat/repair-eligibility
   base_branch: main
   base_commit: e6330db5a228887d943a9ae8e587d4c3338d1164
-  commits: 002603df5f93136a5f8c6734c268d1126ac64ccf, 1c8a2f2ea006b502815a3721dd38a4ccb1196514, 5b056dc1b1beb02435bb103ab6340ec777131ca5, f4bca531f508b608a4235934ca4b36a5fe7214b8, f77d526552ee4242dfd14c64cc7ba15641a23f3c, 2a84da303271d2183a180e998785daf7d68141ca
+  commits: 002603df5f93136a5f8c6734c268d1126ac64ccf, 1c8a2f2ea006b502815a3721dd38a4ccb1196514, 5b056dc1b1beb02435bb103ab6340ec777131ca5, f4bca531f508b608a4235934ca4b36a5fe7214b8, f77d526552ee4242dfd14c64cc7ba15641a23f3c, 2a84da303271d2183a180e998785daf7d68141ca, 179cccc1bb45795368dd20a76b407e9f33c90a2e
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/437
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-08 → test_review_binding, AC-09 → test_reopen, AC-10 → test_draft, AC-11 → test_overrides, AC-12 → test_obligations and test_reproduction, AC-13 → test_close, AC-29 → test_ledger_integrity, AC-38 → test_history, AC-39 → test_frozen_paths, AC-42 → test_locations, interface:eligibility → test_policy and test_registry
