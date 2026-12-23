@@ -42,6 +42,8 @@ Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `
 
 ## Key State-File Markers
 
+`## Repair Episodes` — repair ledger lines, written only by `/spec-run`.
+
 - `## Task Analysis` — written by `/discovery-analyze`.
 - `## Subtask Progress` — written and updated by `/atomic-execution-tests`, `/atomic-execution-implement`, `/atomic-execution-finalize`, `/atomic-validation-check`, `/atomic-validation-propose` (`notes:` only), `/atomic-validation-close`; git fields by `/spec-run` and `/restack`.
 - `## Improvement Proposals (T-XX)` — written by `/atomic-validation-propose`, read by `/execution-finalize` step 5.

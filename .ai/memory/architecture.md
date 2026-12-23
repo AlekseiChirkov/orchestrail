@@ -21,10 +21,10 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 42 workflows, 77 rules, 4 principles, 18 shell and 108 Python files
+Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 137 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
-audit runner gives 19 shell scripts. Automated consistency and smoke checks cover the layers.
+audit runner gives 20 shell scripts. Automated consistency and smoke checks cover the layers.
 
 ## Components
 
@@ -39,6 +39,7 @@ summarizes essential policies. Rule and workflow stems are disjoint. Key files:
 | `contract-state-files.md` | Protected Sections Contract and the index of scoped state, task description, specification phase and memory contracts. |
 | `contract-context.md` | Optional packet consumption, receipts, self-service expansion, context epochs, design-basis handling and trust. Installed as `rule-contract-context` by the existing deployment engine. |
 | `protocol-autonomous-decision.md` and `protocol-subtask-classifier.md` | decision scoring, subtask classification, tripwire and decomposition rules |
+| `contract-repair.md` | On-demand bounded repair, evidence, dispatch and stop conditions for sequential leaf reviews. |
 | `contract-tdd.md` | Test-first core and links to the test-level gate, frozen RED set, GREEN lifecycle and characterization contracts. |
 | `contract-git-flow.md` | Git safety rails and their enforcement values. Scoped Git contracts own preflight, stacked branches, commit requirements, publication and finalization. |
 | `contract-orchestration.md` | Strict sequential execution. `contract-orchestration-roles.md` owns role boundaries and `contract-orchestration-state.md` owns shared writes. |
@@ -70,6 +71,7 @@ Post-integration     finalization (separate invocation, no public children)
 Atomic orchestrators atomic-execution  atomic-validation  composite-validation
 Discovery children   discovery-analyze → discovery-decompose → (discovery-select-model) → discovery-design → discovery-finalize → discovery-archive
 Execution children   execution-execute → execution-finalize
+Optional repair      atomic-execution-repair
 Atomic children      atomic-execution-tests → atomic-execution-implement → atomic-execution-finalize ; atomic-validation-check → atomic-validation-propose → atomic-validation-close
 Validation children  validation-contract → validation-review → validation-issues → validation-create-fixes (→ validation-classify-fixes) → validation-execute-fixes → validation-finalize
 Orchestrated mode    spec-run, restack
@@ -103,6 +105,8 @@ their current bytes differ from the recorded digest.
 ### Layer 5 — scripts
 | Script | Role |
 |---|---|
+| `scripts/repair-episode.py` | Read-only policy, attempt, review and recovery checks. The orchestrator owns dispatch, tracked updates and write-once private records. |
+| `scripts/check-repair-episode.py` | Offline contract and interruption tests with disposable repositories and simulated workers. |
 | `scripts/validate-contracts.sh` | Consistency and smoke checks across layers 1–3, including bidirectional canonical JSON-table/runtime contract comparison (`--run-log-contract-only`); includes an optional tracked-file public-hygiene scanner using local patterns (`--hygiene-only`, `--root`, `--denylist`); run by `scripts/sync.sh`; any failure blocks deploy |
 | `scripts/validate-task.sh` | applies the same contracts to one task directory's artifacts; run by `/discovery-finalize` and `/execution-finalize` |
 | `scripts/lint-instructions.py` | Standalone checker for instruction metadata, capability records, executable references and retired names. It validates canonical rule kinds and casefolded installed names, checks bootstrap headings and audited size exceptions, and checks `docs/name-map.json` against its usage table and declared harness reservations. It checks the canonical phase rule and shared capability extensions across declared harnesses. The frozen validator oracle pins the map digest for path-only changes. It also rejects unmarked snapshot patterns and malformed `[pinned @ <revision>]` or `[measured @ <revision>]` markers in the acceptance criteria of `templates/spec.md` and specifications numbered 036 or higher. |
@@ -203,6 +207,8 @@ Promotion reports derive advisory outcomes from paired units and exact seeded in
 The hypothetical calculator reads strict scenario JSON and uses exact fractions for branch costs, range extrema and break-even results. Range point values and the other inputs in a one-parameter break-even use the declared lower endpoints. The calculator reads no observed attempt data.
 
 ### Executable acceptance checks
+
+Run `python3 -I scripts/check-repair-episode.py` separately for bounded local repair. It exercises disabled runs, classification, slot accounting, frozen tests, independent rechecks and recovery.
 
 `tests/log-step.sh` copies the helper, canonical contract and workflows into a disposable checkout and runs the focused producer, lint, retrospective and drift checks in separate Bash processes. Explicit temporary log/workflow roots and per-operation checksums isolate fixtures from real logs; exit and signal traps clean up the temporary tree.
 

@@ -333,7 +333,7 @@
       "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
       "scripts/setup-all-repos.sh": "a4b6e50851da6d29aa3bd49467b475c9c5df2ec87443f42cc588205948e5a634",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "3d8a99f73400f52d6375efe4626286811ceca976d4ffd111ffa6fa2558969a36",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     }
@@ -349,7 +349,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "3d8a99f73400f52d6375efe4626286811ceca976d4ffd111ffa6fa2558969a36",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     }
@@ -364,7 +364,7 @@
     "reason": "The relocated fixture iterates over a fixed list of setup scripts.",
     "dependencies": {
       "scripts/setup-all-repos.sh": "a4b6e50851da6d29aa3bd49467b475c9c5df2ec87443f42cc588205948e5a634",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "3d8a99f73400f52d6375efe4626286811ceca976d4ffd111ffa6fa2558969a36",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -4664,7 +4664,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "3d8a99f73400f52d6375efe4626286811ceca976d4ffd111ffa6fa2558969a36",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     },

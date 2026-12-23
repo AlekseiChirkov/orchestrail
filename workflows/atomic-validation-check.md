@@ -5,6 +5,7 @@ step: 1
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-repair.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-state-files.md
@@ -53,6 +54,8 @@ Atomic task directory = parent directory of the provided `description.md`.
 Parent task directory = one level above.
 
 ---
+
+For the active tracked repair handoff the Orchestrator enforces this guard first. Verify its durable check initialization before checks and skip duplicate initialization. Publish immutable evidence as usual. Return the exact notes, status and verdict delta for the initial check and each admitted recheck to the Orchestrator without writing tracked state. On NEEDS WORK prepare the draft against that projected verdict. Initial DONE follows ordinary validation without an episode. Rechecks always return after check. Standalone behavior is unchanged.
 
 ## Guard
 
@@ -229,6 +232,8 @@ for an incomplete required check, ahead of any fallback reason. A record conflic
 the winning record and marker; reread latest state before resuming.
 
 For either verdict, render the report below before returning or stopping.
+
+Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`.
 
 **If NEEDS WORK** → present the list of unmet criteria and bugs to the user. **Stop.** Do not proceed to Step 2.
 

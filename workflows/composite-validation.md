@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-repair.md
     - path: rules/contract-decomposition-topology.md
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
@@ -85,6 +86,8 @@ fenced `delta` block, following `contract-delta-policy → ## Operation policy`.
 Return every other shared-file change, including rewrites of existing proposal lines and
 new fix-sibling artifacts, in a free-text `delta` block. Outside `/spec-run`, keep the
 existing direct-write behavior below.
+
+Only on the active repair finalization handoff, return existing canonical results first and supply all state, proposal, plan and composite effects as deltas to the Orchestrator. Make no shared writes. Preserve standalone behavior. For an accepted close triggering composite validation, use the projected closed leaf with unchanged sibling blocks. Verify membership and all other siblings normally. Return the canonical composite result once with the close delta.
 
 ## Guard
 

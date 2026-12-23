@@ -5,6 +5,7 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-repair.md
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
     - path: rules/contract-execution-control.md
@@ -48,6 +49,8 @@ Parent task directory = one level above.
 Load the `bootstrap-atomic-validation` rule (`## Context Bootstrap`) before code reads or writes, including standalone invocation.
 
 ---
+
+Only on the active repair finalization handoff, return existing canonical results first and supply all state, proposal, plan and composite effects as deltas to the Orchestrator. Make no shared writes. Preserve standalone behavior.
 
 ## Guard
 

@@ -195,6 +195,9 @@ gitignore_has() {
 # A repository that tracks files under .ai/ keeps them tracked: the index decides, so a
 # staged file counts, and a directory outside a git repository tracks nothing.
 KNOWLEDGE_TRACKED="$(git ls-files .ai 2>/dev/null | head -1)"
+if [ -n "$KNOWLEDGE_TRACKED" ]; then
+  GITIGNORE_ENTRIES+=(".ai/tasks/*/*/repairs/")
+fi
 GITIGNORE_APPENDED=0
 for entry in "${GITIGNORE_ENTRIES[@]}"; do
   if gitignore_has "$entry"; then

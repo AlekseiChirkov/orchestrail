@@ -41,6 +41,8 @@ override a Guard, or decide that a test-level gate returns `none`.
 
 ### Implementer
 
+A repair attempt is a fresh Implementer running `/atomic-execution-repair` under `contract-repair → ## Repair attempt`.
+
 One agent per subtask, running the full atomic execution cycle for that subtask:
 `/atomic-execution-tests` → `/atomic-execution-implement` → `/atomic-execution-finalize`. Tests and implementation live in the same
 agent so GREEN retains its RED set without a duplicate `.ai/` bootstrap.

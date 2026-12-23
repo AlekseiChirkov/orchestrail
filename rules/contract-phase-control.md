@@ -39,6 +39,8 @@ Before Git-project mutations, start verified `scripts/delivery-session.py --stan
 `/spec-run` defers the `/execution-finalize` batched proposal decision without
 prompting: retain pending proposals and report them at delivery; apply none.
 
+`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance.
+
 ### Batch proposals
 
 **`--batch` — proposal behavior.** `--batch` is `/atomic-validation-propose`'s flag, passed down

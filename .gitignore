@@ -19,6 +19,7 @@ __pycache__/
 
 # Private checkpoint evidence, including its immutable finalization snapshot
 /.ai/tasks/*/*/checkpoints/
+/.ai/tasks/*/*/repairs/
 /.ai/context/finalization/*/snapshot/task/checkpoints/
 .claude/skills/
 !.claude/skills/.gitkeep

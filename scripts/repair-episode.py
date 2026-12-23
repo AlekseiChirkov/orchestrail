@@ -17,6 +17,10 @@ import re
 import runpy
 import subprocess
 
+# Persisted last_action values retain the original validation protocol prefix.
+VALIDATION_PREFIX = "pav-"
+CHECK_DONE = VALIDATION_PREFIX + "check DONE"
+PROPOSAL_DONE = VALIDATION_PREFIX + "propose done"
 LIMIT = 1048576
 LEAF = r"T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?"
 NUM = r"[1-9][0-9]*"
@@ -1758,11 +1762,11 @@ def next_action(task, work, leaf, state, episodes, event):
             reference = f"#{ref['seq']} {ref['file_sha256']}"
             if phase == "close":
                 proposal = phase_files(task, ident, "propose", current, reference)
-                require(proposal["result"]["leaf_delta"] == {"last_action": "pav-propose done"}
+                require(proposal["result"]["leaf_delta"] == {"last_action": PROPOSAL_DONE}
                         and proposal["result"]["proposal"] is not None
-                        and block["last_action"] == "pav-propose done" and block["atomic-validation"] == "in-progress", BAD)
+                        and block["last_action"] == PROPOSAL_DONE and block["atomic-validation"] == "in-progress", BAD)
             if phase == "propose":
-                require(block["last_action"] == "pav-check DONE" and block["atomic-validation"] == "in-progress", BAD)
+                require(block["last_action"] == CHECK_DONE and block["atomic-validation"] == "in-progress", BAD)
             receipts = phase_files(task, ident, phase, current, reference)
             if prepare:
                 replacement = (phase == "close" and "dispatch" in receipts and "result" not in receipts)
@@ -1811,7 +1815,7 @@ def check_delta(task, current, leaf, result):
     if reference is None:
         require(matches(rf"verification: review {leaf} check none — "
                         r"(?:unavailable|disabled|helper-error|multi-repository|native-required)", change["notes"]), TREE)
-        done = change["last_action"] == "pav-check DONE"
+        done = change["last_action"] == CHECK_DONE
     else:
         match = re.fullmatch(rf"#({NUM}) ({SHA})", reference)
         require(match, TREE)
@@ -1821,7 +1825,7 @@ def check_delta(task, current, leaf, result):
                 f"verification: review {leaf} check #{match[1]} {record['scope']} {match[2]}", TREE)
         done = ref["verdict"] == "DONE"
     require(change["atomic-validation"] == ("in-progress" if done else "failed")
-            and change["last_action"] == ("pav-check DONE" if done else "verification check NEEDS WORK"), TREE)
+            and change["last_action"] == (CHECK_DONE if done else "verification check NEEDS WORK"), TREE)
     return change
 
 
@@ -1844,7 +1848,7 @@ def close_results(task, entry, current):
     ref = entry["outcomes"]["review"]
     reference = f"#{ref['seq']} {ref['file_sha256']}"
     proposal = phase_files(task, ident, "propose", current, reference)
-    require(proposal["result"]["leaf_delta"] == {"last_action": "pav-propose done"}
+    require(proposal["result"]["leaf_delta"] == {"last_action": PROPOSAL_DONE}
             and proposal["result"]["proposal"] is not None, ATTEMPT)
     close = phase_files(task, ident, "close", current, reference)
     result = close["result"]
@@ -2287,7 +2291,7 @@ def projected_state(task, work, current, text, item, init, committed_paths=None)
         phase = phase_files(task, at or ep, "check", current, ref, source["result_sha256"])
         require(phase["result_hash"] == source["result_sha256"], TREE)
         delta = check_delta(task, current, leaf, phase["result"])
-        require(at or not phase["result"]["review"] or delta["last_action"] == "pav-check DONE", TREE)
+        require(at or not phase["result"]["review"] or delta["last_action"] == CHECK_DONE, TREE)
         return update_leaf(text, leaf, delta)
     require(at or kind in ("classified", "closed"), TREE)
     if kind in ("classified", "reserved", "dispatched", "cancelled", "outcome", "closed", "finalized"):
@@ -2323,14 +2327,14 @@ def projected_state(task, work, current, text, item, init, committed_paths=None)
     if kind == "propose":
         ref = entry["outcomes"]["review"]
         phase = phase_files(task, at, "propose", current, f"#{ref['seq']} {ref['file_sha256']}")
-        require(block["last_action"] == "pav-check DONE" and phase["result_hash"] == source["result_sha256"]
-                and phase["result"]["leaf_delta"] == {"last_action": "pav-propose done"}
+        require(block["last_action"] == CHECK_DONE and phase["result_hash"] == source["result_sha256"]
+                and phase["result"]["leaf_delta"] == {"last_action": PROPOSAL_DONE}
                 and phase["result"]["proposal"] is not None, TREE)
         return update_leaf(text, leaf, phase["result"]["leaf_delta"])
     close = close_results(task, entry, current)
     require(close["result_hash"] == source["result_sha256"], TREE)
     if kind == "close":
-        require(block["last_action"] == "pav-propose done" and block["atomic-validation"] == "in-progress", TREE)
+        require(block["last_action"] == PROPOSAL_DONE and block["atomic-validation"] == "in-progress", TREE)
         return update_leaf(text, leaf, close["result"]["leaf_delta"])
     require(kind in ("composite", "composite-fixes") and block["atomic-validation"] == "complete", TREE)
     composite = close["result"]["close"]["composite"]

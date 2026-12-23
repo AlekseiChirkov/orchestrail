@@ -276,6 +276,14 @@ groups one at a time in its own shell.
 exits 6 when every unit passed but a test, count or pass is missing. A failing unit keeps the
 run directory, and the summary prints its last 60 lines.
 
+### Verify bounded local repair
+
+Run `python3 -I scripts/check-repair-episode.py` offline with Python 3.11+ and Git. Run `python3 -I scripts/check-lint-instructions.py` for the source and deployment inventories. Neither suite requires a paid worker.
+
+By default a failed leaf review stops the run. To opt in, pass `--repair-policy bounded-local` to `/spec-run`. Use `--dry-run` to inspect activation. The optional owner file is `$XDG_CONFIG_HOME/orchestrail/repair-policy.json`, falling back to `~/.config/orchestrail/repair-policy.json` for an empty or unset config root. Without an owner entry there is no escalation.
+
+Set `ORCHESTRAIL_REPAIR_POLICY=off` to pause repair. Keep the ledger and private records. Restore the original policy bytes or recorded absence and use the same flag with the switch unset or `on` to resume. Investigate mismatched ownership or tracked changes before retrying.
+
 ### Verify model selection
 
 Run `bash scripts/validate-contracts.sh --model-workflow-only` for offline checks across both providers. Use `--workflow-lookup` on the catalog CLI to inspect the snapshot and the previous refresh outcome. Network refresh requires explicit permission. For an interrupted write, recover through the original delivery session or the standalone writer, then read both artifacts. A pending dispatch requires independent execution evidence before reconciliation. See [the catalog guide](../../docs/MODEL-CATALOG.md).

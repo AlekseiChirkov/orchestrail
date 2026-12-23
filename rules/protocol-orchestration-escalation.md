@@ -48,6 +48,8 @@ If the parent lacks the evidence or scope to decide, **stop** at that checkpoint
 
 ### Conditions that always stop the run, regardless of class
 
+- A repair outcome classified stop by `contract-repair → ## Stop classes`.
+
 - A checkpoint outcome classified stop by `contract-checkpoint-stops → ## Stop classes`.
 
 - A violated invariant or Off-limits breach (`/validation-contract` critical-failure gate).

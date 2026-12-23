@@ -5,6 +5,8 @@ load: on-demand
 
 ## Shared-file discipline
 
+Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator.
+
 Canonical definitions: `contract-checkpoints → ## Helper route`,
 `contract-delta-operations → ## Delta operations` and `contract-delta-policy → ## Operation policy`.
 

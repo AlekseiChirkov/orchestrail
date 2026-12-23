@@ -65,3 +65,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0053 | Acceptance coverage in decomposition | Accepted | 2026-12-20 | [0053-decomposition-contract.md](0053-decomposition-contract.md) |
 | 0054 | Sequential composite delivery | Accepted | 2026-12-21 | [0054-task-024-composite-delivery.md](0054-task-024-composite-delivery.md) |
 | 0055 | Reasoning effort policy | Accepted | 2026-12-21 | [0055-task-018-effort-policy.md](0055-task-018-effort-policy.md) |
+| 0056 | Bounded local repair policy | Provisional | 2026-12-23 | [0056-task-019-bounded-repair.md](0056-task-019-bounded-repair.md) |
