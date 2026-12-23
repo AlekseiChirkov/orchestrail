@@ -219,6 +219,8 @@ for entry in "${GITIGNORE_ENTRIES[@]}"; do
     echo "$entry" >> .gitignore
     if [[ "$entry" == .ai/*/checkpoints/ ]]; then
       echo "  appended private checkpoint rule to .gitignore: $entry"
+    elif [ "$entry" = ".ai/tasks/*/*/repairs/" ]; then
+      echo "  appended private repair rule to .gitignore: $entry"
     else
       echo "  appended to .gitignore: $entry"
     fi
