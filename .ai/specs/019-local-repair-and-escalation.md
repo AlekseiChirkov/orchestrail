@@ -807,7 +807,7 @@ without the section has no episodes.
 | Classification number | `C<n>`, `n` per REQ-62 | `C2` |
 | Review reference | `#<seq> sha256:<hex>`: the spec 017 record `reviews/<leaf_id>/<seq>.json` and its file SHA-256 | `#3 sha256:9f…` |
 
-`attempt_id` matches spec 018's `reference` pattern (`.ai/specs/018-reasoning-effort-policy.md`
+`attempt_id` matches spec 018's `reference` pattern (`.ai/specs/completed/018-reasoning-effort-policy.md`
 DM-6) and is distinct from spec 015's `<leaf>.<role>.<n>`; the spawn of a repair attempt's Implementer
 has its own spec 015 `attempt_id` (REQ-35, C-5 step 8).
 
@@ -2679,7 +2679,7 @@ DM-1 (disable, resume, preserved evidence); G8 — REQ-05, REQ-74 (no invented e
 - A-28 | Spec 016 evidence lines | Resolved: copied verbatim as `Evidence` items (DM-8 `evidence_refs`; not spec 013 DM-7 evidence references); the repair's own captured runs append OUTPUT lines inside DM-13 entries | Source: `.ai/specs/completed/016-bounded-tool-output.md` DM-9, C-7 row 019 | Reversible: yes
 - A-29 | Tree cleanliness at reservation | Resolved: this spec's own definition (outside the task directory and `AI_DIR`); spec 017's `subject.clean` is not read | Source: `.ai/specs/017-scoped-verification.md` DM-3 `clean` (counts `AI_DIR` paths); ADR-0012 (tracked `.ai/` here) | Reversible: yes
 - A-30 | Collection stubs and touched test files | Resolved: every path of a `test` commit stays frozen (stubs have no machine-readable marker); findings located in a frozen path are ineligible; test files added by GREEN follow `rules/contract-tdd.md:189-196` and are not frozen | Source: `workflows/atomic-execution-tests.md:148-167`; `rules/contract-tdd.md:179-196`; G3 | Reversible: yes
-- A-31 | Effective escalation | Resolved: every declared component must resolve and at least one must change the dispatch (model differs from the local resolution, or spec 018 raised effort with source `escalation`) | Source: G4; spec 018 C-3 step 5 (`.ai/specs/018-reasoning-effort-policy.md` C-3 step 5) | Reversible: yes
+- A-31 | Effective escalation | Resolved: every declared component must resolve and at least one must change the dispatch (model differs from the local resolution, or spec 018 raised effort with source `escalation`) | Source: G4; spec 018 C-3 step 5 (`.ai/specs/completed/018-reasoning-effort-policy.md` C-3 step 5) | Reversible: yes
 - A-34 | Former spec 23 naming and writer | Superseded by A-35 | Source: historical spec 23 at `42325d2` | Reversible: yes
 - A-33 | Dirty tree on resume | Superseded by A-46 for narrowly verified tracked repair bookkeeping; ordinary dirty changes keep the same preflight stop | Source: `rules/contract-git-flow.md:17-30`; G4 (ambiguous state stops before mutation) | Reversible: yes
 - A-32 | Concurrent Orchestrators | Resolved: unsupported, no lock; sequential re-reservation refused `attempt-pending` | Source: `.ai/specs/completed/015-orchestrator-overhead.md` Out of Scope | Reversible: yes
