@@ -76,14 +76,14 @@ T-02 | Attempt reservation | atomic-tests: green | atomic-execution: complete | 
          Full independent review passed. All 33 tests passed. Recheck resolved new-file staging, placeholder checks and malformed receipts. No proposals.
          Draft publication intent for feat/repair-reservation at d4951d4df10a719694514caaf408e87f30302f7a against feat/repair-eligibility.
 
-T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK
+T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 51 tests passed. Recheck confirmed merge scope, frozen tests and check sequence binding. No proposals.
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
   branch: feat/repair-outcomes
   base_branch: feat/repair-reservation
   base_commit: 4e8fa07a105648d8cad3f3cfb90f7896b69cb509
-  commits: bf66fc75b1145a17cdc5055bc812cabe142a0ac8, 9e8097e93e288bdf8af9bbca4cfb5d109691b0ad
+  commits: bf66fc75b1145a17cdc5055bc812cabe142a0ac8, 9e8097e93e288bdf8af9bbca4cfb5d109691b0ad, 8a064677bba7a9973bd74d149ea8d01fb3137a55, 833210fd1148fc93099a3fdc324372cdcc48ff12, fa11db5067a1610c51a9857e0e9831556370e08b
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-22 → test_review_required, test_unchanged; AC-23 → test_foreign; AC-24 → test_progress, test_read_only_replay; AC-25 → test_unchanged, test_rejection; AC-26 → test_stops, test_recheck_stops, test_violations; AC-27 → test_accepted; AC-28 → test_resume, test_outside; AC-46 → test_candidate; AC-51 → test_receipt
@@ -93,6 +93,12 @@ T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | at
          context-packet: validator none — unavailable
          verification: review T-03 check none — unavailable
          AC-23/27 critical: merge hides an out-of-scope change. AC-46/51 important: check sequence 9 accepted without earlier dispatch history.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-23/27 → test_merge_scope and test_merge_freeze. AC-46/51 → test_check_sequence_gap. All three failed on hidden paths or missing sequence history.
+         tdd: green — All 51 tests passed including three regressions and separate root and merge probes.
+         verification: review T-03 check none — unavailable
+         Full independent review passed. All 51 tests passed. Recheck confirmed merge scope, frozen tests and check sequence binding. No proposals.
+         Draft publication intent for feat/repair-outcomes at fa11db5067a1610c51a9857e0e9831556370e08b against feat/repair-reservation.
 
 T-04 | Dispatch recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
