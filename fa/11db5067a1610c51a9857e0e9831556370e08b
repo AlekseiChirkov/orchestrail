@@ -1,0 +1,19 @@
+scripts/repair-episode.py
+  s_02292aa3eb5d92::t_d3196af55cd0d5 472-481,488,970,1016-1017,1383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa11db5067a1610c51a9857e0e9831556370e08b",
+  "prompts": {},
+  "sessions": {
+    "s_02292aa3eb5d92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a33b-7e2d-7791-8219-ded2fe23e5d7",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
