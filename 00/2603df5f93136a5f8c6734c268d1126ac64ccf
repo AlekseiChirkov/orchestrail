@@ -1,0 +1,37 @@
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_e99a08b74766af 9-10
+.ai/specs/019-local-repair-and-escalation.md
+  s_65cbc7822b0ec3::t_c8908b5bbfce20 277,279,283-284,286,288,290,297,299-300,303-304,306,310-312,316-320,393,425,430-431,450,549,597,700-704,711,720,814,970,1068,1140-1141,1147-1157,1333,1411,1642,1679,1721,1850,1910-1911,1928,1940,1963-1964,1966-1969,1975-1976,1989,2111,2117-2118,2131,2216,2219,2355,2358,2385,2478,2665,2671-2672,2674-2676,2682-2683,2685,2688-2690,2692,2696,2699,2706,2710,2713-2715,2718-2723,2740-2749,2824,2826,2829,2831
+.ai/tasks/todo/019-local-repair-and-escalation/T-01-eligibility/description.md
+  s_65cbc7822b0ec3::t_559a0d98bf24f4 1-38
+.ai/tasks/todo/019-local-repair-and-escalation/T-02-reservation/description.md
+  s_65cbc7822b0ec3::t_900b1bf6443baf 1-40
+.ai/tasks/todo/019-local-repair-and-escalation/T-03-outcomes/description.md
+  s_65cbc7822b0ec3::t_7d1e2d91ecded0 1-37
+.ai/tasks/todo/019-local-repair-and-escalation/T-04-recovery/description.md
+  s_65cbc7822b0ec3::t_db7c85f5313559 1-42
+.ai/tasks/todo/019-local-repair-and-escalation/T-05-workflow/description.md
+  s_65cbc7822b0ec3::t_29168694d5ce06 1-45
+.ai/tasks/todo/019-local-repair-and-escalation/plan.md
+  s_65cbc7822b0ec3::t_f736f3463412d0 1-107
+.ai/tasks/todo/019-local-repair-and-escalation/state-archive.md
+  s_65cbc7822b0ec3::t_4c2a8192c73399 1-10
+.ai/tasks/todo/019-local-repair-and-escalation/state.md
+  s_65cbc7822b0ec3::t_c3f8486b39b35b 1-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "002603df5f93136a5f8c6734c268d1126ac64ccf",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
