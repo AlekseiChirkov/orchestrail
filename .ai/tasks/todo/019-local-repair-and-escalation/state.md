@@ -51,14 +51,14 @@ T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | 
          Full independent review passed. All 17 tests passed. Independent recheck resolved repeated notes and exact fix directory ownership. No proposals.
          Draft publication intent for feat/repair-eligibility at 2a84da303271d2183a180e998785daf7d68141ca against main.
 
-T-02 | Attempt reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK
+T-02 | Attempt reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 33 tests passed. Recheck resolved new-file staging, placeholder checks and malformed receipts. No proposals.
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
   branch: feat/repair-reservation
   base_branch: feat/repair-eligibility
   base_commit: ed77b809a6593183490ae42a9d29ebacb7e7064e
-  commits: 412c6a51b37f54503085490db0575db4cd766a47, 21438261748022bf7d2d1efa52524f1e46f737ae
+  commits: 412c6a51b37f54503085490db0575db4cd766a47, 21438261748022bf7d2d1efa52524f1e46f737ae, 61113fe80dbd75a1cbc7e17905ce9d51ddb3d321, 974841b1e83fa1f73d10b6ba2083654812bdbfc8, d4951d4df10a719694514caaf408e87f30302f7a
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — AC-02 → test_contract_stages, test_evidence; AC-03/40/54 → test_slots, test_escalated_first; AC-04/45 → test_policy_binding; AC-14 → test_context; AC-16 → test_save_conflict; AC-17 → test_cancellation, test_dispatch, test_denied; AC-19/20 → test_stage_drift; AC-36/40 → test_effort, test_models
@@ -68,6 +68,12 @@ T-02 | Attempt reservation | atomic-tests: green | atomic-execution: complete | 
          context-packet: validator none — unavailable
          verification: review T-02 check none — unavailable
          AC-02 failed. GREEN admitted intent-to-add, required checks counted placeholders and malformed evidence retained direct mode.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-02 → test_intent_to_add, test_required_check_placeholders, test_malformed_receipts. Six failures across three tests including four malformed receipts.
+         tdd: green — All 33 tests passed including direct and captured receipts and six regression cases.
+         verification: review T-02 check none — unavailable
+         Full independent review passed. All 33 tests passed. Recheck resolved new-file staging, placeholder checks and malformed receipts. No proposals.
+         Draft publication intent for feat/repair-reservation at d4951d4df10a719694514caaf408e87f30302f7a against feat/repair-eligibility.
 
 T-03 | Reviewed outcomes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
