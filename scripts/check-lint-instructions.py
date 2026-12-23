@@ -1226,12 +1226,17 @@ class InstructionMetadataTests(unittest.TestCase):
         }, result.stdout)
 
 
+    REPAIR_RULES = (
+        "contract-repair", "contract-repair-loop", "contract-repair-classification",
+        "contract-repair-attempt", "contract-repair-ledger", "contract-repair-stop-classes",
+    )
+
     def test_delivered_rule_metadata_preserves_rule_names_and_load_policy(self) -> None:
         split_targets = {name for targets in TIER_RULE_TARGETS.values() for name in targets}
         rules = {
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
-                *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
+                *self.REPAIR_RULES, *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
                 "contract-delta-operations", "contract-delta-policy",
@@ -1256,6 +1261,7 @@ class InstructionMetadataTests(unittest.TestCase):
         phases = {phase: dict.fromkeys(names, '"-"') for phase, names in UNCHANGED_WORKFLOWS.items()}
         for _, new, phase, step, _ in COMMANDS:
             phases.setdefault(phase, {})[new] = step
+        phases["atomic-execution"]["atomic-execution-repair"] = "4"
         self.assertCountEqual(
             [path.stem for path in (SOURCE / "workflows").glob("*.md")],
             [name for workflows in phases.values() for name in workflows],
@@ -1958,6 +1964,7 @@ class RuleSourceMigration(unittest.TestCase):
             "contract-delta-operations", "contract-delta-policy", "contract-delivery", "contract-delivery-recovery",
             "contract-verification", CODEGRAPH_RULE, "contract-git-finalization-evidence",
         }
+        native_rules.update(InstructionMetadataTests.REPAIR_RULES)
         self.assertTrue(renamed_rules.isdisjoint(native_rules), sorted(renamed_rules & native_rules))
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")}, renamed_rules | native_rules)
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
@@ -2072,7 +2079,10 @@ class RuleSourceMigration(unittest.TestCase):
         path = source("contract-state-files")
         self.assertTrue((SOURCE / path).is_file(), "The protected sections contract has not moved")
         rows = name_map()["rows"]
-        self.assertEqual(normalized(original_section(source(STATE_RULE), PROTECTED), rows),
+        old_body = normalized(original_section(source(STATE_RULE), PROTECTED), rows)
+        anchor = "- `## Effort Bindings` — append-only."
+        self.assertEqual(old_body.count(anchor), 1)
+        self.assertEqual(old_body.replace(anchor, anchor + "\n- `## Repair Episodes`"),
                          section(current(path), PROTECTED))
 
         def protected_lines(texts: list[str]) -> Counter[str]:
@@ -2085,7 +2095,19 @@ class RuleSourceMigration(unittest.TestCase):
         delivered += list(SOURCE.glob("harness/*/always-on.md")) + [SOURCE / PUBLIC_PIPELINE]
         baseline_lines = migration_baseline()["protected_lines"]
         expected_lines = protected_lines(["\n".join(lines) for lines in baseline_lines.values()])
+        additions = {
+            "workflows/atomic-execution-repair.md": (
+                "Status fields: keep atomic-tests, atomic-execution: complete and atomic-validation: failed unchanged.",
+                'If `tdd: repair green — <attempt_id>` already exists, **stop**: "Repair attempt <attempt_id> already completed."',
+            ),
+        }
         actual_lines = protected_lines([current(path) for path in delivered])
+        for relative, lines in additions.items():
+            markers = protected_lines(list(lines))
+            self.assertEqual(sum(markers.values()), len(lines))
+            self.assertEqual(protected_lines([current(relative)]) if (SOURCE / relative).exists() else Counter(),
+                             markers, relative)
+            actual_lines.subtract(markers)
         retired_lines = protected_lines(["\n".join(baseline_lines["workflows/phase-pipeline.md"])])
         self.assertEqual(sum(retired_lines.values()), 3)
         self.assertFalse(retired_lines - protected_lines([retired_workflow_source()]))
@@ -2444,6 +2466,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
 
     def test_isolated_export_installation_matches_all_resolved_sources(self) -> None:
         commands = {new for _, new, *_ in COMMANDS} | {name for names in UNCHANGED_WORKFLOWS.values() for name in names}
+        commands.add("atomic-execution-repair")
         paths = {name: source(name, "workflows") for name in commands}
         for directory, prefix in (("rules", "rule-"), ("principles", "principle-"),
                                   ("rules/reference", "ref-")):

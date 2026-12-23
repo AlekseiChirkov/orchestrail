@@ -2436,5 +2436,180 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
                 self.assertNotIn(("spawn-check", None), self.calls)
 
 
+
+class WorkflowTests(RepairCase):
+    def read(self, path):
+        file = SCRIPTS.parent / path
+        self.assertTrue(file.is_file(), path)
+        return file.read_text()
+
+    def rule(self, suffix):
+        return self.read("rules/contract-repair" + suffix + ".md")
+
+    def includes(self, text, *tokens):
+        for token in tokens:
+            self.assertTrue(token in text, token)
+
+    def once(self, text, line):
+        self.assertEqual(text.splitlines().count(line), 1, line)
+
+    def test_split_sections(self):
+        main = self.rule("")
+        self.once(main, "description: Repair contract — bounded local repair after NEEDS WORK, escalation and ledger")
+        for suffix, title in (("-loop", "Repair loop"), ("-classification", "Classification"),
+                              ("-attempt", "Repair attempt"), ("-ledger", "Ledger"),
+                              ("-stop-classes", "Stop classes")):
+            self.once(self.rule(suffix), "## " + title)
+            self.includes(main, "contract-repair" + suffix)
+        for path in (SCRIPTS.parent / "rules").glob("contract-repair*.md"):
+            self.once(path.read_text(), "load: on-demand")
+            self.assertLessEqual(len(path.read_text().split()), 700, path)
+        self.once(self.rule("-classification"), "Classify conservatively: when you cannot show that a finding is local, use contract-divergence.")
+        self.once(self.rule("-attempt"), "Never edit a frozen test, the description, plan.md or another leaf; create new files only as new test files before any fix; never run git.")
+
+    def test_registry_drift_names_line(self):
+        self.fixture()
+        registries = self.invoke("version")["registries"]
+
+        def check(text):
+            for name, values in registries.items():
+                rows = [line for line in text.splitlines() if line.startswith(name + ": ")]
+                self.assertEqual(rows, [name + ": " + " | ".join(values)], name)
+
+        main = self.rule("")
+        check(main)
+        copy = self.repo / "changed.md"
+        copy.write_text(main.replace("Repair slots: local 1", "Repair slots: local 2"))
+        with self.assertRaisesRegex(AssertionError, "Repair slots"):
+            check(copy.read_text())
+
+    def test_loop_lines(self):
+        loop = self.rule("-loop")
+        for line in """Scope: the repair loop applies only to a NEEDS WORK verdict of a leaf validated through /spec-run step 4.3, including fix-task leaves and composite children run in the stack, never to a composite integration verdict.
+Dependents: start no leaf that depends on the repaired leaf before its episode closes accepted or resolved-outside.
+End: when an episode closes with any terminal other than accepted or resolved-outside, stop the run with the step 4.3 NEEDS WORK stop and report the repair lines.
+Class B: an Arbiter answer without a citation is a class-B question; record it in ## Open Questions (batch), close the episode ineligible with detail intent-unresolved, and stop.
+Saving: if saving a repair record ends with conflict or link-failed, append no line, spawn nothing, and stop with repair-save-failed.
+Provider: a provider limit never leads to switching accounts, providers or models.
+Dry run: with --dry-run, report the repair policy as active, inactive with its cause, or invalid, and append no ledger line and save no record.
+Unlisted: any other helper refusal or failure stops the run with repair-state and leaves the episode open.
+repair <attempt_id> slot <slot> model <requested> resolved <resolved|none> actual unknown effort <key|none> outcome <outcome> progress <progress> review <#seq|none>
+repair <episode_id> closed <terminal> (<detail>)""".splitlines():
+            self.once(loop, line)
+
+    def test_loop_order_and_permissions(self):
+        loop = self.rule("-loop")
+        steps = [line for line in loop.splitlines() if line.partition(". ")[0].isdigit()]
+        self.assertEqual([line.split(". ")[0] for line in steps], list(map(str, range(15))))
+        for i, title in enumerate(("Resolve", "Pre-dispatch and packet", "Reserve", "Plan row and spec 015 record",
+                                   "Spawn", "RED", "GREEN", "Recheck"), 5):
+            self.assertIn(title, steps[i])
+
+        def step(i):
+            return loop[loop.index(steps[i]):loop.index(steps[i + 1])]
+
+        self.includes(step(0), "pending", "recover-bookkeeping", "check-policy", "version")
+        self.includes(step(1), "Repair policy active: on NEEDS WORK, write the classification draft per `contract-repair → ## Classification` before stopping.")
+        self.includes(step(6), "prepare-implementer", "--predecessor")
+        self.includes(step(9), "description path", "WORK_DIR", "branch", "contract path", "packet path",
+                      "spawn-implementer", "affirmative", "immediately", "dispatched", "- <key> | rejected-by-harness",
+                      'session.parameter: "absent"', "spawn-refused")
+        self.includes(step(10), "check --stage red", "continue-red")
+        self.includes(step(11), "check --stage green")
+        self.includes(step(12), "prepare-check", "spawn-check", "second", "review-required", "repair-state")
+
+    def test_tables(self):
+        ledger = self.rule("-ledger")
+        for table, names in (
+            ("Resume table", "none open classify reserve-local reserve-escalated cancel dispatched-pending red-checkpoint recheck finalize outcome close stop"),
+            ("Reserve-refusal table", "escalation-unauthorized escalation-identical model-unresolved effort-not-applied tree-changed context-answer-missing policy-invalid policy-changed slot-exhausted slot-order attempt-pending leaf-state ledger-invalid commits-invalid"),
+        ):
+            self.assertIn(table, ledger)
+            rows = ledger.split(table, 1)[1].strip().split("\n\n", 1)[0]
+            for name in names.split():
+                self.assertIn("`" + name + "`", rows)
+        stops = self.rule("-stop-classes")
+        for code, message in (
+            ('repair-policy-unknown', 'Unknown repair policy <value>. Use --repair-policy bounded-local or omit it.'),
+            ('repair-policy-invalid', 'Repair policy file <path> is invalid: <errors>. Correct it, move it aside, or set ORCHESTRAIL_REPAIR_POLICY=off, and resume.'),
+            ('repair-save-failed', 'Repair record <path> could not be saved (<result>). Inspect <task>/repairs/ and resume.'),
+            ('repair-ledger-invalid', 'Repair ledger of <leaf> is invalid: <reasons>. Restore the section or records and resume.'),
+            ('repair-dispatch-unknown', 'Repair attempt <attempt_id> may have been dispatched. Confirm with a repair-cancel line if it was not, and resume.'),
+            ('repair-permission-unavailable', 'Repair action <action> is unavailable for <leaf> (<reason>). Preserve the checkpoint and resume when the action is authorized and supported.'),
+            ('repair-worker-unknown', 'Worker for <attempt_id> may still write to <leaf>. Reconcile positive lifecycle evidence before resuming.'),
+            ('repair-policy-changed', 'Policy identity differs from the open episode <episode_id>. Restore the recorded policy or its recorded absence to continue.'),
+            ('repair-recovery-required', 'Leaf <leaf> has an unfinished repair checkpoint. Re-enable repair to reconcile it or use existing owner recovery.'),
+            ('repair-continuation-unknown', 'Delivery of the RED continuation for <attempt_id> is uncertain. Reconcile that delivery before proceeding.'),
+            ('repair-close-recovery-required', 'Canonical close effects for <attempt_id> cannot be established. Recover the bound original worker response to resume this repair route.'),
+            ('repair-reopen-required', 'Leaf <leaf> already used episode <episode_id>. Record a repair-reopen decision to allow a new episode.'),
+            ('repair-state', 'Repair helper <subcommand> refused for <leaf>: <exit code> <reasons>. The episode stays open; correct the cause named and resume.'),
+        ):
+            self.assertTrue(any(code in line and message in line for line in stops.splitlines()), code)
+
+    def test_worker(self):
+        self.fixture()
+        worker = self.read("workflows/atomic-execution-repair.md")
+        self.once(worker, "Invocation: /atomic-execution-repair <path-to-atomic-description> --contract <path>")
+        self.once(worker, "Called by: `/spec-run` (repair loop)")
+        fields = {line.partition(":")[0] for line in worker.split("---", 2)[1].splitlines()
+                  if line and not line.startswith(" ")}
+        expected = {"description", "phase", "step", "loads"}
+        if "called_by:" in self.read("workflows/atomic-execution-implement.md"):
+            expected.update(("reads", "writes", "called_by"))
+            self.once(worker, "called_by: [spec-run]")
+        self.assertEqual(fields, expected)
+        for line in """RED wait: report RED and wait only when this attempt wrote new test files; otherwise continue to the fix without a RED report.
+Status fields: keep atomic-tests, atomic-execution: complete and atomic-validation: failed unchanged.
+Infrastructure: a command that ends with launch-error, timeout, interrupted or signal is blocker infrastructure, and one without a known outcome is blocker evidence-gap; change no code to make it pass.
+Order: observe every reproduction before editing any allowed path.""".splitlines():
+            self.once(worker, line)
+        self.includes(worker, "## Guard", "## Reproduce", "## Fix", "tdd: repair red — ", "tdd: repair green — ",
+                      *self.invoke("version")["registries"]["Repair blockers"])
+        self.assertLess(worker.index("## Reproduce"), worker.index("## Fix"))
+        self.includes(worker.split("## Guard")[1].split("## Reproduce")[0], "contract-mismatch", "atomic-execution: complete",
+                      "atomic-validation: failed", "missing", "another leaf", "description.sha256")
+
+    def test_caller_sentences_and_handoffs(self):
+        for name, line in (
+            ('spec-run', 'Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates.'),
+            ('spec-run', 'For a non-child leaf on NEEDS WORK with an active repair policy on this sequential path, follow `contract-repair → ## Repair loop` before the stop below. Only its accepted or owner-resolved continuation skips that stop.'),
+            ('spec-run', 'Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits.'),
+            ('atomic-validation-check', 'Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`.'),
+            ('protocol-orchestration-escalation', '- A repair outcome classified stop by `contract-repair → ## Stop classes`.'),
+            ('contract-orchestration-state', 'Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator.'),
+            ('contract-orchestration-roles', 'A repair attempt is a fresh Implementer running `/atomic-execution-repair` under `contract-repair → ## Repair attempt`.'),
+            ('contract-tdd-lifecycle', '**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`.'),
+            ('contract-phase-control', '`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance.'),
+            ('contract-state-progress', '`## Repair Episodes` — repair ledger lines, written only by `/spec-run`.'),
+        ):
+            with self.subTest(name=name, line=line):
+                folder = "workflows" if name in ("spec-run", "atomic-validation-check") else "rules"
+                self.once(self.read(f"{folder}/{name}.md"), line)
+        spec_run = self.read("workflows/spec-run.md")
+        self.includes(spec_run, """For a child use Sequential child handoff first. Otherwise, if the verdict is NEEDS WORK → the subtask does not close. Record the findings, leave the
+branch and commits intact, and **stop the run**: the stack is sequential and nothing above
+this subtask can be built on a failing base.""", "Never start N+1 before N is `reviewed`",
+                      "[--repair-policy bounded-local]", "concurrent", "no repair classification")
+        self.includes(spec_run.split("## Guard")[1].split("## Repository mode")[0], "repair-policy-unknown")
+        self.assertLess(spec_run.index("For a non-child leaf on NEEDS WORK"), spec_run.index("For a child use Sequential child handoff first."))
+        self.includes(spec_run.split("### Sequential child handoff")[1].split("### Integration checkpoints")[0],
+                      "repair", "episode", "merged", "accepted", "cleaned")
+        for name in ("atomic-validation-check", "atomic-validation-propose", "atomic-validation-close", "composite-validation"):
+            self.includes(self.read(f"workflows/{name}.md"), "repair", "delta", "Orchestrator")
+        self.includes(self.read("rules/contract-state-files.md"), "- `## Repair Episodes`")
+
+    def test_public_contract(self):
+        self.once(self.read(".gitignore"), "/.ai/tasks/*/*/repairs/")
+        self.includes(self.read("scripts/setup-new-project.sh"), ".ai/tasks/*/*/repairs/")
+        for name in ("USAGE", "PIPELINE", "SPEC-RUN-QUICKSTART"):
+            self.includes(self.read(f"docs/{name}.md"), "--repair-policy bounded-local", "ORCHESTRAIL_REPAIR_POLICY=off",
+                          "repair-policy.json", "/atomic-execution-repair", ".ai/tasks/*/*/repairs/",
+                          "No quality, token, cost or time effect of the repair policy has been measured.",
+                          "Comparison belongs to spec 012.")
+        self.includes(self.read("scripts/README.md"), "check-repair-episode.py")
+        for name in ("validate-contracts.sh", "sync.sh"):
+            self.assertNotIn("check-repair-episode", self.read("scripts/" + name))
+
+
 if __name__ == "__main__":
     unittest.main()
