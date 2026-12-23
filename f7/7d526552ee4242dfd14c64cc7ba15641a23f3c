@@ -1,0 +1,19 @@
+scripts/check-repair-episode.py
+  s_ded12b99fc277a::t_302b09d5a94c86 254-318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f77d526552ee4242dfd14c64cc7ba15641a23f3c",
+  "prompts": {},
+  "sessions": {
+    "s_ded12b99fc277a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a1e6-ac71-7083-a0ef-cd25ebfd7e45",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
