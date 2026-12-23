@@ -251,6 +251,71 @@ class RepairCase(unittest.TestCase):
 
 
 class EligibilityTests(RepairCase):
+    def test_repeated_notes(self) -> None:
+        self.fixture()
+        self.replace("  notes: tdd:", "  notes: first group\n  notes: tdd:")
+        self.opening()
+        self.classify()
+        self.fixture()
+        self.replace("  notes: tdd:", "  notes: first group\n         tdd: characterize — original behavior\n  notes: tdd:")
+        self.replace("; " + self.note, "\n         " + self.note)
+        self.opening()
+        self.assertEqual(self.classify()["record"]["test_mode"], "characterize")
+        self.replace(self.note, self.note + "\n  notes: verification: review T-01 check none — unavailable")
+        self.invoke("classify", *self.classify_args, status=1, reason="review-unavailable")
+
+    def test_cross_leaf_fix_directory(self) -> None:
+        self.fixture()
+        self.replace("T-02 | beta", "T-02-fix-beta | beta")
+        self.replace("target_files: src/b.py", "target_files: a.py")
+        write(self.task / "T-02-fix-beta/description.md", f"## Context\nworking_dir: {self.repo}/src\n")
+        self.opening()
+        finding = self.classify("class-ineligible")["record"]["findings"][0]
+        self.assertEqual(finding["class"], "contract-divergence")
+        self.assertEqual(finding["overrides"], ["cross-leaf"])
+
+    def test_own_fix_directory(self) -> None:
+        self.fixture()
+        leaf = "T-01-fix-alpha"
+        self.description.parent.rename(self.task / leaf)
+        self.replace("T-01 | alpha", leaf + " | alpha")
+        description = self.task / leaf / "description.md"
+        result = subprocess.run([sys.executable, "-IB", SCRIPTS / "scoped-verification.py", "prepare",
+                                 *self.work, "--level", "leaf", "--scope-key", leaf,
+                                 "--description", description, "--base", self.base,
+                                 "--listed", "src/a.py", "--listed", TEST],
+                                cwd=self.repo, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+        prepared = json.loads(result.stdout)["preparation"]
+        self.record.update({key: prepared[key] for key in ("subject", "contract", "preparation_digest", "recheck")})
+        self.record["scope_key"] = leaf
+        self.finding["id"] = leaf + "/F1"
+        seal(self.record)
+        review = self.task / "verification/reviews" / leaf / "1.json"
+        write(review, canonical(self.record))
+        self.replace(self.note, f"verification: review {leaf} check #1 full-leaf {digest(review.read_bytes())}")
+        self.draft["leaf_id"] = leaf
+        self.draft["review"]["file_sha256"] = digest(review.read_bytes())
+        self.draft["findings"][0]["finding"] = self.finding["id"]
+        draft = self.task / "repairs/drafts" / (leaf + ".classification.json")
+        write(draft, canonical(self.draft))
+        self.append(self.invoke("open", *self.work, "--leaf", leaf, "--review", review, "--no-policy")["line"])
+        result = self.invoke("classify", *self.work, "--episode", leaf + ".E1", "--review", review, "--draft", draft)
+        self.assertIs(result["record"]["eligible"], True)
+        self.save(result)
+        contract = self.invoke("reserve", *self.work, "--episode", leaf + ".E1", "--slot", "local",
+                               "--harness", "codex", "--no-policy", "--model", self.model)["record"]
+        self.assertEqual(contract["description"]["path"], leaf + "/description.md")
+
+    def test_fix_prefix_is_not_parent(self) -> None:
+        self.fixture()
+        write(self.task / "T-01-fix-other/description.md", "## Scope\nTarget files: src/unrelated.py\n")
+        self.opening()
+        self.save(self.classify())
+        contract = self.invoke("reserve", *self.reserve_args)["record"]
+        self.assertEqual(contract["description"]["path"], "T-01-alpha/description.md")
+        self.assertEqual(contract["allowed_paths"], ["src/a.py"])
+
     def test_review_binding(self) -> None:
         self.fixture()
         state = self.state.read_bytes()
