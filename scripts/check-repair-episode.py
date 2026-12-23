@@ -1556,8 +1556,10 @@ class RecoveryTests(Driver):
 
         def resolve(request):
             setup.write_request(request)
-            return json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "effort-policy.py",
-                              *setup.resolve, "--no-policy"], cwd=self.repo, env=self.env))
+            result = subprocess.run([sys.executable, "-IB", SCRIPTS / "effort-policy.py",
+                                    *setup.resolve, "--no-policy"], cwd=self.repo, env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 1 if "retry_floor" in request else 0, result.stderr)
+            return json.loads(result.stdout)
 
         decision = resolve(req)
         row = fixtures["dispatch_checks"]["decision"](decision)
