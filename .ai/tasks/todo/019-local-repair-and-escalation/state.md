@@ -51,11 +51,23 @@ T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | 
          Full independent review passed. All 17 tests passed. Independent recheck resolved repeated notes and exact fix directory ownership. No proposals.
          Draft publication intent for feat/repair-eligibility at 2a84da303271d2183a180e998785daf7d68141ca against main.
 
-T-02 | Attempt reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Awaiting execution
+T-02 | Attempt reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
-  notes:
+  branch: feat/repair-reservation
+  base_branch: feat/repair-eligibility
+  base_commit: ed77b809a6593183490ae42a9d29ebacb7e7064e
+  commits: 412c6a51b37f54503085490db0575db4cd766a47, 21438261748022bf7d2d1efa52524f1e46f737ae
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 2/2
+         tdd: red digest — AC-02 → test_contract_stages, test_evidence; AC-03/40/54 → test_slots, test_escalated_first; AC-04/45 → test_policy_binding; AC-14 → test_context; AC-16 → test_save_conflict; AC-17 → test_cancellation, test_dispatch, test_denied; AC-19/20 → test_stage_drift; AC-36/40 → test_effort, test_models
+         tdd: red output — 13 new failures, 17 prior passes. Missing attempt transitions, evidence, resolution and stage checks.
+         context-packet: implementer successor none — no-packet
+         tdd: green — All 30 tests and Bash syntax passed. Frozen reservation suite unchanged.
+         context-packet: validator none — unavailable
+         verification: review T-02 check none — unavailable
+         AC-02 failed. GREEN admitted intent-to-add, required checks counted placeholders and malformed evidence retained direct mode.
 
 T-03 | Reviewed outcomes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
@@ -185,6 +197,9 @@ effort-input: T-05 floor 5 hard core-invariant recommended none for session-defa
 - task.arbiter.1 | codex | arbiter/context | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-01.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-01.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-02.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-02.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id a79e643cb7ef45f587e15de67cc3f234
+grant: T-02.implementer.1 execution_id 3e5deee6d1f3418c93538ee5f88785d1
