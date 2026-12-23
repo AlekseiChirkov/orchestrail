@@ -26,14 +26,23 @@ None.
 
 ## Subtask Progress
 
-T-01 | Episode eligibility | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Awaiting execution
+T-01 | Episode eligibility | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
   branch: feat/repair-eligibility
   base_branch: main
   base_commit: e6330db5a228887d943a9ae8e587d4c3338d1164
+  commits: 002603df5f93136a5f8c6734c268d1126ac64ccf, 1c8a2f2ea006b502815a3721dd38a4ccb1196514, 5b056dc1b1beb02435bb103ab6340ec777131ca5
   notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 2/2
+         tdd: red digest — AC-08 → test_review_binding, AC-09 → test_reopen, AC-10 → test_draft, AC-11 → test_overrides, AC-12 → test_obligations and test_reproduction, AC-13 → test_close, AC-29 → test_ledger_integrity, AC-38 → test_history, AC-39 → test_frozen_paths, AC-42 → test_locations, interface:eligibility → test_policy and test_registry
+         tdd: red output — 13 assertions failed on absent helper, no collection failures.
+         context-packet: implementer successor none — no-packet
+         tdd: green — 13 cases passed twice. Shell syntax passed. ShellCheck unavailable.
+         context-packet: validator none — unavailable
+         verification: review T-01 check none — unavailable
+         AC-08, AC-11 incomplete. Repeated notes reject the final marker. Exact-ID fix descriptions bypass cross-leaf checks.
 
 T-02 | Attempt reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
@@ -167,3 +176,8 @@ effort-input: T-05 floor 5 hard core-invariant recommended none for session-defa
 
 ## Effort Decisions
 - task.arbiter.1 | codex | arbiter/context | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-01.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-01.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+
+## Effort Bindings
+grant: T-01.implementer.1 execution_id a79e643cb7ef45f587e15de67cc3f234
