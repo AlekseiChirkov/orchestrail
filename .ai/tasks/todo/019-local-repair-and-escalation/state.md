@@ -14,7 +14,7 @@ branch_model: per-composite
 ### Assumptions
 - flow: full — gate: 1fail 2fail 3fail 4pass. More than three files, a durable attempt limit and a changed sequential stop. No schema migration.
 - Use main, the sole available integration branch. No prior task, phases or pending quick work. Parent verified draft a48884edb3ba6ec3f133c15b9f6379be25323e435bcf1b561e6c277a9abd6861.
-- Owner authorized only five digest substitutions in two guard files. All checks and classifications stay intact.
+- Owner authorized checksum maintenance, extended on 2026-12-24 to eight digest substitutions in two guard files. All checks and classifications stay intact.
 - Use the manual checkpoint route because ORCHESTRAIL_HOME is unset. No parallel scheduling or remote model experiments.
 
 ## Open Questions (batch)
@@ -144,9 +144,9 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
          Draft publication intent for feat/repair-recovery at 5470685e1eefda65d552c5ac6f9bd78caf4cafed against feat/repair-outcomes.
 
 T-05 | Sequential repair workflow | atomic-tests: red | atomic-execution: in-progress | atomic-validation: not-started
-  last_action: Verified setup correction and isolated the remaining workflow dependency conflict
+  last_action: Resumed after owner directed correction of the workflow checksum conflict
   target_files: .ai/adr/0056-task-019-bounded-repair.md, rules/contract-repair-attempt.md, rules/contract-repair-classification.md, rules/contract-repair-ledger.md, rules/contract-repair-loop.md, rules/contract-repair-stop-classes.md, rules/contract-repair.md, workflows/atomic-execution-repair.md, .ai/adr/index.md, .ai/context/runbook.md, .ai/memory/architecture.md, .ai/principles/domain.md, .gitignore, docs/PIPELINE.md, docs/SPEC-RUN-QUICKSTART.md, docs/USAGE.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, rules/contract-phase-control.md, rules/contract-state-files.md, rules/contract-state-progress.md, rules/contract-tdd-lifecycle.md, rules/protocol-orchestration-escalation.md, scripts/README.md, scripts/repair-episode.py, scripts/setup-new-project.sh, workflows/atomic-validation-check.md, workflows/atomic-validation-close.md, workflows/atomic-validation-propose.md, workflows/composite-validation.md, workflows/spec-run.md, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/check-repair-episode.py, scripts/check-lint-instructions.py
-  blocker: REQ-64 requires editing workflows/spec-run.md. REQ-68 permits five setup and manifest hash substitutions only. Three reviewed workflow dependency digests still require an owner decision.
+  blocker: none
   branch: feat/repair-workflow
   base_branch: feat/repair-recovery
   base_commit: 1259dcabd2b4dc04ab9c2f8e465cb8b4ccc3a421
@@ -182,10 +182,11 @@ Scheduling, economic forecasts, implicit escalation and changes to existing revi
 → archived to state-archive.md
 
 ### Autonomous Decision
+- 2026-12-24 — The owner directed resolution of the remaining workflow hash conflict. REQ-68 and AC-32 supersede the five-substitution limit in the original plan and descriptions. Preserve the original selection inputs. Add only the three exact workflow dependency hashes for the existing reference builder and model guidance fixtures. Their commands and arguments did not change.
 Simplicity, reversibility, fit, testability and blast radius score 4/5/5/5/4 for pure decisions and 2/2/2/3/2 for a second writer. Keep the existing owner of state.
 
 ### Off-limits
-- Preserve all frozen tests, tracked history and validator checks. Only the five approved digest replacements are allowed under tests/.
+- Preserve all frozen tests, tracked history and validator checks. Only the eight approved digest replacements are allowed under tests/.
 - No worker launch from the helper, parallel scheduling, new logging vocabulary or economic claims.
 
 ### Invariants
@@ -227,7 +228,7 @@ Simplicity, reversibility, fit, testability and blast radius score 4/5/5/5/4 for
 - AC-29 (REQ-61) — Given a ledger line with an extra field, two `## Repair Episodes` headings, a `DISPATCHED` line before its `RESERVED`, or a contract file whose SHA-256 differs from its line, every subcommand except `version` and `check-policy` exits 1 `ledger-invalid`.
 - AC-30 (REQ-63, REQ-67, NFR-05) — Given `rules/contract-repair.md`, then the front matter, the five sections and the C-4 anchored lines exist exactly once; given `.gitignore`, it contains `/.ai/tasks/*/*/repairs/`; `scripts/setup-new-project.sh` and `docs/USAGE.md` contain `.ai/tasks/*/*/repairs/`.
 - AC-31 (REQ-64, REQ-65, REQ-66) — Given the delivered files, each C-7 sentence is present verbatim, `## Repair Episodes` appears in the Protected Sections Contract, `atomic-execution-repair` appears in `docs/USAGE.md` and the pipeline reference, every phrase listed in C-7's constraints is unchanged. With the spec 021 extension registered, the front matter holds `reads`, `writes` and `called_by` naming `spec-run`. Without it, only the four keys including `loads` are emitted. In both modes the `Called by:` line begins with the backticked `/spec-run`.
-- AC-32 (REQ-68, REQ-69, REQ-71) — Given the delivered tree, `bash scripts/validate-contracts.sh` and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` except the five exact digest substitutions of REQ-68 and no byte of the validator differs from the parent revision, and a staged deployment discovers `rule-contract-repair` and `atomic-execution-repair` through the canonical source inventory. The existing instruction-lint and deployment suites finish with exit 0.
+- AC-32 (REQ-68, REQ-69, REQ-71) — Given the delivered tree, `bash scripts/validate-contracts.sh` and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` except the eight exact digest substitutions of REQ-68 and no byte of the validator differs from the parent revision, and a staged deployment discovers `rule-contract-repair` and `atomic-execution-repair` through the canonical source inventory. The existing instruction-lint and deployment suites finish with exit 0.
 - AC-33 (REQ-70) — Given `scripts/validate-contracts.sh` and `scripts/sync.sh`, neither contains `check-repair-episode`, and `python3 -I scripts/check-repair-episode.py` exits 0 on the delivered tree.
 - AC-34 (REQ-72, REQ-73, REQ-74) — Given `.ai/adr/index.md`, a new Accepted entry names the repair policy; the ADR names the stop change, ledger, slots, classification, escalation and opt-in; `.ai/principles/domain.md` defines the five REQ-73 terms, including `Repair escalation`; `docs/USAGE.md` and the ADR state that no effect has been measured and that comparison belongs to spec 012.
 - AC-35 (REQ-63, NFR-06) — Given the rule and `version`, each anchored registry equals the corresponding `version` registry; given a temporary copy with one value changed, the suite fails naming that line; where spec 013's meter exists, it reports no `rule-size-exceeded` for the rule or its split files.
