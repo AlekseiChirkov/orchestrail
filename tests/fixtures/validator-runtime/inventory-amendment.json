@@ -1780,7 +1780,7 @@
             },
             {
               "path": "scripts/finalization_archive.py",
-              "sha256": "db8de7c6048bc093359c4ca6d47a51a892cf5d056b2309d398f01beed2a1e01a",
+              "sha256": "d7802f31573e77fa863b754250bd7f3348c1f8fbe866c509a976d0e869c11f83",
               "provenance": "static import or dynamic target candidate"
             },
             {

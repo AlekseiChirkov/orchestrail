@@ -2178,6 +2178,39 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertIn('(delivery.md)', (Path(prior['snapshot_path']) / 'current-links/.ai/specs/README.md').read_text())
         self.assertEqual('complete', self.checkpoint('finish', result)['status'])
 
+    def test_archive_preserves_previous_accepted_index_snapshot(self) -> None:
+        from finalization_archive import pointer_plans
+        from finalization_support import Refusal, digest
+
+        relative = '.ai/specs/README.md'
+        index = self.root / relative
+        saved = self.root / '.ai/snapshot'
+        journal = dict(task_original=str(self.task), spec_original=str(self.spec), snapshot_path=str(saved))
+
+        def plan():
+            plans = pointer_plans(self.root, journal, self.root / '.ai/tasks/completed' / self.task.name,
+                                  self.root / '.ai/specs/completed' / self.spec.name, True)
+            return [item for item in plans if item['path'] == relative]
+
+        before = b'[Delivery](delivery.md)\n'
+        after = before + b'Other planned work\n'
+        index.write_bytes(before)
+        first, = plan()
+        index.write_bytes(after)
+        with self.assertRaises(Refusal) as missing:
+            plan()
+        self.assertEqual('snapshot-conflict', missing.exception.check)
+        journal['knowledge_change_history'] = [[dict(path=relative, after_sha256=digest(before))]]
+        journal['knowledge_changes'] = [dict(path=relative, after_sha256=digest(after))]
+        second, = plan()
+        self.assertEqual(before, Path(first['snapshot']).read_bytes())
+        self.assertEqual(after, Path(second['snapshot']).read_bytes())
+        self.assertEqual([second], plan())
+        Path(second['snapshot']).write_bytes(b'changed')
+        with self.assertRaises(Refusal) as changed:
+            plan()
+        self.assertEqual('snapshot-conflict', changed.exception.check)
+
     def test_archive_keeps_ignored_checkpoint_tree_byte_exact_and_private(self) -> None:
         patterns = (
             '/.ai/tasks/*/*/checkpoints/\n'
