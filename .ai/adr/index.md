@@ -66,3 +66,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0054 | Sequential composite delivery | Accepted | 2026-12-21 | [0054-task-024-composite-delivery.md](0054-task-024-composite-delivery.md) |
 | 0055 | Reasoning effort policy | Accepted | 2026-12-21 | [0055-task-018-effort-policy.md](0055-task-018-effort-policy.md) |
 | 0056 | Bounded local repair policy | Accepted | 2026-12-23 | [0056-task-019-bounded-repair.md](0056-task-019-bounded-repair.md) |
+| 0057 | Production-scoped git rails | Accepted | 2026-12-24 | [0057-production-scoped-git-rails.md](0057-production-scoped-git-rails.md) |

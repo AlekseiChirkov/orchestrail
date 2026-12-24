@@ -59,7 +59,10 @@ relevant() {
   local LC_ALL=C
   local before='(^|[^A-Za-z0-9_.-]|\\[bfnrt]|\\u[0-9A-Fa-f]{4})'
   local after='([^A-Za-z0-9_.-]|$)'
-  [[ $GIT_RAILS_EVENT =~ ${before}(git|gh)${after} ]] || [[ $GIT_RAILS_EVENT == *capture-output.sh* ]]
+  # Deployment and database programs, checked only in projects with a production scope.
+  local production='alembic|flyctl|heroku|kubectl|mongosh|mysql|neonctl|netlify|pg_restore|prisma|psql|railway|redis-cli|supabase|terraform|vercel|wrangler'
+  [[ $GIT_RAILS_EVENT =~ ${before}(git|gh)${after} ]] || [[ $GIT_RAILS_EVENT == *capture-output.sh* ]] ||
+    [[ $GIT_RAILS_EVENT =~ ${before}(${production})${after} ]]
 }
 
 python_ready() {

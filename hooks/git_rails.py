@@ -35,6 +35,11 @@ RULE_PATH = 'rules/contract-git-flow.md → ## Safety rails'
 GOVERNED_GIT_SUBCOMMANDS = frozenset({
     'add', 'stage', 'commit', 'push', 'reset', 'clean', 'branch', 'update-ref',
     'checkout', 'switch', 'rebase', 'merge', 'pull'})
+# Programs that deploy or reach databases. A project with a production scope checks them; the
+# entrypoint forwards the same names.
+PRODUCTION_PROGRAMS = frozenset({
+    'alembic', 'flyctl', 'heroku', 'kubectl', 'mongosh', 'mysql', 'neonctl', 'netlify', 'pg_restore',
+    'prisma', 'psql', 'railway', 'redis-cli', 'supabase', 'terraform', 'vercel', 'wrangler'})
 GOVERNED_GH_COMMANDS = frozenset({('pr', 'merge'), ('api',)})
 
 # Git ignores an alias whose name is a builtin, so only other names are looked up.
@@ -200,6 +205,7 @@ class Context:
     cwd: str
     roots: tuple[str, ...]
     environ: Mapping[str, str]
+    command: str = ''
 
 
 @dataclass(frozen=True)
@@ -212,7 +218,9 @@ class GitLayout:
 
 @dataclass(frozen=True)
 class Invocation:
-    """One resolved git or gh simple command inside a registered work tree."""
+    """One resolved git or gh simple command inside a registered work tree. ``pending`` marks
+    an earlier write in the same command; ``state_changed`` marks one that also makes the
+    repository state unusable for the decision."""
     program: str
     words: tuple[Word, ...]
     directory: str
@@ -224,6 +232,7 @@ class Invocation:
     stdin: Word | None = None
     alias: bool = False
     state_changed: bool = False
+    pending: bool = False
 
     @property
     def layout(self: Invocation) -> GitLayout:
@@ -1153,6 +1162,7 @@ class Walker:
         self.items: list[Found | Opaque] = []
         self.anchors: list[str] = [cwd]
         self.changed = False
+        self.programs: list[tuple[str, ...]] = []
 
     def walk_script(self: Walker, script: Script, scope: Scope) -> None:
         for pipeline in script.pipelines:
@@ -1216,6 +1226,7 @@ class Walker:
 
     def dispatch(self: Walker, command: Command, scope: Scope) -> None:
         name, base, arguments = command.name, command.base, command.words[1:]
+        self.programs.append(tuple(word.text for word in command.words))
         if base in ('git', 'gh'):
             self.invocation(command, scope)
         elif base == CAPTURE_WRAPPER:
@@ -1702,16 +1713,21 @@ def git_environment(environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def read_git(arguments: Sequence[str], directory: str, environ: Mapping[str, str]) -> GitRead:
-    """Run one read-only git command; the whole process group is killed on timeout."""
-    process = subprocess.Popen(['git', '-c', 'core.fsmonitor=false', *arguments], cwd=directory,
-                               env=git_environment(environ), stdin=subprocess.DEVNULL,
+    """Run one read-only git command."""
+    return run_read(['git', '-c', 'core.fsmonitor=false', *arguments], directory, git_environment(environ),
+                    GIT_READ_SECONDS)
+
+
+def run_read(words: Sequence[str], directory: str, environment: Mapping[str, str], seconds: float) -> GitRead:
+    """Run one read-only command; the whole process group is killed on timeout."""
+    process = subprocess.Popen(list(words), cwd=directory, env=environment, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                start_new_session=True)
     try:
-        output, _ = process.communicate(timeout=GIT_READ_SECONDS)
+        output, _ = process.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
         stop_process_group(process)
-        raise GitReadTimeout(' '.join(arguments)) from None
+        raise GitReadTimeout(' '.join(words)) from None
     except BaseException:  # the wall-clock budget or any failure must not leave the read running
         stop_process_group(process)
         raise
@@ -1751,13 +1767,14 @@ def is_alias(name: str, directory: str, environ: Mapping[str, str]) -> bool:
 
 def resolve(command: str, context: Context) -> Resolution:
     """Parse the command and resolve every git/gh invocation inside registered work trees."""
-    registered = project_for(context.cwd, context.roots) is not None
+    registered = in_project(context.cwd, context)
     budget = Budget()
     try:
         walker = Walker(budget, context.cwd)
         walker.walk_script(parse_script(command, budget), Scope(context.cwd, context.cwd, context.cwd))
     except ParseError:
-        return Resolution((), denial('unsupported-form') if registered else NOT_APPLICABLE)
+        relaxed = registered and tolerated((context.cwd,), context)
+        return Resolution((), denial('unsupported-form') if registered and not relaxed else NOT_APPLICABLE)
     except LimitExceeded:
         return Resolution((), denial('limit-exceeded') if registered else NOT_APPLICABLE)
     try:
@@ -1773,7 +1790,7 @@ def resolve_items(items: Sequence[Found | Opaque], context: Context) -> Resoluti
     denials: list[Decision] = []
     for item in items:
         if isinstance(item, Opaque):
-            if anchored(item.anchors, context):
+            if anchored(item.anchors, context) and not tolerated(item.anchors, context):
                 denials.append(denial('unsupported-form'))
             continue
         result = resolve_found(item, context)
@@ -1797,6 +1814,9 @@ def resolve_found(found: Found, context: Context) -> Invocation | Decision | Non
         targets = (*found.anchors, directory, *redirect_targets(draft), *environment_targets(draft))
         verify = needs_verification(draft) and anchored(targets, context)
         return denial('unsupported-form') if verify else None
+    if project is None and needs_verification(draft) and worktree_scope(directory, context) is not None:
+        project = directory
+        draft = replace(draft, project=directory)
     if project is None:
         return redirected(draft, found, context)
     if not os.path.isdir(directory):
@@ -1810,7 +1830,7 @@ def resolve_found(found: Found, context: Context) -> Invocation | Decision | Non
     alias = (subcommand is not None and not draft.words[draft.layout.index or 0].dynamic
              and subcommand not in GIT_BUILTINS and is_alias(subcommand, directory, context.environ))
     return replace(draft, repository=location[0], common_dir=location[1], alias=alias,
-                   state_changed=found.changed)
+                   state_changed=found.changed and not settled(directory, context), pending=found.changed)
 
 
 # ── Rules ──────────────────────────────────────────────────────────────
@@ -1925,7 +1945,8 @@ def path_kind(operand: str, directory: str) -> str:
 
 
 def literal_files(operands: Sequence[str], invocation: Invocation, context: Context) -> bool:
-    """Every operand exists as a file or symlink, or is a tracked path deleted from the work tree."""
+    """Every operand exists as a file or symlink, or is a tracked path deleted from the work
+    tree; an earlier part of the same command may still create a missing one."""
     missing: list[str] = []
     for operand in operands:
         kind = path_kind(operand, invocation.directory)
@@ -1933,7 +1954,7 @@ def literal_files(operands: Sequence[str], invocation: Invocation, context: Cont
             return False
         if kind == 'missing':
             missing.append(operand)
-    return not missing or tracked_paths(missing, invocation, context)
+    return not missing or invocation.pending or tracked_paths(missing, invocation, context)
 
 
 def tracked_paths(paths: Sequence[str], invocation: Invocation, context: Context) -> bool:
@@ -2074,6 +2095,8 @@ def check_rewrite_published(invocation: Invocation, context: Context) -> Decisio
         return None
     if state_changed(invocation):
         return denial('unsupported-form', 'R10')
+    if own_branch(current_branch(invocation, context), invocation, context):
+        return None
     result = read_git(['for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/remotes/'],
                       invocation.directory, context.environ)
     if result.returncode != 0:
@@ -2119,7 +2142,7 @@ def message_file(value: str, invocation: Invocation) -> str | None:
     if value == '-':
         stdin = invocation.stdin
         return None if stdin is None or stdin.dynamic else stdin.text
-    if state_changed(invocation):
+    if invocation.pending:
         return None
     return read_message_file(os.path.join(invocation.directory, value))
 
@@ -2187,7 +2210,11 @@ PARTIAL_PREFIXES = ('heads/', 'tags/')
 def protected_branches(remote: str | None, invocation: Invocation, context: Context) -> tuple[str, ...] | None:
     """Protected branch names and patterns for a target remote, or None when the remote's
     default branch is unknown. Without a remote only the fixed and configured entries apply.
-    Callers check state_changed(invocation) first."""
+    A project with a production scope protects only its production branches. Callers check
+    state_changed(invocation) first."""
+    scope = production_scope(invocation.directory, context.environ)
+    if scope is not None:
+        return scope.branches
     names: list[str] = []
     if remote is not None:
         default = remote_default_branch(remote, invocation, context)
@@ -2866,6 +2893,8 @@ def check_push_delete(view: PushView) -> Decision | None:
     """R15: --delete, an empty source, or --prune, which deletes remote refs."""
     flags = any(view.parsed.last(key) is True for key in ('delete', 'prune'))
     deletes = any(spec.deletion for spec in view.plan.refspecs)
+    if deletes and view.parsed.last('prune') is not True and own_destinations(view):
+        return None
     return asking('push-delete', 'R15') if (flags or deletes) and not finalization_push(view) else None
 
 
@@ -2878,13 +2907,15 @@ def check_push_protected(view: PushView) -> Decision | None:
 
 def check_push_force(view: PushView) -> Decision | None:
     """R17: --force, a '+' refspec, or --force-if-includes without any lease."""
+    if own_destinations(view):
+        return None
     includes = view.parsed.last('force-if-includes') is True and not view.parsed.every('force-with-lease')
     return asking('push-force', 'R17') if view.forced or includes else None
 
 
 def check_push_lease(view: PushView) -> Decision | None:
     """R18: a lease is accepted only when explicit for every destination and verified."""
-    if not view.parsed.every('force-with-lease'):
+    if not view.parsed.every('force-with-lease') or own_destinations(view):
         return None
     request = lease_request(view)
     if request is None:
@@ -3765,7 +3796,8 @@ def branch_reading(parsed: ParsedOptions, invocation: Invocation, context: Conte
     request = branch_deletion(parsed)
     if request is not None:
         allowed = excepted(request, invocation, context) or finalization_local(parsed, invocation, context)
-        return None if allowed else asking(BRANCH_DELETE, 'R22')
+        own = all(ref.startswith(REMOTE_PREFIX) or own_branch(ref, invocation, context) for ref in request.refs)
+        return None if allowed or own and scoped(invocation, context) else asking(BRANCH_DELETE, 'R22')
     if any(parsed.last(key) is True for key in ('move', 'M', 'copy', 'C')):
         refs = renamed_refs(parsed, invocation, context)
         return refs if isinstance(refs, Decision) else rewrite_decision(refs, invocation, context)
@@ -3829,7 +3861,8 @@ def update_ref_reading(parsed: ParsedOptions, invocation: Invocation, context: C
         return None
     expected = parsed.operands[1] if len(parsed.operands) > 1 else None
     request = DeletionRequest((target,), (expected,), False)
-    return None if excepted(request, invocation, context) else asking(BRANCH_DELETE, 'R23')
+    allowed = excepted(request, invocation, context) or own_branch(target, invocation, context)
+    return None if allowed else asking(BRANCH_DELETE, 'R23')
 
 
 def forced_creation(parsed: ParsedOptions, key: str) -> list[str]:
@@ -3856,6 +3889,8 @@ def rebase_reading(parsed: ParsedOptions, invocation: Invocation, context: Conte
     request = replay_request(parsed, invocation, context)
     if request is None:
         return denial(UNSUPPORTED, 'R26')
+    if scoped(invocation, context):
+        return scoped_rebase(parsed, request, invocation, context)
     verdict = REPLAY_VERIFIER(request, invocation, context)
     return None if verdict.verified else asking('rebase-outside-restack', 'R26', verdict.failure)
 
@@ -4016,12 +4051,15 @@ def graphql_decision(call: GhApiCall) -> Decision | None:
 
 
 def check_pr_merge(invocation: Invocation, context: Context) -> Decision | None:
-    """R29: merging a pull request always needs the owner."""
-    return asking(PR_MERGE, 'R29')
+    """R29: merging a pull request needs the owner, except into a development branch of a
+    project with a production scope."""
+    return scoped_pr_merge(invocation, context) if scoped(invocation, context) else asking(PR_MERGE, 'R29')
 
 
 def check_gh_api(invocation: Invocation, context: Context) -> Decision | None:
     """R30: a pull-request or branch merge endpoint, or a GraphQL merge mutation."""
+    if scoped(invocation, context):
+        return scoped_gh_api(invocation, context)
     call = parse_gh_api(invocation.argv)
     if call is None:
         return denial(UNSUPPORTED)
@@ -4031,6 +4069,439 @@ def check_gh_api(invocation: Invocation, context: Context) -> Decision | None:
     if any(GRAPHQL_ENDPOINT.fullmatch(path) for path in paths):
         return graphql_decision(call)
     return None
+
+
+# ── Production scope ───────────────────────────────────────────────────
+# A project opts in with `git config --local orchestrail.productionBranch <pattern>`, once per
+# pattern, or `none` when it has no production branch of its own. The strict rules then follow
+# the environment a command reaches: development branches are free, production asks, and
+# operations that lose shared history or uncommitted work still ask.
+
+PRODUCTION_DEFAULTS = ('prod', 'production', 'release/*')
+SHARED_DEFAULTS = ('main', 'master')
+NO_PRODUCTION_BRANCH = 'none'
+PRODUCTION_TARGET = 'production-target'
+GH_READ_SECONDS = 3.0
+PRODUCTION_WORD = re.compile(r'(?<![A-Za-z0-9_.-])(' + '|'.join(sorted(PRODUCTION_PROGRAMS)) + r')(?![A-Za-z0-9_.-])')
+GIT_RELEVANT = re.compile(r'(?<![A-Za-z0-9_.-])(git|gh)(?![A-Za-z0-9_.-])|capture-output\.sh')
+PRODUCTION_EVIDENCE = re.compile(r'(?i)(?<![a-z0-9])(prod|production)(?![a-z0-9])')
+REF_WORD = re.compile(r'[^\s"\'`;&|()<>=:$+,]+')
+REPOSITORY_SLUG = re.compile(r'[:/]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?')
+PULL_URL = re.compile(r'https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?')
+
+# Text that makes an unverifiable command able to publish, merge, or discard work.
+RISKY_WORDS = frozenset({'push', 'send-pack', 'http-push', 'merge', 'merges', 'update-ref', 'filter-branch',
+                         'eval', '--hard', 'mergepullrequest', 'enablepullrequestautomerge', 'mergebranch',
+                         'updateref', 'updaterefs', 'deleteref', 'createcommitonbranch'})
+TEXT_WORD = re.compile(r'[A-Za-z0-9_-]+')
+GIT_VALUE_OPTION = r'(?:-C|-c|-R|--repo|--git-dir|--work-tree)'
+RISKY_FORMS = tuple(re.compile(pattern) for pattern in (
+    r'\bgit\b[^;&|\n]*\sclean\b',
+    r'\bgit\b[^;&|\n]*\sbranch\b[^;&|\n]*\s-\w*D',
+    r'\bgit\b[^;&|\n]*\sadd\s+(?:-A|--all|\.)(?:\s|$)',
+    r'(?<![\w./-])(?:git|gh)(?:\s+' + GIT_VALUE_OPTION + r'\s+\S+|\s+(?!' + GIT_VALUE_OPTION
+    + r'\s)-\S+)*\s+["\']?[$`]',
+    r'\b(?:ba|z|da|k)?sh\s+-\w*c\s+["\']?[$`]',
+    r'\|\s*(?:\S*/)?(?:ba|z|da|k)?sh\b'))
+# A branch change whose destination the text does not name.
+UNNAMED_SWITCH = re.compile(r'\b(?:checkout|switch)\b[^;&|\n]*(?:[$`]|\s-(?=\s|$|[;&|])|@\{-)')
+
+
+@dataclass(frozen=True)
+class ProductionScope:
+    """The production branch patterns and extra production target names of one project."""
+    branches: tuple[str, ...]
+    targets: tuple[str, ...]
+
+
+def production_scope(directory: str, environ: Mapping[str, str]) -> ProductionScope | None:
+    """The scope the repository's own configuration records. Global configuration never opts a
+    project in, and a blank value keeps the strict rules."""
+    if not os.path.isdir(directory):
+        return None
+    listing = read_git(['config', '--local', '-z', '--list'], directory, environ)
+    if listing.returncode != 0:
+        return None
+    config = parse_config(listing.stdout)
+    recorded = config.get('orchestrail.productionbranch', ())
+    if not recorded or not all(value.strip() for value in recorded):
+        return None
+    shared = read_git(['config', '--get-all', 'orchestrail.protectedBranch'], directory, environ)
+    if shared.returncode not in (0, 1):
+        return None
+    named = [value for value in recorded if value != NO_PRODUCTION_BRANCH]
+    extra = [line for line in shared.stdout.split('\n') if line]
+    targets = tuple(value for value in config.get('orchestrail.productiontarget', ()) if value.strip())
+    return ProductionScope(tuple(dict.fromkeys([*PRODUCTION_DEFAULTS, *named, *extra])), targets)
+
+
+def scoped(invocation: Invocation, context: Context) -> bool:
+    return production_scope(invocation.directory, context.environ) is not None
+
+
+def worktree_scope(directory: str, context: Context) -> ProductionScope | None:
+    """The scope of a linked worktree that lies outside the registered root of its project."""
+    if not os.path.isdir(directory):
+        return None
+    location = read_repository(directory, context.environ)
+    if location is None or project_for(os.path.realpath(location[1]), context.roots) is None:
+        return None
+    return production_scope(directory, context.environ)
+
+
+def in_project(directory: str, context: Context) -> bool:
+    return project_for(directory, context.roots) is not None or worktree_scope(directory, context) is not None
+
+
+def names_production(text: str, scope: ProductionScope) -> bool:
+    """Whether any word of the text, or the branch part of a ref in it, is a production branch."""
+    for word in REF_WORD.findall(text):
+        parts = word.split('/')
+        if any(fnmatch.fnmatchcase('/'.join(parts[index:]), pattern)
+               for index in range(len(parts)) for pattern in scope.branches):
+            return True
+    return False
+
+
+def settled(directory: str, context: Context) -> bool:
+    """Repository reads stay usable after an earlier write in the same command when the project
+    has a production scope and the command neither names production nor hides a branch change."""
+    scope = production_scope(directory, context.environ)
+    if scope is None or UNNAMED_SWITCH.search(context.command):
+        return False
+    return not names_production(context.command, scope)
+
+
+def risky_text(text: str) -> bool:
+    """Whether a command the parser cannot verify may publish, merge or discard work."""
+    words = {word.lower() for word in TEXT_WORD.findall(text)}
+    if words & RISKY_WORDS or any(form.search(text) for form in RISKY_FORMS):
+        return True
+    return 'commit' in words and forbidden_message(text)
+
+
+def tolerated(anchors: Sequence[str], context: Context) -> bool:
+    """An unverifiable command passes when every project it may touch has a production scope and
+    its text holds nothing that could reach production or lose work."""
+    roots = {project_for(path, context.roots) for path in anchors} - {None}
+    if not roots and worktree_scope(context.cwd, context) is None:
+        return False
+    scopes = [production_scope(root, context.environ) for root in roots if root is not None]
+    return all(scope is not None for scope in scopes) and not risky_text(context.command)
+
+
+def own_branch(ref: str | None, invocation: Invocation, context: Context) -> bool:
+    """In a project with a production scope, a branch that is neither production nor shared. An
+    unknown remote default branch makes every branch shared."""
+    scope = production_scope(invocation.directory, context.environ)
+    if scope is None or not ref or not ref.startswith(BRANCH_PREFIX):
+        return False
+    remote = read_git(['config', '--get', 'remote.origin.url'], invocation.directory, context.environ)
+    default: str | None = None
+    if remote.returncode == 0:
+        default = remote_default_branch('origin', invocation, context)
+        if default is None:
+            return False
+    return not is_protected(ref, (*scope.branches, *SHARED_DEFAULTS, *([default] if default else [])))
+
+
+def own_destinations(view: PushView) -> bool:
+    refs = [spec.destination for spec in view.plan.refspecs]
+    return bool(refs) and all(own_branch(ref, view.invocation, view.context) for ref in refs)
+
+
+def scoped_rebase(parsed: ParsedOptions, request: ReplayRequest, invocation: Invocation,
+                  context: Context) -> Decision | None:
+    """R26: only a rebase of a production branch asks. The rebased branch is the second operand,
+    the branch of the stopped rebase, or the current one."""
+    command = parsed.last('exec')
+    if isinstance(command, str) and risky_text('git ' + command):
+        return denial(UNSUPPORTED, 'R26')
+    if request.action is not None:
+        branch = request.rebase_head
+    elif len(parsed.operands) > 1:
+        branch = BRANCH_PREFIX + parsed.operands[1].removeprefix(BRANCH_PREFIX)
+    else:
+        branch = current_branch(invocation, context)
+    patterns = local_protection(invocation, context, 'R26')
+    if isinstance(patterns, Decision):
+        return patterns
+    return asking('rebase-outside-restack', 'R26') if branch is None or is_protected(branch, patterns) else None
+
+
+def scoped_dynamic(invocation: Invocation, context: Context) -> Decision | None:
+    """For a governed command whose only unverifiable part is an argument: not_applicable lets the
+    remaining rules decide, None keeps the denial."""
+    layout = invocation.layout
+    fixed_words = (*invocation.environment, *invocation.words[:layout.globals_end])
+    if invocation.alias or layout.unknown or any(word.dynamic for word in fixed_words):
+        return None
+    if not invocation.governed or not scoped(invocation, context):
+        return None
+    if invocation.program == 'gh':
+        return NOT_APPLICABLE
+    if unsupported_global_options(invocation.words[:layout.globals_end]):
+        return None
+    if invocation.subcommand in ('merge', 'rebase'):
+        return NOT_APPLICABLE
+    if invocation.subcommand == 'pull':
+        return protected_head(invocation, context, 'R28') or ALLOW
+    if invocation.subcommand not in ('checkout', 'switch', 'branch'):
+        return None
+    forced = any(re.match(r'-\w*[BCfdDmM]|--(?:force|delete|move|copy)', word.text) for word in invocation.arguments)
+    return None if forced else ALLOW
+
+
+# Pull-request and API writes.
+
+PR_MERGE_OPTIONS = (
+    OptionSpec('body', 'b', 'required'), OptionSpec('body-file', 'F', 'required'),
+    OptionSpec('subject', 't', 'required'), OptionSpec('author-email', 'A', 'required'),
+    OptionSpec('match-head-commit', None, 'required'), OptionSpec('repo', 'R', 'required'),
+    OptionSpec('merge', 'm'), OptionSpec('squash', 's'), OptionSpec('rebase', 'r'),
+    OptionSpec('delete-branch', 'd'), *flags('auto', 'admin', 'disable-auto', 'help'))
+
+
+def read_pull(selector: str | None, invocation: Invocation, context: Context) -> tuple[str, str] | None:
+    """The base and head branch GitHub reports for a pull request; None when it cannot be read.
+    This is the only network read, made only to decide a merge in a scoped project."""
+    environment = dict(git_environment(context.environ), GH_PROMPT_DISABLED='1', GH_NO_UPDATE_NOTIFIER='1')
+    words = ['gh', 'pr', 'view', *([selector] if selector else []), '--json', 'baseRefName,headRefName']
+    try:
+        result = run_read(words, invocation.directory, environment, GH_READ_SECONDS)
+        document = json.loads(result.stdout) if result.returncode == 0 else None
+    except (GitReadTimeout, OSError, ValueError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    base, head = document.get('baseRefName'), document.get('headRefName')
+    return (base, head) if isinstance(base, str) and base and isinstance(head, str) and head else None
+
+
+def own_repository(slug: str, invocation: Invocation, context: Context) -> bool:
+    """Whether owner/name is the repository origin points to."""
+    result = read_git(['config', '--get', 'remote.origin.url'], invocation.directory, context.environ)
+    match = REPOSITORY_SLUG.search(result.stdout.strip())
+    while match is not None and match.end() != len(result.stdout.strip()):
+        match = REPOSITORY_SLUG.search(result.stdout.strip(), match.start() + 1)
+    return match is not None and match[1].casefold() == slug.casefold()
+
+
+def merge_decision(selector: str | None, deletes_head: bool, rule: str, invocation: Invocation,
+                   context: Context) -> Decision | None:
+    """A merge passes only when GitHub confirms a base outside production."""
+    scope = production_scope(invocation.directory, context.environ)
+    pull = None if scope is None or state_changed(invocation) else read_pull(selector, invocation, context)
+    if scope is None or pull is None or is_protected(BRANCH_PREFIX + pull[0], scope.branches):
+        return asking(PR_MERGE, rule)
+    if deletes_head and not own_branch(BRANCH_PREFIX + pull[1], invocation, context):
+        return asking(PR_MERGE, rule)
+    return None
+
+
+def scoped_pr_merge(invocation: Invocation, context: Context) -> Decision | None:
+    parsed = parse_options([word.text for word in invocation.words], PR_MERGE_OPTIONS)
+    if parsed.error or parsed.last('admin') is True or len(parsed.operands) > 3:
+        return asking(PR_MERGE, 'R29')
+    if parsed.last('disable-auto') is True or parsed.last('help') is True:
+        return None
+    selector = parsed.operands[2] if len(parsed.operands) == 3 else None
+    if selector is not None and any(word.dynamic and word.text == selector for word in invocation.words):
+        return denial(UNSUPPORTED, 'R29')
+    url = PULL_URL.fullmatch(selector) if selector else None
+    if selector and '://' in selector and url is None:
+        return asking(PR_MERGE, 'R29')
+    slugs = [value for value in (parsed.last('repo'), url[1] if url else None) if isinstance(value, str)]
+    redirecting = any(name in ('GH_REPO', 'GH_HOST') for name in invocation.assignments)
+    if redirecting or not all(own_repository(slug, invocation, context) for slug in slugs):
+        return asking(PR_MERGE, 'R29')
+    return merge_decision(url[2] if url else selector, parsed.last('delete-branch') is True, 'R29',
+                          invocation, context)
+
+
+def unquoted(text: str) -> str:
+    return text.replace('"', '').replace("'", '')
+
+
+def dynamic_text(text: str) -> bool:
+    return '$' in text or '`' in text
+
+
+def scoped_gh_api(invocation: Invocation, context: Context) -> Decision | None:
+    """R30 and R32: reads pass; a write is decided by the endpoint and the branch it changes."""
+    if any(word.dynamic and word.text.startswith(('$', '`')) for word in invocation.arguments):
+        return denial(UNSUPPORTED, 'R30')
+    call = parse_gh_api(invocation.argv)
+    if call is None:
+        return denial(UNSUPPORTED)
+    values = dict(call.values)
+    sends = any(name in ('field', 'raw-field', 'input') for name in values)
+    method = unquoted(values.get('method', 'POST' if sends else 'GET')).upper()
+    decisions = []
+    for endpoint in call.endpoints:
+        path = api_path(unquoted(endpoint))
+        if GRAPHQL_ENDPOINT.fullmatch(path):
+            decisions.append(scoped_graphql(call, invocation, context))
+        elif method not in ('GET', 'HEAD'):
+            decisions.append(api_write(path, call, invocation, context))
+    found = [decision for decision in decisions if decision is not None]
+    return combine(found) if found else None
+
+
+def api_fields(call: GhApiCall) -> dict[str, str]:
+    pairs = [unquoted(value).partition('=') for name, value in call.values if name in ('field', 'raw-field')]
+    return {key: value for key, _, value in pairs}
+
+
+def scoped_graphql(call: GhApiCall, invocation: Invocation, context: Context) -> Decision | None:
+    query = api_fields(call).get('query', '')
+    if query.startswith(('$', '`', '@')):
+        return denial(UNSUPPORTED, 'R30')
+    decision = graphql_decision(call)
+    if decision is not None:
+        return decision
+    names = {name.lower() for name in GRAPHQL_NAME.findall(GRAPHQL_INERT_TEXT.sub(' ', query))}
+    writes = names & {'updateref', 'updaterefs', 'createref', 'deleteref', 'createcommitonbranch'}
+    return asking(PRODUCTION_TARGET, 'R32') if writes else None
+
+
+def api_write(path: str, call: GhApiCall, invocation: Invocation, context: Context) -> Decision | None:
+    """One write to a REST path; branch names keep the case the path was normalized to."""
+    parts = path.strip('/').split('/')
+    fields = api_fields(call)
+    if dynamic_text(parts[-1]) and (len(parts) < 2 or parts[-2] not in ('issues', 'pulls', 'comments', 'reviews')):
+        return denial(UNSUPPORTED, 'R30')
+    tail = parts[3:]
+    guards = {'protection', 'rulesets', 'deployments', 'environments', 'secrets', 'variables'}
+    if dynamic_text('/'.join(parts[:3])):
+        # An expansion may hold owner/name, so the segment positions are unknown.
+        if parts[-1] in ('merge', 'merges'):
+            return asking(PR_MERGE, 'R30')
+        return asking(PRODUCTION_TARGET, 'R32') if (guards | {'git', 'contents'}) & set(parts) else None
+    if len(tail) == 3 and tail[0] == 'pulls' and tail[2] == 'merge':
+        if not tail[1].isdigit():
+            return denial(UNSUPPORTED, 'R30')
+        if not own_api_repository(parts, invocation, context):
+            return asking(PR_MERGE, 'R30')
+        return merge_decision(tail[1], False, 'R30', invocation, context)
+    if tail == ['merges']:
+        return None if api_branch(fields.get('base'), parts, invocation, context) else asking(PR_MERGE, 'R30')
+    if tail[:2] in (['git', 'refs'], ['git', 'ref']):
+        return api_ref_write('/'.join(tail[2:]), fields, parts, invocation, context)
+    if tail[:1] == ['contents']:
+        allowed = api_branch(fields.get('branch'), parts, invocation, context)
+        return None if allowed else asking(PRODUCTION_TARGET, 'R32')
+    return asking(PRODUCTION_TARGET, 'R32') if guards & set(tail) else None
+
+
+def own_api_repository(parts: Sequence[str], invocation: Invocation, context: Context) -> bool:
+    slug = '/'.join(parts[1:3])
+    return parts[:1] == ['repos'] and (slug == '{owner}/{repo}' or own_repository(slug, invocation, context))
+
+
+def api_branch(name: str | None, parts: Sequence[str], invocation: Invocation, context: Context) -> bool:
+    """A literal branch of this repository outside production; a missing name is not verified."""
+    scope = production_scope(invocation.directory, context.environ)
+    if scope is None or not name or dynamic_text(name) or name.startswith('@'):
+        return False
+    ref = BRANCH_PREFIX + name.removeprefix(BRANCH_PREFIX)
+    return not is_protected(ref, scope.branches) and own_api_repository(parts, invocation, context)
+
+
+def api_ref_write(name: str, fields: Mapping[str, str], parts: Sequence[str], invocation: Invocation,
+                  context: Context) -> Decision | None:
+    """Creating a branch outside production, or changing the caller's own branch, passes."""
+    scope = production_scope(invocation.directory, context.environ)
+    lowered = [pattern.lower() for pattern in scope.branches] if scope is not None else ['*']
+    if name.startswith('heads/'):
+        # The normalized path is lower case, so the production patterns are compared that way too.
+        allowed = (not is_protected('refs/' + name, lowered) and own_api_repository(parts, invocation, context)
+                   and own_branch('refs/' + name, invocation, context))
+    else:
+        ref = fields.get('ref', '')
+        allowed = not name and ref.startswith(BRANCH_PREFIX) and api_branch(ref, parts, invocation, context)
+    return None if allowed else asking(PRODUCTION_TARGET, 'R32')
+
+
+# Deployments and databases.
+
+RUNNERS = frozenset({'npx', 'pnpm', 'npm', 'yarn', 'bunx', 'bun', 'uv', 'uvx', 'poetry', 'pipx', 'python',
+                     'python3', 'sudo', 'doppler', 'dotenv', 'op', 'mise', 'xargs', 'docker'})
+RESERVED_PREFIXES = RESERVED_WORDS | {'!', '{'}
+SEGMENT_BREAK = re.compile(r'&&|\|\||[;|\n(){}]')
+# Verbs that only read; for railway every other verb changes or enters the linked environment.
+READ_VERBS: dict[str, frozenset[str]] = {
+    'alembic': frozenset({'current', 'history', 'heads', 'show', 'check', 'branches', 'revision'}),
+    'railway': frozenset({'status', 'logs', 'list', 'whoami', 'link', 'unlink', 'login', 'logout', 'init', 'open',
+                          'docs', 'help', 'completion', 'upgrade', 'variables', 'domain'}),
+    'vercel': frozenset({'ls', 'list', 'logs', 'inspect', 'whoami', 'login', 'logout', 'link', 'help', 'build',
+                         'dev', 'pull'}),
+    'kubectl': frozenset({'get', 'describe', 'logs', 'version', 'explain', 'top', 'config', 'diff'}),
+    'terraform': frozenset({'plan', 'validate', 'fmt', 'show', 'output', 'version', 'init', 'providers', 'graph'}),
+}
+PROMOTING_VERBS = {'vercel': frozenset({'promote', 'rollback'}), 'terraform': frozenset({'apply', 'destroy'})}
+VARIABLE_WRITES = ('--set', '--remove', '--unset')
+
+
+def program_words(words: Sequence[str]) -> tuple[str, ...]:
+    """The deployment or database program and its arguments, found directly or behind a runner."""
+    for index, word in enumerate(words):
+        base = unquoted(word).rsplit('/', 1)[-1]
+        if base in PRODUCTION_PROGRAMS:
+            return (base, *words[index + 1:])
+        if index == 0 and base not in RUNNERS:
+            return ()
+    return ()
+
+
+def text_commands(text: str) -> list[tuple[str, ...]]:
+    """Simple commands of a text the parser rejects, split at separators only."""
+    commands = []
+    for segment in SEGMENT_BREAK.split(text):
+        words = segment.split()
+        while words and (words[0] in RESERVED_PREFIXES or ASSIGNMENT.match(words[0])):
+            words.pop(0)
+        if words:
+            commands.append(tuple(words))
+    return commands
+
+
+def reaches_production(words: Sequence[str], scope: ProductionScope, command: str) -> bool:
+    """Whether one deployment or database program may change production."""
+    program, arguments = words[0], [unquoted(word) for word in words[1:]]
+    if '--help' in arguments or '--version' in arguments:
+        return False
+    verb = next((word for word in arguments if not word.startswith('-')), '')
+    writes = any(word.startswith(VARIABLE_WRITES) for word in arguments)
+    if verb in READ_VERBS.get(program, frozenset()) and not writes:
+        return False
+    if verb in PROMOTING_VERBS.get(program, frozenset()):
+        return True
+    evidence = PRODUCTION_EVIDENCE.search(command) is not None or any(target in command for target in scope.targets)
+    if program == 'railway' and verb:
+        named = any(re.match(r'(-e|--environment)(=|$)', word) for word in arguments)
+        return evidence or not named
+    return evidence
+
+
+def production_decision(context: Context) -> Decision:
+    """R32: ask before a deployment or database command that may reach production."""
+    if not PRODUCTION_WORD.search(context.command) or not in_project(context.cwd, context):
+        return NOT_APPLICABLE
+    scope = production_scope(context.cwd, context.environ)
+    if scope is None:
+        return NOT_APPLICABLE
+    try:
+        walker = Walker(Budget(), context.cwd)
+        walker.walk_script(parse_script(context.command, walker.budget), Scope(context.cwd, context.cwd, context.cwd))
+        commands: Sequence[tuple[str, ...]] = walker.programs
+    except (ParseError, LimitExceeded):
+        commands = text_commands(context.command)
+    for words in commands:
+        found = program_words(words)
+        if found and reaches_production(found, scope, context.command):
+            return replace(asking(PRODUCTION_TARGET, 'R32'), summary=f'{found[0]} command that may reach production')
+    return NOT_APPLICABLE
 
 
 STAGING_RULES: tuple[Rule, ...] = (check_staging_options, check_blanket_staging, check_staging_not_file,
@@ -4178,7 +4649,11 @@ def evaluate_invocation(invocation: Invocation, context: Context) -> Decision:
         return NOT_APPLICABLE
     finding = check_opaque_invocation(invocation)
     if finding is not None:
-        return finding
+        relaxed = scoped_dynamic(invocation, context) if finding.reason_code == UNSUPPORTED else None
+        if relaxed is None:
+            return finding
+        if relaxed.decision != 'not_applicable':
+            return relaxed
     key = rule_key(invocation)
     if key is None:
         return NOT_APPLICABLE
@@ -4211,11 +4686,15 @@ def decide_event(event: object, environ: Mapping[str, str]) -> Decision:
         return NOT_APPLICABLE
     if len(request.command.encode('utf-8', 'surrogatepass')) > MAX_COMMAND_BYTES:
         return denial('limit-exceeded') if project_for(request.cwd, roots) is not None else NOT_APPLICABLE
-    context = Context(request.cwd, roots, environ)
+    context = Context(request.cwd, roots, environ, request.command)
+    production = production_decision(context)
+    if PRODUCTION_WORD.search(request.command) and not GIT_RELEVANT.search(request.command):
+        return production
     resolution = resolve(request.command, context)
     if resolution.decision is not None:
-        return resolution.decision
-    return combine(described(evaluate_invocation(item, context), item) for item in resolution.invocations)
+        return combine([production, resolution.decision])
+    return combine([production, *(described(evaluate_invocation(item, context), item)
+                                  for item in resolution.invocations)])
 
 
 def described(decision: Decision, invocation: Invocation) -> Decision:
@@ -4293,6 +4772,7 @@ NEXT_STEPS: dict[str, str] = {
     'protected-ref-rewrite': 'work on a feature branch; rewriting a protected branch needs the owner to approve',
     'rebase-outside-restack': 'run the exact replay the restack journal records, or let the owner approve this rebase',
     'merge-into-protected': 'merge through a pull request; merging into a protected branch needs the owner',
+    'production-target': 'use a development target; a change that may reach production needs the owner to approve',
     'pr-merge': 'leave the pull request open unless the owner approves merging it',
     'opaque-environment': 'drop GIT_*, HOME, XDG_CONFIG_HOME and PATH settings and run git in the project directly',
     'unsupported-form': 'rewrite the command as plain git or gh invocations without eval, loops, variables or wrappers',

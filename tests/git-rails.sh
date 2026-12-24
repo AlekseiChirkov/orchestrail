@@ -1751,6 +1751,10 @@ class PushFixture(RailsFixture):
         self.git(self.project, 'tag', 'v1')
         self.add_remote('origin', ('main', 'feat/x', 'develop'), 'main')
 
+    def setup_push_scoped(self) -> None:
+        self.setup_push_feature()
+        self.set_config('orchestrail.productionBranch', 'none')
+
     def setup_push_feature(self) -> None:
         self.setup_push()
         self.git(self.project, 'switch', '-q', 'feat/x')
@@ -4498,7 +4502,8 @@ SPEC_REASON_CODES = (
     'push-target-unknown', 'default-branch-unknown', 'push-bulk-or-tags', 'push-delete',
     'push-protected-target', 'push-force', 'push-lease-unverified', 'reset-hard', 'clean',
     'branch-delete', 'protected-ref-rewrite', 'rebase-outside-restack', 'merge-into-protected',
-    'pr-merge', 'opaque-environment', 'unsupported-form', 'malformed-input', 'registry-error',
+    'pr-merge', 'production-target', 'opaque-environment', 'unsupported-form', 'malformed-input',
+    'registry-error',
     'runtime-unavailable', 'limit-exceeded', 'internal-error', 'owner-approval-unavailable')
 TOOLS: dict[str, str] = {}
 
@@ -4924,6 +4929,7 @@ REASON_CASES: tuple[ReasonCase, ...] = (
     ReasonCase('rebase-outside-restack', 'git rebase main', 'ask', 'R26', failure='journal-missing'),
     ReasonCase('merge-into-protected', 'git merge feat/x', 'ask', 'R27', setup='push'),
     ReasonCase('pr-merge', 'gh pr merge 1', 'ask', 'R29'),
+    ReasonCase('production-target', 'railway up', 'ask', 'R32', setup='push-scoped'),
     ReasonCase('opaque-environment', 'GIT_DIR=x git commit -m ok', 'deny', 'R31'),
     ReasonCase('unsupported-form', 'eval "git push"', 'deny'),
     ReasonCase('malformed-input', 'git push', 'deny', raw=b'{"tool_input": {"command": "git push"'),
@@ -4958,7 +4964,7 @@ class EntrypointDiagnostics(EntrypointFixture):
 
     def test_every_reason_code_has_a_next_step_and_an_end_to_end_case(self) -> None:
         table = self.api('NEXT_STEPS')
-        self.assertEqual(len(SPEC_REASON_CODES), 29)
+        self.assertEqual(len(SPEC_REASON_CODES), 30)
         self.assertEqual(sorted(table), sorted(SPEC_REASON_CODES))
         self.assertEqual(sorted(case.reason for case in REASON_CASES), sorted(SPEC_REASON_CODES))
         for reason, text in table.items():
@@ -5315,6 +5321,246 @@ class CoreEntryPoint(RailsFixture):
 
 
 CLASSES = (*CLASSES, EntrypointDegradedEnvironment, CoreEntryPoint)
+
+
+# ── Production scope: strict checks only where production is reachable ──
+
+@dataclass(frozen=True)
+class ScopeCase:
+    """One decision in a project that records its production branches. Repeated values of
+    ``production`` configure the scope; an empty tuple leaves the project unscoped."""
+    name: str
+    command: str
+    decision: str
+    reason: str | None = None
+    rule: str | None = None
+    setup: str = 'push-feature'
+    production: tuple[str, ...] = ('none',)
+    targets: tuple[str, ...] = ()
+    cwd: str = 'project'
+
+
+LOOP_READ = 'for b in feat/x feat/y; do git log -1 $b; done'
+SCOPE_CASES: tuple[ScopeCase, ...] = (
+    # Pull requests, comments and pushes outside production need no approval.
+    ScopeCase('push_to_development_default_branch', 'git push origin main', 'allow', setup='push'),
+    ScopeCase('push_head_from_feature', 'git push -u origin HEAD', 'allow'),
+    ScopeCase('push_after_commit_in_one_command',
+              'git add a.txt && git commit -m ok && git push origin feat/x', 'allow'),
+    ScopeCase('force_push_own_branch', 'git push --force origin feat/x', 'allow'),
+    ScopeCase('lease_push_own_branch', 'git push --force-with-lease origin feat/x', 'allow'),
+    ScopeCase('delete_own_remote_branch', 'git push origin --delete feat/y', 'allow'),
+    ScopeCase('pr_create', 'gh pr create --base main --title x --body "$BODY"', 'not_applicable'),
+    ScopeCase('comment_with_dynamic_body', 'gh api repos/o/r/issues/5/comments -f body="$BODY"', 'allow'),
+    ScopeCase('comment_with_dynamic_repository', 'gh api "repos/$R/pulls/5/comments" -f body=hi', 'allow'),
+    ScopeCase('api_read_with_dynamic_endpoint', 'gh api "repos/o/r/commits/$SHA/status"', 'allow'),
+    ScopeCase('api_issue_edit_with_dynamic_number', 'gh api -X PATCH "repos/o/r/issues/$N" -f title=x', 'allow'),
+    # Merging depends on the pull request's base branch.
+    ScopeCase('pr_merge_into_development', 'gh pr merge 5 --squash', 'allow'),
+    ScopeCase('pr_merge_with_dynamic_body', 'gh pr merge 5 --squash --body "$BODY"', 'allow'),
+    ScopeCase('pr_merge_into_production_asks', 'gh pr merge 6 --squash', 'ask', 'pr-merge', 'R29'),
+    ScopeCase('pr_merge_with_unknown_base_asks', 'gh pr merge 7 --squash', 'ask', 'pr-merge', 'R29'),
+    ScopeCase('pr_merge_into_configured_production_asks', 'gh pr merge 5', 'ask', 'pr-merge', 'R29',
+              production=('main',)),
+    ScopeCase('pr_merge_admin_asks', 'gh pr merge 5 --admin', 'ask', 'pr-merge', 'R29'),
+    ScopeCase('pr_merge_deleting_a_shared_head_asks', 'gh pr merge 8 --merge -d', 'ask', 'pr-merge', 'R29'),
+    ScopeCase('pr_merge_keeping_a_shared_head', 'gh pr merge 8 --merge', 'allow'),
+    ScopeCase('pr_merge_in_another_repository_asks', 'gh pr merge 5 -R other/repo', 'ask', 'pr-merge', 'R29'),
+    ScopeCase('pr_merge_by_foreign_url_asks', 'gh pr merge https://github.com/other/repo/pull/5', 'ask',
+              'pr-merge', 'R29'),
+    ScopeCase('pr_merge_with_dynamic_selector_is_unsupported', 'gh pr merge "$N"', 'deny', 'unsupported-form'),
+    ScopeCase('pr_merge_after_retargeting_to_production_asks',
+              'gh pr edit 5 --base prod && gh pr merge 5', 'ask', 'pr-merge', 'R29'),
+    ScopeCase('api_merge_into_development', 'gh api -X PUT repos/o/r/pulls/5/merge', 'allow'),
+    ScopeCase('api_merge_into_production_asks', 'gh api -X PUT repos/o/r/pulls/6/merge', 'ask', 'pr-merge', 'R30'),
+    ScopeCase('api_merge_in_another_repository_asks', 'gh api -X PUT repos/x/y/pulls/5/merge', 'ask', 'pr-merge',
+              'R30'),
+    ScopeCase('api_merge_with_dynamic_repository_asks', 'gh api -X PUT "repos/$R/pulls/5/merge"', 'ask', 'pr-merge',
+              'R30'),
+    ScopeCase('api_ref_write_with_dynamic_repository_asks',
+              'gh api -X PATCH "repos/$R/git/refs/heads/feat/x" -f sha=1', 'ask', 'production-target', 'R32'),
+    ScopeCase('api_merge_state_read', 'gh api repos/o/r/pulls/6/merge', 'allow'),
+    ScopeCase('api_branch_merge_into_production_asks', 'gh api repos/o/r/merges -f base=prod -f head=main', 'ask',
+              'pr-merge', 'R30'),
+    ScopeCase('api_branch_merge_into_development', 'gh api repos/o/r/merges -f base=main -f head=feat/x', 'allow'),
+    ScopeCase('api_ref_write_to_production_asks', 'gh api -X PATCH repos/o/r/git/refs/heads/prod -f sha=1', 'ask',
+              'production-target', 'R32'),
+    ScopeCase('api_ref_write_with_dynamic_name_is_unsupported',
+              'gh api -X PATCH "repos/o/r/git/refs/heads/$B" -f sha=1', 'deny', 'unsupported-form'),
+    ScopeCase('api_protection_change_asks', 'gh api -X DELETE repos/o/r/branches/main/protection', 'ask',
+              'production-target', 'R32'),
+    ScopeCase('graphql_comment', "gh api graphql -f query='mutation { addComment(input: {}) { x } }' -f b=\"$B\"",
+              'allow'),
+    ScopeCase('graphql_merge_asks', "gh api graphql -f query='mutation { mergePullRequest(input: {}) { x } }'",
+              'ask', 'pr-merge', 'R30'),
+    ScopeCase('graphql_dynamic_query_is_unsupported', 'gh api graphql -f query="$Q"', 'deny', 'unsupported-form'),
+    # Local work on development branches.
+    ScopeCase('merge_on_development', 'git merge feat/x', 'allow', setup='push'),
+    ScopeCase('switch_and_merge', 'git switch develop && git merge feat/x', 'allow'),
+    ScopeCase('rebase_feature', 'git rebase main', 'allow'),
+    ScopeCase('amend_published_feature', 'git commit --amend -m ok', 'allow'),
+    ScopeCase('delete_own_local_branch', 'git branch -D feat/y', 'allow'),
+    ScopeCase('checkout_dynamic_branch', 'git checkout "$B"', 'allow'),
+    ScopeCase('new_file_staged_in_one_command', 'touch new.txt && git add new.txt', 'allow'),
+    # Production stays strict.
+    ScopeCase('push_to_prod_asks', 'git push origin HEAD:prod', 'ask', 'push-protected-target', 'R16'),
+    ScopeCase('push_to_production_asks', 'git push origin feat/x:production', 'ask', 'push-protected-target', 'R16'),
+    ScopeCase('push_to_release_asks', 'git push origin feat/x:release/1', 'ask', 'push-protected-target', 'R16'),
+    ScopeCase('push_to_configured_production_asks', 'git push origin main', 'ask', 'push-protected-target', 'R16',
+              setup='push', production=('main',)),
+    ScopeCase('push_to_configured_pattern_asks', 'git push origin feat/x:live/eu', 'ask', 'push-protected-target',
+              'R16', production=('live/*',)),
+    ScopeCase('dynamic_push_target_is_unsupported', 'git push origin "$B"', 'deny', 'unsupported-form', 'R31'),
+    ScopeCase('switch_to_prod_and_push_is_denied', 'git switch prod && git push', 'deny', 'push-target-unknown',
+              'R12'),
+    ScopeCase('dynamic_switch_and_push_is_denied', 'git switch "$B" && git push', 'deny', 'push-target-unknown',
+              'R12'),
+    ScopeCase('merge_into_production_asks', 'git merge feat/x', 'ask', 'merge-into-protected', 'R27', setup='push',
+              production=('main',)),
+    ScopeCase('rebase_of_production_asks', 'git rebase feat/x', 'ask', 'rebase-outside-restack', 'R26', setup='push',
+              production=('main',)),
+    # Operations that lose work or shared history still ask.
+    ScopeCase('reset_hard_asks', 'git reset --hard', 'ask', 'reset-hard', 'R20'),
+    ScopeCase('clean_asks', 'git clean -fd', 'ask', 'clean', 'R21'),
+    ScopeCase('force_push_shared_branch_asks', 'git push --force origin main', 'ask', 'push-force', 'R17',
+              setup='push'),
+    ScopeCase('delete_shared_remote_branch_asks', 'git push origin --delete main', 'ask', 'push-delete', 'R15'),
+    ScopeCase('delete_shared_local_branch_asks', 'git branch -D main', 'ask', 'branch-delete', 'R22'),
+    ScopeCase('amend_published_shared_branch_asks', 'git commit --amend -m ok', 'ask', 'rewrite-published', 'R10',
+              setup='push'),
+    ScopeCase('tags_push_asks', 'git push --tags', 'ask', 'push-bulk-or-tags', 'R14'),
+    # Commit hygiene is not an environment check and stays.
+    ScopeCase('blanket_staging_is_denied', 'git add -A', 'deny', 'blanket-staging', 'R01'),
+    ScopeCase('forbidden_message_is_denied', "git commit -m ok -m 'Co-Authored-By: x <x@y>'", 'deny',
+              'commit-message-forbidden', 'R09'),
+    # Command forms: only those that may write to production are blocked.
+    ScopeCase('read_loop', LOOP_READ, 'not_applicable'),
+    ScopeCase('read_in_unknown_directory', 'cd "$D" && git status', 'not_applicable'),
+    ScopeCase('xargs_read', 'git branch | xargs -n1 git log -1', 'allow'),
+    ScopeCase('push_loop_is_unsupported', 'for b in a b; do git push origin $b; done', 'deny', 'unsupported-form'),
+    ScopeCase('merge_loop_is_unsupported', 'for n in 1 2; do gh pr merge $n; done', 'deny', 'unsupported-form'),
+    ScopeCase('eval_is_unsupported', 'eval "$X"; git status', 'deny', 'unsupported-form'),
+    ScopeCase('dynamic_subcommand_loop_is_unsupported', 'for c in a b; do git $c; done', 'deny', 'unsupported-form'),
+    ScopeCase('piped_shell_is_unsupported', 'echo git status | bash', 'deny', 'unsupported-form'),
+    ScopeCase('hard_reset_loop_is_unsupported', 'for d in a b; do git -C $d reset --hard; done', 'deny',
+              'unsupported-form'),
+    # Deployments and databases.
+    ScopeCase('railway_up_asks', 'railway up', 'ask', 'production-target', 'R32'),
+    ScopeCase('railway_up_in_named_development', 'railway up -e staging', 'not_applicable'),
+    ScopeCase('railway_logs', 'railway logs -e production', 'not_applicable'),
+    ScopeCase('railway_loop_asks', 'for s in web cron; do railway redeploy -s $s; done', 'ask', 'production-target',
+              'R32'),
+    ScopeCase('vercel_production_asks', 'npx vercel deploy --prod', 'ask', 'production-target', 'R32'),
+    ScopeCase('vercel_preview', 'npx vercel deploy', 'not_applicable'),
+    ScopeCase('psql_production_variable_asks', 'psql "$PROD_DATABASE_URL" -c "select 1"', 'ask', 'production-target',
+              'R32'),
+    ScopeCase('psql_local', 'psql -d local_dev -c "select 1"', 'not_applicable'),
+    ScopeCase('psql_configured_target_asks', 'psql postgresql://ep-cold-sun.example/db', 'ask', 'production-target',
+              'R32', targets=('ep-cold-sun',)),
+    ScopeCase('migration_with_production_variable_asks',
+              'export DATABASE_URL="$PROD_URL"; uv run alembic upgrade head', 'ask', 'production-target', 'R32'),
+    ScopeCase('migration_local', 'uv run alembic upgrade head', 'not_applicable'),
+    ScopeCase('search_text_is_not_a_deployment', "grep -rn 'railway up production' .", 'not_applicable'),
+    # A linked worktree outside the registered root follows its project.
+    ScopeCase('worktree_push_to_prod_asks', 'git push origin HEAD:prod', 'ask', 'push-protected-target', 'R16',
+              setup='push-worktree', cwd='tree'),
+    ScopeCase('worktree_push_to_feature', 'git push origin feat/y', 'allow', setup='push-worktree', cwd='tree'),
+    # Without the setting nothing changes.
+    ScopeCase('unscoped_push_to_main_asks', 'git push origin main', 'ask', 'push-protected-target', 'R16',
+              setup='push', production=()),
+    ScopeCase('unscoped_pr_merge_asks', 'gh pr merge 5', 'ask', 'pr-merge', 'R29', production=()),
+    ScopeCase('unscoped_read_loop_is_unsupported', LOOP_READ, 'deny', 'unsupported-form', production=()),
+    ScopeCase('unscoped_deployment_is_not_checked', 'railway up', 'not_applicable', production=()),
+    ScopeCase('unscoped_database_loop_is_not_checked', 'for i in 1 2; do psql -c "select $i"; done',
+              'not_applicable', production=()),
+    ScopeCase('blank_setting_keeps_the_strict_rules', 'git push origin main', 'ask', 'push-protected-target', 'R16',
+              setup='push', production=('',)),
+)
+
+
+class ScopeFixture(OperationFixture):
+    """A scoped project whose fake gh reports the base branch of a few pull requests."""
+
+    def location(self, key: str) -> str:
+        return str(self.world / 'tree') if key == 'tree' else super().location(key)
+
+    def setup_push_worktree(self) -> None:
+        self.setup_push_feature()
+        self.git(self.project, 'worktree', 'add', '-q', str(self.world / 'tree'), 'feat/y')
+
+    def install_gh(self) -> Path:
+        log = self.probe / 'gh.log'
+        gh = self.probe / 'bin/gh'
+        gh.write_text('#!/bin/bash\n'
+                      f'printf "%s\\n" "$*" >> {shlex.quote(str(log))}\n'
+                      'case "$*" in\n'
+                      '  "pr view 5 "*) echo \'{"baseRefName":"main","headRefName":"feat/x"}\' ;;\n'
+                      '  "pr view 6 "*) echo \'{"baseRefName":"prod","headRefName":"main"}\' ;;\n'
+                      '  "pr view 8 "*) echo \'{"baseRefName":"develop","headRefName":"main"}\' ;;\n'
+                      '  *) exit 1 ;;\n'
+                      'esac\n')
+        gh.chmod(0o755)
+        self.environ['PATH'] = f'{self.probe / "bin"}{os.pathsep}{self.environ["PATH"]}'
+        return log
+
+    def configure(self, production: tuple[str, ...], targets: tuple[str, ...] = ()) -> None:
+        self.git(self.project, 'config', 'remote.origin.url', 'git@github.com:o/r.git')
+        for value in production:
+            self.set_config('orchestrail.productionBranch', value)
+        for value in targets:
+            self.set_config('orchestrail.productionTarget', value)
+
+
+def scope_test(case: ScopeCase) -> Callable[[ScopeFixture], None]:
+    def test(self: ScopeFixture) -> None:
+        self.apply_setup(case.setup)
+        self.install_gh()
+        self.configure(case.production, case.targets)
+        result = self.decide(self.event(case.command, self.location(case.cwd)))
+        self.assertEqual(result[:2], (case.decision, case.reason), case.command)
+        if case.rule is not None:
+            self.assertEqual(result[2], case.rule, case.command)
+    return test
+
+
+class ScopeTable(ScopeFixture):
+    """Table-driven decisions of the production scope."""
+
+    def test_global_setting_does_not_relax_a_project(self) -> None:
+        self.apply_setup('push')
+        self.git(self.project, 'config', '--global', 'orchestrail.productionBranch', 'none')
+        self.assertEqual(self.decide(self.event('git push origin main', str(self.project)))[0], 'ask')
+
+    def test_base_branch_is_read_only_for_a_merge(self) -> None:
+        self.apply_setup('push-feature')
+        log = self.install_gh()
+        self.configure(('none',))
+        self.decide(self.event('git push origin feat/x; gh api repos/o/r/issues/5/comments -f body=x',
+                               str(self.project)))
+        self.assertFalse(log.exists(), 'only a merge decision may use the network')
+        self.decide(self.event('gh pr merge 5', str(self.project)))
+        self.assertEqual(log.read_text().splitlines(), ['pr view 5 --json baseRefName,headRefName'])
+
+    def test_hanging_base_read_asks(self) -> None:
+        self.apply_setup('push-feature')
+        self.install_gh()
+        (self.probe / 'bin/gh').write_text('#!/bin/bash\nexec sleep 30\n')
+        self.configure(('none',))
+        started = time.monotonic()
+        self.assertEqual(self.decide(self.event('gh pr merge 5', str(self.project)))[:2], ('ask', 'pr-merge'))
+        self.assertLess(time.monotonic() - started, 5.0)
+
+    def test_entrypoint_forwards_every_production_program(self) -> None:
+        text = (SOURCE / 'hooks/git-rails.sh').read_text(encoding='utf-8')
+        listed = [line.split("'")[1] for line in text.splitlines() if 'local production=' in line]
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(sorted(listed[0].split('|')), sorted(self.api('PRODUCTION_PROGRAMS')))
+
+
+for scope_case in SCOPE_CASES:
+    setattr(ScopeTable, 'test_scope_' + scope_case.name, scope_test(scope_case))
+
+CLASSES = (*CLASSES, ScopeTable)
 
 # The refspec, pull, configuration, redirect and forced-lease decisions also run end to end.
 RESOLUTION_GAP_THROUGH_HOOK = type('ResolutionGapTableThroughHook', (EntrypointChecks, ResolutionGapTable),

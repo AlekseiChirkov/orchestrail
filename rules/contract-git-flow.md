@@ -11,7 +11,7 @@ load: always
 
 Enforcement values for the safety rails: `hook: deny` | `hook: ask` | `hook: allow with restack journal` | `hook: allow with composite journal` | `text only`.
 
-Protected branches for the safety rails: the target remote's default branch, `main`, `master`, `release/*`, and `git config orchestrail.protectedBranch` patterns. `*` matches `/`. Local: `origin` or fixed/configured names. Unknown default: a rule that needs the protected set denies with `default-branch-unknown`; use `git remote set-head <remote> --auto`.
+Protected branches for the safety rails: the target remote's default branch, `main`, `master`, `release/*`, and `git config orchestrail.protectedBranch` patterns. `*` matches `/`. Local: `origin`, fixed/configured names. Unknown default: a rule that needs the protected set denies with `default-branch-unknown`; use `git remote set-head <remote> --auto`.
 
 | Operation | Policy | Enforcement |
 |---|---|---|
@@ -24,7 +24,7 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | Bulk/tag/delete push: `--all`, `--mirror`, `--tags`, `--follow-tags`, `--delete`, `:<branch>` | Owner approval | `hook: ask` |
 | Unresolved push remote/destination/default | **Forbidden** | `hook: deny` |
 | `git update-ref -d refs/heads/<child> <full-sha>` | `/spec-run` verified child | `hook: allow with composite journal` |
-| Branch deletion (otherwise forbidden): `git branch -d`/`-D`, `git update-ref -d`; gh: harness capability record | **owner approval required unless verified child cleanup or Finalization applies** | `hook: ask` |
+| Branch deletion (forbidden): `git branch -d`/`-D`, `git update-ref -d`; gh: harness capability record | **owner approval required unless verified child cleanup or Finalization applies** | `hook: ask` |
 | `gh pr merge`, `gh api` merge endpoints | **Forbidden** except `/deliver-spec` REST | `hook: ask` |
 | `git add -A`/`.`/`--all`, `git commit -a` | **Forbidden**; explicit paths only | `hook: deny` |
 | Directory/glob/pathspec-magic/missing-path/interactive staging | **Forbidden** | `hook: deny` |
@@ -40,8 +40,8 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | Other local rewrites of a pushed branch: `git reset --soft`/`--mixed`/`--keep`/`--merge` on any branch, protected ones included; unprotected `git branch -f <b> <rev>`, `git checkout -B <b> <rev>`, `switch -C`, `update-ref`, `git pull --rebase` | Only inside `/restack`; publication needs gated forced push | `text only` |
 | PRs/attribution | `--allow-pr`; no attribution | `text only` |
 
-The rules check no read-only or unlisted operation; the hook still denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable (harness capability record).
-`contract-git-enforcement → ## Enforcement scope`.
+The rules check no read-only or unlisted operation; the hook still denies any git or gh command it cannot verify and relevant commands while the project registry or the hook runtime is unusable; harness capability record.
+`contract-git-enforcement → ## Enforcement scope`; opt-in: `## Production scope`.
 
 ### Owner approval protocol
 
@@ -52,7 +52,7 @@ stop and report; do not retry or rephrase the command.
 On `owner-approval-unavailable`, stop; give the owner the explanation and the exact command.
 Owner: (`! <command>`) or gives other instructions.
 Never wrap or rephrase a denied command to evade the check.
-Fix `hook: deny`; never retry unchanged.
+Fix `hook: deny` before retrying.
 
 ## Finalization Git ownership
 

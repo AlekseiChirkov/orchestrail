@@ -28,6 +28,39 @@ It also denies every relevant command while the project registry or the hook run
 unusable. The harness capability record lists these and what the hook does not see.
 
 
+## Production scope
+
+A repository opts in with `git config --local orchestrail.productionBranch <pattern>`, once per
+pattern, or with `none` when it has no production branch of its own. Without the setting, with a
+blank value or with only a global value, the whole table applies unchanged.
+
+In an opted-in repository the production branches are `prod`, `production`, `release/*`, the
+recorded patterns and `orchestrail.protectedBranch`. They replace the protected set. The remote
+default branch, `main` and `master` stay shared branches.
+
+| Operation | Hook result |
+|---|---|
+| Open a pull request, comment or review | allowed |
+| Push, merge or rebase outside production | allowed |
+| `gh pr merge` or a REST merge, when GitHub reports a base outside production | allowed |
+| Merge with a production, unknown or foreign-repository base, or `--admin` | ask |
+| Force push, delete or amend the caller's own branch | allowed |
+| Force push, delete or amend a shared branch | ask |
+| Push, merge or rebase a production branch | ask |
+| Deployment, migration or database command that may reach production | ask |
+| API write to production or shared refs, protection, environments or secrets | ask |
+| `git reset --hard`, `git clean`, bulk and tag pushes | ask |
+| Unverifiable command that may publish, merge or discard work | deny |
+| Other unverifiable commands, such as read loops | allowed |
+
+Staging and commit-message rows keep their results. A row marked allowed here also lifts the
+table's Policy for work the owner asked for. It grants no unrequested merge and changes no workflow
+boundary: `/spec-run` still needs `--allow-pr` and never merges.
+
+`orchestrail.productionTarget` records extra text, such as a database host, that identifies
+production in a command. Text matching cannot recognise every production target. Keep production
+credentials away from the agent and protect production branches on the hosting service.
+
 **Backward compatibility.** The Policy column keeps its meaning for every workflow; the
 Enforcement column only records the hook's result. A reader that knows only the two-column
 table reads the Policy cell as before.
