@@ -1,0 +1,27 @@
+rules/contract-repair-loop.md
+  s_65cbc7822b0ec3::t_d615e6f08b5fb8 8,19,23
+scripts/README.md
+  s_65cbc7822b0ec3::t_2602c121b00e60 522-527,541,563
+scripts/repair-episode.py
+  s_65cbc7822b0ec3::t_a85e503fd4f69c 1650-1652,1768-1769,1847-1904,1910,2068,2167,2388-2390,2406-2432,2442-2443,2468-2470,2476,2492,2495-2503,2573-2582,2598-2599
+workflows/atomic-validation-check.md
+  s_65cbc7822b0ec3::t_7ac12695e6fe73 58-60
+workflows/atomic-validation-propose.md
+  s_65cbc7822b0ec3::t_59267e04d8f2e7 55-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3498bea13d74b566eea1797e905657cd76a3533d",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
