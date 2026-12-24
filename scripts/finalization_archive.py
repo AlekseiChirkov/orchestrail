@@ -307,17 +307,7 @@ def pointer_plans(root: Path, journal: dict, task_destination: Path, spec_destin
         else:
             after = relocated_document(path, path, before.decode(), root, original_task, task_destination, original_spec, spec_destination if move_spec else original_spec, current_index=True).encode()
         if after != before:
-            recovery_path = Path(journal['snapshot_path']) / 'current-links' / relative
-            # A failed plan can leave a verified earlier generation before intent publication.
-            if safe_path(recovery_path, root).is_file() and recovery_path.read_bytes() != before:
-                previous = digest(recovery_path.read_bytes())
-                accepted = journal.get('knowledge_changes', [])
-                history = journal.get('knowledge_change_history', [])
-                if (any(row['path'] == relative and row['after_sha256'] == previous
-                        for generation in history for row in generation)
-                        and any(row['path'] == relative and row['after_sha256'] == digest(before)
-                                for row in accepted)):
-                    recovery_path = Path(journal['snapshot_path']) / 'current-links' / digest(before) / relative
+            recovery_path = pointer_snapshot_path(root, journal, relative, before)
             copy_snapshot(path, recovery_path, root)
             result.append({'path': relative, 'before_sha256': digest(before), 'after_sha256': digest(after),
                            'after_text': after.decode(), 'snapshot': str(recovery_path)})
@@ -517,3 +507,20 @@ def apply_moving_links(root: Path, journal: dict, task: Path, spec: Path) -> Non
         require(digest(plan['after_text'].encode()) == plan['after_sha256'], 'journal-invalid', 'Moving link plan digest differs')
         if current != plan['after_sha256']:
             atomic_write(path, plan['after_text'].encode(), root)
+
+
+def pointer_snapshot_path(root: Path, journal: dict, relative: str, before: bytes) -> Path:
+    """Keep earlier accepted snapshots when an interrupted plan predates a new index."""
+    directory = Path(journal['snapshot_path']) / 'current-links'
+    original = safe_path(directory / relative, root)
+    if original.is_file():
+        previous = digest(original.read_bytes())
+        current = digest(before)
+        history = journal.get('knowledge_change_history', [])
+        accepted = journal.get('knowledge_changes', [])
+        if (previous != current
+                and any(row['path'] == relative and row['after_sha256'] == previous
+                        for generation in history for row in generation)
+                and any(row['path'] == relative and row['after_sha256'] == current for row in accepted)):
+            return directory / current / relative
+    return original
