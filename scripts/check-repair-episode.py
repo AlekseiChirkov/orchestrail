@@ -1796,7 +1796,138 @@ class TransactionTests(Driver):
         self.proof(bad=True)
         self.assertEqual(self.calls, [])
 
+    def test_plan_carry(self):
+        self.reserve_blocked_leaf()
+        plan_record = self.latest
+        response = self.invoke("dispatch", *self.attempt, "--worker-ref", "repair")
+        self.journal("dispatched", self.state.read_text() + response["line"] + "\n", output=response)
+        self.resume()
+        write(self.repo / "src/a.py", "def f(value=None): return 2\n")
+        checked = self.invoke("check", *self.attempt, "--stage", "green")
+        self.assertEqual(checked["stage_paths"], ["src/a.py"])
+        delta = dict(notes=[f"tdd: repair red — {AT} — T-01/F1 — failing-check → test fails",
+                            f"tdd: repair green — {AT} — T-01/F1"],
+                     last_action=f"repair {AT} complete — callable verified", target_files=["src/a.py", TEST])
+        state = self.state.read_text().replace("verification check NEEDS WORK", delta["last_action"])
+        state = state.replace("\n  branch:", "; " + "; ".join(delta["notes"]) + "\n  branch:")
+        self.journal("worker-green", state, worker_ref="repair", check=checked, leaf_delta=delta,
+                     contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()), sent_sha256=None)
+        write(self.state, state)
+        self.git("add", "--", "src/a.py", str(self.plan), str(self.state))
+        self.git("commit", "-qm", "fix: accept the optional input")
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.replace(self.commits, self.commits + ", " + self.candidate)
+        self.paths = {"state.md"}
+        self.proof()
+        self.assertEqual(self.plan.read_text().count("| T-01 | alpha | — | leaf | done |"), 1)
+        saved = plan_record.read_bytes()
+        invalid = json.loads(saved)
+        invalid["source"]["contract_sha256"] = digest(b"other")
+        write(plan_record, canonical(invalid))
+        self.proof(bad=True)
+        write(plan_record, saved)
+        self.gate("prepare-check", owner="ended")
+
+    def prepare_effort(self):
+        self.initial()
+        self.leaf = [*self.base_args, "--harness", "claude"]
+        self.config = ["--no-policy"]
+        self.resolve(self.ordinary)
+        classified = self.classify()
+        self.persist(self.task / classified["record_path"], classified["record"])
+        self.journal("classified", self.state.read_text() + classified["line"] + "\n", output=classified)
+        self.resume()
+        self.effort_lib = runpy.run_path(str(SCRIPTS / "check-effort-policy.py"))
+        self.resolver = self.effort_lib["Fixtures"](self.root)
+
+    def resolve_effort(self, n):
+        req = self.effort_lib["request"]()
+        req["dispatch"]["scope"] = "T-01"
+        if n > 1:
+            req["session"].update(parameter="absent", parameter_name=None, values=None)
+        self.resolver.write_request(req)
+        result = json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "effort-policy.py",
+                            *self.resolver.resolve, "--no-policy"], cwd=self.repo, env=self.env))
+        self.assertEqual(result["outcome"], "requested" if n == 1 else "not-requested")
+        row = self.effort_lib["dispatch_checks"]["decision"](result, n)
+        return dict(schema_version=1, request=req, decision=result, key=row.split()[1]), row
+
+    def effort_rejects(self, kind, state, source):
+        self.journal(kind, state, **source)
+        self.proof(bad=True)
+        self.latest.unlink()
+
+    def test_tracked_effort_binding(self):
+        self.prepare_effort()
+        self.gate("prepare-implementer")
+        env, row = self.resolve_effort(1)
+        state = self.state.read_text() + "\n## Effort Decisions\n" + row + "\n"
+        self.journal("effort-decision", state, prospective=AT, envelope=env, envelope_sha256=digest(canonical(env)))
+        write(self.state, state)
+        changed = dict(env, request=dict(env["request"], complexity=dict(quality_floor=3, hard_constraints=[])))
+        path = self.root / "different.json"
+        write(path, canonical(changed))
+        self.book("--effort", path, reason="effort-not-applied")
+        self.book(reason="effort-not-applied")
+        self.assertNotIn(" | reserved | ", self.state.read_text())
+
+    def test_tracked_effort_retry(self):
+        self.prepare_effort()
+        for n in (1, 2):
+            ident = EP + f".A{n}"
+            self.assertEqual(self.status("reserve-local")["next_attempt_id"], ident)
+            self.gate("prepare-implementer", attempt=ident)
+            env, row = self.resolve_effort(n)
+            source = dict(prospective=ident, envelope=env, envelope_sha256=digest(canonical(env)))
+            self.identity = None
+            state = self.state.read_text() + ("\n## Effort Decisions\n" if n == 1 else "") + row + "\n"
+            for bad in (dict(prospective=EP + ".A3"), dict(envelope_sha256=digest(b"wrong")), dict(extra="unknown")):
+                self.effort_rejects("effort-decision", state, source | bad)
+            self.effort_rejects("effort-decision", state.replace("beta", "other"), source)
+            self.effort_rejects("effort-decision", state + "- extra\n", source)
+            stale = dict(env, key="T-01.implementer.1" if n == 2 else "T-01.implementer.2")
+            self.effort_rejects("effort-decision", state.removesuffix(row + "\n") +
+                                row.replace(env["key"], stale["key"]) + "\n",
+                                dict(source, envelope=stale, envelope_sha256=digest(canonical(stale))))
+            self.journal("effort-decision", state, **source)
+            self.resume()
+            self.assertEqual(self.state.read_text().count(row), 1)
+            path = self.root / f"effort-{n}.json"
+            write(path, canonical(env))
+            booked = self.book("--effort", path)
+            self.assertEqual(booked["record"]["dispatch"]["effort"]["envelope_sha256"], source["envelope_sha256"])
+            self.persist(self.store / f"effort/{ident}.json", env)
+            sha = self.persist(self.task / booked["record_path"], booked["record"])
+            self.identity = ident
+            self.effort_append("reserved", booked)
+            self.gate("spawn-implementer", attempt=ident)
+            rejection = f"- {env['key']} | rejected-by-harness\n"
+            state = self.state.read_text() + rejection
+            rejected = dict(key=env["key"], contract_sha256=sha)
+            if n == 2:
+                self.effort_rejects("effort-rejected", state, rejected)
+                continue
+            for bad in (dict(key="T-01.implementer.2"), dict(contract_sha256=digest(b"wrong"))):
+                self.effort_rejects("effort-rejected", state, rejected | bad)
+            self.journal("effort-rejected", state, **rejected)
+            self.resume()
+            self.gate("spawn-implementer", "stop", "repair-state")
+            self.effort_rejects("effort-rejected", state + rejection, rejected)
+            self.effort_append("cancelled", self.invoke("cancel", *self.work, "--attempt", ident,
+                                                        "--reason", "spawn-refused"))
+            self.assertEqual(self.state.read_text().count(rejection), 1)
+        self.assertEqual(self.calls, [("initial-check", "validator"), ("spawn-implementer", None),
+                                      ("spawn-implementer", None)])
+
+    def effort_append(self, kind, output):
+        state = self.state.read_text().replace("\n\n## Effort Decisions", "\n" + output["line"] + "\n\n## Effort Decisions")
+        self.journal(kind, state, output=output)
+        self.resume()
+
     def test_plan_done_after_reservation(self):
+        self.reserve_blocked_leaf()
+
+    def reserve_blocked_leaf(self):
         self.fixture()
         plan = self.task / "plan.md"
         write(plan, plan.read_text().replace("| done |", "| blocked |"))
