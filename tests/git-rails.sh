@@ -1474,10 +1474,10 @@ COMMIT_CASES: tuple[DecisionCase, ...] = (
                  'deny', FORBIDDEN, 'R09'),
     DecisionCase('tab_indented_trailer_is_forbidden', "git commit -m 'Add parser\n\n\tCo-Authored-By: Someone'",
                  'deny', FORBIDDEN, 'R09'),
-    DecisionCase('task_identifier_in_subject_is_forbidden', "git commit -m 'Fix T-04b parser'",
-                 'deny', FORBIDDEN, 'R09'),
-    DecisionCase('task_fix_identifier_in_subject_is_forbidden', "git commit -m 'Finish T-09-fix-x'",
-                 'deny', FORBIDDEN, 'R09'),
+    DecisionCase('task_identifier_in_subject_is_allowed', "git commit -m 'Fix T-04b parser'",
+                 'allow'),
+    DecisionCase('task_fix_identifier_in_subject_is_allowed', "git commit -m 'Finish T-09-fix-x'",
+                 'allow'),
     DecisionCase('decision_identifier_in_body_is_forbidden',
                  "git commit -m 'Add parser' -m 'See ADR-0007 for context.'", 'deny', FORBIDDEN, 'R09'),
     DecisionCase('short_decision_identifier_is_forbidden', "git commit -m 'see ADR-12'", 'deny', FORBIDDEN, 'R09'),
@@ -1531,7 +1531,6 @@ class MessagePatterns(RuleFixture):
     """The forbidden commit-message patterns, the checked text and the message file limit."""
 
     DOCUMENTED = (r'(?im)^[ \t]*co-authored-by[ \t]*:',
-                  r'(?<![A-Za-z0-9_-])T-[0-9]+[A-Za-z]*(?![A-Za-z0-9_])',
                   r'(?<![A-Za-z0-9_-])ADR-[0-9]+')
 
     def patterns(self) -> tuple[Any, ...]:
@@ -1553,16 +1552,17 @@ class MessagePatterns(RuleFixture):
         self.assert_pattern(0, ('Co-Authored-By: Name <mail>', 'co-authored-by:x', 'Subject\n\n  Co-authored-by: x'),
                             ('Remove Co-Authored-By handling', 'Subject\n\nSee Co-authored-by: x'))
 
-    def test_task_identifier_pattern_uses_word_boundaries_and_digits(self) -> None:
-        self.assert_pattern(1, ('T-01', 'T-04b', 'T-09-fix-x', 'Fix T-04b parser'), ('GPT-4', 'T-shirt', 'IoT-1'))
+    def test_task_numbers_are_allowed_in_commit_metadata(self) -> None:
+        for message in ('fix(T-01): parse input', 'T-04b', 'T-09-fix-x', 'spec-019', 'GPT-4', 'T-shirt', 'IoT-1'):
+            self.assertFalse(self.api('forbidden_message')(message), message)
 
     def test_decision_identifier_pattern_requires_digits(self) -> None:
-        self.assert_pattern(2, ('ADR-0007', 'see ADR-12'), ('HADR-1', 'ADR-'))
+        self.assert_pattern(1, ('ADR-0007', 'see ADR-12'), ('HADR-1', 'ADR-'))
 
     def test_forbidden_message_checks_the_full_text(self) -> None:
         forbidden = self.api('forbidden_message')
         self.assertTrue(forbidden('Add parser\n\nCo-authored-by: x'))
-        self.assertTrue(forbidden('Add parser\n\nFollows T-01.'))
+        self.assertFalse(forbidden('Add parser\n\nFollows T-01.'))
         self.assertFalse(forbidden('Add parser\n\nRemove Co-Authored-By handling.'))
 
     def test_message_values_join_as_paragraphs(self) -> None:
@@ -4972,7 +4972,7 @@ class EntrypointDiagnostics(EntrypointFixture):
 
     def test_secrets_never_reach_the_hook_output(self) -> None:
         self.setup_push_feature()
-        (self.project / 'secret-msg.txt').write_text('Add parser SECRET-FILE-7f3\n\nRefs T-04\n')
+        (self.project / 'secret-msg.txt').write_text('Add parser SECRET-FILE-7f3\n\nRefs T-04 and ADR-12\n')
         environ = {**self.environ, 'GH_TOKEN': 'SECRET-HOOK-ENV-91c'}
         cases = ((f"git commit -m 'Subject SECRET-MSG-2a1' -m '{TRAILER}'",
                   Expected('deny', 'commit-message-forbidden', 'R09')),
