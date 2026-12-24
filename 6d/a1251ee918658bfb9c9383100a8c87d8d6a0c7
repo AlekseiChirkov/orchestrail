@@ -1,0 +1,21 @@
+.ai/specs/043-reusable-testing-method-skills.md
+  s_6078881fa59897::t_c3157afc63da3f 1-801
+.ai/specs/README.md
+  s_6078881fa59897::t_85058d2871a59b 156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6da1251ee918658bfb9c9383100a8c87d8d6a0c7",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
