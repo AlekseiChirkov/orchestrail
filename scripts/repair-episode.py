@@ -1647,6 +1647,9 @@ def dispatch_preflight(task, work, leaf, state, entry, current, action):
     journal = list(journal_files(task, leaf))
     if journal and journal[-1][1]["head"] == current["head"]:
         require(not recover(task, work, leaf)["pending_writes"], BAD)
+        if action in ("spawn-implementer", "prepare-check", "spawn-check"):
+            _, rows = plan_rows(read(task / "plan.md").decode())
+            require(rows[leaf][1]["Status"] == "done", BAD)
         if action == "spawn-check":
             init = journal[-1][1]
             require(init["source"]["kind"] == "check-init"
@@ -1762,9 +1765,8 @@ def next_action(task, work, leaf, state, episodes, event):
             reference = f"#{ref['seq']} {ref['file_sha256']}"
             if phase == "close":
                 proposal = phase_files(task, ident, "propose", current, reference)
-                require(proposal["result"]["leaf_delta"] == {"last_action": PROPOSAL_DONE}
-                        and proposal["result"]["proposal"] is not None
-                        and block["last_action"] == PROPOSAL_DONE and block["atomic-validation"] == "in-progress", BAD)
+                proposal_effect(state, leaf, proposal["result"], applied=True, code=BAD)
+                require(block["last_action"] == PROPOSAL_DONE and block["atomic-validation"] == "in-progress", BAD)
             if phase == "propose":
                 require(block["last_action"] == CHECK_DONE and block["atomic-validation"] == "in-progress", BAD)
             receipts = phase_files(task, ident, phase, current, reference)
@@ -1842,14 +1844,70 @@ def initial_projection(task, current, state, ep, verdict, init):
     return update_leaf(state, leaf, delta)
 
 
-def close_results(task, entry, current):
+def proposal_effect(state, leaf, result, *, applied=False, code=TREE):
+    """Bind a single proposal append and its exact note summaries to the reviewed leaf."""
+    operations = result["proposal"]
+    delta = {"last_action": PROPOSAL_DONE}
+    if operations == []:
+        require(result["leaf_delta"] == delta, code)
+        return state if applied else update_leaf(state, leaf, delta)
+    require(isinstance(operations, list) and len(operations) == 1, code)
+    op = operations[0]
+    title = f"## Improvement Proposals ({leaf})"
+    require(fields(op, "op section lines") and op["op"] == "section-append" and op["section"] == title
+            and isinstance(op["lines"], list), code)
+    groups = {"Do Now": [], "Do Later": [], "Optional": []}
+    remaining = list(groups)
+    group = None
+    for line in op["lines"]:
+        require(matches(r"[^\r\n\x00]*", line) and (not line or line.splitlines() == [line]), code)
+        if not line.strip():
+            continue
+        if remaining and line == "### " + remaining[0]:
+            group = remaining.pop(0)
+        else:
+            require(group and not line.lstrip().startswith(("#", "```", "~~~"))
+                    and not re.fullmatch(r"[-=]+", line.strip()), code)
+            groups[group].append(line.strip())
+    require(not remaining and all(groups.values()), code)
+    summaries = []
+    for name, items in groups.items():
+        if items == ["None"]:
+            continue
+        require("None" not in items, code)
+        if name != "Do Now":
+            require(all(";" not in item for item in items), code)
+            summaries.append(f"{name}: " + " ".join(items))
+    if summaries:
+        delta["notes"] = "; ".join(summaries)
+    require(result["leaf_delta"] == delta, code)
+    body = section(state, title, code, raw=True)
+    addition = "\n".join(op["lines"]) + "\n"
+    if applied:
+        require(body.rstrip("\n").endswith("\n" + addition.rstrip("\n"))
+                and all(notes(blocks(state)[leaf]).count(note) == 1 for note in summaries), code)
+        return state
+    require(all(note not in notes(blocks(state)[leaf]) for note in summaries), code)
+    updated = update_leaf(state, leaf, delta)
+    if not body:
+        separator = "" if updated.endswith("\n\n") else "\n" if updated.endswith("\n") else "\n\n"
+        return updated + separator + title + "\n" + addition
+    require(updated.count(body) == 1 and "\n" + addition not in body, code)
+    end = updated.index(body) + len(body)
+    if end < len(updated) and body.endswith("\n\n"):
+        end -= 1
+    elif end < len(updated):
+        addition += "\n"
+    return updated[:end] + ("" if updated[end - 1] == "\n" else "\n") + addition + updated[end:]
+
+
+def close_results(task, entry, current, state):
     contract = entry["contracts"]
     ident = contract["attempt_id"]
     ref = entry["outcomes"]["review"]
     reference = f"#{ref['seq']} {ref['file_sha256']}"
     proposal = phase_files(task, ident, "propose", current, reference)
-    require(proposal["result"]["leaf_delta"] == {"last_action": PROPOSAL_DONE}
-            and proposal["result"]["proposal"] is not None, ATTEMPT)
+    proposal_effect(state, contract["leaf_id"], proposal["result"], applied=True, code=ATTEMPT)
     close = phase_files(task, ident, "close", current, reference)
     result = close["result"]
     require(fields(result["close"], "reviewed_delta composite")
@@ -2007,7 +2065,7 @@ def composite_file(task, text, state, item, current):
     entry = ledger(task, state)[item["episode_id"]]
     require(entry["closed"] == ("accepted", "recheck-done") and fields(source, "kind result_sha256")
             and entry["contracts"]["attempt_id"] == item["attempt_id"], TREE)
-    close = close_results(task, entry, current)
+    close = close_results(task, entry, current, state)
     require(close["result_hash"] == source["result_sha256"], TREE)
     comp = close["result"]["close"]["composite"]
     members = composite_contract(task, state, item["leaf_id"], comp)
@@ -2106,7 +2164,7 @@ def finalize(task, work, state, episodes, ep):
         leaf = ep.split(".")[0]
         require(entry["last"] == "closed" and entry["closed"] == ("accepted", "recheck-done"), ATTEMPT)
         current = accepted_candidate(work, task, state, entry)
-        close = close_results(task, entry, current)
+        close = close_results(task, entry, current, state)
         require(plan_reviewed(task, leaf) and all(blocks(state)[leaf][k] == v
                 for k, v in close["result"]["leaf_delta"].items()), ATTEMPT)
         release, parent = parent_result(task, state, leaf, close)
@@ -2327,11 +2385,9 @@ def projected_state(task, work, current, text, item, init, committed_paths=None)
     if kind == "propose":
         ref = entry["outcomes"]["review"]
         phase = phase_files(task, at, "propose", current, f"#{ref['seq']} {ref['file_sha256']}")
-        require(block["last_action"] == CHECK_DONE and phase["result_hash"] == source["result_sha256"]
-                and phase["result"]["leaf_delta"] == {"last_action": PROPOSAL_DONE}
-                and phase["result"]["proposal"] is not None, TREE)
-        return update_leaf(text, leaf, phase["result"]["leaf_delta"])
-    close = close_results(task, entry, current)
+        require(block["last_action"] == CHECK_DONE and phase["result_hash"] == source["result_sha256"], TREE)
+        return proposal_effect(text, leaf, phase["result"])
+    close = close_results(task, entry, current, text)
     require(close["result_hash"] == source["result_sha256"], TREE)
     if kind == "close":
         require(block["last_action"] == PROPOSAL_DONE and block["atomic-validation"] == "in-progress", TREE)
@@ -2347,7 +2403,33 @@ def reviewed_plan(text, state, item, task, current):
     entry = ledger(task, state)[item["episode_id"]]
     require(source["kind"] == "reviewed" and item["attempt_id"] == entry["contracts"]["attempt_id"]
             and blocks(state)[leaf]["atomic-validation"] == "complete"
-            and source["result_sha256"] == close_results(task, entry, current)["result_hash"], TREE)
+            and source["result_sha256"] == close_results(task, entry, current, state)["result_hash"], TREE)
+    return plan_transition(text, leaf, "done", "reviewed")
+
+
+def restored_plan(text, state, item, task, work, current):
+    source = item["source"]
+    leaf, ident = item["leaf_id"], item["attempt_id"]
+    entry = ledger(task, state)[item["episode_id"]]
+    contract = entry["contracts"]
+    require(fields(source, "kind phase contract_sha256 commit") and item["path"] == "plan.md"
+            and ident == contract["attempt_id"] and leaf == contract["leaf_id"]
+            and file_hash(task / f"repairs/contracts/{ident}.json") == source["contract_sha256"], TREE)
+    block = blocks(state)[leaf]
+    require(block["atomic-validation"] == "failed" and block["atomic-execution"] == "complete", TREE)
+    if source["phase"] == "reserved":
+        require(source["commit"] is None and entry["last"] == "reserved" and contract["start"] == current, TREE)
+    else:
+        require(source["phase"] == "recheck" and entry["last"] == "dispatched"
+                and source["commit"] == block["commits"].split(", ")[-1]
+                and source["commit"].split(" ")[0] == current["head"]
+                and dispatched_status(work, task, block, entry) == "recheck", TREE)
+    return plan_transition(text, leaf, "blocked", "done")
+
+
+def plan_transition(text, leaf, old, new):
+    _, indexed = plan_rows(text)
+    require(indexed[leaf][1]["Type"] == "leaf", TREE)
     table = section(text, "## Subtasks", raw=True)
     lines = table.splitlines()
     header = next(line for line in lines if line.startswith("|") and "Status" in line)
@@ -2357,8 +2439,8 @@ def reviewed_plan(text, state, item, task, current):
     require(len(rows) == 1 and text.count(rows[0]) == 1, TREE)
     parts = rows[0].split("|")
     index = columns.index("Status")
-    require(parts[index].strip() == "done", TREE)
-    parts[index] = parts[index].replace("done", "reviewed")
+    require(parts[index].strip() == old, TREE)
+    parts[index] = parts[index].replace(old, new)
     return text.replace(rows[0], "|".join(parts), 1)
 
 
@@ -2383,12 +2465,15 @@ def prior_dispatch_state(work, task, leaf, current, journal, committed, depth=0)
     require([row[7:].decode() for row in header.splitlines() if row.startswith(b"parent ")] == [previous], TREE)
     rel = str((task / "state.md").relative_to(work))
     original = git(work, "cat-file", "blob", previous + ":" + rel)
+    plan_rel = str((task / "plan.md").relative_to(work))
+    restored = [i for _, i in prior if i["head"] == previous and i["path"] == "plan.md"]
+    require(len(restored) <= 1, TREE)
     product = None
     if boundary != "dispatched":
         diff = commit_diff(work, current["head"], "--name-status").decode().split("\0")[:-1]
         product = []
         for code, path in zip(diff[::2], diff[1::2]):
-            if path == rel:
+            if path == rel or (restored and path == plan_rel):
                 require(code == "M", TREE)
             else:
                 require(code == ("A" if kind[1] == b"test" else "M") and not (work / path).is_relative_to(task), TREE)
@@ -2404,9 +2489,18 @@ def prior_dispatch_state(work, task, leaf, current, journal, committed, depth=0)
         data, verified = prior_dispatch_state(work, task, leaf, before, earlier, original, depth + 1)
         data = checked_commit(work, task, leaf, data.decode(), before, previous, verified).encode()
     for path, item in prior:
-        if item["head"] != previous or item["path"] != "state.md":
+        if item["head"] != previous:
             continue
         require(all(item[k] == v for k, v in before.items()) and item["leaf_id"] == leaf, TREE)
+        if item["path"] == "plan.md":
+            require(item["source"]["kind"] == "plan-done" and item["source"]["phase"] == "reserved", TREE)
+            plan = git(work, "cat-file", "blob", previous + ":" + plan_rel)
+            expected = restored_plan(plan.decode(), data.decode(), item, task, work, before).encode()
+            require(digest(plan) == item["before_sha256"] and digest(expected) == item["after_sha256"]
+                    and base64.b64encode(expected).decode() == item["after_base64"]
+                    and git(work, "cat-file", "blob", current["head"] + ":" + plan_rel) == expected, TREE)
+            continue
+        require(item["path"] == "state.md", TREE)
         if item["source"]["kind"] == "check-init" and init is None:
             data = checked_commit(work, task, leaf, data.decode(), before, item["source"].get("commit")).encode()
         require(digest(data) == item["before_sha256"], TREE)
@@ -2476,6 +2570,16 @@ def recover(task, work, leaf):
                     and matches(rf"{LEAF}-[a-z0-9-]+/description\.md", name)), TREE)
             failed = {name}
             file = task / name
+            if item["source"]["kind"] == "plan-done" and "state.md" not in paths:
+                require(item["source"]["phase"] == "recheck", TREE)
+                state_file = task / "state.md"
+                state_rel = str(state_file.relative_to(work))
+                check_file_mode(state_file, git(work, "ls-files", "--stage", "--", state_rel))
+                committed = git(work, "cat-file", "blob", current["head"] + ":" + state_rel)
+                prior, verified = prior_dispatch_state(work, task, leaf, current, journal, committed)
+                paths["state.md"] = checked_commit(work, task, leaf, prior.decode(), current,
+                                                   item["source"]["commit"], verified).encode()
+                images["state.md"] = file_hash(state_file)
             if name not in paths:
                 require(file.resolve() == file and file.is_file(), TREE)
                 rel = str(file.relative_to(work))
@@ -2491,6 +2595,8 @@ def recover(task, work, leaf):
             require(digest(before) == item["before_sha256"], TREE)
             if name == "state.md":
                 after = projected_state(task, work, current, before.decode(), item, init)
+            elif item["source"]["kind"] == "plan-done":
+                after = restored_plan(before.decode(), paths["state.md"].decode(), item, task, work, current)
             elif item["source"]["kind"] in ("composite-plan", "composite-description"):
                 after = composite_file(task, before.decode(), paths["state.md"].decode(), item, current)
             else:

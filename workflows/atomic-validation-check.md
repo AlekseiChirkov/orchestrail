@@ -55,7 +55,9 @@ Parent task directory = one level above.
 
 ---
 
-For the active tracked repair handoff the Orchestrator enforces this guard first. Verify its durable check initialization before checks and skip duplicate initialization. Publish immutable evidence as usual. Return the exact notes, status and verdict delta for the initial check and each admitted recheck to the Orchestrator without writing tracked state. On NEEDS WORK prepare the draft against that projected verdict. Initial DONE follows ordinary validation without an episode. Rechecks always return after check. Standalone behavior is unchanged.
+For the active tracked repair handoff the Orchestrator enforces this guard first. Verify its durable check initialization before checks and skip duplicate initialization. Publish immutable evidence as usual. Return the exact notes, status and verdict delta for the initial check and each admitted recheck to the Orchestrator without writing tracked state. On NEEDS WORK prepare the draft against that projected verdict. Both initial checks and rechecks override the ordinary batch instruction and return after check. For initial DONE wait for the Orchestrator to apply check-result and retire the initial dispatch before ordinary proposal and close. Do not open an episode for DONE.
+
+On this tracked route return only the exact DM-8 marker in the notes delta. This overrides the verdict notes and bootstrap writes below. Retain finding summaries in the immutable review when published and always in the report. Send `context-receipt:` and expansion evidence separately to the Orchestrator for private storage. Standalone behavior is unchanged.
 
 ## Guard
 
