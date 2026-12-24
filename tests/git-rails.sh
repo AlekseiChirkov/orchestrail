@@ -1504,7 +1504,7 @@ COMMIT_CASES: tuple[DecisionCase, ...] = (
     DecisionCase('amending_an_unpushed_commit_is_allowed', 'git commit --amend -m ok', 'allow',
                  setup='published-ancestor'),
     DecisionCase('new_commit_on_published_head_is_allowed', 'git commit -m ok', 'allow', setup='published'),
-    DecisionCase('forbidden_message_outranks_published_amend', "git commit --amend -m 'Fix T-04b parser'",
+    DecisionCase('forbidden_message_outranks_published_amend', "git commit --amend -m 'Fix parser for ADR-12'",
                  'deny', FORBIDDEN, 'R09', setup='published'),
     DecisionCase('negated_amend_is_a_new_commit', 'git commit --amend --no-amend -m ok', 'allow',
                  setup='published'),

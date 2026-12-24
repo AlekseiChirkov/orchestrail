@@ -165,7 +165,7 @@ Quick tasks apply approved fixes inline in `/validation`; do not create atomic f
    c. For Case B fixes: note the composite reversion in the composite's `notes:` field: "fix T-04d created for T-04b; integration-validation reset."
 6. **Orchestrated mode only** (`/spec-run`): fix branches extend the stack from its tip.
    Each shared-group fix has one branch and pull request; each dedicated fix has its own.
-   Branch naming (feature-based, no identifiers) and commit type (`fix:`) follow `contract-git-flow`. Record `branch:`,
+   Branch naming (feature-based, optional task number) and commit type (`fix:`) follow `contract-git-flow`. Record `branch:`,
    `base_branch:`, `base_commit:`, `commits:`, and `pr:` in each fix-task's progress block
    exactly as for a regular subtask. In a multi-repository task fix branches extend the
    stack of their own repository from that repository's tip, and the block also records

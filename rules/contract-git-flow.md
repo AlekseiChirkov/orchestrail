@@ -29,7 +29,7 @@ Protected branches for the safety rails: the target remote's default branch, `ma
 | `git add -A`/`.`/`--all`, `git commit -a` | **Forbidden**; explicit paths only | `hook: deny` |
 | Directory/glob/pathspec-magic/missing-path/interactive staging | **Forbidden** | `hook: deny` |
 | `git add -f` ignored path | Owner approval | `hook: ask` |
-| Commit: `Co-Authored-By:`, subtask/decision identifier, or unreadable message | **Forbidden**; use `-m`/`-F <file>` | `hook: deny` |
+| Commit: `Co-Authored-By:`, decision identifier, or unreadable message | **Forbidden**; use `-m`/`-F <file>` | `hook: deny` |
 | git/gh governed by a row of this table: `GIT_*` assignments, git aliases, unsupported globals, dynamic arguments | **Forbidden**; literal form | `hook: deny` |
 | `git rebase` outside `/restack` | **Forbidden** | `hook: ask` |
 | `git rebase --onto <new-sha> <old-sha> <branch>`; journal's next branch | `/restack` | `hook: allow with restack journal` |

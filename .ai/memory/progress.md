@@ -561,3 +561,5 @@ Verified one permanent branch per composite, journal recovery, scoped temporary 
 - **2026-12-21 — Reasoning effort policy passed validation.** Verified all 18 criteria, including protected baselines, inherited calls, grant recovery and qualification. No live effort or savings inferred.
 
 - **2026-12-24 — Bounded local repair passed validation.** Verified the optional sequential policy, independent recheck, frozen tests, dispatch limits and interruption recovery. Staged installation and offline golden checks passed. Reconciled the instruction suite readers with the existing migration baseline. No outstanding scope.
+
+- **2026-12-24 — Optional Git task numbers.** Aligned branch, commit and pull request guidance with the hook and both harnesses. Focused checks verified task number acceptance and retained decision and attribution refusals.
