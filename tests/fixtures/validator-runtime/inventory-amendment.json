@@ -3423,6 +3423,26 @@
           "name": "test_codegraph_navigation_acceptance",
           "expression": "\"$(test_codegraph_navigation_acceptance && echo pass || echo 'offline CodeGraph navigation fixtures must pass')\""
         }
+      },
+      {
+        "after": {
+          "name": "GIT-RAILS: residual risk X19 records allowed local rewrites of a pushed branch",
+          "expression": "\"$(git_rails_field_once '^\\| X19 \\| .*`git reset --soft`.*`git pull --rebase`.*forced push' && ! git_rails_section | grep -E '^\\| X19 \\| ' | grep -qE -- \"$PIPELINE_IDENTIFIER_RE\" && echo pass || echo \"git-rails section must contain exactly one '| X19 | …' row on local rewrites of a pushed unprotected branch that only the later forced push gates\")\""
+        },
+        "value": {
+          "name": "SAFETY: the production scope documents its setting, its results and what stays strict",
+          "expression": "\"$(production_scope_documented && echo pass || echo 'contract-git-enforcement.md → ## Production scope must name the local setting, give each operation the result allowed, ask or deny, and keep production, shared branches, lost work and --allow-pr strict')\""
+        }
+      },
+      {
+        "after": {
+          "name": "SAFETY: the production scope documents its setting, its results and what stays strict",
+          "expression": "\"$(production_scope_documented && echo pass || echo 'contract-git-enforcement.md → ## Production scope must name the local setting, give each operation the result allowed, ask or deny, and keep production, shared branches, lost work and --allow-pr strict')\""
+        },
+        "value": {
+          "name": "SAFETY: the safety rails load the production scope only for a repository that sets it",
+          "expression": "\"$(safety_rails_has 'when `git config --local orchestrail.productionBranch` is set, its `## Production scope` overrides this table' && echo pass || echo 'contract-git-flow.md → ## Safety rails must say when to load the production scope and that its table overrides the safety rails')\""
+        }
       }
     ]
   },
@@ -11906,7 +11926,7 @@
           "after": [
             {
               "path": "tests/git-rails.sh",
-              "sha256": "ba50def8ca63919ead6fdf42f5a86a9166264905e06c796ae18a886d80114552",
+              "sha256": "d46bd514563a9246ca19c6f8dcd934a5c44a0d8a4cd99d18942f1da365cf60ea",
               "provenance": "direct lexical reference"
             }
           ],
@@ -12354,18 +12374,73 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5404,
+              "line": 5405,
               "line_sha256": "76298d6616b9c3b316062f1b79977b22fd62bda33e343b0914400aee4ce84fa3"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5494,
+              "line": 5537,
+              "line_sha256": "c514f739872c0880d6eaa348603b64aec575092331dbcb8c6c6d23ed0aed4ee9"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5708,
+              "line_sha256": "1baf725be6a99959e5cf26ba179b191b5ff1bf0640101c2d8d29ab2b7cba0d3a"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5904,
+              "line_sha256": "f00205b737329febe19dfde9afca239962a4d18691807e540d05862445166f0f"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5905,
+              "line_sha256": "40acb5445c79e36754a35a198fabc7ff848b0a4a1612470f73ffeb083b75f775"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5906,
+              "line_sha256": "b7e7e929242c0e8e878774a180b5f1238fdd8590ea441eef4748eb849f5cb802"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5907,
+              "line_sha256": "71d62f586999dd96c3024e8d5da3c7b64876ba824cd82f7c8d9e060af7e994d6"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5910,
+              "line_sha256": "585e72f7f769790713e48e8248f69df28f453a861a99b8c943de5e2f5deb7934"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5911,
+              "line_sha256": "22c2e35b097ad974a458f051e01007c98f4c3be4a3db18212b2935ec8c858770"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6056,
               "line_sha256": "59e197cbd185c3517495e4c618e3a538cd33bb2a793d3ee7778c694cc29658fa"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5547,
+              "line": 6120,
               "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6129,
+              "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6172,
+              "line_sha256": "179ad7792cedb9bd3cd6379bcee31d2018158fb3f368a9db1d538633ddb2b468"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6211,
+              "line_sha256": "e22a9203449d52944acce948f9c3105d32940bfb9881b2b54fde1e6e672e6819"
             }
           ],
           "before": [
@@ -12870,6 +12945,16 @@
               "path": "tests/git-rails.sh",
               "line": 4458,
               "line_sha256": "cf0d2bf753e53cc490b7a24ecedc7d81de4fcf7fada13d71cff603dcbddf2851"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5420,
+              "line_sha256": "bf570ab3d42a341219a280d1337e3beeac495201e8ef5da474794ee7bd1513fe"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5422,
+              "line_sha256": "9938fc40a5193cdcda572fe56393037746dd06a7290fc4574d55b4dca9203f87"
             }
           ],
           "before": [
@@ -13597,8 +13682,38 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5503,
+              "line": 6071,
               "line_sha256": "6e8ddca4f8d01dbd887a5d44313c842a728057338aeb2e3d3afd921703a46886"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6075,
+              "line_sha256": "84099c1fca6511fe658287070c67b0d6822199c10a847673f2cfc6b37856001f"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6174,
+              "line_sha256": "f8776a7b97e84db5881c93bc0b545edb888cf74f92566a7b6de88542b80d342a"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6176,
+              "line_sha256": "94a126fdf209b03689068073d89f8a59958397f4591229fa6cf473f24b1d14f8"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6178,
+              "line_sha256": "7b100d4d326f68b39221b55c60399627c3de9b95ab2004ad8f2a1d08a015a5ad"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6196,
+              "line_sha256": "72c01ad88483123dea56b572b6b74ecd78d940bb7223919878e9dac3ee16aace"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6197,
+              "line_sha256": "f8af1e339cf0fc5f0e6bebf06c6e41c202ac4c328e143e8cb9e6e9b7516d81d7"
             }
           ],
           "before": [
@@ -14436,18 +14551,63 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5547,
+              "line": 5593,
+              "line_sha256": "2a7b48165581232e34b38916fa7e93b17700a35831b2a6800e4620e73cae823f"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5727,
+              "line_sha256": "89e1dce342b43859b2b963c5ccc183697018ed63db535721952ae6fcb8a0270b"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6059,
+              "line_sha256": "69c8b1ab9531af6a756f542c36c5fc865f0d116bf3bd9429ec3e63685ce0f46f"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6120,
               "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5549,
+              "line": 6122,
               "line_sha256": "3455a5f9b232261518cf1e3440d663ee5baf74c9908ee062cb332afe3345b4da"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5551,
+              "line": 6124,
               "line_sha256": "714a27dc7d6ac7af1642fb1d1ee5f6928f1340f11f85668769c2d17e5c075b65"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6129,
+              "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6131,
+              "line_sha256": "3455a5f9b232261518cf1e3440d663ee5baf74c9908ee062cb332afe3345b4da"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6134,
+              "line_sha256": "bbc334ba6a8a660f8fcc530ffc22720df75a63fdd6f13ac3aa8a7a5101899f29"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6149,
+              "line_sha256": "260fa3eddb510531d36d31f6b1938d863d71dd4de0bf709b656693d422ab1072"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6150,
+              "line_sha256": "f213eced12dedede37203408083ecc4caf32033988450902338e46a95caa0fda"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6170,
+              "line_sha256": "588ad348c19a6b6d15165018a888e07d9a89203101f71d9926d4ea4ea9155f7c"
             }
           ],
           "before": [

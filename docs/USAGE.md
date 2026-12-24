@@ -787,11 +787,14 @@ git config --local --unset-all orchestrail.productionBranch          # return to
 `prod`, `production` and `release/*` are always production. Pull requests, comments, development
 pushes and merges into development branches then pass without a prompt. Changes that may reach
 production, loss of shared history and loss of uncommitted work still ask. `railway`, `vercel`,
-`psql`, `alembic` and similar programs ask when the command may reach production.
+`psql`, `alembic` and similar programs ask when the command names production. `railway` also asks
+when the command names no environment.
 
 Record the branch that deploys production even when it is called `dev` or `main`. Before a
-merge the hook asks GitHub for the base branch, so an offline merge asks. The setting applies to
-all worktrees of the repository. The full result table is in
+merge the hook asks GitHub for the base branch, so an offline merge asks. Run
+`git remote set-head origin -a` once if the clone does not record the default branch of `origin`;
+until then every branch counts as shared, and a forced push asks. The setting applies to all
+worktrees of the repository. The full result table is in
 `rules/contract-git-enforcement.md → ## Production scope`.
 
 A controller dispatches an explicit run/session/actor/checkpoint envelope. Native

@@ -966,6 +966,14 @@ class InstructionMetadataTests(unittest.TestCase):
                     rails = original_declaration.split(b"\n## git-rails\n", 1)[1].split(b"\n## ", 1)[0]
                     self.assertIn(wrapper[0], rails)
                     original_declaration = original_declaration.replace(wrapper[0], b"", 1)
+                    # So did the residual risks of an opted-in production scope.
+                    scope_rows = [line for line in original_declaration.splitlines(keepends=True)
+                                  if line.startswith((b"| X21 | ", b"| X22 | ", b"| X23 | "))]
+                    self.assertEqual(len(scope_rows), 3, relative)
+                    for row in scope_rows:
+                        self.assertIn(row, rails)
+                        self.assertIn(b"With a production scope, ", row)
+                        original_declaration = original_declaration.replace(row, b"", 1)
                 self.assertEqual(hashlib.sha256(original_declaration[:length]).hexdigest(), digest)
                 lines = original_declaration[length:].decode("utf-8").lstrip("\n").splitlines()
                 self.assertTrue(lines and lines[0] == "## Capability records", f"Missing records in {relative}")

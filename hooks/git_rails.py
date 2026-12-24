@@ -7,8 +7,9 @@ combines per-invocation results so that the most severe one decides the command.
 
 Everything is a pure function over the event except one sanitized, read-only git layer
 with a per-read time limit. The module uses only the standard library and runs under
-``python3 -I``. It never writes files, caches, logs or git state, never runs gh and
-never runs a network git command. Restack recovery journals under the git common
+``python3 -I``. It never writes files, caches, logs or git state and never runs a network
+git command. It runs gh only to read the base branch of a pull request that a project with
+a production scope is about to merge. Restack recovery journals under the git common
 directory are read as bounded regular files.
 """
 from __future__ import annotations
@@ -26,7 +27,8 @@ import signal
 import stat
 import subprocess
 import sys
-from typing import BinaryIO, Callable, Iterable, Mapping, Sequence
+import time
+from typing import BinaryIO, Callable, Iterable, Iterator, Mapping, Sequence
 import urllib.parse
 from datetime import datetime
 
@@ -38,7 +40,7 @@ GOVERNED_GIT_SUBCOMMANDS = frozenset({
 # Programs that deploy or reach databases. A project with a production scope checks them; the
 # entrypoint forwards the same names.
 PRODUCTION_PROGRAMS = frozenset({
-    'alembic', 'flyctl', 'heroku', 'kubectl', 'mongosh', 'mysql', 'neonctl', 'netlify', 'pg_restore',
+    'alembic', 'fly', 'flyctl', 'heroku', 'kubectl', 'mongosh', 'mysql', 'neonctl', 'netlify', 'pg_restore',
     'prisma', 'psql', 'railway', 'redis-cli', 'supabase', 'terraform', 'vercel', 'wrangler'})
 GOVERNED_GH_COMMANDS = frozenset({('pr', 'merge'), ('api',)})
 
@@ -66,6 +68,7 @@ GIT_BUILTINS = frozenset((
 MAX_DEPTH = 3
 MAX_TOKENS = 4096
 GIT_READ_SECONDS = 2.0
+GH_READ_SECONDS = 3.0
 DRAIN_SECONDS = 0.5
 
 ACCEPTED_GLOBAL_FLAGS = frozenset({'--no-pager', '-P', '-p', '--paginate', '--no-optional-locks',
@@ -96,6 +99,10 @@ EXPORTING_BUILTINS = frozenset({'export', 'declare', 'typeset', 'readonly', 'loc
 RESERVED_WORDS = frozenset({'if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do',
                             'done', 'case', 'esac', 'select', 'function', '[[', ']]', '}'})
 
+# Reserved words around the commands of a block, and those whose words are a loop's values.
+BLOCK_WORDS = frozenset({'if', 'then', 'else', 'elif', 'fi', 'while', 'until', 'do', 'done', '{', '}', '!'})
+LOOP_HEADERS = frozenset({'for', 'select'})
+
 WORD_BREAK = frozenset(' \t\n;&|<>()')
 ASSIGNMENT = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)\+?=')
 VARIABLE_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
@@ -105,6 +112,8 @@ BRACKET_GLOB = re.compile(r'\[[^\]]*\]')
 DURATION = re.compile(r'\d+(\.\d+)?[smhd]?')
 DYNAMIC_NAME = '$'
 SENSITIVE_NAMES = frozenset({'HOME', 'XDG_CONFIG_HOME', 'PATH'})
+# Names that decide which repository gh acts on.
+GH_REDIRECTS = frozenset({'GH_REPO', 'GH_HOST'})
 STACK_ROTATION = re.compile(r'[+-]\d+')
 # The bash option grammar the shell scanner understands: invocation letters plus those of set,
 # the GNU long options (read only before the first short option) and the two that take a value.
@@ -219,7 +228,10 @@ class GitLayout:
 class Invocation:
     """One resolved git or gh simple command inside a registered work tree. ``pending`` marks
     an earlier write in the same command; ``state_changed`` marks one that also makes the
-    repository state unusable for the decision."""
+    repository state unusable for the decision. In a project with a production scope ``head``
+    is the branch an earlier part checks out, ``changed`` names the other kinds of state it
+    changes, ``created`` and ``touched`` list directories and files it makes, and ``branches``
+    lists branches it creates; ``follows`` marks any earlier part at all."""
     program: str
     words: tuple[Word, ...]
     directory: str
@@ -232,6 +244,12 @@ class Invocation:
     alias: bool = False
     state_changed: bool = False
     pending: bool = False
+    head: str | None = None
+    changed: frozenset[str] = frozenset()
+    created: tuple[str, ...] = ()
+    touched: tuple[str, ...] = ()
+    branches: tuple[str, ...] = ()
+    follows: bool = False
 
     @property
     def layout(self: Invocation) -> GitLayout:
@@ -564,6 +582,7 @@ class Simple:
     writes: bool = False
     nested: list[Script] = field(default_factory=list)
     opaque: bool = False
+    hidden: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -576,8 +595,11 @@ class Group:
 
 @dataclass
 class Pipeline:
+    """Commands joined by |, the list operator before them, and a leading !."""
     elements: list[Simple | Group]
     background: bool = False
+    follows: str = ''
+    negated: bool = False
 
 
 @dataclass
@@ -624,7 +646,7 @@ class Parser:
     def child(self: Parser, source: Source | None = None) -> Parser:
         if self.depth + 1 > MAX_DEPTH:
             raise LimitExceeded('depth')
-        return Parser(source or self.src, self.budget, self.depth + 1)
+        return type(self)(source or self.src, self.budget, self.depth + 1)
 
     def skip_blanks(self: Parser) -> None:
         while True:
@@ -668,11 +690,13 @@ class Parser:
 
     def parse_list(self: Parser, closer: str) -> Script:
         pipelines: list[Pipeline] = []
+        operator = ''
         while True:
             self.skip_layout()
             if self.at_close(closer):
                 return Script(pipelines)
             pipeline = self.parse_pipeline()
+            pipeline.follows = operator
             pipelines.append(pipeline)
             self.skip_blanks()
             operator = self.read_operator()
@@ -699,14 +723,15 @@ class Parser:
 
     def parse_pipeline(self: Parser) -> Pipeline:
         self.skip_blanks()
-        if self.peek() == '!' and self.peek(1) in (' ', '\t'):
+        negated = self.peek() == '!' and self.peek(1) in (' ', '\t')
+        if negated:
             self.advance()
             self.budget.spend()
         elements = [self.parse_command()]
         while True:
             self.skip_blanks()
             if self.starts('||') or not self.starts('|'):
-                return Pipeline(elements)
+                return Pipeline(elements, negated=negated)
             self.advance(2 if self.starts('|&') else 1)
             self.budget.spend()
             self.skip_layout()
@@ -753,13 +778,22 @@ class Parser:
                 continue
             if not node.words and ASSIGNMENT.match(raw):
                 node.assignments.append(word)
-            elif not node.words and raw in RESERVED_WORDS:
-                raise ParseError('compound command ' + raw)
+            elif not node.words and self.compound(raw):
+                continue
             else:
                 node.words.append(word)
-        if not (node.words or node.assignments or node.redirects):
+        if not (node.words or node.assignments or node.redirects or self.may_be_empty()):
             raise ParseError('empty command')
         return node
+
+    def compound(self: Parser, raw: str) -> bool:
+        """Whether a word in command position was consumed as shell syntax."""
+        if raw in RESERVED_WORDS:
+            raise ParseError('compound command ' + raw)
+        return False
+
+    def may_be_empty(self: Parser) -> bool:
+        return False
 
     def try_process_substitution(self: Parser, node: Simple) -> bool:
         if not (self.starts('<(') or self.starts('>(')):
@@ -827,7 +861,7 @@ class Parser:
 
     def scan_expansions(self: Parser, node: Simple, body: str) -> None:
         """Parse the substitutions an unquoted heredoc body would run."""
-        scanner = Parser(Source(body), self.budget, self.depth)
+        scanner = type(self)(Source(body), self.budget, self.depth)
         while scanner.peek():
             char = scanner.peek()
             if char == '\\':
@@ -989,6 +1023,7 @@ class Parser:
         content = text[start:index + 1]
         if '$(' in content or '`' in content:
             node.opaque = True
+            node.hidden.append(content)
         self.src.pos = index + 1
 
     def skip_ansi_string(self: Parser) -> None:
@@ -1079,6 +1114,24 @@ def commit_message(script: Script) -> tuple[str | None, str | None]:
     return 'commit-message', None if node.stdin.dynamic else node.stdin.text.rstrip('\n')
 
 
+class LooseParser(Parser):
+    """Reads the simple commands inside loops and conditions without their control flow. A
+    result says which commands may run, never in which order or how often."""
+    skipped = False
+
+    def compound(self: LooseParser, raw: str) -> bool:
+        if raw in BLOCK_WORDS:
+            self.skipped = True
+            return True
+        if raw in RESERVED_WORDS and raw not in LOOP_HEADERS and raw != '[[':
+            raise ParseError('compound command ' + raw)
+        return False
+
+    def may_be_empty(self: LooseParser) -> bool:
+        skipped, self.skipped = self.skipped, False
+        return skipped
+
+
 def parse_script(command: str, budget: Budget, depth: int = 0) -> Script:
     return Parser(Source(command), budget, depth).parse_top()
 
@@ -1095,7 +1148,8 @@ class Scope:
     ``directory`` is None after a dynamic cd: every later invocation is opaque.
     ``uncertain`` marks a directory the walk cannot follow (a failed cd, stack rotation);
     ``sticky`` marks shell features that keep every later directory uncertain (CDPATH,
-    shopt). Governed invocations in an uncertain directory cannot be verified.
+    shopt). Governed invocations in an uncertain directory cannot be verified. ``values`` holds
+    earlier assignments, loop values and sourced files, which may name a deployment target.
     """
     directory: str | None
     logical: str
@@ -1104,6 +1158,7 @@ class Scope:
     sticky: bool = False
     stack: list[Place] = field(default_factory=list)
     names: tuple[str, ...] = ()
+    values: tuple[Word, ...] = ()
 
     def copy(self: Scope) -> Scope:
         return replace(self, stack=list(self.stack))
@@ -1111,6 +1166,18 @@ class Scope:
     @property
     def unsure(self: Scope) -> bool:
         return self.uncertain or self.sticky
+
+
+@dataclass(frozen=True)
+class Step:
+    """One simple command the walk reached. ``chain`` is shared by commands joined only by &&,
+    and ``optional`` marks one after ||, which may not run."""
+    words: tuple[Word, ...]
+    environment: tuple[Word, ...]
+    directory: str
+    values: tuple[Word, ...] = ()
+    chain: int = 0
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -1125,6 +1192,8 @@ class Found:
     anchors: tuple[str, ...] = ()
     uncertain: bool = False
     changed: bool = False
+    earlier: tuple[Step, ...] = ()
+    chain: int = 0
 
 
 @dataclass(frozen=True)
@@ -1142,8 +1211,11 @@ class Command:
 
 @dataclass(frozen=True)
 class Opaque:
-    """An unsupported construct and the directories known before it."""
+    """An unsupported construct, the directories known before it, and what is known of it: the
+    command words, or the text of expansions that run commands."""
     anchors: tuple[str, ...]
+    words: tuple[Word, ...] = ()
+    hidden: tuple[str, ...] = ()
 
 
 class Walker:
@@ -1156,18 +1228,36 @@ class Walker:
     walked, in any scope, later invocations cannot trust repository or file reads.
     """
 
-    def __init__(self: Walker, budget: Budget, cwd: str) -> None:
+    def __init__(self: Walker, budget: Budget, cwd: str, loose: bool = False) -> None:
         self.budget = budget
+        self.loose = loose
         self.items: list[Found | Opaque] = []
         self.anchors: list[str] = [cwd]
         self.changed = False
-        self.programs: list[tuple[str, ...]] = []
+        self.steps: list[Step] = []
+        self.chain = 0
+        self.chains = 0
+        self.optional = False
+
+    def new_chain(self: Walker) -> None:
+        self.chains += 1
+        self.chain = self.chains
 
     def walk_script(self: Walker, script: Script, scope: Scope) -> None:
+        optional = self.optional
         for pipeline in script.pipelines:
             isolated = pipeline.background or len(pipeline.elements) > 1
+            if pipeline.follows not in ('', '&&'):
+                self.new_chain()
+                self.optional = optional or pipeline.follows == '||'
+            chain = self.chain
             for element in pipeline.elements:
+                if isolated or pipeline.negated:
+                    self.new_chain()
                 self.walk_node(element, scope.copy() if isolated else scope)
+            if isolated or pipeline.negated:
+                self.chain = chain
+        self.optional = optional
 
     def walk_node(self: Walker, node: Simple | Group, scope: Scope) -> None:
         if isinstance(node, Group):
@@ -1177,7 +1267,7 @@ class Walker:
             return
         self.walk_nested(node, scope)
         if node.opaque:
-            self.opaque(scope)
+            self.items.append(Opaque(tuple(self.anchors), (), tuple(node.hidden)))
         if node.words:
             self.walk_command(node, scope)
         else:
@@ -1185,11 +1275,19 @@ class Walker:
         self.changed |= may_write(node)
 
     def walk_nested(self: Walker, node: Simple, scope: Scope) -> None:
+        chain = self.chain
         for script in node.nested:
+            self.new_chain()
             self.walk_script(script, scope.copy())
+        self.chain = chain
 
     def opaque(self: Walker, scope: Scope) -> None:
-        self.items.append(Opaque(tuple(self.anchors)))
+        """Record the command of the latest step as one the walk cannot follow."""
+        self.items.append(Opaque(tuple(self.anchors), self.steps[-1].words if self.steps else ()))
+
+    def step(self: Walker, words: Sequence[Word], environment: Sequence[Word], scope: Scope) -> None:
+        self.steps.append(Step(tuple(words), tuple(environment), scope.directory or scope.last_known, scope.values,
+                               self.chain, self.optional))
 
     def anchor_values(self: Walker, word: Word, scope: Scope) -> None:
         """Record absolute directories named by a literal NAME=value or export word, and a
@@ -1206,11 +1304,13 @@ class Walker:
     def assign(self: Walker, words: Sequence[Word], scope: Scope) -> None:
         for word in words:
             self.anchor_values(word, scope)
+        scope.values += tuple(words)
         note_names([assignment_name(word) for word in words], scope)
 
     def walk_command(self: Walker, node: Simple, scope: Scope) -> None:
         stripped = strip_wrappers(list(node.words), list(node.assignments))
         if stripped is None:
+            self.step(node.words, node.assignments, scope)
             self.opaque(scope)
             return
         words, environment = stripped
@@ -1218,6 +1318,7 @@ class Walker:
             self.anchor_values(word, scope)
         if not words:
             return
+        self.step(words, environment, scope)
         if words[0].dynamic:
             self.opaque(scope)
             return
@@ -1225,7 +1326,8 @@ class Walker:
 
     def dispatch(self: Walker, command: Command, scope: Scope) -> None:
         name, base, arguments = command.name, command.base, command.words[1:]
-        self.programs.append(tuple(word.text for word in command.words))
+        if name in LOOP_HEADERS or name in ('source', '.'):
+            scope.values += tuple(arguments)
         if base in ('git', 'gh'):
             self.invocation(command, scope)
         elif base == CAPTURE_WRAPPER:
@@ -1250,7 +1352,8 @@ class Walker:
             return
         self.items.append(Found(command.base, tuple(command.words[1:]), tuple(command.environment),
                                 scope.directory, scope.names, command.node.stdin,
-                                tuple(self.anchors), scope.unsure, self.changed))
+                                tuple(self.anchors), scope.unsure, self.changed, tuple(self.steps[:-1]),
+                                self.chain))
 
     def shell(self: Walker, command: Command, scope: Scope) -> None:
         """Parse `bash -c '<literal>'` recursively; every other spelling that gives a shell a
@@ -1260,7 +1363,8 @@ class Walker:
             inner = scope.copy()
             note_names([assignment_name(word) for word in command.environment], inner)
             depth = child_depth(command.node.depth)
-            self.walk_script(parse_script(arguments[1].text, self.budget, depth), inner)
+            parser = LooseParser if self.loose else Parser
+            self.walk_script(parser(Source(arguments[1].text), self.budget, depth).parse_top(), inner)
         elif shell_runs_string(arguments) or shell_reads_stdin(arguments):
             self.opaque(scope)
         elif names_capture_wrapper(arguments):
@@ -1293,6 +1397,7 @@ class Walker:
             if not word.dynamic and word.text.startswith('-'):
                 continue
             self.anchor_values(word, scope)
+            scope.values += (word,)
             names.append(exported_name(word))
         note_names(names, scope)
 
@@ -1328,6 +1433,19 @@ class Walker:
             return
         scope.directory, scope.logical, scope.last_known = canonical, logical, canonical
         scope.uncertain = False
+
+
+def walk_command_text(command: str, cwd: str) -> Walker:
+    walker = Walker(Budget(), cwd)
+    walker.walk_script(parse_script(command, walker.budget), Scope(cwd, cwd, cwd))
+    return walker
+
+
+def walk_loosely(command: str, cwd: str) -> Walker:
+    """Walk a text with loops and conditions, nested shell strings included."""
+    walker = Walker(Budget(), cwd, loose=True)
+    walker.walk_script(LooseParser(Source(command), walker.budget, 0).parse_top(), Scope(cwd, cwd, cwd))
+    return walker
 
 
 def may_write(node: Simple) -> bool:
@@ -1387,7 +1505,7 @@ def accessible_directory(path: str) -> bool:
 def note_names(names: Iterable[str], scope: Scope) -> None:
     """Remember assigned or exported names that redirect git; CDPATH defeats the walk."""
     listed = tuple(names)
-    scope.names += tuple(name for name in listed if is_sensitive_name(name))
+    scope.names += tuple(name for name in listed if is_sensitive_name(name) or name in GH_REDIRECTS)
     if 'CDPATH' in listed or DYNAMIC_NAME in listed:
         scope.sticky = True
 
@@ -1704,6 +1822,17 @@ class GitRead:
     stdout: str
 
 
+class EventEnvironment(dict[str, str]):
+    """The hook environment of one event with the git reads made for it in repositories with a
+    production scope. A repository does not change while an event is decided, so a repeated read
+    returns the first answer; ``network`` is the time left for reads of GitHub."""
+
+    def __init__(self: EventEnvironment, environ: Mapping[str, str]) -> None:
+        super().__init__(environ)
+        self.reads: dict[tuple[str, ...], GitRead] = {}
+        self.network = GH_READ_SECONDS
+
+
 def git_environment(environ: Mapping[str, str]) -> dict[str, str]:
     environment = {key: value for key, value in environ.items() if key not in SANITIZED_GIT_VARIABLES}
     environment['GIT_OPTIONAL_LOCKS'] = '0'
@@ -1712,9 +1841,14 @@ def git_environment(environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def read_git(arguments: Sequence[str], directory: str, environ: Mapping[str, str]) -> GitRead:
-    """Run one read-only git command."""
-    return run_read(['git', '-c', 'core.fsmonitor=false', *arguments], directory, git_environment(environ),
-                    GIT_READ_SECONDS)
+    """Run one read-only git command; in a repository that opted in to a production scope,
+    once per event for equal arguments and directory."""
+    reads = environ.reads if isinstance(environ, EventEnvironment) and opted_in(directory) else {}
+    key = (directory, *arguments)
+    if key not in reads:
+        reads[key] = run_read(['git', '-c', 'core.fsmonitor=false', *arguments], directory,
+                              git_environment(environ), GIT_READ_SECONDS)
+    return reads[key]
 
 
 def run_read(words: Sequence[str], directory: str, environment: Mapping[str, str], seconds: float) -> GitRead:
@@ -1767,13 +1901,10 @@ def is_alias(name: str, directory: str, environ: Mapping[str, str]) -> bool:
 def resolve(command: str, context: Context) -> Resolution:
     """Parse the command and resolve every git/gh invocation inside registered work trees."""
     registered = in_project(context.cwd, context)
-    budget = Budget()
     try:
-        walker = Walker(budget, context.cwd)
-        walker.walk_script(parse_script(command, budget), Scope(context.cwd, context.cwd, context.cwd))
+        walker = walk_command_text(command, context.cwd)
     except ParseError:
-        relaxed = registered and tolerated((context.cwd,), context)
-        return Resolution((), denial('unsupported-form') if registered and not relaxed else NOT_APPLICABLE)
+        return Resolution((), unparsed_decision(command, context) if registered else NOT_APPLICABLE)
     except LimitExceeded:
         return Resolution((), denial('limit-exceeded') if registered else NOT_APPLICABLE)
     try:
@@ -1784,27 +1915,36 @@ def resolve(command: str, context: Context) -> Resolution:
         return Resolution((), denial('internal-error'))
 
 
+def unparsed_decision(command: str, context: Context) -> Decision:
+    try:
+        return NOT_APPLICABLE if tolerated_text(command, context) else denial('unsupported-form')
+    except GitReadTimeout:
+        return denial('limit-exceeded')
+
+
 def resolve_items(items: Sequence[Found | Opaque], context: Context) -> Resolution:
     invocations: list[Invocation] = []
     denials: list[Decision] = []
     for item in items:
         if isinstance(item, Opaque):
-            if anchored(item.anchors, context) and not tolerated(item.anchors, context):
+            if anchored(item.anchors, context) and not tolerated(item, context):
                 denials.append(denial('unsupported-form'))
             continue
         result = resolve_found(item, context)
         if isinstance(result, Decision):
             denials.append(result)
-        elif result is not None:
+        elif isinstance(result, Invocation):
             invocations.append(result)
+        elif result is not None:
+            invocations.extend(result)
     return Resolution(tuple(invocations), combine(denials) if denials else None)
 
 
 def anchored(paths: Iterable[str], context: Context) -> bool:
-    return any(project_for(path, context.roots) is not None for path in paths)
+    return any(in_project(path, context) for path in paths)
 
 
-def resolve_found(found: Found, context: Context) -> Invocation | Decision | None:
+def resolve_found(found: Found, context: Context) -> Invocation | list[Invocation] | Decision | None:
     directory = effective_directory(found)
     project = project_for(directory, context.roots)
     draft = Invocation(found.program, found.words, directory, None, None, project or '',
@@ -1828,8 +1968,9 @@ def resolve_found(found: Found, context: Context) -> Invocation | Decision | Non
     subcommand = draft.subcommand if found.program == 'git' else None
     alias = (subcommand is not None and not draft.words[draft.layout.index or 0].dynamic
              and subcommand not in GIT_BUILTINS and is_alias(subcommand, directory, context.environ))
-    return replace(draft, repository=location[0], common_dir=location[1], alias=alias,
-                   state_changed=found.changed and not settled(directory, context), pending=found.changed)
+    draft = replace(draft, repository=location[0], common_dir=location[1], alias=alias,
+                    state_changed=found.changed, pending=found.changed)
+    return after_earlier_steps(draft, found, context) if scoped(draft, context) else draft
 
 
 # ── Rules ──────────────────────────────────────────────────────────────
@@ -1948,12 +2089,32 @@ def literal_files(operands: Sequence[str], invocation: Invocation, context: Cont
     tree; an earlier part of the same command may still create a missing one."""
     missing: list[str] = []
     for operand in operands:
+        if creates_directory(operand, invocation):
+            return False
         kind = path_kind(operand, invocation.directory)
         if kind == 'other':
             return False
         if kind == 'missing':
             missing.append(operand)
-    return not missing or invocation.pending or tracked_paths(missing, invocation, context)
+    if invocation.pending:
+        missing = [operand for operand in missing if not plausible_file(operand, invocation)]
+    return not missing or tracked_paths(missing, invocation, context)
+
+
+# Names that programs give to files: a suffix, a dot file, or a name such as Makefile or LICENSE.
+FILE_NAME = re.compile(r'.*\.[A-Za-z0-9]{1,12}|[A-Z][a-z]+file|[A-Z][A-Z0-9_-]*')
+
+
+def plausible_file(operand: str, invocation: Invocation) -> bool:
+    """Whether a path an earlier part of the command may create is a file and not a directory."""
+    path = os.path.normpath(os.path.join(invocation.directory, operand))
+    return path in invocation.touched or FILE_NAME.fullmatch(os.path.basename(path)) is not None
+
+
+def creates_directory(operand: str, invocation: Invocation) -> bool:
+    """Whether an earlier part of the same command makes the operand a directory."""
+    path = os.path.normpath(os.path.join(invocation.directory, operand))
+    return any(made == path or made.startswith(path + os.sep) for made in invocation.created)
 
 
 def tracked_paths(paths: Sequence[str], invocation: Invocation, context: Context) -> bool:
@@ -2096,7 +2257,9 @@ def check_rewrite_published(invocation: Invocation, context: Context) -> Decisio
         return denial('unsupported-form', 'R10')
     if own_branch(current_branch(invocation, context), invocation, context):
         return None
-    result = read_git(['for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/remotes/'],
+    if invocation.head in (UNKNOWN_HEAD, MERGED_BASE):
+        return denial('unsupported-form', 'R10')
+    result = read_git(['for-each-ref', '--contains', invocation.head or 'HEAD', '--format=%(refname)', 'refs/remotes/'],
                       invocation.directory, context.environ)
     if result.returncode != 0:
         return denial('unsupported-form', 'R10')
@@ -2163,9 +2326,9 @@ def read_message_file(path: str) -> str | None:
 
 
 def head_message(invocation: Invocation, context: Context) -> str | None:
-    if state_changed(invocation):
+    if state_changed(invocation) or invocation.head in (UNKNOWN_HEAD, MERGED_BASE):
         return None
-    result = read_git(['log', '-1', '--format=%B', 'HEAD'], invocation.directory, context.environ)
+    result = read_git(['log', '-1', '--format=%B', invocation.head or 'HEAD'], invocation.directory, context.environ)
     return result.stdout if result.returncode == 0 else None
 
 
@@ -2320,8 +2483,8 @@ def read_push_state(invocation: Invocation, context: Context) -> PushState | Non
     head = read_git(['symbolic-ref', '-q', 'HEAD'], invocation.directory, context.environ)
     if listing.returncode != 0 or head.returncode not in (0, 1):
         return None
-    ref = head.stdout.strip()
-    branch = ref[len(BRANCH_PREFIX):] if head.returncode == 0 and ref.startswith(BRANCH_PREFIX) else None
+    ref = invocation.head or (head.stdout.strip() if head.returncode == 0 else '')
+    branch = ref[len(BRANCH_PREFIX):] if ref.startswith(BRANCH_PREFIX) else None
     return PushState(parse_config(listing.stdout), branch)
 
 
@@ -2462,17 +2625,25 @@ def requested_refspecs(parsed: ParsedOptions, state: PushState) -> tuple[Refspec
 
 
 def tag_only_sources(specs: Sequence[Refspec], invocation: Invocation, context: Context) -> frozenset[str] | None:
-    """Short source names that name a tag and no branch."""
-    names = sorted({spec.source for spec in specs if spec.source and not spec.source.startswith('refs/')})
-    if not names:
+    """Short names that name a tag and no branch: sources and, in a project with a production
+    scope, deleted names that no local or remote-tracking branch carries."""
+    names = {spec.source for spec in specs if spec.source and not spec.source.startswith('refs/')}
+    deleted = {spec.destination for spec in specs if spec.deletion and not spec.destination.startswith('refs/')}
+    deleted = deleted if deleted and scoped(invocation, context) else set()
+    if not names | deleted:
         return frozenset()
-    patterns = [prefix + name for name in names for prefix in (BRANCH_PREFIX, TAG_PREFIX)]
-    result = read_git(['for-each-ref', '--format=%(refname)', *patterns], invocation.directory,
+    remotes = ['refs/remotes/'] if deleted else []
+    patterns = [prefix + name for name in sorted(names | deleted) for prefix in (BRANCH_PREFIX, TAG_PREFIX)]
+    result = read_git(['for-each-ref', '--format=%(refname)', *patterns, *remotes], invocation.directory,
                       context.environ)
     if result.returncode != 0:
         return None
     refs = set(result.stdout.split('\n'))
-    return frozenset(name for name in names if TAG_PREFIX + name in refs and BRANCH_PREFIX + name not in refs)
+    tracked = {ref.split('/', 3)[3] for ref in refs if ref.startswith('refs/remotes/') and ref.count('/') > 2}
+    # After any earlier part, a name that is no known or newly created branch may be a new tag.
+    branches = {name for name in names | deleted if BRANCH_PREFIX + name in refs or name in invocation.branches}
+    sources = {name for name in names if invocation.follows or TAG_PREFIX + name in refs}
+    return frozenset((sources | deleted - tracked) - branches)
 
 
 def qualified(spec: Refspec, tags: frozenset[str]) -> Refspec:
@@ -2480,7 +2651,7 @@ def qualified(spec: Refspec, tags: frozenset[str]) -> Refspec:
     destination = spec.destination
     if spec.matching or destination.startswith('refs/'):
         return spec
-    tag = spec.source.startswith(TAG_PREFIX) or spec.source in tags
+    tag = spec.source.startswith(TAG_PREFIX) or (destination if spec.deletion else spec.source) in tags
     return replace(spec, destination=(TAG_PREFIX if tag else BRANCH_PREFIX) + destination)
 
 
@@ -2925,8 +3096,16 @@ def check_push_lease(view: PushView) -> Decision | None:
     return None if verdict.verified else asking(LEASE_UNVERIFIED, 'R18', verdict.failure)
 
 
+def check_push_platform(view: PushView) -> Decision | None:
+    """R32: in a project with a production scope, the remote is itself a production target."""
+    scope = production_scope(view.invocation.directory, view.context.environ)
+    if scope is None or not production_remote(view.plan.remote, scope, view.invocation, view.context):
+        return None
+    return asking(PRODUCTION_TARGET, 'R32')
+
+
 PUSH_ASKS: tuple[Callable[[PushView], Decision | None], ...] = (
-    check_push_bulk, check_push_delete, check_push_protected, check_push_force, check_push_lease)
+    check_push_bulk, check_push_delete, check_push_protected, check_push_force, check_push_lease, check_push_platform)
 
 
 def push_options(invocation: Invocation) -> list[ParsedOptions] | None:
@@ -3125,6 +3304,8 @@ def reading_rule(specs: tuple[OptionSpec, ...], decide: ReadingDecider) -> Rule:
 def current_branch(invocation: Invocation, context: Context) -> str | None:
     """The full ref HEAD names, '' when HEAD is detached, None when it cannot be read.
     Callers check state_changed(invocation) first."""
+    if invocation.head is not None:
+        return None if invocation.head in (UNKNOWN_HEAD, MERGED_BASE) else invocation.head
     result = read_git(['symbolic-ref', '-q', 'HEAD'], invocation.directory, context.environ)
     if result.returncode == 1:
         return ''
@@ -3144,6 +3325,8 @@ def protected_head(invocation: Invocation, context: Context, rule: str) -> Decis
     """R27/R28: ask when the current branch is protected; a detached HEAD is no branch."""
     if state_changed(invocation):
         return denial(UNSUPPORTED, rule)
+    if invocation.head == MERGED_BASE and development_default(invocation, context):
+        return None
     branch = current_branch(invocation, context)
     if branch is None:
         return denial(UNSUPPORTED, rule)
@@ -3164,6 +3347,9 @@ def rewrite_decision(refs: Sequence[str], invocation: Invocation, context: Conte
     patterns = local_protection(invocation, context, 'R24')
     if isinstance(patterns, Decision):
         return patterns
+    if scoped(invocation, context):  # shared branches keep their history as well
+        branches = [ref for ref in refs if ref.startswith(BRANCH_PREFIX)]
+        return None if all(own_branch(ref, invocation, context) for ref in branches) else asking(REWRITE, 'R24')
     return asking(REWRITE, 'R24') if any(is_protected(ref, patterns) for ref in refs) else None
 
 
@@ -3722,16 +3908,20 @@ def read_head_name(directory: str) -> str | None:
 
 def rebase_state(invocation: Invocation, context: Context) -> tuple[bool, str | None] | None:
     """Whether a rebase is in progress and its head-name, or None when the git dir is unreadable."""
-    result = read_git(['rev-parse', '--path-format=absolute', '--git-dir'], invocation.directory, context.environ)
+    return stopped_rebase(invocation.directory, context)
+
+
+def stopped_rebase(directory: str, context: Context) -> tuple[bool, str | None] | None:
+    result = read_git(['rev-parse', '--path-format=absolute', '--git-dir'], directory, context.environ)
     git_dir = result.stdout.strip()
     if result.returncode != 0 or not git_dir:
         return None
     in_progress, head = False, None
     try:
         for name in REBASE_STATE_DIRECTORIES:
-            directory = os.path.join(git_dir, name)
-            if os.path.isdir(directory):
-                in_progress, head = True, head or read_head_name(directory)
+            state = os.path.join(git_dir, name)
+            if os.path.isdir(state):
+                in_progress, head = True, head or read_head_name(state)
     except OSError:
         return None
     return in_progress, head
@@ -3799,7 +3989,12 @@ def branch_reading(parsed: ParsedOptions, invocation: Invocation, context: Conte
         return None if allowed or own and scoped(invocation, context) else asking(BRANCH_DELETE, 'R22')
     if any(parsed.last(key) is True for key in ('move', 'M', 'copy', 'C')):
         refs = renamed_refs(parsed, invocation, context)
-        return refs if isinstance(refs, Decision) else rewrite_decision(refs, invocation, context)
+        if isinstance(refs, Decision):
+            return refs
+        moves = any(parsed.last(key) is True for key in ('move', 'M'))
+        if not moves and scoped(invocation, context):
+            refs = refs[-1:]  # a copy leaves its source unchanged
+        return rewrite_decision(refs, invocation, context)
     if parsed.last('force') is True:
         return forced_rewrite([BRANCH_PREFIX + name for name in parsed.operands[:1]], invocation, context)
     return None
@@ -3814,8 +4009,10 @@ def dereferences(parsed: ParsedOptions) -> bool:
 def symbolic_target(ref: str, invocation: Invocation, context: Context) -> str | None:
     """The ref a write to ref reaches after following symbolic refs; None when unreadable.
     Callers check state_changed(invocation) first."""
-    if ref.startswith('-'):
+    if ref.startswith('-') or ref == 'HEAD' and invocation.head in (UNKNOWN_HEAD, MERGED_BASE):
         return None
+    if ref == 'HEAD' and invocation.head is not None:
+        return invocation.head
     result = read_git(['symbolic-ref', '-q', ref], invocation.directory, context.environ)
     if result.returncode == 1:
         return ref
@@ -4080,30 +4277,13 @@ PRODUCTION_DEFAULTS = ('prod', 'production', 'release/*')
 SHARED_DEFAULTS = ('main', 'master')
 NO_PRODUCTION_BRANCH = 'none'
 PRODUCTION_TARGET = 'production-target'
-GH_READ_SECONDS = 3.0
+SETTING_NAME = b'productionbranch'
+MAX_CONFIG_BYTES = 1024 * 1024
 PRODUCTION_WORD = re.compile(r'(?<![A-Za-z0-9_.-])(' + '|'.join(sorted(PRODUCTION_PROGRAMS)) + r')(?![A-Za-z0-9_.-])')
 GIT_RELEVANT = re.compile(r'(?<![A-Za-z0-9_.-])(git|gh)(?![A-Za-z0-9_.-])|capture-output\.sh')
-PRODUCTION_EVIDENCE = re.compile(r'(?i)(?<![a-z0-9])(prod|production)(?![a-z0-9])')
-REF_WORD = re.compile(r'[^\s"\'`;&|()<>=:$+,]+')
 REPOSITORY_SLUG = re.compile(r'[:/]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?')
 PULL_URL = re.compile(r'https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?')
-
-# Text that makes an unverifiable command able to publish, merge, or discard work.
-RISKY_WORDS = frozenset({'push', 'send-pack', 'http-push', 'merge', 'merges', 'update-ref', 'filter-branch',
-                         'eval', '--hard', 'mergepullrequest', 'enablepullrequestautomerge', 'mergebranch',
-                         'updateref', 'updaterefs', 'deleteref', 'createcommitonbranch'})
-TEXT_WORD = re.compile(r'[A-Za-z0-9_-]+')
-GIT_VALUE_OPTION = r'(?:-C|-c|-R|--repo|--git-dir|--work-tree)'
-RISKY_FORMS = tuple(re.compile(pattern) for pattern in (
-    r'\bgit\b[^;&|\n]*\sclean\b',
-    r'\bgit\b[^;&|\n]*\sbranch\b[^;&|\n]*\s-\w*D',
-    r'\bgit\b[^;&|\n]*\sadd\s+(?:-A|--all|\.)(?:\s|$)',
-    r'(?<![\w./-])(?:git|gh)(?:\s+' + GIT_VALUE_OPTION + r'\s+\S+|\s+(?!' + GIT_VALUE_OPTION
-    + r'\s)-\S+)*\s+["\']?[$`]',
-    r'\b(?:ba|z|da|k)?sh\s+-\w*c\s+["\']?[$`]',
-    r'\|\s*(?:\S*/)?(?:ba|z|da|k)?sh\b'))
-# A branch change whose destination the text does not name.
-UNNAMED_SWITCH = re.compile(r'\b(?:checkout|switch)\b[^;&|\n]*(?:[$`]|\s-(?=\s|$|[;&|])|@\{-)')
+MALFORMED_PATTERN = re.compile(r'[\s,\x00-\x1f\x7f]|\[[^\]]*$')
 
 
 @dataclass(frozen=True)
@@ -4113,24 +4293,69 @@ class ProductionScope:
     targets: tuple[str, ...]
 
 
+def read_text_file(path: str) -> bytes:
+    """The start of a regular file, empty when it cannot be read."""
+    try:
+        return (read_regular_file(path) or b'')[:MAX_CONFIG_BYTES]
+    except OSError:
+        return b''
+
+
+def git_config_file(directory: str) -> str | None:
+    """The shared configuration file of the nearest repository, found without running git."""
+    while True:
+        entry = os.path.join(directory, '.git')
+        if os.path.isdir(entry):
+            return os.path.join(entry, 'config')
+        if os.path.isfile(entry):
+            location = os.fsdecode(read_text_file(entry)).strip().removeprefix('gitdir:').strip()
+            git_dir = os.path.join(directory, location)
+            common = os.fsdecode(read_text_file(os.path.join(git_dir, 'commondir'))).strip()
+            return os.path.join(git_dir, common, 'config')
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+def opted_in(directory: str) -> bool:
+    """Whether the repository's own configuration names the setting at all. Repositories without
+    it are recognised here, so they cost no git read and keep every earlier result."""
+    path = git_config_file(directory)
+    return path is not None and SETTING_NAME in read_text_file(path).lower()
+
+
+def production_patterns(recorded: Sequence[str], config: Mapping[str, tuple[str, ...]]) -> list[str] | None:
+    """The recorded branch patterns, or None when a value is blank or can never name a branch."""
+    patterns: list[str] = []
+    for value in recorded:
+        name = value.strip().removeprefix(BRANCH_PREFIX)
+        remote = name.partition('/')[0]
+        if not name or MALFORMED_PATTERN.search(name) or f'remote.{remote}.url' in config:
+            return None
+        if name.lower() != NO_PRODUCTION_BRANCH:
+            patterns.append(name)
+    return patterns
+
+
 def production_scope(directory: str, environ: Mapping[str, str]) -> ProductionScope | None:
     """The scope the repository's own configuration records. Global configuration never opts a
-    project in, and a blank value keeps the strict rules."""
-    if not os.path.isdir(directory):
+    project in, and a blank or malformed value keeps the strict rules."""
+    while not os.path.isdir(directory) and os.path.dirname(directory) != directory:
+        directory = os.path.dirname(directory)
+    if not opted_in(directory):
         return None
     listing = read_git(['config', '--local', '-z', '--list'], directory, environ)
     if listing.returncode != 0:
         return None
     config = parse_config(listing.stdout)
     recorded = config.get('orchestrail.productionbranch', ())
-    if not recorded or not all(value.strip() for value in recorded):
-        return None
+    named = production_patterns(recorded, config) if recorded else None
     shared = read_git(['config', '--get-all', 'orchestrail.protectedBranch'], directory, environ)
-    if shared.returncode not in (0, 1):
+    if named is None or shared.returncode not in (0, 1):
         return None
-    named = [value for value in recorded if value != NO_PRODUCTION_BRANCH]
     extra = [line for line in shared.stdout.split('\n') if line]
-    targets = tuple(value for value in config.get('orchestrail.productiontarget', ()) if value.strip())
+    targets = tuple(value.strip() for value in config.get('orchestrail.productiontarget', ()) if value.strip())
     return ProductionScope(tuple(dict.fromkeys([*PRODUCTION_DEFAULTS, *named, *extra])), targets)
 
 
@@ -4140,81 +4365,722 @@ def scoped(invocation: Invocation, context: Context) -> bool:
 
 def worktree_scope(directory: str, context: Context) -> ProductionScope | None:
     """The scope of a linked worktree that lies outside the registered root of its project."""
-    if not os.path.isdir(directory):
+    if not os.path.isdir(directory) or not opted_in(directory):
         return None
-    location = read_repository(directory, context.environ)
-    if location is None or project_for(os.path.realpath(location[1]), context.roots) is None:
+    try:
+        location = read_repository(directory, context.environ)
+        if location is None or project_for(os.path.realpath(location[1]), context.roots) is None:
+            return None
+        return production_scope(directory, context.environ)
+    except (GitReadTimeout, OSError):  # an unregistered directory keeps its earlier result
         return None
-    return production_scope(directory, context.environ)
 
 
 def in_project(directory: str, context: Context) -> bool:
     return project_for(directory, context.roots) is not None or worktree_scope(directory, context) is not None
 
 
-def names_production(text: str, scope: ProductionScope) -> bool:
-    """Whether any word of the text, or the branch part of a ref in it, is a production branch."""
-    for word in REF_WORD.findall(text):
-        parts = word.split('/')
-        if any(fnmatch.fnmatchcase('/'.join(parts[index:]), pattern)
-               for index in range(len(parts)) for pattern in scope.branches):
-            return True
-    return False
+def scoped_everywhere(paths: Iterable[str], context: Context) -> bool:
+    """Whether every project the paths reach has a production scope, and at least one does."""
+    reached = [path for path in dict.fromkeys(paths) if in_project(path, context)]
+    return bool(reached) and all(production_scope(path, context.environ) is not None for path in reached)
 
 
-def settled(directory: str, context: Context) -> bool:
-    """Repository reads stay usable after an earlier write in the same command when the project
-    has a production scope and the command neither names production nor hides a branch change."""
-    scope = production_scope(directory, context.environ)
-    if scope is None or UNNAMED_SWITCH.search(context.command):
+# Commands inside text the rules cannot verify: they pass only when known to be harmless.
+
+GH_READS = frozenset({
+    ('pr', 'view'), ('pr', 'list'), ('pr', 'status'), ('pr', 'checks'), ('pr', 'diff'), ('issue', 'view'),
+    ('issue', 'list'), ('issue', 'status'), ('run', 'view'), ('run', 'list'), ('run', 'watch'),
+    ('run', 'download'), ('workflow', 'view'), ('workflow', 'list'), ('repo', 'view'), ('repo', 'list'),
+    ('release', 'view'), ('release', 'list'), ('label', 'list'), ('cache', 'list'), ('secret', 'list'),
+    ('variable', 'list'), ('variable', 'get'), ('ruleset', 'view'), ('ruleset', 'list'), ('auth', 'status'),
+    ('search', 'prs'), ('search', 'issues'), ('search', 'commits'), ('search', 'code'), ('search', 'repos')})
+GH_DISCUSSION = frozenset({('pr', 'comment'), ('issue', 'comment'), ('pr', 'create'), ('pr', 'review')})
+CONFIG_READS = frozenset({'--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l', 'get', 'list'})
+BRANCH_WRITES = ('delete', 'D', 'move', 'M', 'copy', 'C', 'force', 'set-upstream-to', 'unset-upstream',
+                 'set-upstream', 'edit-description')
+BRANCH_LISTS = ('list', 'contains', 'no-contains', 'merged', 'no-merged', 'points-at')
+TAG_READS = frozenset({'-l', '--list', '-v', '--verify', '--contains', '--merged', '--points-at'})
+
+
+def operands_of(texts: Sequence[str]) -> list[str]:
+    return [text for text in texts if not text.startswith('-')]
+
+
+def reading_git(subcommand: str, texts: Sequence[str]) -> bool:
+    """Whether a git subcommand with these arguments only reads."""
+    operands = operands_of(texts)
+    if any(text.startswith(WRITING_GIT_OPTIONS) for text in texts):
         return False
-    return not names_production(context.command, scope)
-
-
-def risky_text(text: str) -> bool:
-    """Whether a command the parser cannot verify may publish, merge or discard work."""
-    words = {word.lower() for word in TEXT_WORD.findall(text)}
-    if words & RISKY_WORDS or any(form.search(text) for form in RISKY_FORMS):
+    if subcommand in READ_ONLY_GIT_SUBCOMMANDS or subcommand == 'ls-remote':
         return True
-    return 'commit' in words and forbidden_message(text)
+    if subcommand == 'fetch':
+        return not any(':' in text or text.startswith('--upload-pack') for text in texts)
+    if subcommand == 'branch':
+        parsed = parse_options(texts, BRANCH_OPTIONS)
+        writes = parsed.error or any(parsed.last(key) not in (None, False) for key in BRANCH_WRITES)
+        return not writes and (not parsed.operands or any(parsed.last(key) is not None for key in BRANCH_LISTS))
+    if subcommand == 'config':
+        return bool(CONFIG_READS & set(texts)) or len(operands) == len(texts) == 1
+    if subcommand == 'remote':
+        return not operands or operands[0] in ('show', 'get-url')
+    if subcommand == 'tag':
+        return not operands or bool(TAG_READS & set(texts))
+    return subcommand in ('stash', 'worktree') and operands[:1] in (['list'], ['show'])
 
 
-def tolerated(anchors: Sequence[str], context: Context) -> bool:
-    """An unverifiable command passes when every project it may touch has a production scope and
-    its text holds nothing that could reach production or lose work."""
-    roots = {project_for(path, context.roots) for path in anchors} - {None}
-    if not roots and worktree_scope(context.cwd, context) is None:
+def gh_command(words: Sequence[Word]) -> tuple[str, ...]:
+    positions = gh_positionals(words)
+    return tuple('' if words[index].dynamic else words[index].text for index in positions)
+
+
+def api_method(call: GhApiCall) -> str:
+    values = dict(call.values)
+    sends = any(name in ('field', 'raw-field', 'input') for name in values)
+    return unquoted(values.get('method', 'POST' if sends else 'GET')).upper()
+
+
+# Loops may post comments and answer review threads; the endpoint is fixed around the number.
+COMMENT_ENDPOINT = re.compile(r'/?repos/[^/]+/[^/]+/((issues|pulls)/[^/]+/comments|pulls/[^/]+/comments/[^/]+/replies)')
+HARMLESS_MUTATIONS = frozenset({'addcomment', 'addpullrequestreviewthreadreply', 'resolvereviewthread',
+                                'unresolvereviewthread', '__typename'})
+
+
+def harmless_graphql(words: Sequence[Word], call: GhApiCall) -> bool:
+    """A literal GraphQL query that reads, comments or resolves review threads."""
+    if any(word.dynamic and 'query=' in word.text for word in words) or graphql_decision(call) is not None:
         return False
-    scopes = [production_scope(root, context.environ) for root in roots if root is not None]
-    return all(scope is not None for scope in scopes) and not risky_text(context.command)
+    query = api_fields(call).get('query', '')
+    if not query or query.startswith(('$', '`', '@')):
+        return False
+    document = graphql_document(call, query)
+    if 'mutation' not in GRAPHQL_NAME.findall(document):
+        return True
+    fields = mutation_fields(document[document.index('mutation'):])
+    return bool(fields) and set(fields) <= HARMLESS_MUTATIONS
 
 
-def own_branch(ref: str | None, invocation: Invocation, context: Context) -> bool:
+def harmless_api(words: Sequence[Word]) -> bool:
+    """A gh api call that reads, or a new comment on an issue or pull request. An unquoted
+    expansion that is a whole argument could add options, unless it is the endpoint."""
+    arguments = words[gh_positionals(words)[0] + 1:]
+    call = parse_gh_api([word.text for word in arguments])
+    if call is None:
+        return False
+    if any(word.dynamic and word.text.startswith(('$', '`')) and word.text not in call.endpoints[:1]
+           for word in arguments):
+        return False
+    paths = [api_path(unquoted(endpoint)) for endpoint in call.endpoints]
+    if any(GRAPHQL_ENDPOINT.fullmatch(path) for path in paths):
+        return harmless_graphql(arguments, call)
+    if api_method(call) in ('GET', 'HEAD'):
+        return True
+    return api_method(call) == 'POST' and len(paths) == 1 and COMMENT_ENDPOINT.fullmatch(paths[0]) is not None
+
+
+def harmless_command(program: str, words: Sequence[Word]) -> bool:
+    """A git or gh command that is known to read, or a gh comment, review or new pull request."""
+    if program == 'gh':
+        command = gh_command(words)
+        if command[:1] == ('api',):
+            return harmless_api(words)
+        return not command or command in GH_READS | GH_DISCUSSION
+    layout = git_layout(words)
+    if layout.index is None:
+        return not layout.unknown
+    if words[layout.index].dynamic:
+        return False
+    return reading_git(words[layout.index].text, [word.text for word in words[layout.index + 1:]])
+
+
+def unwrapped(word: Word) -> str:
+    """The text a shell would receive, with the outer quotes of a dynamic word removed."""
+    text = word.text
+    return text[1:-1] if word.dynamic and len(text) > 1 and text[0] == text[-1] == '"' else text
+
+
+def command_text(arguments: Sequence[Word]) -> Word | None:
+    """The command string that a shell's options select, in any bundle that holds c."""
+    previous = ''
+    for index, word in enumerate(arguments):
+        text = word.text
+        if text.startswith(('-', '+')):
+            if not text.startswith('--') and 'c' in text[1:]:
+                return arguments[index + 1] if index + 1 < len(arguments) else None
+        elif not previous.endswith(('o', 'O', 'file')):
+            return None
+        previous = text
+    return None
+
+
+def harmless_text(text: str, context: Context, depth: int) -> bool:
+    """Whether every git and gh command of a shell text is harmless; unreadable text is not."""
+    if depth > MAX_DEPTH:
+        return False
+    try:
+        walker = walk_loosely(text, context.cwd)
+    except (ParseError, LimitExceeded):
+        return not GIT_RELEVANT.search(text)
+    return all(harmless_item(item, context, depth) for item in walker.items)
+
+
+def harmless_shell_string(string: Word, context: Context, depth: int) -> bool:
+    text = unwrapped(string)
+    return not text.startswith(('$', '`')) and harmless_text(text, context, depth + 1)
+
+
+# Programs that run the command their arguments name, with the short options that take a value.
+RUNNER_VALUES = {
+    'sudo': 'ughpCrtTUDR', 'doas': 'uC', 'env': 'uCSP', 'nice': 'n', 'ionice': 'cnpPu', 'stdbuf': 'ioe',
+    'timeout': 'ks', 'watch': 'n', 'xargs': 'ILnPsdEaRSJ', 'parallel': 'jNaSLnIPdE', 'exec': 'a', 'time': 'fo',
+    'caffeinate': 'tw', 'setsid': '', 'nohup': '', 'command': '', 'builtin': '', 'coproc': '', 'busybox': '',
+    'unbuffer': ''}
+RUNNER_LONG_VALUES = frozenset({
+    '--user', '--group', '--host', '--prompt', '--chdir', '--unset', '--split-string', '--adjustment', '--signal',
+    '--kill-after', '--interval', '--max-args', '--max-procs', '--max-lines', '--max-chars', '--delimiter',
+    '--arg-file', '--jobs', '--class', '--classdata', '--input', '--output', '--error', '--close-from', '--role',
+    '--type', '--other-user', '--command-timeout', '--colsep'})
+# Those that add words from standard input, and those that start a shell when no command follows.
+INPUT_RUNNERS = frozenset({'xargs', 'parallel'})
+SHELL_STARTERS = frozenset({'su', 'runuser', 'script', 'unshare', 'nsenter', 'chroot'})
+LOGIN_OPTION = re.compile(r'-[A-Za-z]*[si]|--shell|--login')
+BARE_EXPANSION = re.compile(r'"?\$(?:[A-Za-z_]\w*|[@*0-9]|\{[^{}]*\})"?')
+
+
+def base_name(word: Word) -> str:
+    return word.text.rsplit('/', 1)[-1]
+
+
+def runner_operand(words: Sequence[Word]) -> int:
+    """Where the command starts that a runner at the first word runs; the length when none follows."""
+    name = base_name(words[0])
+    index, durations = 1, int(name == 'timeout')
+    while index < len(words):
+        text = words[index].text
+        if text == '--':
+            return index + 1
+        if len(text) > 1 and text.startswith('-') and not words[index].dynamic:
+            valued = next((at for at, letter in enumerate(text[1:], 1) if letter in RUNNER_VALUES[name]), None)
+            takes = text in RUNNER_LONG_VALUES if text.startswith('--') else valued == len(text) - 1
+            index += 1 + takes
+        elif ASSIGNMENT.match(text) or durations and DURATION.fullmatch(text):
+            durations -= not ASSIGNMENT.match(text)
+            index += 1
+        else:
+            return index
+    return len(words)
+
+
+def carried_command(words: Sequence[Word]) -> tuple[int, bool]:
+    """Where the command behind any runners starts, and whether standard input adds words to it."""
+    start, fed = 0, False
+    while start < len(words) and not words[start].dynamic and base_name(words[start]) in RUNNER_VALUES:
+        fed = fed or base_name(words[start]) in INPUT_RUNNERS
+        start += runner_operand(words[start:])
+    return min(start, len(words)), fed
+
+
+def placeholders(runners: Sequence[Word]) -> tuple[str, ...]:
+    """The texts xargs or parallel replaces with its input."""
+    names = ['{}']
+    for index, word in enumerate(runners):
+        if re.match(r'-[IJ]', word.text):
+            names.append(word.text[2:] or ''.join(item.text for item in runners[index + 1:index + 2]))
+    return tuple(name for name in names if name)
+
+
+def harmless_without_command(runners: Sequence[Word]) -> bool:
+    """Runners with no visible command: xargs alone prints, but sudo may open a shell and any
+    other runner behind xargs or parallel runs what standard input names."""
+    names = [base_name(word) for word in runners]
+    if names[0] in INPUT_RUNNERS:
+        return names[0] == 'xargs' and not any(name in RUNNER_VALUES for name in names[1:])
+    return not ({'sudo', 'doas'} & set(names) and any(LOGIN_OPTION.fullmatch(word.text) for word in runners))
+
+
+def runs_input(string: Word, tokens: Sequence[str], context: Context) -> bool:
+    """Whether a shell string given to xargs or parallel runs the added words as a program."""
+    programs = [step.words[0] for step in command_steps(unwrapped(string), context.cwd)]
+    return any(word.dynamic or any(token in word.text for token in tokens) for word in programs)
+
+
+def harmless_shell(rest: Sequence[Word], position: str, tokens: Sequence[str], context: Context, depth: int) -> bool:
+    """A shell with these arguments. ``position`` says how it stands: as the program, as one that
+    gets words from standard input, or as an operand that may not run at all."""
+    string = command_text(rest)
+    if string is not None:
+        if position == 'fed' and runs_input(string, tokens, context):
+            return False
+        return harmless_shell_string(string, context, depth)
+    if position == 'operand':
+        return True
+    if position == 'fed' and any(re.fullmatch(r'-[a-z]*n', word.text) for word in rest):
+        return not shell_runs_string(rest)  # a syntax check of the listed files
+    return not (shell_runs_string(rest) or shell_reads_stdin(rest))
+
+
+def harmless_program(words: Sequence[Word], context: Context, depth: int) -> bool:
+    """Whether the first word of a command names a program the later checks can judge."""
+    first = base_name(words[0])
+    if words[0].dynamic:
+        governed = len(words) > 1 and words[1].text in GOVERNED_GIT_SUBCOMMANDS | {'pr', 'api', 'co'}
+        # A variable without operands may hold a whole command, or a shell that reads its input.
+        alone = all(word.text.startswith('-') for word in words[1:])
+        return not governed and not (alone and BARE_EXPANSION.fullmatch(words[0].text))
+    if first == 'eval':
+        text = ' '.join(word.text for word in words[1:])
+        return not any(word.dynamic for word in words) and harmless_text(text, context, depth + 1)
+    if first in ('source', '.'):  # a process substitution or an open descriptor supplies the commands
+        return len(words) > 1 and not words[1].text.startswith('/dev/')
+    if first in SHELL_STARTERS:
+        shells = COMMAND_SHELLS | OTHER_SHELLS
+        return any(GIT_RELEVANT.search(word.text) or base_name(word) in shells for word in words[1:])
+    return True
+
+
+def harmless_words(words: Sequence[Word], context: Context, depth: int) -> bool:
+    """Whether a command the walk cannot follow runs no git or gh command beyond the harmless
+    ones, wherever the program word stands and inside the shell strings it passes on."""
+    start, fed = carried_command(words)
+    if start == len(words):
+        texts = [word.text for word in words if ' ' in word.text and GIT_RELEVANT.search(word.text)]
+        return harmless_without_command(words) and all(harmless_text(text, context, depth + 1) for text in texts)
+    tokens = placeholders(words[:start]) if fed else ()
+    program = words[start]
+    if fed and (program.dynamic or any(token in program.text for token in tokens)):
+        return False
+    if not harmless_program(words[start:], context, depth):
+        return False
+    first = base_name(program)
+    follows = first == 'find' or first in OPAQUE_PROGRAMS  # its command may stand at any later word
+    for index, word in enumerate(words):
+        if index > start and first in DATA_PROGRAMS:
+            break  # its operands are data
+        if word.dynamic:
+            continue
+        base, rest = base_name(word), words[index + 1:]
+        if base in ('git', 'gh'):
+            added = (Word('x:y'),) if fed else ()
+            if not harmless_command(base, rest) or added and not harmless_command(base, (*rest, *added)):
+                return False
+            if added and base == 'gh' and gh_command(rest) == ('api',):
+                return False
+        if base in COMMAND_SHELLS | OTHER_SHELLS:
+            position = 'fed' if fed and index == start else 'program' if index == start or follows else 'operand'
+            if not harmless_shell(rest, position, tokens, context, depth):
+                return False
+        elif (start or first in OPAQUE_PROGRAMS or program.dynamic) and ' ' in word.text and GIT_RELEVANT.search(word.text):
+            if not harmless_text(ASSIGNMENT.sub('', word.text, count=1), context, depth + 1):
+                return False
+    return True
+
+
+def harmless_item(item: Found | Opaque, context: Context, depth: int = 0) -> bool:
+    if isinstance(item, Opaque):
+        hidden = any(GIT_RELEVANT.search(text) for text in item.hidden)
+        return not hidden and (not item.words or harmless_words(item.words, context, depth))
+    names = (*item.inherited, *(assignment_name(word) for word in item.environment))
+    return not any(is_sensitive_name(name) for name in names) and harmless_command(item.program, item.words)
+
+
+def tolerated(item: Opaque, context: Context) -> bool:
+    """An opaque construct passes when every project it may touch has a production scope and
+    every git or gh command in it is harmless."""
+    return scoped_everywhere(item.anchors, context) and harmless_item(item, context)
+
+
+def tolerated_text(command: str, context: Context) -> bool:
+    """The same test for a command outside the supported grammar, such as a loop."""
+    try:
+        walker = walk_loosely(command, context.cwd)
+    except (ParseError, LimitExceeded):
+        return False
+    reached = [*walker.anchors, *(effective_directory(item) for item in walker.items if isinstance(item, Found))]
+    return scoped_everywhere(reached, context) and all(harmless_item(item, context) for item in walker.items)
+
+
+# What earlier parts of the same command change before a later part runs.
+
+UNKNOWN_HEAD = '?'
+PREVIOUS_HEAD = '-'
+# The base branch of a pull request this command merged. The merge itself asks unless that base is
+# outside production.
+MERGED_BASE = 'merged base'
+CHANGED_CONFIG, CHANGED_TAGS, CHANGED_PULL = 'config', 'tags', 'pull'
+CHANGED_OPEN_PULLS, CHANGED_NAME = 'open pulls', 'branch name'
+
+
+@dataclass(frozen=True)
+class StepEffect:
+    """The branch a command leaves checked out (None when it does not move HEAD), whether that
+    is certain once it succeeds, the kinds of repository state it changes and a branch it creates."""
+    head: str | None = None
+    certain: bool = True
+    changed: frozenset[str] = frozenset()
+    branch: str | None = None
+
+
+UNKNOWN_EFFECT = StepEffect(UNKNOWN_HEAD, False,
+                            frozenset({CHANGED_CONFIG, CHANGED_TAGS, CHANGED_PULL, CHANGED_OPEN_PULLS}))
+CONFIG_EFFECT = StepEffect(changed=frozenset({CHANGED_CONFIG}))
+PULL_EFFECT = StepEffect(changed=frozenset({CHANGED_PULL, CHANGED_OPEN_PULLS}))
+OPEN_PULLS_EFFECT = StepEffect(changed=frozenset({CHANGED_OPEN_PULLS}))
+
+
+def moved_to(name: str, dynamic: frozenset[str], certain: bool = True) -> StepEffect:
+    if name in ('-', '@{-1}') and name not in dynamic:
+        return StepEffect(PREVIOUS_HEAD)
+    unknown = name in dynamic or name == '-' or '@{' in name
+    return StepEffect(UNKNOWN_HEAD if unknown else BRANCH_PREFIX + name, certain)
+
+
+def switch_effect(subcommand: str, words: Sequence[Word], directory: str, context: Context) -> StepEffect | None:
+    texts = [word.text for word in words]
+    dynamic = frozenset(word.text for word in words if word.dynamic)
+    if '--' in texts[:-1]:
+        return None  # paths follow, so HEAD stays
+    variants = usable(option_variants(texts, CHECKOUT_OPTIONS if subcommand == 'checkout' else SWITCH_OPTIONS))
+    if not variants:
+        return StepEffect(UNKNOWN_HEAD, False)
+    parsed = variants[0]
+    for key in ('b', 'B', 'create', 'force-create', 'orphan'):
+        created = parsed.last(key)
+        if isinstance(created, str):
+            return moved_to(created, dynamic)
+    if parsed.last('detach') is True:
+        return StepEffect(UNKNOWN_HEAD)
+    if not parsed.operands or subcommand == 'checkout' and len(parsed.operands) > 1:
+        return None
+    name = parsed.operands[0]
+    if parsed.last('track') not in (None, False):
+        return moved_to(name.partition('/')[2] or name, dynamic)
+    if subcommand == 'switch' or name in dynamic:
+        return moved_to(name, dynamic)
+    known = read_git(['show-ref', '--verify', '--quiet', BRANCH_PREFIX + name], directory, context.environ)
+    return moved_to(name, dynamic, known.returncode == 0)
+
+
+def branch_effect(words: Sequence[Word]) -> StepEffect | None:
+    parsed = parse_options([word.text for word in words], BRANCH_OPTIONS)
+    options = {name for name, value in parsed.options if value not in (None, False)}
+    fixed = not parsed.error and not any(word.dynamic for word in words)
+    if options & {'move', 'M'}:
+        if fixed and len(parsed.operands) == 1:  # the current branch keeps its commits under a new name
+            return StepEffect(BRANCH_PREFIX + parsed.operands[0], True, frozenset({CHANGED_NAME}), parsed.operands[0])
+        return StepEffect(UNKNOWN_HEAD, False, frozenset({CHANGED_CONFIG}))
+    if parsed.error or options & {'set-upstream-to', 'unset-upstream', 'set-upstream', 'track'}:
+        return CONFIG_EFFECT
+    created = fixed and parsed.operands and options <= {'quiet', 'force'}
+    return StepEffect(branch=parsed.operands[0]) if created else None
+
+
+def rebase_effect(words: Sequence[Word], directory: str, context: Context) -> StepEffect | None:
+    parsed = parse_options([word.text for word in words], REBASE_OPTIONS)
+    if set(rebase_actions(parsed)) & {'continue', 'skip', 'abort'}:  # the stopped rebase returns to its branch
+        state = stopped_rebase(directory, context)
+        return StepEffect(state[1] or UNKNOWN_HEAD) if state is not None and state[0] else None
+    dynamic = frozenset(word.text for word in words if word.dynamic)
+    return moved_to(parsed.operands[1], dynamic) if len(parsed.operands) > 1 else None
+
+
+def worktree_effect(texts: Sequence[str]) -> StepEffect | None:
+    """git worktree add -b creates a branch."""
+    named = [following for option, following in zip(texts, texts[1:]) if option in ('-b', '-B')]
+    return StepEffect(branch=named[0]) if texts[:1] == ['add'] and named else None
+
+
+def git_effect(words: Sequence[Word], directory: str, context: Context) -> StepEffect | None:
+    layout = git_layout(words)
+    if layout.index is None:
+        return UNKNOWN_EFFECT if layout.unknown else None
+    name, arguments = words[layout.index].text, words[layout.index + 1:]
+    texts = [word.text for word in arguments]
+    if words[layout.index].dynamic or name not in GIT_BUILTINS:
+        return UNKNOWN_EFFECT
+    if name in ('checkout', 'switch'):
+        return switch_effect(name, arguments, directory, context)
+    if name == 'rebase':
+        return rebase_effect(arguments, directory, context)
+    if reading_git(name, texts):
+        return None
+    if name == 'branch':
+        return branch_effect(arguments)
+    if name == 'worktree':
+        return worktree_effect(texts)
+    if name == 'config':
+        return None if any(text.startswith('user.') for text in texts) else CONFIG_EFFECT
+    if name == 'remote':
+        return None if operands_of(texts)[:1] in (['update'], ['prune']) else CONFIG_EFFECT
+    if name == 'tag':
+        return StepEffect(changed=frozenset({CHANGED_TAGS}))
+    moves = name == 'bisect' or name == 'symbolic-ref' and len(operands_of(texts)) > 1
+    return StepEffect(UNKNOWN_HEAD, False) if moves or name == 'stash' and texts[:1] == ['branch'] else None
+
+
+# The commands gh itself has; any other name is an extension or alias with unknown effects.
+GH_COMMANDS = frozenset((
+    'accessibility agent-task alias api attestation auth browse cache co codespace completion config copilot '
+    'extension gist gpg-key help issue label licenses org pr preview project release repo ruleset run search secret '
+    'skill ssh-key status variable version workflow').split())
+# Pull-request commands that change which one gh finds for a branch.
+OPEN_PULL_VERBS = frozenset({'create', 'new', 'reopen', 'close', 'revert', 'merge'})
+PULL_ENDPOINT = re.compile(r'(^|/)pulls(/[^/]+)?/?$')
+
+
+def gh_api_effect(words: Sequence[Word]) -> StepEffect | None:
+    if harmless_api(words):
+        return None
+    texts = [unquoted(word.text).lower() for word in words]
+    if any('base' in text or text.startswith('--input') for text in texts):
+        return PULL_EFFECT
+    pulls = any(PULL_ENDPOINT.search(text) or 'pullrequest' in text for text in texts)
+    return OPEN_PULLS_EFFECT if pulls else None
+
+
+def gh_effect(words: Sequence[Word]) -> StepEffect | None:
+    command, texts = gh_command(words), [word.text for word in words]
+    if command and command[0] not in GH_COMMANDS or command == ('extension', 'exec'):
+        return UNKNOWN_EFFECT
+    if command == ('pr', 'checkout') or command[:1] == ('co',):
+        return StepEffect(UNKNOWN_HEAD)
+    if command == ('issue', 'develop'):
+        return StepEffect(UNKNOWN_HEAD, False)
+    if command == ('pr', 'edit'):
+        return PULL_EFFECT if any(text.startswith(('--base', '-B', '$')) for text in texts) else None
+    if command[:1] == ('pr',) and command[1:2] and command[1] in OPEN_PULL_VERBS:
+        deletes = any(re.match(r'--delete|-[a-zA-Z]*d', text) for text in texts)
+        moved = MERGED_BASE if command[1] == 'merge' else UNKNOWN_HEAD
+        return replace(OPEN_PULLS_EFFECT, head=moved if deletes and command[1] in ('merge', 'close') else None,
+                       certain=False)
+    if command[:1] == ('repo',):
+        return None if command in GH_READS else PULL_EFFECT
+    return gh_api_effect(words) if command[:1] == ('api',) else None
+
+
+@dataclass(frozen=True)
+class Earlier:
+    """The branches that may be checked out when an invocation runs (None is the one checked
+    out now), the kinds of state changed before it, and the directories, files and branches
+    created before it."""
+    heads: tuple[str | None, ...]
+    changed: frozenset[str]
+    directories: tuple[str, ...]
+    files: tuple[str, ...]
+    branches: tuple[str, ...]
+
+
+def made_paths(step: Step, words: Sequence[Word]) -> tuple[list[str], list[str]]:
+    """The directories and files a command certainly makes, among those its words name."""
+    program = base_name(words[0])
+    paths = [os.path.normpath(os.path.join(step.directory, word.text)) for word in words[1:]
+             if not word.dynamic and not word.text.startswith('-')]
+    if program == 'mkdir':
+        return paths, []
+    if program == 'touch':
+        return [], paths
+    if program == 'git' and [word.text for word in words[1:2]] in (['mv'], ['clone']):
+        program, paths = words[1].text, paths[1:]
+    if program == 'clone':
+        return paths[1:], []
+    if program in ('cp', 'mv', 'rsync') and any(os.path.isdir(path) for path in paths[:-1]):
+        return paths[-1:], []
+    return [], []
+
+
+def previous_head(location: tuple[str, str], context: Context) -> str:
+    """The branch `git switch -` returns to, as the repository records it now."""
+    result = read_git(['rev-parse', '--symbolic-full-name', '@{-1}'], location[0], context.environ)
+    name = result.stdout.strip()
+    return name if result.returncode == 0 and name.startswith(BRANCH_PREFIX) else UNKNOWN_HEAD
+
+
+class HeadTrail:
+    """The branches that may be checked out, and those `-` may return to, step after step."""
+
+    def __init__(self: HeadTrail, location: tuple[str, str], context: Context) -> None:
+        self.location, self.context = location, context
+        self.heads: list[str | None] = [None]
+        self.previous: list[str | None] | None = None
+
+    def move(self: HeadTrail, head: str, sure: bool, switched: bool) -> None:
+        """Only a checkout or switch records where it came from; after any other move the
+        previous branch is unknown."""
+        known: list[str | None] = (self.previous if self.previous is not None
+                                   else [previous_head(self.location, self.context)])
+        reached = known if head == PREVIOUS_HEAD else [head]
+        left = self.heads if switched else [UNKNOWN_HEAD]
+        self.previous = left if sure else [*known, *left]
+        self.heads = list(reached) if sure else [*self.heads, *reached]
+
+
+def hides_pull_change(words: Sequence[Word]) -> bool:
+    """Whether a command that is not itself git or gh may open a pull request in text it runs."""
+    text = ' '.join(word.text for word in words)
+    return base_name(words[0]) not in DATA_PROGRAMS and re.search(r'\bgh\b.*\bpr\b.*\b(create|new)\b', text) is not None
+
+
+def earlier_effects(found: Found, location: tuple[str, str], context: Context) -> Earlier:
+    """Follow the git and gh commands before this one that act on the same repository. A branch
+    change counts as done only when `&&` alone joins it to the invocation; otherwise the
+    earlier branch stays possible too."""
+    trail = HeadTrail(location, context)
+    changed: set[str] = set()
+    directories: list[str] = []
+    files: list[str] = []
+    branches: list[str] = []
+    for step in found.earlier:
+        words = step.words[carried_command(step.words)[0]:] or step.words
+        made = made_paths(step, words)
+        directories += made[0]
+        files += made[1]
+        program = base_name(words[0])
+        if program not in ('git', 'gh') or words[0].dynamic:
+            changed |= {CHANGED_OPEN_PULLS} if hides_pull_change(words) else set()
+            continue
+        directory = effective_directory(Found(program, words[1:], (), step.directory, (), None))
+        if not os.path.isdir(directory):
+            continue
+        effect = git_effect(words[1:], directory, context) if program == 'git' else gh_effect(words[1:])
+        other = read_repository(directory, context.environ) if effect is not None else None
+        if effect is None or other is None or other[1] != location[1]:
+            continue
+        changed |= effect.changed
+        if not step.optional:
+            branches += [name for name in (effect.branch, (effect.head or '').removeprefix(BRANCH_PREFIX)) if name]
+        if effect.head is not None and other[0] == location[0]:
+            sure = effect.certain and step.chain == found.chain and not step.optional
+            subcommand = git_layout(words[1:]).index if program == 'git' else None
+            switched = subcommand is not None and words[1 + subcommand].text in ('checkout', 'switch')
+            trail.move(effect.head, sure, switched)
+    return Earlier(tuple(dict.fromkeys(trail.heads)), frozenset(changed), tuple(directories), tuple(files),
+                   tuple(branches))
+
+
+# The spellings of the current branch name that a push may use as its source.
+CURRENT_BRANCH_TEXT = re.compile(r'"?\$\(git (?:branch --show-current|rev-parse --abbrev-ref HEAD)\)"?')
+
+
+def with_current_branch(invocation: Invocation, shell_directory: str, context: Context) -> Invocation:
+    """A push argument that is exactly a substitution of the current branch name stands for that
+    name. The shell reads it in its own directory, so a push into another one keeps it unread,
+    as does a branch that is detached or unknown."""
+    if invocation.program != 'git' or invocation.subcommand != 'push' or invocation.directory != shell_directory:
+        return invocation
+    if not any(CURRENT_BRANCH_TEXT.fullmatch(word.text) for word in invocation.words):
+        return invocation
+    branch = current_branch(invocation, context)
+    if not branch:
+        return invocation
+    name = Word(branch.removeprefix(BRANCH_PREFIX))
+    return replace(invocation, words=tuple(name if CURRENT_BRANCH_TEXT.fullmatch(word.text) else word
+                                           for word in invocation.words))
+
+
+def names_remote_and_branch(invocation: Invocation) -> bool:
+    """A push whose remote and refspecs are all given reads nothing recorded for its branch."""
+    if invocation.program != 'git' or invocation.subcommand != 'push':
+        return False
+    return all(len(parsed.operands) > 1 for parsed in usable(push_options(invocation)))
+
+
+def after_earlier_steps(draft: Invocation, found: Found, context: Context) -> list[Invocation]:
+    """In a scoped project, one reading of the invocation for every branch it may run on."""
+    location = (draft.repository or '', draft.common_dir or '')
+    earlier = earlier_effects(found, location, context)
+    stale = CHANGED_CONFIG in earlier.changed or (
+        CHANGED_NAME in earlier.changed and draft.subcommand == 'push' and not names_remote_and_branch(draft))
+    draft = replace(draft, state_changed=stale, changed=earlier.changed, created=earlier.directories,
+                    touched=earlier.files, branches=earlier.branches, follows=bool(found.earlier))
+    return [with_current_branch(replace(draft, head=head), found.directory, context) for head in earlier.heads]
+
+
+# Branches of a scoped project.
+
+def remote_names(invocation: Invocation, context: Context) -> list[str]:
+    listing = read_git(['config', '-z', '--list'], invocation.directory, context.environ)
+    keys = parse_config(listing.stdout) if listing.returncode == 0 else {}
+    return [key[len('remote.'):-len('.url')] for key in keys if key.startswith('remote.') and key.endswith('.url')]
+
+
+def shared_branches(remote: str | None, invocation: Invocation, context: Context) -> tuple[str, ...] | None:
+    """main, master and the default branch of the pushed remote, or of every remote for a local
+    operation. None when the pushed remote, origin, or every remote has no known default."""
+    names = [remote] if remote is not None else remote_names(invocation, context)
+    defaults = {name: remote_default_branch(name, invocation, context) for name in names}
+    known = [default for default in defaults.values() if default is not None]
+    if names and (not known or defaults.get('origin', '') is None):
+        return None
+    return (*SHARED_DEFAULTS, *known)
+
+
+def own_branch(ref: str | None, invocation: Invocation, context: Context, remote: str | None = None,
+               fold: bool = False) -> bool:
     """In a project with a production scope, a branch that is neither production nor shared. An
-    unknown remote default branch makes every branch shared."""
+    unknown remote default branch makes every branch shared; fold compares without case."""
     scope = production_scope(invocation.directory, context.environ)
     if scope is None or not ref or not ref.startswith(BRANCH_PREFIX):
         return False
-    remote = read_git(['config', '--get', 'remote.origin.url'], invocation.directory, context.environ)
-    default: str | None = None
-    if remote.returncode == 0:
-        default = remote_default_branch('origin', invocation, context)
-        if default is None:
-            return False
-    return not is_protected(ref, (*scope.branches, *SHARED_DEFAULTS, *([default] if default else [])))
+    shared = shared_branches(remote, invocation, context)
+    if shared is None:
+        return False
+    patterns = (*scope.branches, *shared)
+    if fold:
+        return not is_protected(ref.lower(), [pattern.lower() for pattern in patterns])
+    return not is_protected(ref, patterns)
 
 
 def own_destinations(view: PushView) -> bool:
     refs = [spec.destination for spec in view.plan.refspecs]
-    return bool(refs) and all(own_branch(ref, view.invocation, view.context) for ref in refs)
+    return bool(refs) and all(own_branch(ref, view.invocation, view.context, view.plan.remote) for ref in refs)
+
+
+# Hosts that deploy what is pushed, and ordinary Git hosts, where a repository name is no evidence.
+DEPLOY_HOST = re.compile(r'(?i)(^|\.)(heroku|gigalixir|scalingo|clever-cloud|azurewebsites)\.(com|net)$')
+GIT_HOST = re.compile(r'(?i)(^|[.-])(github|gitlab|bitbucket|gitea|forgejo|codeberg|azure)([.-]|$)|^git\.sr\.ht$')
+URL_HOST = re.compile(r'(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]*@)?([^:/]+)')
+
+
+def production_remote(remote: str, scope: ProductionScope, invocation: Invocation, context: Context) -> bool:
+    """Whether a push remote is production by its name, its push addresses or their host."""
+    if names_production(remote, scope) and '/' not in remote and ':' not in remote:
+        return True
+    result = read_git(['remote', 'get-url', '--push', '--all', remote], invocation.directory, context.environ)
+    for url in result.stdout.split() if result.returncode == 0 else [remote]:
+        host = URL_HOST.match(url)
+        name = host[1] if host else ''
+        if DEPLOY_HOST.search(name) or any(target.lower() in url.lower() for target in scope.targets):
+            return True
+        if not GIT_HOST.search(name) and PRODUCTION_EVIDENCE.search(url):
+            return True
+    return False
+
+
+def development_default(invocation: Invocation, context: Context) -> bool:
+    """Whether the default branch, where older gh releases return after a merge, is known to be
+    outside production."""
+    scope = production_scope(invocation.directory, context.environ)
+    default = remote_default_branch('origin', invocation, context)
+    return scope is not None and default is not None and not is_protected(BRANCH_PREFIX + default, scope.branches)
+
+
+def moves_production(parsed: ParsedOptions, branch: str, patterns: Sequence[str], invocation: Invocation,
+                     context: Context) -> bool:
+    """Whether a rebase that updates refs replays a commit some production branch points to."""
+    choice = parsed.last('update-refs')
+    if choice is False or choice is None and not updates_refs(invocation, context):
+        return False
+    upstream = [f'--no-merged={parsed.operands[0]}'] if parsed.operands else []
+    result = read_git(['for-each-ref', '--format=%(refname)', f'--merged={branch}', *upstream, BRANCH_PREFIX],
+                      invocation.directory, context.environ)
+    return result.returncode != 0 or any(is_protected(ref, patterns) for ref in result.stdout.split('\n'))
 
 
 def scoped_rebase(parsed: ParsedOptions, request: ReplayRequest, invocation: Invocation,
                   context: Context) -> Decision | None:
-    """R26: only a rebase of a production branch asks. The rebased branch is the second operand,
-    the branch of the stopped rebase, or the current one."""
+    """R26: only a rebase that rewrites a production branch asks. The rebased branch is the second
+    operand, the branch of the stopped rebase, or the current one."""
     command = parsed.last('exec')
-    if isinstance(command, str) and risky_text('git ' + command):
+    if isinstance(command, str) and not harmless_shell_string(Word(command, command.startswith('"')), context, 0):
         return denial(UNSUPPORTED, 'R26')
     if request.action is not None:
         branch = request.rebase_head
@@ -4225,7 +5091,10 @@ def scoped_rebase(parsed: ParsedOptions, request: ReplayRequest, invocation: Inv
     patterns = local_protection(invocation, context, 'R26')
     if isinstance(patterns, Decision):
         return patterns
-    return asking('rebase-outside-restack', 'R26') if branch is None or is_protected(branch, patterns) else None
+    asks = branch is None or is_protected(branch, patterns)
+    if not asks and request.action is None:
+        asks = moves_production(parsed, branch or 'HEAD', patterns, invocation, context)
+    return asking('rebase-outside-restack', 'R26') if asks else None
 
 
 def scoped_dynamic(invocation: Invocation, context: Context) -> Decision | None:
@@ -4241,14 +5110,28 @@ def scoped_dynamic(invocation: Invocation, context: Context) -> Decision | None:
         return NOT_APPLICABLE
     if unsupported_global_options(invocation.words[:layout.globals_end]):
         return None
-    if invocation.subcommand in ('merge', 'rebase'):
+    dynamic = {word.text for word in invocation.arguments if word.dynamic}
+    if invocation.subcommand == 'rebase':
+        return None if dynamic & set(parse_options(invocation.argv, REBASE_OPTIONS).operands[1:]) else NOT_APPLICABLE
+    if invocation.subcommand == 'merge':
         return NOT_APPLICABLE
     if invocation.subcommand == 'pull':
         return protected_head(invocation, context, 'R28') or ALLOW
     if invocation.subcommand not in ('checkout', 'switch', 'branch'):
         return None
-    forced = any(re.match(r'-\w*[BCfdDmM]|--(?:force|delete|move|copy)', word.text) for word in invocation.arguments)
-    return None if forced else ALLOW
+    return None if any(may_force(word.text) for word in invocation.arguments) else ALLOW
+
+
+FORCING_OPTIONS = ('force', 'force-create', 'delete', 'move', 'copy', 'discard-changes')
+
+
+def may_force(text: str) -> bool:
+    """Whether an option of branch, checkout or switch may force, delete, move or copy, in full or
+    shortened as git accepts it."""
+    if not text.startswith('--'):
+        return re.match(r'-\w*[BCfdDmM]', text) is not None
+    name = text[2:].partition('=')[0]
+    return bool(name) and any(option.startswith(name) for option in FORCING_OPTIONS)
 
 
 # Pull-request and API writes.
@@ -4259,22 +5142,36 @@ PR_MERGE_OPTIONS = (
     OptionSpec('match-head-commit', None, 'required'), OptionSpec('repo', 'R', 'required'),
     OptionSpec('merge', 'm'), OptionSpec('squash', 's'), OptionSpec('rebase', 'r'),
     OptionSpec('delete-branch', 'd'), *flags('auto', 'admin', 'disable-auto', 'help'))
+OWN_PLACEHOLDERS = ('{owner}/{repo}', ':owner/:repo')
 
 
-def read_pull(selector: str | None, invocation: Invocation, context: Context) -> tuple[str, str] | None:
-    """The base and head branch GitHub reports for a pull request; None when it cannot be read.
-    This is the only network read, made only to decide a merge in a scoped project."""
+def read_pull(selector: str | None, slug: str | None, invocation: Invocation,
+              context: Context) -> tuple[str, str] | None:
+    """The base and head branch GitHub reports for a pull request of this repository, else None.
+    gh resolves the repository exactly as the merge itself would, and the answer counts only
+    when it comes from the repository origin names. This is the only network read, made only to
+    decide a merge in a scoped project; all of them share one time limit per event."""
     environment = dict(git_environment(context.environ), GH_PROMPT_DISABLED='1', GH_NO_UPDATE_NOTIFIER='1')
-    words = ['gh', 'pr', 'view', *([selector] if selector else []), '--json', 'baseRefName,headRefName']
+    words = ['gh', 'pr', 'view', *([selector] if selector else []), *(['-R', slug] if slug else []),
+             '--json', 'baseRefName,headRefName,url']
+    event = context.environ if isinstance(context.environ, EventEnvironment) else EventEnvironment({})
+    if event.network <= 0:
+        return None
+    started = time.monotonic()
     try:
-        result = run_read(words, invocation.directory, environment, GH_READ_SECONDS)
+        result = run_read(words, invocation.directory, environment, event.network)
         document = json.loads(result.stdout) if result.returncode == 0 else None
     except (GitReadTimeout, OSError, ValueError):
         return None
+    finally:
+        event.network -= time.monotonic() - started
     if not isinstance(document, dict):
         return None
-    base, head = document.get('baseRefName'), document.get('headRefName')
-    return (base, head) if isinstance(base, str) and base and isinstance(head, str) and head else None
+    base, head, url = (document.get(key) for key in ('baseRefName', 'headRefName', 'url'))
+    if not all(isinstance(value, str) and value for value in (base, head, url)):
+        return None
+    answered = '/'.join(urllib.parse.urlsplit(str(url)).path.split('/')[1:3])
+    return (str(base), str(head)) if own_repository(answered, invocation, context) else None
 
 
 def own_repository(slug: str, invocation: Invocation, context: Context) -> bool:
@@ -4286,14 +5183,27 @@ def own_repository(slug: str, invocation: Invocation, context: Context) -> bool:
     return match is not None and match[1].casefold() == slug.casefold()
 
 
-def merge_decision(selector: str | None, deletes_head: bool, rule: str, invocation: Invocation,
+def redirected_gh(invocation: Invocation) -> bool:
+    """GH_REPO or GH_HOST, set for this command or earlier, selects another repository."""
+    return any(name in GH_REDIRECTS for name in (*invocation.assignments, *invocation.inherited))
+
+
+def merge_decision(selector: str | None, slug: str | None, deletes_head: bool, rule: str, invocation: Invocation,
                    context: Context) -> Decision | None:
-    """A merge passes only when GitHub confirms a base outside production."""
+    """A merge passes only when GitHub confirms a base of this repository outside production."""
     scope = production_scope(invocation.directory, context.environ)
-    pull = None if scope is None or state_changed(invocation) else read_pull(selector, invocation, context)
-    if scope is None or pull is None or is_protected(BRANCH_PREFIX + pull[0], scope.branches):
+    numbered = selector is not None and selector.isdigit()
+    if selector is None and invocation.head is not None:
+        selector = invocation.head.removeprefix(BRANCH_PREFIX)
+    unsettled = (state_changed(invocation) or CHANGED_PULL in invocation.changed
+                 or CHANGED_OPEN_PULLS in invocation.changed and not numbered
+                 or selector in (UNKNOWN_HEAD, MERGED_BASE))
+    if scope is None or unsettled or redirected_gh(invocation):
         return asking(PR_MERGE, rule)
-    if deletes_head and not own_branch(BRANCH_PREFIX + pull[1], invocation, context):
+    pull = read_pull(selector, slug, invocation, context)
+    if pull is None or is_protected(BRANCH_PREFIX + pull[0], scope.branches):
+        return asking(PR_MERGE, rule)
+    if deletes_head and not own_branch(BRANCH_PREFIX + pull[1], invocation, context, 'origin'):
         return asking(PR_MERGE, rule)
     return None
 
@@ -4308,14 +5218,14 @@ def scoped_pr_merge(invocation: Invocation, context: Context) -> Decision | None
     if selector is not None and any(word.dynamic and word.text == selector for word in invocation.words):
         return denial(UNSUPPORTED, 'R29')
     url = PULL_URL.fullmatch(selector) if selector else None
-    if selector and '://' in selector and url is None:
+    if selector and (selector.startswith('-') or '://' in selector and url is None):
         return asking(PR_MERGE, 'R29')
-    slugs = [value for value in (parsed.last('repo'), url[1] if url else None) if isinstance(value, str)]
-    redirecting = any(name in ('GH_REPO', 'GH_HOST') for name in invocation.assignments)
-    if redirecting or not all(own_repository(slug, invocation, context) for slug in slugs):
+    slugs = [value.removeprefix('github.com/') for value in (parsed.last('repo'), url[1] if url else None)
+             if isinstance(value, str)]
+    if not all(own_repository(slug, invocation, context) for slug in slugs):
         return asking(PR_MERGE, 'R29')
-    return merge_decision(url[2] if url else selector, parsed.last('delete-branch') is True, 'R29',
-                          invocation, context)
+    return merge_decision(url[2] if url else selector, slugs[0] if slugs else None,
+                          parsed.last('delete-branch') is True, 'R29', invocation, context)
 
 
 def unquoted(text: str) -> str:
@@ -4327,20 +5237,20 @@ def dynamic_text(text: str) -> bool:
 
 
 def scoped_gh_api(invocation: Invocation, context: Context) -> Decision | None:
-    """R30 and R32: reads pass; a write is decided by the endpoint and the branch it changes."""
+    """R30 and R32: reads pass; a write passes only when its endpoint is known to stay outside
+    production. An unquoted expansion could add options, so it is unsupported; a quoted one is a
+    single value."""
     if any(word.dynamic and word.text.startswith(('$', '`')) for word in invocation.arguments):
         return denial(UNSUPPORTED, 'R30')
     call = parse_gh_api(invocation.argv)
     if call is None:
         return denial(UNSUPPORTED)
-    values = dict(call.values)
-    sends = any(name in ('field', 'raw-field', 'input') for name in values)
-    method = unquoted(values.get('method', 'POST' if sends else 'GET')).upper()
+    method = api_method(call)
     decisions = []
     for endpoint in call.endpoints:
         path = api_path(unquoted(endpoint))
         if GRAPHQL_ENDPOINT.fullmatch(path):
-            decisions.append(scoped_graphql(call, invocation, context))
+            decisions.append(scoped_graphql(call))
         elif method not in ('GET', 'HEAD'):
             decisions.append(api_write(path, call, invocation, context))
     found = [decision for decision in decisions if decision is not None]
@@ -4348,158 +5258,426 @@ def scoped_gh_api(invocation: Invocation, context: Context) -> Decision | None:
 
 
 def api_fields(call: GhApiCall) -> dict[str, str]:
+    """The body fields. With --input the file is the body and fields go to the address, so none count."""
+    if any(name == 'input' for name, _ in call.values):
+        return {}
     pairs = [unquoted(value).partition('=') for name, value in call.values if name in ('field', 'raw-field')]
     return {key: value for key, _, value in pairs}
 
 
-def scoped_graphql(call: GhApiCall, invocation: Invocation, context: Context) -> Decision | None:
+# GraphQL mutations that only discuss, label or edit issues and pull requests.
+FREE_MUTATIONS = frozenset(name.lower() for name in (
+    'addComment', 'updateIssueComment', 'deleteIssueComment', 'minimizeComment', 'unminimizeComment',
+    'addReaction', 'removeReaction', 'addPullRequestReview', 'updatePullRequestReview',
+    'submitPullRequestReview', 'dismissPullRequestReview', 'deletePullRequestReview',
+    'addPullRequestReviewComment', 'updatePullRequestReviewComment', 'deletePullRequestReviewComment',
+    'addPullRequestReviewThread', 'addPullRequestReviewThreadReply', 'resolveReviewThread',
+    'unresolveReviewThread', 'requestReviews', 'createIssue', 'updateIssue', 'closeIssue', 'reopenIssue',
+    'createPullRequest', 'updatePullRequest', 'closePullRequest', 'reopenPullRequest',
+    'markPullRequestReadyForReview', 'convertPullRequestToDraft', 'addLabelsToLabelable',
+    'removeLabelsFromLabelable', 'clearLabelsFromLabelable', 'addAssigneesToAssignable',
+    'removeAssigneesFromAssignable', '__typename'))
+GRAPHQL_TOKEN = re.compile(r'[_A-Za-z][_0-9A-Za-z]*|[(){}:]')
+
+
+def mutation_fields(document: str) -> list[str]:
+    """The top-level field names of a mutation, aliases resolved."""
+    braces = parentheses = 0
+    fields: list[str] = []
+    alias = False
+    for token in GRAPHQL_TOKEN.findall(document):
+        braces += (token == '{') - (token == '}')
+        parentheses += (token == '(') - (token == ')')
+        if token in '(){}' or braces != 1 or parentheses:
+            continue
+        if token == ':':
+            alias = True
+        elif alias and fields:
+            fields[-1], alias = token.lower(), False
+        else:
+            fields.append(token.lower())
+    return fields
+
+
+def graphql_document(call: GhApiCall, query: str) -> str:
+    """The query without strings and comments; a shell-quoted value has lost its quotes."""
+    literal = next((value.partition('=')[2] for name, value in call.values
+                    if name in ('field', 'raw-field') and value.startswith('query=')), '"')
+    return GRAPHQL_INERT_TEXT.sub(' ', query if literal.startswith(('"', "'")) else literal)
+
+
+def scoped_graphql(call: GhApiCall) -> Decision | None:
     query = api_fields(call).get('query', '')
     if query.startswith(('$', '`', '@')):
         return denial(UNSUPPORTED, 'R30')
     decision = graphql_decision(call)
     if decision is not None:
         return decision
-    names = {name.lower() for name in GRAPHQL_NAME.findall(GRAPHQL_INERT_TEXT.sub(' ', query))}
-    writes = names & {'updateref', 'updaterefs', 'createref', 'deleteref', 'createcommitonbranch'}
-    return asking(PRODUCTION_TARGET, 'R32') if writes else None
+    document = graphql_document(call, query)
+    if 'mutation' not in GRAPHQL_NAME.findall(document):
+        return None
+    fields = mutation_fields(document[document.index('mutation'):])
+    return None if fields and set(fields) <= FREE_MUTATIONS else asking(PRODUCTION_TARGET, 'R32')
+
+
+API_RESOURCES = frozenset({'issues', 'pulls', 'comments', 'labels', 'commits', 'git', 'contents', 'merges',
+                           'branches', 'actions', 'deployments', 'environments', 'rulesets'})
+
+
+def api_target(path: str) -> tuple[str | None, list[str]] | None:
+    """The owner/name (None when an expansion hides it) and the segments below it; None for a
+    path outside /repos. One expansion may hold both owner and name."""
+    parts = path.strip('/').split('/')
+    if parts[0] != 'repos' or len(parts) < 2:
+        return None
+    if dynamic_text(parts[1]) and len(parts) > 2 and parts[2] in API_RESOURCES:
+        return None, parts[2:]
+    slug = '/'.join(parts[1:3])
+    return (None if dynamic_text(slug) else slug), parts[3:]
 
 
 def api_write(path: str, call: GhApiCall, invocation: Invocation, context: Context) -> Decision | None:
-    """One write to a REST path; branch names keep the case the path was normalized to."""
-    parts = path.strip('/').split('/')
+    """One write to a REST path: discussion, pull requests, own refs and files on a branch outside
+    production pass, a merge follows its base, and every other write asks."""
+    target = api_target(path)
+    if target is None:
+        return asking(PRODUCTION_TARGET, 'R32')
+    slug, tail = target
     fields = api_fields(call)
-    if dynamic_text(parts[-1]) and (len(parts) < 2 or parts[-2] not in ('issues', 'pulls', 'comments', 'reviews')):
+    own = slug is not None and own_api_repository(slug, invocation, context)
+    if tail and dynamic_text(tail[0]):
         return denial(UNSUPPORTED, 'R30')
-    tail = parts[3:]
-    guards = {'protection', 'rulesets', 'deployments', 'environments', 'secrets', 'variables'}
-    if dynamic_text('/'.join(parts[:3])):
-        # An expansion may hold owner/name, so the segment positions are unknown.
-        if parts[-1] in ('merge', 'merges'):
-            return asking(PR_MERGE, 'R30')
-        return asking(PRODUCTION_TARGET, 'R32') if (guards | {'git', 'contents'}) & set(parts) else None
-    if len(tail) == 3 and tail[0] == 'pulls' and tail[2] == 'merge':
-        if not tail[1].isdigit():
-            return denial(UNSUPPORTED, 'R30')
-        if not own_api_repository(parts, invocation, context):
-            return asking(PR_MERGE, 'R30')
-        return merge_decision(tail[1], False, 'R30', invocation, context)
     if tail == ['merges']:
-        return None if api_branch(fields.get('base'), parts, invocation, context) else asking(PR_MERGE, 'R30')
+        return None if own and api_branch(fields.get('base'), invocation, context) else asking(PR_MERGE, 'R30')
+    if tail[:1] == ['pulls'] and len(tail) > 2:
+        return api_pull_write(slug, tail, own, invocation, context)
+    if tail[:1] in (['issues'], ['pulls'], ['labels'], ['comments']):
+        return None
+    if tail[:1] == ['commits'] and tail[2:] == ['comments']:
+        return None
     if tail[:2] in (['git', 'refs'], ['git', 'ref']):
-        return api_ref_write('/'.join(tail[2:]), fields, parts, invocation, context)
-    if tail[:1] == ['contents']:
-        allowed = api_branch(fields.get('branch'), parts, invocation, context)
-        return None if allowed else asking(PRODUCTION_TARGET, 'R32')
-    return asking(PRODUCTION_TARGET, 'R32') if guards & set(tail) else None
+        if own and dynamic_text('/'.join(tail[2:])):
+            return denial(UNSUPPORTED, 'R30')
+        allowed = own and own_api_ref('/'.join(tail[2:]), fields, invocation, context)
+    elif tail[:1] == ['contents']:
+        allowed = own and api_branch(fields.get('branch'), invocation, context)
+    elif tail[-1:] == ['dispatches']:
+        scope = production_scope(invocation.directory, context.environ)
+        hidden = any(name == 'input' for name, _ in call.values)
+        allowed = scope is not None and not hidden and not names_production(' '.join(invocation.argv), scope)
+    else:
+        allowed = False
+    return None if allowed else asking(PRODUCTION_TARGET, 'R32')
 
 
-def own_api_repository(parts: Sequence[str], invocation: Invocation, context: Context) -> bool:
-    slug = '/'.join(parts[1:3])
-    return parts[:1] == ['repos'] and (slug == '{owner}/{repo}' or own_repository(slug, invocation, context))
+def api_pull_write(slug: str | None, tail: Sequence[str], own: bool, invocation: Invocation,
+                   context: Context) -> Decision | None:
+    """A write below one pull request: its merge follows the base, and update-branch asks."""
+    action = tail[2]
+    if dynamic_text(action) or action == 'merge' and own and not tail[1].isdigit():
+        return denial(UNSUPPORTED, 'R30')
+    if action == 'merge':
+        named = None if slug in OWN_PLACEHOLDERS else slug
+        return merge_decision(tail[1], named, False, 'R30', invocation, context) if own else asking(PR_MERGE, 'R30')
+    return asking(PRODUCTION_TARGET, 'R32') if action == 'update-branch' else None
 
 
-def api_branch(name: str | None, parts: Sequence[str], invocation: Invocation, context: Context) -> bool:
-    """A literal branch of this repository outside production; a missing name is not verified."""
+def own_api_repository(slug: str, invocation: Invocation, context: Context) -> bool:
+    if redirected_gh(invocation) or state_changed(invocation):
+        return False
+    if slug not in OWN_PLACEHOLDERS:
+        return own_repository(slug, invocation, context)
+    return not gh_default_elsewhere(invocation, context)
+
+
+def gh_default_elsewhere(invocation: Invocation, context: Context) -> bool:
+    """Whether gh resolves its default repository through another remote than origin: a remote
+    recorded by gh repo set-default, or upstream, github or another remote gh prefers."""
+    listing = read_git(['config', '-z', '--list'], invocation.directory, context.environ)
+    config = parse_config(listing.stdout) if listing.returncode == 0 else {}
+    recorded = [key for key in config if key.startswith('remote.') and key.endswith('.gh-resolved')]
+    if recorded:
+        return recorded != ['remote.origin.gh-resolved'] or config[recorded[0]][-1] != 'base'
+    return any(f'remote.{name}.url' in config for name in ('upstream', 'github'))
+
+
+def api_branch(name: str | None, invocation: Invocation, context: Context) -> bool:
+    """A literal branch outside production; a missing name is not verified."""
     scope = production_scope(invocation.directory, context.environ)
     if scope is None or not name or dynamic_text(name) or name.startswith('@'):
         return False
-    ref = BRANCH_PREFIX + name.removeprefix(BRANCH_PREFIX)
-    return not is_protected(ref, scope.branches) and own_api_repository(parts, invocation, context)
+    return not is_protected(BRANCH_PREFIX + name.removeprefix(BRANCH_PREFIX), scope.branches)
 
 
-def api_ref_write(name: str, fields: Mapping[str, str], parts: Sequence[str], invocation: Invocation,
-                  context: Context) -> Decision | None:
-    """Creating a branch outside production, or changing the caller's own branch, passes."""
-    scope = production_scope(invocation.directory, context.environ)
-    lowered = [pattern.lower() for pattern in scope.branches] if scope is not None else ['*']
-    if name.startswith('heads/'):
-        # The normalized path is lower case, so the production patterns are compared that way too.
-        allowed = (not is_protected('refs/' + name, lowered) and own_api_repository(parts, invocation, context)
-                   and own_branch('refs/' + name, invocation, context))
-    else:
-        ref = fields.get('ref', '')
-        allowed = not name and ref.startswith(BRANCH_PREFIX) and api_branch(ref, parts, invocation, context)
-    return None if allowed else asking(PRODUCTION_TARGET, 'R32')
+def own_api_ref(name: str, fields: Mapping[str, str], invocation: Invocation, context: Context) -> bool:
+    """Creating a branch outside production, or changing the caller's own branch. The normalized
+    path is lower case, so its branch is compared without case."""
+    if name:
+        return name.startswith('heads/') and own_branch('refs/' + name, invocation, context, 'origin', fold=True)
+    ref = fields.get('ref', '')
+    return ref.startswith(BRANCH_PREFIX) and api_branch(ref, invocation, context)
 
 
 # Deployments and databases.
 
-RUNNERS = frozenset({'npx', 'pnpm', 'npm', 'yarn', 'bunx', 'bun', 'uv', 'uvx', 'poetry', 'pipx', 'python',
-                     'python3', 'sudo', 'doppler', 'dotenv', 'op', 'mise', 'xargs', 'docker'})
-RESERVED_PREFIXES = RESERVED_WORDS | {'!', '{'}
-SEGMENT_BREAK = re.compile(r'&&|\|\||[;|\n(){}]')
-# Verbs that only read; for railway every other verb changes or enters the linked environment.
+PRODUCTION_EVIDENCE = re.compile(r'(?i)(?<![a-z0-9])prod(?:uction)?(?:db)?(?![a-z])')
+PACKAGE_ALIASES = {'@railway/cli': 'railway'}
+# Runners whose program follows directly, and those whose program follows one of these verbs.
+DIRECT_RUNNERS = frozenset({
+    'npx', 'pnpx', 'bunx', 'uvx', 'yarn', 'pnpm', 'bun', 'corepack', 'sudo', 'doas', 'env', 'nice', 'ionice',
+    'timeout', 'nohup', 'command', 'exec', 'time', 'stdbuf', 'setsid', 'watch', 'xargs', 'dotenv'})
+EXEC_VERBS: dict[str, frozenset[str]] = {
+    'npm': frozenset({'exec', 'x'}), 'pnpm': frozenset({'exec', 'dlx', 'x'}),
+    'yarn': frozenset({'exec', 'dlx', 'run'}), 'bun': frozenset({'x', 'run'}), 'uv': frozenset({'run'}),
+    'poetry': frozenset({'run'}), 'pipenv': frozenset({'run'}), 'pipx': frozenset({'run'}),
+    'docker': frozenset({'exec', 'run'}), 'docker-compose': frozenset({'exec', 'run'}),
+    'mise': frozenset({'exec', 'x'}), 'doppler': frozenset({'run'}), 'op': frozenset({'run'}),
+    'infisical': frozenset({'run'}), 'aws-vault': frozenset({'exec'}), 'direnv': frozenset({'exec'})}
+# Their verb is followed by a container, profile or directory before the program.
+NAMING_RUNNERS = frozenset({'docker', 'docker-compose', 'aws-vault', 'direnv'})
+# Verbs that only read or stay local, alone or with their next word; for railway every other
+# verb changes or enters the linked environment.
 READ_VERBS: dict[str, frozenset[str]] = {
     'alembic': frozenset({'current', 'history', 'heads', 'show', 'check', 'branches', 'revision'}),
     'railway': frozenset({'status', 'logs', 'list', 'whoami', 'link', 'unlink', 'login', 'logout', 'init', 'open',
-                          'docs', 'help', 'completion', 'upgrade', 'variables', 'domain'}),
+                          'docs', 'help', 'completion', 'upgrade', 'variables', 'domain', 'service list',
+                          'environment list'}),
     'vercel': frozenset({'ls', 'list', 'logs', 'inspect', 'whoami', 'login', 'logout', 'link', 'help', 'build',
-                         'dev', 'pull'}),
+                         'dev', 'pull', 'env ls', 'env list', 'env pull', 'domains ls', 'alias ls', 'project ls'}),
     'kubectl': frozenset({'get', 'describe', 'logs', 'version', 'explain', 'top', 'config', 'diff'}),
-    'terraform': frozenset({'plan', 'validate', 'fmt', 'show', 'output', 'version', 'init', 'providers', 'graph'}),
+    'terraform': frozenset({'plan', 'validate', 'fmt', 'show', 'output', 'version', 'init', 'providers', 'graph',
+                            'state list', 'state show', 'workspace list', 'workspace show'}),
+    'heroku': frozenset({'logs', 'ps', 'releases', 'config', 'status', 'apps', 'info', 'login', 'whoami',
+                         'pg:info', 'config:get'}),
+    'flyctl': frozenset({'status', 'logs', 'version', 'releases', 'apps list', 'secrets list', 'auth'}),
+    'netlify': frozenset({'status', 'dev', 'build', 'login', 'link', 'env:list', 'sites:list', 'logs'}),
+    'supabase': frozenset({'status', 'init', 'start', 'stop', 'login', 'link', 'gen', 'projects list', 'db diff',
+                           'migration list', 'migration new'}),
+    'wrangler': frozenset({'dev', 'tail', 'whoami', 'login', 'types', 'deployments list', 'secret list'}),
+    'prisma': frozenset({'generate', 'format', 'validate', 'version', 'init', 'migrate status', 'migrate diff'}),
+    'neonctl': frozenset({'projects list', 'branches list', 'me', 'auth'}),
 }
+READ_VERBS['fly'] = READ_VERBS['flyctl']
 PROMOTING_VERBS = {'vercel': frozenset({'promote', 'rollback'}), 'terraform': frozenset({'apply', 'destroy'})}
 VARIABLE_WRITES = ('--set', '--remove', '--unset')
+VARIABLE_VERBS = frozenset({'variables set', 'variables delete', 'variables remove', 'variables unset'})
+# Options whose value is a query, which names tables and not a target.
+QUERY_OPTIONS = frozenset({'-c', '--command', '-e', '--execute', '--eval'})
+QUERY_PROGRAMS = frozenset({'psql', 'mysql', 'mongosh'})
+QUOTED_TEXT = re.compile(r'\'[^\']*\'|"(?:\\.|[^"\\])*"')
+SEGMENT_BREAK = re.compile(r'&&|\|\||[;|\n(){}]')
+WORKFLOW_RUN = re.compile(r'\bworkflow\s+run\b')
 
 
-def program_words(words: Sequence[str]) -> tuple[str, ...]:
-    """The deployment or database program and its arguments, found directly or behind a runner."""
-    for index, word in enumerate(words):
-        base = unquoted(word).rsplit('/', 1)[-1]
-        if base in PRODUCTION_PROGRAMS:
-            return (base, *words[index + 1:])
-        if index == 0 and base not in RUNNERS:
-            return ()
-    return ()
+def names_production(text: str, scope: ProductionScope) -> bool:
+    lowered = text.lower()
+    return PRODUCTION_EVIDENCE.search(text) is not None or any(target.lower() in lowered for target in scope.targets)
 
 
-def text_commands(text: str) -> list[tuple[str, ...]]:
-    """Simple commands of a text the parser rejects, split at separators only."""
-    commands = []
-    for segment in SEGMENT_BREAK.split(text):
+def program_name(word: Word) -> str:
+    """The program a word names, without its directory, package scope or version."""
+    text = unquoted(word.text)
+    package = text[:1] + text[1:].partition('@')[0]
+    return PACKAGE_ALIASES.get(package, package.rsplit('/', 1)[-1])
+
+
+def program_after(words: Sequence[Word], start: int) -> int | None:
+    """The program among a runner's remaining words: options, their possible values, assignments
+    and durations are skipped, and the first other word must lead to it."""
+    after_option = False
+    for index in range(start, len(words)):
+        text = words[index].text
+        if text.startswith('-') and text != '--':
+            after_option = '=' not in text
+            continue
+        if text == '--' or ASSIGNMENT.match(text) or DURATION.fullmatch(text):
+            after_option = False
+            continue
+        found = program_index(words[index:])
+        if found is not None:
+            return index + found
+        if not after_option:
+            return None
+        after_option = False
+    return None
+
+
+def program_index(words: Sequence[Word]) -> int | None:
+    """Where the deployment or database program stands, directly or behind known runners."""
+    if not words:
+        return None
+    base = program_name(words[0])
+    texts = [word.text for word in words]
+    if base in PRODUCTION_PROGRAMS:
+        return 0
+    if base == 'find':
+        runs = [index for index, text in enumerate(texts) if text in FIND_EXECUTION]
+        return program_after(words, runs[0] + 1) if runs else None
+    if re.fullmatch(r'python[0-9.]*', base):
+        module = texts.index('-m') + 1 if '-m' in texts[:-1] else 0
+        return module if module and program_name(words[module]) in PRODUCTION_PROGRAMS else None
+    verb = next((index for index, text in enumerate(texts) if index and text in EXEC_VERBS.get(base, ())), None)
+    if verb is not None and base in NAMING_RUNNERS:
+        return next((index for index in range(verb + 1, len(words))
+                     if program_name(words[index]) in PRODUCTION_PROGRAMS), None)
+    if verb is not None:
+        return program_after(words, verb + 1)
+    return program_after(words, 1) if base in DIRECT_RUNNERS else None
+
+
+def text_steps(text: str, directory: str) -> list[Step]:
+    """Simple commands of a text no parser reads, with quoted text left out of the program words
+    and the whole text kept as evidence."""
+    steps = []
+    for segment in SEGMENT_BREAK.split(QUOTED_TEXT.sub(' ', text)):
         words = segment.split()
-        while words and (words[0] in RESERVED_PREFIXES or ASSIGNMENT.match(words[0])):
+        while words and (words[0] in RESERVED_WORDS or ASSIGNMENT.match(words[0])):
             words.pop(0)
         if words:
-            commands.append(tuple(words))
-    return commands
+            steps.append(Step(tuple(Word(word) for word in words), (), directory, (Word(text, True),)))
+    return steps
 
 
-def reaches_production(words: Sequence[str], scope: ProductionScope, command: str) -> bool:
+def command_steps(text: str, directory: str) -> list[Step]:
+    """Every simple command of a shell text, loops and conditions included."""
+    for walk in (walk_command_text, walk_loosely):
+        try:
+            return walk(text, directory).steps
+        except ParseError:
+            continue
+        except LimitExceeded:
+            break
+    return text_steps(text, directory)
+
+
+def expanded(step: Step, depth: int = 0) -> list[Step]:
+    """The step, and the commands of a shell string or eval text it hides."""
+    base = step.words[0].text.rsplit('/', 1)[-1]
+    shell = next((index for index, word in enumerate(step.words) if not word.dynamic
+                  and word.text.rsplit('/', 1)[-1] in COMMAND_SHELLS | OTHER_SHELLS), None)
+    string = command_text(step.words[shell + 1:]) if shell is not None else None
+    if base == 'eval':
+        string = Word(' '.join(unwrapped(word) for word in step.words[1:]))
+    if string is None or depth >= MAX_DEPTH:
+        return [step]
+    around = tuple(word for word in step.words if word is not string)
+    known = (*step.values, *step.environment, *around)
+    inner = [replace(item, values=(*known, *item.values)) for item in command_steps(unwrapped(string), step.directory)]
+    return [step, *(found for item in inner for found in expanded(item, depth + 1))]
+
+
+def evidence_text(step: Step, program: str) -> str:
+    """What may name the target: the command without its query text, its assignments, and the
+    variables and environment files set before it."""
+    kept: list[str] = []
+    queries = program in QUERY_PROGRAMS
+    skip = False
+    for word in step.words:
+        if not skip and not (queries and word.text.startswith(('--command=', '--execute='))):
+            kept.append(word.text)
+        skip = queries and word.text in QUERY_OPTIONS
+    return ' '.join([*kept, *(word.text for word in (*step.environment, *step.values))])
+
+
+def verb_phrases(program: str, arguments: Sequence[str]) -> tuple[str, str]:
+    """The verb and the verb with its next word. A word after an option may be that option's
+    value, so it counts only when it is a known verb or nothing else is left."""
+    candidates = [(index, text) for index, text in enumerate(arguments) if not text.startswith('-')]
+    known = READ_VERBS.get(program, frozenset())
+    for index, text in candidates:
+        following = next((word for position, word in candidates if position > index), '')
+        phrase = f'{text} {following}'.strip()
+        previous = arguments[index - 1] if index else ''
+        if not previous.startswith('-') or '=' in previous or text in known or phrase in known:
+            return text, phrase
+    return (candidates[0][1], candidates[0][1]) if candidates else ('', '')
+
+
+def names_environment(arguments: Sequence[str]) -> bool:
+    """Whether railway is given a literal environment."""
+    for index, word in enumerate(arguments):
+        match = re.fullmatch(r'(?:-e|--environment)(?:=(.*))?', word)
+        if match:
+            value = match[1] if match[1] is not None else ''.join(arguments[index + 1:index + 2])
+            return bool(value) and not dynamic_text(value)
+    return False
+
+
+def reaches_production(words: Sequence[Word], evidence: bool) -> bool:
     """Whether one deployment or database program may change production."""
-    program, arguments = words[0], [unquoted(word) for word in words[1:]]
+    program, arguments = program_name(words[0]), [unquoted(word.text) for word in words[1:]]
     if '--help' in arguments or '--version' in arguments:
         return False
-    verb = next((word for word in arguments if not word.startswith('-')), '')
-    writes = any(word.startswith(VARIABLE_WRITES) for word in arguments)
-    if verb in READ_VERBS.get(program, frozenset()) and not writes:
+    verb, phrase = verb_phrases(program, arguments)
+    writes = phrase in VARIABLE_VERBS or any(word.startswith(VARIABLE_WRITES) for word in arguments)
+    if {verb, phrase} & READ_VERBS.get(program, frozenset()) and not writes:
         return False
-    if verb in PROMOTING_VERBS.get(program, frozenset()):
+    if verb in PROMOTING_VERBS.get(program, frozenset()) or program == 'netlify' and '-p' in arguments:
         return True
-    evidence = PRODUCTION_EVIDENCE.search(command) is not None or any(target in command for target in scope.targets)
     if program == 'railway' and verb:
-        named = any(re.match(r'(-e|--environment)(=|$)', word) for word in arguments)
-        return evidence or not named
+        return evidence or not names_environment(arguments)
     return evidence
 
 
+def step_reaches_production(step: Step, scope: ProductionScope) -> str | None:
+    """The program of a step that may change production."""
+    if step.words[0].text.rsplit('/', 1)[-1] == 'gh' and gh_command(step.words[1:]) == ('workflow', 'run'):
+        return 'gh workflow run' if names_production(evidence_text(step, 'gh'), scope) else None
+    index = program_index(step.words)
+    if index is None:
+        return None
+    program = program_name(step.words[index])
+    evidence = names_production(evidence_text(step, program), scope)
+    return program if reaches_production(step.words[index:], evidence) else None
+
+
+# Verbs that choose the target of later commands of the same program.
+SELECTING_VERBS = {
+    'kubectl': frozenset({'config use-context', 'config set-context', 'config set-cluster'}),
+    'supabase': frozenset({'link'}), 'railway': frozenset({'link', 'environment'}), 'vercel': frozenset({'link'}),
+    'netlify': frozenset({'link'}), 'terraform': frozenset({'workspace select', 'init'}),
+    'heroku': frozenset({'git:remote'}), 'neonctl': frozenset({'set-context'})}
+SELECTING_PROGRAMS = {'kubectx': 'kubectl'}
+
+
+def selected_target(step: Step) -> tuple[str, str] | None:
+    """The program whose target a step chooses, with the text that may name the target."""
+    chosen = SELECTING_PROGRAMS.get(program_name(step.words[0]))
+    if chosen is not None:
+        return chosen, evidence_text(step, chosen)
+    index = program_index(step.words)
+    if index is None:
+        return None
+    program = program_name(step.words[index])
+    phrases = verb_phrases(program, [unquoted(word.text) for word in step.words[index + 1:]])
+    return (program, evidence_text(step, program)) if set(phrases) & SELECTING_VERBS.get(program, set()) else None
+
+
+def with_selected_targets(steps: Iterable[Step]) -> Iterator[Step]:
+    """Each step, with the targets that earlier steps chose for its program among its values."""
+    chosen: dict[str, tuple[Word, ...]] = {}
+    for step in steps:
+        index = program_index(step.words)
+        program = '' if index is None else program_name(step.words[index])
+        yield replace(step, values=(*step.values, *chosen.get(program, ())))
+        selected = selected_target(step)
+        if selected is not None:
+            chosen[selected[0]] = (*chosen.get(selected[0], ()), Word(selected[1]))
+
+
 def production_decision(context: Context) -> Decision:
-    """R32: ask before a deployment or database command that may reach production."""
-    if not PRODUCTION_WORD.search(context.command) or not in_project(context.cwd, context):
+    """R32: ask before a deployment or database command that may reach production, decided by
+    the project of the directory each command runs in."""
+    if not PRODUCTION_WORD.search(context.command) and not WORKFLOW_RUN.search(context.command):
         return NOT_APPLICABLE
-    scope = production_scope(context.cwd, context.environ)
-    if scope is None:
-        return NOT_APPLICABLE
-    try:
-        walker = Walker(Budget(), context.cwd)
-        walker.walk_script(parse_script(context.command, walker.budget), Scope(context.cwd, context.cwd, context.cwd))
-        commands: Sequence[tuple[str, ...]] = walker.programs
-    except (ParseError, LimitExceeded):
-        commands = text_commands(context.command)
-    for words in commands:
-        found = program_words(words)
-        if found and reaches_production(found, scope, context.command):
-            return replace(asking(PRODUCTION_TARGET, 'R32'), summary=f'{found[0]} command that may reach production')
+    steps = (step for outer in command_steps(context.command, context.cwd) for step in expanded(outer))
+    for step in with_selected_targets(steps):
+        if not in_project(step.directory, context):
+            continue
+        scope = production_scope(step.directory, context.environ)
+        program = None if scope is None else step_reaches_production(step, scope)
+        if program is not None:
+            return replace(asking(PRODUCTION_TARGET, 'R32'), summary=f'{program} command that may reach production')
     return NOT_APPLICABLE
 
 
@@ -4642,6 +5820,13 @@ def command_runner(invocation: Invocation) -> bool:
 
 
 def evaluate_invocation(invocation: Invocation, context: Context) -> Decision:
+    try:
+        return invocation_decision(invocation, context)
+    except GitReadTimeout:
+        return denial('limit-exceeded')
+
+
+def invocation_decision(invocation: Invocation, context: Context) -> Decision:
     if command_runner(invocation):
         return denial(UNSUPPORTED)
     if not needs_verification(invocation):
@@ -4656,39 +5841,53 @@ def evaluate_invocation(invocation: Invocation, context: Context) -> Decision:
     key = rule_key(invocation)
     if key is None:
         return NOT_APPLICABLE
-    try:
-        results = [rule(invocation, context) for rule in RULES.get(key, ())]
-    except GitReadTimeout:
-        return denial('limit-exceeded')
+    results = [rule(invocation, context) for rule in RULES.get(key, ())]
     return combine([ALLOW, *[result for result in results if result is not None]])
 
 
-def decide(event: object, environ: Mapping[str, str]) -> Decision:
-    """Decide one hook event as a whole; any unexpected failure denies."""
+def decide(event: object, environ: Mapping[str, str], production_only: bool = False) -> Decision:
+    """Decide one hook event as a whole; any unexpected failure denies. ``production_only`` marks
+    an event the entrypoint forwards for a deployment word alone: only the production check
+    applies, and outside a project with a production scope nothing about it can object."""
     try:
         if environ.get(FAULT_VARIABLE) == 'exception':
             raise RuntimeError('injected core fault')
-        return decide_event(event, environ)
+        return decide_event(event, EventEnvironment(environ), production_only)
     except Exception:  # fail closed: an unverified command is never allowed
-        return denial('internal-error')
+        return failed('internal-error', event, production_only)
 
 
-def decide_event(event: object, environ: Mapping[str, str]) -> Decision:
+def failed(reason: str, event: object, production_only: bool) -> Decision:
+    """The denial of a failed decision, which an event forwarded for a deployment word gets only
+    in a repository that opted in."""
+    cwd = event.get('cwd') if isinstance(event, dict) else None
+    known = isinstance(cwd, str) and os.path.isabs(cwd) and '\x00' not in cwd
+    if production_only and not (known and opted_in(os.path.realpath(str(cwd)))):
+        return NOT_APPLICABLE
+    return denial(reason)
+
+
+def decide_event(event: object, environ: Mapping[str, str], production_only: bool = False) -> Decision:
     request = read_request(event)
     if isinstance(request, Decision):
-        return request
+        return NOT_APPLICABLE if production_only else request
     try:
         roots = read_registry(environ)
     except RegistryError:
-        return denial('registry-error')
+        return failed('registry-error', event, production_only)
     if roots is None:
         return NOT_APPLICABLE
     if len(request.command.encode('utf-8', 'surrogatepass')) > MAX_COMMAND_BYTES:
-        return denial('limit-exceeded') if project_for(request.cwd, roots) is not None else NOT_APPLICABLE
+        registered = project_for(request.cwd, roots) is not None
+        return failed('limit-exceeded', event, production_only) if registered else NOT_APPLICABLE
     context = Context(request.cwd, roots, environ, request.command)
-    production = production_decision(context)
-    if PRODUCTION_WORD.search(request.command) and not GIT_RELEVANT.search(request.command):
-        return production
+    try:
+        production = production_decision(context)
+        gitless = PRODUCTION_WORD.search(request.command) and not GIT_RELEVANT.search(request.command)
+        if production_only or gitless and scoped_everywhere((request.cwd,), context):
+            return production
+    except GitReadTimeout:
+        return denial('limit-exceeded')
     resolution = resolve(request.command, context)
     if resolution.decision is not None:
         return combine([production, resolution.decision])
@@ -4743,6 +5942,8 @@ WALL_CLOCK_SECONDS = 5.0
 # Test-only seam: set in the hook's own environment, it makes the core raise; it can only deny.
 FAULT_VARIABLE = 'ORCHESTRAIL_GIT_RAILS_FAULT'
 NO_RULE = 'none'
+# The entrypoint passes it when only a deployment or database word made the event relevant.
+PRODUCTION_ARGUMENT = 'production-only'
 ELLIPSIS = '…'
 CONTROL_CHARACTERS = re.compile(r'[\x00-\x1f\x7f]')
 ASK_ENVELOPE = ('hookSpecificOutput', 'hookEventName', 'PreToolUse', 'permissionDecision',
@@ -4869,16 +6070,18 @@ def exceed_budget(signum: int, frame: object) -> None:
     raise BudgetExceeded()
 
 
-def run(environ: Mapping[str, str]) -> tuple[object, Decision]:
+def run(environ: Mapping[str, str], production_only: bool = False) -> tuple[object, Decision]:
     """Read and decide one event within the wall-clock budget."""
     signal.signal(signal.SIGALRM, exceed_budget)
     signal.setitimer(signal.ITIMER_REAL, WALL_CLOCK_SECONDS)
     event: object = None
     try:
         event, failure = read_event(sys.stdin.buffer)
-        return event, failure if failure is not None else decide(event, environ)
+        if failure is not None:
+            return event, failed(str(failure.reason_code), event, production_only)
+        return event, decide(event, environ, production_only)
     except BudgetExceeded:
-        return event, denial('limit-exceeded')
+        return event, failed('limit-exceeded', event, production_only)
     except Exception:  # fail closed outside the decision as well
         return event, denial('internal-error')
     finally:
@@ -4888,7 +6091,7 @@ def run(environ: Mapping[str, str]) -> tuple[object, Decision]:
 def main() -> int:
     environ = dict(os.environ)
     try:
-        event, decision = run(environ)
+        event, decision = run(environ, sys.argv[1:] == [PRODUCTION_ARGUMENT])
     except BudgetExceeded:  # the one-shot budget signal landed inside a handler of run
         event, decision = None, denial('limit-exceeded')
     try:

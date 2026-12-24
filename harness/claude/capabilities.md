@@ -88,9 +88,10 @@ limitations:
 | X17 | Restack: `git rebase --continue` is allowed after a non-journal rebase of an unreplayed stack branch; journals record no remote, so a lease push is checked against any remote; the number of journal files is not capped. |
 | X18 | The exact permission deny rules apply at user level, in unregistered projects too; here-document body lines can match them because the harness splits commands on newlines; reinstall re-adds an owned rule the user deleted. |
 | X19 | Local rewrites of a pushed branch are allowed: `git reset --soft`/`--mixed`/`--keep`/`--merge` on any branch, protected ones included; `git branch -f`, `git checkout -B`, `git switch -C`, `git update-ref` and `git pull --rebase` on an unprotected branch without `rebase.updateRefs`; only the later forced push asks. |
-| X20 | gh is checked only for `gh pr merge` and the `gh api` merge endpoints. A gh alias (`gh m 5` with `m: pr merge` in the gh configuration), `gh pr close --delete-branch` and `gh api` writes to git refs (`-X POST`, `-X PATCH` or `-X DELETE` on `repos/<owner>/<repo>/git/refs`) are not enforced; with a production scope the ref writes ask. |
-| X21 | With a production scope, commands the parser cannot verify are judged by their text. A push hidden in a script, an alias or a value the text does not show is not seen. A remote changed earlier in the same command is read before the change. |
-| X22 | With a production scope, deployment and database programs are found by name, directly or behind a listed runner. An unlisted program, a script, or a production host without `prod`, `production` or a configured target in the text is not seen. |
+| X20 | gh is checked only for `gh pr merge` and the `gh api` merge endpoints. A gh alias (`gh m 5` with `m: pr merge` in the gh configuration), `gh pr close --delete-branch` and `gh api` writes to git refs (`-X POST`, `-X PATCH` or `-X DELETE` on `repos/<owner>/<repo>/git/refs`) are not enforced. |
+| X21 | With a production scope, text the parser cannot verify passes when every visible git and gh command is known to be harmless; one hidden in a script or a dynamic value is not seen. `orchestrail.*` configuration writes are not checked. |
+| X22 | With a production scope, deployment programs are found by name, directly, behind a listed runner or in a shell string. An unlisted program, a script, a heredoc or a target without production text is not seen. |
+| X23 | With a production scope, `gh api` writes to production, shared, tag or foreign refs ask. A gh alias, `gh repo delete`, `gh repo sync --force`, `gh secret set`, similar gh commands and `git worktree add -B` stay unenforced. |
 
 ## Finalization receipt support
 
