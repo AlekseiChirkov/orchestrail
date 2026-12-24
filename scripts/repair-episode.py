@@ -1661,8 +1661,8 @@ def dispatch_preflight(task, work, leaf, state, entry, current, action):
     if journal and journal[-1][1]["head"] == current["head"]:
         require(not recover(task, work, leaf)["pending_writes"], BAD)
         if action in ("spawn-implementer", "prepare-check", "spawn-check"):
-            _, rows = plan_rows(read(task / "plan.md").decode())
-            require(rows[leaf][1]["Status"] == "done", BAD)
+            _, _, values = leaf_plan_row(read(task / "plan.md").decode(), leaf)
+            require(values["Status"] == "done", BAD)
         if action == "spawn-check":
             init = journal[-1][1]
             require(init["source"]["kind"] == "check-init"
@@ -1936,13 +1936,15 @@ def close_results(task, entry, current, state):
     return close
 
 
-def plan_rows(plan):
+def plan_rows(plan, *, allow_ordinary=False):
     table = section(plan, "## Subtasks", raw=True)
     rows = [line for line in table.splitlines() if line.startswith("|")]
-    headers = [r for r in rows if {"ID", "Status", "Type"} <= {c.strip() for c in r.split("|")}]
-    require(len(headers) == 1, TREE)
+    headers = [r for r in rows if {"ID", "Status"} <= {c.strip() for c in r.split("|")}]
+    require(len(headers) == 1 and headers[0] == rows[0], TREE)
     columns = [c.strip() for c in headers[0].strip("|").split("|")]
-    require(len(set(columns)) == len(columns), TREE)
+    require(all(columns) and len(set(columns)) == len(columns), TREE)
+    if "Type" not in columns:
+        require(allow_ordinary and {"Name", "Key Steps (summary)", "Depends On"} <= set(columns), TREE)
     indexed = {}
     for row in rows:
         values = [v.strip() for v in row.strip("|").split("|")]
@@ -2519,21 +2521,21 @@ def restored_plan(text, state, item, task, work, current):
     return plan_transition(text, leaf, "blocked", "done")
 
 
+def leaf_plan_row(text, leaf):
+    columns, indexed = plan_rows(text, allow_ordinary=True)
+    require(leaf in indexed, TREE)
+    line, values = indexed[leaf]
+    require(values.get("Type", "leaf") == "leaf", TREE)
+    return columns, line, values
+
+
 def plan_transition(text, leaf, old, new):
-    _, indexed = plan_rows(text)
-    require(indexed[leaf][1]["Type"] == "leaf", TREE)
-    table = section(text, "## Subtasks", raw=True)
-    lines = table.splitlines()
-    header = next(line for line in lines if line.startswith("|") and "Status" in line)
-    columns = [v.strip() for v in header.split("|")]
-    rows = [line for line in lines if line.startswith("|") and len(line.split("|")) == len(columns)
-            and line.split("|")[columns.index("ID")].strip() == leaf]
-    require(len(rows) == 1 and text.count(rows[0]) == 1, TREE)
-    parts = rows[0].split("|")
-    index = columns.index("Status")
-    require(parts[index].strip() == old, TREE)
+    columns, line, values = leaf_plan_row(text, leaf)
+    require(values["Status"] == old and text.count(line) == 1, TREE)
+    parts = line.split("|")
+    index = columns.index("Status") + 1
     parts[index] = parts[index].replace(old, new)
-    return text.replace(rows[0], "|".join(parts), 1)
+    return text.replace(line, "|".join(parts), 1)
 
 
 def prior_dispatch_state(work, task, leaf, current, journal, committed, depth=0):
