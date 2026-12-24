@@ -144,14 +144,14 @@ T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | at
          Draft publication intent for feat/repair-recovery at 5470685e1eefda65d552c5ac6f9bd78caf4cafed against feat/repair-outcomes.
          tdd: test amended — test_regression_composite_approved — the original fixture put FINALIZED outside the ledger. Preserve that invalid append as a negative control and use the actual ledger boundary for success.
 
-T-05 | Sequential repair workflow | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK
+T-05 | Sequential repair workflow | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: DoD verified — tracked repair and ordinary plan recovery passed independent recheck
   target_files: .ai/adr/0056-task-019-bounded-repair.md, rules/contract-repair-attempt.md, rules/contract-repair-classification.md, rules/contract-repair-ledger.md, rules/contract-repair-loop.md, rules/contract-repair-stop-classes.md, rules/contract-repair.md, workflows/atomic-execution-repair.md, .ai/adr/index.md, .ai/context/runbook.md, .ai/memory/architecture.md, .ai/principles/domain.md, .gitignore, docs/PIPELINE.md, docs/SPEC-RUN-QUICKSTART.md, docs/USAGE.md, rules/contract-orchestration-roles.md, rules/contract-orchestration-state.md, rules/contract-phase-control.md, rules/contract-state-files.md, rules/contract-state-progress.md, rules/contract-tdd-lifecycle.md, rules/protocol-orchestration-escalation.md, scripts/README.md, scripts/repair-episode.py, scripts/setup-new-project.sh, workflows/atomic-validation-check.md, workflows/atomic-validation-close.md, workflows/atomic-validation-propose.md, workflows/composite-validation.md, workflows/spec-run.md, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/check-repair-episode.py, scripts/check-lint-instructions.py
   blocker: none
   branch: feat/repair-workflow
   base_branch: feat/repair-recovery
   base_commit: 1259dcabd2b4dc04ab9c2f8e465cb8b4ccc3a421
-  commits: 143097d2bd03a8474fb41c8c4097c85cdfbbaf1b, fd14a838d09c20147bc073f22ba6724769c49849, 9760d63a665ba1ed0291ba5390101c061c2c08c5, 7612856e29deac5d64151a37ed1e042e9d1c1587, 504e91307629dd4dcd6a39aa19827cb68ce62889, 07a19de822447eaf08778556949b0c40e37395c3, d64dbad737b08422ae0f21fed93d4a6d6b5fa31b, fdb4a2bac5e8e6ef4a5d5bacb3ba1124796f45c4, 4bd26d1fec27c4f1834b776fccd924d00549fd2d, 3ec2caa2818f6bed765ee0ae31eb237627e6c89a, 9fb393654dd2e0d279e6390dea2d92f5dffcd476, f5c194d44dab26c2dc058f461d590969f823e37b, 3498bea13d74b566eea1797e905657cd76a3533d, 0a07369c75db61625d943e95f183bb638039b8ca, 1864b6991f3b09d6e49e604f38a6c40ae0a651e2
+  commits: 143097d2bd03a8474fb41c8c4097c85cdfbbaf1b, fd14a838d09c20147bc073f22ba6724769c49849, 9760d63a665ba1ed0291ba5390101c061c2c08c5, 7612856e29deac5d64151a37ed1e042e9d1c1587, 504e91307629dd4dcd6a39aa19827cb68ce62889, 07a19de822447eaf08778556949b0c40e37395c3, d64dbad737b08422ae0f21fed93d4a6d6b5fa31b, fdb4a2bac5e8e6ef4a5d5bacb3ba1124796f45c4, 4bd26d1fec27c4f1834b776fccd924d00549fd2d, 3ec2caa2818f6bed765ee0ae31eb237627e6c89a, 9fb393654dd2e0d279e6390dea2d92f5dffcd476, f5c194d44dab26c2dc058f461d590969f823e37b, 3498bea13d74b566eea1797e905657cd76a3533d, 0a07369c75db61625d943e95f183bb638039b8ca, 1864b6991f3b09d6e49e604f38a6c40ae0a651e2, 7985ece481ac05da163b786850b96e3143fc1843, 5addae9a7364eca6af8049dd0e27fad99a0af385, 7ebe00b2df2980d1beed7640d9faf1a3090e60ce
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — WorkflowTests → AC-01/05–07/13/15–18/21/26/30–31/33–35/37/41/47. Instruction suite → AC-32/52. Verify ADR and vocabulary separately. SHA-256 9e21076c4a8ecff616d382026d8c8f0e13a5102f23174981656970f6c42c43a0 and c45e2373ef41a6c076eafcc6c234d59bb5f2af138f8917b27f48173f573184fb.
@@ -174,6 +174,11 @@ T-05 | Sequential repair workflow | atomic-tests: green | atomic-execution: comp
          Six tracked handoff cases passed after 3498bea1. Additional RED for AC-59/60/61. Substituted request admitted and valid decision refused. Plan carry passed. Suite SHA-256 19d4818559cca7a53662f15a7c73c71d0ed6ce6b7b6e5b1305719529f5c6f21c.
          tdd: green — 98 tests passed in 460 seconds. Raw lint, context budgets, shell syntax and diff checks passed.
          Independent recheck at 1864b699 confirmed the earlier fixes but found ordinary plans without Type blocked at dispatch and transition. Retain explicit composite typing.
+         verification: review T-05 check none — unavailable
+         tdd: red digest — Five failures at 5addae9a. Both ordinary plan layouts refused dispatch and recovery, and the composite row was admitted. Duplicate and malformed header refusals still passed.
+         tdd: green — 101 tests passed on 7ebe00b2 in 549.358 seconds. Ordinary tracked plan dispatch and exact replay passed, explicit composite refused. Instruction and deployment suites and context check passed.
+         Independent recheck verified tracked audit deferral, exact verdict markers, initial DONE retirement, proposal replay, both blocked plan transitions, keyed effort recovery and untyped ordinary plans. Five focused tests passed on 7ebe00b2. Parent confirmed 101 of 101 repair cases. No proposals.
+         Publish feat/repair-workflow as draft against feat/repair-recovery at 1259dcabd2b4dc04ab9c2f8e465cb8b4ccc3a421.
          verification: review T-05 check none — unavailable
 
 ## Solution Design
