@@ -1928,9 +1928,14 @@ class TransactionTests(Driver):
         self.reserve_blocked_leaf()
 
     def reserve_blocked_leaf(self):
+        self.reserve_plan()
+        self.restore_plan("reserved", None)
+        self.gate("spawn-implementer")
+
+    def reserve_plan(self, document=None):
         self.fixture()
         plan = self.task / "plan.md"
-        write(plan, plan.read_text().replace("| done |", "| blocked |"))
+        write(plan, document if document is not None else plan.read_text().replace("| done |", "| blocked |"))
         self.initialize()
         self.initial_verdict()
         self.leaf = [*self.base_args, "--harness", "claude"]
@@ -1944,8 +1949,59 @@ class TransactionTests(Driver):
             self.persist(self.task / result["record_path"], result["record"])
             self.journal(kind, self.state.read_text() + result["line"] + "\n", output=result)
             self.resume()
-        self.restore_plan("reserved", None)
-        self.gate("spawn-implementer")
+
+    @staticmethod
+    def ordinary_plan(models=False):
+        columns = ["ID", "Name", "Key Steps (summary)", "Depends On", "Status"]
+        first = ["T-01", "alpha", "implement → check", "—", "done"]
+        second = ["T-02", "beta", "verify", "T-01", "not-started"]
+        if models:
+            columns.extend(["Model", "Model (Claude)", "Model (Codex)"])
+            first.extend(["default", "example", "alternate"])
+            second.extend(["default", "other", "different"])
+        rows = [columns, ["---"] * len(columns), first, second]
+        return "## Subtasks\n\n" + "".join("| " + " | ".join(row) + " |\n" for row in rows)
+
+    def test_ordinary_plan_spawn(self):
+        for models in (False, True):
+            with self.subTest(models=models):
+                self.calls = []
+                plan = self.ordinary_plan(models)
+                self.reserve_plan(plan)
+                self.gate("spawn-implementer")
+                self.assertEqual(self.plan.read_text(), plan)
+
+    def test_ordinary_plan_transition(self):
+        for models in (False, True):
+            with self.subTest(models=models):
+                self.calls = []
+                done = self.ordinary_plan(models)
+                self.reserve_plan(done.replace("| done |", "| blocked |"))
+                source = dict(phase="reserved", commit=None,
+                              contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()))
+                self.journal("plan-done", done.replace("verify", "rewritten"), path=self.plan, **source)
+                self.proof(bad=True)
+                self.latest.unlink()
+                self.journal("plan-done", done, path=self.plan, **source)
+                self.resume()
+                self.assertEqual(self.plan.read_text(), done)
+                self.gate("spawn-implementer")
+
+    def test_ordinary_plan_ambiguous_or_composite(self):
+        ordinary = self.ordinary_plan()
+        for name, plan in (
+            ("missing status", ordinary.replace("Status", "Progress")),
+            ("duplicate status", ordinary.replace("Name", "Status")),
+            ("duplicate ID", ordinary.replace("Name", "ID")),
+            ("duplicate header", ordinary + ordinary.splitlines()[2] + "\n"),
+            ("explicit composite", ordinary.replace("Key Steps (summary)", "Type")
+             .replace("implement → check", "composite").replace("verify", "leaf")),
+        ):
+            with self.subTest(name=name):
+                self.calls = []
+                self.reserve_plan(plan)
+                self.gate("spawn-implementer", "stop", "repair-state")
+                self.assertEqual(self.calls, [("initial-check", "validator")])
 
     def test_plan_done_before_recheck(self):
         self.start()
