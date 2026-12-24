@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -10,7 +10,7 @@ Provisional
 
 ## Related Task
 
-- Task: .ai/tasks/todo/019-local-repair-and-escalation
+- Task: 019-local-repair-and-escalation
 - Related pull request: https://github.com/AlekseiChirkov/orchestrail/pull/437
 - Related files: scripts/repair-episode.py, rules/contract-repair.md, workflows/atomic-execution-repair.md
 
@@ -57,7 +57,7 @@ No quality, token, cost or time effect of the repair policy has been measured. C
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+The standalone repair suite verified classification, reservation limits, independent rechecks, interruption recovery and default stops. Review also verified both ordinary plan layouts and the explicit composite boundary.
 
 ## References
 
