@@ -1,0 +1,85 @@
+.ai/adr/0005-task-unknown-pipeline-invisible-in-repository.md
+  s_6078881fa59897::t_ae2dfa34a72ccc 5
+.ai/adr/0057-task-unknown-git-task-numbers.md
+  s_6078881fa59897::t_384e7411ca168a 1-70
+.ai/adr/0058-production-scoped-git-rails.md
+  s_6078881fa59897::t_1407d6a724de7f 1
+.ai/adr/index.md
+  s_6078881fa59897::t_4b6f0f2edf9f1d 17,69-70
+.ai/memory/architecture.md
+  s_6078881fa59897::t_b1f52e7027adc0 348
+.ai/memory/progress.md
+  s_6078881fa59897::t_28fac851a13f83 565-567
+.ai/memory/state.md
+  s_6078881fa59897::t_a68538b9d21bce 38-39
+.ai/principles/architecture.md
+  s_6078881fa59897::t_dbd91d29b454cd 63-66
+.ai/principles/coding.md
+  s_6078881fa59897::t_5b5bb5a995e171 16
+CLAUDE.md
+  s_6078881fa59897::t_25abeb867a7137 44
+docs/SPEC-RUN-QUICKSTART.md
+  s_6078881fa59897::t_4ce8520f27acf3 174-177
+harness/claude/always-on.md
+  s_6078881fa59897::t_6d8bbfebfce520 37-43,48-49
+harness/codex/always-on.md
+  s_6078881fa59897::t_a5bfaef9442e5f 27-33,38-39
+hooks/git_rails.py
+  s_6078881fa59897::t_300b936e8c448f 164,4759
+rules/contract-git-branches.md
+  s_6078881fa59897::t_7b74743829b713 74-78,80
+rules/contract-git-commits.md
+  s_6078881fa59897::t_2b223fc23f2390 15,27,45,47-53
+rules/contract-git-flow.md
+  s_6078881fa59897::t_0390b620d8cff4 32
+rules/contract-git-publication.md
+  s_6078881fa59897::t_8e441bc085924f 45
+rules/contract-state-progress.md
+  s_6078881fa59897::t_b146d31eabf44e 19
+scripts/check-lint-instructions.py
+  s_6078881fa59897::t_61892a285d80cc 2130
+scripts/test-coverage-baseline.json
+  s_6078881fa59897::t_736b1da844b2b3 39954-40174
+scripts/validate-contracts.sh
+  s_6078881fa59897::t_0a21f97e2f5531 743,1880-1882,1887-1888,1890-1891,1893-1896,1900-1901,1905,1913-1914,2116-2118,2120-2121
+templates/AGENTS.md
+  s_6078881fa59897::t_4922efb15edc72 102-108,113-114
+tests/fixtures/validator-runtime/git-metadata-amendment.json
+  s_6078881fa59897::t_db0665bef9cda8 1-22
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_6078881fa59897::t_5b548b4e41a3e2 11909,12308
+tests/fixtures/validator-runtime/source_guard.py
+  s_6078881fa59897::t_2cd7c1c64dec5e 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_6078881fa59897::t_a9e568e7875126 1987,2025,2063,2101,2139,2177,2215,2253,2291,2329,2367,2405,2443,2481,2519,2534,2549,2564,2579,2617,2655,2693,2731,2769,2807,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2945,2955,2965,3003,3041,3079,3094,3109,3148,3187,3226,3265,3304,3343,3382,3421,3460,3499,3509,3519,3529,3539,3549,3559,3569,3579,3589,3599,3609,3622,3633,3644,3655,3666,3704,3742,3780,3818,3856,3894,3932,3970,4008,4046,4056,4066,4076,4086,4096,4106,4116,4126,4136,4146,4156,4166,4176,4186,4196,4206,4221,4231,4241,4251,4261,4271,4281,4291,4297,4301,4311,4324,4334,4344,4354,4364,4374,4384,4394,4404,4414,4424,4434,4444,4454,4464,4474,4484,4494,4500,4504,4510,4514,4524,4534,4544,4554,4564,4574,4584,4594,4604,4614,4627,4640,4654,4671,4700,4716,4732,4745,4758,4771,4786,4806,4826,4846,4866,4886,4899,4922,4936,4938,4960,4982,5004,5017,5034,5052,5078,5101,5124,5147,5170,5193,5216,5239,5262,5284,5307,5330,5348,5358,5377,5435,5466,5488,5498,5508,5518,5528,5538,5548,5558,5568,5578,5588,5598,5608,5618,5628,5652,5669,5686,5696,5729,5762,5795,5805,5838,5871,5904,5919,5929,5944
+tests/git-rails.sh
+  s_6078881fa59897::t_d9f79a4d85841d 1477-1480,1507,1555-1557,1560,1565,4981
+tests/validator-runtime-oracle.py
+  s_6078881fa59897::t_20df22c1348b8f 27-28,538-543,545
+workflows/spec-run.md
+  s_6078881fa59897::t_5908b297697b44 522-523,814,1324
+workflows/suggest-commit-message.md
+  s_6078881fa59897::t_0929a125d65e63 17,58,65
+workflows/suggest-pr-description.md
+  s_6078881fa59897::t_54be1eae940975 41,60
+workflows/validation-create-fixes.md
+  s_6078881fa59897::t_2a094816c56180 168
+workflows/validation-finalize.md
+  s_6078881fa59897::t_cc8910dab118b2 137-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14a910977b598a9adaec1bc702278d304eab6d2f",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
