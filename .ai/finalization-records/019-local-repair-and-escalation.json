@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "181f439e69dc8cdd0cb695970cf5f8ecef70204a344512764df1bba00a6db081",
+  "origin": "finish",
+  "recorded_at": "2026-12-24T13:02:03.180606+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "019-local-repair-and-escalation"
+}

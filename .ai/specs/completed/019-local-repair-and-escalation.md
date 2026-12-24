@@ -34,7 +34,7 @@ interfaces with the sequential composite and parallel execution specifications.
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** The default runner stops on NEEDS WORK and task validation can create and validate explicit fix tasks.
 - **Outstanding scope and limits:** The opt-in bounded-local repair policy, persistent episode ledger, attempt reservation/recovery, and qualified escalation protocol are not delivered. Manual fix iterations do not prove the bounded policy.
-- **Sources:** [`workflows/spec-run.md`](../../workflows/spec-run.md), [`workflows/pv-create-fixes.md`](../../workflows/pv-create-fixes.md), [`workflows/pv-execute-fixes.md`](../../workflows/pv-execute-fixes.md).
+- **Sources:** [`workflows/spec-run.md`](../../../workflows/spec-run.md), [`workflows/pv-create-fixes.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-create-fixes.md), [`workflows/pv-execute-fixes.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/workflows/pv-execute-fixes.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ### Change log of the original (preserved verbatim)
@@ -274,7 +274,7 @@ repair contract, then bounded transitions, the test order and the independent re
 Connect 04/16 for the permitted configuration, 12/13 for context/checkpoints and 05 for full
 attribution. (5) Check disabling, no available strong model, limit exhaustion and no reset on
 resume. Dependencies: 04, 06, 10, 13, 15, 16; the context contracts of 12 are used. G1–G8 are
-mandatory, see the [guide](README.md#shared-acceptance-gates). One local retry is a conservative
+mandatory, see the [guide](../README.md#shared-acceptance-gates). One local retry is a conservative
 initial decision, not a proven optimum. Changing the limit, the initial policy or quality needs
 an explicit decision and a separate evaluation, not a technical restart.
 
@@ -2776,7 +2776,7 @@ review deltas inside the existing verified publication or manual fallback transa
 
 ### Current names and deployment
 
-Archived [spec 011](completed/011-model-only-harnesses-and-rule-naming.md) DM-3, DM-11
+Archived [spec 011](011-model-only-harnesses-and-rule-naming.md) DM-3, DM-11
 and Notes → Files and sections created after this spec define `atomic-execution-repair`,
 phase `atomic-execution`, step `4`. The migration record locates `contract-phases`,
 `contract-state-files`, `contract-orchestration`, `contract-tdd` and

@@ -68,7 +68,7 @@ consumers reference its contract rather than redefining it.
 | 5 | Review overhead | [017 — scoped verification](completed/017-scoped-verification.md) | Independent review, evidence reuse for unchanged inputs, finding-led repair review with impact expansion |
 | 6 | Bounded tool output | [016 — tool output](completed/016-bounded-tool-output.md) | Bounded previews, full local artifacts, preserved errors and exit status, complete retrieval |
 | 7 | Reasoning effort | [018 — effort policy](completed/018-reasoning-effort-policy.md) | Role/stage/complexity-based effort, capability checks, conservative fallback, measured quality |
-| 8 | Local repair and escalation | [019 — repair policy](019-local-repair-and-escalation.md) | Opt-in bounded repair, preserved correct code and RED evidence, independent recheck, explicit escalation |
+| 8 | Local repair and escalation | [019 — repair policy](completed/019-local-repair-and-escalation.md) | Opt-in bounded repair, preserved correct code and RED evidence, independent recheck, explicit escalation |
 | 9 | Economical decomposition | [020 — decomposition](completed/020-cost-aware-decomposition.md) | Coherent leaves, measured setup/review overhead, architectural boundaries, integration and AC coverage |
 
 This is an ownership map, not a measured ranking of savings. No percentage or dollar
@@ -138,7 +138,7 @@ script names in historical context identify their earlier locations.
 | Done | [016 — tool output](completed/016-bounded-tool-output.md) | 007, 012, 014 | Integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Verified bounded previews, byte-exact local artifacts and complete retrieval. The deferred optional findings were resolved on 2026-12-03 and the specification archived. |
 | Done | [017 — verification](completed/017-scoped-verification.md) | 012, 014, 015, 016 | Verified receipts, independent review records, bounded repair rechecks and approval gates in PRs #264–#270 |
 | Done | [018 — effort](completed/018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | Offline resolver and protected dispatch. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435. |
-| Done | [019 — repair/escalation](019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | Bounded sequential repair and explicit escalation integrated at 2b2754d6 through PRs #437–441. |
+| Done | [019 — repair/escalation](completed/019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | Bounded sequential repair and explicit escalation integrated at 2b2754d6 through PRs #437–441. |
 | Delivered | [020 — decomposition](completed/020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | New workstream 9 |
 | 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Render metadata without inlining optional context |
 | 16 | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | Split from 21 on 2026-11-16: installer, ownership records, neutral core and profiles |
@@ -187,7 +187,7 @@ is recorded in ADR-0023.
 | 14 | 016 | [bounded-tool-output](completed/016-bounded-tool-output.md) |
 | 15 | 017 | [scoped-verification](completed/017-scoped-verification.md) |
 | 16 | 018 | [reasoning-effort-policy](completed/018-reasoning-effort-policy.md) |
-| 17 | 019 | [local-repair-and-escalation](019-local-repair-and-escalation.md) |
+| 17 | 019 | [local-repair-and-escalation](completed/019-local-repair-and-escalation.md) |
 | 18 | 020 | [cost-aware-decomposition](completed/020-cost-aware-decomposition.md) |
 | 19 | 021 | [generated-reference-docs](021-generated-reference-docs.md) |
 | 20 | 022 | [public-installer-and-profiles](022-public-installer-and-profiles.md) |
