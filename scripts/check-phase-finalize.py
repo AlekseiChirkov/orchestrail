@@ -2268,7 +2268,15 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         expected = f'https://github.com/fixture-org/product/blob/{self.base}/baseline#detail'
         self.assertEqual(source.replace('../../baseline#detail', expected), record['after_text'])
         self.assertEqual(source, self.spec.read_text())
+        preserved = source.replace('2026-11-06', '2026-11-06 (preserved verbatim)')
+        self.spec.write_text(preserved)
+        pinned, = plan()
+        self.assertEqual(preserved.replace('../../baseline#detail', expected), pinned['after_text'])
+        self.assertEqual(preserved, self.spec.read_text())
         for invalid in (
+            preserved.replace('preserved verbatim', 'unverified'),
+            preserved.replace(self.base, self.base[:7]),
+            preserved.replace('**Sources:**', '**Current sources:**'),
             source.replace('Implementation review', 'Current review'),
             source.replace('**Sources:**', '**Current sources:**'),
             source.replace(self.base, self.base[:7]),
