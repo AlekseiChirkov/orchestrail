@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 019-local-repair-and-escalation
+completed_at: 2026-12-24
+---
+
 # 019. Bounded local repair after NEEDS WORK and explicit escalation
 
 This revision defines repair for the sequential `/spec-run` path. Archived designs
@@ -2128,6 +2134,9 @@ markers added by C-4, C-6 and C-7 in an explicit expected-additions table. Add t
 one exact `atomic-execution-repair` entry to the installed workflow set and compare
 its bytes as for existing workflows. Removing or changing an old protected line,
 adding an undeclared skill, or adding any unlisted protected marker still fails.
+Also reconcile the RuleSourceMigration and MigrationEvidenceContract readers
+with the exact post-baseline effort, decomposition and composite changes already
+present in the parent. Retain negative controls for additional drift.
 Keep `scripts/validate-contracts.sh`, all `tests/` files except the REQ-68 digest updates, the migration audit and
 the migration baseline fixture byte-identical.
 
@@ -2715,6 +2724,7 @@ DM-1 (disable, resume, preserved evidence); G8 — REQ-05, REQ-74 (no invented e
 
 ## Decisions
 
+- 2026-12-24 — Reconciled the C-12 reader locations with the shipped parent. The audit and migration fixture remain unchanged.
 - 2026-12-23 — The owner authorized only checksum maintenance for REQ-68.
   Adding REQ-67 alone to the clean integration tree invalidated the dependency checks at
   `scripts/validate-contracts.sh:2884,2897,2910` and `tests/state-tool.py:5482`.

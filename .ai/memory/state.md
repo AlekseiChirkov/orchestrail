@@ -6,7 +6,6 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-- [019-local-repair-and-escalation] | phase: execution | status: complete | note: five reviewed branches
 
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
@@ -35,6 +34,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+
+- [019-local-repair-and-escalation] | completed | note: Bounded local repair, explicit escalation and tracked recovery passed all 62 criteria.
 
 - [Reasoning effort policy](../tasks/completed/018-reasoning-effort-policy/state.md) | completed: 2026-12-21 | note: checked offline policy, qualification and dispatch safeguards. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435.
 
