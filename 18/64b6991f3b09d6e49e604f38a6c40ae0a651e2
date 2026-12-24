@@ -1,0 +1,25 @@
+rules/contract-repair-attempt.md
+  s_65cbc7822b0ec3::t_303bd404217683 12-14
+rules/contract-repair-loop.md
+  s_65cbc7822b0ec3::t_8308b4c10bc504 8
+scripts/README.md
+  s_65cbc7822b0ec3::t_145a7a9b10c775 524,541-542,548-555
+scripts/repair-episode.py
+  s_65cbc7822b0ec3::t_b758379e84eeb2 750-759,765-766,1434-1435,1727-1728,2220-2221,2223,2296-2362,2373-2374,2454-2459,2462-2463
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1864b6991f3b09d6e49e604f38a6c40ae0a651e2",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
