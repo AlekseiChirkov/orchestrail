@@ -1831,7 +1831,7 @@ class TransactionTests(Driver):
         self.gate("prepare-check", owner="ended")
         self.phase("check", "#1 " + digest(self.review.read_bytes()))
         state = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
-        self.journal("check-init", state.replace("verification check NEEDS WORK", "verification check pending"),
+        self.journal("check-init", state.replace(CHECK_NEEDS_WORK, "verification check pending"),
                      commit=self.candidate)
         self.resume()
         self.gate("spawn-check")
