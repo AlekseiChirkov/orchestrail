@@ -1,0 +1,23 @@
+.ai/specs/019-local-repair-and-escalation.md
+  s_65cbc7822b0ec3::t_9c1ee63554a697 701,2358,2721-2725
+.ai/tasks/todo/019-local-repair-and-escalation/plan.md
+  s_65cbc7822b0ec3::t_860b9a0fc18fd2 9
+.ai/tasks/todo/019-local-repair-and-escalation/state.md
+  s_65cbc7822b0ec3::t_a3e10848a4b59f 17,147,149,185,189,231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fdb4a2bac5e8e6ef4a5d5bacb3ba1124796f45c4",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
