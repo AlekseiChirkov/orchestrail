@@ -5,7 +5,7 @@ load: on-demand
 
 ## Repair loop
 
-Active tracked repair takes precedence over ordinary packet and audit writes. Before and during checks keep `context-packet:` evidence before dispatch, `context-receipt:`, `context-expansion:` and effort audit in private sidecars outside `repairs/`. Always defer writes to tracked state until safe. This overrides 4.3 batch dispatch. Run only `/atomic-validation-check`. For initial DONE apply check-result and save the retired receipt before ordinary proposal and close.
+Active tracked repair takes precedence over ordinary packet and audit writes. Save `context-packet:` evidence before dispatch. Keep it, `context-receipt:`, `context-expansion:` and ancillary effort audit in private sidecars outside `repairs/`. Only defer these writes to tracked state until safe. Journal keyed effort decisions before reserve and explicit refusals before cancellation. This overrides 4.3 batch dispatch. Run only `/atomic-validation-check`. For initial DONE apply check-result and save the retired receipt before ordinary proposal and close.
 
 0. **Step 0.** Resolve the registry policy in `contract-repair` (`version`, `check-policy`). Dry run ends here. Before leaf selection scan all repair evidence via `pending`, including reviewed leaves. Preserve preflight and owner gates. Only verified single-repository tracked deltas from `recover-bookkeeping` can satisfy cleanliness. Route unresolved composite_stops first. Reconcile prospective checks, opening and worker ownership before `status`. Inactive outstanding work stops with repair-recovery-required.
 1. **Validator spawn.** Only when active initialize tracked checks and instruct:

@@ -747,13 +747,24 @@ def envelope(data: bytes) -> dict:
 def bind_effort(args: argparse.Namespace, task: Path, state: str, ident: str, model: str,
                 declared: str | None) -> tuple:
     code = "effort-not-applied"
+    leaf = ident.split(".")[0]
+    journal = list(journal_files(task, leaf))
+    tracked = journal and journal[-1][1]["episode_id"] == ident.split(".A")[0]
+    if tracked:
+        item = journal[-1][1]
+        bound = item["source"]["kind"] == "effort-decision"
+        require(bound == bool(args.effort), code)
+        if bound:
+            require(item["source"]["prospective"] == ident and item["after_sha256"] == digest(state.encode())
+                    and not recover(task, Path(args.work), leaf)["pending_writes"], code)
     if not args.effort:
         require(not declared, code)
         return None, False
     data = read(Path(args.effort))
     obj = envelope(data)
+    if tracked:
+        require(item["source"]["envelope_sha256"] == digest(data), code)
     key, req, d = obj["key"], obj["request"], obj["decision"]
-    leaf = ident.split(".")[0]
     role = dict(role="implementer", stage="execution", scope=leaf, leaf_kind="fix" if "-fix-" in leaf else "ordinary")
     expected = dict(reference=ident, value=declared) if declared else None
     require(req["harness"] == d["harness"] == args.harness and req["model"] == d["model"] == model
@@ -1420,6 +1431,8 @@ def transition(cmd: str, args: argparse.Namespace, task: Path, state: str, episo
         require((start["branch"], start["worktree_id"]) == entry["opened"][4:6], "tree-changed")
         return stage_check(args, task, state, entry["contracts"])
     require(entry["last"] == "reserved", "attempt-state")
+    if rejected_effort(state, entry["contracts"]):
+        require(cmd == "cancel" and args.reason == "spawn-refused", "attempt-state")
     if cmd == "dispatch":
         suffix = ""
         if args.worker_ref is not None:
@@ -1711,6 +1724,8 @@ def next_action(task, work, leaf, state, episodes, event):
         dispatch_preflight(task, work, leaf, state, entry, current, action)
         if action != "prepare-implementer":
             require(ident == entry["contracts"]["attempt_id"], BAD)
+        if entry["last"] == "reserved":
+            require(not rejected_effort(state, entry["contracts"]), BAD)
         if action == "recover-dispatch":
             require(entry["last"] == "reserved", BAD)
             if worker and owner in ("live", "ended") and delivery == "acknowledged":
@@ -2202,10 +2217,10 @@ def checked_commit(work, task, leaf, before, current, entry, verified=None):
     return update_leaf(before, leaf, {"commits": block["commits"] + ", " + entry})
 
 
-def append_ledger(text, line):
-    section_bytes = section(text, "## Repair Episodes", raw=True)
+def append_ledger(text, line, heading="## Repair Episodes"):
+    section_bytes = section(text, heading, raw=True)
     if not section_bytes:
-        return text + "\n## Repair Episodes\n" + line + "\n"
+        return text + "\n" + heading + "\n" + line + "\n"
     require(text.count(section_bytes) == 1, TREE)
     offset = text.index(section_bytes) + len(section_bytes.rstrip("\n"))
     return text[:offset] + "\n" + line + (text[offset:] or "\n")
@@ -2278,6 +2293,73 @@ def worker_projection(task, work, current, text, entry, source, committed_paths)
 
 
 
+def effort_projection(task, current, text, item, entry):
+    """Reproduce only the next keyed decision or its single pre-dispatch refusal."""
+    source = item["source"]
+    leaf, ep, ident = item["leaf_id"], item["episode_id"], item["attempt_id"]
+    block = blocks(text)[leaf]
+    require(entry and ep.split(".")[0] == leaf and block["atomic-validation"] == "failed"
+            and block["atomic-execution"] == "complete" and block["branch"] == current["branch"]
+            and entry["opened"][4:6] == (current["branch"], current["worktree_id"])
+            and entry["classification"]["review"]["subject_head"] == current["head"], TREE)
+    heading = "## Effort Decisions"
+    prefix = leaf + ".implementer."
+    rows = [line for line in section(text, heading, TREE).splitlines() if line.startswith("- " + prefix)]
+    if source["kind"] == "effort-rejected":
+        require(ident and fields(source, "kind key contract_sha256") and entry["last"] == "reserved"
+                and entry["contracts"]["start"] == current
+                and file_hash(task / f"repairs/contracts/{ident}.json") == source["contract_sha256"], TREE)
+        effort = entry["contracts"]["dispatch"]["effort"]
+        key = source["key"]
+        require(effort and effort["outcome"] == "requested" and effort["decision_key"] == key
+                and rows and rows[-1].startswith(f"- {key} | ") and " | outcome requested | " in rows[-1], TREE)
+        return append_ledger(text, f"- {key} | rejected-by-harness", heading)
+
+    require(ident is None and fields(source, "kind prospective envelope envelope_sha256")
+            and entry["last"] in ("classified", "cancelled", "outcome") and not terminal(entry)
+            and entry["classification"]["eligible"] and not cancellation_stop(entry)
+            and not slots(entry)["escalated"]["used"], TREE)
+    prospective = source["prospective"]
+    require(matches(re.escape(ep) + rf"\.A{NUM}", prospective), TREE)
+    number = int(prospective.rsplit(".A", 1)[1])
+    require(number > entry["attempt"], TREE)
+    if number > entry["attempt"] + 1:
+        require(any((task / "repairs" / folder / f"{ep}.A{number - 1}.json").is_file()
+                    for folder in ("contracts", "outcomes", "effort")), TREE)
+    data = canonical(source["envelope"])
+    require(digest(data) == source["envelope_sha256"], TREE)
+    try:
+        obj = envelope(data)
+    except Failure:
+        raise Failure(TREE)
+    req, decision = obj["request"], obj["decision"]
+    role = dict(role="implementer", stage="execution", scope=leaf, leaf_kind="fix" if "-fix-" in leaf else "ordinary")
+    require(req["dispatch"] == decision["dispatch"] == role and req["model"] == decision["model"]
+            and req["harness"] == decision["harness"]
+            and (not req["escalation"] or req["escalation"]["reference"] == prospective), TREE)
+    allocated = [row for row in rows if not row.endswith(" | rejected-by-harness")]
+    require(all(row.startswith(f"- {prefix}{n} | ") for n, row in enumerate(allocated, 1))
+            and obj["key"] == prefix + str(len(allocated) + 1), TREE)
+    if entry["last"] == "cancelled" and rows and rows[-1].endswith(" | rejected-by-harness"):
+        prior = entry["contracts"]
+        previous = validation_file(task / "repairs/effort" / (prior["attempt_id"] + ".json"), TREE)
+        session = req["session"]
+        old = previous["decision"]
+        floor = old["baseline_resolved"] if old["baseline_resolved"] != old["resolved"] else None
+        require(rows[-1] == f"- {previous['key']} | rejected-by-harness"
+                and entry["cancelled"][0] == "spawn-refused" and session["parameter"] == "absent"
+                and session.get("parameter_name") is None and session.get("values") is None
+                and req.get("retry_floor") == floor and req["harness"] == old["harness"]
+                and req["model"] == old["model"], TREE)
+    return append_ledger(text, effort_row(obj["key"], decision), heading)
+
+
+def rejected_effort(state, contract):
+    effort = contract["dispatch"]["effort"]
+    return effort and f"- {effort['decision_key']} | rejected-by-harness" in section(
+        state, "## Effort Decisions", BAD).splitlines()
+
+
 def projected_state(task, work, current, text, item, init, committed_paths=None):
     """Rebuild a single authorized replacement from the prior bytes and immutable evidence."""
     leaf, ep, at = item["leaf_id"], item["episode_id"], item["attempt_id"]
@@ -2288,6 +2370,8 @@ def projected_state(task, work, current, text, item, init, committed_paths=None)
     entry = episodes.get(ep)
     if at and kind != "reserved":
         require(entry and at == entry["contracts"]["attempt_id"], TREE)
+    if kind in ("effort-decision", "effort-rejected"):
+        return effort_projection(task, current, text, item, entry)
     if kind in ("worker-red", "worker-green"):
         require(at, TREE)
         return worker_projection(task, work, current, text, entry, source, committed_paths)
@@ -2367,8 +2451,16 @@ def projected_state(task, work, current, text, item, init, committed_paths=None)
         elif kind == "reserved":
             require(output["record"] == verified["contracts"] and verified["contracts"]["start"] == current
                     and at == verified["contracts"]["attempt_id"] and block["atomic-validation"] == "failed", TREE)
+            effort = output["record"]["dispatch"]["effort"]
+            decisions = [i for _, i in journal_files(task, leaf) if i["source"]["kind"] == "effort-decision"
+                         and i["source"]["prospective"] == at]
+            if effort or decisions:
+                require(effort and len(decisions) == 1 and decisions[0]["after_sha256"] == item["before_sha256"]
+                        and decisions[0]["source"]["envelope_sha256"] == effort["envelope_sha256"], TREE)
         elif kind in ("dispatched", "cancelled"):
             require(entry["last"] == "reserved" and entry["contracts"]["start"] == current, TREE)
+            if rejected_effort(text, entry["contracts"]):
+                require(kind == "cancelled" and verified["cancelled"][0] == "spawn-refused", TREE)
             if kind == "cancelled" and verified["cancelled"][0] == "owner-confirmed-undispatched":
                 require(owner_cancel(text, at), TREE)
         elif kind == "outcome":

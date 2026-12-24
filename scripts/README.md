@@ -521,7 +521,7 @@ For each `next-action` use canonical JSON with schema_version 1, action, attempt
 
 ### Tracked handoff precedence
 
-During active tracked repair these instructions override the ordinary packet notes, receipt, effort and batch writes. Preserve normal capability, resolution, guard, publication and review checks. Before dispatch durably save the exact packet outcome and any effort decisions and bindings in the private recovery directory under `<git-dir>/orchestrail-review-recovery/`, outside the scanned `repairs/` tree. Bind the candidate, role, attempt or prospective episode, and digests in the private evidence. Return worker read receipts and expansions separately for the same storage. Reconcile those records before retrying. Preserve exact effort envelopes in the required repair store as well. Never insert extra notes or audit sections into a journaled preimage or postimage. Append deferred entries once through the ordinary authorized writer only after the tracked transaction is fully reconciled and no recovery proof still needs those bytes.
+During active tracked repair these instructions override the ordinary packet notes, receipt, effort and batch writes. Preserve normal capability, resolution, guard, publication and review checks. Before dispatch durably save the exact packet outcome and ancillary effort audit copies in the private recovery directory under `<git-dir>/orchestrail-review-recovery/`, outside the scanned `repairs/` tree. Bind the candidate, role, attempt or prospective episode, and digests in the private evidence. Return worker read receipts and expansions separately for the same storage. Reconcile those records before retrying. The keyed Implementer decision and rejection lines follow the journal procedure below immediately. They cannot be deferred or supplied by a private copy alone. Never insert extra notes or audit sections into a journaled preimage or postimage. Append deferred entries once through the ordinary authorized writer only after the tracked transaction is fully reconciled and no recovery proof still needs those bytes.
 
 Override the combined validation batch at initial dispatch. Run only the check step. The tracked verdict notes contain just the exact verification marker. Keep findings in the original report and published review. After initial DONE apply check-result and persist retirement before starting the ordinary proposal and close steps. A repair recheck instead uses the accepted finalization gates below.
 
@@ -538,10 +538,20 @@ For tracked files journal each replacement first in `bookkeeping/L/N.json` with 
 | check-init | commit, the exact current implementation commit entry if it is the sole verified pending append, otherwise null |
 | opening | verdict, the bound initial verdict object, and output, the exact open response |
 | classified, reserved, dispatched, cancelled, outcome, closed, finalized | output, the exact successful helper response for that line. Obtain closed from close even when a preceding result previews it. |
+| effort-decision | prospective (next attempt ID), envelope (exact keyed request and decision), envelope_sha256 (digest of canonical envelope bytes). The outer attempt_id remains null. |
+| effort-rejected | key and contract_sha256 of the currently reserved attempt, with the outer attempt_id set to that attempt |
 | plan-done | phase (`reserved` or `recheck`), contract_sha256 and commit (null after reservation, exact pending HEAD entry before recheck). Change only the bound leaf Status cell from blocked to done before saving the attempt or preparing the independent check. |
 | worker-red, worker-green | worker_ref, contract_sha256, check (whole successful stage response), leaf_delta and sent_sha256 |
 | green-no-fix | commit (current test HEAD) and sent_sha256, only for coverage-only continuation with no recorded red notes and no fix |
 | check-result, propose, close, reviewed, composite, composite-description, composite-fixes, composite-plan | result_sha256 of the bound phase response |
+
+### Tracked effort and reservation
+
+After prepare-implementer permits admission, use the next Implementer key for this leaf. Save the pre-reservation effort-decision intent with the exact resolver envelope. Create `## Effort Decisions` at the end of the task state if absent. Append only the canonical decision line, preserving all earlier rows and audit suffixes. Reconcile that write before passing the same bytes to reserve. Preserve a stop decision and stop without reserving. On success save the original envelope in `effort/A.json`, save the contract, then journal reserved against the exact decision postimage. Never substitute another request yielding similar output or drop the effort argument on resume.
+
+Only a confirmed refusal of a requested effort parameter before worker creation authorizes effort-rejected. Append the one matching rejection line, preserve its binding and cancel with spawn-refused. Never reuse that reservation or key. A permitted retry requires fresh preparation for the next attempt. Keep the same harness and model. Set session parameter to absent with null parameter_name and values. Preserve a distinct prior baseline_resolved as retry_floor and recheck minima, policy and escalation. An unknown response requires dispatch reconciliation.
+
+When plan-done changed a tracked plan after reservation, include that exact verified plan change with the first authorized worker commit. Verify its previous and committed bytes against the journal on recovery. A different status change or sibling edit invalidates the proof.
 
 ### Implementer checkpoints
 
