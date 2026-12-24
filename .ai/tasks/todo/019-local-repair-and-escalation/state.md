@@ -101,11 +101,47 @@ T-03 | Reviewed outcomes | atomic-tests: green | atomic-execution: complete | at
          Full independent review passed. All 51 tests passed. Recheck confirmed merge scope, frozen tests and check sequence binding. No proposals.
          Draft publication intent for feat/repair-outcomes at fa11db5067a1610c51a9857e0e9831556370e08b against feat/repair-reservation.
 
-T-04 | Dispatch recovery | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: Awaiting execution
+T-04 | Dispatch recovery | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: All 81 tests passed. Three independent routes reached FINALIZED with one recheck each. Tracked worker, interruption and composite findings resolved. No proposals.
   target_files: scripts/repair-episode.py, scripts/check-repair-episode.py
   blocker: none
-  notes:
+  branch: feat/repair-recovery
+  base_branch: feat/repair-outcomes
+  base_commit: 68c4cf6c4a62eac490c947bbe64d499bd4e41c5e
+  commits: 91b07ab9e60c893f232f0799367fc3ff1fb0fda5, ed1c9c8205bc6c46befeaa0afdfd63eefedd0f81, 09b9b9d869194c57c71645bdb03012cc2f2350ba, 6432ab3d9bde086d79965920f79d264eba587992, bdd587c049477305e509ed204c19bc295e80deb7, 06fa6092a680d52e533f22ab39a634702ff1e5f6, 5d02d694a70a2206995774889fd100abbc84ab47, d279e49bdde4d53f7e1a3fb8fe9fc5191ffaa520, b17d74b4e7991428aad40cc087df3b758cd2366c, c6c6b1a6e492ac1c80296cfeb05f262fcfa4f3f4, 1942e7852dfb3016eed0d621e527a97815a00812, 383f47452d02c00d53bb1fa9de3a67bc2ca422b5, 27c135623b357bd7f0ba2cb8af11a88bab8a3ab1, 318fa78204d28855b84e818a2c263dfa3559b5e8, a7ff9beef8fb4b48fe3e0e7d56ee7ce2ff47f7cf, 5470685e1eefda65d552c5ac6f9bd78caf4cafed, dfe2ccf75f5e1bd22054fb175fd59c34e3e829e2
+  pr: https://github.com/AlekseiChirkov/orchestrail/pull/440
+  notes: context-packet: implementer none — unavailable
+         tdd: contract, integration — AC coverage 2/2
+         tdd: red digest — AC-43/53 → test_permission, test_dispatch_recovery. AC-44/48/50/55/58 → test_ownership, test_red, test_outside_location, test_finalization_fence. AC-49 → test_inactive. AC-56 → driver audit. AC-59/60 → test_effort_binding. AC-57/61/62 → test_tracked_close, test_repository_boundary, test_opening, test_retired, test_preflight.
+         tdd: red output — 14 failures from missing next-action and pending behavior including invalid event diagnostics.
+         context-packet: implementer successor none — no-packet
+         tdd: test amended — test_effort_binding — the fixture used check_output for a policy stop that exits 1. Check exit 0 initially and 1 on refusal explicitly, retaining the refusal assertions.
+         tdd: green — 65 tests passed in 221.159s, shell syntax and Python parse passed. Parent plan and description effects need independent assessment.
+         context-packet: validator none — unavailable
+         verification: review T-04 check none — unavailable
+         AC-57/61/62 failed. Reconcile successful composite release, full parent plan, state and description membership effects, historical retired initial checks and later dispatch, blocked verdict and missing tracked initialization. Original 65 tests passed.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-57/61 → test_regression_composite_approved and composite_ready, AC-61/62 → dispatch_preflight, AC-62 → initial_blocked, retired_history and retired_rerun. Six regressions failed with eight assertions. Suite SHA-256 f6ed6e93889988ec9ea9e71b7e3933345853acdf9accac9200704e2de30e4496.
+         Fixture correction approved within the owner-authorized retry. Retain the invalid EOF append after Integration Issues as a negative case and insert FINALIZED inside the ledger for the positive case. SHA-256 1f642700cbec181b397997c14abda94baefa5fd78126cd25b46a765bf37f76d7. Ledger insertion edits were in progress before the amended fixture commit.
+         tdd: green — All 71 tests passed in 286.077s, including the six regression cases. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         Independent recheck passed original findings and all 71 cases. AC-55/61 already tracked coverage-only GREEN, AC-57/61 historical assignment after sibling starts, AC-62 multiline notes append require corrections.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-55/61 → test_recheck_tracked_coverage, AC-57/61 → test_recheck_active_sibling, AC-62 → test_recheck_multiline_notes. Three tests failed with four assertions on staged and unstaged coverage, sibling progress and notes. SHA-256 fc25344569010128534cb3dcf5364c931f2b54dd5fc0d568747ea3ec53f81400.
+         tdd: green — All 74 tests passed in 344.179s, plus interruption probes against unrelated sibling edits. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         74 tests passed and all three prior regressions cleared. AC-55/58/61 require canonical tracked RED and GREEN worker deltas, and mode checks before RED continuation. REQ-40 includes allowed bookkeeping in test and fix commits.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-55/58/61 → test_worker_coverage, test_worker_direct_fix and test_worker_new_test_then_fix fail tree-changed. AC-61 → test_worker_mode accepts a changed mode at recovery and continuation. Four tests, five failures. SHA-256 3fef62350b54ec6d28976895862e556c2ea0c8861b7445ab77d45c0b2c11c8ce.
+         tdd: green — All 78 tests passed in 393.672s. Tracked coverage and direct or test-first fixes verified. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         78 tests and three end-to-end FINALIZED probes passed. AC-55/58/61 additional regressions for tests outside tests/, committed mode drift, and missing worker-green intent at prepare-check.
+         Retain the original frozen tests and findings for independent recheck.
+         tdd: red digest — AC-55/58/61 → test_boundary_colocated_test, test_boundary_committed_mode, test_boundary_missing_report. Seven failures across three cases. No-report control passed. SHA-256 c405c812511102c00d6c8eb349a3053d94017bfa40ef7791297d31d10ebbc108.
+         tdd: green — All 81 tests passed in 358.056s. Shell syntax and Python parsing passed.
+         verification: review T-04 check none — unavailable
+         Full independent review passed. All 81 tests passed. Three independent routes reached FINALIZED with one recheck each. Tracked worker, interruption and composite findings resolved. No proposals.
+         Draft publication intent for feat/repair-recovery at 5470685e1eefda65d552c5ac6f9bd78caf4cafed against feat/repair-outcomes.
 
 T-05 | Sequential repair workflow | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: Awaiting execution
@@ -227,8 +263,11 @@ effort-input: T-05 floor 5 hard core-invariant recommended none for session-defa
 - T-02.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-03.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 - T-03.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-04.implementer.1 | codex | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
+- T-04.validator.1 | codex | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 54a936eb67f2e6b5432e127f027ef1a7545ba46b1b1393b985bbe5b3b58b096e c5ca0cae7d2f067a7d577413887294b2ac438ef8f0ce208bfb91edb33071c6c0 none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id a79e643cb7ef45f587e15de67cc3f234
 grant: T-02.implementer.1 execution_id 3e5deee6d1f3418c93538ee5f88785d1
 grant: T-03.implementer.1 execution_id 547e79fa7374484fae852287ce1fdc63
+grant: T-04.implementer.1 execution_id dbd792fe1ac44154b3b16946116f3c0d
