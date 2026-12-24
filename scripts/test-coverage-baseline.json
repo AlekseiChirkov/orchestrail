@@ -39951,6 +39951,227 @@
       "approved_by": "owner",
       "approved_on": "2026-12-11",
       "approval_reference": "docs/analysis/2026-12-11-legacy-workflow-retirement.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: git-flow forbids pipeline identifiers in the repository#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: Git metadata keeps internal paths private#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: commit scope is a feature name, never a work-item id#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: commit scopes allow task numbers#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: branch names are feature-based, not identifier-based#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: branch names allow task numbers#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no T-XX-shaped branch template survives in git-flow#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: numbered and unnumbered branch examples coexist#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no identifier-bearing branch path in contract-git-flow.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete branch number ban in contract-git-flow.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no identifier-bearing branch path in spec-run.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete branch number ban in spec-run.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no identifier-bearing branch path in validation-create-fixes.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete branch number ban in validation-create-fixes.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: identifier ban present in global-claude.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: optional Git numbers and product boundaries in global-claude.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: identifier ban present in codex-global-AGENTS.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: optional Git numbers and product boundaries in codex-global-AGENTS.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: identifier ban present in AGENTS.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: optional Git numbers and product boundaries in AGENTS.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no work-item id as commit scope in workflow-globals.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete commit number ban in workflow-globals.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no work-item id as commit scope in workflow-reference.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete commit number ban in workflow-reference.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no work-item id as commit scope in git-flow.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete commit number ban in git-flow.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no work-item id as commit scope in spec-run.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete commit number ban in spec-run.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no work-item id as commit scope in validation-create-fixes.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete commit number ban in validation-create-fixes.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "ORCH: no work-item id as commit scope in USAGE.md#1",
+      "kind": "renamed",
+      "replacements": [
+        "ORCH: no obsolete commit number ban in USAGE.md#1"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "tests/git-rails.sh#PY.1::MessagePatterns.test_task_identifier_pattern_uses_word_boundaries_and_digits",
+      "kind": "renamed",
+      "replacements": [
+        "tests/git-rails.sh#PY.1::MessagePatterns.test_task_numbers_are_allowed_in_commit_metadata"
+      ],
+      "reason": "Track optional Git task numbers and preserve product and attribution boundaries.",
+      "evidence": ".ai/adr/0057-task-unknown-git-task-numbers.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-24",
+      "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
     }
   ]
 }

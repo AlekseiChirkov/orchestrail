@@ -71,13 +71,13 @@ under `contract-delivery → ## Child handoffs`.
 - `<type>` is the change type — `feat`, `fix`, `refactor`, `perf`, `docs`, `chore` — chosen to
   match what the branch actually delivers.
 - `<feature-slug>` names that deliverable in **domain language**, derived from the subtask's
-  `## Goal`. It never encodes the subtask identifier, the spec number, or the task directory
-  name. See `contract-git-commits → ## Commits → ### Pipeline identifiers stay out of the repository`.
-- Sanitize to `[a-z0-9./-]`, collapse repeats, strip leading and trailing `-`.
+  `## Goal`. Task, subtask and spec numbers are optional. Examples include
+  `feat/019-token-refresh`, `fix/T-04b-token-expiry` and `feat/token-cache`.
+- Sanitize the domain words to `[a-z0-9./-]`, collapse repeats and strip leading
+  and trailing `-`. Preserve the case of an optional work-item key.
+  See `contract-git-commits → ## Commits → ### Task numbers and internal references`.
 
-**Collisions.** If two subtasks would produce the same slug, extend each with the part of its
-Goal that distinguishes it (`feat/oauth-token-schema` and `feat/oauth-token-rotation`), not
-with a numeric suffix that mirrors execution order.
+**Collisions.** Distinguish branches with a task number or a more specific goal.
 
 Keep order in `plan.md`, `base_branch:` and each PR’s stack position.
 

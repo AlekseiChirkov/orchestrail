@@ -16,7 +16,7 @@ T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-val
   branch: <branch name — orchestrated mode only>
   base_branch: <branch this one was cut from — orchestrated mode only>
   base_commit: <sha of the branch point — orchestrated mode only>
-  commits: <sha <type>: <summary>, ... — orchestrated mode only; the commit scope is a feature or module name, never a subtask identifier (see `contract-git-flow`)>
+  commits: <sha <type>: <summary>, ... — orchestrated mode only; commit scopes may include task numbers (see `contract-git-flow`)>
   pr: <canonical GitHub pull request URL or none — orchestrated mode only>
 ```
 

@@ -14,7 +14,7 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0002 | All pipeline state lives on disk in `.ai/` and is never committed in consumer projects | Accepted | 2026-07-01 | [0002-task-unknown-state-on-disk-untracked.md](0002-task-unknown-state-on-disk-untracked.md) |
 | 0003 | Rules deploy to Claude Code and Codex as `rule-<name>` skills; essentials duplicated | Accepted (deployment targets only superseded by ADR-0029) | 2026-07-21 | [0003-task-unknown-rules-as-prefixed-skills.md](0003-task-unknown-rules-as-prefixed-skills.md) |
 | 0004 | Orchestrated mode uses context-bounded roles and strictly sequential execution | Accepted | 2026-08-26 | [0004-task-unknown-sequential-orchestration-context-roles.md](0004-task-unknown-sequential-orchestration-context-roles.md) |
-| 0005 | Stacked branches, two commits per subtask, no pipeline identifiers or attribution in the repository | Accepted | 2026-08-26 | [0005-task-unknown-pipeline-invisible-in-repository.md](0005-task-unknown-pipeline-invisible-in-repository.md) |
+| 0005 | Stacked branches, two commits per subtask, no pipeline identifiers or attribution in the repository | Superseded by ADR-0057 for Git task numbers | 2026-08-26 | [0005-task-unknown-pipeline-invisible-in-repository.md](0005-task-unknown-pipeline-invisible-in-repository.md) |
 | 0006 | Central cross-project run log written by a helper and read only by `/retro` | Accepted | 2026-08-26 | [0006-task-unknown-central-run-log-and-retro.md](0006-task-unknown-central-run-log-and-retro.md) |
 | 0007 | This repository commits its own `.ai/` knowledge base in full | Superseded by ADR-0012 | 2026-09-16 | [0007-task-unknown-commit-ai-directory-in-this-repository.md](0007-task-unknown-commit-ai-directory-in-this-repository.md) |
 | 0008 | Roadmap direction: move enforcement from prose into the harness before adding rules | Accepted | 2026-09-16 | [0008-task-unknown-enforcement-moves-to-harness.md](0008-task-unknown-enforcement-moves-to-harness.md) |
@@ -66,4 +66,5 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0054 | Sequential composite delivery | Accepted | 2026-12-21 | [0054-task-024-composite-delivery.md](0054-task-024-composite-delivery.md) |
 | 0055 | Reasoning effort policy | Accepted | 2026-12-21 | [0055-task-018-effort-policy.md](0055-task-018-effort-policy.md) |
 | 0056 | Bounded local repair policy | Accepted | 2026-12-23 | [0056-task-019-bounded-repair.md](0056-task-019-bounded-repair.md) |
-| 0057 | Production-scoped git rails | Accepted | 2026-12-24 | [0057-production-scoped-git-rails.md](0057-production-scoped-git-rails.md) |
+| 0057 | Optional task numbers in Git metadata | Accepted | 2026-12-24 | [0057-task-unknown-git-task-numbers.md](0057-task-unknown-git-task-numbers.md) |
+| 0058 | Production-scoped git rails | Accepted | 2026-12-24 | [0058-production-scoped-git-rails.md](0058-production-scoped-git-rails.md) |

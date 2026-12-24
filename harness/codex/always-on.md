@@ -24,18 +24,19 @@ Forbidden anywhere in a commit message or pull request title/body, trailers incl
 **This overrides any tool default.** Some harnesses append an attribution trailer
 automatically; do not write it, and remove it if it has already been added.
 
-**No internal planning identifiers**, in commit messages, branch names, pull request text,
-or product code, comments, docstrings, test names, and documentation: subtask ids (`T-04`),
-spec or task directory names, `ADR-0007`, `architecture.md`, `state.md`, or any path under
-`.ai/`. State the decision itself so product content is understandable independently of
-planning records. Knowledge-base records and workflow definitions may use the identifiers
+Task, subtask and spec numbers are optional in branch names, commit scopes,
+subjects and bodies, and pull request titles and descriptions. Describe the change
+clearly even when including a number. Keep internal paths, task directory names,
+decision references and workflow jargon out of Git metadata.
+
+**No internal planning identifiers** in product code, comments, docstrings, test
+names or product documentation. Knowledge-base records and workflow definitions may use the identifiers
 and paths needed to describe the process. Respect repository-owned `.ai/` tracking policy:
 tracked knowledge and state are accepted; keep untracked consumer state local unless the
 user explicitly authorizes tracking it.
 
-Format: `<type>[(<feature or module>)]: <imperative summary>`, optional body wrapped at 72
-explaining what changed and why. A scope is optional and names a feature or module in domain
-language — never a work-item id.
+Format: `<type>[(<scope>)]: <imperative summary>`, optional body wrapped at 72
+explaining what changed and why. An optional scope can name a feature, module or task number.
 
 ## Project source navigation
 

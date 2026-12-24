@@ -11906,7 +11906,7 @@
           "after": [
             {
               "path": "tests/git-rails.sh",
-              "sha256": "03ffd5e13304eb305325e2cc4df9f32a62ab83a193b8f5ec3b9b5350a425de42",
+              "sha256": "ba50def8ca63919ead6fdf42f5a86a9166264905e06c796ae18a886d80114552",
               "provenance": "direct lexical reference"
             }
           ],
@@ -12305,7 +12305,7 @@
             {
               "path": "tests/git-rails.sh",
               "line": 4981,
-              "line_sha256": "18fcb5da3d4c4c0de7b7ac795eed5255987b6bac0a0045c97cdf9bd094ddb447"
+              "line_sha256": "cbc1e3c4516e106a4c7f9c48b3ed60e3774a9c9b6298705ffe899ae2a9aa8663"
             },
             {
               "path": "tests/git-rails.sh",

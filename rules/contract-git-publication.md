@@ -42,7 +42,7 @@ Session creation and denial (integration, test: 9f3ea41).
    dependency before pressing merge:
    `Stack position 3 of 8 — based on feat/oauth-token-service.`
    `Cannot merge into <base> before feat/oauth-token-schema and feat/oauth-token-service.`
-   Predecessors are named by branch, never by subtask identifier.
+   Name predecessors by branch. Task numbers may accompany the branch names.
 
 The no-attribution rule in `contract-git-commits` applies verbatim to PR titles and bodies: no tool markers, no
 "generated with", no model or agent names.

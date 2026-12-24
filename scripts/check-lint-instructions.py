@@ -2127,7 +2127,7 @@ class RuleSourceMigration(unittest.TestCase):
                 'match. Duplicates or conflicts **stop** with a reconciliation blocker.',
             ),
             "rules/contract-git-commits.md": (
-                'Use `fix:` for fixes or another matching type. Keep meaningful steps separate. Scopes name domain features or modules, never a subtask, spec, or task identifier. For justified `atomic-tests: n-a` make one implementation commit. Commit pinned tests first.',
+                'Use `fix:` for fixes or another matching type. Keep meaningful steps separate. Commit scopes may include task, subtask or spec numbers. For justified `atomic-tests: n-a` make one implementation commit. Commit pinned tests first.',
             ),
             "rules/contract-model-reasoning.md": (
                 '6. On stop, **stop**: "Effort decision <key> stopped the spawn: <reasons>.',

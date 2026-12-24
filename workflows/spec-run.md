@@ -519,10 +519,8 @@ Stack plan — <spec title>
 PRs: draft on creation, promoted to ready after validation | not created (no --allow-pr)
 ```
 
-Subtask identifiers appear in this plan and in `state.md`; whether those records are tracked
-follows repository policy. They never reach a branch name, a commit message, or pull request
-text — see
-`contract-git-commits → ### Pipeline identifiers stay out of the repository`.
+Repository policy governs tracking of the plan and state. Task numbers are optional
+in branches, commits and pull requests. See `contract-git-commits → ### Task numbers and internal references`.
 
 **Multi-repository mode.** Run `repo-set.py route --plan <plan.md>`. It returns the shared
 order, one stack per repository (`stacks`), each leaf's `stack_parent` and `base_branch`,
@@ -813,7 +811,7 @@ reads. Append each `context-packet:` entry to the leaf's notes before dispatch, 
 usable result exists.
 
 **4.1 Branch.** Derive the branch name from the subtask's `## Goal` as `<type>/<feature-slug>`
-in domain language — never from its identifier (`contract-git-branches → ## Branch model — the stack`).
+in domain language with an optional task number (`contract-git-branches → ## Branch model — the stack`).
 For a new top-level leaf in `per-composite`, create and check out its branch from
 the verified tip of the preceding permanent unit, or the configured base for the first unit
 after verifying its tip. Use Step 3 stack order regardless of subtask identifier.
@@ -1323,7 +1321,7 @@ Never starts a repair attempt without an active repair policy, or beyond the slo
 - Never commits untracked consumer state without explicit user authorization; tracked `.ai/`
   knowledge and state follow repository policy.
 - Never runs `git add -A`, `git reset --hard`, or `git clean`.
-- Never writes a pipeline identifier into a branch name, a commit, or pull request text.
+- Allows task numbers in Git metadata while keeping internal paths and tool attribution private.
 - Never resolves a class-B ambiguity on the human's behalf.
 - Verified delivery: route class-B questions to the parent at the batch gate or
   when discovered during execution. Preserve accepted RED and resume at the

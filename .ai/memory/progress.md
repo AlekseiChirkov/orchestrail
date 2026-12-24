@@ -562,4 +562,6 @@ Verified one permanent branch per composite, journal recovery, scoped temporary 
 
 - **2026-12-24 — Bounded local repair passed validation.** Verified the optional sequential policy, independent recheck, frozen tests, dispatch limits and interruption recovery. Staged installation and offline golden checks passed. Reconciled the instruction suite readers with the existing migration baseline. No outstanding scope.
 
-- **2026-12-24 — Production scope for the git rails.** A repository can opt in through its local configuration to keep strict checks for production only. Merges read their base branch from the hosting service, read-only shell forms pass, and deployment and database commands ask. Projects without the setting are unchanged. See [ADR-0057](../adr/0057-production-scoped-git-rails.md).
+- **2026-12-24 — Optional Git task numbers.** Aligned branch, commit and pull request guidance with the hook and both harnesses. Focused checks verified task number acceptance and retained decision and attribution refusals.
+
+- **2026-12-24 — Production scope for the git rails.** A repository can opt in through its local configuration to keep strict checks for production only. Merges read their base branch from the hosting service, read-only shell forms pass, and deployment and database commands ask. Projects without the setting are unchanged. See [ADR-0058](../adr/0058-production-scoped-git-rails.md).
