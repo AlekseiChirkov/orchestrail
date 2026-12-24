@@ -35,6 +35,8 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
+- [Git task numbers](../adr/0057-task-unknown-git-task-numbers.md) | completed: 2026-12-24 | note: Optional in branch names, commits and pull requests.
+
 - [019-local-repair-and-escalation] | completed | note: Bounded local repair, explicit escalation and tracked recovery passed all 62 criteria.
 
 - [Reasoning effort policy](../tasks/completed/018-reasoning-effort-policy/state.md) | completed: 2026-12-21 | note: checked offline policy, qualification and dispatch safeguards. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435.

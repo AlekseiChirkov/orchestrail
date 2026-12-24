@@ -38,7 +38,7 @@ never invent commands or passing results. Read relevant code only when context i
 ## Step 3 — Draft PR Description
 
 Follow `contract-git-publication → ## Pull requests` and
-`contract-git-commits → ## Commits → ### Pipeline identifiers stay out of the repository` for text hygiene.
+`contract-git-commits → ## Commits → ### Task numbers and internal references` for text hygiene.
 Describe the final change for a reviewer without conversation context. Lead with the
 concrete problem and resulting behavior. Scale detail to complexity; preserve a repository
 PR template when present. Otherwise use this copy-ready Markdown block:
@@ -57,7 +57,7 @@ PR template when present. Otherwise use this copy-ready Markdown block:
 Omit inapplicable sections without adding explanations for their omission. Add manual
 verification instructions only when useful: give prerequisites, the action, and the
 observable expected result. Product paths and test commands are permitted when useful;
-planning references and tool attribution are forbidden.
+task numbers are optional in titles and descriptions. Omit internal paths and tool attribution.
 
 ## Step 4 — Flag Concerns
 

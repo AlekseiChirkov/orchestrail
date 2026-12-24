@@ -740,7 +740,7 @@ check() {
   case "$desc" in
     "ORCH: rules/contract-"*".md exists"|"ORCH: rules/contract-"*".md is always_on"|\
     "ORCH: base_commit in canonical leaf block (contract-"*".md)"|\
-    "ORCH: no work-item id as commit scope in contract-"*".md")
+    "ORCH: no obsolete commit number ban in contract-"*".md")
       desc=${desc//contract-git-flow.md/git-flow.md}
       desc=${desc//contract-orchestration.md/orchestration.md}
       desc=${desc//contract-phases.md/workflow-globals.md}
@@ -1877,32 +1877,32 @@ check "ORCH: PRs are promoted to ready after validation" \
 check "ORCH: RED gets its own commit" \
   "$(grep -qE '^\| .test: ' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the separate RED commit row — the evidence tests came first')"
 
-# Planning identifiers stay out of product content and git metadata.
-check "ORCH: git-flow forbids pipeline identifiers in the repository" \
-  "$(grep -q 'Pipeline identifiers stay out of the repository' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md missing the section forbidding T-XX / spec / ADR / .ai references in committed content')"
+# Task numbers are optional in Git metadata. Internal paths remain private.
+check "ORCH: Git metadata keeps internal paths private" \
+  "$(grep -Fq 'Exclude the following from product content and Git metadata' rules/contract-git-commits.md && grep -Fq 'any path under' rules/contract-git-commits.md && echo pass || echo 'Keep internal paths out of Git metadata')"
 
 check "ORCH: product content remains independent of planning records" \
   "$(grep -qi 'dangling reference\|file that does not exist in the repository' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must explain why product content cannot depend on internal planning references')"
 
-check "ORCH: commit scope is a feature name, never a work-item id" \
-  "$(grep -qi 'never a subtask, spec, or task identifier' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must forbid work-item ids as commit scope')"
+check "ORCH: commit scopes allow task numbers" \
+  "$(grep -Fq 'Commit scopes may include task, subtask or spec numbers' rules/contract-git-commits.md && echo pass || echo 'Allow task numbers as commit scopes')"
 
-check "ORCH: branch names are feature-based, not identifier-based" \
-  "$(grep -q 'never encodes the subtask identifier' rules/contract-git-branches.md 2>/dev/null && echo pass || echo 'contract-git-flow.md branch naming must be feature-based and exclude subtask/spec identifiers')"
+check "ORCH: branch names allow task numbers" \
+  "$(grep -Fq 'Task, subtask and spec numbers are optional' rules/contract-git-branches.md && echo pass || echo 'Branch numbers must be optional')"
 
-check "ORCH: no T-XX-shaped branch template survives in git-flow" \
-  "$(grep -qE 'task/<NN>|/T-XX-' rules/contract-git-branches.md 2>/dev/null && echo 'contract-git-flow.md still shows an identifier-based branch template — regression' || echo pass)"
+check "ORCH: numbered and unnumbered branch examples coexist" \
+  "$(grep -Fq 'fix/T-04b-token-expiry' rules/contract-git-branches.md && grep -Fq 'feat/token-cache' rules/contract-git-branches.md && echo pass || echo 'Document both branch formats')"
 
-# Matches any concrete or placeholder id used as a commit scope or inside a branch path,
-# not just the literal T-XX placeholder — a real leak would read test(T-01), not test(T-XX).
+# Detect stale prohibitions where branch names are selected.
+
 for f in rules/contract-git-flow.md workflows/spec-run.md workflows/validation-create-fixes.md; do
 
-  check "ORCH: no identifier-bearing branch path in $(basename $f)" \
-    "$(grep -qE '(task/[^ \`]*T-|task/<NN>)' "$f" 2>/dev/null && echo "$f still shows an identifier-based branch path — regression" || echo pass)"
+  check "ORCH: no obsolete branch number ban in $(basename $f)" \
+    "$(grep -qiE 'never from its identifier|feature-based, no identifiers|never encodes the subtask identifier|never writes a pipeline identifier' "$f" && echo "$f forbids task numbers in branch names" || echo pass)"
 done
 
 check "ORCH: PR stack line names predecessors by branch" \
-  "$(grep -qi 'named by branch, never by subtask identifier' rules/contract-git-publication.md 2>/dev/null && echo pass || echo 'contract-git-flow.md PR stack-position line must name predecessors by branch name')"
+  "$(grep -Fiq 'Name predecessors by branch' rules/contract-git-publication.md && echo pass || echo 'Name stack predecessors by branch')"
 
 check "ORCH: code-quality forbids pipeline references in code" \
   "$(grep -qi 'AI-pipeline artifacts in code' principles/code-quality.md 2>/dev/null && echo pass || echo 'code-quality.md must forbid T-XX / ADR / .ai references in code and comments')"
@@ -1910,8 +1910,8 @@ check "ORCH: code-quality forbids pipeline references in code" \
 for entry in "${managed_instruction_sources[@]}"; do
   f=${entry%%:*}
   instruction_source=${entry#*:}
-  check "ORCH: identifier ban present in $(basename $f)" \
-    "$(grep -qi 'No internal planning identifiers' "$instruction_source" 2>/dev/null && echo pass || echo "$instruction_source missing the no-identifier rule for commits and code")"
+  check "ORCH: optional Git numbers and product boundaries in $(basename $f)" \
+    "$(grep -Fq 'Task, subtask and spec numbers are optional in branch names, commit scopes' "$instruction_source" && grep -Fq 'subjects and bodies, and pull request titles and descriptions' "$instruction_source" && grep -Fq 'No internal planning identifiers** in product code' "$instruction_source" && echo pass || echo "$instruction_source must separate Git numbers from product content")"
 done
 
 check "ORCH: report warns hashes are pre-merge" \
@@ -2113,12 +2113,12 @@ check "DEPLOY: USAGE deployment matrix shows the rule skills" \
 check "DEPLOY: setup-all-repos captures a failing setup run (set -e safe)" \
   "$(grep -q 'if ! (cd "$dir" && bash "$WORKFLOWS_SRC/scripts/setup-new-project.sh")' scripts/setup-all-repos.sh 2>/dev/null && echo pass || echo 'scripts/setup-all-repos.sh runs scripts/setup-new-project.sh bare under set -e — the error branch below it can never execute')"
 
-# ── Group 26: no pipeline identifier in a commit-shaped example ───────
-# The canonical commits: field showed "type(T-XX): summary", which is exactly the leak
-# contract-git-flow forbids. Placeholder and concrete forms both match.
+# ── Group 26: keep task numbers optional in Git metadata ───────
+# Check guidance for obsolete bans while permitting numbered examples.
+
 for f in rules/contract-phases.md rules/contract-state-files.md rules/contract-git-flow.md workflows/spec-run.md workflows/validation-create-fixes.md docs/USAGE.md; do
-  check "ORCH: no work-item id as commit scope in $(basename $f)" \
-    "$(grep -qE '(<type>|type|test|feat|fix|refactor|perf|docs|chore)\(T-[0-9A-Za-z]+\)' "$f" 2>/dev/null && echo "$f uses a work-item id as a commit scope — identifiers must never reach a commit message" || echo pass)"
+  check "ORCH: no obsolete commit number ban in $(basename $f)" \
+    "$(grep -qiE 'never a (work-item id|subtask identifier|subtask, spec, or task identifier)|identifiers must never reach a commit message' "$f" && echo "$f forbids task numbers in commits" || echo pass)"
 done
 
 # ── Group 27: USAGE mirrors the canonical formats it documents ────────

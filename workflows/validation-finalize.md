@@ -134,8 +134,8 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    no records → `0001`. Recheck before writing to avoid collisions.
 
    **3.3. Filename:** `NNNN-task-<ID>-<short-title>.md`, using the recorded task ID or
-   `unknown`, and a 2–5 word ASCII kebab-case title. Keep planning references inside the
-   knowledge record; never copy them into product code, commits, branches, or pull requests.
+   `unknown`, and a 2–5 word ASCII kebab-case title. Keep internal paths and ADR references in the
+   knowledge record. Git metadata may include task numbers.
 
    **3.4. Body template (English only):**
 

@@ -41,4 +41,4 @@ in the repository root. Actionable changes become specs in `.ai/specs/`. Full ru
 - `.ai/principles/coding.md` — how workflow, rule, principle, and script files are written.
 - A contract change starts with a failing check in `scripts/validate-contracts.sh` (TDD at the
   `smoke` level), then the canonical definition, then every reader, then the ADR.
-- English in every file. No pipeline identifiers or tool attribution in commits.
+- English in every file. Task numbers are optional in Git metadata. Omit internal paths and tool attribution.

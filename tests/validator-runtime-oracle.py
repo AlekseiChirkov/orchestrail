@@ -24,7 +24,8 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "2d41cae4639490425fb6e619465dd608df7f05350a18b5fe0fee7cfc049a5f3b"
+AMENDMENT_SHA256 = "919e204855526581f2029e6d6756d89a306cd80b787bfeda7ad4552df96d82ce"
+GIT_METADATA_SHA256 = "dc542ff14a522dcbe9af6aaade960beae29f81779562dfea2b9cfac52dcdccaa"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
 APPROVED_PATHS = frozenset({
@@ -534,9 +535,14 @@ def restore_workflow_retirement(source: str, amendment: dict) -> str:
     retirement = amendment.get("workflow_retirement")
     if retirement is None:
         return source
-    for fragment in retirement["source_fragments"]:
+    # Verify the subsequent policy edits exactly before replaying earlier migrations.
+    data = (ROOT / "tests/fixtures/validator-runtime/git-metadata-amendment.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != GIT_METADATA_SHA256:
+        raise ValueError("Git metadata amendment digest differs")
+    fragments = json.loads(data, object_pairs_hook=json_object)
+    for fragment in fragments + retirement["source_fragments"]:
         if source.count(fragment["after"]) != 1:
-            raise ValueError("Retirement source fragment is missing or repeated")
+            raise ValueError("Approved source fragment is missing or repeated")
         source = source.replace(fragment["after"], fragment["before"], 1)
     return source
 

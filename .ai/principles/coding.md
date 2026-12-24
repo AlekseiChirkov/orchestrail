@@ -13,8 +13,7 @@ of a codebase whose language is instructional markdown plus bash.
   ("try to", "ideally") in a contract — a rule either holds or does not.
 - Explain *why* once, next to the rule, in one paragraph. Do not repeat the rationale in
   each workflow that cites the rule.
-- No planning identifiers in anything that could be copied into a consumer repository:
-  examples in rules use domain names (`feat/oauth-token-schema`), never `T-01`.
+- Keep planning identifiers out of product content. Branch, commit and PR examples may include task numbers.
 
 ### Workflow file shape (`workflows/*.md`)
 1. Front matter: a one-line `description:` starting with the step name, plus the
