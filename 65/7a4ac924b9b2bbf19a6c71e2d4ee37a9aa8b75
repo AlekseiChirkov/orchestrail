@@ -1,0 +1,29 @@
+.ai/adr/0050-delivery-recovery-and-abandonment.md
+  s_65cbc7822b0ec3::t_61c5481aed424f 53
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_a473129fb58696 557-558
+.ai/specs/027-parallel-execution-program.md
+  s_65cbc7822b0ec3::t_f7fc021b988a86 46-47
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_bd680b8caf7e01 158
+.ai/tasks/completed/task-040-delivery-recovery-and-abandonment/state.md
+  s_65cbc7822b0ec3::t_3316962acadd8d 1,297
+harness/codex/capabilities.md
+  s_65cbc7822b0ec3::t_512886d6386c20 27-28,40-41,61-62,96-97,110-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "657a4ac924b9b2bbf19a6c71e2d4ee37a9aa8b75",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
