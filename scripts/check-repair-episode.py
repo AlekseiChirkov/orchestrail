@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -519,6 +520,429 @@ class EligibilityTests(RepairCase):
         self.assertEqual(result["registries"]["Repair classes"], [
             "local-defect", "test-missing", "missing-context", "test-basis",
             "infrastructure", "contract-divergence", "hard-stop"])
+
+
+
+class ReservationCase(RepairCase):
+    strong = dict(provider="anthropic", id="example-strong")
+    ordinary = dict(provider="anthropic", id="example")
+
+    def begin(self, start: str = "", *, effort: str | None = None, model: bool = True) -> None:
+        self.policy = self.root / "repair-policy.json"
+        self.local = self.root / "local.json"
+        write(self.local, self.model.read_bytes())
+        self.config = ["--no-policy"]
+        if start:
+            self.entry = dict(model=self.strong if model else None, effort=effort)
+            write(self.policy, canonical(dict(schema_version=1, policy_id="owner-repair", policy_version="1",
+                                              start=start, escalation={"claude": self.entry})))
+            self.config = ["--policy", self.policy]
+        self.append(self.invoke("open", *self.open_args[:-1], *self.config)["line"])
+        response = self.classify()
+        self.save(response)
+        self.classification = response["record"]
+        self.leaf = [*self.work, "--leaf", "T-01", "--harness", "claude"]
+        self.attempt = [*self.work, "--attempt", AT]
+
+    def status(self, action: str) -> dict:
+        result = self.invoke("status", *self.leaf, *self.config)
+        self.assertEqual(result["kind"], "repair_status")
+        self.assertEqual(result["leaf_id"], "T-01")
+        self.assertEqual(result["next_action"], action)
+        return result
+
+    def book(self, *options: object, slot: str = "local", reason: str = "", invalid: bool = False) -> dict:
+        before = self.state.read_bytes()
+        args = [*self.episode, "--slot", slot, "--harness", "claude", *self.config, "--model", self.model]
+        if slot == "escalated":
+            args.extend(["--local-model", self.local])
+        result = self.invoke("reserve", *args, *options, status=2 if invalid else int(bool(reason)), reason=reason)
+        self.assertEqual(self.state.read_bytes(), before)
+        if invalid:
+            self.assertEqual(result["error"], "json-invalid")
+        if invalid or reason:
+            self.assertTrue({"line", "record"}.isdisjoint(result))
+        else:
+            record = result["record"]
+            key = (record["dispatch"]["effort"] or {}).get("decision_key", "none")
+            identity = record["dispatch"]["model"]["resolved"]
+            name = f"{identity['provider']}/{identity['id']}" if identity else "session-default"
+            self.assertEqual(result["line"], f"- {record['attempt_id']} | reserved | slot {slot} | model {name}"
+                             f" | effort {key} | record {digest(canonical(record))}")
+            self.assertEqual(result["record_path"], f"repairs/contracts/{record['attempt_id']}.json")
+            self.assertFalse((self.task / result["record_path"]).exists())
+            expected = record.copy()
+            seal(expected)
+            self.assertEqual(record, expected)
+        return result
+
+    def resolve(self, identity: dict) -> None:
+        write(self.model, canonical(dict(requested=identity, resolved=identity, status="resolved")))
+
+    def cancel(self, why: str, at: str = AT) -> None:
+        result = self.invoke("cancel", *self.work, "--attempt", at, "--reason", why)
+        self.assertEqual(result["line"], f"- {at} | cancelled | {why}")
+        self.append(result["line"])
+
+    def unchanged(self, slot: str) -> dict:
+        # The caller supplies a completed attempt to exercise reservation independently of outcome generation.
+        self.append(f"- {AT} | dispatched")
+        done = slot == "escalated"
+        outcome = dict(schema_version=1, kind="repair_outcome", episode_id=EP, attempt_id=AT, slot=slot,
+                       worker="reported", blocker=None, commits=[], tree_clean=True, frozen_tests="intact",
+                       review={k: self.classification["review"][k] for k in ("seq", "file_sha256", "verdict")} |
+                       dict(scope="full-leaf", minimum_scope=self.record["minimum_scope"]),
+                       verdict_source="unchanged-tree", outcome="no-change", progress="not-assessed",
+                       resolved=[], remains=[], withdrawn=[], owner_accepted=[], new=[], repeats=[],
+                       regressed_obligations=[], terminal="exhausted" if done else None, detail=slot if done else None,
+                       next_action="stop" if done else "reserve-escalated")
+        seal(outcome)
+        sha = digest(canonical(outcome))
+        self.save(dict(record=outcome, record_path=f"repairs/outcomes/{AT}.json",
+                       line=f"- {AT} | outcome no-change | review #1 | source unchanged-tree | progress not-assessed | record {sha}"))
+        return dict(attempt_id=AT, slot=slot, outcome="no-change", progress="not-assessed", record_sha256=sha)
+
+
+class ReservationTests(ReservationCase):
+    def test_contract_stages(self) -> None:
+        self.fixture()
+        self.begin()
+        packet, task_hash = digest(b"packet"), digest(b"task")
+        result = self.book("--packet-digest", packet, "--task-contract-hash", task_hash)
+        record = result["record"]
+        self.assertEqual(set(record), set(("schema_version kind episode_id attempt_id slot task_id leaf_id policy "
+            "contract_digest description design_sha256 packet review classification start test_mode frozen_tests "
+            "frozen_tests_digest allowed_paths required_checks findings evidence_refs dispatch slots previous_attempts "
+            "blocker_codes report_forms record_digest").split()))
+        self.assertEqual(record["allowed_paths"], ["src/a.py"])
+        self.assertEqual(record["frozen_tests"], [dict(path=TEST, sha256=digest((self.repo / TEST).read_bytes()))])
+        self.assertEqual(record["frozen_tests_digest"], digest(canonical(record["frozen_tests"])))
+        self.assertEqual(record["packet"], dict(packet_digest=packet, task_contract_hash=task_hash))
+        self.assertEqual(record["required_checks"], ["test"])
+        self.assertEqual(record["classification"], dict(seq=1, record_digest=self.classification["record_digest"]))
+        self.assertEqual(record["report_forms"], ["GREEN"])
+        self.assertEqual(record["start"], dict(branch="feat/alpha", head=self.c2, worktree_id=digest(os.fsencode(self.repo))))
+        self.assertEqual(record["review"], dict(seq=1, file_sha256=digest(self.review.read_bytes()), verdict="NEEDS WORK"))
+        self.assertEqual(record["dispatch"]["model"], dict(status="session-default", requested=None, resolved=None, actual=None))
+        self.assertEqual(record["policy"], dict(name="bounded-local", version=1, file=None))
+        self.assertEqual(record["blocker_codes"], self.invoke("version")["registries"]["Repair blockers"])
+        self.save(result)
+        self.append(f"- {AT} | dispatched")
+        def stage(name: str, dirty: list, violations: list) -> None:
+            result = self.invoke("check", *self.attempt, "--stage", name)
+            self.assertEqual(result, dict(ok=True, subcommand="check", schema_version=1, kind="repair_stage_check",
+                                          stage=name, attempt_id=AT, dirty=dirty, violations=violations,
+                                          frozen_tests="intact", stage_paths=[] if violations else dirty))
+        stage("green", [], ["nothing-to-stage"])
+        new = "tests/test_b.py"
+        write(self.repo / new, "def test_g(): assert 1 == 2\n")
+        stage("red", [new], [])
+        stage("green", [new], ["scope-exceeded"])
+        (self.repo / new).unlink()
+        write(self.repo / "src/a.py", "def f(): return 2\n")
+        stage("red", ["src/a.py"], ["scope-exceeded"])
+        stage("green", ["src/a.py"], [])
+        write(self.repo / "src/b.py", "B = 2\n")
+        stage("green", ["src/a.py", "src/b.py"], ["scope-exceeded"])
+
+    def test_stage_drift(self) -> None:
+        self.fixture()
+        self.begin()
+        self.save(self.book())
+        self.append(f"- {AT} | dispatched")
+        write(self.repo / "src/a.py", "def f(): return 2\n")
+        for path, violation in ((self.description, "contract-changed"), (self.state, "contract-changed"),
+                                (self.repo / TEST, "frozen-tests-changed")):
+            old = path.read_bytes()
+            write(path, old.replace(b"Use f.", b"Use g.") if path == self.state else old + b" ")
+            check = self.invoke("check", *self.attempt, "--stage", "green")
+            self.assertIn(violation, check["violations"])
+            self.assertEqual(check["stage_paths"], [])
+            self.assertEqual(check["frozen_tests"], "changed" if path == self.repo / TEST else "intact")
+            write(path, old)
+
+    def test_evidence(self) -> None:
+        for mode in ("direct", "capture-output"):
+            self.fixture()
+            env = self.env.copy()
+            if mode == "capture-output":
+                env["ORCHESTRAIL_HOME"] = str(SCRIPTS.parent)
+            response = json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "scoped-verification.py",
+                                  "run", "--check", "test", *self.work], cwd=self.repo, env=env))
+            path = Path(response["receipt_path"])
+            output = json.loads(path.read_bytes())["output"]
+            self.assertEqual(output["mode"], mode)
+            self.record["checks"][0].update(receipt_id=response["receipt_id"], command_status=response["command_status"])
+            self.publish()
+            notes = [f"tdd: {stage} output — OUTPUT {stage}" for stage in ("red", "green")]
+            self.replace(self.note, "; ".join([*notes, self.note]))
+            self.begin()
+            gap = dict(check="test", receipt_id=response["receipt_id"], mode=None, stdout_sha256=None,
+                       stderr_sha256=None, reference=None, artifact_id=None, manifest_sha256=None)
+            evidence = gap | dict(mode=mode)
+            if mode == "direct":
+                evidence.update(stdout_sha256=output["stdout"]["sha256"], stderr_sha256=output["stderr"]["sha256"])
+            else:
+                evidence.update({k: output[k] for k in ("reference", "artifact_id", "manifest_sha256")})
+            self.assertEqual(self.book()["record"]["evidence_refs"], dict(tdd_output=notes, checks=[evidence]))
+            write(path, canonical({}))
+            self.assertEqual(self.book()["record"]["evidence_refs"], dict(tdd_output=notes, checks=[gap]))
+
+    def test_context(self) -> None:
+        self.fixture()
+        question = "Which example defines f?"
+        self.draft["findings"][0].update({"class": "missing-context", "question": question})
+        self.publish()
+        self.begin()
+        self.book(reason="context-answer-missing")
+        answers = self.task / f"repairs/context/{AT}.json"
+        good = dict(finding="T-01/F1", question=question, answer="Example one", source="README.md")
+        for bad in ([], [good, good], [good | dict(source="")], [good | dict(question="Which?")],
+                    [good | dict(answer="one\ntwo")], [good | dict(finding="T-01/F2")]):
+            write(answers, canonical(bad))
+            self.book("--context-answers", answers, reason="context-answer-missing")
+        write(answers, canonical([good]))
+        finding = self.book("--context-answers", answers)["record"]["findings"][0]
+        self.assertEqual(finding["context_answer"], {k: good[k] for k in ("question", "answer", "source")})
+
+    def test_save_conflict(self) -> None:
+        self.fixture()
+        self.begin()
+        self.resolve(self.ordinary)
+        result = self.book()
+        final = self.task / result["record_path"]
+        temp = final.with_suffix(".json.tmp")
+        write(temp, canonical(result["record"]))
+        write(final, b"other bytes")
+        source = (SCRIPTS.parent / "rules/contract-checkpoints.md").read_text()
+        program = "checkpoint_save()" + source.split("checkpoint_save()", 1)[1].split("```", 1)[0]
+        verdict = subprocess.check_output(["/bin/sh", "-c", program + '\ncheckpoint_save "$1" "$2" no',
+                                           "save", temp, final], env=self.env, cwd=self.repo)
+        self.assertEqual(verdict, b"conflict\n")
+        self.assertEqual(final.read_bytes(), b"other bytes")
+        self.assertNotIn(" | reserved | ", self.state.read_text())
+
+    def test_dispatch(self) -> None:
+        self.fixture()
+        self.begin()
+        self.invoke("dispatch", *self.attempt, status=1, reason="attempt-unknown")
+        self.save(self.book())
+        self.assertEqual(self.invoke("dispatch", *self.attempt)["line"], f"- {AT} | dispatched")
+        line = self.invoke("dispatch", *self.attempt, "--worker-ref", "run:alpha")["line"]
+        self.assertEqual(line, f"- {AT} | dispatched | worker run:alpha")
+        self.append(line)
+        self.status("dispatched-pending")
+        self.invoke("dispatch", *self.attempt, status=1, reason="attempt-state")
+        self.invoke("cancel", *self.attempt, "--reason", "spawn-refused", status=1, reason="attempt-state")
+
+    def test_cancellation(self) -> None:
+        self.fixture()
+        self.begin()
+        self.save(self.book())
+        self.assertEqual(self.status("stop")["detail"], "dispatch-unknown")
+        reason = "owner-confirmed-undispatched"
+        self.invoke("cancel", *self.attempt, "--reason", reason, status=1, reason="cancel-unauthorized")
+        self.replace("### Assumptions", f"### Assumptions\n- repair-cancel: {AT} — not dispatched (source: user)")
+        self.status("cancel")
+        self.cancel(reason)
+        for number in (2, 3):
+            ident = f"{EP}.A{number}"
+            self.assertEqual(self.status("reserve-local")["next_attempt_id"], ident)
+            self.save(self.book())
+            self.cancel("spawn-refused", ident)
+        self.status("close")
+        self.book(reason="attempt-state")
+        self.assertEqual(self.invoke("close", *self.episode)["line"], f"- {EP} | closed | stopped | dispatch-refused")
+
+    def test_denied(self) -> None:
+        for reason, detail in (("provider-limit", "provider-stopped"), ("permission-denied", "permission-denied")):
+            self.fixture()
+            self.begin()
+            self.save(self.book())
+            self.cancel(reason)
+            self.status("close")
+            self.book(reason="attempt-state")
+            self.assertEqual(self.invoke("close", *self.episode)["line"], f"- {EP} | closed | stopped | {detail}")
+
+    def test_slots(self) -> None:
+        self.fixture()
+        self.begin("local")
+        self.book(slot="escalated", reason="slot-order")
+        self.save(self.book())
+        self.book(slot="escalated", reason="attempt-pending")
+        previous = self.unchanged("local")
+        self.book(reason="slot-exhausted")
+        self.resolve(self.strong)
+        self.save(self.book(slot="escalated"))
+        self.cancel("spawn-refused", EP + ".A2")
+        retry = self.book(slot="escalated")
+        self.assertEqual(retry["record"]["attempt_id"], EP + ".A3")
+        self.assertEqual(retry["record"]["previous_attempts"], [previous])
+        self.assertEqual(retry["record"]["slots"], {slot: dict(used=1, limit=1) for slot in ("local", "escalated")})
+        write(self.task / retry["record_path"], canonical(retry["record"]))
+        self.assertEqual(self.status("reserve-escalated")["next_attempt_id"], EP + ".A4")
+        self.assertEqual(self.book(slot="escalated")["record"]["attempt_id"], EP + ".A4")
+
+    def test_escalated_first(self) -> None:
+        self.fixture()
+        self.begin("escalated")
+        self.book(reason="slot-order")
+        self.status("reserve-escalated")
+        self.resolve(self.strong)
+        result = self.book(slot="escalated")
+        self.assertEqual(result["record"]["dispatch"]["escalation"], self.entry)
+        self.save(result)
+        self.book(reason="attempt-pending")
+        self.unchanged("escalated")
+        self.book(reason="slot-order")
+        self.book(slot="escalated", reason="slot-exhausted")
+        self.append(f"- {EP} | closed | exhausted | escalated")
+        ledger = self.state.read_bytes()
+        self.fixture()
+        write(self.state, ledger)
+        (self.task / "repairs").rename(self.root / "removed")
+        slots = self.status("open")["episode"]["slots"]
+        self.assertEqual(slots, dict(local=dict(used=0, limit=1), escalated=dict(used=1, limit=1)))
+
+    def test_policy_binding(self) -> None:
+        for start in ("", "local"):
+            self.fixture()
+            self.begin(start)
+            expected = self.status("reserve-local")
+            original = self.config
+            alternate = self.root / "other.json"
+            write(alternate, canonical(dict(schema_version=1, policy_id="owner-repair", policy_version="1",
+                                            start="local", escalation={})))
+            for config in ([["--policy", alternate], ["--no-policy"]] if start else [["--policy", alternate]]):
+                self.config = config
+                self.invoke("status", *self.leaf, *config, status=1, reason="policy-changed")
+                self.book(reason="policy-changed")
+            self.config = original
+            self.assertEqual(self.status("reserve-local"), expected)
+            result = self.book()
+            for key in ("probability", "cost", "saving", "duration"):
+                self.assertNotIn(f'"{key}":'.encode(), canonical([expected, result, self.classification]))
+
+    def test_models(self) -> None:
+        self.fixture()
+        self.begin("escalated")
+        self.resolve(self.strong)
+        report = json.loads(self.model.read_bytes())
+        for changes in (dict(status="fallback"), dict(requested=self.ordinary), dict(resolved=self.ordinary)):
+            write(self.model, canonical(report | changes))
+            self.book(slot="escalated", reason="model-unresolved")
+        write(self.model, canonical(report))
+        write(self.local, canonical(report))
+        self.book(slot="escalated", reason="escalation-identical")
+        self.assertEqual(self.invoke("close", *self.episode, "--terminal", "escalation-unavailable",
+                                     "--detail", "model-unresolved")["line"],
+                         f"- {EP} | closed | escalation-unavailable | model-unresolved")
+
+    def test_effort(self) -> None:
+        fixtures = runpy.run_path(str(SCRIPTS / "check-effort-policy.py"))
+        for state, baseline, reason in (("unknown", "medium", "effort-not-applied"),
+                                        ("yes", "high", "escalation-identical"), ("yes", "medium", "")):
+            self.fixture()
+            self.begin("escalated", effort="high", model=False)
+            self.resolve(self.ordinary)
+            write(self.local, self.model.read_bytes())
+            setup = fixtures["Fixtures"](self.root)
+            setup.declare(state)
+            request = fixtures["request"]()
+            request["dispatch"]["scope"] = "T-01"
+            request["recommendation"]["value"] = baseline
+            request["escalation"] = dict(reference=AT, value="high")
+            setup.write_request(request)
+            decision = json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "effort-policy.py",
+                                  *setup.resolve, "--no-policy"], cwd=self.repo, env=self.env))
+            row = fixtures["dispatch_checks"]["decision"](decision)
+            self.replace("## Repair Episodes", "## Effort Decisions\n" + row + "\n\n## Repair Episodes")
+            key = row.split()[1]
+            envelope = dict(schema_version=1, request=request, decision=decision, key=key)
+            path = self.root / "decision.json"
+            write(path, canonical(envelope))
+            result = self.book("--effort", path, slot="escalated", reason=reason)
+            if reason:
+                self.assertEqual(self.invoke("close", *self.episode, "--terminal", "escalation-unavailable",
+                                             "--detail", reason)["line"], f"- {EP} | closed | escalation-unavailable | {reason}")
+                continue
+            self.assertEqual(result["record"]["dispatch"]["effort"],
+                             dict(decision_key=key, envelope_sha256=digest(path.read_bytes()), outcome="requested", resolved="high"))
+            for change in (dict(extra=True), dict(key="bad"), dict(decision=decision | dict(extra=True))):
+                write(path, canonical(envelope | change))
+                self.book("--effort", path, slot="escalated", invalid=True)
+            for change in (dict(key="T-01.implementer.2"),
+                           dict(request=request | dict(escalation=dict(reference=EP + ".A2", value="high")))):
+                write(path, canonical(envelope | change))
+                self.book("--effort", path, slot="escalated", reason="effort-not-applied")
+            write(path, canonical(envelope))
+            self.replace(row, row.replace(decision["session_runtime_sha256"], "a" * 64))
+            self.book("--effort", path, slot="escalated", reason="effort-not-applied")
+            self.replace("a" * 64, decision["session_runtime_sha256"])
+            saved = self.task / f"repairs/effort/{AT}.json"
+            write(saved, path.read_bytes())
+            self.save(result)
+            self.status("stop")
+            write(saved, path.read_bytes() + b" ")
+            self.invoke("status", *self.leaf, *self.config, status=1, reason="ledger-invalid")
+
+
+class ReservationRegressionTests(ReservationCase):
+    def test_intent_to_add(self) -> None:
+        self.fixture()
+        new = "src/new.py"
+        self.replace("target_files: src/a.py", f"target_files: {new}, src/a.py")
+        self.begin()
+        result = self.book()
+        self.save(result)
+        self.append(f"- {AT} | dispatched")
+        write(self.repo / new, "new = 1\n")
+        self.git("add", "-N", "--", new)
+        stage = self.invoke("check", *self.attempt, "--stage", "green")
+        self.assertEqual(stage["dirty"], [new])
+        self.assertEqual(stage["violations"], ["scope-exceeded"])
+        self.assertEqual(stage["stage_paths"], [])
+        self.assertEqual(result["record"]["allowed_paths"], ["src/a.py"])
+
+    def test_required_check_placeholders(self) -> None:
+        self.fixture()
+        self.begin()
+        runbook = self.repo / ".ai/context/runbook.md"
+        for lint, check, expected in (("<command>", "(not defined)", ["test"]),
+                                      ("", "mypy src", ["test", "typecheck"]),
+                                      ("ruff check", "mypy src", ["test", "lint", "typecheck"])):
+            write(runbook, f"## Commands\ntypecheck:  {check}\nlint:\t{lint} \ntest: python3 -m unittest\n"
+                  "lint: ignored\ntypecheck: ignored\nbuild: ignored\n")
+            self.assertEqual(self.book()["record"]["required_checks"], expected)
+
+    def test_malformed_receipts(self) -> None:
+        for defect in ("incomplete", "status", "stream", "manifest"):
+            with self.subTest(defect=defect):
+                self.fixture()
+                response = json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "scoped-verification.py",
+                                      "run", "--check", "test", *self.work], cwd=self.repo, env=self.env))
+                path = Path(response["receipt_path"])
+                receipt = json.loads(path.read_bytes())
+                receipt.pop("receipt_id")
+                if defect == "incomplete":
+                    receipt = dict(schema_version=1, kind="check_receipt", check="test",
+                                   inputs=dict(inputs_digest=receipt["inputs"]["inputs_digest"]),
+                                   output=dict(mode="direct", capture_status="invalid", stdout={}, stderr={}, fallback=None))
+                elif defect == "status":
+                    receipt["output"]["capture_status"] = "invalid"
+                elif defect == "stream":
+                    receipt["output"]["stderr"]["bytes"] = -1
+                else:
+                    receipt["output"] = dict(mode="capture-output", reference="OUTPUT invalid", artifact_id="a" * 32,
+                                             manifest_sha256="b" * 64, manifest={})
+                rid = digest(canonical(receipt)[:-1])
+                write(path.with_name(rid[7:] + ".json"), canonical(receipt | dict(receipt_id=rid)))
+                self.record["checks"][0].update(receipt_id=rid, command_status=response["command_status"])
+                self.publish()
+                self.begin()
+                self.assertEqual(self.book()["record"]["evidence_refs"]["checks"], [
+                    dict(check="test", receipt_id=rid, mode=None, stdout_sha256=None, stderr_sha256=None,
+                         reference=None, artifact_id=None, manifest_sha256=None)])
 
 
 if __name__ == "__main__":
