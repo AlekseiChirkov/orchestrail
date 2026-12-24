@@ -1,0 +1,25 @@
+.ai/adr/0056-task-019-bounded-repair.md
+  s_65cbc7822b0ec3::t_8ae71065d1be33 5,13,60
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_59754fdd4a894e 68
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_023fcd9ca6e16a 9
+.ai/tasks/todo/019-local-repair-and-escalation/state.md
+  s_65cbc7822b0ec3::t_983dcc4920a5a2 8-9,154-155,185-195,202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8bde126e7b6f2f416f5780dd1259ca8dfb0bf5ad",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
