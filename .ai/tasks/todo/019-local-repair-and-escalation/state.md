@@ -151,7 +151,7 @@ T-05 | Sequential repair workflow | atomic-tests: green | atomic-execution: comp
   branch: feat/repair-workflow
   base_branch: feat/repair-recovery
   base_commit: 1259dcabd2b4dc04ab9c2f8e465cb8b4ccc3a421
-  commits: 143097d2bd03a8474fb41c8c4097c85cdfbbaf1b, fd14a838d09c20147bc073f22ba6724769c49849, 9760d63a665ba1ed0291ba5390101c061c2c08c5, 7612856e29deac5d64151a37ed1e042e9d1c1587, 504e91307629dd4dcd6a39aa19827cb68ce62889, 07a19de822447eaf08778556949b0c40e37395c3, d64dbad737b08422ae0f21fed93d4a6d6b5fa31b, fdb4a2bac5e8e6ef4a5d5bacb3ba1124796f45c4, 4bd26d1fec27c4f1834b776fccd924d00549fd2d
+  commits: 143097d2bd03a8474fb41c8c4097c85cdfbbaf1b, fd14a838d09c20147bc073f22ba6724769c49849, 9760d63a665ba1ed0291ba5390101c061c2c08c5, 7612856e29deac5d64151a37ed1e042e9d1c1587, 504e91307629dd4dcd6a39aa19827cb68ce62889, 07a19de822447eaf08778556949b0c40e37395c3, d64dbad737b08422ae0f21fed93d4a6d6b5fa31b, fdb4a2bac5e8e6ef4a5d5bacb3ba1124796f45c4, 4bd26d1fec27c4f1834b776fccd924d00549fd2d, 3ec2caa2818f6bed765ee0ae31eb237627e6c89a, 9fb393654dd2e0d279e6390dea2d92f5dffcd476, f5c194d44dab26c2dc058f461d590969f823e37b, 3498bea13d74b566eea1797e905657cd76a3533d, 0a07369c75db61625d943e95f183bb638039b8ca, 1864b6991f3b09d6e49e604f38a6c40ae0a651e2
   notes: context-packet: implementer none — unavailable
          tdd: contract, integration — AC coverage 2/2
          tdd: red digest — WorkflowTests → AC-01/05–07/13/15–18/21/26/30–31/33–35/37/41/47. Instruction suite → AC-32/52. Verify ADR and vocabulary separately. SHA-256 9e21076c4a8ecff616d382026d8c8f0e13a5102f23174981656970f6c42c43a0 and c45e2373ef41a6c076eafcc6c234d59bb5f2af138f8917b27f48173f573184fb.
@@ -167,6 +167,13 @@ T-05 | Sequential repair workflow | atomic-tests: green | atomic-execution: comp
          tdd: test amended — test_loop_order_and_permissions — use the public attempt heading because the original expected a planning number prohibited by the validator. Persisted marker fixtures retain identical bytes through constants.
          tdd: test amended — InstructionMetadataTests, RuleSourceMigration and MigrationEvidenceContract — the base predates shipped effort, decomposition and composite extensions. Pin the exact additions and historical audit digest. Negative probes reject missing, extra and undeclared entries.
          AC-01, 15, 31 and recovery incomplete. Reconcile packet and findings notes, initial DONE phase order, proposal replay and blocked plan rows. 89 tests passed before the additional probes.
+         verification: review T-05 check none — unavailable
+         tdd: red digest — AC-01, AC-15, AC-31 and recovery. Three missing handoff instructions, two blocked plan transitions and one proposal replay failed. SHA-256 9daf9e21d88a38032266004d6cb6e7637fd44c24886925fda0798b90a8653774.
+         tdd: test amended — test_tracked_close — parameterize the existing empty proposal routes unchanged and add nonempty proposals whose final ledger entry precedes the new section.
+         tdd: test amended — blocked plan recheck — use the fixture's persisted CHECK_NEEDS_WORK value. Replacing an absent marker left the initial last action unchanged.
+         Six tracked handoff cases passed after 3498bea1. Additional RED for AC-59/60/61. Substituted request admitted and valid decision refused. Plan carry passed. Suite SHA-256 19d4818559cca7a53662f15a7c73c71d0ed6ce6b7b6e5b1305719529f5c6f21c.
+         tdd: green — 98 tests passed in 460 seconds. Raw lint, context budgets, shell syntax and diff checks passed.
+         Independent recheck at 1864b699 confirmed the earlier fixes but found ordinary plans without Type blocked at dispatch and transition. Retain explicit composite typing.
          verification: review T-05 check none — unavailable
 
 ## Solution Design
