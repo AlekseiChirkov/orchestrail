@@ -429,7 +429,7 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
         if source_repository is not None:
             if line.startswith('#'):
                 implementation_review = bool(re.fullmatch(
-                    r'### Implementation review — [0-9]{4}-[0-9]{2}-[0-9]{2}', line.rstrip('\r\n')))
+                    r'### Implementation review — [0-9]{4}-[0-9]{2}-[0-9]{2}(?: \(preserved verbatim\))?', line.rstrip('\r\n')))
                 review_revision = None
             scope = re.match(r'^- \*\*Verified source scope:\*\* main at `([0-9a-f]{40})`;', line)
             if implementation_review and scope:

@@ -138,12 +138,12 @@ script names in historical context identify their earlier locations.
 | Done | [016 — tool output](completed/016-bounded-tool-output.md) | 007, 012, 014 | Integrated at `1483dd9a9a1bfbc0ecdd1f1869dd388d3bb20472` through PRs #213, #215, #216, #218, #219, #221, #224. Verified bounded previews, byte-exact local artifacts and complete retrieval. The deferred optional findings were resolved on 2026-12-03 and the specification archived. |
 | Done | [017 — verification](completed/017-scoped-verification.md) | 012, 014, 015, 016 | Verified receipts, independent review records, bounded repair rechecks and approval gates in PRs #264–#270 |
 | Done | [018 — effort](completed/018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | Offline resolver and protected dispatch. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435. |
-| 13 | [019 — repair/escalation](019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | New workstream 8 |
+| Done | [019 — repair/escalation](019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | Bounded sequential repair and explicit escalation integrated at 2b2754d6 through PRs #437–441. |
 | Delivered | [020 — decomposition](completed/020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | New workstream 9 |
 | 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Render metadata without inlining optional context |
 | 16 | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | Split from 21 on 2026-11-16: installer, ownership records, neutral core and profiles |
 | 17 | [023 — public readiness](023-open-source-readiness.md) | 002, 012, 021, 022 | Accurate docs; license/release remain explicit owner actions |
-| Delivered | [024 — composite branch model](completed/024-composite-branch-model.md) | 011, 012, 003, 004, 006, 017 (014, 019 when delivered) | Split from 23 on 2026-11-16: one branch per composite, sequential children on temporary branches |
+| Delivered | [024 — composite branch model](completed/024-composite-branch-model.md) | 011, 012, 003, 004, 006, 014, 017, 019 | Split from 23 on 2026-11-16: one branch per composite, sequential children on temporary branches |
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated; task archival remains separate |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Direction | [027 — parallel execution program](027-parallel-execution-program.md) | Reconcile peer contracts; resolve program blockers | Owner direction and staged plan; not an implementation-ready replacement for the dependent specs |
