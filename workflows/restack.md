@@ -61,6 +61,8 @@ untouched. Without `--repo` on such a task → **stop** and list the recorded re
 The journal is this workflow's recovery record and the only evidence the git-rails hook
 accepts for a replay rebase or a lease push; without exactly one matching journal the hook
 asks the owner, or denies a form or target it cannot resolve (`contract-git-flow → ## Safety rails`).
+In a repository with a production scope it allows a rebase or forced push of the caller's own
+branch without a journal; this workflow still writes and verifies one.
 The file name is the SHA-256 hex digest of the UTF-8 `task_path`. Every file in the journal
 directory whose name is 64 hex digits followed by `.json` must be a usable journal: one that
 is unreadable, invalid or misnamed makes every replay and lease push ask, as an unreadable

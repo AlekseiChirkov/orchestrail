@@ -6830,6 +6830,10 @@ done <<'GITRAILSRESIDUALS'
 16|`for-each-repo`.*`stash drop`|unlisted runners and operations
 17|Restack.*--continue.*no remote.*journal files|the restack journal limits
 18|deny rules.*unregistered.*here-document.*reinstall|the user-level deny rules
+20|`gh pr close --delete-branch`.*are not enforced|the gh operations outside the rules
+21|production scope.*known to be harmless.*`orchestrail\.\*` configuration|text judged by an allow-list
+22|production scope.*found by name.*is not seen|deployments the text does not reveal
+23|production scope.*`gh api` writes.*refs ask.*`gh secret set`.*stay unenforced|the gh writes a production scope checks
 GITRAILSRESIDUALS
 unset git_rails_risk git_rails_risk_re git_rails_risk_desc
 
@@ -6895,6 +6899,36 @@ check "SAFETY: other local rewrites of a pushed branch are recorded as a textual
 
 check "GIT-RAILS: residual risk X19 records allowed local rewrites of a pushed branch" \
   "$(git_rails_field_once '^\| X19 \| .*`git reset --soft`.*`git pull --rebase`.*forced push' && ! git_rails_section | grep -E '^\| X19 \| ' | grep -qE -- "$PIPELINE_IDENTIFIER_RE" && echo pass || echo "git-rails section must contain exactly one '| X19 | …' row on local rewrites of a pushed unprotected branch that only the later forced push gates")"
+
+# A repository that opts in to a production scope follows another result table. The section
+# holds it, names the setting and states what stays strict; the always-loaded rule points there.
+production_scope_section() {
+  awk '$0 == "## Production scope" { inside = 1; next } inside && /^## / { exit } inside' \
+    rules/contract-git-enforcement.md 2>/dev/null
+}
+
+production_scope_documented() {
+  local phrase flat
+  [ "$(grep -cx '## Production scope' rules/contract-git-enforcement.md 2>/dev/null)" = 1 ] || return 1
+  production_scope_section | grep -qxF '| Operation | Hook result |' || return 1
+  production_scope_section | grep '^|' | tail -n +3 | grep -vqE '\| (allowed|ask|deny) \|$' && return 1
+  production_scope_section | grep -qE -- "$PIPELINE_IDENTIFIER_RE" && return 1
+  flat="$(production_scope_section | tr '\n' ' ' | tr -s ' ')"
+  for phrase in '`git config --local orchestrail.productionBranch <pattern>`' \
+                'the whole table applies unchanged' '`orchestrail.productionTarget`' \
+                '| Push, merge or rebase a production branch | ask |' \
+                '| Force push, delete or amend a shared branch | ask |' \
+                '| `git reset --hard`, `git clean`, bulk and tag pushes | ask |' \
+                'still needs `--allow-pr` and never merges'; do
+    printf '%s' "$flat" | grep -qF -- "$phrase" || return 1
+  done
+}
+
+check "SAFETY: the production scope documents its setting, its results and what stays strict" \
+  "$(production_scope_documented && echo pass || echo 'contract-git-enforcement.md → ## Production scope must name the local setting, give each operation the result allowed, ask or deny, and keep production, shared branches, lost work and --allow-pr strict')"
+
+check "SAFETY: the safety rails load the production scope only for a repository that sets it" \
+  "$(safety_rails_has 'when `git config --local orchestrail.productionBranch` is set, its `## Production scope` overrides this table' && echo pass || echo 'contract-git-flow.md → ## Safety rails must say when to load the production scope and that its table overrides the safety rails')"
 
 check "GIT-RAILS: residual risk X13 separates an absent registry from a registry error" \
   "$(git_rails_section | grep -E '^\| X13 \| ' | grep -qF 'an executable non-directory component' && git_rails_section | grep -E '^\| X13 \| ' | grep -qF 'a non-executable non-directory component denies with `registry-error`' && echo pass || echo "git-rails X13 row must say an executable non-directory component reads as absent and a non-executable one denies with registry-error")"

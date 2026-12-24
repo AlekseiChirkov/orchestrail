@@ -771,6 +771,32 @@ and gh commands in registered projects against `rules/contract-git-flow.md → #
 uninstall with the current installer before checking out a revision that lacks that file;
 otherwise every Bash call in every project is blocked until you uninstall.
 
+#### Limit strict Git checks to production
+
+By default the hook protects `main`, `master`, `release/*` and the remote default branch, and
+every pull request merge asks. To keep strict checks for production only, record the production
+branches in the project itself:
+
+```bash
+git config --local orchestrail.productionBranch live      # repeat with --add for more patterns
+git config --local orchestrail.productionBranch none      # no production branch of its own
+git config --local --add orchestrail.productionTarget ep-cold-sun   # optional host or name
+git config --local --unset-all orchestrail.productionBranch          # return to the default
+```
+
+`prod`, `production` and `release/*` are always production. Pull requests, comments, development
+pushes and merges into development branches then pass without a prompt. Changes that may reach
+production, loss of shared history and loss of uncommitted work still ask. `railway`, `vercel`,
+`psql`, `alembic` and similar programs ask when the command names production. `railway` also asks
+when the command names no environment.
+
+Record the branch that deploys production even when it is called `dev` or `main`. Before a
+merge the hook asks GitHub for the base branch, so an offline merge asks. Run
+`git remote set-head origin -a` once if the clone does not record the default branch of `origin`;
+until then every branch counts as shared, and a forced push asks. The setting applies to all
+worktrees of the repository. The full result table is in
+`rules/contract-git-enforcement.md → ## Production scope`.
+
 A controller dispatches an explicit run/session/actor/checkpoint envelope. Native
 completion must demonstrate that tuple and one canonical outcome report. Named workflow
 coverage requires exactly one native Skill invocation. An unambiguously correlated

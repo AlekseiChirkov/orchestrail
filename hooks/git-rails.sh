@@ -2,8 +2,10 @@
 # Decide one Claude Code PreToolUse event for the Bash tool against the git safety rails.
 # Contract: reads the hook event JSON from stdin, at most 1 MiB plus one byte, and writes
 # no file. Without a project registry, or when the raw event holds neither a git or gh word
-# nor the capture wrapper's name capture-output.sh, it exits 0 without starting Python and
-# without output. Otherwise it needs python3 3.11 or
+# nor the capture wrapper's name capture-output.sh nor a deployment or database program, it
+# exits 0 without starting Python and without output. An event with only such a program is
+# passed on as production-only: it matters only in a project with a production scope, so
+# without Python it exits 0. Otherwise the script needs python3 3.11 or
 # newer and replaces itself with the isolated decision core (python3 -I git_rails.py),
 # which answers in the harness protocol. A missing or older python3 denies with
 # runtime-unavailable; the rule line and next step of that diagnostic are read from the
@@ -21,6 +23,7 @@ GIT_RAILS_DIRECTORY="${GIT_RAILS_SOURCE%/*}"
 GIT_RAILS_CORE="$(CDPATH='' cd -P -- "$GIT_RAILS_DIRECTORY" && pwd -P)/git_rails.py"
 GIT_RAILS_INPUT_LIMIT=1048576
 GIT_RAILS_EVENT=''
+GIT_RAILS_PRODUCTION=''
 
 # Read the bounded event. NUL becomes \x01, which keeps the byte count and stays invalid
 # JSON, because a shell variable cannot hold NUL.
@@ -59,7 +62,10 @@ relevant() {
   local LC_ALL=C
   local before='(^|[^A-Za-z0-9_.-]|\\[bfnrt]|\\u[0-9A-Fa-f]{4})'
   local after='([^A-Za-z0-9_.-]|$)'
-  [[ $GIT_RAILS_EVENT =~ ${before}(git|gh)${after} ]] || [[ $GIT_RAILS_EVENT == *capture-output.sh* ]]
+  # Deployment and database programs, checked only in projects with a production scope.
+  local production='alembic|fly|flyctl|heroku|kubectl|mongosh|mysql|neonctl|netlify|pg_restore|prisma|psql|railway|redis-cli|supabase|terraform|vercel|wrangler'
+  [[ $GIT_RAILS_EVENT =~ ${before}(git|gh)${after} ]] || [[ $GIT_RAILS_EVENT == *capture-output.sh* ]] ||
+    { [[ $GIT_RAILS_EVENT =~ ${before}(${production})${after} ]] && GIT_RAILS_PRODUCTION=production-only; }
 }
 
 python_ready() {
@@ -90,5 +96,8 @@ fi
 read_event
 registry_exists || exit 0
 relevant || exit 0
-python_ready || deny_runtime_unavailable
-exec python3 -I "$GIT_RAILS_CORE" < <(printf '%s' "$GIT_RAILS_EVENT")
+if ! python_ready; then
+  [ -z "$GIT_RAILS_PRODUCTION" ] || exit 0
+  deny_runtime_unavailable
+fi
+exec python3 -I "$GIT_RAILS_CORE" ${GIT_RAILS_PRODUCTION:+"$GIT_RAILS_PRODUCTION"} < <(printf '%s' "$GIT_RAILS_EVENT")
