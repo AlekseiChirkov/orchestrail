@@ -945,5 +945,366 @@ class ReservationRegressionTests(ReservationCase):
                          reference=None, artifact_id=None, manifest_sha256=None)])
 
 
+class OutcomeCase(ReservationCase):
+    def start(self, policy: str = "") -> None:
+        self.fixture()
+        self.begin(policy)
+        if policy == "escalated":
+            self.resolve(self.strong)
+        booking = self.book(slot=policy or "local")
+        self.contract = booking["record"]
+        self.save(booking)
+        self.append(self.invoke("dispatch", *self.attempt, "--worker-ref", "repair")["line"])
+        self.candidate = self.c2
+        self.committed = []
+        self.params = [*self.attempt, "--harness", "claude", *self.config]
+
+    def change(self, path="src/a.py", kind="fix", listed=True):
+        write(self.repo / path, "def f(): return 2\n")
+        self.git("add", "--", path)
+        self.git("commit", "-qm", kind + ": revise function")
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.committed.append(dict(sha=self.candidate, type=kind, paths=[path]))
+        if listed:
+            self.replace(self.commits, self.commits + ", " + self.candidate)
+            self.commits += ", " + self.candidate
+
+    def candidate_review(self, verdict="DONE", outcome="resolved", extra=None):
+        import copy
+        result = copy.deepcopy(self.record)
+        result["subject"]["head"] = self.candidate
+        result["recheck"].update(open_findings=["T-01/F1"], prior=dict(
+            path="verification/reviews/T-01/1.json", seq=1, file_sha256=digest(self.review.read_bytes()),
+            verdict="NEEDS WORK", record_digest=self.record["record_digest"]))
+        result.update(seq=2, verdict=verdict, outcomes=[dict(finding="T-01/F1", outcome=outcome,
+                                                          evidence=["Inspected return."], decision=None)])
+        if outcome == "resolved":
+            result["findings"][0]["status"] = "resolved"
+            for obligation in result["obligations"]:
+                obligation["state"] = "verified"
+            result["checks"][0]["command_status"]["code"] = 0
+        if extra:
+            result["findings"].append(dict(self.finding, id="T-01/F2",
+                                           same_as="T-01/F1" if extra == "repeat" else None))
+        return result
+
+    def publish_check(self, record, receipt=True):
+        seal(record)
+        data = canonical(record)
+        path = self.review.with_name(f"{record['seq']}.json")
+        write(path, data)
+        marker = f"verification: review T-01 check #{record['seq']} full-leaf {digest(data)}"
+        self.replace("\n  branch:", "; " + marker + "\n  branch:")
+        if receipt:
+            self.prefix = self.task / "repairs/validation" / f"{AT}.check.1"
+            intent = dict(self.contract["start"], schema_version=1, attempt_id=AT, phase="check",
+                          seq=1, head=self.candidate, review="#1 " + self.contract["review"]["file_sha256"])
+            dispatch = dict(schema_version=1, intent_sha256=digest(canonical(intent)), worker_ref="validator")
+            result = dict(schema_version=1, dispatch_sha256=digest(canonical(dispatch)),
+                          review=f"#{record['seq']} {digest(data)}", leaf_delta=None, proposal=None, close=None)
+            for key, obj in (("intent", intent), ("dispatch", dispatch), ("result", result)):
+                write(Path(f"{self.prefix}.{key}.json"), canonical(obj))
+        return path
+
+    def outcome(self, *options, reason=""):
+        result = self.invoke("outcome", *self.params, *options, status=int(bool(reason)), reason=reason)
+        if reason:
+            self.assertTrue({"line", "close_line", "record"}.isdisjoint(result))
+        return result
+
+    def expect(self, reply, name, terminal=None, detail=None, action="stop", progress="not-assessed"):
+        r = reply["record"]
+        self.assertEqual((r["outcome"], r["terminal"], r["detail"], r["next_action"], r["progress"]),
+                         (name, terminal, detail, action, progress))
+        self.assertEqual(r["commits"], self.committed)
+        self.assertEqual((r["schema_version"], r["kind"], r["episode_id"], r["attempt_id"], r["slot"]),
+                         (1, "repair_outcome", EP, AT, self.contract["slot"]))
+        self.assertEqual(reply["record_path"], f"repairs/outcomes/{AT}.json")
+        self.assertEqual(reply["close_line"], f"- {EP} | closed | {terminal} | {detail}" if terminal else None)
+        expected = r.copy()
+        seal(expected)
+        self.assertEqual(r, expected)
+        ref = "#" + str(r["review"]["seq"]) if r["review"] else "none"
+        self.assertEqual(reply["line"], f"- {AT} | outcome {name} | review {ref} | source {r['verdict_source']}"
+                         f" | progress {progress} | record {digest(canonical(r))}")
+        return r
+
+    def snapshot(self):
+        return {p: (p.stat().st_mode, p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                for p in self.repo.rglob("*")}
+
+
+class ReplayTests(OutcomeCase):
+    def invoke(self, command, *args, **kwargs):
+        before = self.snapshot()
+        first = super().invoke(command, *args, **kwargs)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(first, super().invoke(command, *args, **kwargs))
+        self.assertEqual(before, self.snapshot())
+        return first
+
+    def test_read_only_replay(self):
+        self.fixture()
+        self.invoke("version")
+        self.begin("local")
+        self.invoke("check-policy", "--policy", self.policy, "--harness", "claude")
+        self.save(self.book())
+        self.cancel("provider-limit")
+        self.status("close")
+        self.invoke("close", *self.episode)
+        self.start()
+        self.invoke("check", *self.attempt, "--stage", "green")
+        self.outcome("--worker", "lost")
+
+
+class InputPreservationTests(RepairCase):
+    def test_size_and_runtime(self):
+        self.fixture()
+        self.opening()
+        write(self.draft_path, b"x" * 1048577)
+        response = self.invoke("classify", *self.classify_args, status=2)
+        self.assertEqual(response["error"], "input-too-large")
+        guard = AUDIT.replace("sys.argv.pop(0)", "sys.argv.pop(0)\nsys.version_info = (3, 10)")
+        result = subprocess.run([sys.executable, "-IB", "-c", guard, SCRIPTS / "repair-episode.py", "version"],
+                                cwd=self.repo, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["error"], "runtime-unavailable")
+
+
+class OutcomeTests(OutcomeCase):
+    def test_review_required(self):
+        self.start()
+        self.change()
+        self.outcome(reason="review-required")
+        self.status("recheck")
+
+    def test_unchanged(self):
+        for policy, worker in (("local", "reported"), ("local", "lost"), ("", "lost"), ("", "reported")):
+            with self.subTest(policy=policy, worker=worker):
+                self.start(policy)
+                reply = self.outcome("--worker", worker)
+                end = (None, None, "reserve-escalated") if policy else ("exhausted", "local", "stop")
+                r = self.expect(reply, "no-change" if worker == "reported" else "worker-lost", *end)
+                self.assertEqual((r["worker"], r["verdict_source"], r["review"]["seq"]), (worker, "unchanged-tree", 1))
+                self.save(reply)
+                self.status("reserve-escalated" if policy else "close")
+                self.outcome(reason="attempt-state")
+
+    def test_foreign(self):
+        for case in ("unlisted", "feat", "branch"):
+            with self.subTest(case=case):
+                self.start()
+                self.change(kind="feat" if case == "feat" else "fix", listed=case != "unlisted")
+                if case == "branch":
+                    self.git("switch", "-qc", "other")
+                self.expect(self.outcome(), "foreign-change", "violation", "foreign-change")
+
+    def test_violations(self):
+        for path, name in ((TEST, "frozen-tests-changed"), ("src/b.py", "scope-exceeded"),
+                           ("src/new.py", "scope-exceeded"), ("tests/new.py", "frozen-tests-changed"),
+                           ("design", "contract-changed"), ("dirty", "scope-exceeded")):
+            with self.subTest(path=path):
+                self.start()
+                if path == "design":
+                    self.replace("f is pure", "f is deterministic")
+                elif path == "dirty":
+                    write(self.repo / "src/a.py", "dirty")
+                elif path == "tests/new.py":
+                    self.change(path, "test")
+                    write(self.repo / path, "changed")
+                else:
+                    self.change(path)
+                self.expect(self.outcome("--worker", "reported"), name,
+                            name if name == "contract-changed" else "violation", name)
+
+    def test_stops(self):
+        for worker, detail in (("blocked", "worker-blocked-repair-scope"), ("lost", "worker-lost-dirty"),
+                               ("provider-stopped", "provider-stopped")):
+            with self.subTest(worker=worker):
+                self.start("local")
+                if worker == "lost":
+                    write(self.repo / "src/a.py", "dirty")
+                opts = ["--blocker", "repair-scope"] if worker == "blocked" else []
+                reply = self.outcome("--worker", worker, *opts)
+                self.expect(reply, worker if not opts and worker != "lost" else "worker-" + worker, "stopped", detail)
+                self.save(reply)
+                self.assertEqual(self.invoke("close", *self.episode)["line"], reply["close_line"])
+
+    def test_recheck_stops(self):
+        for marker, name in (("blocked", "recheck-blocked"), ("helper-error", "recheck-unrecorded"),
+                             ("intent", "recheck-unrecorded")):
+            with self.subTest(marker=marker):
+                self.start()
+                self.change()
+                if marker == "intent":
+                    intent = dict(self.contract["start"], schema_version=1, attempt_id=AT, phase="check",
+                                  seq=1, head=self.candidate, review="#1 " + self.contract["review"]["file_sha256"])
+                    write(self.task / f"repairs/validation/{AT}.check.1.intent.json", canonical(intent))
+                    reply = self.outcome("--recheck-unrecorded")
+                else:
+                    self.replace(self.note, self.note + "; verification: review T-01 check none — " + marker)
+                    if marker == "blocked":
+                        self.replace("blocker: none", "blocker: verification check test could not complete — x")
+                    reply = self.outcome()
+                self.expect(reply, name, "stopped", name)
+
+    def test_progress(self):
+        import ast
+        source = ast.parse((SCRIPTS / "repair-episode.py").read_text())
+        for node in ast.walk(source):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            self.assertTrue({n.split(".")[0] for n in names}.isdisjoint({"socket", "http", "urllib", "ssl"}))
+        for extra, progress in (("new", "regression"), ("repeat", "no-progress"), (None, "progress"),
+                                ("obligation", "regression")):
+            with self.subTest(extra=extra):
+                self.start("local")
+                self.change()
+                repeat = extra == "repeat"
+                record = self.candidate_review("NEEDS WORK", "remains" if repeat else "resolved",
+                                               extra if extra != "obligation" else None)
+                if extra == "obligation":
+                    next(o for o in record["obligations"] if o["id"] == "AC-2")["state"] = "unverified"
+                review = self.publish_check(record)
+                before = self.snapshot()
+                reply = self.outcome("--review", review)
+                self.assertEqual(reply, self.outcome("--review", review))
+                self.assertEqual(before, self.snapshot())
+                r = self.expect(reply, "rejected", action="classify", progress=progress)
+                self.assertEqual(r["resolved"], [] if repeat else ["T-01/F1"])
+                self.assertEqual(r["remains"], ["T-01/F1"] if repeat else [])
+                self.assertEqual(r["new"], ["T-01/F2"] if extra in ("new", "repeat") else [])
+                self.assertEqual(r["repeats"], ["T-01/F2"] if repeat else [])
+                self.assertEqual(r["regressed_obligations"], ["AC-2"] if extra == "obligation" else [])
+
+    def test_rejection(self):
+        for policy in ("", "escalated"):
+            with self.subTest(policy=policy):
+                self.start(policy)
+                self.change()
+                path = self.publish_check(self.candidate_review("NEEDS WORK", "remains"))
+                reply = self.outcome("--review", path)
+                self.expect(reply, "rejected", "exhausted", policy or "local", progress="no-progress")
+
+    def test_accepted(self):
+        self.start()
+        self.change()
+        self.replace(self.note, self.note + f"; tdd: repair green — {AT} — T-01/F1")
+        record = self.candidate_review()
+        review = self.publish_check(record)
+        reply = self.outcome("--review", review)
+        r = self.expect(reply, "accepted", "accepted", "recheck-done", "continue", "resolved")
+        self.assertEqual((r["worker"], r["verdict_source"], r["resolved"]), ("reported", "review", ["T-01/F1"]))
+        self.assertEqual(r["review"], dict(seq=2, file_sha256=digest(review.read_bytes()), verdict="DONE",
+                                           scope="full-leaf", minimum_scope=record["minimum_scope"]))
+        self.save(reply)
+        self.assertEqual(self.invoke("close", *self.episode)["line"], reply["close_line"])
+        self.append(reply["close_line"])
+        self.replace("atomic-validation: failed", "atomic-validation: complete")
+        self.status("finalize")
+
+    def test_resume(self):
+        self.start()
+        pending = self.status("dispatched-pending")
+        self.env["ORCHESTRAIL_REPAIR_POLICY"] = "off"
+        before = self.snapshot()
+        self.invoke("status", *self.leaf, *self.config, status=4)
+        self.assertEqual(before, self.snapshot())
+        del self.env["ORCHESTRAIL_REPAIR_POLICY"]
+        self.assertEqual(pending, self.status("dispatched-pending"))
+        self.change("tests/new.py", "test")
+        self.status("red-checkpoint")
+        self.change()
+        self.status("recheck")
+        self.publish_check(self.candidate_review())
+        self.status("outcome")
+
+    def test_outside(self):
+        self.start("local")
+        self.save(self.outcome("--worker", "reported"))
+        self.replace("atomic-validation: failed", "atomic-validation: complete")
+        self.invoke("close", *self.episode, status=1, reason="attempt-state")
+        self.change()
+        path = self.publish_check(self.candidate_review(), receipt=False)
+        line = f"- repair-resolved-outside: {EP} — {self.candidate} — review #2 {digest(path.read_bytes())} (source: user)"
+        self.replace("### Assumptions", "### Assumptions\n" + line)
+        self.invoke("close", *self.episode, status=1, reason="attempt-state")
+        plan = self.task / "plan.md"
+        write(plan, plan.read_text().replace("| done |", "| reviewed |"))
+        self.assertEqual(self.status("close")["detail"], "resolved-outside")
+        self.assertEqual(self.invoke("close", *self.episode)["line"], f"- {EP} | closed | resolved-outside | leaf-complete")
+
+    def test_candidate(self):
+        for field in ("head", "seq", "prior", "digest"):
+            with self.subTest(field=field):
+                self.start()
+                self.change()
+                record = self.candidate_review()
+                if field == "head":
+                    record["subject"]["head"] = self.c2
+                elif field == "seq":
+                    record["seq"] = 1
+                elif field == "prior":
+                    record["recheck"]["prior"]["seq"] = 3
+                else:
+                    record["recheck"]["prior"]["record_digest"] = digest(b"other")
+                self.outcome("--review", self.publish_check(record), reason="review-invalid")
+
+    def test_receipt(self):
+        for case in ("intent", "dispatch", "result", "worker", "other"):
+            with self.subTest(case=case):
+                self.start()
+                self.change()
+                record = self.candidate_review()
+                path = self.publish_check(record)
+                if case == "other":
+                    record["seq"] = 3
+                    path = self.publish_check(record, receipt=False)
+                elif case == "worker":
+                    dispatch = Path(f"{self.prefix}.dispatch.json")
+                    write(dispatch, canonical(dict(json.loads(dispatch.read_bytes()), worker_ref="other")))
+                else:
+                    Path(f"{self.prefix}.{case}.json").unlink()
+                self.outcome("--review", path, reason="review-invalid")
+
+
+class OutcomeRegressionTests(OutcomeCase):
+    def merge_change(self, kind, side, added):
+        self.start()
+        self.git("switch", "-qc", "side")
+        self.change(side, kind)
+        self.git("switch", "-q", "feat/alpha")
+        self.git("merge", "--no-ff", "--no-commit", "side")
+        self.change(added, kind)
+        self.committed[-1]["paths"] = sorted([side, added])
+        self.assertEqual(len(self.git("rev-list", "--parents", "-1", "HEAD").split()), 3)
+
+    def test_merge_scope(self):
+        self.merge_change("fix", "src/a.py", "src/b.py")
+        path = self.publish_check(self.candidate_review())
+        self.expect(self.outcome("--review", path), "scope-exceeded", "violation", "scope-exceeded")
+
+    def test_merge_freeze(self):
+        self.merge_change("test", "tests/side.py", "tests/merged.py")
+        write(self.repo / "tests/merged.py", "changed")
+        stage = self.invoke("check", *self.attempt, "--stage", "green")
+        self.assertIn("frozen-tests-changed", stage["violations"])
+        self.expect(self.outcome(), "frozen-tests-changed", "violation", "frozen-tests-changed")
+
+    def test_check_sequence_gap(self):
+        self.start()
+        self.change()
+        path = self.publish_check(self.candidate_review())
+        previous = None
+        for kind, field in (("intent", "seq"), ("dispatch", "intent_sha256"), ("result", "dispatch_sha256")):
+            original = Path(f"{self.prefix}.{kind}.json")
+            obj = json.loads(original.read_bytes())
+            obj[field] = 9 if previous is None else digest(previous)
+            previous = canonical(obj)
+            original.unlink()
+            write(original.with_name(f"{AT}.check.9.{kind}.json"), previous)
+        self.outcome("--review", path, reason="review-invalid")
+
+
 if __name__ == "__main__":
     unittest.main()

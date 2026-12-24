@@ -208,10 +208,10 @@ def git(work: Path, *args: str, code: str = "tree-changed") -> bytes:
     return proc.stdout
 
 
-def location(work: Path) -> dict:
+def location(work: Path, *, attached: bool = True) -> dict:
     top = Path(git(work, "rev-parse", "--show-toplevel", code="not-a-repository").decode().rstrip("\n")).resolve()
     branch = git(work, "rev-parse", "--abbrev-ref", "HEAD").decode().strip()
-    require(branch != "HEAD" and matches(r"[^\s|;]+", branch), "tree-changed")
+    require(not attached or (branch != "HEAD" and matches(r"[^\s|;]+", branch)), "tree-changed")
     return dict(branch=branch, head=git(work, "rev-parse", "HEAD").decode().strip(),
                 worktree_id=digest(os.fsencode(top)))
 
@@ -314,20 +314,35 @@ def verify_saved(task: Path, ep: str, entry: dict, state: str) -> None:
             require(isinstance(record.get("findings"), list)
                     and record["eligible"] is (not record["reasons"])
                     and (not record["eligible"] or record["findings"]), BAD)
-            if "outcome" not in entry:
+            if required and "outcomes" in entry:
+                previous = entry["outcomes"]
+                require(previous["next_action"] == "classify" and previous["review"]
+                        and all(previous["review"][k] == record["review"][k]
+                                for k in ("seq", "file_sha256", "verdict")), BAD)
+            elif required:
                 require((values[2], record["review"].get("file_sha256")) == entry["opened"][1:3], BAD)
             entry["classification"] = record
         else:
             require(record.get("attempt_id") == name, BAD)
             if directory == "outcomes":
                 require(record.get("outcome") == values[0] and record.get("verdict_source") == values[2]
-                        and record.get("progress") == values[3], BAD)
+                        and record.get("progress") == values[3] and record["slot"] == entry["attempts"][name]["slot"]
+                        and values[1] == (f"#{record['review']['seq']}" if record["review"] else "none"), BAD)
+                if required and record["outcome"] == "accepted":
+                    require(record["review"]["verdict"] == "DONE" and record["verdict_source"] == "review"
+                            and record["progress"] == "resolved" and record["terminal"] == "accepted"
+                            and record["detail"] == "recheck-done" and record["next_action"] == "continue", BAD)
             if directory == "contracts":
                 require(record.get("slot") == values[0] and record.get("contract_digest") == entry["opened"][0], BAD)
                 require(record["leaf_id"] == ep.split(".")[0] and record["task_id"] == task.name
                         and (record["start"]["branch"], record["start"]["worktree_id"]) == entry["opened"][4:6]
                         and matches("[0-9a-f]{40}|[0-9a-f]{64}", record["start"]["head"])
                         and record["frozen_tests_digest"] == digest(canonical(record["frozen_tests"])), BAD)
+                if required:
+                    classified = entry["classification"]
+                    require(record["classification"] == dict(seq=classified["seq"], record_digest=classified["record_digest"])
+                            and record["start"]["head"] == classified["review"]["subject_head"]
+                            and record["review"] == {k: classified["review"][k] for k in ("seq", "file_sha256", "verdict")}, BAD)
                 dispatch = record["dispatch"]
                 effort = dispatch["effort"]
                 require(model_name(dispatch["model"]) == values[1] and dispatch["model"]["actual"] is None
@@ -369,9 +384,13 @@ def notes(block: dict) -> list:
     return [item.strip() for item in block.get("notes", "").split("; ")]
 
 
-def review(task: Path, leaf: str, block: dict, path: str, head: str) -> tuple:
+def check_notes(block: dict, leaf: str) -> list:
     prefix = f"verification: review {leaf} check "
-    marker = next((s[len(prefix):] for s in reversed(notes(block)) if s.startswith(prefix)), "")
+    return [item[len(prefix):] for item in notes(block) if item.startswith(prefix)]
+
+
+def review(task: Path, leaf: str, block: dict, path: str, head: str) -> tuple:
+    marker = (check_notes(block, leaf) or [""])[-1]
     require(marker and not marker.startswith("none "), "review-unavailable")
     code = "review-invalid"
     ref = re.fullmatch(rf"#({NUM}) (full-leaf|finding-led) ({SHA})", marker)
@@ -450,14 +469,23 @@ def history(work: Path, value: str, length: int) -> list:
     return result
 
 
+def commit_diff(work: Path, sha: str, format_flag: str) -> bytes:
+    """Include merge resolutions relative to the first parent and root additions."""
+    header = git(work, "cat-file", "commit", sha, code="commits-invalid").partition(b"\n\n")[0]
+    first = next((line[7:].decode() for line in header.splitlines() if line.startswith(b"parent ")), None)
+    if first is not None:
+        require(matches(r"[0-9a-f]{40}|[0-9a-f]{64}", first), "commits-invalid")
+    return git(work, "diff-tree", "-r", "-z", "--no-commit-id", format_flag, "--no-renames",
+               first or "--root", sha, code="commits-invalid")
+
+
 def paths(work: Path, task: Path, leaf: str, all_blocks: dict, length: int) -> tuple:
     root = Path(git(work, "rev-parse", "--show-toplevel").decode().strip()).resolve()
     commits = history(work, all_blocks[leaf].get("commits", ""), length)
     frozen = set()
     for sha, kind in commits:
         if kind == "test":
-            data = git(work, "diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames",
-                       sha, code="commits-invalid")
+            data = commit_diff(work, sha, "--name-only")
             for name in data.decode().split("\0"):
                 if name and not (root / name).is_relative_to(task.parents[2]):
                     frozen.add(name)
@@ -916,6 +944,353 @@ def reserve(args: argparse.Namespace, task: Path, ep: str, entry: dict, state: s
                 line=f"- {ident} | reserved | slot {args.slot} | model {model} | effort {key} | record {digest(canonical(contract))}")
 
 
+def attempt_changes(root: Path, task: Path, block: dict, contract: dict, current: dict) -> tuple:
+    """Check actual ancestry and per-commit paths, including edits later reverted."""
+    start = contract["start"]
+    head = current["head"]
+    listed = dict(history(root, block.get("commits", ""), len(head)))
+    foreign = (current["branch"] != start["branch"] or current["worktree_id"] != start["worktree_id"])
+    try:
+        git(root, "merge-base", "--is-ancestor", start["head"], head)
+    except Failure as exc:
+        if exc.status != 1:
+            raise
+        foreign = True
+    commits = []
+    scope = False
+    frozen = {f["path"] for f in contract["frozen_tests"]}
+    for sha in git(root, "rev-list", "--reverse", start["head"] + ".." + head).decode().split():
+        kind = listed.get(sha)
+        if kind not in ("test", "fix"):
+            foreign = True
+            if not kind:
+                message = git(root, "cat-file", "commit", sha).partition(b"\n\n")[2]
+                label = re.match(rb"([a-z]+)(?:\([^)]*\))?!?: ", message)
+                kind = label[1].decode() if label else "unknown"
+        changes = commit_diff(root, sha, "--name-status")
+        pairs = changes.decode().split("\0")[:-1]
+        names = []
+        for code, name in zip(pairs[::2], pairs[1::2]):
+            if (root / name).is_relative_to(task.parents[2]):
+                continue
+            names.append(name)
+            if kind == "test":
+                scope |= code != "A" or name in frozen or any(c["type"] == "fix" for c in commits)
+            else:
+                scope |= code == "A" or name not in contract["allowed_paths"]
+        commits.append(dict(sha=sha, type=kind, paths=sorted(names)))
+    return commits, foreign, scope
+
+
+def check_marker(block: dict, contract: dict) -> tuple:
+    markers = check_notes(block, contract["leaf_id"])
+    answered = contract["review"]
+    pattern = rf"#{answered['seq']} (full-leaf|finding-led) {answered['file_sha256']}"
+    index = next((i for i, marker in enumerate(markers) if matches(pattern, marker)), None)
+    require(index is not None, "review-invalid")
+    return markers[index], markers[-1] if index + 1 < len(markers) else None
+
+
+def green_note(block: dict, contract: dict) -> bool:
+    prefix = "tdd: repair green — " + contract["attempt_id"] + " — "
+    return any(item.startswith(prefix) for item in notes(block))
+
+
+def validation_file(path: Path, code: str = "review-invalid") -> dict:
+    require(path.resolve() == path, code)
+    data = read(path, code)
+    obj = decode(data, code)
+    require(schema(obj) and canonical(obj) == data, code)
+    return obj
+
+
+def verify_check(task: Path, contract: dict, head: str, ref: dict | None, worker: str | None) -> None:
+    """Bind published bytes to one independent dispatch, never just the candidate HEAD."""
+    code = "review-invalid"
+    ident = contract["attempt_id"]
+    folder = task / "repairs/validation"
+    intents = list(folder.glob(ident + ".check.*.intent.json"))
+    require(len(intents) == 1, code)
+    intent = validation_file(intents[0])
+    seq = intent.get("seq")
+    # A proven non-dispatch reuses the intent. A started check cannot be replaced.
+    require(type(seq) is int and seq == 1, code)
+    stem = f"{ident}.check.{seq}"
+    answered = contract["review"]
+    require(intents[0].name == stem + ".intent.json" and intent == dict(
+        contract["start"], schema_version=1, attempt_id=ident, phase="check", seq=seq,
+        head=head, review=f"#{answered['seq']} {answered['file_sha256']}"), code)
+    dispatch_path = folder / (stem + ".dispatch.json")
+    result_path = folder / (stem + ".result.json")
+    if ref is None:
+        require(not result_path.exists() and not result_path.is_symlink(), code)
+        for path in (task / "verification/reviews" / contract["leaf_id"]).glob("*.json"):
+            if matches(NUM, path.stem) and int(path.stem) > answered["seq"]:
+                require(path.resolve() == path, code)
+                published = decode(read(path, code), code)
+                require(published.get("step") != "check", code)
+        return
+    dispatch = validation_file(dispatch_path)
+    require(fields(dispatch, "schema_version intent_sha256 worker_ref") and
+            dispatch["intent_sha256"] == digest(canonical(intent)), code)
+    validator = dispatch["worker_ref"]
+    require(validator is None or (matches("[A-Za-z0-9._:-]{1,128}", validator) and validator != worker), code)
+    result = validation_file(result_path)
+    require(fields(result, "schema_version dispatch_sha256 review leaf_delta proposal close")
+            and result["dispatch_sha256"] == digest(canonical(dispatch))
+            and result["review"] == f"#{ref['seq']} {ref['file_sha256']}"
+            and result["proposal"] is None and result["close"] is None, code)
+    delta = result["leaf_delta"]
+    if delta is not None:
+        require(isinstance(delta, dict) and delta.get("atomic-validation") ==
+                ("in-progress" if ref["verdict"] == "DONE" else "failed")
+                and delta.get("notes") == f"verification: review {contract['leaf_id']} check "
+                f"#{ref['seq']} {ref['scope']} {ref['file_sha256']}", code)
+
+
+def reviewed_candidate(task: Path, block: dict, contract: dict, head: str, worker: str | None,
+                       path: str | None = None) -> tuple:
+    leaf = contract["leaf_id"]
+    original, latest = check_marker(block, contract)
+    directory = task / "verification/reviews" / leaf
+    answered = contract["review"]
+    previous, _ = review(task, leaf, {"notes": f"verification: review {leaf} check {original}"},
+                         str(directory / f"{answered['seq']}.json"), contract["start"]["head"])
+    require(previous["verdict"] == "NEEDS WORK" and
+            previous["contract"]["contract_digest"] == contract["contract_digest"], "review-invalid")
+    if latest is None:
+        require(path is None, "review-invalid")
+        return previous, None, None
+    marker = re.fullmatch(rf"#({NUM}) (full-leaf|finding-led) ({SHA})", latest)
+    require(marker and int(marker[1]) > answered["seq"], "review-invalid")
+    record, ref = review(task, leaf, block, path or str(directory / (marker[1] + ".json")), head)
+    check = record.get("recheck")
+    prior = check.get("prior") if isinstance(check, dict) else None
+    require(isinstance(prior, dict) and type(prior.get("seq")) is int and prior["seq"] == previous["seq"]
+            and prior.get("record_digest") == previous["record_digest"]
+            and record.get("minimum_scope") in ("full-leaf", "finding-led")
+            and (record["minimum_scope"] != "full-leaf" or record["scope"] == "full-leaf"), "review-invalid")
+    ref = dict(seq=ref["seq"], file_sha256=ref["file_sha256"], verdict=ref["verdict"],
+               scope=record["scope"], minimum_scope=record["minimum_scope"])
+    verify_check(task, contract, head, ref, worker)
+    return previous, record, ref
+
+
+def progress(task: Path, entry: dict, prior: dict | None, record: dict | None) -> dict:
+    result = dict(progress="not-assessed", resolved=[], remains=[], withdrawn=[], owner_accepted=[],
+                  new=[], repeats=[], regressed_obligations=[])
+    if record is None:
+        return result
+    code = "review-invalid"
+    pending = {f["id"] for f in prior["findings"] if f["status"] == "open"}
+    require(isinstance(record.get("outcomes"), list), code)
+    for row in record["outcomes"]:
+        require(isinstance(row, dict) and matches(r"[^ ]+", row.get("finding")) and row["finding"] in pending
+                and row.get("outcome") in ("resolved", "remains", "withdrawn", "owner-decision", "owner-accepted"), code)
+        pending.remove(row["finding"])
+        name = "remains" if row["outcome"] == "owner-decision" else row["outcome"].replace("-", "_")
+        result[name].append(row["finding"])
+    require(not pending, code)
+    require({o["id"] for o in prior["obligations"]} == {o["id"] for o in record["obligations"]}, code)
+    if record["verdict"] == "DONE":
+        require(not result["remains"] and not any(f["status"] in ("open", "owner-decision")
+                for f in record["findings"]) and all(o["state"] in ("verified", "carried")
+                for o in record["obligations"]), code)
+    seen = {f["id"] for f in prior["findings"]}
+    leaf = entry["contracts"]["leaf_id"]
+    folder = task / "verification/reviews" / leaf
+    links = {}
+    for path in folder.glob("*.json"):
+        if not matches(NUM, path.stem) or int(path.stem) >= record["seq"]:
+            continue
+        require(path.resolve() == path, code)
+        data = read(path, code)
+        old = decode(data, code)
+        require(old.get("scope_key") == leaf and old.get("seq") == int(path.stem) and
+                old.get("record_digest") == signature(old) and isinstance(old.get("findings"), list), code)
+        for finding in old["findings"]:
+            require(isinstance(finding, dict) and matches(leaf + rf"/F{NUM}", finding.get("id")), code)
+            if old["seq"] >= int(entry["opened"][1]):
+                seen.add(finding["id"])
+            if finding.get("same_as"):
+                links[finding["id"]] = finding["same_as"]
+    verified = {o["id"] for o in prior["obligations"] if o["state"] in ("verified", "carried")}
+    result["regressed_obligations"] = [o["id"] for o in record["obligations"] if o["id"] in verified
+                                       and o["state"] in ("failed", "unverified")]
+    regression = bool(result["regressed_obligations"])
+    for finding in record["findings"]:
+        if finding["status"] != "open" or finding["id"] in seen:
+            continue
+        result["new"].append(finding["id"])
+        link = finding.get("same_as")
+        visited = set()
+        while link is not None:
+            require(matches(leaf + rf"/F{NUM}", link) and link not in visited, code)
+            if link in seen:
+                result["repeats"].append(finding["id"])
+                break
+            visited.add(link)
+            link = links.get(link)
+        else:
+            regression |= finding["severity"] in ("critical", "important")
+    result["progress"] = ("resolved" if record["verdict"] == "DONE" else "regression" if regression
+                          else "progress" if result["resolved"] else "no-progress")
+    return result
+
+
+def outcome(args: argparse.Namespace, task: Path, state: str, entry: dict) -> dict:
+    require(entry["last"] == "dispatched", "attempt-state")
+    require((args.worker is None or args.worker in ("reported", "lost", "blocked", "provider-stopped"))
+            and ((args.worker == "blocked") == (args.blocker is not None))
+            and (args.blocker is None or args.blocker in BLOCKERS)
+            and not (args.review and args.recheck_unrecorded), "usage", 2)
+    config, label = policy(args)
+    require(label == entry["opened"][3], "policy-changed")
+    contract = entry["contracts"]
+    leaf, ident, ep = contract["leaf_id"], contract["attempt_id"], contract["episode_id"]
+    block = blocks(state)[leaf]
+    worker = args.worker or ("reported" if green_note(block, contract) else "lost")
+    root = Path(git(Path(args.work), "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    current = location(root, attached=False)
+    commits, foreign, scope = attempt_changes(root, task, block, contract, current)
+    stage = stage_check(argparse.Namespace(work=root, stage="green", attempt=ident), task, state, contract)
+    clean = not stage["dirty"]
+    terminal, detail, action = "stopped", None, "stop"
+    source = "none"
+    prior = record = ref = None
+    if foreign:
+        name, terminal = "foreign-change", "violation"
+    elif stage["frozen_tests"] == "changed":
+        name, terminal = "frozen-tests-changed", "violation"
+    elif scope or (not clean and worker == "reported"):
+        name, terminal = "scope-exceeded", "violation"
+    elif "contract-changed" in stage["violations"]:
+        name = terminal = "contract-changed"
+    elif worker == "provider-stopped":
+        name = worker
+    elif worker == "blocked":
+        name, detail = "worker-blocked", "worker-blocked-" + args.blocker
+    elif not clean:
+        name, detail = "worker-lost", "worker-lost-dirty"
+    else:
+        _, marker = check_marker(block, contract)
+        blocked = block.get("blocker", "").startswith("verification check ") or marker == "none — blocked"
+        if args.recheck_unrecorded:
+            require(commits and not marker and not blocked, "attempt-state")
+            verify_check(task, contract, current["head"], None, None)
+        if blocked:
+            name = "recheck-blocked"
+        elif args.recheck_unrecorded or (commits and matches(
+                "none — (unavailable|disabled|helper-error|multi-repository|native-required)", marker)):
+            name = "recheck-unrecorded"
+        else:
+            require(commits or (not marker and not args.review), "review-invalid")
+            prior, record, ref = reviewed_candidate(task, block, contract, current["head"],
+                                                     entry["dispatched"][0], args.review)
+            if commits:
+                require(record, "review-required")
+                source = "review"
+                if record["contract"]["contract_digest"] != contract["contract_digest"]:
+                    name = terminal = "contract-changed"
+                elif ref["verdict"] == "DONE":
+                    name, terminal, detail, action = "accepted", "accepted", "recheck-done", "continue"
+                else:
+                    name = "rejected"
+            else:
+                source = "unchanged-tree"
+                ref = dict(contract["review"], scope=prior["scope"], minimum_scope=prior["minimum_scope"])
+                name = "no-change" if worker == "reported" else "worker-lost"
+            if name in ("no-change", "worker-lost", "rejected"):
+                if config and args.harness in config["escalation"] and not slots(entry)["escalated"]["used"]:
+                    terminal = None
+                    action = "classify" if name == "rejected" else "reserve-escalated"
+                else:
+                    terminal, detail = "exhausted", contract["slot"]
+    if terminal and not detail:
+        detail = name
+    result = dict(schema_version=1, kind="repair_outcome", attempt_id=ident, episode_id=ep, slot=contract["slot"],
+                  worker=worker, blocker=args.blocker, commits=commits, tree_clean=clean,
+                  frozen_tests=stage["frozen_tests"], review=ref, verdict_source=source, outcome=name,
+                  terminal=terminal, detail=detail, next_action=action, **progress(task, entry, prior, record))
+    result["record_digest"] = signature(result)
+    review_id = f"#{ref['seq']}" if ref else "none"
+    line = (f"- {ident} | outcome {name} | review {review_id} | source {source} | progress {result['progress']}"
+            f" | record {digest(canonical(result))}")
+    return dict(record=result, record_path=f"repairs/outcomes/{ident}.json", line=line,
+                close_line=f"- {ep} | closed | {terminal} | {detail}" if terminal else None)
+
+
+def plan_reviewed(task: Path, leaf: str) -> bool:
+    table = section(read(task / "plan.md").decode(), "## Subtasks")
+    rows = [[c.strip() for c in line.strip().strip("|").split("|")]
+            for line in table.splitlines() if line.strip().startswith("|")]
+    headers = [r for r in rows if r.count("ID") == r.count("Status") == 1]
+    if len(headers) != 1:
+        return False
+    header = headers[0]
+    return [r[header.index("Status")] for r in rows if len(r) == len(header)
+            and r[header.index("ID")] == leaf] == ["reviewed"]
+
+
+def outside(work: Path, task: Path, state: str, ep: str, entry: dict, block: dict) -> bool:
+    leaf = ep.split(".")[0]
+    if entry["last"] in ("reserved", "dispatched") or block.get("atomic-validation") != "complete":
+        return False
+    assumptions = section(section(state, "## Task Analysis"), "### Assumptions")
+    claims = re.findall(rf"^- repair-resolved-outside: {re.escape(ep)} — ([0-9a-f]{{40}}|[0-9a-f]{{64}})"
+                        rf" — review #({NUM}) ({SHA}) \(source: user\)$", assumptions, re.M)
+    if len(claims) != 1 or not plan_reviewed(task, leaf):
+        return False
+    head, seq, sha = claims[0]
+    current = location(work)
+    opening = entry["opened"]
+    if (current["head"] != head or (current["branch"], current["worktree_id"]) != opening[4:6]
+            or block.get("branch") != current["branch"] or int(seq) <= int(opening[1])
+            or any(int(seq) <= int(values[2]) for directory, _, _, values in entry["files"]
+                   if directory == "classifications")):
+        return False
+    root = Path(git(work, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    if dirty_paths(root, task):
+        return False
+    path = task / f"verification/reviews/{leaf}/{seq}.json"
+    _, ref = review(task, leaf, block, str(path), head)
+    return ref["file_sha256"] == sha and ref["verdict"] == "DONE" and ref["contract_digest"] == opening[0]
+
+
+def dispatched_status(work: Path, task: Path, block: dict, entry: dict) -> str:
+    contract = entry["contracts"]
+    _, newer = check_marker(block, contract)
+    if newer:
+        return "outcome"
+    root = Path(git(work, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    if not dirty_paths(root, task):
+        commits, foreign, scope = attempt_changes(root, task, block, contract, location(work, attached=False))
+        if commits and not foreign and not scope:
+            if not green_note(block, contract) and all(c["type"] == "test" for c in commits):
+                return "red-checkpoint"
+            return "recheck"
+    return "dispatched-pending"
+
+
+def accepted_candidate(work: Path, task: Path, state: str, entry: dict) -> dict:
+    """Revalidate a saved acceptance before a resumed close or finalization."""
+    contract = entry.get("contracts")
+    saved = entry.get("outcomes")
+    require(contract and saved and saved["outcome"] == "accepted", BAD)
+    block = blocks(state)[contract["leaf_id"]]
+    current = location(work)
+    root = Path(git(work, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    commits, foreign, scope = attempt_changes(root, task, block, contract, current)
+    require(commits and commits == saved["commits"] and not foreign and not scope, "tree-changed")
+    stage = stage_check(argparse.Namespace(work=root, stage="green", attempt=contract["attempt_id"]),
+                        task, state, contract)
+    require(stage["violations"] == ["nothing-to-stage"], "tree-changed")
+    _, record, ref = reviewed_candidate(task, block, contract, current["head"], entry["dispatched"][0])
+    require(ref and ref == saved["review"] and record["contract"]["contract_digest"] == contract["contract_digest"],
+            "review-invalid")
+    return current
+
+
 def terminal(entry: dict) -> tuple | None:
     stopped = cancellation_stop(entry)
     if stopped:
@@ -927,8 +1302,8 @@ def terminal(entry: dict) -> tuple | None:
     return None
 
 
-def close(args: argparse.Namespace, ep: str, entry: dict) -> dict:
-    result = terminal(entry)
+def close(args: argparse.Namespace, ep: str, entry: dict, resolved: bool = False) -> dict:
+    result = ("resolved-outside", "leaf-complete") if resolved else terminal(entry)
     if args.terminal or args.detail:
         pair = args.terminal, args.detail
         require(pair in (("ineligible", "intent-unresolved"), ("stopped", "tree-changed"))
@@ -960,6 +1335,8 @@ def status(args: argparse.Namespace, task: Path, state: str, block: dict, episod
     result["episode"] = dict(episode_id=ep, slots=slots(entry), last_line=entry["line"])
     if "closed" in entry:
         if entry["closed"][0] == "accepted" and "finalized" not in entry:
+            require(entry["closed"][1] == "recheck-done", BAD)
+            accepted_candidate(Path(args.work), task, state, entry)
             result["next_action"] = "finalize"
         return result
     require(label == entry["opened"][3], "policy-changed")
@@ -969,7 +1346,9 @@ def status(args: argparse.Namespace, task: Path, state: str, block: dict, episod
             return result | dict(next_action="cancel")
         return result | dict(next_action="stop", detail="dispatch-unknown")
     if last == "dispatched":
-        return result | dict(next_action="dispatched-pending")
+        return result | dict(next_action=dispatched_status(Path(args.work), task, block, entry))
+    if outside(Path(args.work), task, state, ep, entry, block):
+        return result | dict(next_action="close", detail="resolved-outside")
     end = terminal(entry)
     if end:
         return result | dict(next_action="close", detail=end[1])
@@ -1001,7 +1380,7 @@ def stage_check(args: argparse.Namespace, task: Path, state: str, contract: dict
     for sha in git(root, "rev-list", "--reverse", contract["start"]["head"] + "..HEAD").decode().split():
         message = git(root, "cat-file", "commit", sha).partition(b"\n\n")[2]
         if re.match(rb"test(?:\([^)]*\))?!?: ", message):
-            paths = git(root, "diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", sha)
+            paths = commit_diff(root, sha, "--name-only")
             for name in paths.decode().split("\0"):
                 if not name or (root / name).is_relative_to(task.parents[2]):
                     continue
@@ -1028,6 +1407,8 @@ def transition(cmd: str, args: argparse.Namespace, task: Path, state: str, episo
     entry = episodes.get(ep)
     require(entry and ident in entry["attempts"], "attempt-unknown")
     require(ident == ep + ".A" + str(entry["attempt"]), "attempt-state")
+    if cmd == "outcome":
+        return outcome(args, task, state, entry)
     if cmd == "check":
         require(entry["last"] in ("reserved", "dispatched"), "attempt-state")
         start = location(Path(args.work))
@@ -1100,11 +1481,11 @@ def decide(cmd: str, args: argparse.Namespace) -> dict:
     require(task.is_dir() and len(task.parents) >= 3 and not (task / "state.md").is_symlink(), "path-invalid", 2)
     state = read(task / "state.md").decode()
     episodes = ledger(task, state)
-    require(cmd in ("open", "classify", "reserve", "close", "status", "dispatch", "cancel", "check"), "attempt-state")
+    require(cmd in ("open", "classify", "reserve", "close", "status", "dispatch", "cancel", "check", "outcome"), "attempt-state")
     work = Path(args.work)
     require(work.is_absolute() and work.is_dir(), "path-invalid", 2)
     work = work.resolve()
-    if cmd in ("dispatch", "cancel", "check"):
+    if cmd in ("dispatch", "cancel", "check", "outcome"):
         return transition(cmd, args, task, state, episodes)
     all_blocks = blocks(state)
     leaf = args.leaf if cmd in ("open", "status") else args.episode.split(".")[0]
@@ -1120,7 +1501,9 @@ def decide(cmd: str, args: argparse.Namespace) -> dict:
         entry = episodes.get(ep)
         require(entry and "closed" not in entry, "attempt-state")
         if cmd == "close":
-            return close(args, ep, entry)
+            if terminal(entry) == ("accepted", "recheck-done"):
+                accepted_candidate(work, task, state, entry)
+            return close(args, ep, entry, outside(work, task, state, ep, entry, block))
     if cmd == "reserve":
         args.policy_snapshot = policy(args)
         config, label = args.policy_snapshot
@@ -1157,6 +1540,14 @@ def decide(cmd: str, args: argparse.Namespace) -> dict:
     require(ref["contract_digest"] == opening[0], "contract-changed")
     if "outcome" not in entry:
         require((str(ref["seq"]), ref["file_sha256"]) == opening[1:3], "review-invalid")
+    else:
+        last = entry["outcomes"]
+        require(not last["terminal"] and last["review"] and
+                all(last["review"][k] == ref[k] for k in ("seq", "file_sha256", "verdict")), "review-invalid")
+        if cmd == "classify":
+            require(last["next_action"] == "classify", "attempt-state")
+            _, _, checked = reviewed_candidate(task, block, entry["contracts"], start["head"], entry["dispatched"][0], path)
+            require(checked == last["review"], "review-invalid")
     scope = paths(work, task, leaf, all_blocks, len(start["head"]))
     if cmd == "reserve":
         return reserve(args, task, ep, entry, state, ref, record, scope, start, mode(block))
