@@ -1,0 +1,19 @@
+.ai/specs/README.md
+  s_6078881fa59897::t_4b8b41acc25b0e 141,146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cad27a0dc7eb3072f17c1423aaf7d4a9e6bb023f",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
