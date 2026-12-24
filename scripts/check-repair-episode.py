@@ -1699,6 +1699,9 @@ class TransactionTests(Driver):
     def initial(self, missing=False):
         self.fixture()
         self.initialize()
+        self.initial_verdict(missing)
+
+    def initial_verdict(self, missing=False):
         self.phase("check", None, ident=EP)
         self.pending()
         self.calls.append(("initial-check", "validator"))
@@ -1793,8 +1796,72 @@ class TransactionTests(Driver):
         self.proof(bad=True)
         self.assertEqual(self.calls, [])
 
+    def test_plan_done_after_reservation(self):
+        self.fixture()
+        plan = self.task / "plan.md"
+        write(plan, plan.read_text().replace("| done |", "| blocked |"))
+        self.initialize()
+        self.initial_verdict()
+        self.leaf = [*self.base_args, "--harness", "claude"]
+        self.config = ["--no-policy"]
+        self.attempt = [*self.work, "--attempt", AT]
+        for kind in ("classified", "reserved"):
+            if kind == "reserved":
+                self.gate("prepare-implementer")
+                self.identity = AT
+            result = self.classify() if kind == "classified" else self.book()
+            self.persist(self.task / result["record_path"], result["record"])
+            self.journal(kind, self.state.read_text() + result["line"] + "\n", output=result)
+            self.resume()
+        self.restore_plan("reserved", None)
+        self.gate("spawn-implementer")
+
+    def test_plan_done_before_recheck(self):
+        self.start()
+        self.restart()
+        write(self.plan, self.plan.read_text().replace("| done |", "| blocked |"))
+        self.replace(self.note, self.note + f"; tdd: repair green — {AT} — T-01/F1")
+        write(self.repo / "src/a.py", "def f(): return 2\n")
+        self.candidate = self.commit("fix: revise function")
+        self.replace(self.commits, self.commits + ", " + self.candidate)
+        self.commits += ", " + self.candidate
+        self.paths = {"state.md"}
+        self.identity = AT
+        self.restore_plan("recheck", self.candidate)
+        self.gate("prepare-check", owner="ended")
+        self.phase("check", "#1 " + digest(self.review.read_bytes()))
+        state = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
+        self.journal("check-init", state.replace("verification check NEEDS WORK", "verification check pending"),
+                     commit=self.candidate)
+        self.resume()
+        self.gate("spawn-check")
+
+    def restore_plan(self, phase, commit):
+        source = dict(phase=phase, commit=commit,
+                      contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()))
+        before = self.plan.read_text()
+        after = before.replace("| T-01 | alpha | — | leaf | blocked |", "| T-01 | alpha | — | leaf | done |")
+        self.assertNotEqual(before, after)
+        for wrong, change in ((after.replace("beta", "other"), {}),
+                              (after.replace("| done |", "| reviewed |"), {}),
+                              (after, {"contract_sha256": digest(b"unrelated")}),
+                              (after, {"phase": "reserved" if phase == "recheck" else "recheck"})):
+            self.journal("plan-done", wrong, path=self.plan, **(source | change))
+            self.proof(bad=True)
+            self.latest.unlink()
+        self.journal("plan-done", after, path=self.plan, **source)
+        self.resume()
+        self.assertEqual(self.plan.read_text(), after)
+        self.assertEqual(self.calls, [("initial-check", "validator")] if phase == "reserved" else [])
+
     def test_tracked_close(self):
-        for stopped in (False, True):
+        self.tracked_close((False, True))
+
+    def test_tracked_proposal(self):
+        self.tracked_close((False,), proposal=True)
+
+    def tracked_close(self, variants, *, proposal=False):
+        for stopped in variants:
             self.calls = []
             self.start()
             self.restart()
@@ -1841,8 +1908,22 @@ class TransactionTests(Driver):
                 self.acknowledge(worker=name)
                 self.pending()
                 if name == "propose":
-                    receipt = self.result(ref, {"last_action": PROPOSAL_DONE}, proposal=[])
                     after = self.state.read_text().replace(CHECK_DONE, PROPOSAL_DONE)
+                    if proposal:
+                        heading = "## Improvement Proposals (T-01)"
+                        lines = ["### Do Now", "None", "### Do Later", "Expand examples.",
+                                 "### Optional", "Document alternatives."]
+                        notes = "Do Later: Expand examples.; Optional: Document alternatives."
+                        op = dict(op="section-append", section=heading, lines=lines)
+                        delta = {"last_action": PROPOSAL_DONE, "notes": notes}
+                        receipt = self.result(ref, delta, proposal=[op])
+                        after = after.replace("\n  branch:", "; " + notes + "\n  branch:")
+                        after += "\n" + heading + "\n" + "\n".join(lines) + "\n"
+                        for invalid in (after.replace("beta", "other"), after.replace(heading, "## Solution Design"),
+                                        after.replace(notes, "Do Later: forged"), after.split(heading)[0]):
+                            self.composite_effect("propose", invalid, self.state, receipt, reject=True)
+                    else:
+                        receipt = self.result(ref, {"last_action": PROPOSAL_DONE}, proposal=[])
                 else:
                     returned = {"id": parent, "integration-validation": "failed"} if stopped else None
                     close = dict(reviewed_delta={"T-01": "reviewed"}, composite=returned)
@@ -1870,7 +1951,14 @@ class TransactionTests(Driver):
             final = self.invoke("finalize", *self.episode)
             self.assertEqual(final["line"], f"- {EP} | finalized | head {self.candidate} | release {release}"
                              f" | composite {parent} | evidence {evidence}")
-            self.journal("finalized", self.state.read_text() + final["line"] + "\n", output=final)
+            final_state = self.state.read_text()
+            if proposal:
+                self.assertEqual(final_state.count(heading), 1)
+                self.assertEqual(final_state.count(notes), 1)
+                final_state = final_state.replace("\n\n" + heading, "\n" + final["line"] + "\n\n" + heading)
+            else:
+                final_state += final["line"] + "\n"
+            self.journal("finalized", final_state, output=final)
             self.resume()
             self.pending((), ["T-01"] if stopped else [])
             self.proof()
@@ -2487,6 +2575,24 @@ class WorkflowTests(RepairCase):
         copy.write_text(main.replace("Repair slots: local 1", "Repair slots: local 2"))
         with self.assertRaisesRegex(AssertionError, "Repair slots"):
             check(copy.read_text())
+
+    def test_tracked_audit_precedence(self):
+        loop = self.rule("-loop")
+        self.includes(loop, "takes precedence over", "context-packet:", "context-receipt:", "context-expansion:",
+                      "effort", "private", "outside `repairs/`", "before dispatch", "defer", "tracked state")
+        self.includes(self.read("workflows/atomic-validation-check.md"), "private", "context-receipt:")
+
+    def test_tracked_verdict_marker(self):
+        check = self.read("workflows/atomic-validation-check.md")
+        self.includes(check, "only the exact DM-8 marker", "finding summaries", "immutable review", "report")
+
+    def test_tracked_initial_done_order(self):
+        loop = self.rule("-loop")
+        self.includes(loop, "overrides", "4.3", "batch", "only `/atomic-validation-check`", "initial DONE",
+                      "check-result", "retired", "ordinary proposal and close")
+        self.assertLess(loop.index("check-result"), loop.index("retired"))
+        self.assertLess(loop.index("retired"), loop.index("ordinary proposal and close"))
+        self.includes(self.read("workflows/atomic-validation-check.md"), "initial DONE", "return after check")
 
     def test_loop_lines(self):
         loop = self.rule("-loop")
