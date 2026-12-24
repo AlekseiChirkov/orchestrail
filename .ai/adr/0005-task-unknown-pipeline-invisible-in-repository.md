@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — Decision 1 amended by ADR-0009 for composite children (one branch and one PR per composite)
+Superseded by ADR-0057 for task numbers in Git metadata only. Decision 1 amended by ADR-0009 for composite children (one branch and one PR per composite)
 
 ## Date
 

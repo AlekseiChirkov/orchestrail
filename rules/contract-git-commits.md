@@ -12,7 +12,7 @@ load: on-demand
 | `test: <what the tests assert>` | after `/atomic-execution-tests` reaches RED | test files only |
 | `feat: <what was implemented>` | after `/atomic-execution-implement` reaches GREEN | implementation |
 
-Use `fix:` for fixes or another matching type. Keep meaningful steps separate. Scopes name domain features or modules, never a subtask, spec, or task identifier. For justified `atomic-tests: n-a` make one implementation commit. Commit pinned tests first.
+Use `fix:` for fixes or another matching type. Keep meaningful steps separate. Commit scopes may include task, subtask or spec numbers. For justified `atomic-tests: n-a` make one implementation commit. Commit pinned tests first.
 
 For tracked task records in sequential composites use these four points.
 Commit pending tracked task records as `chore: update task records` on the child branch before switching to its composite branch, and write no tracked task record until the merge commit exists.
@@ -24,7 +24,7 @@ Before stopping with a blocker, commit pending tracked task records on the curre
 **Message format:**
 
 ```
-<type>[(<feature or module>)]: <imperative summary, <= 72 chars>
+<type>[(<scope>)]: <imperative summary, <= 72 chars>
 
 <body: what changed and why, wrapped at 72 — omit only when the summary is genuinely complete>
 ```
@@ -42,15 +42,16 @@ trailers:
 
 **This overrides any tool default.** Remove automatic attribution trailers from commits and PRs.
 
-### Pipeline identifiers stay out of the repository
+### Task numbers and internal references
 
-Commit messages, product code, comments, docstrings, test names, configuration, product
-documentation, branch names, and pull request text must not reference internal planning
-artifacts. Knowledge-base records and workflow definitions may use the identifiers and paths
-needed to describe the process. Forbidden in product content and git metadata:
+Task, subtask and spec numbers are optional in branch names, commit scopes,
+subjects and bodies, and pull request titles and descriptions. Use a descriptive
+summary with or without a number, for example `fix(T-04b): handle expired tokens`.
 
-- Subtask identifiers: `T-01`, `T-04b`, `T-09-fix-<slug>`, or any `T-NN` form
-- Spec identifiers: `spec-01`, `01-add-oauth`, or the spec file name
+Keep planning identifiers out of product code, comments, docstrings, test names,
+configuration and product documentation. Knowledge records and workflow definitions
+may reference planning artifacts. Exclude the following from product content and Git metadata:
+
 - Task directory names: `task-01-add-oauth`
 - Decision and memory artifacts: `ADR-0007`, `adr/index.md`, `architecture.md`, `state.md`,
   `plan.md`, `progress.md`, `project_state.md`, or any path under `.ai/`

@@ -156,10 +156,9 @@ REUSED_MESSAGE_OPTIONS = ('reedit-message', 'reuse-message', 'fixup', 'squash', 
 MESSAGE_PLACEHOLDER = '\x00'
 
 # Forbidden commit-message patterns, applied to the full checked text: a co-author trailer
-# line, a task identifier and a decision-record identifier.
+# line and a decision-record identifier.
 FORBIDDEN_PATTERNS = (
     re.compile(r'(?im)^[ \t]*co-authored-by[ \t]*:'),
-    re.compile(r'(?<![A-Za-z0-9_-])T-[0-9]+[A-Za-z]*(?![A-Za-z0-9_])'),
     re.compile(r'(?<![A-Za-z0-9_-])ADR-[0-9]+'),
 )
 
@@ -4278,7 +4277,7 @@ NEXT_STEPS: dict[str, str] = {
     'staging-ignored-path': 'the owner decides whether this ignored path is force-added; stop if the owner declines',
     'commit-all': 'stage the intended files with git add <file>, then commit without -a',
     'commit-message-unverifiable': 'give the message with -m, -F <file> or a quoted heredoc so it can be checked',
-    'commit-message-forbidden': 'remove co-author trailers and task or decision-record identifiers from the message',
+    'commit-message-forbidden': 'remove co-author trailers and decision-record identifiers from the message',
     'rewrite-published': 'add a new commit instead of amending a pushed one, or let the owner approve the amend',
     'push-target-unknown': 'push to a configured remote with an explicit branch, for example git push origin <branch>',
     'default-branch-unknown': 'record the remote default branch with git remote set-head <remote> <branch>, then retry',

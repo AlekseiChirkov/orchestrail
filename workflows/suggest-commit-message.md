@@ -14,7 +14,7 @@ Invocation: `/suggest-commit-message [--staged | --branch <base>]`
 Called by: `/suggest-commit-pr`; `/suggest-pr-description` reuses Step 0 only.
 
 This workflow suggests text; it performs no git writes. Follow `contract-git-commits → ## Commits`
-and `contract-git-commits → ## Commits → ### Pipeline identifiers stay out of the repository` for output hygiene.
+and `contract-git-commits → ## Commits → ### Task numbers and internal references` for output hygiene.
 
 ## Guard
 
@@ -55,14 +55,14 @@ type, and any breaking API, schema, or configuration change. Do not invent motiv
 Output one copy-ready fenced block using the format in `contract-git-commits → ## Commits`:
 
 ```text
-<type>[(<feature or module>)]: <imperative summary>
+<type>[(<scope>)]: <imperative summary>
 
 <optional body: what changed and why>
 ```
 
 Keep the subject and body lines within 72 characters. Omit a redundant body. Describe
 behavior and intent; include a product path only when it makes the change clearer and
-project rules permit it. Never copy planning identifiers or tool attribution into the text.
+project rules permit it. Task numbers may appear in the scope, subject or body. Omit internal paths and tool attribution.
 
 ## Step 4 — Flag Concerns
 

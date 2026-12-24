@@ -171,9 +171,10 @@ implementation. The separate RED commit is the reviewable evidence that the test
 When the test-level gate returned `none`, there is one implementation commit and the
 justification lives in `state.md`.
 
-Branch names and commit messages carry **no** pipeline identifiers and no authorship
-attribution — no subtask id, no spec or task directory name, no ADR or `.ai/` path. The mapping
-back to a subtask lives in `state.md`; its visibility follows repository tracking policy.
+Task numbers are optional in branch names, commits and pull requests.
+For example, `feat/019-token-refresh` and `fix(T-04b): handle expired tokens` are valid.
+Keep internal paths, ADR references and tool attribution out of Git metadata.
+The mapping in `state.md` follows repository tracking policy.
 Stage explicit paths, including intentional tracked knowledge updates when applicable.
 
 ---

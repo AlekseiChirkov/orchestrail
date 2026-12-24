@@ -60,9 +60,10 @@ justification. This repository applies it to itself at the `smoke` level via
 `scripts/validate-contracts.sh`.
 *Rationale:* tests written after the code describe the code, not the requirement.
 
-### P8 — The pipeline is invisible to the repository it works on
-No subtask identifier, spec name, task directory, ADR number, `.ai/` path, workflow name,
-or tool attribution reaches product content, a branch name, commit message, or PR.
+### P8 — Product content stands on its own
+Keep internal planning identifiers out of product content. Branch names, commit
+scopes and messages, and PR titles and bodies may include task, subtask and spec
+numbers. Exclude internal paths, ADR references and tool attribution.
 Knowledge records and workflow definitions may describe the process. Repository-owned
 tracking policy determines whether knowledge and state are shared; untracked consumer
 state remains local unless explicitly authorized.
