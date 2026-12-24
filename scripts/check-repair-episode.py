@@ -14,6 +14,11 @@ SCRIPTS = Path(__file__).resolve().parent
 EP = "T-01.E1"
 AT = EP + ".A1"
 TEST = "tests/test_a.py"
+# Persisted validation markers are fixture data, independent of the helper.
+LEGACY_PREFIX = "pav-"
+CHECK_NEEDS_WORK = LEGACY_PREFIX + "check NEEDS WORK"
+CHECK_DONE = LEGACY_PREFIX + "check DONE"
+PROPOSAL_DONE = LEGACY_PREFIX + "propose done"
 STATE = """## Task Analysis
 ### Assumptions
 
@@ -27,7 +32,7 @@ Use f.
 
 ## Subtask Progress
 T-01 | alpha | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: pav-check NEEDS WORK
+  last_action: """ + CHECK_NEEDS_WORK + """
   target_files: src/a.py, tests/test_a.py
   blocker: none
   notes: tdd: red digest — AC-1 → test_f
@@ -1685,7 +1690,7 @@ class TransactionTests(Driver):
             self.commits = self.c1 + " test: f returns two, " + self.candidate + " feat: verify return value"
             self.replace(self.c1 + " test: f returns two", self.commits)
         state = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
-        state = state.replace("last_action: pav-check NEEDS WORK", "last_action: verification check pending")
+        state = state.replace("last_action: " + CHECK_NEEDS_WORK, "last_action: verification check pending")
         if blocker.startswith("verification check "):
             state = state.replace("blocker: " + blocker, "blocker: none")
         self.init_hash = self.journal("check-init", state, commit=self.commits.split(", ")[-1])
@@ -1694,6 +1699,9 @@ class TransactionTests(Driver):
     def initial(self, missing=False):
         self.fixture()
         self.initialize()
+        self.initial_verdict(missing)
+
+    def initial_verdict(self, missing=False):
         self.phase("check", None, ident=EP)
         self.pending()
         self.calls.append(("initial-check", "validator"))
@@ -1788,8 +1796,259 @@ class TransactionTests(Driver):
         self.proof(bad=True)
         self.assertEqual(self.calls, [])
 
+    def test_plan_carry(self):
+        self.reserve_blocked_leaf()
+        plan_record = self.latest
+        response = self.invoke("dispatch", *self.attempt, "--worker-ref", "repair")
+        self.journal("dispatched", self.state.read_text() + response["line"] + "\n", output=response)
+        self.resume()
+        write(self.repo / "src/a.py", "def f(value=None): return 2\n")
+        checked = self.invoke("check", *self.attempt, "--stage", "green")
+        self.assertEqual(checked["stage_paths"], ["src/a.py"])
+        delta = dict(notes=[f"tdd: repair red — {AT} — T-01/F1 — failing-check → test fails",
+                            f"tdd: repair green — {AT} — T-01/F1"],
+                     last_action=f"repair {AT} complete — callable verified", target_files=["src/a.py", TEST])
+        state = self.state.read_text().replace("verification check NEEDS WORK", delta["last_action"])
+        state = state.replace("\n  branch:", "; " + "; ".join(delta["notes"]) + "\n  branch:")
+        self.journal("worker-green", state, worker_ref="repair", check=checked, leaf_delta=delta,
+                     contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()), sent_sha256=None)
+        write(self.state, state)
+        self.git("add", "--", "src/a.py", str(self.plan), str(self.state))
+        self.git("commit", "-qm", "fix: accept the optional input")
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.replace(self.commits, self.commits + ", " + self.candidate)
+        self.paths = {"state.md"}
+        self.proof()
+        self.assertEqual(self.plan.read_text().count("| T-01 | alpha | — | leaf | done |"), 1)
+        saved = plan_record.read_bytes()
+        invalid = json.loads(saved)
+        invalid["source"]["contract_sha256"] = digest(b"other")
+        write(plan_record, canonical(invalid))
+        self.proof(bad=True)
+        write(plan_record, saved)
+        self.gate("prepare-check", owner="ended")
+
+    def prepare_effort(self):
+        self.initial()
+        self.leaf = [*self.base_args, "--harness", "claude"]
+        self.config = ["--no-policy"]
+        self.resolve(self.ordinary)
+        classified = self.classify()
+        self.persist(self.task / classified["record_path"], classified["record"])
+        self.journal("classified", self.state.read_text() + classified["line"] + "\n", output=classified)
+        self.resume()
+        self.effort_lib = runpy.run_path(str(SCRIPTS / "check-effort-policy.py"))
+        self.resolver = self.effort_lib["Fixtures"](self.root)
+
+    def resolve_effort(self, n):
+        req = self.effort_lib["request"]()
+        req["dispatch"]["scope"] = "T-01"
+        if n > 1:
+            req["session"].update(parameter="absent", parameter_name=None, values=None)
+        self.resolver.write_request(req)
+        result = json.loads(subprocess.check_output([sys.executable, "-IB", SCRIPTS / "effort-policy.py",
+                            *self.resolver.resolve, "--no-policy"], cwd=self.repo, env=self.env))
+        self.assertEqual(result["outcome"], "requested" if n == 1 else "not-requested")
+        row = self.effort_lib["dispatch_checks"]["decision"](result, n)
+        return dict(schema_version=1, request=req, decision=result, key=row.split()[1]), row
+
+    def effort_rejects(self, kind, state, source):
+        self.journal(kind, state, **source)
+        self.proof(bad=True)
+        self.latest.unlink()
+
+    def test_tracked_effort_binding(self):
+        self.prepare_effort()
+        self.gate("prepare-implementer")
+        env, row = self.resolve_effort(1)
+        state = self.state.read_text() + "\n## Effort Decisions\n" + row + "\n"
+        self.journal("effort-decision", state, prospective=AT, envelope=env, envelope_sha256=digest(canonical(env)))
+        write(self.state, state)
+        changed = dict(env, request=dict(env["request"], complexity=dict(quality_floor=3, hard_constraints=[])))
+        path = self.root / "different.json"
+        write(path, canonical(changed))
+        self.book("--effort", path, reason="effort-not-applied")
+        self.book(reason="effort-not-applied")
+        self.assertNotIn(" | reserved | ", self.state.read_text())
+
+    def test_tracked_effort_retry(self):
+        self.prepare_effort()
+        for n in (1, 2):
+            ident = EP + f".A{n}"
+            self.assertEqual(self.status("reserve-local")["next_attempt_id"], ident)
+            self.gate("prepare-implementer", attempt=ident)
+            env, row = self.resolve_effort(n)
+            source = dict(prospective=ident, envelope=env, envelope_sha256=digest(canonical(env)))
+            self.identity = None
+            state = self.state.read_text() + ("\n## Effort Decisions\n" if n == 1 else "") + row + "\n"
+            for bad in (dict(prospective=EP + ".A3"), dict(envelope_sha256=digest(b"wrong")), dict(extra="unknown")):
+                self.effort_rejects("effort-decision", state, source | bad)
+            self.effort_rejects("effort-decision", state.replace("beta", "other"), source)
+            self.effort_rejects("effort-decision", state + "- extra\n", source)
+            stale = dict(env, key="T-01.implementer.1" if n == 2 else "T-01.implementer.2")
+            self.effort_rejects("effort-decision", state.removesuffix(row + "\n") +
+                                row.replace(env["key"], stale["key"]) + "\n",
+                                dict(source, envelope=stale, envelope_sha256=digest(canonical(stale))))
+            self.journal("effort-decision", state, **source)
+            self.resume()
+            self.assertEqual(self.state.read_text().count(row), 1)
+            path = self.root / f"effort-{n}.json"
+            write(path, canonical(env))
+            booked = self.book("--effort", path)
+            self.assertEqual(booked["record"]["dispatch"]["effort"]["envelope_sha256"], source["envelope_sha256"])
+            self.persist(self.store / f"effort/{ident}.json", env)
+            sha = self.persist(self.task / booked["record_path"], booked["record"])
+            self.identity = ident
+            self.effort_append("reserved", booked)
+            self.gate("spawn-implementer", attempt=ident)
+            rejection = f"- {env['key']} | rejected-by-harness\n"
+            state = self.state.read_text() + rejection
+            rejected = dict(key=env["key"], contract_sha256=sha)
+            if n == 2:
+                self.effort_rejects("effort-rejected", state, rejected)
+                continue
+            for bad in (dict(key="T-01.implementer.2"), dict(contract_sha256=digest(b"wrong"))):
+                self.effort_rejects("effort-rejected", state, rejected | bad)
+            self.journal("effort-rejected", state, **rejected)
+            self.resume()
+            self.gate("spawn-implementer", "stop", "repair-state")
+            self.effort_rejects("effort-rejected", state + rejection, rejected)
+            self.effort_append("cancelled", self.invoke("cancel", *self.work, "--attempt", ident,
+                                                        "--reason", "spawn-refused"))
+            self.assertEqual(self.state.read_text().count(rejection), 1)
+        self.assertEqual(self.calls, [("initial-check", "validator"), ("spawn-implementer", None),
+                                      ("spawn-implementer", None)])
+
+    def effort_append(self, kind, output):
+        state = self.state.read_text().replace("\n\n## Effort Decisions", "\n" + output["line"] + "\n\n## Effort Decisions")
+        self.journal(kind, state, output=output)
+        self.resume()
+
+    def test_plan_done_after_reservation(self):
+        self.reserve_blocked_leaf()
+
+    def reserve_blocked_leaf(self):
+        self.reserve_plan()
+        self.restore_plan("reserved", None)
+        self.gate("spawn-implementer")
+
+    def reserve_plan(self, document=None):
+        self.fixture()
+        plan = self.task / "plan.md"
+        write(plan, document if document is not None else plan.read_text().replace("| done |", "| blocked |"))
+        self.initialize()
+        self.initial_verdict()
+        self.leaf = [*self.base_args, "--harness", "claude"]
+        self.config = ["--no-policy"]
+        self.attempt = [*self.work, "--attempt", AT]
+        for kind in ("classified", "reserved"):
+            if kind == "reserved":
+                self.gate("prepare-implementer")
+                self.identity = AT
+            result = self.classify() if kind == "classified" else self.book()
+            self.persist(self.task / result["record_path"], result["record"])
+            self.journal(kind, self.state.read_text() + result["line"] + "\n", output=result)
+            self.resume()
+
+    @staticmethod
+    def ordinary_plan(models=False):
+        columns = ["ID", "Name", "Key Steps (summary)", "Depends On", "Status"]
+        first = ["T-01", "alpha", "implement → check", "—", "done"]
+        second = ["T-02", "beta", "verify", "T-01", "not-started"]
+        if models:
+            columns.extend(["Model", "Model (Claude)", "Model (Codex)"])
+            first.extend(["default", "example", "alternate"])
+            second.extend(["default", "other", "different"])
+        rows = [columns, ["---"] * len(columns), first, second]
+        return "## Subtasks\n\n" + "".join("| " + " | ".join(row) + " |\n" for row in rows)
+
+    def test_ordinary_plan_spawn(self):
+        for models in (False, True):
+            with self.subTest(models=models):
+                self.calls = []
+                plan = self.ordinary_plan(models)
+                self.reserve_plan(plan)
+                self.gate("spawn-implementer")
+                self.assertEqual(self.plan.read_text(), plan)
+
+    def test_ordinary_plan_transition(self):
+        for models in (False, True):
+            with self.subTest(models=models):
+                self.calls = []
+                done = self.ordinary_plan(models)
+                self.reserve_plan(done.replace("| done |", "| blocked |"))
+                source = dict(phase="reserved", commit=None,
+                              contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()))
+                self.journal("plan-done", done.replace("verify", "rewritten"), path=self.plan, **source)
+                self.proof(bad=True)
+                self.latest.unlink()
+                self.journal("plan-done", done, path=self.plan, **source)
+                self.resume()
+                self.assertEqual(self.plan.read_text(), done)
+                self.gate("spawn-implementer")
+
+    def test_ordinary_plan_ambiguous_or_composite(self):
+        ordinary = self.ordinary_plan()
+        for name, plan in (
+            ("missing status", ordinary.replace("Status", "Progress")),
+            ("duplicate status", ordinary.replace("Name", "Status")),
+            ("duplicate ID", ordinary.replace("Name", "ID")),
+            ("duplicate header", ordinary + ordinary.splitlines()[2] + "\n"),
+            ("explicit composite", ordinary.replace("Key Steps (summary)", "Type")
+             .replace("implement → check", "composite").replace("verify", "leaf")),
+        ):
+            with self.subTest(name=name):
+                self.calls = []
+                self.reserve_plan(plan)
+                self.gate("spawn-implementer", "stop", "repair-state")
+                self.assertEqual(self.calls, [("initial-check", "validator")])
+
+    def test_plan_done_before_recheck(self):
+        self.start()
+        self.restart()
+        write(self.plan, self.plan.read_text().replace("| done |", "| blocked |"))
+        self.replace(self.note, self.note + f"; tdd: repair green — {AT} — T-01/F1")
+        write(self.repo / "src/a.py", "def f(): return 2\n")
+        self.candidate = self.commit("fix: revise function")
+        self.replace(self.commits, self.commits + ", " + self.candidate)
+        self.commits += ", " + self.candidate
+        self.paths = {"state.md"}
+        self.identity = AT
+        self.restore_plan("recheck", self.candidate)
+        self.gate("prepare-check", owner="ended")
+        self.phase("check", "#1 " + digest(self.review.read_bytes()))
+        state = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
+        self.journal("check-init", state.replace(CHECK_NEEDS_WORK, "verification check pending"),
+                     commit=self.candidate)
+        self.resume()
+        self.gate("spawn-check")
+
+    def restore_plan(self, phase, commit):
+        source = dict(phase=phase, commit=commit,
+                      contract_sha256=digest((self.store / f"contracts/{AT}.json").read_bytes()))
+        before = self.plan.read_text()
+        after = before.replace("| T-01 | alpha | — | leaf | blocked |", "| T-01 | alpha | — | leaf | done |")
+        self.assertNotEqual(before, after)
+        for wrong, change in ((after.replace("beta", "other"), {}),
+                              (after.replace("| done |", "| reviewed |"), {}),
+                              (after, {"contract_sha256": digest(b"unrelated")}),
+                              (after, {"phase": "reserved" if phase == "recheck" else "recheck"})):
+            self.journal("plan-done", wrong, path=self.plan, **(source | change))
+            self.proof(bad=True)
+            self.latest.unlink()
+        self.journal("plan-done", after, path=self.plan, **source)
+        self.resume()
+        self.assertEqual(self.plan.read_text(), after)
+        self.assertEqual(self.calls, [("initial-check", "validator")] if phase == "reserved" else [])
+
     def test_tracked_close(self):
-        for stopped in (False, True):
+        self.tracked_close((False, True))
+
+    def test_tracked_proposal(self):
+        self.tracked_close((False,), proposal=True)
+
+    def tracked_close(self, variants, *, proposal=False):
+        for stopped in variants:
             self.calls = []
             self.start()
             self.restart()
@@ -1814,8 +2073,8 @@ class TransactionTests(Driver):
             sha = self.persist(review, record)
             ref = "#2 " + sha
             marker = "verification: review T-01 check #2 full-leaf " + sha
-            receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": "pav-check DONE", "notes": marker})
-            state = self.state.read_text().replace("verification check pending", "pav-check DONE")
+            receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": CHECK_DONE, "notes": marker})
+            state = self.state.read_text().replace("verification check pending", CHECK_DONE)
             state = state.replace("\n  branch:", "; " + marker + "\n  branch:")
             self.journal("check-result", state, result_sha256=receipt)
             self.resume()
@@ -1836,13 +2095,27 @@ class TransactionTests(Driver):
                 self.acknowledge(worker=name)
                 self.pending()
                 if name == "propose":
-                    receipt = self.result(ref, {"last_action": "pav-propose done"}, proposal=[])
-                    after = self.state.read_text().replace("pav-check DONE", "pav-propose done")
+                    after = self.state.read_text().replace(CHECK_DONE, PROPOSAL_DONE)
+                    if proposal:
+                        heading = "## Improvement Proposals (T-01)"
+                        lines = ["### Do Now", "None", "### Do Later", "Expand examples.",
+                                 "### Optional", "Document alternatives."]
+                        notes = "Do Later: Expand examples.; Optional: Document alternatives."
+                        op = dict(op="section-append", section=heading, lines=lines)
+                        delta = {"last_action": PROPOSAL_DONE, "notes": notes}
+                        receipt = self.result(ref, delta, proposal=[op])
+                        after = after.replace("\n  branch:", "; " + notes + "\n  branch:")
+                        after += "\n" + heading + "\n" + "\n".join(lines) + "\n"
+                        for invalid in (after.replace("beta", "other"), after.replace(heading, "## Solution Design"),
+                                        after.replace(notes, "Do Later: forged"), after.split(heading)[0]):
+                            self.composite_effect("propose", invalid, self.state, receipt, reject=True)
+                    else:
+                        receipt = self.result(ref, {"last_action": PROPOSAL_DONE}, proposal=[])
                 else:
                     returned = {"id": parent, "integration-validation": "failed"} if stopped else None
                     close = dict(reviewed_delta={"T-01": "reviewed"}, composite=returned)
                     receipt = self.result(ref, {"atomic-validation": "complete", "last_action": "DoD verified"}, close=close)
-                    after = self.state.read_text().replace("pav-propose done", "DoD verified")
+                    after = self.state.read_text().replace(PROPOSAL_DONE, "DoD verified")
                     after = after.replace("atomic-validation: in-progress", "atomic-validation: complete")
                 self.journal(name, after, result_sha256=receipt)
                 self.resume()
@@ -1865,7 +2138,14 @@ class TransactionTests(Driver):
             final = self.invoke("finalize", *self.episode)
             self.assertEqual(final["line"], f"- {EP} | finalized | head {self.candidate} | release {release}"
                              f" | composite {parent} | evidence {evidence}")
-            self.journal("finalized", self.state.read_text() + final["line"] + "\n", output=final)
+            final_state = self.state.read_text()
+            if proposal:
+                self.assertEqual(final_state.count(heading), 1)
+                self.assertEqual(final_state.count(notes), 1)
+                final_state = final_state.replace("\n\n" + heading, "\n" + final["line"] + "\n\n" + heading)
+            else:
+                final_state += final["line"] + "\n"
+            self.journal("finalized", final_state, output=final)
             self.resume()
             self.pending((), ["T-01"] if stopped else [])
             self.proof()
@@ -1989,8 +2269,8 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
         sha = self.persist(review, record)
         ref = "#2 " + sha
         marker = "verification: review T-01 check #2 full-leaf " + sha
-        receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": "pav-check DONE", "notes": marker})
-        after = self.state.read_text().replace("verification check pending", "pav-check DONE")
+        receipt = self.result(ref, {"atomic-validation": "in-progress", "last_action": CHECK_DONE, "notes": marker})
+        after = self.state.read_text().replace("verification check pending", CHECK_DONE)
         after = after.replace("\n  branch:", "; " + marker + "\n  branch:")
         self.journal("check-result", after, result_sha256=receipt)
         self.resume()
@@ -2006,8 +2286,8 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
             self.gate("spawn-" + name)
             self.acknowledge(name)
             if name == "propose":
-                receipt = self.result(ref, {"last_action": "pav-propose done"}, proposal=[])
-                after = self.state.read_text().replace("pav-check DONE", "pav-propose done")
+                receipt = self.result(ref, {"last_action": PROPOSAL_DONE}, proposal=[])
+                after = self.state.read_text().replace(CHECK_DONE, PROPOSAL_DONE)
                 self.journal("propose", after, result_sha256=receipt)
                 self.resume()
         integration = "not-started" if approved else "complete"
@@ -2029,7 +2309,7 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
                                       sha256=digest(fix_data.encode()))]
         receipt = self.result(ref, {"atomic-validation": "complete", "last_action": "DoD verified"},
                               close=dict(reviewed_delta={"T-01": "reviewed"}, composite=returned))
-        after = self.state.read_text().replace("pav-propose done", "DoD verified")
+        after = self.state.read_text().replace(PROPOSAL_DONE, "DoD verified")
         after = after.replace("atomic-validation: in-progress", "atomic-validation: complete")
         self.journal("close", after, result_sha256=receipt)
         self.resume()
@@ -2434,6 +2714,199 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
             with self.subTest(boundary="spawn"):
                 self.gate("spawn-check", "stop", "repair-state")
                 self.assertNotIn(("spawn-check", None), self.calls)
+
+
+
+class WorkflowTests(RepairCase):
+    def read(self, path):
+        file = SCRIPTS.parent / path
+        self.assertTrue(file.is_file(), path)
+        return file.read_text()
+
+    def rule(self, suffix):
+        return self.read("rules/contract-repair" + suffix + ".md")
+
+    def includes(self, text, *tokens):
+        for token in tokens:
+            self.assertTrue(token in text, token)
+
+    def once(self, text, line):
+        self.assertEqual(text.splitlines().count(line), 1, line)
+
+    def test_split_sections(self):
+        main = self.rule("")
+        self.once(main, "description: Repair contract — bounded local repair after NEEDS WORK, escalation and ledger")
+        for suffix, title in (("-loop", "Repair loop"), ("-classification", "Classification"),
+                              ("-attempt", "Repair attempt"), ("-ledger", "Ledger"),
+                              ("-stop-classes", "Stop classes")):
+            self.once(self.rule(suffix), "## " + title)
+            self.includes(main, "contract-repair" + suffix)
+        for path in (SCRIPTS.parent / "rules").glob("contract-repair*.md"):
+            self.once(path.read_text(), "load: on-demand")
+            self.assertLessEqual(len(path.read_text().split()), 700, path)
+        self.once(self.rule("-classification"), "Classify conservatively: when you cannot show that a finding is local, use contract-divergence.")
+        self.once(self.rule("-attempt"), "Never edit a frozen test, the description, plan.md or another leaf; create new files only as new test files before any fix; never run git.")
+
+    def test_registry_drift_names_line(self):
+        self.fixture()
+        registries = self.invoke("version")["registries"]
+
+        def check(text):
+            for name, values in registries.items():
+                rows = [line for line in text.splitlines() if line.startswith(name + ": ")]
+                self.assertEqual(rows, [name + ": " + " | ".join(values)], name)
+
+        main = self.rule("")
+        check(main)
+        copy = self.repo / "changed.md"
+        copy.write_text(main.replace("Repair slots: local 1", "Repair slots: local 2"))
+        with self.assertRaisesRegex(AssertionError, "Repair slots"):
+            check(copy.read_text())
+
+    def test_tracked_audit_precedence(self):
+        loop = self.rule("-loop")
+        self.includes(loop, "takes precedence over", "context-packet:", "context-receipt:", "context-expansion:",
+                      "effort", "private", "outside `repairs/`", "before dispatch", "defer", "tracked state")
+        self.includes(self.read("workflows/atomic-validation-check.md"), "private", "context-receipt:")
+
+    def test_tracked_verdict_marker(self):
+        check = self.read("workflows/atomic-validation-check.md")
+        self.includes(check, "only the exact DM-8 marker", "finding summaries", "immutable review", "report")
+
+    def test_tracked_initial_done_order(self):
+        loop = self.rule("-loop")
+        self.includes(loop, "overrides", "4.3", "batch", "only `/atomic-validation-check`", "initial DONE",
+                      "check-result", "retired", "ordinary proposal and close")
+        self.assertLess(loop.index("check-result"), loop.index("retired"))
+        self.assertLess(loop.index("retired"), loop.index("ordinary proposal and close"))
+        self.includes(self.read("workflows/atomic-validation-check.md"), "initial DONE", "return after check")
+
+    def test_loop_lines(self):
+        loop = self.rule("-loop")
+        for line in """Scope: the repair loop applies only to a NEEDS WORK verdict of a leaf validated through /spec-run step 4.3, including fix-task leaves and composite children run in the stack, never to a composite integration verdict.
+Dependents: start no leaf that depends on the repaired leaf before its episode closes accepted or resolved-outside.
+End: when an episode closes with any terminal other than accepted or resolved-outside, stop the run with the step 4.3 NEEDS WORK stop and report the repair lines.
+Class B: an Arbiter answer without a citation is a class-B question; record it in ## Open Questions (batch), close the episode ineligible with detail intent-unresolved, and stop.
+Saving: if saving a repair record ends with conflict or link-failed, append no line, spawn nothing, and stop with repair-save-failed.
+Provider: a provider limit never leads to switching accounts, providers or models.
+Dry run: with --dry-run, report the repair policy as active, inactive with its cause, or invalid, and append no ledger line and save no record.
+Unlisted: any other helper refusal or failure stops the run with repair-state and leaves the episode open.
+repair <attempt_id> slot <slot> model <requested> resolved <resolved|none> actual unknown effort <key|none> outcome <outcome> progress <progress> review <#seq|none>
+repair <episode_id> closed <terminal> (<detail>)""".splitlines():
+            self.once(loop, line)
+
+    def test_loop_order_and_permissions(self):
+        loop = self.rule("-loop")
+        steps = [line for line in loop.splitlines() if line.partition(". ")[0].isdigit()]
+        self.assertEqual([line.split(". ")[0] for line in steps], list(map(str, range(15))))
+        for i, title in enumerate(("Resolve", "Pre-dispatch and packet", "Reserve", "Plan row and attempt record",
+                                   "Spawn", "RED", "GREEN", "Recheck"), 5):
+            self.assertIn(title, steps[i])
+
+        def step(i):
+            return loop[loop.index(steps[i]):loop.index(steps[i + 1])]
+
+        self.includes(step(0), "pending", "recover-bookkeeping", "check-policy", "version")
+        self.includes(step(1), "Repair policy active: on NEEDS WORK, write the classification draft per `contract-repair → ## Classification` before stopping.")
+        self.includes(step(6), "prepare-implementer", "--predecessor")
+        self.includes(step(9), "description path", "WORK_DIR", "branch", "contract path", "packet path",
+                      "spawn-implementer", "affirmative", "immediately", "dispatched", "- <key> | rejected-by-harness",
+                      'session.parameter: "absent"', "spawn-refused")
+        self.includes(step(10), "check --stage red", "continue-red")
+        self.includes(step(11), "check --stage green")
+        self.includes(step(12), "prepare-check", "spawn-check", "second", "review-required", "repair-state")
+
+    def test_tables(self):
+        ledger = self.rule("-ledger")
+        for table, names in (
+            ("Resume table", "none open classify reserve-local reserve-escalated cancel dispatched-pending red-checkpoint recheck finalize outcome close stop"),
+            ("Reserve-refusal table", "escalation-unauthorized escalation-identical model-unresolved effort-not-applied tree-changed context-answer-missing policy-invalid policy-changed slot-exhausted slot-order attempt-pending leaf-state ledger-invalid commits-invalid"),
+        ):
+            self.assertIn(table, ledger)
+            rows = ledger.split(table, 1)[1].strip().split("\n\n", 1)[0]
+            for name in names.split():
+                self.assertIn("`" + name + "`", rows)
+        stops = self.rule("-stop-classes")
+        for code, message in (
+            ('repair-policy-unknown', 'Unknown repair policy <value>. Use --repair-policy bounded-local or omit it.'),
+            ('repair-policy-invalid', 'Repair policy file <path> is invalid: <errors>. Correct it, move it aside, or set ORCHESTRAIL_REPAIR_POLICY=off, and resume.'),
+            ('repair-save-failed', 'Repair record <path> could not be saved (<result>). Inspect <task>/repairs/ and resume.'),
+            ('repair-ledger-invalid', 'Repair ledger of <leaf> is invalid: <reasons>. Restore the section or records and resume.'),
+            ('repair-dispatch-unknown', 'Repair attempt <attempt_id> may have been dispatched. Confirm with a repair-cancel line if it was not, and resume.'),
+            ('repair-permission-unavailable', 'Repair action <action> is unavailable for <leaf> (<reason>). Preserve the checkpoint and resume when the action is authorized and supported.'),
+            ('repair-worker-unknown', 'Worker for <attempt_id> may still write to <leaf>. Reconcile positive lifecycle evidence before resuming.'),
+            ('repair-policy-changed', 'Policy identity differs from the open episode <episode_id>. Restore the recorded policy or its recorded absence to continue.'),
+            ('repair-recovery-required', 'Leaf <leaf> has an unfinished repair checkpoint. Re-enable repair to reconcile it or use existing owner recovery.'),
+            ('repair-continuation-unknown', 'Delivery of the RED continuation for <attempt_id> is uncertain. Reconcile that delivery before proceeding.'),
+            ('repair-close-recovery-required', 'Canonical close effects for <attempt_id> cannot be established. Recover the bound original worker response to resume this repair route.'),
+            ('repair-reopen-required', 'Leaf <leaf> already used episode <episode_id>. Record a repair-reopen decision to allow a new episode.'),
+            ('repair-state', 'Repair helper <subcommand> refused for <leaf>: <exit code> <reasons>. The episode stays open; correct the cause named and resume.'),
+        ):
+            self.assertTrue(any(code in line and message in line for line in stops.splitlines()), code)
+
+    def test_worker(self):
+        self.fixture()
+        worker = self.read("workflows/atomic-execution-repair.md")
+        self.once(worker, "Invocation: /atomic-execution-repair <path-to-atomic-description> --contract <path>")
+        self.once(worker, "Called by: `/spec-run` (repair loop)")
+        fields = {line.partition(":")[0] for line in worker.split("---", 2)[1].splitlines()
+                  if line and not line.startswith(" ")}
+        expected = {"description", "phase", "step", "loads"}
+        if "called_by:" in self.read("workflows/atomic-execution-implement.md"):
+            expected.update(("reads", "writes", "called_by"))
+            self.once(worker, "called_by: [spec-run]")
+        self.assertEqual(fields, expected)
+        for line in """RED wait: report RED and wait only when this attempt wrote new test files; otherwise continue to the fix without a RED report.
+Status fields: keep atomic-tests, atomic-execution: complete and atomic-validation: failed unchanged.
+Infrastructure: a command that ends with launch-error, timeout, interrupted or signal is blocker infrastructure, and one without a known outcome is blocker evidence-gap; change no code to make it pass.
+Order: observe every reproduction before editing any allowed path.""".splitlines():
+            self.once(worker, line)
+        self.includes(worker, "## Guard", "## Reproduce", "## Fix", "tdd: repair red — ", "tdd: repair green — ",
+                      *self.invoke("version")["registries"]["Repair blockers"])
+        self.assertLess(worker.index("## Reproduce"), worker.index("## Fix"))
+        self.includes(worker.split("## Guard")[1].split("## Reproduce")[0], "contract-mismatch", "atomic-execution: complete",
+                      "atomic-validation: failed", "missing", "another leaf", "description.sha256")
+
+    def test_caller_sentences_and_handoffs(self):
+        for name, line in (
+            ('spec-run', 'Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates.'),
+            ('spec-run', 'For a non-child leaf on NEEDS WORK with an active repair policy on this sequential path, follow `contract-repair → ## Repair loop` before the stop below. Only its accepted or owner-resolved continuation skips that stop.'),
+            ('spec-run', 'Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits.'),
+            ('atomic-validation-check', 'Under `/spec-run` with an active repair policy (the spawn instruction says so), after the NEEDS WORK writes and before stopping, write the repair classification draft per `contract-repair → ## Classification`.'),
+            ('protocol-orchestration-escalation', '- A repair outcome classified stop by `contract-repair → ## Stop classes`.'),
+            ('contract-orchestration-state', 'Repair classification drafts are written by the Validator under `<task>/repairs/drafts/`; repair records and `## Repair Episodes` lines are written only by the Orchestrator.'),
+            ('contract-orchestration-roles', 'A repair attempt is a fresh Implementer running `/atomic-execution-repair` under `contract-repair → ## Repair attempt`.'),
+            ('contract-tdd-lifecycle', '**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`.'),
+            ('contract-phase-control', '`/spec-run --repair-policy bounded-local` defers the step 4.3 NEEDS WORK stop for the bounded repair loop of `contract-repair`; the stop applies when the loop ends without acceptance.'),
+            ('contract-state-progress', '`## Repair Episodes` — repair ledger lines, written only by `/spec-run`.'),
+        ):
+            with self.subTest(name=name, line=line):
+                folder = "workflows" if name in ("spec-run", "atomic-validation-check") else "rules"
+                self.once(self.read(f"{folder}/{name}.md"), line)
+        spec_run = self.read("workflows/spec-run.md")
+        self.includes(spec_run, """For a child use Sequential child handoff first. Otherwise, if the verdict is NEEDS WORK → the subtask does not close. Record the findings, leave the
+branch and commits intact, and **stop the run**: the stack is sequential and nothing above
+this subtask can be built on a failing base.""", "Never start N+1 before N is `reviewed`",
+                      "[--repair-policy bounded-local]", "concurrent", "no repair classification")
+        self.includes(spec_run.split("## Guard")[1].split("## Repository mode")[0], "repair-policy-unknown")
+        self.assertLess(spec_run.index("For a non-child leaf on NEEDS WORK"), spec_run.index("For a child use Sequential child handoff first."))
+        self.includes(spec_run.split("### Sequential child handoff")[1].split("### Integration checkpoints")[0],
+                      "repair", "episode", "merged", "accepted", "cleaned")
+        for name in ("atomic-validation-check", "atomic-validation-propose", "atomic-validation-close", "composite-validation"):
+            self.includes(self.read(f"workflows/{name}.md"), "repair", "delta", "Orchestrator")
+        self.includes(self.read("rules/contract-state-files.md"), "- `## Repair Episodes`")
+
+    def test_public_contract(self):
+        self.once(self.read(".gitignore"), "/.ai/tasks/*/*/repairs/")
+        self.includes(self.read("scripts/setup-new-project.sh"), ".ai/tasks/*/*/repairs/")
+        for name in ("USAGE", "PIPELINE", "SPEC-RUN-QUICKSTART"):
+            self.includes(self.read(f"docs/{name}.md"), "--repair-policy bounded-local", "ORCHESTRAIL_REPAIR_POLICY=off",
+                          "repair-policy.json", "/atomic-execution-repair", ".ai/tasks/*/*/repairs/",
+                          "No quality, token, cost or time effect of the repair policy has been measured.",
+                          "Comparison belongs to spec 012.")
+        self.includes(self.read("scripts/README.md"), "check-repair-episode.py")
+        for name in ("validate-contracts.sh", "sync.sh"):
+            self.assertNotIn("check-repair-episode", self.read("scripts/" + name))
 
 
 if __name__ == "__main__":

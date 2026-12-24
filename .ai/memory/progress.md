@@ -559,3 +559,5 @@ Six reviewed pull requests are ready for the integration gate.
 Verified one permanent branch per composite, journal recovery, scoped temporary cleanup and replay after historical pruning. The staging check exposed an obsolete deletion interface assertion. The corrected fixture also verifies refusal without evidence. Full validation passed 932 checks with two unavailable private patterns. Both offline reference histories matched.
 
 - **2026-12-21 — Reasoning effort policy passed validation.** Verified all 18 criteria, including protected baselines, inherited calls, grant recovery and qualification. No live effort or savings inferred.
+
+- **2026-12-24 — Bounded local repair passed validation.** Verified the optional sequential policy, independent recheck, frozen tests, dispatch limits and interruption recovery. Staged installation and offline golden checks passed. Reconciled the instruction suite readers with the existing migration baseline. No outstanding scope.

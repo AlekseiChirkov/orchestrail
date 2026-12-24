@@ -19,6 +19,8 @@ are covered by `/composite-validation`, not by `/atomic-execution-tests`.
 
 ## Interaction with existing mechanisms
 
+**Repair attempts.** A repair after NEEDS WORK keeps the frozen set and adds reproducing tests in new files before any fix; see `contract-repair → ## Repair attempt`.
+
 **Flow tiers.** `flow: full` runs `/atomic-execution-tests` per leaf. `flow: quick` has no T-XX subtasks,
 so it runs the TDD step inline against `## Contract (quick) → ### Acceptance Criteria` —
 see `contract-quick-execution → ## The quick path — what changes`. The gate and the RED definition are identical in both

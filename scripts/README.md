@@ -478,6 +478,98 @@ From `tests/golden/cases/composite/reference/spec-run/tracked/`, copy `case.json
 over the composite case metadata, `history.json` over the parent history and
 `state.md` over the task state in the parent overlay. Copy both documents from
 `tests/expected/composite/spec-run/tracked/` into their parent directory in that
-checkout. Run the [offline reference commands](../docs/GOLDEN-RUNS.md) with
+checkout. Run the offline reference commands from the operating manual linked
+in the `golden-eval.py` table row above with
 `--case composite --workflow spec-run`. The original checkout exercises the
 legacy history with the same product changes.
+
+## Sequential repair
+
+Run `python3 -I scripts/check-repair-episode.py` for the isolated offline suite. The read-only helper prints one JSON line. Supply absolute work and task paths, the live harness and either the checked policy path or explicit absence. Check exit status and ok before acting.
+
+```text
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" version
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" check-policy --policy FILE [--harness claude|codex]
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" status   --work W --task T --leaf L [--policy FILE | --no-policy] --harness H
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" status   --work W --task T --leaf L --recovery-only
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" pending --task T
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" recover-bookkeeping --work W --task T --leaf L
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" finalize --work W --task T --episode E
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" next-action --work W --task T --leaf L --event EVENT.json
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" open     --work W --task T --leaf L --review R [--policy FILE | --no-policy]
+                      [--initial-verdict FILE]
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" classify --work W --task T --episode E --review R --draft D
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" reserve  --work W --task T --episode E --slot local|escalated --harness H
+                      [--policy FILE | --no-policy] --model MODEL.json [--local-model LOCAL.json]
+                      [--effort DECISION.json] [--context-answers A.json] [--packet-digest D]
+                      [--task-contract-hash H]
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" dispatch --work W --task T --attempt A [--worker-ref ID]
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" check    --work W --task T --attempt A --stage red|green
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" outcome  --work W --task T --attempt A [--worker reported|blocked|lost|provider-stopped]
+                      [--blocker CODE] [--review R | --recheck-unrecorded] [--policy FILE | --no-policy] --harness H
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" cancel   --work W --task T --attempt A --reason spawn-refused|provider-limit|owner-confirmed-undispatched|permission-denied
+python3 -I "$ORCHESTRAIL_HOME/scripts/repair-episode.py" close    --work W --task T --episode E [--terminal CODE --detail CODE]
+```
+
+### Admission and restart
+
+Only the sequential Orchestrator writes receipts, commits or advances state. Before choosing a leaf inspect all task evidence with `pending`, including reviewed leaves. Route unresolved `composite_stops` to the existing integration stop first. Multiple pending leaves stop with `repair-state`. For one pending leaf use its recorded repository. Inactive policy with unfinished, invalid or unavailable evidence stops with `repair-recovery-required` without mutation or dispatch. For tasks without evidence retain ordinary preflight. Dry runs probe only version and applicable policy validation.
+
+Keep every preflight and ownership gate. Only a single repository tracking task files can use the following cleanliness exception. Before mutations run `recover-bookkeeping` read-only against the pinned leaf and candidate. After authorization repeat the proof, verify branch, worktree and HEAD, and apply only the remaining `pending_writes` in order. Match the before digest before replacing, verify after, skip a matching completed transition. Never move HEAD or clean unrelated changes. Dirty product files and unprovable state fail ordinary preflight. In multi-repository mode require every repository clean. Reconcile a prospective check and any prepared opening before asking `status`. A finalized dirty transition can finish its bookkeeping once without reopening work.
+
+For each `next-action` use canonical JSON with schema_version 1, action, attempt_id (prospective for prepare-implementer, null only for inactive-resume), permission (allowed, denied or unknown), ownership (not-started, live, ended or unknown), delivery (not-sent, acknowledged, unknown or null when irrelevant), worker_ref (matched identity or null). Require positive harness evidence for each observation. Honor stop and wait without effects. Record authorizes only the missing acknowledgement. Permit at prepare authorizes only preparation. Repeat the armed gate immediately before the exact external action. Never poll or replace an uncertain worker. Recover-dispatch can restore a missing dispatch only on a matching positive acknowledgement. Use normal owner authorization throughout.
+
+### Tracked handoff precedence
+
+During active tracked repair these instructions override the ordinary packet notes, receipt, effort and batch writes. Preserve normal capability, resolution, guard, publication and review checks. Before dispatch durably save the exact packet outcome and ancillary effort audit copies in the private recovery directory under `<git-dir>/orchestrail-review-recovery/`, outside the scanned `repairs/` tree. Bind the candidate, role, attempt or prospective episode, and digests in the private evidence. Return worker read receipts and expansions separately for the same storage. Reconcile those records before retrying. The keyed Implementer decision and rejection lines follow the journal procedure below immediately. They cannot be deferred or supplied by a private copy alone. Never insert extra notes or audit sections into a journaled preimage or postimage. Append deferred entries once through the ordinary authorized writer only after the tracked transaction is fully reconciled and no recovery proof still needs those bytes.
+
+Override the combined validation batch at initial dispatch. Run only the check step. The tracked verdict notes contain just the exact verification marker. Keep findings in the original report and published review. After initial DONE apply check-result and persist retirement before starting the ordinary proposal and close steps. A repair recheck instead uses the accepted finalization gates below.
+
+### Durable evidence
+
+Under the task's private `repairs/` directory save canonical sorted compact UTF-8 JSON with one trailing LF. Hash exact bytes as `sha256:<lowercase hex>`. Create parents and use `checkpoint_save TMP FINAL no`. Accept saved or byte-identical duplicate before the corresponding line only. On conflict or link failure stop with repair-save-failed. Keep evidence and orphan records. Never reuse their numbers. Append exact helper lines under the protected Repair Episodes heading, creating it after the last existing section when first needed.
+
+Save classification, reservation and outcome record objects to `classifications/E.C<n>.json`, `contracts/A.json` and `outcomes/A.json` respectively. E is the episode ID and A the attempt ID. For missing context pass a list of finding, question, answer and source objects in `context/A.json`, replaceable only before reservation. For effort use an immutable temporary resolver envelope outside the numbered directory with schema_version 1, exact request, decision and key. On successful reservation save those same bytes to `effort/A.json` before the contract. Record requested and resolved identities with unknown actual model. Preserve existing decision bindings.
+
+For tracked files journal each replacement first in `bookkeeping/L/N.json` with positive contiguous sequence per leaf L. Store schema_version 1, leaf_id, episode_id, attempt_id (null before reservation), branch, head, worktree_id (digest of physical worktree path bytes), task-relative path, source, before_sha256, after_sha256 and after_base64 (padded standard base64 of exact replacement bytes). Verify the authorized source reproduces the after bytes from the exact before bytes. During an authorized live stage apply only that checked change. Recovery always requires the separate clean-tree proof.
+
+| Source kind | Fields in addition to kind |
+|---|---|
+| check-init | commit, the exact current implementation commit entry if it is the sole verified pending append, otherwise null |
+| opening | verdict, the bound initial verdict object, and output, the exact open response |
+| classified, reserved, dispatched, cancelled, outcome, closed, finalized | output, the exact successful helper response for that line. Obtain closed from close even when a preceding result previews it. |
+| effort-decision | prospective (next attempt ID), envelope (exact keyed request and decision), envelope_sha256 (digest of canonical envelope bytes). The outer attempt_id remains null. |
+| effort-rejected | key and contract_sha256 of the currently reserved attempt, with the outer attempt_id set to that attempt |
+| plan-done | phase (`reserved` or `recheck`), contract_sha256 and commit (null after reservation, exact pending HEAD entry before recheck). Change only the bound leaf Status cell from blocked to done before saving the attempt or preparing the independent check. |
+| worker-red, worker-green | worker_ref, contract_sha256, check (whole successful stage response), leaf_delta and sent_sha256 |
+| green-no-fix | commit (current test HEAD) and sent_sha256, only for coverage-only continuation with no recorded red notes and no fix |
+| check-result, propose, close, reviewed, composite, composite-description, composite-fixes, composite-plan | result_sha256 of the bound phase response |
+
+### Tracked effort and reservation
+
+After prepare-implementer permits admission, use the next Implementer key for this leaf. Save the pre-reservation effort-decision intent with the exact resolver envelope. Create `## Effort Decisions` at the end of the task state if absent. Append only the canonical decision line, preserving all earlier rows and audit suffixes. Reconcile that write before passing the same bytes to reserve. Preserve a stop decision and stop without reserving. On success save the original envelope in `effort/A.json`, save the contract, then journal reserved against the exact decision postimage. Never substitute another request yielding similar output or drop the effort argument on resume.
+
+Only a confirmed refusal of a requested effort parameter before worker creation authorizes effort-rejected. Append the one matching rejection line, preserve its binding and cancel with spawn-refused. Never reuse that reservation or key. A permitted retry requires fresh preparation for the next attempt. Keep the same harness and model. Set session parameter to absent with null parameter_name and values. Preserve a distinct prior baseline_resolved as retry_floor and recheck minima, policy and escalation. An unknown response requires dispatch reconciliation.
+
+When plan-done changed a tracked plan after reservation, include that exact verified plan change with the first authorized worker commit. Verify its previous and committed bytes against the journal on recovery. A different status change or sibling edit invalidates the proof.
+
+### Implementer checkpoints
+
+Save dispatch only after a positive start acknowledgement. On RED run check first and verify the same worker and contract. The red leaf_delta has only notes, an ordered list of one reproduction note per finding. On GREEN use notes, last_action and target_files as in the repair workflow. Include red observations before green only when no RED report preceded it. Keep target paths unique in original, new tests, stage_paths order. Join appended notes with semicolon and space. No stage violation permits a commit. For a clean stage commit only its stage_paths plus separately authorized bookkeeping, record the full SHA and subject in the leaf, and never mix Git with another step's writes. A sole nothing-to-stage on GREEN skips the fix commit. A passing coverage addition still needs independent recheck after its test commit.
+
+After committing RED check permission, then save `continuations/A.intent.json` with schema_version 1, attempt_id, worker_ref and test_commit. Require continue-red permission for that exact live waiting worker. Send once. After acknowledged delivery save `continuations/A.sent.json` with schema_version 1 and intent_sha256. Bind its file digest as sent_sha256 only for continued GREEN, otherwise use null. Restore a missing sent receipt only from positive delivery evidence. Unknown delivery stops. Denial preserves the commit and checkpoint.
+
+For a failed stage use outcome with worker reported. Use blocked with its blocker code, lost for confirmed end without response, or provider-stopped for a confirmed provider limit. Never recheck a worker still able to write. On recovery preserve foreign commits or untracked leftovers and stop. A confirmed lost worker with qualifying commits still requires independent recheck. With no commit and unchanged tree record loss. A clean GREEN with no commits reports no change.
+
+### Validator checkpoints and close
+
+Use `validation/A.phase.N.intent.json` and dispatch, result and applied siblings in place of intent. Start each phase at 1. Reuse a proven unlaunched intent. Never duplicate a started check. Replacement proposal or close requires confirmed termination, reconciliation and the next sequence. All envelopes carry schema_version 1.
+
+- Intent binds attempt_id, phase (check, propose or close), seq, branch, worktree_id, head and review (`#<seq> sha256:<hex>` of the answered review or accepted recheck).
+- Immediately after acknowledgement save dispatch with intent_sha256 and worker_ref. Require the matching original terminal response and confirmed end before saving result with dispatch_sha256, review, leaf_delta, proposal and close. Keep irrelevant fields null. A marker or independent review file alone cannot reconstruct a result.
+- For initial tracked validation use prospective E in filenames and episode_id instead of attempt_id. Intent review is null. After the ordinary guard journal check-init before any checks. Set validation in-progress, include verification check pending on rerun and clear only an existing verification check blocker. Never double-initialize. Use the same initialization after the recheck intent and guard before spawn-check.
+- For initial NEEDS WORK with published review, pass schema_version 1, leaf_id, branch, worktree_id, head, review, verdict_delta (exact leaf_delta), validator_ref (result digest) and initialization_sha256 (initializer file digest) to open. Journal the failure, verification notes and opening line together against the exact initialized state. Otherwise apply check-result and save the prospective check's retired sibling with result_sha256 and applied_sha256 (terminal state after digest). DONE proceeds normally. A blocker or unusable review keeps the existing stop. Only a newly authorized rerun can advance the retired sequence.
+- For recheck provide only ordinary independent inputs, frozen tests, candidate diff and answered review. Exclude Implementer reports, reasoning, transcript and model overrides. Apply check-result before outcome. Supply the immutable review when published. Preserve blocked verification evidence. A confirmed end without record or blocker uses `--recheck-unrecorded`. Never recursively retry.
+- After acceptance apply the proposal result and canonical completion marker before preparing close. For no proposals return an empty list. Otherwise return one section-append operation with section `## Improvement Proposals (<leaf>)` and lines grouped under Do Now, Do Later and Optional third-level headings, using None for empty groups. The leaf delta contains last_action and, for nonempty deferred groups, notes with one exact summary per group in order, for example `Do Later: Expand examples.; Optional: Document alternatives.`. Journal the append, mirrored summaries and marker in one propose replacement. Verify all effects on resume before close. Bind the same accepted review. Close returns the completed leaf delta and a close object with reviewed_delta mapping the leaf to reviewed, plus composite or null. Apply close then reviewed once.
+- A full composite return contains id, integration-validation, rollup, blocker, notes, children, description, plan_status, fixes and issues. For a failed integration whose recorded parent block lacks children, the compact return contains only `id` and `"integration-validation": "failed"` and requires `composite-stop`. Preserve existing membership checks against projected closed leaf and unchanged siblings. Apply composite state and any approved issues, then verified fix descriptions (id, title, description, sha256), parent description, sibling blocks and plan through their respective effects. Keep normal approval gates. Never repeat integration on resume.
+- After verifying effects save the close applied sibling with result_sha256, task_state_sha256, plan_sha256, release (ready or composite-stop) and composite_id (the parent ID when present). Without a parent, the result uses `"composite": null` inside `close`, and the applied receipt uses `"composite_id": "none"` and `"release": "ready"`. Require finalize to validate the exact result against current files. Append its line before release. Preserve composite-stop until the existing composite route resolves it.

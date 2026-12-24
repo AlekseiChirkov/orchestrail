@@ -1,3 +1,9 @@
+---
+status: done
+completed_task: 019-local-repair-and-escalation
+completed_at: 2026-12-24
+---
+
 # 019. Bounded local repair after NEEDS WORK and explicit escalation
 
 This revision defines repair for the sequential `/spec-run` path. Archived designs
@@ -698,7 +704,7 @@ spec 013 `loads:` metadata and rule limits follow C-4 and C-7. "THE helper" is
   `.ai/tasks/*/*/repairs/`.
 - **REQ-68 Frozen validator.** THE delivered change SHALL leave every check expression of
   `scripts/validate-contracts.sh` and every file under `tests/` byte-identical except for four
-  reviewed SHA-256 values for `scripts/setup-new-project.sh` in
+  reviewed SHA-256 values for `scripts/setup-new-project.sh` and three for `workflows/spec-run.md` in
   `tests/fixtures/validator-runtime/source_guard_exceptions.json` and the corresponding
   manifest SHA-256 in its sibling `source_guard.py`. Preserve all classifications, counts,
   assertions and call sites. The full
@@ -2128,6 +2134,9 @@ markers added by C-4, C-6 and C-7 in an explicit expected-additions table. Add t
 one exact `atomic-execution-repair` entry to the installed workflow set and compare
 its bytes as for existing workflows. Removing or changing an old protected line,
 adding an undeclared skill, or adding any unlisted protected marker still fails.
+Also reconcile the RuleSourceMigration and MigrationEvidenceContract readers
+with the exact post-baseline effort, decomposition and composite changes already
+present in the parent. Retain negative controls for additional drift.
 Keep `scripts/validate-contracts.sh`, all `tests/` files except the REQ-68 digest updates, the migration audit and
 the migration baseline fixture byte-identical.
 
@@ -2355,7 +2364,7 @@ All criteria are invariants unless explicitly marked. Helper cases run on fixtur
   and `called_by` naming `spec-run`. Without it, only the four keys including `loads` are emitted. In
   both modes the `Called by:` line begins with the backticked `/spec-run`.
 - **AC-32** (REQ-68, REQ-69, REQ-71) — Given the delivered tree, `bash scripts/validate-contracts.sh`
-  and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` except the five exact digest substitutions of REQ-68 and no
+  and `python3 -I tests/golden-runs.py` finish with zero failures, no file under `tests/` except the eight exact digest substitutions of REQ-68 and no
   byte of the validator differs from the parent revision, and a staged deployment discovers `rule-contract-repair` and
   `atomic-execution-repair` through the canonical source inventory. The existing instruction-lint
   and deployment suites finish with exit 0.
@@ -2715,10 +2724,15 @@ DM-1 (disable, resume, preserved evidence); G8 — REQ-05, REQ-74 (no invented e
 
 ## Decisions
 
+- 2026-12-24 — Reconciled the C-12 reader locations with the shipped parent. The audit and migration fixture remain unchanged.
 - 2026-12-23 — The owner authorized only checksum maintenance for REQ-68.
   Adding REQ-67 alone to the clean integration tree invalidated the dependency checks at
   `scripts/validate-contracts.sh:2884,2897,2910` and `tests/state-tool.py:5482`.
-  Review their executable paths and arguments before updating the five digests.
+  The initial approval covered four setup references and the manifest digest.
+- 2026-12-24 — The owner directed correction of the remaining checksum conflict.
+  REQ-64 also changes the dependency of `tests/model-workflow.py:133,159` and
+  `tests/golden-runs.py:6048`. Review all seven call sites and update only their
+  dependency hashes and the manifest digest. Keep all executable arguments intact.
   Require the guard to reject an altered dependency after the change.
 
 N/A — auto mode; every resolution is recorded under Assumptions.

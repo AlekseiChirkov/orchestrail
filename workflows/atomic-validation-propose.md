@@ -5,6 +5,7 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-repair.md
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
     - path: rules/contract-execution-control.md
@@ -48,6 +49,10 @@ Parent task directory = one level above.
 Load the `bootstrap-atomic-validation` rule (`## Context Bootstrap`) before code reads or writes, including standalone invocation.
 
 ---
+
+Only on the active repair finalization handoff, return existing canonical results first and supply all state, proposal, plan and composite effects as deltas to the Orchestrator. Make no shared writes. Preserve standalone behavior.
+
+For tracked repair return the completion marker in leaf_delta and an empty proposal list when there are no items. Otherwise send one `section-append` for this leaf's Improvement Proposals with the three headings below in order. Keep each item on its own line without semicolons. Mirror each nonempty Do Later and Optional group as one notes entry with its heading, colon, space and items joined by spaces. Separate entries with semicolon and space. Return no other notes. Preserve prior decisions and stop for reconciliation if an existing item requires a rewrite.
 
 ## Guard
 

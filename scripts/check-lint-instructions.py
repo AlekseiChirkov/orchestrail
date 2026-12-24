@@ -1226,11 +1226,22 @@ class InstructionMetadataTests(unittest.TestCase):
         }, result.stdout)
 
 
+    POST_MIGRATION_RULES = (
+        "contract-effort-inputs", "contract-effort-records", "contract-effort-resolver", "contract-effort-recovery",
+        "contract-decomposition-topology", "contract-decomposition-coverage",
+        "protocol-decomposition-boundaries", "protocol-decomposition-verification",
+    )
+    REPAIR_RULES = (
+        "contract-repair", "contract-repair-loop", "contract-repair-classification",
+        "contract-repair-attempt", "contract-repair-ledger", "contract-repair-stop-classes",
+    )
+
     def test_delivered_rule_metadata_preserves_rule_names_and_load_policy(self) -> None:
         split_targets = {name for targets in TIER_RULE_TARGETS.values() for name in targets}
         rules = {
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
+                *self.POST_MIGRATION_RULES, *self.REPAIR_RULES,
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
@@ -1256,6 +1267,7 @@ class InstructionMetadataTests(unittest.TestCase):
         phases = {phase: dict.fromkeys(names, '"-"') for phase, names in UNCHANGED_WORKFLOWS.items()}
         for _, new, phase, step, _ in COMMANDS:
             phases.setdefault(phase, {})[new] = step
+        phases["atomic-execution"]["atomic-execution-repair"] = "4"
         self.assertCountEqual(
             [path.stem for path in (SOURCE / "workflows").glob("*.md")],
             [name for workflows in phases.values() for name in workflows],
@@ -1958,6 +1970,8 @@ class RuleSourceMigration(unittest.TestCase):
             "contract-delta-operations", "contract-delta-policy", "contract-delivery", "contract-delivery-recovery",
             "contract-verification", CODEGRAPH_RULE, "contract-git-finalization-evidence",
         }
+        native_rules.update(InstructionMetadataTests.POST_MIGRATION_RULES)
+        native_rules.update(InstructionMetadataTests.REPAIR_RULES)
         self.assertTrue(renamed_rules.isdisjoint(native_rules), sorted(renamed_rules & native_rules))
         self.assertEqual({path.stem for path in (SOURCE / "rules").glob("*.md")}, renamed_rules | native_rules)
         self.assertIn({"kind": "file", "old": str(PIPELINE), "new": [str(PUBLIC_PIPELINE)]}, rows)
@@ -2072,8 +2086,24 @@ class RuleSourceMigration(unittest.TestCase):
         path = source("contract-state-files")
         self.assertTrue((SOURCE / path).is_file(), "The protected sections contract has not moved")
         rows = name_map()["rows"]
-        self.assertEqual(normalized(original_section(source(STATE_RULE), PROTECTED), rows),
-                         section(current(path), PROTECTED))
+        old_body = normalized(original_section(source(STATE_RULE), PROTECTED), rows)
+        # Reconstruct the tracked effort, composite and branch-model extensions from the audited text.
+        design = "- `## Solution Design` (Invariants, Off-limits, Acceptance Criteria, Decision, Scope)"
+        flow = "  - `flow:` — the tier selector (`quick` | `full`) set during Discovery"
+        bindings = "- `## Effort Bindings` — append-only."
+        extensions = (
+            (design, design + "\n- `## Effort Inputs` — provider blocks.\n- `## Effort Decisions` — append-only.\n" + bindings),
+            ("  orchestrated leaf blocks", "  orchestrated leaf and composite blocks, `validated_tip:`, "
+             "`restack_delivery:`, `merge_commit:`, `merge_base:`, `tdd: command` and dated restack notes"),
+            (flow, flow + ", and `branch_model:` once selected"),
+            (bindings, bindings + "\n- `## Repair Episodes`"),
+        )
+        for before, after in extensions:
+            self.assertEqual(old_body.splitlines().count(before), 1, before)
+            self.assertNotIn(after, old_body)
+            old_body = old_body.replace(before + "\n", after + "\n")
+            self.assertEqual(old_body.count(after), 1)
+        self.assertEqual(old_body, section(current(path), PROTECTED))
 
         def protected_lines(texts: list[str]) -> Counter[str]:
             return Counter(line for text in texts for line in normalized(text, rows).splitlines()
@@ -2085,7 +2115,61 @@ class RuleSourceMigration(unittest.TestCase):
         delivered += list(SOURCE.glob("harness/*/always-on.md")) + [SOURCE / PUBLIC_PIPELINE]
         baseline_lines = migration_baseline()["protected_lines"]
         expected_lines = protected_lines(["\n".join(lines) for lines in baseline_lines.values()])
+        # The Git commit rule now covers the original no-RED case in its scope paragraph.
+        prior_commit = "When the test-level gate returned `none` (`atomic-tests: n-a`) there is no RED commit — the"
+        self.assertEqual(expected_lines[prior_commit], 1)
+        del expected_lines[prior_commit]
+        post_migration = {
+            "rules/protocol-decomposition-verification.md": (
+                'Exit 0 continues. Exit 1 **stop** and report violations by responsible step below.',
+                'Exit 2 **stop** with diagnostic. Route invalid specification/state metadata to',
+                'and linked invariant text and ordinal. On conflict **stop** before writing',
+                'match. Duplicates or conflicts **stop** with a reconciliation blocker.',
+            ),
+            "rules/contract-git-commits.md": (
+                'Use `fix:` for fixes or another matching type. Keep meaningful steps separate. Scopes name domain features or modules, never a subtask, spec, or task identifier. For justified `atomic-tests: n-a` make one implementation commit. Commit pinned tests first.',
+            ),
+            "rules/contract-model-reasoning.md": (
+                '6. On stop, **stop**: "Effort decision <key> stopped the spawn: <reasons>.',
+            ),
+            "workflows/composite-validation.md": (
+                'On failure **stop** with the failed evidence. Skip ordinary reuse, close and fix',
+            ),
+            "workflows/restack.md": (
+                'On failure **stop** and identify the merge, setting or missing proof. Preserve refs,',
+                'On absent, stale or failed verification **stop** with `replay-verification-required`,',
+                'recheck immediately before each push. If any ready PR would change base, **stop**',
+            ),
+            "workflows/spec-run.md": (
+                'If declined or unavailable, **stop**, report pending verification and leave all refs',
+                'On failure or movement **stop**, report the evidence and keep the old remote generation.',
+                'from that receipt **stop** with `replay-publication-not-authorized`. Otherwise direct',
+                '**stop**: "Composite journal missing for <task>; inspect the composite branches before resuming."',
+                'Before branch creation resolve `scripts/composite_stack.py` function `resolve_stack(plan, state, multi_repo=...)` with the full plan and state texts. For an empty list or a child missing its plan row or leaf block, **stop**: "Composite <id> has no runnable children. Re-run /discovery-decompose."',
+                '| `stop-merge-in-progress` | **stop**: "A merge is in progress on <composite-branch>; abort or finish it, then resume." |',
+                '| `stop-mismatch` | **stop**: "Recorded state of <ref> does not match the repository; inspect it before resuming." |',
+                'On a child branch, commit `test:` before the implementation commit for `red` and `pinned`, make one implementation commit for `n-a`, and keep the `pre-TDD task, TDD step skipped` note for a legacy in-progress block.',
+                "Stop the run when a child's atomic validation returns NEEDS WORK, its `/atomic-execution-tests` reports `atomic-tests: failed`, or the child is blocked.",
+            ),
+        }
+        for relative, lines in post_migration.items():
+            markers = protected_lines(list(lines))
+            self.assertEqual(sum(markers.values()), len(lines))
+            self.assertFalse(markers - protected_lines([current(relative)]), relative)
+            expected_lines.update(markers)
+        additions = {
+            "workflows/atomic-execution-repair.md": (
+                "Status fields: keep atomic-tests, atomic-execution: complete and atomic-validation: failed unchanged.",
+                'If `tdd: repair green — <attempt_id>` already exists, **stop**: "Repair attempt <attempt_id> already completed."',
+            ),
+        }
         actual_lines = protected_lines([current(path) for path in delivered])
+        for relative, lines in additions.items():
+            markers = protected_lines(list(lines))
+            self.assertEqual(sum(markers.values()), len(lines))
+            self.assertEqual(protected_lines([current(relative)]) if (SOURCE / relative).exists() else Counter(),
+                             markers, relative)
+            actual_lines.subtract(markers)
         retired_lines = protected_lines(["\n".join(baseline_lines["workflows/phase-pipeline.md"])])
         self.assertEqual(sum(retired_lines.values()), 3)
         self.assertFalse(retired_lines - protected_lines([retired_workflow_source()]))
@@ -2100,6 +2184,10 @@ class RuleSourceMigration(unittest.TestCase):
         self.assertFalse(expected_lines - actual_lines, f"Changed protected lines: {expected_lines - actual_lines}")
         if any(row["kind"] == "workflow" for row in rows):
             preflight = section(current("workflows/spec-run.md"), "## Guard")
+            self.assertEqual(protected_lines([preflight]), Counter({
+                '**stop**: "spec-run requires capability <key> (declared: <yes|no|unknown|absent>; '
+                'session tool: <available|unavailable|unpermitted>). <next-step>"': 1,
+            }))
             load_contract = (
                 "Condition feature leaf.atomic-tests: status values for `atomic-tests` | `absent`\n"
                 'Unavailable mandatory target: **stop**: "Required instruction <name> is unavailable. '
@@ -2444,6 +2532,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
 
     def test_isolated_export_installation_matches_all_resolved_sources(self) -> None:
         commands = {new for _, new, *_ in COMMANDS} | {name for names in UNCHANGED_WORKFLOWS.values() for name in names}
+        commands.add("atomic-execution-repair")
         paths = {name: source(name, "workflows") for name in commands}
         for directory, prefix in (("rules", "rule-"), ("principles", "principle-"),
                                   ("rules/reference", "ref-")):
@@ -2823,6 +2912,8 @@ class MigrationEvidenceContract(unittest.TestCase):
         return rows[2:]
 
     def test_migrated_sections_name_current_readers_and_evidence(self) -> None:
+        self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),
+                         "1bd28cb79501c71929193b200484bd267edc464a16a0c2ea11b398a73ff92489")
         rows = self.table("", 8)
         readers = self.table("## Rule consumers", 2)
         targets = {row[3] for row in rows}
@@ -2835,6 +2926,22 @@ class MigrationEvidenceContract(unittest.TestCase):
         retired_path = source(RETIRED_WORKFLOW_RENAME["new"][0], "workflows").as_posix()
         self.assertNotIn(retired_path, guidance)
         historical_source = retired_workflow_source()
+        # Keep the historical map exact and verify each subsequent change against its original side.
+        removed = {
+            "rules/contract-git-flow.md": ("docs/PIPELINE.md",),
+            "rules/contract-orchestration.md": ("rules/contract-git-branches.md", "rules/contract-state-progress.md"),
+            "rules/contract-state-files.md": ("docs/MODEL-CATALOG.md",),
+            "rules/contract-tdd.md": ("rules/contract-git-branches.md",),
+        }
+        repair = ("workflows/atomic-execution-repair.md",)
+        added = {
+            "rules/contract-git-flow.md": ("rules/contract-git-enforcement.md",),
+            "rules/contract-model-selection.md": (".ai/memory/architecture.md",),
+            "rules/bootstrap-atomic-execution.md": repair,
+            "rules/contract-tdd-tests.md": repair,
+            "rules/protocol-orchestration-escalation.md": repair,
+        }
+        self.assertTrue(set(removed) | set(added) <= {target.strip("`") for target in targets})
         for target, consumers in readers:
             path = target.strip("`")
             stem = re.escape(Path(path).stem)
@@ -2845,7 +2952,14 @@ class MigrationEvidenceContract(unittest.TestCase):
                 self.assertTrue(expected, target)
                 if citation.search(historical_source):
                     expected.append(retired_path)
-                self.assertCountEqual(re.findall(r"`([^`]+)`", consumers), expected)
+                audited = re.findall(r"`([^`]+)`", consumers)
+                for previous in removed.get(path, ()):
+                    self.assertEqual(audited.count(previous), 1)
+                    audited.remove(previous)
+                for new in added.get(path, ()):
+                    self.assertNotIn(new, audited)
+                    audited.append(new)
+                self.assertCountEqual(audited, expected)
 
         topics = set()
         for old, title, digest, target, heading, consumers, evidence, verdict in rows:
@@ -2873,7 +2987,15 @@ class MigrationEvidenceContract(unittest.TestCase):
         audited_changes = [(key.strip("`"), requirement) for key, _, _, requirement, _ in rows]
         self.assertEqual(audited_changes.count(task_naming), 1,
                          "The migration audit must account for task directory naming exactly once")
-        self.assertCountEqual(audited_changes,
+        safety = ("SAFETY: branch deletion needs owner approval, and no rule file names a spec by number", "REQ-32")
+        self.assertNotIn(safety, audited_changes)
+        extension, = [entry for entry in amendment["contract_changes"]
+                      if (entry["key"], entry["requirement"]) == safety]
+        self.assertEqual(extension["target"], "result")
+        self.assertIn("a verified temporary child-branch exception is planned", extension["before"])
+        self.assertIn("owner approval required unless verified child cleanup or Finalization applies", extension["after"])
+        self.assertIn(extension["after"], current("scripts/validate-contracts.sh"))
+        self.assertCountEqual(audited_changes + [safety],
                               [(entry["key"], entry["requirement"]) for entry in amendment["contract_changes"]])
         naming_entry, = [entry for entry in amendment["contract_changes"]
                          if (entry["key"], entry["requirement"]) == task_naming]

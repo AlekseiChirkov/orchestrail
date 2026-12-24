@@ -1743,3 +1743,11 @@ other policies fixed. Describe the single difference in `strategy_details` and
 retain evidence of the policy actually used in each arm. The field does not
 switch policies. An advisory `promote` verdict still requires a separate owner
 decision and specification before changing production policy.
+
+## Optional sequential repair
+
+Add `--repair-policy bounded-local` to `/spec-run` to let a fresh Implementer run `/atomic-execution-repair` after a sequential leaf receives NEEDS WORK. Without the flag the run stops as usual. By default one local attempt is available. Only an explicit owner policy in `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/repair-policy.json` can authorize escalation. Independent validation must accept the change before dependent work can continue.
+
+Use `ORCHESTRAIL_REPAIR_POLICY=off` to disable new attempts. Resume unfinished work with the original policy and preserve the ledger and private evidence. For tracked knowledge ignore `.ai/tasks/*/*/repairs/`. Use `--dry-run` to inspect the policy without opening an episode.
+
+No quality, token, cost or time effect of the repair policy has been measured. Comparison belongs to spec 012.

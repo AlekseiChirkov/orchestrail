@@ -333,7 +333,7 @@
       "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
       "scripts/setup-all-repos.sh": "a4b6e50851da6d29aa3bd49467b475c9c5df2ec87443f42cc588205948e5a634",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     }
@@ -349,7 +349,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     }
@@ -364,7 +364,7 @@
     "reason": "The relocated fixture iterates over a fixed list of setup scripts.",
     "dependencies": {
       "scripts/setup-all-repos.sh": "a4b6e50851da6d29aa3bd49467b475c9c5df2ec87443f42cc588205948e5a634",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a"
     }
   },
@@ -3630,7 +3630,7 @@
       "workflows/atomic-execution.md": "b1e6b644c131039e73cbab259eea2e974df81743d468987e2f274f52f835a3f5",
       "workflows/discovery-select-model.md": "517a92532c2d698980983991b650fad57929be50a5d40c655975c6eb0dc16906",
       "workflows/execution-execute.md": "9712b169321cd172a5ed8ebaea3e71378c044a970de14c5ff70f90d8e2379895",
-      "workflows/spec-run.md": "0800c2d94276cbde5673e5286074041a57c6d94e59dcd860573b102fcb1dddb3"
+      "workflows/spec-run.md": "d78df1e8b69b0b9fb969ac372aeb31d0fc607b9e9ae928ad0296603026a58af0"
     }
   },
   {
@@ -3652,7 +3652,7 @@
       "workflows/atomic-execution.md": "b1e6b644c131039e73cbab259eea2e974df81743d468987e2f274f52f835a3f5",
       "workflows/discovery-select-model.md": "517a92532c2d698980983991b650fad57929be50a5d40c655975c6eb0dc16906",
       "workflows/execution-execute.md": "9712b169321cd172a5ed8ebaea3e71378c044a970de14c5ff70f90d8e2379895",
-      "workflows/spec-run.md": "0800c2d94276cbde5673e5286074041a57c6d94e59dcd860573b102fcb1dddb3"
+      "workflows/spec-run.md": "d78df1e8b69b0b9fb969ac372aeb31d0fc607b9e9ae928ad0296603026a58af0"
     }
   },
   {
@@ -4664,7 +4664,7 @@
     "dependencies": {
       "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
-      "scripts/setup-new-project.sh": "4f491f664786473297ccadc7fdf9daedebc9bb535b4fc8544b3c7dfcb8313a7b",
+      "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     },
@@ -4933,7 +4933,7 @@
       "scripts/golden-eval.py": "0d86c1593061b9822638ed052db7c75832a66a2bc474e1b3f806249251299810",
       "scripts/golden_cases.py": "660674378789fcbcf2395d3835e37006eacae72cd77e874b87dcf3823feb2ea3",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9",
-      "workflows/spec-run.md": "0800c2d94276cbde5673e5286074041a57c6d94e59dcd860573b102fcb1dddb3"
+      "workflows/spec-run.md": "d78df1e8b69b0b9fb969ac372aeb31d0fc607b9e9ae928ad0296603026a58af0"
     },
     "inventory_sha256": "bd07f71e174d600ef29439dcf9dfcb8bf5ad20949fdd220bca92406bb7542055"
   },

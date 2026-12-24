@@ -119,6 +119,11 @@ appears in a rule.
 | **Integration owner** | The task, composite or eligible participant responsible for checking a combined outcome. |
 | **Interface contract** | The invariant that a producer and its consumers must satisfy, linked by ordinal. |
 | **Boundary alternative** | A proposed merge or split and the structural evidence supporting its acceptance or rejection. |
+| **Repair episode** | The bounded history opened by one eligible failed leaf review. It keeps its budget across interruptions. |
+| **Repair attempt** | One reserved slot for one Implementer to address a fixed set of findings on the same leaf. |
+| **Repair contract** | Immutable evidence of the candidate, scope, frozen tests, findings and permitted reproduction for an attempt. |
+| **Repair classification** | The independent Validator's mapping of every finding to its cause, evidence and reproduction. An uncertain scope prevents local repair. |
+| **Repair escalation** | An owner-authorized attempt with a specified model or effort. Class A and B escalation still govern questions and decisions separately. |
 
 ## Invariants
 

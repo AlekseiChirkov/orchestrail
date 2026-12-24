@@ -304,3 +304,11 @@ patterns are in the [operating manual](USAGE.md#deterministic-checkpoints).
 
 No token, cost or time saving of the helper route has been measured; comparisons belong to
 spec 012 and its [Golden Runs procedure](GOLDEN-RUNS.md).
+
+## Optional sequential repair
+
+Add `--repair-policy bounded-local` to `/spec-run` to let a fresh Implementer run `/atomic-execution-repair` after a sequential leaf receives NEEDS WORK. Without the flag the run stops as usual. By default one local attempt is available. Only an explicit owner policy in `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/repair-policy.json` can authorize escalation. Independent validation must accept the change before dependent work can continue.
+
+Use `ORCHESTRAIL_REPAIR_POLICY=off` to disable new attempts. Resume unfinished work with the original policy and preserve the ledger and private evidence. For tracked knowledge ignore `.ai/tasks/*/*/repairs/`. Use `--dry-run` to inspect the policy without opening an episode.
+
+No quality, token, cost or time effect of the repair policy has been measured. Comparison belongs to spec 012.

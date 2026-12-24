@@ -20,6 +20,7 @@ The following sections are contracts read by orchestrators and must never be rem
 - `## Effort Inputs` — provider blocks.
 - `## Effort Decisions` — append-only.
 - `## Effort Bindings` — append-only.
+- `## Repair Episodes`
 - `## Model Selection` — preserve the complete checkpoint, evidence and digests until explicitly invalidated or replaced by bulk selection.
 - `## Repositories` (multi-repository `/spec-run` only — the declared repository set and
   `cross_repo_dependencies:`; canonical definition: `contract-phases → ## Canonical Status Formats`)

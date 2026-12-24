@@ -5,6 +5,7 @@ step: 3
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-repair.md
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
     - path: rules/contract-state-progress.md
@@ -41,6 +42,8 @@ Atomic task directory = parent directory of the provided `description.md`.
 Parent task directory = one level above.
 
 ---
+
+Only on the active repair finalization handoff, return existing canonical results first and supply all state, proposal, plan and composite effects as deltas to the Orchestrator. Make no shared writes. Preserve standalone behavior. For an accepted close triggering composite validation, use the projected closed leaf with unchanged sibling blocks. Verify membership and all other siblings normally. Return the canonical composite result once with the close delta.
 
 ## Guard
 

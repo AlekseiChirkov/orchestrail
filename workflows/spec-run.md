@@ -5,6 +5,12 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-repair.md
+    - path: rules/contract-repair-loop.md
+    - path: rules/contract-repair-attempt.md
+    - path: rules/contract-repair-classification.md
+    - path: rules/contract-repair-ledger.md
+    - path: rules/contract-repair-stop-classes.md
     - path: rules/contract-delivery.md
     - path: rules/contract-checkpoints.md
     - path: rules/contract-checkpoint-stops.md
@@ -46,7 +52,10 @@ loads:
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run]`
+Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run] [--repair-policy bounded-local]`
+
+- `--repair-policy bounded-local` opts into sequential repair for this run. With concurrent scheduling retain the scheduler NEEDS WORK stop with no repair classification or episode.
+
 You are the **Orchestrator**. Load `contract-orchestration` and `contract-git-flow` before Step 0.
 They own roles, shared-file discipline, escalation and git rails.
 
@@ -64,6 +73,8 @@ Use `contract-phases → ## Capabilities` for the declared mechanisms and their 
   applies as written. See `## Repository mode`.
 
 ## Guard
+
+Before any write reject an unknown repair policy value with `repair-policy-unknown` from `contract-repair-stop-classes → ## Stop classes`.
 
 For a verified delivery parent, apply `contract-delivery → ## Child handoffs`
 to the single-repository base, reviewed-draft allowance and delegated decisions.
@@ -202,6 +213,8 @@ Step 7. After publication use pre-review with the original task review and fresh
 skip the verified merged prefix and promote only returned OPEN candidates.
 
 ## Step 0 — Preflight and resume
+
+Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates.
 
 For `per-composite`, establish the canonical task path independently and apply Step 4's
 journal checks before any mutation. Route completed replay awaiting verification to
@@ -952,6 +965,8 @@ A characterization (`pinned`) checkpoint uses the same test-first commit handoff
 claiming RED or emitting a named RED marker; follow `contract-tdd` for its evidence.
 
 **4.3 Validator.** The Validator's inputs follow `contract-verification → ## Reviewer inputs`.
+
+Only for active sequential repair use step 1 of `contract-repair-loop → ## Repair loop` before dispatch, including the draft instruction and tracked check initialization. Preserve independent inputs. The sequential child handoff owns child entry exactly once.
 Before building its packet, consume the GREEN checkpoint with Step 4.6
 and `contract-reports → ## Consuming reports`: inspect every complete delta, verify its
 evidence using the Implementer's `WORK_DIR` and parent task directory, then apply accepted
@@ -1115,6 +1130,8 @@ never replay an already applied delta. Preserve existing NEEDS WORK stops and st
 
 Keep the three-skill validation batch and its internal prompt steps approximate under
 `contract-run-log-routing → ## Workflow coverage and routing`.
+
+For a non-child leaf on NEEDS WORK with an active repair policy on this sequential path, follow `contract-repair → ## Repair loop` before the stop below. Only its accepted or owner-resolved continuation skips that stop.
 
 For a child use Sequential child handoff first. Otherwise, if the verdict is NEEDS WORK → the subtask does not close. Record the findings, leave the
 branch and commits intact, and **stop the run**: the stack is sequential and nothing above
@@ -1296,6 +1313,8 @@ Delete the composite journal after the Step 8 report when Execution is complete 
 ---
 
 ## What this workflow never does
+
+Never starts a repair attempt without an active repair policy, or beyond the slots `contract-repair` permits.
 
 - Never merges a pull request, locally or via `gh`.
 - Never pushes to the base branch.
