@@ -1,0 +1,33 @@
+.ai/finalization-records/019-local-repair-and-escalation.json
+  s_6078881fa59897::t_691e60e64ae80b 1-9
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_3b6b019343fbe8 71,141,190
+.ai/specs/completed/019-local-repair-and-escalation.md
+  s_65cbc7822b0ec3::t_ca1b3da10e7524 37,277,2779
+.ai/tasks/completed/019-local-repair-and-escalation/state.md
+  s_6078881fa59897::t_0da04ef60d8d9a 1,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "15517b70be9132a4e232eb6faa5f2f0f816a5ea2",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
