@@ -777,7 +777,7 @@ Implementation hints, not requirements:
   source-guard registration.
 
 Related: [delivered testing methods](completed/038-testing-method-integration.md),
-[bounded repair](019-local-repair-and-escalation.md),
+[bounded repair](https://github.com/AlekseiChirkov/orchestrail/blob/e1ee96c0698a384852a6544babdee0137b6e0fed/.ai/specs/019-local-repair-and-escalation.md),
 [pilot result](../../docs/analysis/2026-12-20-testing-method-pilot.md).
 
 ## Readiness Checklist
