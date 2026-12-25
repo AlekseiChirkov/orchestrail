@@ -4527,7 +4527,7 @@ SETTING_NAME = b'productionbranch'
 MAX_CONFIG_BYTES = 1024 * 1024
 PRODUCTION_WORD = re.compile(r'(?<![A-Za-z0-9_.-])(' + '|'.join(sorted(PRODUCTION_PROGRAMS)) + r')(?![A-Za-z0-9_.-])')
 GIT_RELEVANT = re.compile(r'(?<![A-Za-z0-9_.-])(git|gh)(?![A-Za-z0-9_.-])|capture-output\.sh')
-REPOSITORY_SLUG = re.compile(r'[:/]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?')
+REPOSITORY_SLUG = re.compile(r'[:/]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?\Z')
 PULL_URL = re.compile(r'https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)/?')
 MALFORMED_PATTERN = re.compile(r'[\s,\x00-\x1f\x7f]|\[[^\]]*$')
 
@@ -5793,8 +5793,6 @@ def own_repository(slug: str, invocation: Invocation, context: Context) -> bool:
     """Whether owner/name is the repository origin points to."""
     result = read_git(['config', '--get', 'remote.origin.url'], invocation.directory, context.environ)
     match = REPOSITORY_SLUG.search(result.stdout.strip())
-    while match is not None and match.end() != len(result.stdout.strip()):
-        match = REPOSITORY_SLUG.search(result.stdout.strip(), match.start() + 1)
     return match is not None and match[1].casefold() == slug.casefold()
 
 
