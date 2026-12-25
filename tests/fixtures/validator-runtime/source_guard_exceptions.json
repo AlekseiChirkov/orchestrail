@@ -305,7 +305,7 @@
     "count": 1,
     "reason": "The relocated fixture executes the explicitly named copied helper.",
     "dependencies": {
-      "scripts/sync.sh": "a996fe25e73951b271cdb1ac29c284c9c120ee9c35d31dcf43834b63b83318c6",
+      "scripts/sync.sh": "d3d64bfd33e1f7bf7a9d500aa2b901e11a7e0cc4ac8cb190fea8fd73af063a95",
       "scripts/physical-tmpdir.sh": "8b73e4004cb372aa0e9b789059fa0d3115b72fcaec711c01df423882115e0a39"
     }
   },
@@ -330,7 +330,7 @@
     "count": 1,
     "reason": "The relocated fixture iterates over a fixed list of setup scripts.",
     "dependencies": {
-      "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
+      "scripts/deploy-skills.py": "5dc71447e5f662b3420dc97f79450331177123ea5042e908253bb895557078b6",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
       "scripts/setup-all-repos.sh": "a4b6e50851da6d29aa3bd49467b475c9c5df2ec87443f42cc588205948e5a634",
       "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
@@ -347,7 +347,7 @@
     "count": 1,
     "reason": "The isolated umbrella fixture exercises a generated child command from the pinned generator.",
     "dependencies": {
-      "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
+      "scripts/deploy-skills.py": "5dc71447e5f662b3420dc97f79450331177123ea5042e908253bb895557078b6",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
       "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
@@ -3606,7 +3606,7 @@
       "scripts/model-catalog.py": "03d7eef643dd142a446b2b405052bfe4838c1f52e9bfcd2a933a9e244f095f5d",
       "scripts/model_plan.py": "a818b3ed129b55d558d4057adc1a97eb6425704503bc829f3a70303ab433dcc1",
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
-      "scripts/sync.sh": "a996fe25e73951b271cdb1ac29c284c9c120ee9c35d31dcf43834b63b83318c6",
+      "scripts/sync.sh": "d3d64bfd33e1f7bf7a9d500aa2b901e11a7e0cc4ac8cb190fea8fd73af063a95",
       "workflows/atomic-execution.md": "b1e6b644c131039e73cbab259eea2e974df81743d468987e2f274f52f835a3f5",
       "workflows/discovery-select-model.md": "517a92532c2d698980983991b650fad57929be50a5d40c655975c6eb0dc16906",
       "workflows/execution-execute.md": "9712b169321cd172a5ed8ebaea3e71378c044a970de14c5ff70f90d8e2379895",
@@ -3628,7 +3628,7 @@
       "scripts/model-catalog.py": "03d7eef643dd142a446b2b405052bfe4838c1f52e9bfcd2a933a9e244f095f5d",
       "scripts/model_plan.py": "a818b3ed129b55d558d4057adc1a97eb6425704503bc829f3a70303ab433dcc1",
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
-      "scripts/sync.sh": "a996fe25e73951b271cdb1ac29c284c9c120ee9c35d31dcf43834b63b83318c6",
+      "scripts/sync.sh": "d3d64bfd33e1f7bf7a9d500aa2b901e11a7e0cc4ac8cb190fea8fd73af063a95",
       "workflows/atomic-execution.md": "b1e6b644c131039e73cbab259eea2e974df81743d468987e2f274f52f835a3f5",
       "workflows/discovery-select-model.md": "517a92532c2d698980983991b650fad57929be50a5d40c655975c6eb0dc16906",
       "workflows/execution-execute.md": "9712b169321cd172a5ed8ebaea3e71378c044a970de14c5ff70f90d8e2379895",
@@ -4629,7 +4629,7 @@
     "count": 1,
     "reason": "The reviewed helper runs one of its five fixed callers' argument lists: git check-ignore -q, with an optional --no-index, in this checkout (read only) on a literal task path or on the state.md paths found by a glob over this checkout's existing task directories, or without --no-index on a literal task path in a disposable project (read only); git init -q in a disposable project; git add -- on a literal fixture path in a disposable project; bash on the pinned project setup script in a disposable project with the stack prompt answered by stdin; or bash on the pinned umbrella setup script in a disposable directory; HOME and the XDG configuration, state and cache roots point into the test's temporary directory, the source root is this checkout (read only), inherited git variables, shell startup variables and test fault variables are removed, the running interpreter's directory leads PATH, no shell is requested and a 60 second timeout applies.",
     "dependencies": {
-      "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
+      "scripts/deploy-skills.py": "5dc71447e5f662b3420dc97f79450331177123ea5042e908253bb895557078b6",
       "scripts/report-legacy-artifacts.sh": "350b96a8ecebad64e6bca11ce3a2edd85873803254a6f32549bb470c2a3f9fe1",
       "scripts/setup-new-project.sh": "9ef881bb5b602dae1e35c2724ad3838e00efadf8243c414b59669ca7db86b420",
       "scripts/setup-umbrella.sh": "390e0aefd334c98c2f550e094d9e82764afe45eb9a49b66aaf6a007ebaae8d4a",
@@ -4646,7 +4646,7 @@
     "count": 1,
     "reason": "The installed-caller fixture runs this Python interpreter in isolated mode on the pinned deployment engine with the literal deploy subcommand and fixture hook JSON. The source is the checkout, and HOME, both XDG stores, and cwd are in its disposable directory. The engine only reads Git revision metadata. No shell is requested and a 15 second timeout applies.",
     "dependencies": {
-      "scripts/deploy-skills.py": "b167f913e37e5a71d3598d3976b7b8b5d5f879d08d9a3f1e24c61dd2f0707e45",
+      "scripts/deploy-skills.py": "5dc71447e5f662b3420dc97f79450331177123ea5042e908253bb895557078b6",
       "scripts/retired-workflows.txt": "6376f03747f170cc632ab259389df243054ad2486cad710f2640fe8c8b5a6700"
     }
   },

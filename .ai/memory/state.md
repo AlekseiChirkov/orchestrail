@@ -35,6 +35,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
+- [Repeated deployments](../adr/0064-reuse-of-a-passed-validation.md) | completed: 2026-12-25 | note: Sync defers before its checks, and `--reuse-validation` skips a validation that already passed for the same inputs.
 - [Worker report correction](../adr/0060-worker-report-correction.md) | completed: 2026-12-25 | note: A correctable worker report returns to its worker, at most twice per boundary, before a stop. Deployed 2026-12-25.
 - [Production scope for the git rails](../adr/0058-production-scoped-git-rails.md) | completed: 2026-12-25 | note: Opt-in local setting; strict checks follow production, other repositories are unchanged.
 - [Everyday commands in the production scope](../adr/0058-production-scoped-git-rails.md) | completed: 2026-12-25 | note: Commands whose effect the hook can read no longer ask or deny; production checks are unchanged.
