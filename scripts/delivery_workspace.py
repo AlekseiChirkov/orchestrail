@@ -7,7 +7,7 @@ the specification lock, so a decision that reads the record stays valid until it
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 import hashlib
@@ -40,6 +40,12 @@ FIELDS = {"schema_version", "spec", "base", "base_tip", "state", "path", "home_b
           "created_at", "removed_at", "setup"}
 # Holds the branch to check out from the first step of a re-creation until its worktree is verified.
 RECREATED = "recreate"
+# Holds the earlier tip of the home branch while an unfinished creation moves it to the live base.
+MOVED = "moved_from"
+# Git keeps these in the directory of a worktree while an operation is unfinished or writes there.
+OPERATIONS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply",
+              "sequencer")
+LOCK_FILES = ("index.lock", "HEAD.lock")
 # Git locks a registration for this reason until it has written the files of a new worktree.
 CREATING = "initializing"
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -97,9 +103,12 @@ def valid_setup(value: Any) -> bool:
 
 
 def valid_workspace(value: Any, name: str) -> bool:
-    if not isinstance(value, dict) or set(value) - {RECREATED} != FIELDS or value["schema_version"] != 1:
+    if not isinstance(value, dict) or set(value) - {RECREATED, MOVED} != FIELDS or value["schema_version"] != 1:
         return False
     if RECREATED in value and (not isinstance(value[RECREATED], str) or value["state"] != "intended"):
+        return False
+    if MOVED in value and (not isinstance(value[MOVED], str) or OID.fullmatch(value[MOVED]) is None
+                           or value["state"] != "intended" or value["created_by_run"] is not True):
         return False
     texts = ("spec", "base", "base_tip", "path", "home_branch", "created_at")
     if not all(isinstance(value[key], str) for key in texts):
@@ -294,6 +303,21 @@ def branch_tip(root: Path, branch: str) -> str | None:
     return dict(row.split(" ") for row in rows).get(f"refs/heads/{branch}")
 
 
+def branch_holder(root: Path, common_dir: Path, branch: str, but: Path | None = None) -> str | None:
+    """Return another worktree that has the branch checked out or that rebases or bisects it."""
+    holders = [entry["path"] for entry in registrations(root) if entry.get("branch") == f"refs/heads/{branch}"]
+    for directory in (common_dir, *common_dir.glob("worktrees/*")):
+        for name in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
+            try:
+                if (directory / name).read_text().strip().removeprefix("refs/heads/") == branch:
+                    link = None if directory == common_dir else (directory / "gitdir").read_text().strip()
+                    holders.append(registrations(root)[0]["path"] if link is None
+                                   else os.path.normpath(directory / link / ".."))
+            except (OSError, UnicodeError):
+                continue
+    return next((holder for holder in holders if but is None or not same_path(holder, but)), None)
+
+
 def is_ancestor(root: Path, older: str, newer: str) -> bool:
     try:
         git(root, "merge-base", "--is-ancestor", older, newer)
@@ -366,12 +390,19 @@ class Provisioning:
     identity: str
     base: str
     locks: SessionLocks
+    owned: set[Path] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.stem = workspace_stem(self.root, self.identity)
         self.branch = f"spec/{self.stem}"
         self.target = self.main / WORKTREES / self.stem
         self.warnings: list[str] = []
+
+    def own(self, path: Path) -> None:
+        """Hold the lock of a worktree, once for each path."""
+        if path not in self.owned:
+            self.locks.own_worktree(path)
+            self.owned.add(path)
 
     def run(self, recreate: Path | None) -> tuple[dict[str, Any], bool]:
         """Return the workspace record and whether this start created its worktree."""
@@ -423,13 +454,12 @@ class Provisioning:
         self.refuse_existing_delivery()
         tip = self.fetch()
         self.check_base(tip)
-        if self.adoptable(tip):
-            self.locks.own_worktree(self.root)
-            if self.adoptable(tip):
-                return self.adopt(tip), False
-            raise Blocked(f"the checkout changed during the start: {self.root}")
+        if self.obstacle(self.root, tip) is None:
+            self.own(self.root)
+            self.require_usable(tip)
+            return self.adopt(tip), False
         self.check_specification(tip)
-        self.locks.own_worktree(self.target)
+        self.own(self.target)
         return self.create(tip, ended), True
 
     def refuse_existing_delivery(self) -> None:
@@ -466,12 +496,12 @@ class Provisioning:
         if any(name.casefold() == WORKTREES for name in entries):
             raise Blocked(f"the base {self.base} tracks {WORKTREES}/, which has to stay free for worktrees")
 
-    def check_specification(self, tip: str) -> None:
+    def check_specification(self, tip: str, *others: Path) -> None:
         """Stop when a checkout holds a specification that the new worktree would lack."""
         locations = spec_locations(self.identity)
         if any(git_bytes(self.root, "ls-tree", tip, "--", location) for location in locations):
             return
-        for checkout in (self.root, self.main):
+        for checkout in (self.root, self.main, *others):
             for location in locations:
                 if os.path.lexists(checkout / location):
                     raise Blocked(f"the base {self.base} lacks {location}, which exists only in {checkout}; "
@@ -517,8 +547,8 @@ class Provisioning:
                 self.check_branch()
             elif not is_ancestor(self.root, previous, tip):
                 raise Blocked(f"the home branch {self.branch} has commits that the base {self.base} lacks")
-            elif any(entry.get("branch") == f"refs/heads/{self.branch}" for entry in registrations(self.root)):
-                raise Blocked(f"the home branch {self.branch} is checked out in another worktree")
+            elif (holder := branch_holder(self.root, self.common_dir, self.branch)) is not None:
+                raise Blocked(f"the home branch {self.branch} is checked out in another worktree: {holder}")
             else:
                 change(self.root, "update-ref", f"refs/heads/{self.branch}", tip, previous)
             record = self.record("intended", self.target, tip, created=True)
@@ -543,17 +573,26 @@ class Provisioning:
         expected = entry is not None and entry.get("branch") == f"refs/heads/{branch}"
         if (expected and "locked" not in entry and (RECREATED in record or entry.get("HEAD") == record["base_tip"])
                 and is_checkout(path, self.common_dir) and is_clean(path)):
-            finished = {key: value for key, value in record.items() if key != RECREATED}
+            finished = {key: value for key, value in record.items() if key not in (RECREATED, MOVED)}
+            if RECREATED in record:
+                finished["setup"] = None  # The installed dependencies are gone with the old directory.
             return save_workspace(self.common_dir, {**finished, "state": "ready"})
         if entry is not None and entry.get("locked", CREATING) != CREATING:
             raise Blocked(self.locked_message(path))
-        if (record["created_by_run"] or RECREATED in record) and (
-                entry is None or expected or entry.get("locked") == CREATING):
-            quoted = shlex.quote(str(path))
-            again = "repeat the start" + (f" with --recreate {quoted}" if RECREATED in record else "")
-            raise Blocked(f"the worktree {path} is incomplete, because its creation stopped, or its files changed "
-                          f"since; check the directory, delete it with `rm -r -- {quoted}` and {again}")
-        raise Blocked(f"the worktree differs from its unfinished record: {path}; it has to be on {branch}")
+        quoted = shlex.quote(str(path))
+        again = "repeat the start" + (f" with --recreate {quoted}" if RECREATED in record else "")
+        if entry is not None and "locked" in entry and (record["created_by_run"] or RECREATED in record):
+            raise Blocked(f"the worktree {path} is incomplete, because its creation stopped; when no Git process "
+                          "runs there, check the directory for files of your own, delete it with "
+                          f"`rm -r -- {quoted}` and {again}")
+        if entry is None or not is_checkout(path, self.common_dir):
+            cause = "the directory is no registered worktree"
+        elif not expected:
+            cause = f"it has to be on {branch}"
+        else:
+            cause = f"changed path {changed_path(path)}"
+        raise Blocked(f"the unfinished worktree {path} cannot be used: {cause}; check the directory, restore it or "
+                      f"move it away, and {again}")
 
     def locked_message(self, path: Path) -> str:
         return (f"the registration of {path} is locked, so an unfinished operation may be lost; when nothing needs the "
@@ -570,70 +609,131 @@ class Provisioning:
             return
         if entry.get("locked", CREATING) != CREATING:
             raise Blocked(self.locked_message(path))
-        if "detached" in entry or entry.get("branch", f"refs/heads/{branch}") != f"refs/heads/{branch}":
+        # A creation that was killed early has no HEAD yet, so Git reports no branch and no commit.
+        started = "branch" in entry or entry.get("HEAD", "").strip("0") != ""
+        if started and entry.get("branch") != f"refs/heads/{branch}":
             raise Blocked(f"the registration of {path} is detached or not on {branch}, so work may be lost")
         if "locked" in entry:
             change(self.main, "worktree", "unlock", entry["path"])
         change(self.main, "worktree", "remove", entry["path"])
 
+    def require_home_branch(self, record: dict[str, Any]) -> None:
+        """Refuse to continue when the home branch has other commits or another worktree holds it."""
+        tip = branch_tip(self.root, self.branch)
+        if tip not in (None, record["base_tip"], record.get(MOVED)):
+            raise Blocked(f"the home branch {self.branch} differs from the unfinished record of {record['path']}")
+        if holder := branch_holder(self.root, self.common_dir, self.branch, Path(record["path"])):
+            raise Blocked(f"the home branch {self.branch} is checked out in another worktree: {holder}")
+
     def complete(self, record: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Continue a start that ended between its record and a ready worktree."""
-        path, tip = Path(record["path"]), branch_tip(self.root, self.branch)
-        if tip not in (None, record["base_tip"]):
-            if os.path.lexists(path):
-                raise Blocked(f"the worktree differs from its unfinished record: {path}")
-            raise Blocked(f"the home branch {self.branch} differs from its unfinished record")
         if not record["created_by_run"]:
-            return self.complete_adoption(record, tip), False
-        if tip is None and not os.path.lexists(path) and registration(self.main, path) is None:
+            return self.complete_adoption(record)
+        path = Path(record["path"])
+        gone = not os.path.lexists(path)
+        if gone and branch_tip(self.root, self.branch) is None and registration(self.main, path) is None:
             return self.start(None)
-        self.locks.own_worktree(path)
+        self.own(path)
+        self.require_home_branch(record)
+        live = self.fetch() if gone else record["base_tip"]
         with self.locks.allocation():
+            self.require_home_branch(record)
             if os.path.lexists(path):
                 return self.finish(record), True
             self.refuse_sparse()
+            forward = live != record["base_tip"] and is_ancestor(self.root, record["base_tip"], live)
+            if forward:
+                self.check_base(live)
             self.clear_registration(record)
-            return self.add(record, new_branch=branch_tip(self.root, self.branch) is None), True
+            tip = branch_tip(self.root, self.branch)
+            if forward:
+                # The record names both tips first, so a kill before or after the move of the branch continues.
+                record = save_workspace(self.common_dir, {
+                    **record, "base_tip": live, **({} if tip is None else {MOVED: tip})})
+            if tip not in (None, record["base_tip"]):
+                change(self.root, "update-ref", f"refs/heads/{self.branch}", record["base_tip"], tip)
+            return self.add(record, new_branch=tip is None), True
 
     # Existing linked worktrees
 
-    def adoptable(self, tip: str) -> bool:
-        if self.root == self.main:
-            return False
-        entry = registration(self.main, self.root)
-        branch = (entry or {}).get("branch", "").removeprefix("refs/heads/")
-        if (not branch or entry["HEAD"] != tip or not is_clean(self.root)
-                or any(fnmatchcase(branch, pattern) for pattern in protected_patterns(self.root))):
-            return False
+    def obstacle(self, path: Path, tip: str) -> str | None:
+        """Say why this run may not use an existing linked worktree, or return None when it may."""
+        entry = None if same_path(path, self.main) else registration(self.main, path)
+        if entry is None or not is_checkout(path, self.common_dir):
+            return "it is no linked worktree"
+        branch = entry.get("branch", "").removeprefix("refs/heads/")
+        if "locked" in entry:
+            return "it is locked"
+        if unfinished := unfinished_operation(path):
+            return f"it has an unfinished Git operation: {unfinished}"
+        if not branch or entry["HEAD"] != tip:
+            return f"it is not on a branch at {tip}"
+        if branch != self.branch and any(fnmatchcase(branch, row) for row in protected_patterns(self.root)):
+            return f"it is on the protected branch {branch}"
+        if not is_clean(path):
+            return f"changed path {changed_path(path)}"
         for record in other_workspaces(self.common_dir, self.identity):
-            if record is None or record["state"] != "removed" and same_path(record["path"], self.root):
-                return False
-        for path in (self.common_dir / GATE_DIRECTORY).glob("*.json"):
-            record = load_filed_record(path)
-            if ("abandonment" not in record and record["stage"] != "complete"
-                    and record.get("root") == str(self.root)):
-                return False
-        return True
+            if record is None or record["state"] != "removed" and same_path(record["path"], path):
+                return "another specification can own it"
+        for row in (self.common_dir / GATE_DIRECTORY).glob("*.json"):
+            record = load_filed_record(row)
+            if "abandonment" not in record and record["stage"] != "complete" and record.get("root") == str(path):
+                return "a delivery uses it"
+        return None
+
+    def require_usable(self, tip: str) -> None:
+        if found := self.obstacle(self.root, tip):
+            raise Blocked(f"the checkout {self.root} changed during the start: {found}; repeat the start")
 
     def adopt(self, tip: str) -> dict[str, Any]:
         with self.locks.allocation():
+            self.require_usable(tip)
             self.check_branch()
             record = self.record("intended", self.root, tip, created=False)
             change(self.root, "switch", "-q", "--no-track", "-c", self.branch)
             return self.finish(record)
 
-    def complete_adoption(self, record: dict[str, Any], tip: str | None) -> dict[str, Any]:
-        path = Path(record["path"])
-        entry = registration(self.main, path)
-        if entry is None or not path.is_dir():
-            raise Blocked(f"the adopted worktree is missing: {path}")
-        self.locks.own_worktree(path)
+    def complete_adoption(self, record: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """Finish an adoption whose worktree still matches, or create a worktree of this run instead."""
+        path, tip = Path(record["path"]), record["base_tip"]
+        self.own(path)
         with self.locks.allocation():
-            if entry.get("branch") != f"refs/heads/{self.branch}":
-                if entry.get("HEAD") != record["base_tip"] or "branch" not in entry or not is_clean(path):
-                    raise Blocked(f"the worktree differs from its unfinished record: {path}")
-                change(path, "switch", "-q", *(["--no-track", "-c"] if tip is None else []), self.branch)
-            return self.finish(record)
+            found, entry = self.obstacle(path, tip), registration(self.main, path) or {}
+            held = entry.get("branch") == f"refs/heads/{self.branch}"
+            unborn = branch_tip(self.root, self.branch) is None
+            if found is None and (held or unborn):
+                if unborn:
+                    change(path, "switch", "-q", "--no-track", "-c", self.branch)
+                return self.finish(record), False
+            self.require_free_adoption(record, found)
+        self.check_specification(tip, path)
+        if unborn:
+            return self.start(None)
+        self.own(self.target)
+        with self.locks.allocation():
+            self.require_free_adoption(record, found)
+            self.refuse_sparse()
+            self.check_target()
+            record = self.record("intended", self.target, tip, created=True)
+            return self.add(record, new_branch=False), True
+
+    def require_free_adoption(self, record: dict[str, Any], found: str | None) -> None:
+        """Refuse to leave a worktree while it holds the home branch, and say how the owner frees the branch."""
+        self.require_home_branch(record)
+        path = Path(record["path"])
+        if branch_holder(self.root, self.common_dir, self.branch) is None:
+            return
+        entry = registration(self.main, path) or {}
+        if os.path.lexists(path):
+            if "locked" in entry:
+                raise Blocked(self.locked_message(path))
+            raise Blocked(f"the worktree {path} holds the home branch {self.branch} and cannot be used: {found}; "
+                          "restore it or switch it to another branch, and repeat the start")
+        main, quoted = shlex.quote(str(self.main)), shlex.quote(str(path))
+        unlock = f"`git -C {main} worktree unlock {quoted}` and then " if "locked" in entry else ""
+        raise Blocked(f"the worktree {path} is missing, and its registration holds the home branch {self.branch}; if "
+                      f"it was moved or its volume is not mounted, bring it back; otherwise run {unlock}"
+                      f"`git -C {main} worktree remove {quoted}`, and repeat the start")
 
     # Lost worktrees
 
@@ -668,9 +768,8 @@ class Provisioning:
             branch = record[RECREATED]
             if branch_tip(self.root, branch) is None:
                 raise Blocked(f"the branch {branch} of the missing worktree {path} does not exist")
-            if any(not same_path(other["path"], path) and other.get("branch") == f"refs/heads/{branch}"
-                   for other in registrations(self.root)):
-                raise Blocked(f"the branch {branch} of the missing worktree {path} is checked out elsewhere")
+            if holder := branch_holder(self.root, self.common_dir, branch, path):
+                raise Blocked(f"the branch {branch} of the missing worktree {path} is checked out in {holder}")
             save_workspace(self.common_dir, record)
             self.clear_registration(record)
             change(self.main, "worktree", "add", "-q", str(path), branch)
@@ -686,6 +785,31 @@ def is_clean(root: Path) -> bool:
         return not dirty_paths(root)
     except Blocked:
         return False
+
+
+def changes(root: Path) -> list[tuple[str, str]]:
+    """List the state and name of every changed or untracked path."""
+    rows = git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+               "--ignore-submodules=none").split("\0")
+    return [(row[:2], row[3:]) for row in rows if row]
+
+
+def changed_path(root: Path) -> str:
+    """Name what makes a worktree unclean."""
+    try:
+        require_visible_index(root)
+        return next((name for state, name in changes(root) if state != "??"), "unknown")
+    except Blocked as error:
+        return str(error)
+
+
+def git_directory(root: Path) -> Path:
+    return Path(git(root, "rev-parse", "--absolute-git-dir"))
+
+
+def unfinished_operation(root: Path) -> str | None:
+    directory = git_directory(root)
+    return next((name for name in (*OPERATIONS, *LOCK_FILES) if os.path.lexists(directory / name)), None)
 
 
 def main_checkout(root: Path, common_dir: Path) -> Path:
@@ -734,15 +858,41 @@ def difference(root: Path, record: dict[str, Any], tip: str) -> str | None:
         require_visible_index(root)
     except Blocked as error:
         return str(error)
-    for row in git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
-                   "--ignore-submodules=none").split("\0"):
-        if row and (row[:2] != "??" or not same_specification(root, row[3:], root, record["spec"])):
-            return f"changed path {row[3:]}"
-        if row and git_bytes(root, "ls-tree", tip, "--", row[3:]):
-            return f"the base has another file at {row[3:]}"
     if not is_ancestor(root, "HEAD", tip):
         return f"{branch} has commits that the base lacks"
-    return None
+    draft = [name for state, name in changes(root)
+             if state == "??" and same_specification(root, name, root, record["spec"])]
+    for name in draft:
+        if git_bytes(root, "ls-tree", tip, "--", name):
+            return f"the base has another file at {name}"
+    changed = [(state, name) for state, name in changes(root) if name not in draft]
+    directory, common_dir = git_directory(root), working_repository(root)[1]
+    locks = [path for path in (*(directory / name for name in LOCK_FILES), common_dir / f"refs/heads/{branch}.lock")
+             if os.path.lexists(path)]
+    parts = []
+    if locks:
+        parts.append("Git left a lock file; only when no Git process runs in this worktree, remove it with `rm -f -- "
+                     f"{' '.join(shlex.quote(str(path)) for path in locks)}`")
+    moved = set(git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD", tip).split("\0"))
+    if changed and any(name not in moved for _, name in changed):
+        parts.append(f"changed path {next(name for _, name in changed if name not in moved)}")
+    elif changed:
+        # Only a move to this base, or an owner, can have changed exactly these paths.
+        parts.append(f"changed path {', '.join(name for _, name in changed)}; an interrupted move to {tip} can leave "
+                     "this; check these files, because the next step discards their content: "
+                     + " and then ".join(restoring(root, changed)))
+    return "; ".join(parts) or None
+
+
+def restoring(root: Path, changed: list[tuple[str, str]]) -> Iterator[str]:
+    """Print the commands that give exactly these paths their committed content."""
+    tracked = [shlex.quote(name) for state, name in changed if state != "??"]
+    added = [shlex.quote(str(root / name)) for state, name in changed if state == "??"]
+    if tracked:
+        yield (f"`git --literal-pathspecs -C {shlex.quote(str(root))} restore --staged --worktree -- "
+               f"{' '.join(tracked)}`")
+    if added:
+        yield f"`rm -f -- {' '.join(added)}`"
 
 
 def prepare_delivery(work: Path, spec: str, base: str, origin: str, tip: str) -> None:
@@ -769,8 +919,8 @@ def prepare_delivery(work: Path, spec: str, base: str, origin: str, tip: str) ->
                 try:
                     change(root, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", tip)
                 except Blocked:
-                    found = f"Git refused the fast-forward to {tip}"
+                    found = difference(root, record, tip) or f"Git refused the fast-forward to {tip}"
             if found is not None:
-                raise WorkspaceRefused("workspace-diverged", f"{root}: {found}")
+                raise WorkspaceRefused("workspace-diverged", f"{root}: {found}; then repeat the start")
         if record["base_tip"] != tip:
             save_workspace(common_dir, {**record, "base_tip": tip})
