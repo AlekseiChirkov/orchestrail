@@ -156,8 +156,8 @@ T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execu
   commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a, d68840a20c724bee34052e9ed2e059e8b0a9720e, 23e11f4c57c6d0129acc669b0f05a92f3222cc93, e60e433a1fc2e8a018130e36e7fc49dd751cb332
   pr: none
 
-T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — a run creates, adopts, resumes or re-creates the worktree of its specification without changing the main checkout
+T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK; repair 1 of 2 started
   target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
@@ -173,10 +173,22 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
          known limit — a start killed while Git still writes the files of the new worktree leaves an incomplete one; the repeated start refuses it and names the path
          check-delivery-workflows.py fails 1 of 17 tests and check-context-tiering.py has 358 failures and 1 error, the counts recorded before this change; the full check-run-tests.py needs Linux and was not run, its 5 definition tests pass
          architecture: worktree section, session locks and moved checkouts applied; context-packet: validator none — unavailable
+         acceptance criteria — not fully met: AC-33 (sparse main checkouts and NFD names are refused only after the branch, worktree and record exist), AC-40 (a killed or failed re-creation); the other criteria are met by the listed tests
+         review finding (important) — scripts/delivery_workspace.py:323-330, 515-545 — a re-creation killed while Git writes files stays ready; the next start, a standalone session and a resume accept the partial worktree, whose index lists every file as deleted; reproduced
+         review finding (important) — scripts/delivery_workspace.py:532, 539-541 — the registration is removed before the worktree is added, so a failed or killed re-creation forgets the working branch and the repeated one uses the home branch; reproduced
+         review finding (important) — scripts/delivery_workspace.py:443-471 — a start killed during the checkout leaves a registration that Git locked; after the directory is deleted the start is still refused, and no message names git worktree unlock and prune; the recorded known limit is graded too low; reproduced
+         review finding (important) — scripts/delivery_workspace.py:440-454 — a sparse main checkout and NFD names of the specification or a parent directory fail the final check after every write, with a general message, and each retry fails; reproduced
+         review finding (important) — scripts/delivery_state.py:942, 967-974, 1117 — a missing or damaged workspace record stops resume, recovery and abandonment of its delivery, and a pending merge then blocks its base for all deliveries; reproduced
+         review finding (important) — scripts/delivery_state.py:573, 590 — an unresolved record of the earlier version whose linked worktree was removed and pruned stops the main checkout and older worktrees for other specifications (REQ-22); reproduced
+         review — the amended test in check-delivery-handoffs.py passes unamended at 7ef176a9 and fails unamended now; the amendment is justified for a moved main checkout and hides the REQ-22 narrowing for removed worktrees, which no test covers
+         review (optional, open) — a removed setup line keeps an earlier setup failure in force; the message for a missing worktree does not mention a move, and a re-creation after a repository rename uses the old location; an interrupted adoption whose worktree is gone cannot continue; two specifications with one stem can share a worktree after a killed start; a reused Git worktree name stops an unrelated checkout; an abandoned delivery followed by a new run is not fast-forwarded; a second phase cannot adopt a worktree while the home branch exists; an uncommitted edit of a tracked specification is not reported
+         review evidence — RED replayed at 7ef176a9: 52 of 52 tests fail; now check-delivery-workspace.py 52 of 52, check-delivery-state.py 66 of 66, check-delivery-handoffs.py 70 of 70, check-delivery-locks.py 73 run, 1 skipped; full validator exit 0, 2 skipped
+         verification: review T-03 check none — unavailable
+         decided by the coordinator — REQ-22 stands: an earlier record stops another checkout only with positive evidence that it belongs there; the earlier instruction to refuse an ambiguous record contradicted it and is withdrawn; a main checkout moved with an unresolved earlier record is a recorded limit
   branch: feat/spec-worktrees
   base_branch: feat/record-overlap
   base_commit: fb0a1c219d3090eb55dc4b7fc5335897a030032f
-  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955
+  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d
   pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
