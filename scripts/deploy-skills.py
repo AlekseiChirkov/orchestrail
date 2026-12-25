@@ -1237,6 +1237,22 @@ def _active_project_task(project: Path) -> Path | None:
     return None
 
 
+def _active_tasks(projects: tuple[Path, ...] | None) -> dict[Path, Path]:
+    active = {}
+    for project in projects or ():
+        task = _active_project_task(project)
+        if task is not None:
+            active[project] = task
+    return active
+
+
+def _report_deferral(active: dict[Path, Path], leftovers: tuple[Path, ...]) -> None:
+    print("deferred: active consumers")
+    for project, task in active.items():
+        print(f"active {project} {task}")
+    _report_leftovers(leftovers)
+
+
 def _add_project_links(
     adapter: _Adapter, destination: Path, directory: int, registry_addresses: set[Path],
 ) -> int:
@@ -1464,16 +1480,9 @@ def _deploy(source: Path, hook_result: str, *, force: bool) -> int:
             replacements.append(locked_state.manifest_dir / _JOURNAL_NAME)
         _validate_pending_temporaries(replacements)
 
-        active: dict[Path, Path] = {}
-        for project in projects or ():
-            task = _active_project_task(project)
-            if task is not None:
-                active[project] = task
+        active = _active_tasks(projects)
         if plan.actions and active and not force:
-            print("deferred: active consumers")
-            for project, task in active.items():
-                print(f"active {project} {task}")
-            _report_leftovers(plan.leftovers)
+            _report_deferral(active, plan.leftovers)
             return 3
 
         _apply_plan(plan, locked_state, always_on_targets=always_on_targets, write_journal=write_journal)
@@ -1485,6 +1494,36 @@ def _deploy(source: Path, hook_result: str, *, force: bool) -> int:
                 print(f"forced {project}")
         print("note: task starts during deployment are not detected; run sync when no pipeline run is starting")
         return 0
+
+
+def _deployed_hook_result(adapters: list[_Adapter]) -> str:
+    """Return the installation result in the deployed instructions, or the usual one."""
+    for adapter in adapters:
+        if (adapter.directory / "hooks.json").is_file():
+            contents = _read_optional_file(adapter.always_on_resolved, "unsafe-target") or b""
+            _, found, result = contents.rpartition(b"\ninstallation-result: ")
+            if found:
+                return result.removesuffix(b"\n").decode("utf-8", errors="replace")
+    return '{"status":"installed"}'
+
+
+def _check_consumers(source: Path) -> int:
+    """Predict without writes whether deployment would defer; deployment decides again."""
+    try:
+        home, config = _deployment_home()
+        state = _state_paths(home, config)
+        active = _active_tasks(_read_project_registry(state.registry))
+        if not active:
+            return 0
+        hook_result = _deployed_hook_result(_load_adapters(source, home))
+        plan = _build_plan(source, hook_result, home, state, recover=True)
+    except (_DeploymentError, OSError):
+        # The complete run reports this error after its checks.
+        return 0
+    if not plan.actions:
+        return 0
+    _report_deferral(active, plan.leftovers)
+    return 3
 
 
 def main() -> int:
@@ -1505,12 +1544,16 @@ def main() -> int:
     targets.add_argument("--from", dest="source", type=Path, required=True)
     check = commands.add_parser("check-source", allow_abbrev=False)
     check.add_argument("--from", dest="source", type=Path, required=True)
+    consumers = commands.add_parser("check-consumers", allow_abbrev=False)
+    consumers.add_argument("--from", dest="source", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "deploy":
             if "\r" in args.hook_result or "\n" in args.hook_result:
                 deploy.error("--hook-result must be a single line")
             return _deploy(Path(os.path.realpath(args.source)), args.hook_result, force=args.force)
+        elif args.command == "check-consumers":
+            return _check_consumers(Path(os.path.realpath(args.source)))
         elif args.command == "list-projects":
             _list_projects()
         elif args.command == "link-project":

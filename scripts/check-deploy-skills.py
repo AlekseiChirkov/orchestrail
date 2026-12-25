@@ -10,11 +10,13 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -629,6 +631,7 @@ class DeploymentTransactionTests(unittest.TestCase):
 import os
 from pathlib import Path
 import runpy
+import shlex
 import sys
 
 interrupt_after = Path(sys.argv[1])
@@ -918,6 +921,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 import os
 from pathlib import Path
 import runpy
+import shlex
 import sys
 
 journal, original, alias = map(Path, sys.argv[1:4])
@@ -960,6 +964,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         launcher = ("-c", r"""
 from pathlib import Path
 import runpy
+import shlex
 import sys
 
 skill, relocated = map(Path, sys.argv[1:3])
@@ -1003,6 +1008,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 import os
 from pathlib import Path
 import runpy
+import shlex
 import sys
 
 skill = Path(sys.argv[1])
@@ -1494,6 +1500,7 @@ fi
         launcher = ("-c", """
 import os
 import runpy
+import shlex
 import sys
 
 link, replacement, expected = sys.argv[1:4]
@@ -1695,6 +1702,7 @@ class ActiveConsumerFreezeTests(unittest.TestCase):
             launcher = ["-c", """
 import os
 import runpy
+import shlex
 import sys
 
 unreadable = sys.argv[1]
@@ -2871,6 +2879,184 @@ esac
                         self.assertEqual(self.snapshot(*protected), before)
                         script.write_bytes(original)
 
+    def active_project(self) -> tuple[Path, Path]:
+        project = self.root / "active consumer"
+        task = project / ".ai/tasks/todo/running"
+        self.write(task / "state.md", b"## Phases\n- execution: in-progress\n")
+        self.write(self.registry, os.fsencode(project) + b"\n")
+        return project, task
+
+    def recorded_calls(self, *arguments: str, status: int = 0) -> list[str]:
+        """Return the programs one sync started, after checking its exit status."""
+        self.calls.write_text("")
+        result = self.sync(*arguments)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.last_output = result.stdout + result.stderr
+        return self.calls.read_text().splitlines()
+
+    def source_git(self, *arguments: str) -> None:
+        subprocess.run(["git", "-C", str(self.source), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", *arguments],
+                       check=True, capture_output=True, env=self.environment, timeout=20)
+
+    def source_repository(self) -> None:
+        (self.bin / "git").unlink()
+        (self.bin / "git").symlink_to(shutil.which("git"))
+        self.write(self.source / ".gitignore", b"__pycache__/\n/local.json\n")
+        self.write(self.source / "scripts/validation-record.py",
+                   (SOURCE / "scripts/validation-record.py").read_bytes())
+        self.source_git("init", "-q")
+        self.source_git("add", "--", ".gitignore", "scripts", "rules", "workflows", "principles",
+                        "templates", "harness")
+        self.source_git("commit", "-qm", "source")
+
+    @property
+    def full_run(self) -> list[str]:
+        return ["validator", *self.preflights, "installer"]
+
+    @property
+    def validation_record(self) -> Path:
+        return self.state / "orchestrail/validation.json"
+
+    def test_active_consumer_defers_sync_before_any_check(self) -> None:
+        project, task = self.active_project()
+        protected = self.home, self.config, self.state, project
+        before = self.snapshot(*protected)
+
+        self.assertEqual(self.recorded_calls(status=3), [])
+
+        self.assertIn(f"deferred: active consumers\nactive {project} {task}\n", self.last_output)
+        self.assertNotIn("=== Contract validation ===", self.last_output)
+        self.assertEqual(self.snapshot(*protected), before)
+
+    def test_early_consumer_check_yields_to_force_staging_and_unchanged_targets(self) -> None:
+        self.assertEqual(self.recorded_calls(), self.full_run)
+        self.active_project()
+        self.assertEqual(self.recorded_calls(), self.full_run)
+        self.write(self.source / "rules/tdd.md",
+                   (self.source / "rules/tdd.md").read_bytes() + b"Changed.\n")
+        self.assertEqual(self.recorded_calls("--stage", str(self.root / "stage")), self.full_run[:-1])
+        self.assertEqual(self.recorded_calls(status=3), [])
+        self.assertEqual(self.recorded_calls("--force"), self.full_run)
+
+    def test_early_consumer_check_accepts_the_recorded_hook_fallback(self) -> None:
+        (self.source / "scripts/install-hooks.sh").unlink()
+        self.assertEqual(self.recorded_calls(), self.full_run[:-1])
+        self.active_project()
+
+        self.assertEqual(self.recorded_calls(), self.full_run[:-1])
+
+    def test_task_started_during_checks_still_defers_deployment(self) -> None:
+        project, task = self.active_project()
+        state = (task / "state.md").read_text()
+        (task / "state.md").unlink()
+        validator = self.source / "scripts/validate-contracts.sh"
+        self.write(validator, validator.read_bytes()
+                   + f"printf %s {shlex.quote(state)} > {shlex.quote(str(task / 'state.md'))}\n".encode())
+
+        self.assertEqual(self.recorded_calls(status=3), self.full_run)
+
+        self.assertIn(f"active {project} {task}\n", self.last_output)
+        self.assertFalse((self.home / "demo/commands/discovery").exists())
+
+    def test_reuse_skips_only_the_validator_for_the_recorded_source(self) -> None:
+        self.source_repository()
+        self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run)
+        self.assertEqual(stat.S_IMODE(self.validation_record.stat().st_mode), 0o600)
+
+        self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run[1:])
+        self.assertIn("Reusing the validation passed", self.last_output)
+        self.assertEqual(self.recorded_calls(), self.full_run)
+
+    def test_reuse_runs_the_validator_after_any_input_change(self) -> None:
+        self.source_repository()
+        rule = self.source / "rules/tdd.md"
+        original = rule.read_bytes()
+        patterns = self.config / "orchestrail/hygiene-patterns.txt"
+        changes = {
+            "edited file": lambda: self.write(rule, original + b"Edited.\n"),
+            "same bytes in a new commit": lambda: self.source_git("commit", "-q", "--allow-empty", "-m", "next"),
+            "hidden edit": lambda: (self.source_git("update-index", "--assume-unchanged", "rules/tdd.md"),
+                                    self.write(rule, original + b"Hidden.\n")),
+            "file mode": lambda: rule.chmod(0o755),
+            "untracked file": lambda: self.write(self.source / "extra.md", b"Extra\n"),
+            "ignored file": lambda: self.write(self.source / "local.json", b"{}\n"),
+            "staged change": lambda: self.source_git("rm", "-q", "--cached", "templates/.ai/README.md"),
+            "private patterns": lambda: self.write(patterns, b"example\n"),
+        }
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                self.assertEqual(self.recorded_calls(), self.full_run)
+                change()
+                self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run)
+                self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run[1:])
+
+    def test_reuse_rejects_expired_damaged_or_exposed_records(self) -> None:
+        self.source_repository()
+        record = self.validation_record
+
+        def rewrite(**fields: object) -> None:
+            record.write_text(json.dumps(json.loads(record.read_text()) | fields))
+
+        def replace_with_link() -> None:
+            record.rename(record.with_name("moved"))
+            record.symlink_to("moved")
+
+        damage = {
+            "expired": lambda: rewrite(passed_at=int(time.time()) - 24 * 3600 - 5),
+            "future": lambda: rewrite(passed_at=int(time.time()) + 3600),
+            "boolean time": lambda: rewrite(passed_at=True),
+            "version": lambda: rewrite(version=2),
+            "unknown field": lambda: rewrite(extra=1),
+            "truncated": lambda: record.write_bytes(record.read_bytes()[:-9]),
+            "not an object": lambda: record.write_text("[]"),
+            "not text": lambda: record.write_bytes(b"\xff"),
+            "deeply nested": lambda: record.write_text("[" * 4000),
+            "writable by others": lambda: record.chmod(0o622),
+            "symbolic link": replace_with_link,
+            "missing": record.unlink,
+        }
+        for name, change in damage.items():
+            with self.subTest(record=name):
+                self.assertEqual(self.recorded_calls(), self.full_run)
+                self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run[1:])
+                change()
+                self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run)
+
+    def test_failed_validation_withdraws_the_record(self) -> None:
+        self.source_repository()
+        self.executable("flaky", b'#!/bin/bash\n[ ! -e "$FIXTURE_CALLS.fail" ]\n')
+        validator = self.source / "scripts/validate-contracts.sh"
+        self.write(validator, validator.read_bytes() + b"flaky\n")
+        self.assertEqual(self.recorded_calls(), self.full_run)
+        failure = Path(f"{self.calls}.fail")
+        failure.touch()
+        self.assertEqual(self.recorded_calls(status=1), ["validator"])
+        failure.unlink()
+
+        self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run)
+
+    def test_validation_is_not_recorded_when_the_source_changes_or_is_staged(self) -> None:
+        self.source_repository()
+        self.recorded_calls("--stage", str(self.root / "stage"))
+        self.assertFalse(self.validation_record.exists())
+        validator = self.source / "scripts/validate-contracts.sh"
+        self.write(validator, validator.read_bytes()
+                   + b'printf "x" >> "${BASH_SOURCE[0]%/scripts/*}/rules/tdd.md"\n')
+
+        self.assertEqual(self.recorded_calls(), self.full_run)
+
+        self.assertFalse(self.validation_record.exists())
+
+    def test_reuse_without_git_or_helper_keeps_the_full_run(self) -> None:
+        for name in ("helper", "git"):
+            with self.subTest(missing=name):
+                self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run)
+                self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run)
+                self.assertFalse(self.validation_record.exists())
+                self.write(self.source / "scripts/validation-record.py",
+                           (SOURCE / "scripts/validation-record.py").read_bytes())
+
     def test_sync_and_engine_have_no_literal_harness_targets(self) -> None:
         engine = ast.parse(ENGINE.read_text(encoding="utf-8"))
         forbidden = {"claude", "codex", ".claude", ".codex"}
@@ -2998,7 +3184,7 @@ def offline_source_findings(source: str) -> list[str]:
 
 class DeploymentSourceIsolationTests(unittest.TestCase):
     def test_deployment_and_checker_source_only_use_offline_programs(self) -> None:
-        for path in (ENGINE, CHECKER, Path(__file__)):
+        for path in (ENGINE, CHECKER, SOURCE / "scripts/validation-record.py", Path(__file__)):
             with self.subTest(path=path.name):
                 self.assertEqual(offline_source_findings(path.read_text(encoding="utf-8")), [])
 

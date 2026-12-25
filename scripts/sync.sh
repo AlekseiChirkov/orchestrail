@@ -9,6 +9,7 @@ export TMPDIR
 ROOT="${ORCHESTRAIL_HOME:-$SCRIPT_DIR/..}"
 STAGE_ROOT=""
 FORCE=false
+REUSE_VALIDATION=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --from)
@@ -30,9 +31,12 @@ while [ $# -gt 0 ]; do
       fi ;;
     --force)
       FORCE=true; shift ;;
+    --reuse-validation)
+      REUSE_VALIDATION=true; shift ;;
     -h|--help)
-      echo "Usage: scripts/sync.sh [--from <source-tree>] [--force] [--stage <output-directory>]"
+      echo "Usage: scripts/sync.sh [--from <source-tree>] [--force] [--reuse-validation] [--stage <output-directory>]"
       echo "  --from <dir>  deploy from <dir> instead of the repository root (or ORCHESTRAIL_HOME)"
+      echo "  --reuse-validation  skip the contract validator when it passed for the same inputs within 24 hours"
       exit 0 ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 1 ;;
   esac
@@ -61,11 +65,29 @@ if [ -n "$STAGE_ROOT" ]; then
   STAGE_ROOT="$(python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT")" || exit 1
 fi
 
+if [ -z "$STAGE_ROOT" ] && [ "$FORCE" = false ]; then
+  # Defer before the long checks; the deploy step repeats this under its lock.
+  early_status=0
+  python3 -I "$ENGINE" check-consumers --from "$ROOT" || early_status=$?
+  [ "$early_status" -ne 3 ] || exit 3
+fi
+
 echo "=== Contract validation ==="
-bash "$ROOT/scripts/validate-contracts.sh" || {
-  echo "ERROR: Contract validation failed. Fix errors before syncing."
-  exit 1
-}
+RECORD="$ROOT/scripts/validation-record.py"
+fingerprint="$(python3 -I "$RECORD" fingerprint --from "$ROOT" 2>/dev/null)" || fingerprint=""
+if [ "$REUSE_VALIDATION" = true ] && [ -n "$fingerprint" ] && \
+    passed="$(python3 -I "$RECORD" check --fingerprint "$fingerprint" 2>/dev/null)"; then
+  echo "Reusing the validation passed $passed for the same source and tools."
+else
+  bash "$ROOT/scripts/validate-contracts.sh" || {
+    python3 -I "$RECORD" drop 2>/dev/null || true
+    echo "ERROR: Contract validation failed. Fix errors before syncing."
+    exit 1
+  }
+  if [ -z "$STAGE_ROOT" ] && [ -n "$fingerprint" ]; then
+    python3 -I "$RECORD" save --from "$ROOT" --fingerprint "$fingerprint" || true
+  fi
+fi
 for acceptance in check-phase-finalize.py check-finalization-safety.py check-finalization-workflow.py; do
   [ -f "$ROOT/scripts/$acceptance" ] || { echo "ERROR: required acceptance check missing: $acceptance" >&2; exit 1; }
   python3 "$ROOT/scripts/$acceptance" || { echo "ERROR: acceptance check failed: $acceptance" >&2; exit 1; }

@@ -299,6 +299,9 @@ After successful deployment, sync attempts offline catalog initialization. For a
    `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`. Active consumers defer
    global changes. `--force` overrides that deferment and the active-project skip.
    Ownership checks, input validation and the deployment lock still apply.
+   Sync looks for active consumers before its checks and again before writing.
+   After an interrupted or deferred sync, `--reuse-validation` skips the contract
+   validator when it passed in a sync of the same unchanged inputs within 24 hours.
    Sync verifies the CodeGraph helper source before hook installation and checks
    it again when assembling managed instructions. Choose a durable source
    checkout because the generated instructions retain its absolute address.

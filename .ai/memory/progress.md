@@ -579,3 +579,5 @@ Verified one permanent branch per composite, journal recovery, scoped temporary 
 - **2026-12-25 — Faster full check.** The git hook tests run every table case in the decision core and a sample through the hook, fixtures are built once, and the run-log contract checks share runs. Task validation reads a Git revision in batches, and the logging hook reads long transcripts in blocks. No distinct check was removed. See [ADR-0061](../adr/0061-bounded-check-duration.md).
 
 - **2026-12-25 — Faster deployment checks.** The finalization suites run their tests in up to four worker processes, and the finalization helper starts fewer Git reads. See [ADR-0061](../adr/0061-bounded-check-duration.md).
+
+- **2026-12-25 — Faster repeated deployment.** Sync looks for active consumers before its checks and again before writing. With `--reuse-validation` it skips the contract validator when that passed for the same inputs within 24 hours. See [ADR-0063](../adr/0063-reuse-of-a-passed-validation.md).
