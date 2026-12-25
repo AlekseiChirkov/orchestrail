@@ -97,17 +97,37 @@ it starts git. Without the setting, results, failure conditions and git reads st
 
 Writes to the `orchestrail.*` configuration are not checked. No setting marks a branch as shared
 only. A deployment without production text is not recognised, and query text is not read as a
-target; deployment commands in a heredoc are not seen. A message file for `git commit -F` that is
-written earlier in the same command cannot be checked, so the commit is denied. Functions and
-`case` bodies with a git or gh command are denied. gh commands outside the rules, such as
-`gh repo delete` or `gh repo sync --force`, are not checked, and neither is
+target; deployment commands in a heredoc are not seen. A message file for `git commit -F` that the
+same command writes is checked only when the command shows its text (a literal heredoc, `echo`,
+`printf` or `tee`); any other text, or a program that may change the file, denies the commit.
+Functions and `case` bodies with a git or gh command are denied. gh commands outside the rules,
+such as `gh repo delete` or `gh repo sync --force`, are not checked, and neither is
 `git worktree add -B <shared branch>`. A script or program that moves branches or opens pull
 requests by itself is not followed. The capability record lists the residual risks.
 
 A result that depends on something the command itself may change is not guessed: after a pull
 request is opened, reopened, closed or merged, only a merge by number passes; a pushed name that is
-no known branch counts as a possible tag after any earlier part; and a missing path is staged only
-when its name or the command that makes it shows that it is a file.
+no known branch counts as a possible tag after any earlier part, unless it is an ancestor
+expression, a commit id or a remote-tracking branch with an explicit destination; and a missing
+path is staged only when its name or the command that makes it shows that it is a file: a
+redirection, `tee`, or a copy or move of one file to a path no directory occupies. A program that
+runs after the file is written ends that knowledge.
+
+A pull request opened by the same command is merged by branch only when the base it gets and the
+base of every pull request already open for that branch are outside production. That base is the
+literal `--base`, the recorded merge base of the branch, or the default branch of `origin`.
+
+A pull that brings a production branch only its own upstream passes, because it adds nothing the
+remote branch does not hold; a rebase passes only over commits that no remote has. When the
+checked-out branch is unknown, this must hold for every production branch. A later push, merge or
+amend is still judged by its own rule.
+
+The repository path of `origin` and `upstream` is no evidence of production, because a project may
+simply be named so; the remote name, the server and the configured targets are. For other remotes
+on an unknown server the path still counts, and so does the application name on a Dokku server.
+
+A program named only by a quoted variable passes when its literal arguments would be harmless for
+git, gh, a shell and a runner alike.
 
 ## Verification
 

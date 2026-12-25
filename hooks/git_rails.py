@@ -231,7 +231,8 @@ class Invocation:
     repository state unusable for the decision. In a project with a production scope ``head``
     is the branch an earlier part checks out, ``changed`` names the other kinds of state it
     changes, ``created`` and ``touched`` list directories and files it makes, and ``branches``
-    lists branches it creates; ``follows`` marks any earlier part at all."""
+    lists branches it creates; ``follows`` marks any earlier part at all, ``files`` tells what is
+    known of the files earlier parts write, and ``pulls`` lists pull requests they open."""
     program: str
     words: tuple[Word, ...]
     directory: str
@@ -250,6 +251,8 @@ class Invocation:
     touched: tuple[str, ...] = ()
     branches: tuple[str, ...] = ()
     follows: bool = False
+    files: FileTrail | None = None
+    pulls: tuple[NewPull, ...] = ()
 
     @property
     def layout(self: Invocation) -> GitLayout:
@@ -583,6 +586,15 @@ class Simple:
     nested: list[Script] = field(default_factory=list)
     opaque: bool = False
     hidden: list[str] = field(default_factory=list)
+    outputs: list[Output] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Output:
+    """One redirection that writes a file; ``descriptor`` is empty or 1 for standard output."""
+    operator: str
+    descriptor: str
+    target: Word
 
 
 @dataclass
@@ -817,7 +829,9 @@ class Parser:
             raise ParseError('missing redirection target')
         word, raw = self.read_word(node)
         node.redirects += 1
-        node.writes |= writes_file(operator, word)
+        if writes_file(operator, word):
+            node.writes = True
+            node.outputs.append(Output(operator, match.group(1), word))
         standard = operator.startswith('<') and match.group(1) in ('', '0')
         if standard:
             node.inputs += 1
@@ -1140,6 +1154,31 @@ def parse_script(command: str, budget: Budget, depth: int = 0) -> Script:
 
 Place = tuple[str | None, str, bool]
 
+# Substitutions whose result the hook can read itself.
+CURRENT_BRANCH_TEXT = re.compile(r'"?\$\(git (?:branch --show-current|rev-parse --abbrev-ref HEAD|'
+                                 r'symbolic-ref (?:-q )?--short (?:-q )?HEAD)\)"?')
+TOP_LEVEL_TEXT = re.compile(r'"?\$\(git rev-parse --show-toplevel\)"?')
+VARIABLE_TEXT = re.compile(r'"?\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})"?')
+# Builtins that may give a variable another value.
+SETTING_BUILTINS = frozenset({'read', 'mapfile', 'readarray', 'unset', 'eval', 'source', '.', 'getopts', 'let',
+                              'printf', 'export', 'declare', 'typeset', 'readonly', 'local', 'for', 'select'})
+
+
+@dataclass(frozen=True)
+class KnownValue:
+    """A variable assigned from such a substitution: the top directory it holds, or the current
+    branch of ``directory`` at that moment. ``chain`` is set when only the commands joined by &&
+    to the assignment can rely on it."""
+    directory: str
+    branch: bool
+    chain: int | None = None
+
+
+def variable_name(word: Word) -> str | None:
+    """The variable a word expands, when it is nothing but that expansion."""
+    match = VARIABLE_TEXT.fullmatch(word.text) if word.dynamic else None
+    return (match[1] or match[2]) if match else None
+
 
 @dataclass
 class Scope:
@@ -1159,9 +1198,10 @@ class Scope:
     stack: list[Place] = field(default_factory=list)
     names: tuple[str, ...] = ()
     values: tuple[Word, ...] = ()
+    known: dict[str, KnownValue] = field(default_factory=dict)
 
     def copy(self: Scope) -> Scope:
-        return replace(self, stack=list(self.stack))
+        return replace(self, stack=list(self.stack), known=dict(self.known))
 
     @property
     def unsure(self: Scope) -> bool:
@@ -1171,13 +1211,18 @@ class Scope:
 @dataclass(frozen=True)
 class Step:
     """One simple command the walk reached. ``chain`` is shared by commands joined only by &&,
-    and ``optional`` marks one after ||, which may not run."""
+    and ``optional`` marks one after ||, which may not run. ``outputs`` and ``stdin`` are its
+    redirections; a group is a step named { before and after its commands. ``unsure`` marks a
+    directory the walk could not follow."""
     words: tuple[Word, ...]
     environment: tuple[Word, ...]
     directory: str
     values: tuple[Word, ...] = ()
     chain: int = 0
     optional: bool = False
+    outputs: tuple[Output, ...] = ()
+    stdin: Word | None = None
+    unsure: bool = False
 
 
 @dataclass(frozen=True)
@@ -1194,6 +1239,7 @@ class Found:
     changed: bool = False
     earlier: tuple[Step, ...] = ()
     chain: int = 0
+    known: tuple[tuple[str, KnownValue], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1228,9 +1274,11 @@ class Walker:
     walked, in any scope, later invocations cannot trust repository or file reads.
     """
 
-    def __init__(self: Walker, budget: Budget, cwd: str, loose: bool = False) -> None:
+    def __init__(self: Walker, budget: Budget, cwd: str, loose: bool = False,
+                 toplevel: Callable[[str], str | None] | None = None) -> None:
         self.budget = budget
         self.loose = loose
+        self.toplevel = toplevel
         self.items: list[Found | Opaque] = []
         self.anchors: list[str] = [cwd]
         self.changed = False
@@ -1238,14 +1286,16 @@ class Walker:
         self.chain = 0
         self.chains = 0
         self.optional = False
+        self.firm = True
 
     def new_chain(self: Walker) -> None:
         self.chains += 1
         self.chain = self.chains
 
     def walk_script(self: Walker, script: Script, scope: Scope) -> None:
-        optional = self.optional
+        optional, firm = self.optional, self.firm
         for pipeline in script.pipelines:
+            self.firm = firm and pipeline.follows not in ('&&', '||')
             isolated = pipeline.background or len(pipeline.elements) > 1
             if pipeline.follows not in ('', '&&'):
                 self.new_chain()
@@ -1257,12 +1307,16 @@ class Walker:
                 self.walk_node(element, scope.copy() if isolated else scope)
             if isolated or pipeline.negated:
                 self.chain = chain
-        self.optional = optional
+        self.optional, self.firm = optional, firm
 
     def walk_node(self: Walker, node: Simple | Group, scope: Scope) -> None:
         if isinstance(node, Group):
             self.walk_nested(node.redirections, scope)
+            if node.redirections.writes:
+                self.step([Word('{')], [], scope, node.redirections)
             self.walk_script(node.body, scope.copy() if node.subshell else scope)
+            if node.redirections.writes:
+                self.step([Word('{')], [], scope, node.redirections)
             self.changed |= node.redirections.writes
             return
         self.walk_nested(node, scope)
@@ -1272,6 +1326,8 @@ class Walker:
             self.walk_command(node, scope)
         else:
             self.assign(node.assignments, scope)
+            if node.outputs:
+                self.step([Word(':')], [], scope, node)
         self.changed |= may_write(node)
 
     def walk_nested(self: Walker, node: Simple, scope: Scope) -> None:
@@ -1285,9 +1341,10 @@ class Walker:
         """Record the command of the latest step as one the walk cannot follow."""
         self.items.append(Opaque(tuple(self.anchors), self.steps[-1].words if self.steps else ()))
 
-    def step(self: Walker, words: Sequence[Word], environment: Sequence[Word], scope: Scope) -> None:
+    def step(self: Walker, words: Sequence[Word], environment: Sequence[Word], scope: Scope, node: Simple) -> None:
         self.steps.append(Step(tuple(words), tuple(environment), scope.directory or scope.last_known, scope.values,
-                               self.chain, self.optional))
+                               self.chain, self.optional, tuple(node.outputs), node.stdin,
+                               scope.directory is None or scope.unsure))
 
     def anchor_values(self: Walker, word: Word, scope: Scope) -> None:
         """Record absolute directories named by a literal NAME=value or export word, and a
@@ -1306,11 +1363,44 @@ class Walker:
             self.anchor_values(word, scope)
         scope.values += tuple(words)
         note_names([assignment_name(word) for word in words], scope)
+        for word in words:
+            self.remember(word, scope)
+
+    def remember(self: Walker, word: Word, scope: Scope) -> None:
+        """Keep a variable whose value the hook can read, and forget any other assignment."""
+        name, _, value = word.text.partition('=')
+        scope.known.pop(name.removesuffix('+'), None)
+        if not word.dynamic or scope.directory is None or scope.unsure or self.optional:
+            return
+        chain = None if self.firm else self.chain
+        # An assignment never splits its value, so an unquoted one counts as quoted.
+        path = self.known_directory(Word('"' + value.strip('"') + '"', True), scope)
+        if path is not None:
+            scope.known[name] = KnownValue(path, False, chain)
+        elif CURRENT_BRANCH_TEXT.fullmatch(value):
+            scope.known[name] = KnownValue(scope.directory, True, chain)
+
+    def held(self: Walker, scope: Scope) -> dict[str, KnownValue]:
+        """The known variables that the command walked now can rely on."""
+        return {name: value for name, value in scope.known.items() if value.chain in (None, self.chain)}
+
+    def known_directory(self: Walker, word: Word, scope: Scope) -> str | None:
+        """The directory a word names when it is the top directory of the current repository, as a
+        substitution or through a variable that holds it."""
+        if self.toplevel is None or scope.directory is None or scope.unsure or scope.names:
+            return None
+        value = self.held(scope).get(variable_name(word) or '')
+        path = value.directory if value is not None and not value.branch else None
+        if TOP_LEVEL_TEXT.fullmatch(word.text):
+            path = self.toplevel(scope.directory)
+        split = path is not None and not word.text.startswith('"') and re.search(r'[\s*?\[]', path) is not None
+        return None if split else path
 
     def walk_command(self: Walker, node: Simple, scope: Scope) -> None:
         stripped = strip_wrappers(list(node.words), list(node.assignments))
         if stripped is None:
-            self.step(node.words, node.assignments, scope)
+            self.step(node.words, node.assignments, scope, node)
+            scope.known.clear()
             self.opaque(scope)
             return
         words, environment = stripped
@@ -1318,7 +1408,9 @@ class Walker:
             self.anchor_values(word, scope)
         if not words:
             return
-        self.step(words, environment, scope)
+        self.step(words, environment, scope, node)
+        if words[0].text in SETTING_BUILTINS:
+            scope.known.clear()
         if words[0].dynamic:
             self.opaque(scope)
             return
@@ -1353,7 +1445,7 @@ class Walker:
         self.items.append(Found(command.base, tuple(command.words[1:]), tuple(command.environment),
                                 scope.directory, scope.names, command.node.stdin,
                                 tuple(self.anchors), scope.unsure, self.changed, tuple(self.steps[:-1]),
-                                self.chain))
+                                self.chain, tuple(self.held(scope).items())))
 
     def shell(self: Walker, command: Command, scope: Scope) -> None:
         """Parse `bash -c '<literal>'` recursively; every other spelling that gives a shell a
@@ -1408,6 +1500,9 @@ class Walker:
         arguments = command.words[1:]
         if arguments and not arguments[0].dynamic and arguments[0].text == '--':
             arguments = arguments[1:]
+        path = self.known_directory(arguments[0], scope) if len(arguments) == 1 and arguments[0].dynamic else None
+        if path is not None and not command.environment:
+            arguments = [Word(path)]
         single = arguments[0] if len(arguments) == 1 and not arguments[0].dynamic else None
         if command.name == 'popd':
             pop_directory(arguments, scope)
@@ -1435,8 +1530,8 @@ class Walker:
         scope.uncertain = False
 
 
-def walk_command_text(command: str, cwd: str) -> Walker:
-    walker = Walker(Budget(), cwd)
+def walk_command_text(command: str, cwd: str, toplevel: Callable[[str], str | None] | None = None) -> Walker:
+    walker = Walker(Budget(), cwd, toplevel=toplevel)
     walker.walk_script(parse_script(command, walker.budget), Scope(cwd, cwd, cwd))
     return walker
 
@@ -1902,7 +1997,7 @@ def resolve(command: str, context: Context) -> Resolution:
     """Parse the command and resolve every git/gh invocation inside registered work trees."""
     registered = in_project(context.cwd, context)
     try:
-        walker = walk_command_text(command, context.cwd)
+        walker = walk_command_text(command, context.cwd, lambda directory: scoped_toplevel(directory, context))
     except ParseError:
         return Resolution((), unparsed_decision(command, context) if registered else NOT_APPLICABLE)
     except LimitExceeded:
@@ -2271,7 +2366,7 @@ def check_rewrite_published(invocation: Invocation, context: Context) -> Decisio
 def commit_text(parsed: ParsedOptions, invocation: Invocation, context: Context) -> str | None:
     """The full text git would record, or None when it cannot be read statically."""
     if any(parsed.last(key) not in (None, False) for key in REUSED_MESSAGE_OPTIONS):
-        return None
+        return fixup_text(parsed, invocation, context)
     if parsed.last('edit') is True:
         return None
     body = message_body(parsed, invocation, context)
@@ -2279,6 +2374,21 @@ def commit_text(parsed: ParsedOptions, invocation: Invocation, context: Context)
     if body is None or (trailers and trailers_configured(invocation, context)):
         return None
     return join_message([body], trailers)
+
+
+def fixup_text(parsed: ParsedOptions, invocation: Invocation, context: Context) -> str | None:
+    """In a project with a production scope, the message of --fixup <commit>, which repeats the
+    subject of a commit that earlier parts of the command leave in place."""
+    target = parsed.last('fixup')
+    given = {name for name, value in parsed.options if value not in (None, False)}
+    if invocation.files is None or not invocation.files.same_commit or invocation.head is not None:
+        return None
+    if not isinstance(target, str) or ':' in target or target.startswith('-') or MESSAGE_PLACEHOLDER in target:
+        return None
+    if given & {*REUSED_MESSAGE_OPTIONS, 'message', 'file', 'edit', 'trailer', 'amend'} != {'fixup'}:
+        return None
+    result = read_git(['log', '-1', '--format=%s', target, '--'], invocation.directory, context.environ)
+    return 'fixup! ' + result.stdout if result.returncode == 0 and result.stdout.strip() else None
 
 
 def message_body(parsed: ParsedOptions, invocation: Invocation, context: Context) -> str | None:
@@ -2304,6 +2414,8 @@ def message_file(value: str, invocation: Invocation) -> str | None:
     if value == '-':
         stdin = invocation.stdin
         return None if stdin is None or stdin.dynamic else stdin.text
+    if invocation.files is not None:
+        return invocation.files.text(os.path.join(invocation.directory, value))
     if invocation.pending:
         return None
     return read_message_file(os.path.join(invocation.directory, value))
@@ -2367,6 +2479,7 @@ DEFAULT_PROTECTED = ('main', 'master', 'release/*')
 BRANCH_PREFIX = 'refs/heads/'
 TAG_PREFIX = 'refs/tags/'
 PARTIAL_PREFIXES = ('heads/', 'tags/')
+COMMIT_ID = re.compile(r'[0-9a-f]{4,64}')
 
 
 def protected_branches(remote: str | None, invocation: Invocation, context: Context) -> tuple[str, ...] | None:
@@ -2642,16 +2755,52 @@ def tag_only_sources(specs: Sequence[Refspec], invocation: Invocation, context: 
     tracked = {ref.split('/', 3)[3] for ref in refs if ref.startswith('refs/remotes/') and ref.count('/') > 2}
     # After any earlier part, a name that is no known or newly created branch may be a new tag.
     branches = {name for name in names | deleted if BRANCH_PREFIX + name in refs or name in invocation.branches}
-    sources = {name for name in names if invocation.follows or TAG_PREFIX + name in refs}
+    alone = {spec.source for spec in specs if spec.source == spec.destination}
+    sources = {name for name in names if TAG_PREFIX + name in refs or invocation.follows
+               and (name in alone or not names_commit(name, invocation, context))}
     return frozenset((sources | deleted - tracked) - branches)
 
 
-def qualified(spec: Refspec, tags: frozenset[str]) -> Refspec:
-    """A short destination is a branch, or a tag when the source is only a tag."""
+def names_commit(name: str, invocation: Invocation, context: Context) -> bool:
+    """Whether a push source that is no branch or tag is an explicit commit: an ancestor
+    expression, a commit id, or a remote-tracking branch."""
+    if '~' in name or '^' in name:
+        return True
+    if CHANGED_TAGS in invocation.changed:
+        return False
+    if COMMIT_ID.fullmatch(name):
+        found = read_git(['rev-parse', '--verify', '--quiet', name + '^{commit}'], invocation.directory,
+                         context.environ)
+    else:
+        found = read_git(['show-ref', '--verify', '--quiet', 'refs/remotes/' + name], invocation.directory,
+                         context.environ)
+    return found.returncode == 0
+
+
+def tag_destinations(specs: Sequence[Refspec], invocation: Invocation, context: Context) -> frozenset[str] | None:
+    """In a project with a production scope, short destinations given beside a source that name a
+    known tag and no known branch: git updates that tag on the remote."""
+    names = sorted({spec.destination for spec in specs if spec.source and spec.source != spec.destination
+                    and spec.destination and not spec.destination.startswith('refs/')})
+    if not names or not scoped(invocation, context):
+        return frozenset()
+    result = read_git(['for-each-ref', '--format=%(refname)'], invocation.directory, context.environ)
+    if result.returncode != 0:
+        return None
+    refs = set(result.stdout.split('\n'))
+    tracked = {ref.split('/', 3)[3] for ref in refs if ref.startswith('refs/remotes/') and ref.count('/') > 2}
+    return frozenset(name for name in names if TAG_PREFIX + name in refs and BRANCH_PREFIX + name not in refs
+                     and name not in tracked)
+
+
+def qualified(spec: Refspec, tags: frozenset[str], targets: frozenset[str] = frozenset()) -> Refspec:
+    """A short destination is a branch, or a tag when the source is only a tag or the destination
+    itself names one."""
     destination = spec.destination
     if spec.matching or destination.startswith('refs/'):
         return spec
     tag = spec.source.startswith(TAG_PREFIX) or (destination if spec.deletion else spec.source) in tags
+    tag = tag or destination in targets
     return replace(spec, destination=(TAG_PREFIX if tag else BRANCH_PREFIX) + destination)
 
 
@@ -2663,10 +2812,11 @@ def push_plan(parsed: ParsedOptions, invocation: Invocation, context: Context) -
         return None
     specs = requested_refspecs(parsed, state)
     tags = None if specs is None else tag_only_sources(specs, invocation, context)
-    if specs is None or tags is None:
+    targets = None if specs is None else tag_destinations(specs, invocation, context)
+    if specs is None or tags is None or targets is None:
         return None
     bulk = config_true(setting(state, 'push.followtags')) or config_true(setting(state, f'remote.{remote}.mirror'))
-    return PushPlan(remote, tuple(qualified(spec, tags) for spec in specs), bulk, configured_programs(parsed, state))
+    return PushPlan(remote, tuple(qualified(spec, tags, targets) for spec in specs), bulk, configured_programs(parsed, state))
 
 
 # ── Restack recovery journals ──────────────────────────────────────────
@@ -4108,8 +4258,62 @@ def pull_reading(parsed: ParsedOptions, invocation: Invocation, context: Context
     if parsed.last('upload-pack') not in (None, False):
         return denial(UNSUPPORTED)
     head = None if fast_forward_only(parsed) and not parsed.operands else protected_head(invocation, context, 'R28')
+    if head is not None and takes_own_upstream(parsed, invocation, context):
+        head = None
     found = [result for result in (head, pull_configuration(parsed, invocation, context)) if result is not None]
     return combine(found) if found else None
+
+
+def own_upstream(name: str, state: PushState) -> str | None:
+    """The remote a branch pulls from, when its upstream is the branch of the same name there."""
+    remote = setting(state, f'branch.{name}.remote')
+    if remote is None or state.config.get(f'branch.{name}.merge') != (BRANCH_PREFIX + name,):
+        return None
+    return remote if f'remote.{remote}.url' in state.config else None
+
+
+def takes_own_upstream(parsed: ParsedOptions, invocation: Invocation, context: Context) -> bool:
+    """In a project with a production scope, whether a pull only brings a branch what its own
+    upstream already holds and rewrites no published commit."""
+    scope = production_scope(invocation.directory, context.environ)
+    state = None if scope is None or state_changed(invocation) else read_push_state(invocation, context)
+    if scope is None or state is None:
+        return False
+    branch = current_branch(invocation, context)
+    if branch is None:
+        return any_branch_takes_own_upstream(parsed, state, scope)
+    name = branch.removeprefix(BRANCH_PREFIX)
+    remote = own_upstream(name, state)
+    if remote is None or parsed.operands and list(parsed.operands) not in ([remote, name], [remote, branch]):
+        return False
+    if invocation.files is not None and invocation.files.pushed:
+        return not pull_rebases(parsed, state)
+    return not pull_rebases(parsed, state) or ahead_is_unpublished(branch, remote, invocation, context)
+
+
+def any_branch_takes_own_upstream(parsed: ParsedOptions, state: PushState, scope: ProductionScope) -> bool:
+    """The same for a branch the hook does not know: it must hold for every production branch, and
+    nothing may rebase or fetch in a way that is configured for one branch."""
+    rebase = parsed.last('rebase')
+    keys = [key for key in state.config if key == 'pull.rebase' or re.fullmatch(r'branch\..*\.rebase', key)]
+    if rebase not in (None, False) or rebase is None and any(config_true(setting(state, key)) for key in keys):
+        return False
+    if parsed.operands or any(key.startswith('remote.') and (
+            key.endswith('.uploadpack') or key.endswith('.fetch') and not all('*' in value for value in values))
+            for key, values in state.config.items()):
+        return False
+    names = {key[len('branch.'):].rpartition('.')[0] for key in state.config
+             if key.startswith('branch.') and key.endswith(('.merge', '.remote'))}
+    return all(own_upstream(name, state) is not None for name in names
+               if is_protected(BRANCH_PREFIX + name, scope.branches))
+
+
+def ahead_is_unpublished(branch: str, remote: str, invocation: Invocation, context: Context) -> bool:
+    """Whether no commit a rebase onto the upstream would rewrite is on any remote."""
+    upstream = f'refs/remotes/{remote}/{branch.removeprefix(BRANCH_PREFIX)}'
+    counts = [read_git(['rev-list', '--count', branch, '--not', known], invocation.directory, context.environ)
+              for known in (upstream, '--remotes')]
+    return all(count.returncode == 0 for count in counts) and counts[0].stdout == counts[1].stdout
 
 
 def pull_configuration(parsed: ParsedOptions, invocation: Invocation, context: Context) -> Decision | None:
@@ -4363,6 +4567,18 @@ def scoped(invocation: Invocation, context: Context) -> bool:
     return production_scope(invocation.directory, context.environ) is not None
 
 
+def scoped_toplevel(directory: str, context: Context) -> str | None:
+    """The top directory of the repository, read only in a project with a production scope."""
+    if not os.path.isdir(directory) or not opted_in(directory):
+        return None
+    try:
+        known = in_project(directory, context) and production_scope(directory, context.environ) is not None
+        location = read_repository(directory, context.environ) if known else None
+    except (GitReadTimeout, OSError):
+        return None
+    return location[0] if location else None
+
+
 def worktree_scope(directory: str, context: Context) -> ProductionScope | None:
     """The scope of a linked worktree that lies outside the registered root of its project."""
     if not os.path.isdir(directory) or not opted_in(directory):
@@ -4396,6 +4612,9 @@ GH_READS = frozenset({
     ('variable', 'list'), ('variable', 'get'), ('ruleset', 'view'), ('ruleset', 'list'), ('auth', 'status'),
     ('search', 'prs'), ('search', 'issues'), ('search', 'commits'), ('search', 'code'), ('search', 'repos')})
 GH_DISCUSSION = frozenset({('pr', 'comment'), ('issue', 'comment'), ('pr', 'create'), ('pr', 'review')})
+# Work on issues, labels and test runs; none of it changes a branch or the base of a pull request.
+GH_HOUSEKEEPING = frozenset({('issue', 'create'), ('issue', 'close'), ('issue', 'reopen'), ('issue', 'edit'),
+                             ('pr', 'ready'), ('run', 'rerun')})
 CONFIG_READS = frozenset({'--get', '--get-all', '--get-regexp', '--get-urlmatch', '--list', '-l', 'get', 'list'})
 BRANCH_WRITES = ('delete', 'D', 'move', 'M', 'copy', 'C', 'force', 'set-upstream-to', 'unset-upstream',
                  'set-upstream', 'edit-description')
@@ -4484,7 +4703,9 @@ def harmless_command(program: str, words: Sequence[Word]) -> bool:
         command = gh_command(words)
         if command[:1] == ('api',):
             return harmless_api(words)
-        return not command or command in GH_READS | GH_DISCUSSION
+        if command == ('pr', 'edit'):
+            return not any(word.text.startswith(('--base', '-B')) for word in words)
+        return not command or command in GH_READS | GH_DISCUSSION | GH_HOUSEKEEPING
     layout = git_layout(words)
     if layout.index is None:
         return not layout.unknown
@@ -4619,14 +4840,66 @@ def harmless_shell(rest: Sequence[Word], position: str, tokens: Sequence[str], c
     return not (shell_runs_string(rest) or shell_reads_stdin(rest))
 
 
+QUOTED_VARIABLE = re.compile(r'"\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})"')
+VERSION_QUESTIONS = frozenset({'--version', '-V', '--help'})
+# gh commands that neither change a repository nor decide which pull request a merge finds.
+FREE_GH_WORDS = frozenset({'run', 'help', 'status', 'version', 'preview', 'search', 'completion', 'browse'})
+
+
+def harmless_variable_program(words: Sequence[Word], context: Context, depth: int) -> bool:
+    """A program that only a variable names passes when its arguments would be harmless even if
+    it were git, gh, a shell or a runner such as sudo."""
+    program, rest = words[0], words[1:]
+    if len(rest) == 1 and rest[0].text in VERSION_QUESTIONS and QUOTED_VARIABLE.fullmatch(program.text):
+        return True
+    operands = [index for index, word in enumerate(rest) if not word.text.startswith('-')]
+    if not operands and BARE_EXPANSION.fullmatch(program.text):
+        return False  # the variable may hold a whole command, or a shell that reads its input
+    if any(word.text == 'exec' for word in rest):
+        return False
+    if operands and rest[operands[0]].dynamic and BARE_EXPANSION.fullmatch(program.text):
+        return False
+    index = git_layout(rest).index
+    if index is not None and not rest[index].dynamic:
+        name, arguments = rest[index].text, [word.text for word in rest[index + 1:]]
+        if name in GIT_BUILTINS and not reading_git(name, arguments):
+            return False
+        if name not in GIT_BUILTINS and is_alias(name, context.cwd, context.environ):
+            return False
+    command = gh_command(rest)
+    if command and command[0] in GH_COMMANDS - FREE_GH_WORDS and command not in GH_READS:
+        if command[0] != 'api' or not harmless_api(rest):
+            return False
+    return harmless_as_shell(rest, operands, context, depth)
+
+
+def harmless_as_shell(rest: Sequence[Word], operands: Sequence[int], context: Context, depth: int) -> bool:
+    """The arguments of an unknown program, read as those of a shell and of a runner."""
+    string = command_text(rest)
+    if string is not None and not harmless_shell_string(string, context, depth):
+        return False
+    options = rest[:operands[0]] if operands else rest
+    if any(re.fullmatch(r'[-+][A-Za-z]*s[A-Za-z]*', word.text) and set(word.text[1:]) <= SHELL_LETTERS
+           for word in options):
+        return False
+    special = COMMAND_SHELLS | OTHER_SHELLS | SHELL_STARTERS | set(RUNNER_VALUES) | {'eval', 'source'}
+    for index in operands:
+        if base_name(rest[index]) in special and not harmless_words(rest[index:], context, depth):
+            return False
+        if index == 0 or not rest[index - 1].text.startswith('-'):
+            break  # a word after an option may be its value, so the next one counts as well
+    return True
+
+
 def harmless_program(words: Sequence[Word], context: Context, depth: int) -> bool:
     """Whether the first word of a command names a program the later checks can judge."""
     first = base_name(words[0])
     if words[0].dynamic:
         governed = len(words) > 1 and words[1].text in GOVERNED_GIT_SUBCOMMANDS | {'pr', 'api', 'co'}
-        # A variable without operands may hold a whole command, or a shell that reads its input.
-        alone = all(word.text.startswith('-') for word in words[1:])
-        return not governed and not (alone and BARE_EXPANSION.fullmatch(words[0].text))
+        name = unquoted(words[0].text).rsplit('/', 1)[-1]
+        risky = {'git', 'gh'} | COMMAND_SHELLS | OTHER_SHELLS | SHELL_STARTERS | set(RUNNER_VALUES)
+        known = not dynamic_text(name) and name not in risky
+        return not governed and (known or harmless_variable_program(words, context, depth))
     if first == 'eval':
         text = ' '.join(word.text for word in words[1:])
         return not any(word.dynamic for word in words) and harmless_text(text, context, depth + 1)
@@ -4707,7 +4980,15 @@ PREVIOUS_HEAD = '-'
 # outside production.
 MERGED_BASE = 'merged base'
 CHANGED_CONFIG, CHANGED_TAGS, CHANGED_PULL = 'config', 'tags', 'pull'
-CHANGED_OPEN_PULLS, CHANGED_NAME = 'open pulls', 'branch name'
+CHANGED_OPEN_PULLS, CHANGED_NAME, CHANGED_UPSTREAM = 'open pulls', 'branch name', 'upstream'
+
+
+@dataclass(frozen=True)
+class NewPull:
+    """A pull request an earlier part opens: its literal base, or None for the default one, and the
+    branch it is opened from (None is the one checked out now)."""
+    base: str | None
+    head: str | None
 
 
 @dataclass(frozen=True)
@@ -4718,6 +4999,7 @@ class StepEffect:
     certain: bool = True
     changed: frozenset[str] = frozenset()
     branch: str | None = None
+    pull: NewPull | None = None
 
 
 UNKNOWN_EFFECT = StepEffect(UNKNOWN_HEAD, False,
@@ -4789,6 +5071,13 @@ def worktree_effect(texts: Sequence[str]) -> StepEffect | None:
     return StepEffect(branch=named[0]) if texts[:1] == ['add'] and named else None
 
 
+def sets_other_upstream(texts: Sequence[str]) -> bool:
+    """Whether a push records an upstream of another name, under which gh then looks for the branch."""
+    records = any(re.match(r'-[A-Za-z]*u|--set-u', text) for text in texts)
+    pairs = [text.lstrip('+').split(':', 1) for text in texts if ':' in text]
+    return records and any(source != target.removeprefix(BRANCH_PREFIX) for source, target in pairs)
+
+
 def git_effect(words: Sequence[Word], directory: str, context: Context) -> StepEffect | None:
     layout = git_layout(words)
     if layout.index is None:
@@ -4813,6 +5102,8 @@ def git_effect(words: Sequence[Word], directory: str, context: Context) -> StepE
         return None if operands_of(texts)[:1] in (['update'], ['prune']) else CONFIG_EFFECT
     if name == 'tag':
         return StepEffect(changed=frozenset({CHANGED_TAGS}))
+    if name == 'push':
+        return StepEffect(changed=frozenset({CHANGED_UPSTREAM})) if sets_other_upstream(texts) else None
     moves = name == 'bisect' or name == 'symbolic-ref' and len(operands_of(texts)) > 1
     return StepEffect(UNKNOWN_HEAD, False) if moves or name == 'stash' and texts[:1] == ['branch'] else None
 
@@ -4837,8 +5128,40 @@ def gh_api_effect(words: Sequence[Word]) -> StepEffect | None:
     return OPEN_PULLS_EFFECT if pulls else None
 
 
+PR_CREATE_OPTIONS = (
+    *(OptionSpec(name, letter, 'required', negatable=False) for name, letter in (
+        ('assignee', 'a'), ('base', 'B'), ('body', 'b'), ('body-file', 'F'), ('head', 'H'), ('label', 'l'),
+        ('milestone', 'm'), ('project', 'p'), ('recover', None), ('reviewer', 'r'), ('repo', 'R'), ('template', 'T'),
+        ('title', 't'))),
+    *(OptionSpec(name, letter, negatable=False) for name, letter in (
+        ('draft', 'd'), ('dry-run', None), ('editor', 'e'), ('fill', 'f'), ('fill-first', None),
+        ('fill-verbose', None), ('no-maintainer-edit', None), ('web', 'w'))))
+
+
+def splits(word: Word) -> bool:
+    """Whether an expansion outside quotes may turn the word into several arguments."""
+    if not word.dynamic or word.form is not None or word.text[:1] == word.text[-1:] == '"':
+        return False
+    return dynamic_text(re.sub(r'"[^"]*"', '', word.text))
+
+
+def new_pull(words: Sequence[Word]) -> NewPull | None:
+    """The pull request `gh pr create` opens, or None when its repository, base or head is unclear."""
+    parsed = parse_options([word.text for word in words], PR_CREATE_OPTIONS)
+    options = [parsed.last(name) for name in ('repo', 'recover', 'web', 'base', 'head')]
+    if parsed.error or len(parsed.operands) != 2 or any(splits(word) for word in words) or options[:3] != [None] * 3:
+        return None
+    base, head = (value if isinstance(value, str) else None for value in options[3:])
+    if any(value is not None and (not value or dynamic_text(value) or ':' in value) for value in (base, head)):
+        return None
+    return NewPull(base, None if head is None else BRANCH_PREFIX + head)
+
+
 def gh_effect(words: Sequence[Word]) -> StepEffect | None:
     command, texts = gh_command(words), [word.text for word in words]
+    if command in (('pr', 'create'), ('pr', 'new')):
+        pull = new_pull(words)
+        return OPEN_PULLS_EFFECT if pull is None else StepEffect(pull=pull)
     if command and command[0] not in GH_COMMANDS or command == ('extension', 'exec'):
         return UNKNOWN_EFFECT
     if command == ('pr', 'checkout') or command[:1] == ('co',):
@@ -4867,24 +5190,176 @@ class Earlier:
     directories: tuple[str, ...]
     files: tuple[str, ...]
     branches: tuple[str, ...]
+    pulls: tuple[NewPull, ...]
+    trail: FileTrail
 
 
-def made_paths(step: Step, words: Sequence[Word]) -> tuple[list[str], list[str]]:
+# Programs that write nothing by themselves, and those that change only the paths they name.
+STILL_PROGRAMS = DATA_PROGRAMS | {'cd', 'pushd', 'popd', 'true', 'false', ':', 'sleep', 'pwd', 'date', 'basename',
+                                  'dirname', 'cut', 'tr', 'uniq', 'jq', 'set', 'export'}
+NAMING_PROGRAMS = frozenset({'touch', 'mkdir', 'chmod', 'rm', 'cp', 'mv', 'tee'})
+STILL_GIT = frozenset({'add', 'stage', 'commit', 'push', 'fetch', 'branch', 'tag', 'config', 'rm'})
+SHELL_PATTERN = re.compile(r'[*?\[{~]')
+FILE_ON_DISK = '\x00disk'
+
+
+def shown_text(step: Step, words: Sequence[Word]) -> str | None:
+    """What a command writes to standard output, when its text shows it."""
+    program, operands = base_name(words[0]), [word.text for word in words[1:]]
+    if any(word.dynamic for word in words):
+        return None
+    if program == 'cat' and operands in ([], ['-']):
+        return None if step.stdin is None or step.stdin.dynamic else step.stdin.text
+    if any(SHELL_PATTERN.search(text) for text in operands) or operands[:1] and operands[0].startswith('-'):
+        return None
+    if program == 'echo':
+        return None if any('\\' in text for text in operands) else ' '.join(operands) + '\n'
+    if program == 'printf' and len(operands) == 1:
+        text = operands[0].replace('\\n', '\n')
+        return None if '%' in text or '\\' in text else text
+    return None
+
+
+class FileTrail:
+    """What earlier parts of a command do to files, step after step: the possible texts of written
+    files, the files they certainly make, whether every other file is as it is on disk, whether no
+    unknown program may have made a directory, whether HEAD still names the same commit, and
+    whether anything was pushed."""
+
+    def __init__(self: FileTrail) -> None:
+        self.written: dict[str, list[str | None]] = {}
+        self.untouched = self.no_directories = self.same_commit = True
+        self.pushed = False
+        self.files: list[str] = []
+
+    def follow(self: FileTrail, step: Step, words: Sequence[Word], sure: bool) -> None:
+        program = base_name(words[0])
+        if program == 'git':
+            self.follow_git(words[1:])
+        elif words[0].dynamic or not self.is_still(program, words):
+            self.lose()
+        elif program in NAMING_PROGRAMS:
+            operands = [os.path.realpath(os.path.join(step.directory, word.text)) for word in words[1:]
+                        if not word.text.startswith('-')]
+            self.follow_names(step, program, words[1:], operands, sure)
+        if step.unsure and (step.outputs or program in NAMING_PROGRAMS):
+            self.lose()
+            return
+        for output in step.outputs:
+            self.write(step, output, shown_text(step, words) if len(step.outputs) == 1 else None, sure)
+
+    def is_still(self: FileTrail, program: str, words: Sequence[Word]) -> bool:
+        if program in NAMING_PROGRAMS:
+            return not any(word.dynamic or SHELL_PATTERN.search(word.text) for word in words)
+        if program == 'gh':
+            command = gh_command(words[1:])
+            return command in GH_READS | GH_DISCUSSION | GH_HOUSEKEEPING and command != ('run', 'download')
+        return program in STILL_PROGRAMS or program in COMMAND_SHELLS and exact_command_string(words[1:])
+
+    def lose(self: FileTrail) -> None:
+        self.written.clear()
+        self.files.clear()
+        self.untouched = self.no_directories = self.same_commit = False
+
+    def follow_git(self: FileTrail, words: Sequence[Word]) -> None:
+        index = git_layout(words).index
+        name = '' if index is None or words[index].dynamic else words[index].text
+        texts = [] if index is None else [word.text for word in words[index + 1:]]
+        if name and reading_git(name, texts) and name != 'fetch' or name in ('add', 'stage'):
+            return
+        self.same_commit = False
+        self.pushed |= name == 'push'
+        starts = name in ('switch', 'checkout') and len(texts) == 2 and texts[0] in ('-c', '-b')
+        if name not in STILL_GIT and not starts:
+            self.lose()
+
+    def follow_names(self: FileTrail, step: Step, program: str, words: Sequence[Word], operands: Sequence[str],
+                     sure: bool) -> None:
+        """A program that changes only the files it names, or files below a directory it names."""
+        if program == 'tee':
+            text = None if step.stdin is None or step.stdin.dynamic else step.stdin.text
+            for path in operands:
+                self.record(path, text, any(word.text in ('-a', '--append') for word in words), sure)
+            return
+        for path in operands if program in ('cp', 'mv') else ():
+            self.written = {known: texts for known, texts in self.written.items()
+                            if not known.startswith(path + os.sep)}
+            self.written[path] = [None]
+        if program in ('rm', 'mv'):
+            self.files = [known for known in self.files
+                          if not any(known == path or known.startswith(path + os.sep) for path in operands)]
+
+    def write(self: FileTrail, step: Step, output: Output, text: str | None, sure: bool) -> None:
+        if output.target.dynamic or SHELL_PATTERN.search(output.target.text):
+            self.lose()
+            return
+        plain = output.operator in ('>', '>|', '>>') and output.descriptor in ('', '1')
+        path = os.path.realpath(os.path.join(step.directory, output.target.text))
+        self.record(path, text if plain else None, output.operator in ('>>', '&>>'), sure)
+
+    def record(self: FileTrail, path: str, text: str | None, appends: bool, sure: bool) -> None:
+        """One write. A write that may not have happened leaves the earlier texts possible, and one
+        that fails on a directory leaves no file."""
+        before = self.texts(path)
+        after = [text]
+        if appends:
+            known = [(self.disk_text(path, '') if old == FILE_ON_DISK else old) for old in before]
+            after = [None if text is None or old is None else old + text for old in known]
+        self.written[path] = after if sure else [*before, *after]
+        if sure or self.no_directories:
+            self.files.append(path)
+
+    def texts(self: FileTrail, path: str) -> list[str | None]:
+        if path in self.written:
+            return self.written[path]
+        parents = [known for known, texts in self.written.items() if path.startswith(known + os.sep)]
+        return [FILE_ON_DISK] if self.untouched and not parents else [None]
+
+    def disk_text(self: FileTrail, path: str, missing: str | None) -> str | None:
+        return read_message_file(path) if os.path.lexists(path) else missing
+
+    def text(self: FileTrail, path: str) -> str | None:
+        """Every text the file may hold when it is read, joined; None when one of them is unknown."""
+        known = self.texts(os.path.realpath(path))
+        missing = '' if len(known) > 1 else None
+        found = [self.disk_text(path, missing) if text == FILE_ON_DISK else text for text in known]
+        return None if any(text is None for text in found) else '\n\n'.join(text for text in found if text)
+
+    def copies_file(self: FileTrail, step: Step, words: Sequence[Word]) -> list[str]:
+        """The destination of a two-operand cp or mv of one regular file to a path that no directory
+        occupies now or after any earlier part."""
+        if any(word.dynamic or SHELL_PATTERN.search(word.text) for word in words) or not self.no_directories:
+            return []
+        options = [word.text for word in words[1:] if word.text.startswith('-')]
+        operands = [word.text for word in words[1:] if not word.text.startswith('-')]
+        if len(operands) != 2 or operands[1].endswith('/'):
+            return []
+        if any(not re.fullmatch(r'-[fnpv]+', text) for text in options):
+            return []
+        source, target = (os.path.normpath(os.path.join(step.directory, text)) for text in operands)
+        return [target] if os.path.isfile(source) and not os.path.isdir(target) else []
+
+
+def made_paths(step: Step, words: Sequence[Word], trail: FileTrail) -> tuple[list[str], list[str]]:
     """The directories and files a command certainly makes, among those its words name."""
     program = base_name(words[0])
+    if program == 'git' and words[1:2] and words[1].text == 'mv':
+        words = words[1:]
+        program = 'mv'
+    copied = trail.copies_file(step, words) if program in ('cp', 'mv') else []
     paths = [os.path.normpath(os.path.join(step.directory, word.text)) for word in words[1:]
              if not word.dynamic and not word.text.startswith('-')]
     if program == 'mkdir':
         return paths, []
     if program == 'touch':
         return [], paths
-    if program == 'git' and [word.text for word in words[1:2]] in (['mv'], ['clone']):
-        program, paths = words[1].text, paths[1:]
+    if program == 'git' and [word.text for word in words[1:2]] == ['clone']:
+        program, paths = 'clone', paths[1:]
     if program == 'clone':
         return paths[1:], []
     if program in ('cp', 'mv', 'rsync') and any(os.path.isdir(path) for path in paths[:-1]):
         return paths[-1:], []
-    return [], []
+    return [], copied
 
 
 def previous_head(location: tuple[str, str], context: Context) -> str:
@@ -4913,29 +5388,39 @@ class HeadTrail:
         self.heads = list(reached) if sure else [*self.heads, *reached]
 
 
-def hides_pull_change(words: Sequence[Word]) -> bool:
-    """Whether a command that is not itself git or gh may open a pull request in text it runs."""
+def hidden_pull_changes(words: Sequence[Word], fed: bool) -> frozenset[str]:
+    """What a command may do to pull requests in text it runs when it is not itself git or gh, or
+    with arguments that standard input adds."""
     text = ' '.join(word.text for word in words)
-    return base_name(words[0]) not in DATA_PROGRAMS and re.search(r'\bgh\b.*\bpr\b.*\b(create|new)\b', text) is not None
+    program = base_name(words[0])
+    if program in DATA_PROGRAMS or program == 'gh' and not fed:
+        return frozenset()
+    if re.search(r'\bgh\b.*\bpr\b.*\bedit\b', text):
+        return PULL_EFFECT.changed
+    return OPEN_PULLS_EFFECT.changed if re.search(r'\bgh\b.*\bpr\b.*\b(create|new)\b', text) else frozenset()
 
 
 def earlier_effects(found: Found, location: tuple[str, str], context: Context) -> Earlier:
     """Follow the git and gh commands before this one that act on the same repository. A branch
     change counts as done only when `&&` alone joins it to the invocation; otherwise the
     earlier branch stays possible too."""
-    trail = HeadTrail(location, context)
+    trail, written = HeadTrail(location, context), FileTrail()
     changed: set[str] = set()
+    pulls: list[NewPull] = []
     directories: list[str] = []
     files: list[str] = []
     branches: list[str] = []
     for step in found.earlier:
-        words = step.words[carried_command(step.words)[0]:] or step.words
-        made = made_paths(step, words)
+        start, fed = carried_command(step.words)
+        words = step.words[start:] or step.words
+        sure = step.chain == found.chain and not step.optional
+        made = made_paths(step, words, written)
+        written.follow(step, words, sure and not fed)
         directories += made[0]
         files += made[1]
         program = base_name(words[0])
+        changed |= hidden_pull_changes(words, fed)
         if program not in ('git', 'gh') or words[0].dynamic:
-            changed |= {CHANGED_OPEN_PULLS} if hides_pull_change(words) else set()
             continue
         directory = effective_directory(Found(program, words[1:], (), step.directory, (), None))
         if not os.path.isdir(directory):
@@ -4947,33 +5432,59 @@ def earlier_effects(found: Found, location: tuple[str, str], context: Context) -
         changed |= effect.changed
         if not step.optional:
             branches += [name for name in (effect.branch, (effect.head or '').removeprefix(BRANCH_PREFIX)) if name]
+        if effect.pull is not None:
+            head = effect.pull.head or (trail.heads[0] if len(trail.heads) == 1 else UNKNOWN_HEAD)
+            redirected = any(assignment_name(word) in GH_REDIRECTS for word in step.environment)
+            pulls.append(replace(effect.pull, head=UNKNOWN_HEAD if redirected or other[0] != location[0] else head))
         if effect.head is not None and other[0] == location[0]:
-            sure = effect.certain and step.chain == found.chain and not step.optional
             subcommand = git_layout(words[1:]).index if program == 'git' else None
             switched = subcommand is not None and words[1 + subcommand].text in ('checkout', 'switch')
-            trail.move(effect.head, sure, switched)
-    return Earlier(tuple(dict.fromkeys(trail.heads)), frozenset(changed), tuple(directories), tuple(files),
-                   tuple(branches))
+            trail.move(effect.head, sure and effect.certain, switched)
+    return Earlier(tuple(dict.fromkeys(trail.heads)), frozenset(changed), tuple(directories),
+                   (*files, *written.files), tuple(branches), tuple(pulls), written)
 
 
-# The spellings of the current branch name that a push may use as its source.
-CURRENT_BRANCH_TEXT = re.compile(r'"?\$\(git (?:branch --show-current|rev-parse --abbrev-ref HEAD)\)"?')
-
-
-def with_current_branch(invocation: Invocation, shell_directory: str, context: Context) -> Invocation:
+def with_current_branch(invocation: Invocation, found: Found, stays: bool, context: Context) -> Invocation:
     """A push argument that is exactly a substitution of the current branch name stands for that
-    name. The shell reads it in its own directory, so a push into another one keeps it unread,
-    as does a branch that is detached or unknown."""
-    if invocation.program != 'git' or invocation.subcommand != 'push' or invocation.directory != shell_directory:
+    name, and so does a variable assigned from it when the branch stays the same all along. The
+    shell reads it in its own directory, so a push into another one keeps it unread, as does a
+    branch that is detached or unknown."""
+    if invocation.program != 'git' or invocation.subcommand != 'push' or invocation.directory != found.directory:
         return invocation
-    if not any(CURRENT_BRANCH_TEXT.fullmatch(word.text) for word in invocation.words):
+    held = {name for name, value in found.known if stays and value.branch and value.directory == found.directory}
+    replaced = {word.text for word in invocation.words
+                if word.dynamic and (CURRENT_BRANCH_TEXT.fullmatch(word.text) or variable_name(word) in held)}
+    if not replaced:
         return invocation
     branch = current_branch(invocation, context)
     if not branch:
         return invocation
     name = Word(branch.removeprefix(BRANCH_PREFIX))
-    return replace(invocation, words=tuple(name if CURRENT_BRANCH_TEXT.fullmatch(word.text) else word
-                                           for word in invocation.words))
+    return replace(invocation, words=tuple(name if word.text in replaced else word for word in invocation.words))
+
+
+SILENT_EDITORS = frozenset({'true', ':', 'cat', '/bin/true', '/usr/bin/true', '/bin/cat'})
+
+
+def without_silent_editor(invocation: Invocation) -> Invocation:
+    """Drop an editor setting that names a program which changes nothing: it only keeps git from
+    opening an editor."""
+    def silent(word: Word, names: tuple[str, ...]) -> bool:
+        name, _, value = word.text.partition('=')
+        return not word.dynamic and name.lower() in names and value in SILENT_EDITORS
+
+    if invocation.program != 'git':
+        return invocation
+    environment = tuple(word for word in invocation.environment
+                        if not silent(word, ('git_editor', 'git_sequence_editor')))
+    words, end = invocation.words, invocation.layout.globals_end
+    index = 0
+    while index + 1 < end:
+        if words[index].text == '-c' and silent(words[index + 1], ('core.editor', 'sequence.editor')):
+            words, end = (*words[:index], *words[index + 2:]), end - 2
+        else:
+            index += 2 if words[index].text in GLOBAL_VALUE_OPTIONS else 1
+    return replace(invocation, environment=environment, words=words)
 
 
 def names_remote_and_branch(invocation: Invocation) -> bool:
@@ -4989,9 +5500,11 @@ def after_earlier_steps(draft: Invocation, found: Found, context: Context) -> li
     earlier = earlier_effects(found, location, context)
     stale = CHANGED_CONFIG in earlier.changed or (
         CHANGED_NAME in earlier.changed and draft.subcommand == 'push' and not names_remote_and_branch(draft))
-    draft = replace(draft, state_changed=stale, changed=earlier.changed, created=earlier.directories,
-                    touched=earlier.files, branches=earlier.branches, follows=bool(found.earlier))
-    return [with_current_branch(replace(draft, head=head), found.directory, context) for head in earlier.heads]
+    draft = replace(without_silent_editor(draft), state_changed=stale, changed=earlier.changed,
+                    created=earlier.directories, touched=earlier.files, branches=earlier.branches,
+                    follows=bool(found.earlier), files=earlier.trail, pulls=earlier.pulls)
+    stays = earlier.heads == (None,)
+    return [with_current_branch(replace(draft, head=head), found, stays, context) for head in earlier.heads]
 
 
 # Branches of a scoped project.
@@ -5037,20 +5550,26 @@ def own_destinations(view: PushView) -> bool:
 # Hosts that deploy what is pushed, and ordinary Git hosts, where a repository name is no evidence.
 DEPLOY_HOST = re.compile(r'(?i)(^|\.)(heroku|gigalixir|scalingo|clever-cloud|azurewebsites)\.(com|net)$')
 GIT_HOST = re.compile(r'(?i)(^|[.-])(github|gitlab|bitbucket|gitea|forgejo|codeberg|azure)([.-]|$)|^git\.sr\.ht$')
-URL_HOST = re.compile(r'(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]*@)?([^:/]+)')
+REMOTE_ADDRESS = re.compile(r'(?:[A-Za-z][A-Za-z0-9+.-]*://([^/]*)|((?:[^@/:]*@)?[^:/]+):)(.*)', re.DOTALL)
 
 
 def production_remote(remote: str, scope: ProductionScope, invocation: Invocation, context: Context) -> bool:
-    """Whether a push remote is production by its name, its push addresses or their host."""
+    """Whether a push remote is production by its name, by a configured target in its address, or
+    by its server. A repository path counts only for a remote other than origin and upstream on
+    a server that is no known Git host, and on Dokku, where it names the deployed application."""
     if names_production(remote, scope) and '/' not in remote and ':' not in remote:
         return True
     result = read_git(['remote', 'get-url', '--push', '--all', remote], invocation.directory, context.environ)
-    for url in result.stdout.split() if result.returncode == 0 else [remote]:
-        host = URL_HOST.match(url)
-        name = host[1] if host else ''
-        if DEPLOY_HOST.search(name) or any(target.lower() in url.lower() for target in scope.targets):
+    for url in result.stdout.split('\n') if result.returncode == 0 else [remote]:
+        match = REMOTE_ADDRESS.fullmatch(url)
+        server, path = ((match[1] or match[2] or '', match[3]) if match else ('', url))
+        host = re.sub(r':\d*$', '', server.rpartition('@')[2])
+        if DEPLOY_HOST.search(host) or any(target.lower() in url.lower() for target in scope.targets):
             return True
-        if not GIT_HOST.search(name) and PRODUCTION_EVIDENCE.search(url):
+        if PRODUCTION_EVIDENCE.search(server) and not GIT_HOST.search(host):
+            return True
+        judged = remote not in ('origin', 'upstream') and not GIT_HOST.search(host) or server.startswith('dokku@')
+        if judged and PRODUCTION_EVIDENCE.search(path):
             return True
     return False
 
@@ -5145,33 +5664,54 @@ PR_MERGE_OPTIONS = (
 OWN_PLACEHOLDERS = ('{owner}/{repo}', ':owner/:repo')
 
 
-def read_pull(selector: str | None, slug: str | None, invocation: Invocation,
-              context: Context) -> tuple[str, str] | None:
-    """The base and head branch GitHub reports for a pull request of this repository, else None.
-    gh resolves the repository exactly as the merge itself would, and the answer counts only
-    when it comes from the repository origin names. This is the only network read, made only to
-    decide a merge in a scoped project; all of them share one time limit per event."""
+def read_gh(arguments: Sequence[str], invocation: Invocation, context: Context) -> object:
+    """The JSON gh prints, or None. These are the only network reads, made only to decide a merge
+    in a scoped project; all of them share one time limit per event."""
     environment = dict(git_environment(context.environ), GH_PROMPT_DISABLED='1', GH_NO_UPDATE_NOTIFIER='1')
-    words = ['gh', 'pr', 'view', *([selector] if selector else []), *(['-R', slug] if slug else []),
-             '--json', 'baseRefName,headRefName,url']
     event = context.environ if isinstance(context.environ, EventEnvironment) else EventEnvironment({})
     if event.network <= 0:
         return None
     started = time.monotonic()
     try:
-        result = run_read(words, invocation.directory, environment, event.network)
-        document = json.loads(result.stdout) if result.returncode == 0 else None
+        result = run_read(['gh', *arguments], invocation.directory, environment, event.network)
+        return json.loads(result.stdout) if result.returncode == 0 else None
     except (GitReadTimeout, OSError, ValueError):
         return None
     finally:
         event.network -= time.monotonic() - started
+
+
+PULL_FIELDS = 'baseRefName,headRefName,url'
+
+
+def pull_branches(document: object, invocation: Invocation, context: Context) -> tuple[str, str] | None:
+    """The base and head branch of one pull request, when it belongs to the repository origin names."""
     if not isinstance(document, dict):
         return None
-    base, head, url = (document.get(key) for key in ('baseRefName', 'headRefName', 'url'))
+    base, head, url = (document.get(key) for key in PULL_FIELDS.split(','))
     if not all(isinstance(value, str) and value for value in (base, head, url)):
         return None
     answered = '/'.join(urllib.parse.urlsplit(str(url)).path.split('/')[1:3])
     return (str(base), str(head)) if own_repository(answered, invocation, context) else None
+
+
+def read_pull(selector: str | None, slug: str | None, invocation: Invocation,
+              context: Context) -> tuple[str, str] | None:
+    """The base and head branch GitHub reports for a pull request of this repository, else None.
+    gh resolves the repository exactly as the merge itself would, and the answer counts only
+    when it comes from the repository origin names."""
+    words = ['pr', 'view', *([selector] if selector else []), *(['-R', slug] if slug else []), '--json', PULL_FIELDS]
+    return pull_branches(read_gh(words, invocation, context), invocation, context)
+
+
+def open_pull_bases(head: str, invocation: Invocation, context: Context) -> list[str] | None:
+    """The bases of all open pull requests from a branch; None when GitHub gives no clear answer."""
+    words = ['pr', 'list', '--head', head, '--state', 'open', '--json', PULL_FIELDS]
+    document = read_gh(words, invocation, context)
+    if not isinstance(document, list):
+        return None
+    found = [pull_branches(item, invocation, context) for item in document]
+    return None if any(item is None for item in found) else [item[0] for item in found if item is not None]
 
 
 def own_repository(slug: str, invocation: Invocation, context: Context) -> bool:
@@ -5196,16 +5736,43 @@ def merge_decision(selector: str | None, slug: str | None, deletes_head: bool, r
     if selector is None and invocation.head is not None:
         selector = invocation.head.removeprefix(BRANCH_PREFIX)
     unsettled = (state_changed(invocation) or CHANGED_PULL in invocation.changed
-                 or CHANGED_OPEN_PULLS in invocation.changed and not numbered
+                 or not numbered and not {CHANGED_OPEN_PULLS, CHANGED_UPSTREAM}.isdisjoint(invocation.changed)
                  or selector in (UNKNOWN_HEAD, MERGED_BASE))
     if scope is None or unsettled or redirected_gh(invocation):
         return asking(PR_MERGE, rule)
+    if invocation.pulls and not numbered:
+        passes = slug is None and merges_new_pull(selector, deletes_head, scope, invocation, context)
+        return None if passes else asking(PR_MERGE, rule)
     pull = read_pull(selector, slug, invocation, context)
     if pull is None or is_protected(BRANCH_PREFIX + pull[0], scope.branches):
         return asking(PR_MERGE, rule)
     if deletes_head and not own_branch(BRANCH_PREFIX + pull[1], invocation, context, 'origin'):
         return asking(PR_MERGE, rule)
     return None
+
+
+def merges_new_pull(selector: str | None, deletes_head: bool, scope: ProductionScope, invocation: Invocation,
+                    context: Context) -> bool:
+    """Whether a merge by branch, after the same command opened a pull request for that branch, can
+    only reach a base outside production: the base the new one gets and the base of every pull
+    request GitHub already has open for the branch."""
+    state = read_push_state(invocation, context)
+    current = read_git(['symbolic-ref', '-q', '--short', 'HEAD'], invocation.directory, context.environ).stdout.strip()
+    head = selector or current
+    if state is None or not head or gh_default_elsewhere(invocation, context):
+        return False
+    if state.config.get(f'branch.{head}.merge', (BRANCH_PREFIX + head,)) != (BRANCH_PREFIX + head,):
+        return False  # gh would look for the branch under its name on the remote
+    for pull in invocation.pulls:
+        opened = current if pull.head is None else pull.head.removeprefix(BRANCH_PREFIX)
+        base = (pull.base or setting(state, f'branch.{opened}.gh-merge-base')
+                or remote_default_branch('origin', invocation, context))
+        if opened != head or base is None or is_protected(BRANCH_PREFIX + base, scope.branches):
+            return False
+    bases = open_pull_bases(head, invocation, context)
+    if bases is None or any(is_protected(BRANCH_PREFIX + base, scope.branches) for base in bases):
+        return False
+    return not deletes_head or own_branch(BRANCH_PREFIX + head, invocation, context, 'origin')
 
 
 def scoped_pr_merge(invocation: Invocation, context: Context) -> Decision | None:

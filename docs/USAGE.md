@@ -790,6 +790,11 @@ production, loss of shared history and loss of uncommitted work still ask. `rail
 `psql`, `alembic` and similar programs ask when the command names production. `railway` also asks
 when the command names no environment.
 
+One command may also build on its own earlier parts: write a file and stage it, write a commit
+message in a literal heredoc and use it, open a pull request and merge it, or return to a
+production branch and pull it from its own upstream. When the hook cannot read what an earlier
+part did, for example after a script has run, it still asks or denies; use separate commands then.
+
 Record the branch that deploys production even when it is called `dev` or `main`. Before a
 merge the hook asks GitHub for the base branch, so an offline merge asks. Run
 `git remote set-head origin -a` once if the clone does not record the default branch of `origin`;
