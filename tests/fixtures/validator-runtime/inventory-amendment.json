@@ -1765,7 +1765,7 @@
             },
             {
               "path": "scripts/composite_stack.py",
-              "sha256": "4e64816f4a153e988c0fb85ca27da9b901e8f0a5d66abcdf27bee5db846b2f31",
+              "sha256": "606507c9911a4c9d2e0f0cb5c8f475e7e24c422e1782f983606fd910ed9f9687",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2950,12 +2950,12 @@
               },
               {
                 "path": "scripts/composite_stack.py",
-                "line": 163,
+                "line": 174,
                 "line_sha256": "420f1a69c2aef2634655f982cd5add93d7ad1de0e8d25ea8e724ff06fb251096"
               },
               {
                 "path": "scripts/composite_stack.py",
-                "line": 240,
+                "line": 251,
                 "line_sha256": "e529dba45b2434f673a3ea07f23f45373300df0ac96d428507941f0973e3bce7"
               },
               {

@@ -875,6 +875,31 @@ T-04 | Independent | atomic-tests: not-started
         stack = self.resolve(plan, self.started_children())
         self.assertEqual(('T-01b', 'T-01a'), stack.members['T-01'])
 
+    def test_commit_summaries_with_commas_keep_recorded_order(self) -> None:
+        plan = self.PLAN.replace('T-01a | leaf | T-01b', 'T-01a | leaf | —')
+        for size in (40, 64):
+            base, server, client = (letter * size for letter in 'abc')
+            with self.subTest(size=size, unit='composite'):
+                state = self.started_children()
+                for letter in 'abc':
+                    state = state.replace(letter * 40, letter * size)
+                state = state.replace(f'commits: {server}, {client}',
+                                      f'commits: {server} merge: server, its routes, {client} merge: client, its views')
+                # Leave the recorded history as the only source of the merge order.
+                for before in (base, server):
+                    state = state.replace(f'  base_commit: {before}\n  merge_base: {before}\n', '')
+                self.assertIn('its views', state)
+                self.assertEqual(('T-01b', 'T-01a'), self.resolve(plan, state).members['T-01'])
+        from composite_stack import _member_links
+        for size in (40, 64):
+            first, second = 'b' * size, 'c' * size
+            with self.subTest(size=size, unit='leaves'):
+                fields = {'T-01': {'commits': f'{"a" * size} test: cover a, b, {first} feat: parse a, b'},
+                          'T-02': {'commits': f'{second} feat: format a, b', 'base_commit': first},
+                          'T-03': {'commits': 'none'}}
+                self.assertEqual({'T-01': set(), 'T-02': {'T-01'}, 'T-03': set()},
+                                 _member_links('unit', list(fields), fields, False))
+
     def test_started_children_reject_reversed_prerequisite(self) -> None:
         plan = self.PLAN.replace('T-01a | leaf | T-01b', 'T-01a | leaf | —')
         with self.assertRaises(ValueError):
