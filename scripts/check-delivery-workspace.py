@@ -988,6 +988,45 @@ class RecreatedDeliveryTests(WorkspaceFixture):
         self.assertEqual(replies[-1]["result"]["status"], "resolved", replies)
         self.assertIsNone(overlap(self.common, merge))
 
+    def settle_without_a_workspace_record(self, damage: str | None) -> None:
+        """Settle a pending merge after the workspace record of its delivery was lost or damaged."""
+        git(self.main, "remote", "set-url", "origin", "git@github.com:example/repo.git")
+        git(self.origin, "branch", "dev", "main")
+        status, replies = self.run_session([*self.provisioning(self.main)[:-1], "dev"])
+        self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
+        self.root, self.spec, self.start = self.path(), SPEC, self.live
+        self.task = self.root / ".ai/tasks/todo/task-change"
+        git(self.main, "branch", "dev", self.start)
+        self.binding = bind(self.root, SPEC, "dev", self.ORIGIN_URL, self.start, repository_id=17)
+        state = self.interrupted_second_pull(merge=True)
+        git(self.main, "update-ref", "refs/remotes/origin/dev", state["live"])
+        merge = Work("merge", self.main, origin="example/repo", base="dev", number=99, branch="feature/unrelated")
+        self.assertIsNotNone(overlap(self.common, merge))
+        if damage is None:
+            self.record_file().unlink()
+        else:
+            self.record_file().write_text(damage)
+        before = checkout_state(self.main)
+        record = json.loads((self.records / f"{self.binding.key}.json").read_text())
+        request = {"action": "recover", "observed": asdict(state["observed"]), "live_tip": state["live"],
+                   "authorization": {"action": "recover", "record": self.binding.key,
+                                     "record_digest": record_digest(record)}}
+        status, replies = self.run_session(
+            ["--root", str(self.root), "--recover", self.binding.key, "--spec", SPEC, "--base", "dev", "--origin",
+             self.ORIGIN_URL, "--target-tip", state["live"], "--repository-id", "17"],
+            lines=json.dumps(request) + "\n")
+        self.assertEqual((status, replies[-1]["ok"]), (0, True), replies)
+        self.assertEqual(replies[-1]["result"]["status"], "resolved", replies)
+        self.assertIsNone(overlap(self.common, merge))
+        self.assertEqual(self.record_file().read_text() if self.record_file().exists() else None, damage)
+        self.assertEqual(checkout_state(self.main), before)
+
+    def test_a_missing_workspace_record_lets_recovery_settle_the_pending_merge(self) -> None:
+        self.settle_without_a_workspace_record(None)
+
+    def test_a_damaged_workspace_record_lets_recovery_settle_the_pending_merge(self) -> None:
+        self.settle_without_a_workspace_record("{broken")
+
 
 class DeliveryStartTests(WorkspaceFixture):
     """Deliveries that start in a spec worktree or find one recorded."""
@@ -1119,11 +1158,444 @@ class MovedCheckoutTests(WorkspaceFixture):
                 target = self.base / f"moved repository {earlier}"
                 self.main.rename(target)
                 try:
-                    self.assert_stopped(target)
+                    if earlier:
+                        # This record names only the former path, which proves nothing about this checkout.
+                        for arguments, cause in (
+                                (self.standalone(target, "--spec", SPEC), "unresolved operation"),
+                                (self.delivery(target, SPEC), "checkout changed")):
+                            status, replies = self.run_session(arguments)
+                            self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                            self.assertIn(cause, replies[0]["error"])
+                        for arguments in (self.standalone(target), self.standalone(target, "--spec", OTHER),
+                                          self.delivery(target, OTHER)):
+                            self.opens(arguments)
+                    else:
+                        self.assert_stopped(target)
                 finally:
                     target.rename(self.main)
                     for path in self.records.glob("*.json"):
                         path.unlink()
+
+
+class UnfinishedWorktreeTests(WorkspaceFixture):
+    """Creations and re-creations that were killed or failed at any step."""
+
+    # Stands in for git and stops beside one of its commands, so a test can kill the session there.
+    STOPPING_GIT = """#!/bin/bash
+if [[ " $* " == *" $STOP_COMMAND "* ]]; then
+  if [ "$STOP_AT" = after ]; then "$REAL_GIT" "$@" || exit $?; fi
+  echo $$ > "$STOP_MARK.part"
+  mv "$STOP_MARK.part" "$STOP_MARK"
+  exec sleep 60
+fi
+exec "$REAL_GIT" "$@"
+"""
+    # Git runs it for one file of a new worktree. It can stop there once, or fail.
+    FILTER = """#!/bin/sh
+if [ -e '{0}/failing' ]; then exit 1; fi
+if [ -e '{0}/blocking' ]; then
+  mv '{0}/blocking' '{0}/mark'
+  exec sleep 60
+fi
+exec cat
+"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.live = self.advance({".gitattributes": "slow.txt filter=slow\n", "slow.txt": "slow\n"})
+        script = write(self.base, "filter", self.FILTER.format(self.base))
+        script.chmod(0o755)
+        git(self.main, "config", "filter.slow.smudge", f"'{script}'")
+        git(self.main, "config", "filter.slow.clean", "cat")
+        git(self.main, "config", "filter.slow.required", "true")
+
+    def recreation(self, spec: str = SPEC, root: Path | None = None) -> list[str]:
+        return self.provisioning(root or self.main, spec, "--recreate", str(self.path(spec)))
+
+    def kill(self, arguments: list[str], command: str | None = None, at: str = "before") -> None:
+        """Kill a session with its Git processes beside one Git command, or while Git writes files."""
+        mark, environment = self.base / "mark", dict(os.environ)
+        if command is None:
+            (self.base / "blocking").touch()
+        else:
+            directory = self.base / "stopping"
+            write(directory, "git", self.STOPPING_GIT).chmod(0o755)
+            environment.update({
+                "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}", "REAL_GIT": str(shutil.which("git")),
+                "STOP_COMMAND": command, "STOP_AT": at, "STOP_MARK": str(mark)})
+        with subprocess.Popen([sys.executable, "-B", str(SESSION), *arguments], text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=environment, start_new_session=True) as process:
+            deadline = monotonic() + LIMIT
+            while not mark.exists() and process.poll() is None and monotonic() < deadline:
+                sleep(0.02)
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            output, errors = process.communicate(timeout=LIMIT)
+        self.assertTrue(mark.exists(), f"the session ended before the step: {output}{errors}")
+        mark.unlink()
+
+    def assert_partial(self, root: Path) -> None:
+        """Git stopped while it wrote the files and locked the registration itself."""
+        name = Path(git(root, "rev-parse", "--absolute-git-dir"))
+        self.assertEqual((name / "locked").read_text().strip(), "initializing")
+        self.assertNotEqual(git(root, "status", "--porcelain"), "")
+
+    def assert_complete(self, root: Path, branch: str, tip: str) -> None:
+        self.assertEqual((git(root, "symbolic-ref", "HEAD"), git(root, "rev-parse", "HEAD")),
+                         (f"refs/heads/{branch}", tip))
+        self.assertEqual(git(root, "status", "--porcelain"), "")
+        self.assertEqual((root / "slow.txt").read_text(), "slow\n")
+        self.assertNotIn("locked", git(self.main, "worktree", "list", "--porcelain"))
+
+    def on_a_working_branch(self, spec: str) -> tuple[Path, str, str, bytes]:
+        """Leave a recorded worktree on another branch with a commit, and delete its directory."""
+        self.provision(spec)
+        root = self.path(spec)
+        branch = f"feature/{root.name}"
+        git(root, "switch", "-qc", branch)
+        git(root, "commit", "-q", "--allow-empty", "-m", "Work on a part")
+        tip = git(root, "rev-parse", "HEAD")
+        shutil.rmtree(root)
+        return root, branch, tip, self.record_file(spec).read_bytes()
+
+    def test_a_start_killed_while_git_writes_files_finishes_after_the_named_owner_step(self) -> None:
+        neighbour, elsewhere = self.linked("neighbour"), self.linked("elsewhere", tip=self.stale)
+        shutil.rmtree(neighbour)
+        before = checkout_state(self.main)
+        for spec, start in ((SPEC, self.main), (OTHER, elsewhere)):
+            with self.subTest(start=start.name):
+                root = self.path(spec)
+                self.kill(self.provisioning(start, spec))
+                self.assertEqual(self.workspace(spec)["state"], "intended")
+                self.assert_partial(root)
+                write(root, "kept.txt", "of the owner\n")
+                partial = tree(root)
+                self.assert_refused(self.provisioning(start, spec), str(root), "incomplete", "delete",
+                                    "repeat the start")
+                for label, arguments in {
+                    "standalone": self.standalone(root), "standalone for it": self.standalone(root, "--spec", spec),
+                    "delivery": self.delivery(root, spec),
+                }.items():
+                    with self.subTest(mode=label):
+                        self.assert_refused(arguments, str(root))
+                self.assertEqual(tree(root), partial)
+
+                shutil.rmtree(root)
+                self.provision(f".ai/specs/beside-{root.name}.md")
+                self.assertIn(root, self.registered())
+                reply = self.provision(spec, root=start)
+                self.assertEqual((reply["created"], reply["workspace"]["state"]), (True, "ready"))
+                self.assert_complete(root, f"spec/{root.name}", self.live)
+                self.assertIn(neighbour, self.registered())
+                self.assertEqual(checkout_state(self.main), before)
+
+    def test_an_owner_lock_stops_a_start_that_was_killed_while_git_wrote_files(self) -> None:
+        for spec, reason in ((SPEC, ()), (OTHER, ("--reason", "kept by the owner"))):
+            with self.subTest(reason=reason):
+                root = self.path(spec)
+                self.kill(self.provisioning(self.main, spec))
+                git(self.main, "worktree", "unlock", str(root))
+                git(self.main, "worktree", "lock", *reason, str(root))
+                shutil.rmtree(root)
+                self.assert_refused(self.provisioning(self.main, spec), str(root), "locked")
+
+    def test_a_killed_recreation_is_continued_on_the_working_branch(self) -> None:
+        before = checkout_state(self.main)
+        for number, (command, at) in enumerate((
+                ("worktree remove", "before"), ("worktree add", "before"), ("worktree add", "after"))):
+            with self.subTest(killed=f"{at} {command}"):
+                spec = f".ai/specs/lost-{number}.md"
+                root, branch, tip, record = self.on_a_working_branch(spec)
+                self.kill(self.recreation(spec), command, at)
+                with self.subTest(check="the unfinished re-creation is recorded"):
+                    self.assertNotEqual(self.record_file(spec).read_bytes(), record)
+                if at == "before":
+                    self.assert_refused(self.provisioning(self.main, spec), str(root))
+                self.provision(spec, "--recreate", str(root))
+                self.assert_complete(root, branch, tip)
+                self.assertEqual(self.record_file(spec).read_bytes(), record)
+                self.assertFalse(self.provision(spec)["created"])
+                self.assertEqual(checkout_state(self.main), before)
+
+    def test_a_failed_recreation_keeps_the_working_branch_for_the_next_one(self) -> None:
+        root, branch, tip, record = self.on_a_working_branch(SPEC)
+        before = checkout_state(self.main)
+        (self.base / "failing").touch()
+        status, replies = self.run_session(self.recreation())
+        self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+        self.assertFalse(root.exists())
+        self.assert_refused(self.provisioning(self.main), str(root))
+        (self.base / "failing").unlink()
+        self.provision(SPEC, "--recreate", str(root))
+        self.assert_complete(root, branch, tip)
+        self.assertEqual(self.record_file().read_bytes(), record)
+        self.assertEqual(checkout_state(self.main), before)
+
+    def test_a_recreation_killed_while_git_writes_files_is_never_used_before_it_finished(self) -> None:
+        elsewhere = self.linked("elsewhere", tip=self.stale)
+        before = checkout_state(self.main)
+        for spec, delivered in ((SPEC, True), (OTHER, False)):
+            with self.subTest(delivery_record=delivered):
+                self.provision(spec)
+                root = self.path(spec)
+                if delivered:
+                    self.opens(self.delivery(root, spec))
+                branch, record = f"feature/{root.name}", self.record_file(spec).read_bytes()
+                git(root, "switch", "-qc", branch)
+                shutil.rmtree(root)
+                self.kill(self.recreation(spec))
+                self.assert_partial(root)
+                partial = tree(root)
+                for label, arguments in {
+                    "start": self.provisioning(self.main, spec),
+                    "start elsewhere": self.provisioning(elsewhere, spec),
+                    "start in it": self.provisioning(root, spec),
+                    "standalone": self.standalone(root), "standalone for it": self.standalone(root, "--spec", spec),
+                    "delivery": self.delivery(root, spec, *(("--resume",) if delivered else ())),
+                }.items():
+                    with self.subTest(mode=label):
+                        self.assert_refused(arguments, str(root))
+                with self.subTest(check="the owner step"):
+                    self.assert_refused(self.recreation(spec), str(root), "incomplete", "delete", "--recreate")
+                self.assertEqual(tree(root), partial)
+
+                shutil.rmtree(root)
+                self.provision(spec, "--recreate", str(root))
+                self.assert_complete(root, branch, self.live)
+                self.assertEqual(self.record_file(spec).read_bytes(), record)
+                self.opens(self.delivery(root, spec, *(("--resume",) if delivered else ())))
+                self.assertEqual(checkout_state(self.main), before)
+
+
+class EarlyRefusalTests(WorkspaceFixture):
+    """Main checkouts and names that Git reports in another form."""
+
+    ACCENTED = ".ai/specs/re\u0301sume\u0301.md"
+
+    def assert_worktree(self, spec: str, *starts: Path) -> Path:
+        """Provision once, return the same worktree to every later start and open a delivery there."""
+        before = checkout_state(self.main)
+        first = self.provision(spec)
+        root = Path(first["workspace"]["path"])
+        self.assertTrue(first["created"])
+        self.assertEqual(first["workspace"]["state"], "ready")
+        self.assertTrue(os.path.samefile(root, self.path(spec)))
+        self.assertEqual((git(root, "rev-parse", "HEAD"), git(root, "status", "--porcelain")), (self.live, ""))
+        for start in (self.main, root, *starts):
+            reply = self.provision(spec, root=start)
+            self.assertEqual((reply["created"], reply["workspace"]), (False, first["workspace"]))
+        write(root, spec, TEXT)
+        self.opens(self.standalone(root, "--spec", spec))
+        self.opens(self.delivery(root, spec))
+        shutil.rmtree(root)
+        self.assertEqual(self.provision(spec, "--recreate", str(root))["workspace"], first["workspace"])
+        self.assertEqual(git(root, "status", "--porcelain"), "")
+        self.assertEqual(checkout_state(self.main), before)
+        return root
+
+    def test_a_sparse_main_checkout_stops_every_creation_before_a_write(self) -> None:
+        self.provision(OTHER)
+        lost, elsewhere = self.path(OTHER), self.linked("elsewhere", tip=self.stale)
+        shutil.rmtree(lost)
+        git(self.main, "sparse-checkout", "set", "--no-cone", "product.txt")
+        for label, arguments in {
+            "start": self.provisioning(self.main), "start elsewhere": self.provisioning(elsewhere),
+            "re-creation": self.provisioning(self.main, OTHER, "--recreate", str(lost)),
+        }.items():
+            with self.subTest(mode=label):
+                self.assert_refused(arguments, "sparse")
+
+    def test_a_specification_with_decomposed_letters_gets_its_worktree(self) -> None:
+        self.assert_worktree(self.ACCENTED)
+
+    def test_a_repository_below_a_directory_with_decomposed_letters_gets_its_worktrees(self) -> None:
+        main = self.base / "cafe\u0301" / "main checkout"
+        main.parent.mkdir()
+        self.main.rename(main)
+        self.main, self.common = main, main / ".git"
+        self.workspaces, self.records = self.common / "orchestrail-worktrees", self.common / "orchestrail-delivery"
+        self.exclude = self.common / "info/exclude"
+        root = self.assert_worktree(SPEC)
+        self.assertIn("spec/change", git(root, "symbolic-ref", "HEAD"))
+        linked = main.parent / "linked"
+        git(main, "worktree", "add", "-q", "--no-track", "-b", "fixture", str(linked), self.live)
+        reply = self.provision(OTHER, root=linked)
+        self.assertEqual((reply["created"], reply["workspace"]["created_by_run"]), (False, False))
+        self.assertTrue(os.path.samefile(reply["workspace"]["path"], linked))
+        self.assertEqual(git(linked, "symbolic-ref", "HEAD"), "refs/heads/spec/other")
+
+
+class LostWorkspaceRecordTests(WorkspaceFixture):
+    """Deliveries whose workspace record is missing or damaged."""
+
+    def stuck(self, spec: str) -> tuple[Path, Path]:
+        """Leave an open draft of a delivery in its worktree and return the checkout and the record."""
+        self.provision(spec)
+        root, known = self.path(spec), set(self.records.glob("*.json"))
+        write(root, spec, TEXT)
+        with self.open_session(self.delivery(root, spec)) as process:
+            self.begin_draft(process)
+        path, = set(self.records.glob("*.json")) - known
+        return root, path
+
+    def recovery(self, root: Path, path: Path, spec: str) -> list[str]:
+        return ["--root", str(root), "--recover", path.stem, "--spec", spec, "--base", "main", "--origin", ORIGIN,
+                "--target-tip", self.live, "--repository-id", "12"]
+
+    def abandonment(self, path: Path) -> str:
+        reason, current = "The owner stops this delivery.", record_digest(json.loads(path.read_text()))
+        return json.dumps({
+            "action": "abandon", "evidence": {"references": ["owner review"], "gaps": []},
+            "authorization": {"action": "abandon", "record": path.stem, "record_digest": current, "reason": reason},
+            "confirmation": {"action": "abandon", "record_digest": current, "reason": reason}}) + "\n"
+
+    def test_a_delivery_is_abandoned_without_a_usable_workspace_record(self) -> None:
+        for number, damage in enumerate((None, "{broken")):
+            with self.subTest(workspace="missing" if damage is None else "damaged"):
+                spec = f".ai/specs/stuck-{number}.md"
+                root, path = self.stuck(spec)
+                file = self.record_file(spec)
+                file.unlink() if damage is None else file.write_text(damage)
+                self.assert_refused(self.delivery(root, spec, "--resume"), file.name)
+                self.assert_refused(self.delivery(root, spec, "--run", "second"))
+                if damage is not None:
+                    self.assert_refused(self.provisioning(self.main, spec), file.name)
+                before = checkout_state(root)
+                status, replies = self.run_session(self.recovery(root, path, spec), lines=self.abandonment(path))
+                self.assertEqual((status, replies[-1]["ok"]), (0, True), replies)
+                self.assertEqual(replies[-1]["result"]["status"], "abandoned", replies)
+                self.assertIn("abandonment", json.loads(path.read_text()))
+                self.assertEqual(checkout_state(root), before)
+                self.assertEqual(file.read_text() if file.exists() else None, damage)
+
+    def test_a_recovery_needs_the_recorded_checkout_of_this_repository(self) -> None:
+        root, path = self.stuck(SPEC)
+        self.record_file().unlink()
+        durable, request = path.read_bytes(), self.abandonment(path)
+        shutil.rmtree(root)
+        for label, prepare in {"a missing checkout": lambda: None,
+                               "another repository": lambda: git(self.base, "init", "-q", str(root))}.items():
+            prepare()
+            for start in (root, self.main):
+                with self.subTest(checkout=label, start=start.name):
+                    status, replies = self.run_session(self.recovery(start, path, SPEC), lines=request)
+                    self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                    self.assertEqual(path.read_bytes(), durable)
+
+    def test_a_repeated_start_rebuilds_a_missing_workspace_record_from_the_delivery(self) -> None:
+        elsewhere = self.linked("elsewhere", tip=self.stale)
+        for number, label in enumerate(("main", "worktree", "elsewhere")):
+            with self.subTest(start=label):
+                spec = f".ai/specs/rebuilt-{number}.md"
+                root, path = self.stuck(spec)
+                durable = path.read_bytes()
+                self.record_file(spec).unlink()
+                before, main = checkout_state(root), checkout_state(self.main)
+                start = {"main": self.main, "worktree": root, "elsewhere": elsewhere}[label]
+                reply = self.provision(spec, root=start)
+                record = self.workspace(spec)
+                self.assertFalse(reply["created"])
+                self.assertEqual(reply["workspace"], record)
+                self.assertRegex(record.pop("created_at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                self.assertEqual(record, {
+                    "schema_version": 1, "spec": spec, "base": "main", "base_tip": self.live, "state": "ready",
+                    "path": str(root), "home_branch": f"spec/{root.name}", "created_by_run": False,
+                    "removed_at": None, "setup": None})
+                self.assertEqual((path.read_bytes(), checkout_state(root), checkout_state(self.main)),
+                                 (durable, before, main))
+                self.opens(self.delivery(root, spec, "--resume"))
+
+    def test_a_start_rebuilds_nothing_for_a_checkout_that_is_not_registered(self) -> None:
+        root, _ = self.stuck(SPEC)
+        self.record_file().unlink()
+        shutil.rmtree(root)
+        git(self.main, "worktree", "prune")
+        self.assert_refused(self.provisioning(self.main), str(root))
+        git(self.base, "init", "-q", str(root))
+        self.assert_refused(self.provisioning(self.main), str(root))
+
+
+class ReleasedCheckoutTests(WorkspaceFixture):
+    """Unresolved deliveries whose checkout no longer exists."""
+
+    interrupted = MovedCheckoutTests.interrupted
+
+    def worktree(self, relative: str, branch: str) -> Path:
+        path = self.base / relative
+        git(self.main, "worktree", "add", "-q", "--no-track", "-b", branch, str(path), self.live)
+        return path
+
+    def test_a_removed_worktree_stops_only_its_own_specification(self) -> None:
+        def delete(root: Path) -> None:
+            shutil.rmtree(root)
+
+        def delete_and_prune(root: Path) -> None:
+            shutil.rmtree(root)
+            git(self.main, "worktree", "prune")
+
+        def remove(root: Path) -> None:
+            git(self.main, "worktree", "remove", str(root))
+
+        older = self.linked("older")
+        for number, end in enumerate((remove, delete, delete_and_prune)):
+            for earlier in (False, True):
+                label = f"{number}-{earlier}"
+                source = self.worktree(f"first/source-{label}", f"source-{label}")
+                self.interrupted(source, earlier=earlier)
+                end(source)
+                # After a removal Git gives this worktree the name of the removed one.
+                newer = self.worktree(f"second/source-{label}", f"newer-{label}")
+                for root in (self.main, older, newer):
+                    with self.subTest(end=end.__name__, earlier_record=earlier, checkout=root.name):
+                        self.opens(self.standalone(root))
+                        self.opens(self.standalone(root, "--spec", OTHER))
+                        for arguments in (self.standalone(root, "--spec", SPEC), self.delivery(root, SPEC)):
+                            status, replies = self.run_session(arguments)
+                            self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                for path in self.records.glob("*.json"):
+                    path.unlink()
+
+    def test_an_older_worktree_with_the_same_directory_name_is_another_checkout(self) -> None:
+        self.fetch()
+        older = self.worktree("first/same", "older")
+        for earlier in (False, True):
+            with self.subTest(earlier_record=earlier):
+                source = self.worktree("second/same", f"source-{earlier}")
+                self.interrupted(source, earlier=earlier)
+                git(self.main, "worktree", "remove", str(source))
+                self.opens(self.standalone(older))
+                self.opens(self.standalone(older, "--spec", OTHER))
+                for path in self.records.glob("*.json"):
+                    path.unlink()
+
+
+class OwnerMessageTests(WorkspaceFixture):
+    """Results and messages that lead the owner back to a working state."""
+
+    def test_a_setup_failure_ends_with_the_setup_command_of_the_runbook(self) -> None:
+        self.advance({RUNBOOK: runbook("setup: exit 3")})
+        self.provision()
+        root = self.path()
+        with self.open_session(self.standalone(root, "--spec", SPEC)) as process:
+            self.ask(process, "record-setup", command_sha256=digest("exit 3"), exit_code=3)
+        self.live = self.advance({RUNBOOK: runbook()})
+        self.fetch()
+        content = digest((root / SPEC).read_bytes())
+        with self.open_session(self.delivery(root)) as process:
+            self.begin_draft(process)
+            self.ask(process, "accept-draft", report={
+                "spec": SPEC, "verdict": "READY FOR DEVELOPMENT", "original_digest": content,
+                "reviewed_digest": content, "review_evidence": "independent review receipt"})
+            self.ask(process, "begin-development")
+
+    def test_a_worktree_that_was_moved_works_again_after_the_named_owner_step(self) -> None:
+        first = self.provision()
+        root, moved = self.path(), self.base / "moved"
+        root.rename(moved)
+        self.assert_refused(self.provisioning(self.main), str(root), "moved back")
+        moved.rename(root)
+        reply = self.provision()
+        self.assertEqual((reply["created"], reply["workspace"]), (False, first["workspace"]))
 
 
 if __name__ == "__main__":
