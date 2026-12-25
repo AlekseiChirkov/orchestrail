@@ -1,0 +1,41 @@
+.ai/adr/0063-reuse-of-a-passed-validation.md
+  s_6078881fa59897::t_cb2ee90161d22b 1-55
+.ai/adr/index.md
+  s_6078881fa59897::t_f04aa07e511eea 75
+.ai/context/runbook.md
+  s_6078881fa59897::t_45c38c46b8d486 302-304
+.ai/memory/progress.md
+  s_6078881fa59897::t_4534e54d960551 582-583
+.ai/memory/state.md
+  s_6078881fa59897::t_09d02df10444fa 38
+scripts/README.md
+  s_6078881fa59897::t_6f0b6dadeb182c 11
+scripts/check-deploy-skills.py
+  s_6078881fa59897::t_cddefc29231b12 13,19,634,924,967,1011,1503,1705,2882-3059,3187
+scripts/deploy-skills.py
+  s_6078881fa59897::t_6cee87927391de 1240-1255,1483,1485,1499-1528,1547-1548,1555-1556
+scripts/sync.sh
+  s_6078881fa59897::t_fb4bd6da3d44cf 12,34-35,37,39,68-74,76-90
+scripts/validation-record.py
+  s_6078881fa59897::t_a3a2374fdc682a 1-173
+tests/fixtures/validator-runtime/source_guard.py
+  s_6078881fa59897::t_8e92302ae8b5ad 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_6078881fa59897::t_84e436811b7b59 308,333,350,3609,3631,4632,4649
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40395d968f11fa775bc7137adbcf406f1b312ecb",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
