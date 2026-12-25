@@ -1,0 +1,23 @@
+scripts/check-delivery-numbers.py
+  s_d8a1df346a11d2::t_f97e680e31311a 1-627
+scripts/check-run-tests.py
+  s_d8a1df346a11d2::t_aa1cd3691d2d16 188,728
+scripts/test-set.json
+  s_d8a1df346a11d2::t_ffe4d2785949ec 901-924
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "081b1de1c0f2f48322fdbefc01cbbdfadd77ccfe",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
