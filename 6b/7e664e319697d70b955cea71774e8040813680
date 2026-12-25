@@ -1,0 +1,57 @@
+.ai/adr/0060-worker-report-correction.md
+  s_def0b297422be6::t_fba18b19e50c3e 1-56
+.ai/adr/index.md
+  s_def0b297422be6::t_c8aa567a6e5556 72
+.ai/memory/progress.md
+  s_def0b297422be6::t_5670b2913e6427 577-578
+.ai/memory/state.md
+  s_def0b297422be6::t_f005dcbe6eedab 38
+docs/USAGE.md
+  s_def0b297422be6::t_c29c7abf4719ea 1579-1583
+rules/contract-checkpoint-stops.md
+  s_def0b297422be6::t_7c989ff8bfd70e 30-52
+rules/contract-checkpoints.md
+  s_def0b297422be6::t_e67be1fcd7c18f 59
+rules/contract-reports.md
+  s_def0b297422be6::t_c9312f67475ff8 58-60
+scripts/check-controller-step.py
+  s_def0b297422be6::t_e9444dba5f6db4 1015-1050,3233-3266
+scripts/check-lint-instructions.py
+  s_def0b297422be6::t_85325baff9c8f5 2137-2139
+scripts/controller-step.py
+  s_def0b297422be6::t_4422178b3565e6 1539,1559,1561-1564,1567-1574,1592-1598
+tests/fixtures/validator-runtime/source_guard.py
+  s_6078881fa59897::t_0f44c2b334a3e3 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_6078881fa59897::t_e935c59b30b4c5 3613,3635,4903
+workflows/atomic-execution-tests.md
+  s_def0b297422be6::t_aad95871072284 277
+workflows/deliver-spec.md
+  s_def0b297422be6::t_fe5004eefb749c 86-87
+workflows/spec-run.md
+  s_def0b297422be6::t_2e02b1b2f71648 886-887
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b7e664e319697d70b955cea71774e8040813680",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_def0b297422be6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9e261ff8-9959-4ba8-9e2e-feb5dad445bd",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
