@@ -15,7 +15,7 @@ from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_locks import LockRefused, held_locks
 from delivery_state import (
-    RECORD_LIMIT, Blocked, Lease, RecoveryLease, SessionLease, WriterLease, active_delivery_task, bind,
+    RECORD_LIMIT, Blocked, Lease, RecoveryLease, SessionLease, active_delivery_task, bind,
     lookup_delivery, recovery_for_key, resume, session_spec, unresolved_deliveries, working_repository,
 )
 
@@ -185,7 +185,7 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def serve(controller: Checkpoints | None, root: Path, writer: WriterLease) -> None:
+def serve(controller: Checkpoints | None, root: Path, writer: SessionLease) -> None:
     while line := sys.stdin.buffer.readline(RECORD_LIMIT + 1):
         if len(line) > RECORD_LIMIT:
             raise Blocked("delivery session request exceeds byte limit")

@@ -5,11 +5,13 @@ and environment, qualified actors and isolated faults. Never execute submitted
 commands here. Independently fingerprint the checkout and parse the raw report.
 """
 
+from collections.abc import Callable
 import hashlib
 import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
@@ -126,32 +128,62 @@ def parse_native(native: str, exit_code: int) -> dict:
     return results
 
 
+def private_bytes(path: Path) -> bytes:
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.getuid(),
+            "invalid private artifact")
+    return path.read_bytes()
+
+
 def artifact(lease: Lease, digest: str) -> str:
     require(re.fullmatch("[0-9a-f]{64}", digest), "invalid artifact reference")
-    path = lease.directory / ("native-" + digest)
     try:
-        info = path.lstat()
-        require(stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.getuid(),
-                "invalid private artifact")
-        data = path.read_bytes()
+        data = private_bytes(lease.directory / ("native-" + digest))
         require(hashlib.sha256(data).hexdigest() == digest, "native evidence changed")
         return data.decode()
     except (OSError, UnicodeError) as error:
         raise Blocked("native evidence unavailable") from error
 
 
+def publish(path: Path, data: bytes, place: Callable[[Path, Path], None]) -> None:
+    """Write a complete private file under another name, then give it its own in one step."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".evidence-", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            place(temporary, path)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def retain(lease: Lease, native: str) -> str:
+    """Store evidence under the digest of its bytes.
+
+    Parallel sessions may store the same evidence, so an existing file is never written in
+    place. One with other bytes is damaged: it is copied under its own digest, then restored.
+    """
     refuse_credentials(native)
     data = native.encode()
     digest = hashlib.sha256(data).hexdigest()
     path = lease.directory / ("native-" + digest)
     try:
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
+        publish(path, data, os.link)
     except FileExistsError:
-        pass
+        found = private_bytes(path)
+        if found != data:
+            copy = lease.directory / ("damaged-" + hashlib.sha256(found).hexdigest())
+            try:
+                publish(copy, found, os.link)
+            except FileExistsError:
+                require(private_bytes(copy) == found, "the copy of damaged evidence changed")
+            publish(path, data, os.replace)
     require(artifact(lease, digest) == native, "artifact mismatch")
     return digest
 

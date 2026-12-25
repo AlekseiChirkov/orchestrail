@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Exercise behavioral review through the session on disposable deliveries."""
 
+import hashlib
+import os
 from pathlib import Path
 import runpy
+import signal
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from delivery_state import Blocked
+from testing_evidence import artifact, retain
 
 fixture = runpy.run_path(str(Path(__file__).with_name("check-testing-methods.py")))
 NOTE = fixture["NOTE"]
@@ -14,6 +20,22 @@ PRESERVED = dict(NOTE, behavior="preserved")
 CASE = "test_view::test_title[en]"
 OLD = "test_view::test_title[fr]"
 FAIL = '<failure message="assert title == label">assert title == label</failure>'
+# Ends the process right after it created the first file for the evidence.
+KILLED_WRITER = """
+import os, signal, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from testing_evidence import retain
+create = os.open
+def end(path, flags, *rest, **options):
+    descriptor = create(path, flags, *rest, **options)
+    if flags & os.O_CREAT:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return descriptor
+os.open = end
+retain(SimpleNamespace(directory=Path(sys.argv[2])), sys.stdin.read())
+"""
 
 
 def report(rows):
@@ -278,6 +300,74 @@ helper.py:3: AssertionError</failure>"""
         artifact.write_text(report([(CASE, "")]))
         with self.assertRaises(Blocked):
             self.invoke("continue", **self.inputs)
+
+    def test_evidence_that_another_session_is_still_writing(self):
+        self.setup_plan()
+        lease = self.method.controller.lease
+        native = report([(CASE, FAIL)])
+        create, observed = os.open, []
+
+        def interleave(path, flags, *rest, **options):
+            descriptor = create(path, flags, *rest, **options)
+            if flags & os.O_CREAT and not observed:
+                observed.append("unfinished")
+                try:
+                    observed.append(retain(lease, native))
+                except Blocked as error:
+                    observed.append(str(error))
+            return descriptor
+
+        with patch.object(os, "open", interleave):
+            digest = retain(lease, native)
+        self.assertEqual(observed, ["unfinished", digest])
+        self.assertEqual(artifact(lease, digest), native)
+        self.assertEqual([path.name for path in lease.directory.glob("*native*")], ["native-" + digest])
+
+    def test_evidence_after_a_killed_writer(self):
+        self.setup_plan()
+        lease = self.method.controller.lease
+        native = report([(CASE, FAIL)])
+        writer = subprocess.run([sys.executable, "-B", "-c", KILLED_WRITER, str(Path(__file__).parent),
+                                 str(lease.directory)], input=native, text=True, capture_output=True, timeout=30)
+        self.assertEqual(writer.returncode, -signal.SIGKILL, writer.stderr)
+        try:
+            self.review(self.finish(self.begin(), [(CASE, FAIL)]))
+        except Blocked as error:
+            self.fail(str(error))
+
+    def test_damaged_evidence_is_restored_and_kept(self):
+        self.setup_plan()
+        directory = self.method.controller.lease.directory
+        native = report([(CASE, FAIL)]).encode()
+        path = directory / ("native-" + hashlib.sha256(native).hexdigest())
+        damaged = native[:40]
+        path.write_bytes(damaged)
+        path.chmod(0o600)
+        try:
+            self.review(self.finish(self.begin(), [(CASE, FAIL)]))
+        except Blocked as error:
+            self.fail(str(error))
+        self.assertEqual(path.read_bytes(), native)
+        copy = directory / ("damaged-" + hashlib.sha256(damaged).hexdigest())
+        self.assertEqual((copy.read_bytes(), copy.stat().st_mode & 0o777), (damaged, 0o600))
+
+    def test_evidence_path_that_is_not_private_is_refused_unchanged(self):
+        self.setup_plan()
+        lease = self.method.controller.lease
+        native = report([(CASE, FAIL)])
+        path = lease.directory / ("native-" + hashlib.sha256(native.encode()).hexdigest())
+        foreign = self.repo.root / "foreign"
+        foreign.write_bytes(b"foreign")
+        path.symlink_to(foreign)
+        with self.assertRaises(Blocked):
+            retain(lease, native)
+        self.assertTrue(path.is_symlink())
+        path.unlink()
+        path.write_bytes(b"foreign")
+        path.chmod(0o644)
+        with self.assertRaises(Blocked):
+            retain(lease, native)
+        self.assertEqual((path.read_bytes(), foreign.read_bytes()), (b"foreign", b"foreign"))
 
     def test_exemption(self):
         self.setup_plan(dict(NOTE, behavior="n-a"))

@@ -6,7 +6,8 @@ The kernel lock alone decides ownership; the text in a lock file only describes 
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -28,7 +29,7 @@ UNKNOWN = "unknown"
 HOLDER_LIMIT = 64 * 1024
 DESCRIBED = ("pid", "spec", "worktree", "started_at")
 STARTED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
-LOCK_NAME = re.compile(r"(?:(worktree|spec|integration)-[0-9a-f]{64}|(allocation))\.lock")
+LOCK_NAME = re.compile(r"(?:(worktree|spec|integration|ledger)-[0-9a-f]{64}|(allocation))\.lock")
 
 
 class Blocked(Exception):
@@ -141,6 +142,28 @@ def _write_holder(descriptor: int, holder: dict[str, Any]) -> None:
     os.pwrite(descriptor, data, 0)
 
 
+def _take(common_dir: Path, kind: str, key: str, spec: str | None, root: Path) -> int:
+    """Take one exclusive lock and describe its holder, or leave nothing open."""
+    directory = common_dir / LOCK_DIRECTORY
+    directory.mkdir(mode=0o700, exist_ok=True)
+    _check_directory(directory, "session lock directory")
+    path = directory / f"{kind}-{hashlib.sha256(key.encode()).hexdigest()}.lock"
+    descriptor = _open(path, os.O_CREAT | os.O_RDWR, f"{kind} lock")
+    try:
+        try:
+            _acquire(descriptor, fcntl.LOCK_EX)
+        except BlockingIOError as error:
+            raise LockRefused(f"{kind}-busy", _read_holder(descriptor, kind), f"the {kind} lock") from error
+        _write_holder(descriptor, {
+            "type": kind, "pid": os.getpid(), "spec": spec, "worktree": str(root),
+            "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
 class SessionLocks:
     """Hold the locks of one session for its checkouts and optional specification.
 
@@ -187,6 +210,22 @@ class SessionLocks:
         while self._descriptors:
             os.close(self._descriptors.pop())
 
+    @contextmanager
+    def ledger(self, name: str) -> Iterator[None]:
+        """Own one shared ledger for a single request, after every other lock.
+
+        Sessions of several worktrees write the same ledger, so the caller reads it,
+        decides and replaces it inside this block.
+        """
+        if not self._descriptors:
+            raise Blocked("a ledger lock needs the session locks")
+        root, common_dir = self.checkouts[0]
+        descriptor = _take(common_dir, "ledger", name, self.spec, root)
+        try:
+            yield
+        finally:
+            os.close(descriptor)
+
     def _share_gate(self, common_dir: Path) -> None:
         descriptor = _open_gate(common_dir)
         self._descriptors.append(descriptor)
@@ -197,20 +236,7 @@ class SessionLocks:
             raise LockRefused("legacy-session-active", _unknown("gate"), f"the compatibility gate {path}") from error
 
     def _own(self, common_dir: Path, kind: str, key: str, root: Path) -> None:
-        directory = common_dir / LOCK_DIRECTORY
-        directory.mkdir(mode=0o700, exist_ok=True)
-        _check_directory(directory, "session lock directory")
-        path = directory / f"{kind}-{hashlib.sha256(key.encode()).hexdigest()}.lock"
-        descriptor = _open(path, os.O_CREAT | os.O_RDWR, f"{kind} lock")
-        self._descriptors.append(descriptor)
-        try:
-            _acquire(descriptor, fcntl.LOCK_EX)
-        except BlockingIOError as error:
-            raise LockRefused(f"{kind}-busy", _read_holder(descriptor, kind), f"the {kind} lock") from error
-        _write_holder(descriptor, {
-            "type": kind, "pid": os.getpid(), "spec": self.spec, "worktree": str(root),
-            "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        })
+        self._descriptors.append(_take(common_dir, kind, key, self.spec, root))
 
 
 def held_locks(common_dir: Path) -> list[dict[str, Any]]:

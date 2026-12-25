@@ -77,6 +77,22 @@ def spec_selector(root: Path, value: str | Path) -> Path:
     raise Blocked("spec selector is outside the physical project")
 
 
+def check_spelling(root: Path, path: Path) -> None:
+    """Refuse a path that names an existing entry in other letters than its directory does.
+
+    Some volumes open a file under several spellings, and each spelling would get its own lock.
+    A missing entry has no spelling to compare.
+    """
+    parent = root
+    for part in path.relative_to(root).parts:
+        entry = parent / part
+        if not os.path.lexists(entry):
+            return
+        if part not in os.listdir(parent):
+            raise Blocked(f"the spelling of {path.relative_to(root)} differs from the directory entry for {part}")
+        parent = entry
+
+
 def specification(root: Path, value: str | Path) -> tuple[Path, str]:
     path = spec_selector(root, value)
     try:
@@ -87,19 +103,21 @@ def specification(root: Path, value: str | Path) -> tuple[Path, str]:
     if (relative.parts[:2] != (".ai", "specs") or physical != path
             or path.suffix != ".md" or not path.is_file()):
         raise Blocked("spec must be a physical Markdown file under .ai/specs")
+    check_spelling(root, path)
     return path, relative.as_posix()
 
 
 def session_spec(root: Path, value: str) -> str:
     """Return the repository path that a writer names as its specification or task.
 
-    The file may not exist yet, so only its location is checked.
+    The file may not exist yet, so only its location and spelling are checked.
     """
     path = spec_selector(root, value)
     relative = path.relative_to(root)
     if (len(relative.parts) < 3 or relative.parts[:2] not in {(".ai", "specs"), (".ai", "tasks")}
             or path.resolve() != path):
         raise Blocked("--spec must name a physical path under .ai/specs or .ai/tasks")
+    check_spelling(root, path)
     return relative.as_posix()
 
 
