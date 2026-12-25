@@ -1983,11 +1983,14 @@ class InstructionContracts(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == [FIXTURE.WORKER_OPTION]:
+        FIXTURE.serve_tests()
+        raise SystemExit
     suite = unittest.TestSuite()
     selected = sys.argv[1:]
     for case in (WorkflowBehavior, InstructionContracts):
         for name in sorted(case.__dict__):
             if name.startswith('test_') and (not selected or name in selected or case.__name__ in selected):
                 suite.addTest(case(name))
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    result = FIXTURE.SuiteRunner(verbosity=2).run(suite)
     raise SystemExit(not result.wasSuccessful())
