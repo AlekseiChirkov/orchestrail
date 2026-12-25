@@ -1,0 +1,19 @@
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_d8a1df346a11d2::t_ac01c003c2ccc9 159-160,176-187,191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "edf08ae77c81ab9997ab730a27a4e796c4dbe647",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
