@@ -23,8 +23,9 @@ from delivery_git import (
     is_ancestor, paths_overlap, plan_merge, verify_integrated, verify_merge, verify_moved_path,
 )
 from delivery_state import (
-    RECORD_LIMIT, Binding, Blocked, Lease, OID, active_delivery_task, bind, check_authorization, describe_blocker,
-    file_digest, git, load_record, refuse_credentials, reviewed_draft, specification, unresolved_deliveries, upstream_tip,
+    RECORD_LIMIT, STARTING_STAGES, Binding, Blocked, Lease, OID, Work, active_delivery_task, bind,
+    check_authorization, check_starting_tip, file_digest, git, load_record, overlap, refuse_credentials,
+    refuse_overlap, reviewed_draft, spec_selector, specification, unresolved_deliveries, upstream_tip,
 )
 
 
@@ -57,21 +58,21 @@ class Checkpoints:
         self.draft_policy_tip = None
         if upstream_tip(self.binding.root, self.binding.base) != target_tip:
             raise Blocked("provider preflight target does not match the verified upstream")
-        if self.lease.read()["stage"] == "draft" and target_tip != self.binding.starting_tip:
-            raise Blocked("draft provider preflight must match the starting target generation")
+        if self.lease.read()["stage"] in STARTING_STAGES:
+            check_starting_tip(self.binding, target_tip)
         self.require_policy(policy, target_tip)
         self.draft_policy_tip = target_tip
 
     def require_draft_policy(self) -> None:
         if self.draft_policy_tip is None:
             raise Blocked("provider preflight must pass before drafting")
-        verified_tip = self.draft_policy_tip
+        # A refusal clears the preflight, so the next attempt has to repeat it.
         self.draft_policy_tip = None
-        if upstream_tip(self.binding.root, self.binding.base) != verified_tip:
-            raise Blocked("provider preflight target no longer matches the verified upstream")
-        if verified_tip != self.binding.starting_tip or git(self.binding.root, "rev-parse", "HEAD") != verified_tip:
+        live_tip = upstream_tip(self.binding.root, self.binding.base)
+        check_starting_tip(self.binding, live_tip)
+        if git(self.binding.root, "rev-parse", "HEAD") != self.binding.starting_tip:
             raise Blocked("draft checkout no longer matches the verified starting target generation")
-        self.draft_policy_tip = verified_tip
+        self.draft_policy_tip = live_tip
 
     def begin_draft(self) -> None:
         intent = {"spec": self.binding.spec, "original_digest": self.binding.original_digest,
@@ -133,6 +134,7 @@ class Checkpoints:
         if len(reports) != 1:
             raise Blocked("development requires one accepted draft receipt")
         report, = reports
+        check_starting_tip(self.binding, upstream_tip(self.binding.root, self.binding.base))
         intent = {
             "spec": self.binding.spec, "reviewed_digest": report["reviewed_digest"],
             "base": self.binding.base, "draft_receipt": report["review_evidence"],
@@ -420,6 +422,7 @@ class Checkpoints:
         names = git(root, "for-each-ref", "--format=%(refname)", *sorted(refs)).splitlines()
         if refs.intersection(names) or branch in {entry.pull.branch for entry in self.frozen_stack()}:
             raise Blocked("closure branch already exists or belongs to the delivery stack")
+        self.refuse_publication("publish", branch=branch)
         accepted_tip = intent["tip"]
         if not is_ancestor(root, accepted_tip, live_tip):
             raise Blocked("closure target advance is not a proven descendant")
@@ -612,6 +615,15 @@ class Checkpoints:
         ):
             raise Blocked("strict up-to-date rule cannot keep the reviewed stack eligible")
 
+    def refuse_publication(self, operation: str, *, branch: str, number: int | None = None) -> None:
+        """Refuse a request that another delivery's pending effect or unreadable record can affect.
+
+        The check and the stored effect are separate steps, so two sessions can both pass it at once.
+        """
+        refuse_overlap(self.binding.common_dir, Work(
+            operation, self.binding.root, key=self.binding.key, origin=self.binding.origin,
+            base=self.binding.base, number=number, branch=branch))
+
     def begin_publication(self, observed: Pull, target_tip: str, policy: dict[str, Any]) -> dict[str, Any]:
         """Record the unresolved effect before handing it to the active GitHub transport."""
         intent = self.checked_publication(observed, target_tip)
@@ -638,6 +650,8 @@ class Checkpoints:
         attempts = self.publication_attempts.get(key, 0)
         if attempts >= 3:
             raise Blocked("provider attempt limit reached for this operation")
+        self.refuse_publication("merge" if intent["action"] == "merge" else "publish",
+                                number=intent["number"], branch=intent["branch"])
         self.lease.provider_pending(intent, True)
         self.publication_attempts[key] = attempts + 1
         return {"action": intent["action"], "intent": intent,
@@ -882,36 +896,41 @@ class Checkpoints:
         return recovery
 
     def continuation(self) -> dict[str, Any]:
-        """Recheck every record, then repeat the requested delivery's original preflight."""
+        """List every unresolved record, then repeat the requested delivery's original preflight.
+
+        Only a record that overlaps the requested delivery stops it.
+        """
         requested = self.require_recovery().requested or {}
-        common_dir = self.binding.common_dir
-        blockers = unresolved_deliveries(common_dir)
-        if blockers:
-            return {"status": "blocked", "blockers": blockers,
-                    "reason": f"{len(blockers)} unresolved delivery record(s) remain: {describe_blocker(blockers[0])}",
-                    "next_action": "recover or abandon each remaining record with live owner authorization"}
+        root, common_dir = self.binding.root, self.binding.common_dir
+        blockers: list[dict[str, Any]] = []
 
         def blocked(reason: str, action: str) -> dict[str, Any]:
-            return {"status": "blocked", "blockers": [], "reason": reason, "next_action": action}
+            return {"status": "blocked", "blockers": blockers, "reason": reason, "next_action": action}
 
         try:
-            fresh = bind(self.binding.root, requested["spec"], requested["base"], requested["origin"],
+            blockers = unresolved_deliveries(common_dir)
+        except Blocked as error:
+            return blocked(str(error), "inspect the named record with the owner before a new delivery")
+        try:
+            spec = spec_selector(root, requested["spec"]).relative_to(root).as_posix()
+            remaining = overlap(common_dir, Work("write", root, spec))
+            if remaining is not None:
+                return blocked(remaining, "recover or abandon that record with live owner authorization")
+            fresh = bind(root, requested["spec"], requested["base"], requested["origin"],
                          requested["target_tip"], repository_id=requested.get("repository_id"),
                          run=requested.get("run"))
         except (KeyError, TypeError) as error:
             return blocked("the requested delivery is incomplete", "restart with the full delivery request")
         except Blocked as error:
             return blocked(str(error), "correct the requested delivery inputs and recheck")
-        for path in (common_dir / "orchestrail-delivery").glob("*.json"):
-            record = load_record(path)
-            if path.name == f"{fresh.key}.json" and "abandonment" in record:
-                return blocked("this delivery was abandoned; a later run needs a distinct run identity",
-                               "request the delivery again with a new run identity")
-            if (path.name != f"{fresh.key}.json" and "abandonment" not in record
-                    and fresh.spec in {record["identity"].get("spec"), record.get("spec_current")}):
-                return blocked("the requested spec already belongs to another delivery",
-                               "resume or recover that delivery instead")
-        return {"status": "continue", "blockers": [], "identity": fresh.identity}
+        path = common_dir / "orchestrail-delivery" / f"{fresh.key}.json"
+        if path.exists() and "abandonment" in load_record(path):
+            return blocked("this delivery was abandoned; a later run needs a distinct run identity",
+                           "request the delivery again with a new run identity")
+        remaining = overlap(common_dir, Work("start", root, fresh.spec, fresh.key))
+        if remaining is not None:
+            return blocked(remaining, "resume or recover that delivery instead")
+        return {"status": "continue", "blockers": blockers, "identity": fresh.identity}
 
     def recover_record(self, request: dict[str, Any]) -> dict[str, Any]:
         """Reconcile the prior record on live owner authorization, then report continuation."""

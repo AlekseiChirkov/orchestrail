@@ -80,19 +80,37 @@ def _directory_spelling(directory: Path, path: Path) -> Path:
     return spelled
 
 
+def _entry_identity(root: Path, value: str) -> str | None:
+    """Return the original path as the directory entry in a checkout spells it, or None without one."""
+    identity = Path(spec_identity(value))
+    if identity.parts[:2] == SPECS.parts:
+        name = identity.relative_to(SPECS)
+        for directory in (SPECS, SPECS / "completed"):
+            if os.path.lexists(root / directory / name):
+                return spec_identity((SPECS / _directory_spelling(root / directory, name)).as_posix())
+    return None
+
+
 def spec_lock_identity(root: Path, value: str) -> str:
     """Return the identity that sessions lock: the original path as its directory entry spells it.
 
     An archived file gives the spelling when the original is gone. Without a file the path stays
     as it is.
     """
-    identity = spec_identity(value)
-    if Path(identity).parts[:2] == SPECS.parts:
-        name = Path(identity).relative_to(SPECS)
-        for directory in (SPECS, SPECS / "completed"):
-            if os.path.lexists(root / directory / name):
-                return spec_identity((SPECS / _directory_spelling(root / directory, name)).as_posix())
-    return identity
+    return _entry_identity(root, value) or spec_identity(value)
+
+
+def same_specification(root: Path, value: str, other_root: Path, other: str) -> bool:
+    """Tell whether two checkouts name one specification, by directory entry and not by text.
+
+    Without an entry for one of the names, in either checkout, nothing proves that spellings
+    which some volumes treat as equal name two files, so they count as one specification.
+    """
+    left, right = ({entry for place in (root, other_root) if (entry := _entry_identity(place, name))}
+                   for name in (value, other))
+    if left and right:
+        return bool(left & right)
+    return _folded(spec_identity(value)) == _folded(spec_identity(other))
 
 
 def _check_directory(path: Path, subject: str) -> None:

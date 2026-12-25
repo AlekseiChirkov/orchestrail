@@ -14,11 +14,12 @@ import subprocess
 import tempfile
 from typing import Any, Iterable, Self
 
-from delivery_locks import GATE_DIRECTORY, Blocked, SessionLocks, exclusive_gate
+from delivery_locks import GATE_DIRECTORY, Blocked, SessionLocks, exclusive_gate, same_specification
 from finalization_support import Refusal, field, safe_path, text
 
 
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
+STARTING_STAGES = ("draft", "development")
 RECORD_LIMIT = 4 * 1024 * 1024
 REASON_LIMIT = 1000
 RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -443,36 +444,50 @@ def check_abandonment(record: dict[str, Any]) -> None:
     check_evidence(value["evidence"])
 
 
+def load_filed_record(path: Path) -> dict[str, Any]:
+    """Load a record and require the file name that its identity gives."""
+    record = load_record(path)
+    try:
+        key = hashlib.sha256(
+            json.dumps(record["identity"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    except (TypeError, ValueError) as error:
+        raise Blocked(f"invalid delivery record: {path.name}") from error
+    if path.name != f"{key}.json":
+        raise Blocked(f"delivery record identity differs from its filename: {path.name}")
+    return record
+
+
+def is_unresolved(record: dict[str, Any]) -> bool:
+    return "abandonment" not in record and (
+        record["intent"] is not None or bool(record.get("pending_provider_effects")))
+
+
+def blocker_entry(path: Path, record: dict[str, Any]) -> dict[str, Any]:
+    identity, intent = record["identity"], record["intent"]
+    effects = record.get("pending_provider_effects") or {}
+    return {
+        "identity": {name: identity.get(name) for name in ("spec", "base", "origin", "repository_id")},
+        "stage": record["stage"],
+        "intent": None if intent is None else {
+            "operation": intent.get("operation") if isinstance(intent, dict) else None},
+        "pending_provider_effects": sorted(effects) if isinstance(effects, dict) else [],
+        "digest": file_digest(path),
+        "record": path.name,
+    }
+
+
+def blocker_order(row: dict[str, Any]) -> tuple[str, ...]:
+    return (*(str(row["identity"][name]) for name in ("spec", "base", "origin")), row["record"])
+
+
 def unresolved_deliveries(common_dir: Path) -> list[dict[str, Any]]:
     """List every record with an intent or pending provider effect, without any write."""
-    directory = common_dir / "orchestrail-delivery"
     entries = []
-    for path in directory.glob("*.json") if directory.is_dir() else ():
-        record = load_record(path)
-        identity = record["identity"]
-        try:
-            key = hashlib.sha256(
-                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        except (TypeError, ValueError) as error:
-            raise Blocked(f"invalid delivery record: {path.name}") from error
-        if path.name != f"{key}.json":
-            raise Blocked(f"delivery record identity differs from its filename: {path.name}")
-        effects = record.get("pending_provider_effects") or {}
-        intent = record["intent"]
-        if "abandonment" in record or intent is None and not effects:
-            continue
-        entries.append({
-            "identity": {name: identity.get(name) for name in ("spec", "base", "origin", "repository_id")},
-            "stage": record["stage"],
-            "intent": None if intent is None else {
-                "operation": intent.get("operation") if isinstance(intent, dict) else None},
-            "pending_provider_effects": sorted(effects) if isinstance(effects, dict) else [],
-            "digest": file_digest(path),
-            "record": path.name,
-        })
-    return sorted(entries, key=lambda row: (
-        str(row["identity"]["spec"]), str(row["identity"]["base"]),
-        str(row["identity"]["origin"]), row["record"]))
+    for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
+        record = load_filed_record(path)
+        if is_unresolved(record):
+            entries.append(blocker_entry(path, record))
+    return sorted(entries, key=blocker_order)
 
 
 def describe_blocker(entry: dict[str, Any]) -> str:
@@ -482,9 +497,114 @@ def describe_blocker(entry: dict[str, Any]) -> str:
             f"pending provider effects {len(entry['pending_provider_effects'])})")
 
 
-def first_blocker(common_dir: Path, exclude: str | None = None) -> str:
-    rows = [row for row in unresolved_deliveries(common_dir) if row["record"] != exclude]
+def first_blocker(common_dir: Path) -> str:
+    rows = unresolved_deliveries(common_dir)
     return f": {describe_blocker(rows[0])}" if rows else ""
+
+
+@dataclass(frozen=True)
+class Work:
+    """What a session or a publication request is about to touch."""
+
+    operation: str
+    root: Path
+    spec: str | None = None
+    key: str | None = None
+    origin: str | None = None
+    base: str | None = None
+    number: int | None = None
+    branch: str | None = None
+
+
+# A writer has no record of its own, a start creates one, and a resume continues one.
+SESSION_OPERATIONS = ("write", "start", "resume")
+# A publication names a pull request or a branch, and a merge also changes its base.
+PUBLICATION_OPERATIONS = ("publish", "merge")
+
+
+def same_checkout(root: Path, recorded: Any) -> bool:
+    """Compare checkouts by directory; a record that names none may belong to this one."""
+    if not isinstance(recorded, str) or recorded == str(root):
+        return True
+    try:
+        return os.path.samefile(root, recorded)
+    except OSError:
+        return False
+
+
+def touches_specification(work: Work, record: dict[str, Any]) -> bool:
+    recorded = record.get("root")
+    other_root = Path(recorded) if isinstance(recorded, str) else work.root
+    names = (record["identity"].get("spec"), record.get("spec_current"))
+    return work.spec is not None and any(
+        same_specification(work.root, work.spec, other_root, name) for name in names if isinstance(name, str))
+
+
+def touches_publication(work: Work, record: dict[str, Any]) -> bool:
+    """Compare a request with the pending provider effects of another delivery."""
+    effects = record.get("pending_provider_effects") or {}
+    identity = record["identity"]
+    if not effects or identity.get("origin") != work.origin:
+        return False
+    if not isinstance(effects, dict) or not all(isinstance(effect, dict) for effect in effects.values()):
+        return True
+    return any(
+        work.number is not None and effect.get("number") == work.number
+        or work.branch is not None and effect.get("branch") == work.branch
+        or work.operation == "merge" and effect.get("action") != "retarget" and identity.get("base") == work.base
+        for effect in effects.values())
+
+
+def overlap(common_dir: Path, work: Work) -> str | None:
+    """Name the record of another delivery that stops this work, or return None.
+
+    An unresolved delivery stops sessions for its specification and in its checkout, requests for
+    the pull request or branch of its pending effect, and merges into the base of its pending
+    merge. A specification belongs to one delivery, so any other record of it stops a delivery.
+    An unreadable record can hide each of these, so it stops new deliveries and merges.
+    A recovery session does not ask: it only opens the record that it names.
+    """
+    if work.operation not in SESSION_OPERATIONS + PUBLICATION_OPERATIONS:
+        raise ValueError("unknown operation")
+    unreadable, blockers, claimed = [], [], False
+    for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
+        try:
+            record = load_filed_record(path)
+        except Blocked as error:
+            unreadable.append(str(error))
+            continue
+        if path.name == f"{work.key}.json" or "abandonment" in record:
+            continue
+        if work.operation in PUBLICATION_OPERATIONS:
+            stops = touches_publication(work, record)
+        else:
+            same = touches_specification(work, record)
+            stops = is_unresolved(record) and (same or same_checkout(work.root, record.get("root")))
+            claimed = claimed or same and work.operation != "write"
+        if stops:
+            blockers.append(blocker_entry(path, record))
+    if unreadable and work.operation in ("start", "merge"):
+        return min(unreadable)
+    if blockers:
+        return f"another delivery has an unresolved operation: {describe_blocker(min(blockers, key=blocker_order))}"
+    return "spec already belongs to a delivery with a different target or origin" if claimed else None
+
+
+def refuse_overlap(common_dir: Path, work: Work) -> None:
+    reason = overlap(common_dir, work)
+    if reason is not None:
+        raise Blocked(reason)
+
+
+def check_starting_tip(binding: Binding, live_tip: str) -> None:
+    """Admit a target that advanced from the recorded starting tip and no other movement."""
+    if live_tip == binding.starting_tip:
+        return
+    try:
+        git(binding.root, "merge-base", "--is-ancestor", binding.starting_tip, live_tip)
+    except Blocked as error:
+        raise Blocked(f"live target {live_tip} is not a proven descendant of the starting target generation "
+                      f"{binding.starting_tip}") from error
 
 
 def interrupted_spec_archive(root: Path, value: dict[str, Any]) -> str | None:
@@ -526,8 +646,13 @@ def lookup_delivery(
         raise Blocked("target tip does not match authoritative origin")
     relative = spec_selector(root, selected).relative_to(root).as_posix()
     candidates = []
+    unreadable = []
     for path in (common_dir / "orchestrail-delivery").glob("*.json"):
-        value = load_record(path)
+        try:
+            value = load_record(path)
+        except Blocked as error:
+            unreadable.append(str(error))
+            continue
         identity = value.get("identity")
         if not isinstance(identity, dict):
             raise Blocked("invalid persisted delivery identity")
@@ -547,7 +672,8 @@ def lookup_delivery(
         raise Blocked("the delivery for this spec was abandoned and cannot be resumed")
     candidates = live
     if len(candidates) != 1:
-        raise Blocked("no unique delivery binding for the requested spec")
+        detail = f"; {min(unreadable)}" if unreadable else ""
+        raise Blocked(f"no unique delivery binding for the requested spec{detail}")
     path, value, current_path = candidates[0]
     identity = value["identity"]
     if identity.get("base") != base or identity.get("origin") != configured_origin:
@@ -571,6 +697,8 @@ def resume(
     *, repository_id: int | None = None,
 ) -> Binding:
     binding, value = lookup_delivery(work, selected, base, origin, authoritative_tip, repository_id=repository_id)
+    if value["stage"] in STARTING_STAGES:
+        check_starting_tip(binding, authoritative_tip)
     if value.get("testing_policy") is not None and not value.get("pending_provider_effects"):
         from testing_policy import verify
         verify(binding, value, authoritative_tip)
@@ -691,10 +819,7 @@ class WriterLease:
 
     def require_resolved(self) -> None:
         for path in self.directory.glob("*.json"):
-            record = load_record(path)
-            if "abandonment" in record:
-                continue
-            if record['intent'] is not None or record.get('pending_provider_effects'):
+            if is_unresolved(load_record(path)):
                 raise Blocked("delivery has an unresolved operation in the Git common directory"
                               + first_blocker(self.directory.parent))
 
@@ -704,6 +829,8 @@ class SessionLease(WriterLease):
 
     def __init__(self, root: Path, common_dir: Path, spec: str | None = None) -> None:
         super().__init__(common_dir)
+        self.root = root
+        self.spec = spec
         self.locks = SessionLocks([(root, common_dir)], spec=spec)
 
     def __enter__(self) -> Self:
@@ -714,6 +841,9 @@ class SessionLease(WriterLease):
     def __exit__(self, *unused: object) -> None:
         self.descriptor = None
         self.locks.release()
+
+    def require_resolved(self) -> None:
+        refuse_overlap(self.directory.parent, Work("write", self.root, self.spec))
 
 
 class Lease(SessionLease):
@@ -728,18 +858,10 @@ class Lease(SessionLease):
     def __enter__(self) -> Self:
         super().__enter__()
         try:
-            for path in self.directory.glob("*.json"):
-                if path == self.path:
-                    continue
-                record = load_record(path)
-                if "abandonment" in record:
-                    continue
-                if self.binding.spec in {record["identity"].get("spec"), record.get("spec_current")}:
-                    raise Blocked("spec already belongs to a delivery with a different target or origin")
-                if record["intent"] is not None or record.get("pending_provider_effects"):
-                    raise Blocked("another delivery has an unresolved operation"
-                                  + first_blocker(self.directory.parent, self.path.name))
-            if self.path.exists():
+            operation = "resume" if self.path.exists() else "start"
+            refuse_overlap(self.directory.parent,
+                           Work(operation, self.binding.root, self.binding.spec, self.binding.key))
+            if operation == "resume":
                 if "abandonment" in self.read() and not self.allow_abandoned:
                     raise Blocked("this delivery was abandoned; a later run needs a distinct run identity")
             else:

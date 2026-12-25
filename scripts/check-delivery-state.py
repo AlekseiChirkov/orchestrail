@@ -5,6 +5,7 @@ from pathlib import Path
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -1103,6 +1104,29 @@ class RecordOverlapTests(LOCKS.EarlierCodeFixture):
         parked.rename(foreign)
         self.assertIn(SPEC, self.rejected(self.delivery(self.main, OTHER, "--resume")))
         self.assertEqual(path.read_bytes(), before)
+
+    def test_a_lost_checkout_or_file_does_not_release_the_specification(self) -> None:
+        specs = {"checkout": ".ai/specs/first.md", "file": ".ai/specs/second.md"}
+        for lost, spec in specs.items():
+            root = self.worktree(f"lost-{lost}")
+            for place in (root, self.main):
+                (place / spec).write_bytes((self.main / SPEC).read_bytes())
+            self.record(root, spec, "draft")
+            if lost == "checkout":
+                shutil.rmtree(root)
+            else:
+                (root / spec).unlink()
+                (self.main / spec).unlink()
+        # Without a file no directory shows whether the other spelling is another specification.
+        for label, arguments in {
+            "a new run of the lost checkout": self.delivery(self.main, specs["checkout"], "--run", "second"),
+            "a writer of the lost checkout": self.standalone(self.main, "--spec", specs["checkout"]),
+            "a writer of the lost file": self.standalone(self.main, "--spec", specs["file"]),
+            "a writer of its other spelling": self.standalone(self.main, "--spec", ".ai/specs/SECOND.md"),
+        }.items():
+            with self.subTest(session=label):
+                self.assertIn("unresolved operation", self.rejected(arguments))
+        self.opens(self.standalone(self.main, "--spec", OTHER))
 
     def test_an_unreadable_record_stops_only_new_deliveries(self) -> None:
         self.records.mkdir(mode=0o700)
