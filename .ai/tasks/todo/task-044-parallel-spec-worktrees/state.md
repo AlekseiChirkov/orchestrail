@@ -6,7 +6,7 @@ adr: .ai/adr/0062-task-unknown-parallel-spec-worktrees.md (Provisional)
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: in-progress
 - validation: not-started
 
 ## Task Analysis
@@ -67,19 +67,25 @@ Parallel subtasks inside one specification, coordination between clones or machi
 
 ## Subtask Progress
 
-T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 20 failing tests written, 2 existing tests amended (integration)
-  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json
+T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — sessions share the gate and own worktree and specification locks through one lock module
+  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
-  notes: context-packet: implementer none — unavailable
+  notes: context-packet: implementer none — unavailable; context-packet: implementer successor none — no-packet; context-packet: validator none — unavailable
          tdd: integration — 20 tests, AC coverage 5/5
          tdd: red digest — AC-02 → test_a_second_session_for_one_specification_gets_spec_busy_and_the_holder, test_a_refusal_leaves_the_lock_file_of_the_holder_untouched; AC-03 → test_a_second_session_in_one_worktree_gets_worktree_busy_and_the_holder, test_a_standalone_holder_is_described_without_a_specification, test_every_delivery_mode_takes_the_worktree_lock; AC-28 → test_a_running_earlier_session_refuses_every_new_one, test_earlier_code_is_refused_until_the_last_new_session_ends, test_earlier_code_opens_beside_finished_records_and_files_of_new_sessions, test_the_listing_shows_a_running_earlier_session; AC-35 → test_opposite_request_orders_always_end_with_success_or_a_refusal, test_a_refused_lock_set_releases_the_locks_it_already_took; session-locks → test_sessions_use_kernel_locks_only_through_the_lock_module, test_sessions_for_different_specifications_in_different_worktrees_are_open_together; edge → test_a_killed_holder_frees_every_lock_for_the_next_session, test_lock_files_are_private_describe_the_holder_and_stay_after_release, test_an_unusable_holder_description_is_unknown_and_does_not_free_the_lock, test_a_lock_path_that_is_not_private_refuses_the_session_unchanged, test_a_short_shared_probe_does_not_refuse_a_session, test_the_listing_names_every_held_lock_and_its_holder, test_the_listing_writes_nothing
          tdd: test amended — check-delivery-state.py test_lease_serializes_linked_worktrees — another specification in another worktree is now admitted and the same one refused, because worktree and specification locks replace the exclusive lease (REQ-13, REQ-14)
          tdd: test amended — check-delivery-state.py test_standalone_writer_and_delivery_exclude_each_other_across_worktrees — the standalone writer names the specification, because a writer without one holds only its worktree lock (REQ-13, REQ-14)
+         tdd: green — 21 of 21 in check-delivery-locks.py, 57 of 57 in check-delivery-state.py; the 20 frozen tests are unchanged
+         tdd: test added — test_a_writer_cannot_name_a_path_outside_the_project_records
+         tdd: test amended — check-run-tests.py test_provisional_units_hold_the_starting_values — the new suite is registered with the starting values of a provisional unit; the registration had omitted them
+         inventory amendment — the lock module joins the CodeGraph deployment files, their fixtures and the reviewed source fingerprints, because delivery_state.py imports it
+         CodeGraph builds take the gate exclusively and are refused while a session is open until T-11; unresolved records keep the old rules until T-02
+         architecture: proposed delta returned, not applied
   branch: feat/session-locks
   base_branch: main
   base_commit: 26651210d3775e3d1c3a5fafcda0f6bc3f842bf3
-  commits:
+  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7
   pr: none
 
 T-02 | Overlap rules for unresolved records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

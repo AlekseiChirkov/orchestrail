@@ -4,7 +4,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------| --- |
-| T-01 | Session locks and compatibility gate | Add the lock module with private files, shared and exclusive kernel locks and holder descriptions → Replace the exclusive lease in every session mode with gate, specification lock and worktree lock in contract order → Return refusal codes and holder fields through the session protocol | — | not-started | @session-default |
+| T-01 | Session locks and compatibility gate | Add the lock module with private files, shared and exclusive kernel locks and holder descriptions → Replace the exclusive lease in every session mode with gate, specification lock and worktree lock in contract order → Return refusal codes and holder fields through the session protocol | — | done | @session-default |
 | T-02 | Overlap rules for unresolved records | Add one overlap decision that every session mode uses → Admit only resume or recovery for the owning delivery → Limit the effect of an unreadable record to new deliveries and merges | T-01 | not-started | @session-default |
 | T-03 | Worktree provisioning and environment | Add the workspace record with one writer under the specification lock → Create a worktree and home branch from the fetched base and hide its directory → Adopt a suitable linked worktree and refuse unsuitable ones without changes | T-02 | not-started | @session-default |
 | T-04 | Number reservation | Collect numbers from worktrees, local branches, origin branches and reservations → Reserve the next number durably under the allocation lock → Expose the reservation command | T-03 | not-started | @session-default |

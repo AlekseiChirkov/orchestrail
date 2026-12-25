@@ -576,12 +576,26 @@ runbook and run its commands from the umbrella root (`bootstrap-atomic-execution
 ## Autonomous specification delivery
 
 `/deliver-spec` authorizes one specification and one integration target for the
-scope of the direct invocation. It keeps a live common-directory lease, hands an
+scope of the direct invocation. It keeps its session locks, hands an
 exact reviewed draft to the existing development workflow and integrates the
 distinct validated PRs in order using the active GitHub account. The session
 checks current provider rules, retains unresolved operations and scoped decisions,
 and verifies the results before advancing. Ordinary Finalization prepares the
 archive; a separate verified PR publishes the eligible tracked closure files.
+
+### Session locks
+
+`scripts/delivery_locks.py` is the only owner of kernel locks for sessions. `SessionLocks`
+takes the compatibility gate (`<git-common-dir>/orchestrail-delivery/lock`) in shared mode,
+then the exclusive specification lock, then the exclusive worktree locks, each group in
+sorted order, and releases all of them when one is refused. Lock files are private, stay in
+`<git-common-dir>/orchestrail-locks/` and hold a diagnostic holder description; the kernel
+lock alone decides ownership. `LockRefused` carries `spec-busy`, `worktree-busy` or
+`legacy-session-active` and the holder fields. `held_locks` backs the read-only
+`scripts/delivery-session.py --locks`. Earlier session code holds the gate exclusively, so
+both versions exclude each other. `WriterLease` keeps that exclusive mode for CodeGraph
+index builds. `SessionLease`, `Lease` and `RecoveryLease` in `scripts/delivery_state.py`
+hold the session locks.
 
 ### Delivery recovery and abandonment
 
@@ -590,7 +604,7 @@ until it is recovered or abandoned. `scripts/delivery-session.py --inspect` (onl
 `--root`) lists every unresolved record read-only, without the lease. `--recover KEY`
 (with the requested `--spec`, `--origin`, `--target-tip`, `--repository-id`, optional
 `--base` and `--run`) opens a session for that one record through `RecoveryLease`,
-which takes the same single writer lock; only `blockers`, `status`, `recover`,
+which takes the same session locks; only `blockers`, `status`, `recover`,
 `abandon` and `recheck` run there. `recover` and `abandon` need a live authorization
 naming the key and the current record digest, `{action, record, record_digest[, reason]}`; abandonment also needs a confirmation
 `{action: abandon, record_digest, reason}` and evidence `{references, gaps}`. Stored
