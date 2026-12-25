@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold the delivery lease for an active workflow and exchange JSON lines."""
+"""Hold the session locks for an active workflow and exchange JSON lines."""
 
 from __future__ import annotations
 
@@ -13,9 +13,10 @@ from typing import Any
 from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
+from delivery_locks import LockRefused, held_locks
 from delivery_state import (
-    RECORD_LIMIT, Blocked, Lease, RecoveryLease, WriterLease, active_delivery_task, bind, recovery_for_key,
-    lookup_delivery, resume, unresolved_deliveries, working_repository,
+    RECORD_LIMIT, Blocked, Lease, RecoveryLease, SessionLease, WriterLease, active_delivery_task, bind,
+    lookup_delivery, recovery_for_key, resume, session_spec, unresolved_deliveries, working_repository,
 )
 
 RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
@@ -135,6 +136,25 @@ def reply(**fields: Any) -> None:
     print(json.dumps(fields, sort_keys=True), flush=True)
 
 
+def refuse(error: Exception) -> int:
+    """Report why no session opened, with the holder when a lock is busy."""
+    if isinstance(error, LockRefused):
+        reply(ok=False, error=str(error), code=error.code, holder=error.holder)
+    else:
+        reply(ok=False, error=str(error))
+    return 1
+
+
+def list_locks(root: Path) -> int:
+    """List held locks and their holders without taking one or writing."""
+    try:
+        _, common_dir = working_repository(root)
+        reply(ok=True, locks=held_locks(common_dir))
+    except (Blocked, OSError) as error:
+        return refuse(error)
+    return 0
+
+
 def inspect(root: Path) -> int:
     """Answer blocker listings before binding, without taking the lease or writing."""
     try:
@@ -214,12 +234,17 @@ def main() -> int:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--reconcile-testing-policy", action="store_true")
     parser.add_argument("--inspect", action="store_true")
+    parser.add_argument("--locks", action="store_true")
     parser.add_argument("--recover", metavar="KEY")
     parser.add_argument("--run")
     args = parser.parse_args()
     if args.reconcile_testing_policy and not args.resume:
         parser.error("--reconcile-testing-policy requires --resume")
     binding_args = (args.spec, args.origin, args.target_tip, args.repository_id)
+    if args.locks and (args.inspect or args.standalone or args.resume or args.base is not None
+                       or args.recover is not None or args.run is not None
+                       or any(value is not None for value in binding_args)):
+        parser.error("--locks accepts only --root")
     if args.inspect and (args.standalone or args.resume or args.base is not None
                          or any(value is not None for value in binding_args)):
         parser.error("--inspect accepts only --root")
@@ -229,14 +254,18 @@ def main() -> int:
         parser.error("--run applies only to a new delivery or a recovery request")
     if args.inspect:
         return inspect(args.root)
-    if args.standalone and (any(value is not None for value in binding_args) or args.base is not None or args.resume):
-        parser.error("--standalone accepts only --root")
+    if args.locks:
+        return list_locks(args.root)
+    if args.standalone and (any(value is not None for value in binding_args[1:]) or args.base is not None
+                            or args.resume):
+        parser.error("--standalone accepts only --root and --spec")
     if not args.standalone and any(value is None for value in binding_args):
         parser.error("delivery requires --spec, --origin, --target-tip and --repository-id")
     try:
         if args.standalone:
             root, common_dir = working_repository(args.root)
-            with WriterLease(common_dir) as writer:
+            spec = None if args.spec is None else session_spec(root, args.spec)
+            with SessionLease(root, common_dir, spec) as writer:
                 writer.require_resolved()
                 reply(ok=True, mode="standalone")
                 serve(None, root, writer)
@@ -267,8 +296,7 @@ def main() -> int:
             reply(ok=True, stage=lease.read()["stage"], identity=binding.identity)
             serve(controller, controller.binding.root, lease)
     except (Blocked, OSError) as error:
-        reply(ok=False, error=str(error))
-        return 1
+        return refuse(error)
     return 0
 
 

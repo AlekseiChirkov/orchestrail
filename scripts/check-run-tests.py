@@ -722,7 +722,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
 
         starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
         for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety",
-                        "codegraph-scope", "codegraph-cache", "codegraph-navigation", "codegraph-acceptance-tests"):
+                        "codegraph-scope", "codegraph-cache", "codegraph-navigation", "codegraph-acceptance-tests",
+                        "delivery-locks"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         for unit in definition["units"]:
             if not unit.get("provisional", False):

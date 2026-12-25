@@ -2345,7 +2345,7 @@ class DeploymentEntrypointTests(unittest.TestCase):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
         for name in ("codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
                      "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
-                     "delivery_state.py", "finalization_support.py"):
+                     "delivery_locks.py", "delivery_state.py", "finalization_support.py"):
             shutil.copyfile(SOURCE / "scripts" / name, self.source / "scripts" / name)
         self.write(self.source / "scripts/validate-contracts.sh",
                    b'#!/bin/bash\nprintf "%s\\n" validator >> "$FIXTURE_CALLS"\n')

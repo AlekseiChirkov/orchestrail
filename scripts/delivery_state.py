@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import json
 import os
@@ -15,6 +14,7 @@ import subprocess
 import tempfile
 from typing import Any, Iterable, Self
 
+from delivery_locks import GATE_DIRECTORY, Blocked, SessionLocks, exclusive_gate
 from finalization_support import Refusal, field, safe_path, text
 
 
@@ -28,10 +28,6 @@ ORIGIN = re.compile(
     r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)"
     r"([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+?)(?:\.git)?"
 )
-
-
-class Blocked(Exception):
-    """A required identity, authority, or postcondition is unavailable."""
 
 
 def git_bytes(root: Path, *arguments: str) -> bytes:
@@ -92,6 +88,19 @@ def specification(root: Path, value: str | Path) -> tuple[Path, str]:
             or path.suffix != ".md" or not path.is_file()):
         raise Blocked("spec must be a physical Markdown file under .ai/specs")
     return path, relative.as_posix()
+
+
+def session_spec(root: Path, value: str) -> str:
+    """Return the repository path that a writer names as its specification or task.
+
+    The file may not exist yet, so only its location is checked.
+    """
+    path = spec_selector(root, value)
+    relative = path.relative_to(root)
+    if (len(relative.parts) < 3 or relative.parts[:2] not in {(".ai", "specs"), (".ai", "tasks")}
+            or path.resolve() != path):
+        raise Blocked("--spec must name a physical path under .ai/specs or .ai/tasks")
+    return relative.as_posix()
 
 
 def check_spec(path: Path) -> None:
@@ -642,31 +651,14 @@ def check_authorization(record: dict[str, Any], key: str, action: str, value: An
 
 
 class WriterLease:
-    """Hold the shared exclusion lock for workflow mutations."""
+    """Hold the compatibility gate exclusively, as earlier session versions do."""
 
     def __init__(self, common_dir: Path) -> None:
-        self.directory = common_dir / "orchestrail-delivery"
+        self.directory = common_dir / GATE_DIRECTORY
         self.descriptor: int | None = None
 
     def __enter__(self) -> Self:
-        self.directory.mkdir(mode=0o700, exist_ok=True)
-        directory_info = self.directory.lstat()
-        if (not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_mode & 0o077
-                or directory_info.st_uid != os.getuid()):
-            raise Blocked("delivery record directory is not private")
-        descriptor = os.open(self.directory / "lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | os.O_NONBLOCK, 0o600)
-        try:
-            lock = os.fstat(descriptor)
-            if not stat.S_ISREG(lock.st_mode) or lock.st_mode & 0o077 or lock.st_uid != os.getuid():
-                raise Blocked("delivery lock is not a private regular file")
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise Blocked("delivery already active in the Git common directory") from error
-        except BaseException:
-            os.close(descriptor)
-            raise
-        self.descriptor = descriptor
+        self.descriptor = exclusive_gate(self.directory.parent)
         return self
 
     def __exit__(self, *unused: object) -> None:
@@ -684,11 +676,28 @@ class WriterLease:
                               + first_blocker(self.directory.parent))
 
 
-class Lease(WriterLease):
-    """Persist exact stage intents while holding the shared writer lease."""
+class SessionLease(WriterLease):
+    """Hold the locks of one session: the shared gate, its worktree and its specification."""
+
+    def __init__(self, root: Path, common_dir: Path, spec: str | None = None) -> None:
+        super().__init__(common_dir)
+        self.locks = SessionLocks([(root, common_dir)], spec=spec)
+
+    def __enter__(self) -> Self:
+        self.locks.__enter__()
+        self.descriptor = self.locks.gate
+        return self
+
+    def __exit__(self, *unused: object) -> None:
+        self.descriptor = None
+        self.locks.release()
+
+
+class Lease(SessionLease):
+    """Persist exact stage intents while holding the locks of the delivery."""
 
     def __init__(self, binding: Binding, *, allow_abandoned: bool = False) -> None:
-        super().__init__(binding.common_dir)
+        super().__init__(binding.root, binding.common_dir, binding.spec)
         self.binding = binding
         self.allow_abandoned = allow_abandoned
         self.path = self.directory / f"{binding.key}.json"
@@ -873,20 +882,20 @@ class Lease(WriterLease):
 
 
 class RecoveryLease(Lease):
-    """Hold the writer lease for one existing record; never create or overlap."""
+    """Hold the session locks for one existing record; never create or overlap."""
 
     def __init__(self, recovery: Recovery) -> None:
         super().__init__(recovery.binding)
         self.recovery = recovery
 
     def __enter__(self) -> Self:
-        WriterLease.__enter__(self)
+        SessionLease.__enter__(self)
         try:
             if not self.path.is_file():
                 raise Blocked("no delivery record for the recovery binding")
             if "abandonment" in self.read() and not self.recovery.replay:
                 raise Blocked("the delivery was abandoned and cannot be recovered")
         except BaseException:
-            WriterLease.__exit__(self)
+            SessionLease.__exit__(self)
             raise
         return self

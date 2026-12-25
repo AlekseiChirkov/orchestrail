@@ -215,6 +215,16 @@ class SessionLockTests(LockFixture):
             third.stdin.flush()
             self.assertFalse(json.loads(third.stdout.readline())["ok"])
 
+    def test_a_writer_cannot_name_a_path_outside_the_project_records(self) -> None:
+        alias = self.main / ".ai/specs/alias.md"
+        alias.symlink_to(self.main / SPEC)
+        for value in ("source.md", ".ai/specs", "../outside.md", str(self.linked / SPEC), str(alias)):
+            with self.subTest(value=value):
+                status, replies = self.run_session(self.standalone(self.main, "--spec", value))
+                self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+        self.assertFalse(self.locks.exists())
+        self.opens(self.standalone(self.main, "--spec", str(self.main / ".ai/specs/planned.md")))
+
     def test_a_killed_holder_frees_every_lock_for_the_next_session(self) -> None:
         with self.open_session(self.delivery(self.main)) as holder:
             self.refused(self.delivery(self.linked), "spec-busy")

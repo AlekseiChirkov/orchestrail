@@ -2557,7 +2557,7 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             navigation_scripts = (
                 "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
                 "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
-                "scripts/delivery_state.py", "scripts/finalization_support.py",
+                "scripts/delivery_locks.py", "scripts/delivery_state.py", "scripts/finalization_support.py",
             )
             navigation_sources = (*navigation_scripts, f"rules/{CODEGRAPH_RULE}.md")
             for relative in ("scripts/deploy-skills.py", "scripts/retired-workflows.txt", *navigation_scripts):

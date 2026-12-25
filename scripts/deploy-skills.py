@@ -49,7 +49,8 @@ _NAVIGATION_DECLARATION = b"codegraph-helper: {{selected-source}}"
 _NAVIGATION_FILES = (
     "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
     "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
-    "scripts/delivery_state.py", "scripts/finalization_support.py", "rules/contract-codegraph-navigation.md",
+    "scripts/delivery_locks.py", "scripts/delivery_state.py", "scripts/finalization_support.py",
+    "rules/contract-codegraph-navigation.md",
 )
 _OWNERSHIP_RESOLUTION = (
     "changed since the last deployment; save your changes elsewhere, then delete the "

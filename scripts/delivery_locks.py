@@ -1,0 +1,239 @@
+"""Kernel locks for sessions that write in one repository.
+
+A session shares the compatibility gate and owns its specification and worktree.
+The kernel lock alone decides ownership; the text in a lock file only describes it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+from time import monotonic, sleep
+from typing import Any, Self
+
+
+GATE_DIRECTORY = "orchestrail-delivery"
+LOCK_DIRECTORY = "orchestrail-locks"
+# A listing probes with a shared lock, so a busy result is retried before it is reported.
+PROBE_SECONDS = 1.0
+RETRY_SECONDS = 0.025
+UNKNOWN = "unknown"
+HOLDER_LIMIT = 64 * 1024
+DESCRIBED = ("pid", "spec", "worktree", "started_at")
+STARTED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
+LOCK_NAME = re.compile(r"(?:(worktree|spec|integration)-[0-9a-f]{64}|(allocation))\.lock")
+
+
+class Blocked(Exception):
+    """A required identity, authority, or postcondition is unavailable."""
+
+
+class LockRefused(Blocked):
+    """Another process holds a required lock."""
+
+    def __init__(self, code: str, holder: dict[str, Any], subject: str) -> None:
+        spec = "none" if holder["spec"] is None else holder["spec"]
+        super().__init__(
+            f"delivery already active: {subject} is held (type {holder['type']}, PID {holder['pid']}, "
+            f"specification {spec}, worktree {holder['worktree']}, started {holder['started_at']})")
+        self.code = code
+        self.holder = holder
+
+
+def spec_identity(value: str) -> str:
+    """Return the original path of a specification, also for its archived location."""
+    path = Path(value)
+    if path.parts[:3] == (".ai", "specs", "completed"):
+        path = Path(".ai/specs", *path.parts[3:])
+    return path.as_posix()
+
+
+def _check_directory(path: Path, subject: str) -> None:
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
+        raise Blocked(f"{subject} is not private")
+
+
+def _open(path: Path, flags: int, subject: str) -> int:
+    descriptor = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
+            raise Blocked(f"{subject} is not a private regular file")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _acquire(descriptor: int, operation: int) -> None:
+    """Take a lock, or raise BlockingIOError when it stays busy longer than a probe."""
+    deadline = monotonic() + PROBE_SECONDS
+    while True:
+        try:
+            fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if monotonic() >= deadline:
+                raise
+            sleep(RETRY_SECONDS)
+
+
+def _open_gate(common_dir: Path) -> int:
+    directory = common_dir / GATE_DIRECTORY
+    directory.mkdir(mode=0o700, exist_ok=True)
+    _check_directory(directory, "delivery record directory")
+    return _open(directory / "lock", os.O_CREAT | os.O_RDWR, "delivery lock")
+
+
+def exclusive_gate(common_dir: Path) -> int:
+    """Hold the compatibility gate exclusively, which excludes every session of any version."""
+    descriptor = _open_gate(common_dir)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException as error:
+        os.close(descriptor)
+        if isinstance(error, BlockingIOError):
+            raise Blocked("delivery already active in the Git common directory") from error
+        raise
+    return descriptor
+
+
+def _running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
+def _unknown(kind: str) -> dict[str, Any]:
+    return {"type": kind, **dict.fromkeys(DESCRIBED, UNKNOWN)}
+
+
+def _read_holder(descriptor: int, kind: str) -> dict[str, Any]:
+    """Read a holder description, or report unknown fields when it cannot describe the holder."""
+    try:
+        value = json.loads(os.pread(descriptor, HOLDER_LIMIT, 0))
+    except (OSError, ValueError, RecursionError):
+        return _unknown(kind)
+    if (not isinstance(value, dict) or set(value) != {"type", *DESCRIBED} or value["type"] != kind
+            or type(value["pid"]) is not int or value["pid"] <= 0
+            or not isinstance(value["spec"], str | None) or not isinstance(value["worktree"], str)
+            or not isinstance(value["started_at"], str) or not STARTED.fullmatch(value["started_at"])
+            or not _running(value["pid"])):
+        return _unknown(kind)
+    return value
+
+
+def _write_holder(descriptor: int, holder: dict[str, Any]) -> None:
+    data = json.dumps(holder, sort_keys=True).encode() + b"\n"
+    os.ftruncate(descriptor, 0)
+    os.pwrite(descriptor, data, 0)
+
+
+class SessionLocks:
+    """Hold the locks of one session for its checkouts and optional specification.
+
+    Gates come first, then the specification, then worktrees, each in sorted order, so
+    two sessions never wait for each other. A failure releases every lock already taken.
+    """
+
+    def __init__(self, checkouts: Iterable[tuple[Path, Path]], *, spec: str | None = None) -> None:
+        checkouts = set(checkouts)
+        self.common_dirs = sorted({common_dir for _, common_dir in checkouts})
+        self.checkouts = sorted(checkouts)
+        self.spec = None if spec is None else spec_identity(spec)
+        if not self.checkouts:
+            raise ValueError("a session needs a checkout")
+        if self.spec is not None and len(self.common_dirs) != 1:
+            raise ValueError("a specification lock needs one Git common directory")
+        self._descriptors: list[int] = []
+
+    @property
+    def gate(self) -> int | None:
+        """The descriptor of the first compatibility gate while the locks are held."""
+        return self._descriptors[0] if self._descriptors else None
+
+    def __enter__(self) -> Self:
+        if self._descriptors:
+            raise Blocked("the session locks are already held")
+        try:
+            for common_dir in self.common_dirs:
+                self._share_gate(common_dir)
+            if self.spec is not None:
+                root, common_dir = self.checkouts[0]
+                self._own(common_dir, "spec", self.spec, root)
+            for root, common_dir in self.checkouts:
+                self._own(common_dir, "worktree", str(root), root)
+        except BaseException:
+            self.release()
+            raise
+        return self
+
+    def __exit__(self, *unused: object) -> None:
+        self.release()
+
+    def release(self) -> None:
+        while self._descriptors:
+            os.close(self._descriptors.pop())
+
+    def _share_gate(self, common_dir: Path) -> None:
+        descriptor = _open_gate(common_dir)
+        self._descriptors.append(descriptor)
+        try:
+            _acquire(descriptor, fcntl.LOCK_SH)
+        except BlockingIOError as error:
+            path = common_dir / GATE_DIRECTORY / "lock"
+            raise LockRefused("legacy-session-active", _unknown("gate"), f"the compatibility gate {path}") from error
+
+    def _own(self, common_dir: Path, kind: str, key: str, root: Path) -> None:
+        directory = common_dir / LOCK_DIRECTORY
+        directory.mkdir(mode=0o700, exist_ok=True)
+        _check_directory(directory, "session lock directory")
+        path = directory / f"{kind}-{hashlib.sha256(key.encode()).hexdigest()}.lock"
+        descriptor = _open(path, os.O_CREAT | os.O_RDWR, f"{kind} lock")
+        self._descriptors.append(descriptor)
+        try:
+            _acquire(descriptor, fcntl.LOCK_EX)
+        except BlockingIOError as error:
+            raise LockRefused(f"{kind}-busy", _read_holder(descriptor, kind), f"the {kind} lock") from error
+        _write_holder(descriptor, {
+            "type": kind, "pid": os.getpid(), "spec": self.spec, "worktree": str(root),
+            "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+
+
+def held_locks(common_dir: Path) -> list[dict[str, Any]]:
+    """List held locks without a write. A gate that only sessions share is not listed."""
+    paths = []
+    gate = common_dir / GATE_DIRECTORY / "lock"
+    if gate.exists() or gate.is_symlink():
+        paths.append(("gate", gate))
+    directory = common_dir / LOCK_DIRECTORY
+    if directory.exists() or directory.is_symlink():
+        _check_directory(directory, "session lock directory")
+        for path in sorted(directory.iterdir()):
+            match = LOCK_NAME.fullmatch(path.name)
+            if match:
+                paths.append((match[1] or match[2], path))
+    held = []
+    for kind, path in paths:
+        descriptor = _open(path, os.O_RDONLY, f"{kind} lock")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = _unknown(kind) if kind == "gate" else _read_holder(descriptor, kind)
+            held.append({"type": kind, "holder": holder})
+        finally:
+            os.close(descriptor)
+    return held
