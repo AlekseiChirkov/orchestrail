@@ -2921,7 +2921,7 @@ class MigrationEvidenceContract(unittest.TestCase):
 
     def test_migrated_sections_name_current_readers_and_evidence(self) -> None:
         self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),
-                         "1bd28cb79501c71929193b200484bd267edc464a16a0c2ea11b398a73ff92489")
+                         "90f677a17e5c02fdbf06afe144c495c34ab92788754f139c962eb04cf51b8df8")
         rows = self.table("", 8)
         readers = self.table("## Rule consumers", 2)
         targets = {row[3] for row in rows}

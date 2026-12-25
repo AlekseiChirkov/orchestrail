@@ -18,10 +18,12 @@ import re
 import stat
 from time import monotonic, sleep
 from typing import Any, Self
+import unicodedata
 
 
 GATE_DIRECTORY = "orchestrail-delivery"
 LOCK_DIRECTORY = "orchestrail-locks"
+SPECS = Path(".ai/specs")
 # A listing probes with a shared lock, so a busy result is retried before it is reported.
 PROBE_SECONDS = 1.0
 RETRY_SECONDS = 0.025
@@ -54,6 +56,43 @@ def spec_identity(value: str) -> str:
     if path.parts[:3] == (".ai", "specs", "completed"):
         path = Path(".ai/specs", *path.parts[3:])
     return path.as_posix()
+
+
+def _folded(name: str) -> str:
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _directory_spelling(directory: Path, path: Path) -> Path:
+    """Return a path below a directory with the names that the directories hold.
+
+    Some volumes open one entry under several spellings. A part without an entry stays as it is.
+    """
+    spelled = Path()
+    for part in path.parts:
+        parent = directory / spelled
+        if os.path.lexists(parent / part) and part not in (names := os.listdir(parent)):
+            entry = (parent / part).lstat()
+            same = [name for name in names if os.path.lexists(parent / name)
+                    and os.path.samestat((parent / name).lstat(), entry)]
+            # Hard links share one file, so the name that differs only in spelling comes first.
+            part = min(same, key=lambda name: (_folded(name) != _folded(part), name), default=part)
+        spelled /= part
+    return spelled
+
+
+def spec_lock_identity(root: Path, value: str) -> str:
+    """Return the identity that sessions lock: the original path as its directory entry spells it.
+
+    An archived file gives the spelling when the original is gone. Without a file the path stays
+    as it is.
+    """
+    identity = spec_identity(value)
+    if Path(identity).parts[:2] == SPECS.parts:
+        name = Path(identity).relative_to(SPECS)
+        for directory in (SPECS, SPECS / "completed"):
+            if os.path.lexists(root / directory / name):
+                return spec_identity((SPECS / _directory_spelling(root / directory, name)).as_posix())
+    return identity
 
 
 def _check_directory(path: Path, subject: str) -> None:
@@ -175,11 +214,11 @@ class SessionLocks:
         checkouts = set(checkouts)
         self.common_dirs = sorted({common_dir for _, common_dir in checkouts})
         self.checkouts = sorted(checkouts)
-        self.spec = None if spec is None else spec_identity(spec)
         if not self.checkouts:
             raise ValueError("a session needs a checkout")
-        if self.spec is not None and len(self.common_dirs) != 1:
+        if spec is not None and len(self.common_dirs) != 1:
             raise ValueError("a specification lock needs one Git common directory")
+        self.spec = None if spec is None else spec_lock_identity(self.checkouts[0][0], spec)
         self._descriptors: list[int] = []
 
     @property

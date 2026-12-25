@@ -80,8 +80,9 @@ def spec_selector(root: Path, value: str | Path) -> Path:
 def check_spelling(root: Path, path: Path) -> None:
     """Refuse a path that names an existing entry in other letters than its directory does.
 
-    Some volumes open a file under several spellings, and each spelling would get its own lock.
-    A missing entry has no spelling to compare.
+    Some volumes open a file under several spellings, and each spelling would get its own record.
+    Only new names are checked; a path that a record already holds stays valid. A missing entry
+    has no spelling to compare.
     """
     parent = root
     for part in path.relative_to(root).parts:
@@ -103,7 +104,6 @@ def specification(root: Path, value: str | Path) -> tuple[Path, str]:
     if (relative.parts[:2] != (".ai", "specs") or physical != path
             or path.suffix != ".md" or not path.is_file()):
         raise Blocked("spec must be a physical Markdown file under .ai/specs")
-    check_spelling(root, path)
     return path, relative.as_posix()
 
 
@@ -299,7 +299,12 @@ def bind(
             raise Blocked("invalid starting spec index entry")
     if repository_id is not None and (type(repository_id) is not int or repository_id <= 0):
         raise Blocked("authoritative repository ID is invalid")
-    return Binding(root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id, run)
+    binding = Binding(
+        root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id, run)
+    # The lease repeats this check under its locks before it creates a record.
+    if not (common_dir / GATE_DIRECTORY / f"{binding.key}.json").exists():
+        check_spelling(root, path)
+    return binding
 
 
 def reviewed_draft(binding: Binding, digest: str) -> tuple[str, ...]:
@@ -738,6 +743,7 @@ class Lease(SessionLease):
                 if "abandonment" in self.read() and not self.allow_abandoned:
                     raise Blocked("this delivery was abandoned; a later run needs a distinct run identity")
             else:
+                check_spelling(self.binding.root, self.binding.root / self.binding.spec)
                 self.write({
                     "schema_version": 1,
                     "identity": self.binding.identity,

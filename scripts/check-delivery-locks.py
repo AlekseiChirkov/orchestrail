@@ -25,7 +25,7 @@ from time import monotonic, sleep
 from typing import Any
 import unittest
 
-from delivery_state import Lease, bind, record_digest, recover
+from delivery_state import Blocked, Lease, bind, record_digest, recover
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -590,6 +590,22 @@ class RecordedSpellingTests(EarlierCodeFixture):
             for label, arguments in contenders.items():
                 with self.subTest(contender=label):
                     self.assert_holder(self.refused(arguments, "spec-busy"), "spec", holder.pid, self.ENTRY, self.linked)
+
+    def test_another_name_of_the_same_file_does_not_change_the_lock(self) -> None:
+        for name in ("alpha.md", "zeta.md"):
+            os.link(self.main / self.ENTRY, self.main / ".ai/specs" / name)
+        self.record("development")
+        self.assert_excludes_the_entry(self.resumption())
+
+    def test_a_record_that_disappears_before_the_lock_is_not_created_again(self) -> None:
+        path = self.record("development")
+        binding = bind(self.main, self.RECORDED, "dev", ORIGIN, self.tip, repository_id=12)
+        path.unlink()
+        with self.assertRaisesRegex(Blocked, "spelling"):
+            with Lease(binding):
+                self.fail("a new record was created under another spelling")
+        self.assertEqual(list(self.records.glob("*.json")), [])
+        self.opens(self.delivery(self.main, self.ENTRY))
 
     def test_a_recovered_record_excludes_other_sessions_and_can_be_abandoned(self) -> None:
         path = self.record("draft", pending=True)
