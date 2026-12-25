@@ -160,7 +160,12 @@ T-03 | Worktree provisioning and environment | atomic-tests: not-started | atomi
   last_action: created by decomposition
   target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md
   blocker: none
-  notes: from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
+  notes: context-packet: implementer none — unavailable; from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
+  branch: feat/spec-worktrees
+  base_branch: feat/record-overlap
+  base_commit: fb0a1c219d3090eb55dc4b7fc5335897a030032f
+  commits: none
+  pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
