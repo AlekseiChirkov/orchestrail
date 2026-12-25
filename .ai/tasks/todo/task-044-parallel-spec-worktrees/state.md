@@ -156,8 +156,8 @@ T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execu
   commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a, d68840a20c724bee34052e9ed2e059e8b0a9720e, 23e11f4c57c6d0129acc669b0f05a92f3222cc93, e60e433a1fc2e8a018130e36e7fc49dd751cb332
   pr: none
 
-T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: pae-finalize done — unsuitable linked worktrees are left alone, and every stopped adoption, creation or fast-forward has a way on
+T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — all 10 criteria met, no critical or important finding open
   target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
@@ -211,10 +211,19 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
          check-delivery-closure.py ended with 1 cleanup error of its temporary directory in 2 of 4 runs at a host load above 100 and passed 21 of 21 in the others; no assertion failed and it does not load the changed module
          architecture: worktree section, data model and adoption contract applied for the second repair; context-packet: third validator none — unavailable
          evidence gap (second repair) — output capture unavailable, ORCHESTRAIL_HOME is unset; Python 3.11 syntax checked only with ast.parse(feature_version)
+         acceptance criteria (third review) — all 10 met; the seven earlier important findings are closed
+         review evidence (third review) — check-delivery-workspace.py 89 of 89, check-delivery-state.py 66 of 66, check-delivery-handoffs.py 70 of 70, check-delivery-locks.py 73 run, 1 skipped; full validator exit 0; the three classes with the new tests replayed at 12d9ebd5: 24 run, 46 failures with subtests; the test files are unchanged since that commit
+         review experiments (third review) — kills before and after each writing Git command of starts, adoptions, re-creations and reused branches, a second kill during the continuation with a moved base, and 55 kills at random moments: every start continued or named a working step, and the main checkout stayed unchanged (scratch scripts, not committed)
+         review (optional, open) — the workspace-diverged refusal prints commands that discard owner edits when only files that the base also changed are edited, although no move was interrupted; it warns before the commands, as contract C-2 says; reproduced
+         review (optional, open) — a start that always fails, for example because a required filter does not work in linked worktrees, leaves an intended record that also refuses the in-place delivery of that specification, and a start with a mistaken base refuses the right one; only deleting the record by hand helps, and the cleanup conditions in C-7 would not end such a record; reproduced for an intended record
+         review (optional, open) — a leftover lock file of the home branch or of ORIG_HEAD and an ignored file in the way end in a refusal without a cause; a directory that was moved away shares the Git data of the new worktree at its former path; a start from a suitable linked worktree does not name a draft that only the main checkout holds; when the base replaced a file by a directory, one printed removal command reports an error, but the repeated start works; a rewound base leaves an unfinished start on the old tip
+         Do Later: let the owner end a workspace record without a delivery (T-10); print restore commands only for content that equals the old or the new tip
+         Optional: name the cause when Git refuses a branch update or a fast-forward; name a draft of the main checkout before an adoption; say that a directory that was moved away no longer has its own Git data
+         verification: review T-03 check none — unavailable
   branch: feat/spec-worktrees
   base_branch: feat/record-overlap
   base_commit: fb0a1c219d3090eb55dc4b7fc5335897a030032f
-  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a, 71d7641e2975a89b5aefcf4f77137418f397430d, 397adb4ed229ed75167b20124023aa5bee28b1ad, 12d9ebd57635b67a8912452f51493eb8a5caf897, 4a018c0313d97adc2aa6f848203cdf066e9d144a
+  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a, 71d7641e2975a89b5aefcf4f77137418f397430d, 397adb4ed229ed75167b20124023aa5bee28b1ad, 12d9ebd57635b67a8912452f51493eb8a5caf897, 4a018c0313d97adc2aa6f848203cdf066e9d144a, f2f327a70059c8e80f417b41650578b49d03ee83
   pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -257,7 +266,8 @@ T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-star
   last_action: created by decomposition
   target_files: scripts/delivery_cleanup.py, scripts/delivery-session.py, scripts/check-delivery-cleanup.py
   blocker: none
-  notes:
+  notes: from review: a workspace record without a delivery needs an owner step that ends it; a start that always fails or that names a mistaken base otherwise also refuses the in-place delivery and the right base, and the conditions in C-7 would not end such a record
+         from review: print the restore commands of the workspace-diverged refusal only for files whose content equals the old or the new tip, because agents read these messages too
 
 T-11 | CodeGraph builds beside open sessions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
@@ -308,3 +318,17 @@ None
 - Treat a recorded checkout path that cannot be compared as an unreadable record
 - Compare the repository ID beside the origin name for pending effects
 - Refuse a retarget and a closure branch beside a pending effect without a number and branch
+
+## Improvement Proposals (T-03)
+
+### Do Now
+None
+
+### Do Later
+- Let the owner end a workspace record that has no delivery, because a start that always fails or has a mistaken base otherwise blocks the specification, also in place (T-10, needs a change of the C-7 conditions)
+- Print the restore commands of the workspace-diverged refusal only for files whose content equals the old or the new tip (T-10)
+
+### Optional
+- Name the cause when Git refuses a branch update or a fast-forward, such as a leftover lock file or an ignored file in the way
+- Name a specification that only the main checkout holds before a linked worktree is adopted
+- Say that a directory that was moved away no longer has its own Git data
