@@ -1,0 +1,57 @@
+.ai/adr/0063-checkpoint-commit-entries.md
+  s_ff60c5cdcd387a::t_c81f89f4fdcb63 1-58
+.ai/adr/0064-reuse-of-a-passed-validation.md
+  s_6078881fa59897::t_290cb911ad45e2 1
+.ai/adr/index.md
+  s_6078881fa59897::t_b17db717f5c6a8 75-76
+.ai/memory/progress.md
+  s_6078881fa59897::t_78e163b4bb9888 583-585
+.ai/memory/state.md
+  s_6078881fa59897::t_a34e76ace588ca 38,42
+scripts/check-capture-output.py
+  s_ff60c5cdcd387a::t_9ba4599c81e8ae 1709,1722
+scripts/check-composite-run.py
+  s_ff60c5cdcd387a::t_f3dd272cdb7215 878-902
+scripts/check-controller-step.py
+  s_ff60c5cdcd387a::t_2d0574f27c7e4e 100,120,527-546,1170-1189,1397,1400,2237-2238,2294-2295,2642-2737
+scripts/check-repair-episode.py
+  s_ff60c5cdcd387a::t_dc1d612b6e68b7 99,953-971,2542-2543,2548-2550,2646-2663
+scripts/composite_stack.py
+  s_ff60c5cdcd387a::t_0f7ae1505dd653 117-129,142,154
+scripts/controller-step.py
+  s_ff60c5cdcd387a::t_06d6dcf4efc489 573-592,600-601,1840,1842-1845,1860-1890,1892-1903,1905-1906,1914-1924,1926,1990,1996,2600,2682
+scripts/repair-episode.py
+  s_ff60c5cdcd387a::t_27e56abbd07ad1 451-464,470-474,1694,2529,2632
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_ff60c5cdcd387a::t_bacc2ef7e0a075 1768,2953,2958
+tests/fixtures/validator-runtime/source_guard.py
+  s_6078881fa59897::t_a1daa4613e58b2 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_6078881fa59897::t_5863f614e618fa 1987,2025,2063,2101,2139,2177,2215,2253,2291,2329,2367,2405,2443,2481,2519,2534,2549,2564,2579,2617,2655,2693,2731,2769,2807,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2945,2983,3021,3059,3074,3089,3128,3167,3206,3245,3284,3323,3362,3401,3440,3479,3489,3499,3509,3519,3529,3539,3549,3559,3569,3579,3589,3602,3624,3646,3684,3722,3760,3798,3836,3874,3912,3950,3988,4026,4036,4046,4056,4066,4076,4086,4096,4106,4116,4126,4136,4146,4156,4166,4176,4186,4201,4211,4221,4231,4241,4251,4261,4271,4281,4291,4301,4311,4321,4331,4341,4351,4361,4371,4381,4391,4401,4411,4421,4431,4441,4451,4461,4471,4481,4491,4501,4511,4521,4531,4541,4551,4561,4571,4581,4594,4607,4621,4638,4667,4683,4699,4712,4725,4738,4753,4773,4793,4813,4833,4853,4866,4889,4905,4927,4949,4971,4984,5001,5019,5045,5068,5091,5114,5137,5160,5183,5206,5229,5251,5274,5297,5315,5325,5344,5402,5433,5455,5465,5475,5485,5495,5505,5515,5525,5535,5545,5555,5565,5575,5585,5595,5619,5636,5653,5663,5696,5729,5762,5772,5805,5838,5871,5886,5896,5911,5944,5954
+tests/validator-runtime-oracle.py
+  s_ff60c5cdcd387a::t_7dd9c48b4d53d8 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bcf2b15656b969a46de3e55edf4dbd0469995b9b",
+  "prompts": {},
+  "sessions": {
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_ff60c5cdcd387a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "261777cb-a743-4a7c-befa-9deda26c9214",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
