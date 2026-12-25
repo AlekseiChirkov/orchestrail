@@ -68,9 +68,9 @@ Parallel subtasks inside one specification, coordination between clones or machi
 
 ## Subtask Progress
 
-T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-execution: complete | atomic-validation: failed
-  last_action: repair 1 tests written and observed red
-  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: repair 1 implemented, awaiting independent validation
+  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/selection_checkpoint.py, scripts/testing_evidence.py, scripts/check-testing-evidence.py
   blocker: none
   notes: context-packet: implementer none — unavailable; context-packet: implementer successor none — no-packet; context-packet: validator none — unavailable
          tdd: integration — 20 tests, AC coverage 5/5
@@ -82,7 +82,7 @@ T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-executi
          tdd: test amended — check-run-tests.py test_provisional_units_hold_the_starting_values — the new suite is registered with the starting values of a provisional unit; the registration had omitted them
          inventory amendment — the lock module joins the CodeGraph deployment files, their fixtures and the reviewed source fingerprints, because delivery_state.py imports it
          CodeGraph builds take the gate exclusively and are refused while a session is open until T-11; unresolved records keep the old rules until T-02
-         architecture: proposed delta returned, not applied
+         architecture: session locks section applied
          review finding (important) — scripts/selection_checkpoint.py:323 — the shared dispatch ledger lost its single writer: two sessions in two worktrees both reserved one row in 32 of 60 trials without --spec and 34 of 60 with different --spec values, and one execution id was lost; the earlier code refused the second session; no later subtask owns this
          acceptance criteria — all 5 met by the listed tests; the finding concerns the Shared resources rule of the specification for selection dispatch ledgers
          verification: review T-01 check none — unavailable
@@ -90,10 +90,15 @@ T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-executi
          tdd: repair 1 — integration, 7 tests added in check-delivery-locks.py, existing tests unchanged; full file: 28 run, 6 tests red (11 failures with subtests), 1 skipped
          tdd: repair 1 red digest — dispatch ledger → test_a_request_during_another_reservation_is_stopped_and_reserves_nothing, test_a_request_that_waited_decides_on_the_published_reservation, test_a_receipt_cannot_replace_one_that_another_session_is_storing, test_a_killed_reservation_blocks_no_other_task_and_frees_its_own, test_the_listing_names_a_held_ledger_lock_and_its_holder; spelling → test_a_path_spelled_unlike_its_directory_entry_is_refused
          tdd: repair 1 pin — test_files_whose_names_differ_only_in_case_are_separate_specifications passes before the repair on a case-sensitive volume and is skipped by a probe on the host volume; the spelling refusal test is skipped by the same probe on a case-sensitive volume
+         tdd: repair 1 — evidence files, added by the coordinator: 4 tests in check-testing-evidence.py; red before the change: test_evidence_that_another_session_is_still_writing, test_evidence_after_a_killed_writer, test_damaged_evidence_is_restored_and_kept; pin: test_evidence_path_that_is_not_private_is_refused_unchanged
+         tdd: repair 1 green — check-delivery-locks.py 28 run, 1 skipped by the volume probe; check-testing-evidence.py 17 of 17; the red tests are unchanged; the review race script reports 0 double reservations and 0 lost execution ids in 60 trials without --spec and 60 with different --spec values
+         evidence files — published through a private temporary file and a link that never replaces; a file whose bytes do not match its digest is copied to damaged-<sha256> before it is restored
+         check-context-tiering.py fails on this host with the same counts as before the repair (358 failures, 1 error), because its sandboxes find a system Python older than 3.11
+         context-packet: validator none — unavailable (repair 1)
   branch: feat/session-locks
   base_branch: main
   base_commit: 26651210d3775e3d1c3a5fafcda0f6bc3f842bf3
-  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa
+  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c
   pr: none
 
 T-02 | Overlap rules for unresolved records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

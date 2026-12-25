@@ -595,7 +595,8 @@ lock alone decides ownership. `LockRefused` carries `spec-busy`, `worktree-busy`
 `scripts/delivery-session.py --locks`. Earlier session code holds the gate exclusively, so
 both versions exclude each other. `WriterLease` keeps that exclusive mode for CodeGraph
 index builds. `SessionLease`, `Lease` and `RecoveryLease` in `scripts/delivery_state.py`
-hold the session locks.
+hold the session locks. `SessionLocks.ledger` adds a short exclusive lock around one
+request that reads and replaces a dispatch ledger; a busy ledger stops the request.
 
 ### Delivery recovery and abandonment
 
