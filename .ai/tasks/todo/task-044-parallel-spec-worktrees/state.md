@@ -122,8 +122,8 @@ T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execu
   commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c, 7ab3a5d01ba8902df348cd246b94f874325676f8, 68940fca5195bdb9aec070d3a7a462890d29177d, a8d45ae3b0d09a880120c78d6da285b6e443698c, 5ef37d0f3193c38f99cbb23f74b76b8278b18492, 8c1d4b480639849d2269c72a8ac8ce62d6a8fd4b
   pr: none
 
-T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — one overlap rule decides for sessions, publications and the continuation; a base that advanced from the starting tip is admitted
+T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — all 5 criteria met, no critical or important finding open
   target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py, scripts/check-delivery-locks.py, scripts/delivery_locks.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: compare specification identity by directory entry, not by text — an old record under another spelling, without an open intent, does not refuse a new delivery for the same file (Lease.__enter__, Checkpoints.continuation)
@@ -143,17 +143,24 @@ T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execu
          for T-11 — WriterLease.require_resolved, which CodeGraph index builds use, still refuses on any unresolved record of the repository
          check-delivery-closure.py fails at times while a temporary repository is removed (Directory not empty: .git): 2 of 4 runs with this change, 3 of 9 runs of the committed code before it
          architecture: recovery section applied; context-packet: validator none — unavailable
+         acceptance criteria — all 5 met by the listed tests; the frozen tests fail on the product code of the RED commit and pass now; test_a_lost_checkout_or_file_does_not_release_the_specification fails there and under 3 separate mutations of the comparison
+         review (optional, open) — a checkout moved to another path no longer matches its unresolved record, so a writer or another specification starts in it, which the earlier code refused; the record stays closed there until the checkout is moved back
+         review (optional, open) — a misnamed copy of a record beside it stops the resume of its delivery without naming the copy, as in the earlier code; two earlier records of one file under two spellings both stop until one is abandoned; a NUL character in a recorded root ends the session with a traceback; a repository renamed on the host hides a pending effect stored under its old name; a damaged effect without a number and branch does not refuse a retarget or a closure branch; two deliveries can reserve one closure branch before either creates it
+         check-delivery-workflows.py fails 1 of 17 tests (test_owner_invocation_is_the_workflow_authorization), with the same result at base_commit
+         Do Later: recognize a moved checkout in the overlap decision (T-03); compare reserved closure branches of other deliveries (T-09)
+         Optional: name the misnamed copy in the resume refusal; name the owning record in the "already belongs" refusal; treat a recorded root that cannot be compared as unreadable; compare repository_id beside origin; refuse on a damaged effect without a number and branch
+         verification: review T-02 check none — unavailable
   branch: feat/record-overlap
   base_branch: feat/session-locks
   base_commit: a47d08b383bbaf65e181c068729ca8e3f9f86af3
-  commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a, d68840a20c724bee34052e9ed2e059e8b0a9720e, 23e11f4c57c6d0129acc669b0f05a92f3222cc93
+  commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a, d68840a20c724bee34052e9ed2e059e8b0a9720e, 23e11f4c57c6d0129acc669b0f05a92f3222cc93, e60e433a1fc2e8a018130e36e7fc49dd751cb332
   pr: none
 
 T-03 | Worktree provisioning and environment | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md
   blocker: none
-  notes: from review: a bugfix task must keep one specification lock identity in todo and completed
+  notes: from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
@@ -189,7 +196,7 @@ T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: 
   last_action: created by decomposition
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py
   blocker: none
-  notes:
+  notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
 
 T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
@@ -230,3 +237,19 @@ None
 - Name the unusable file when --locks fails and still list the other locks
 - Remove .evidence-* files that a killed evidence writer left
 - Print an escaped form of the name in the spelling refusal, because two Unicode forms look equal
+
+## Improvement Proposals (T-02)
+
+### Do Now
+None
+
+### Do Later
+- Recognize a checkout that was moved to another path when the overlap decision compares checkouts (T-03, workspace record)
+- Compare a requested closure branch with the branches that other deliveries reserved but did not create yet (T-09)
+
+### Optional
+- Name the misnamed copy when a resume finds no unique record
+- Name the owning record in the refusal for a specification that already belongs to a delivery
+- Treat a recorded checkout path that cannot be compared as an unreadable record
+- Compare the repository ID beside the origin name for pending effects
+- Refuse a retarget and a closure branch beside a pending effect without a number and branch
