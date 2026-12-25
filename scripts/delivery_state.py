@@ -31,7 +31,7 @@ ORIGIN = re.compile(
 )
 
 
-def git_bytes(root: Path, *arguments: str, timeout: float = 15) -> bytes:
+def git_bytes(root: Path, *arguments: str, timeout: float = 15, data: bytes | None = None) -> bytes:
     """Read Git state without inherited Git overrides or a configured fsmonitor."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment.update({"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
@@ -39,7 +39,7 @@ def git_bytes(root: Path, *arguments: str, timeout: float = 15) -> bytes:
         result = subprocess.run(
             ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root),
              "-c", "core.fsmonitor=false", *arguments],
-            env=environment, capture_output=True, check=False, timeout=timeout,
+            env=environment, input=data, capture_output=True, check=False, timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Blocked(f"Git read unavailable ({arguments[0]})") from error
@@ -375,6 +375,15 @@ def verify_child_write(
             raise Blocked(f"foreign tracked path during interruption: {name}")
 
 
+def sync_directory(path: Path) -> None:
+    """Store the names in a directory durably."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def replace_durably(path: Path, data: bytes, mode: int = 0o600) -> None:
     """Replace a file atomically, so a reader finds the old or the new content."""
     temporary = None
@@ -386,11 +395,7 @@ def replace_durably(path: Path, data: bytes, mode: int = 0o600) -> None:
             os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
         os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        sync_directory(path.parent)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

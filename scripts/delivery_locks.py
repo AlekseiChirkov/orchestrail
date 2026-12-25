@@ -126,13 +126,15 @@ def same_specification(root: Path, value: str, other_root: Path, other: str) -> 
     return _folded(spec_identity(value)) == _folded(spec_identity(other))
 
 
-def _check_directory(path: Path, subject: str) -> None:
+def check_directory(path: Path, subject: str) -> None:
+    """Refuse a directory that another user can read or that is a link."""
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
         raise Blocked(f"{subject} is not private")
 
 
-def _open(path: Path, flags: int, subject: str) -> int:
+def open_private(path: Path, flags: int, subject: str) -> int:
+    """Open a regular file that only its owner can use, never through a link."""
     descriptor = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
         info = os.fstat(descriptor)
@@ -160,8 +162,8 @@ def _acquire(descriptor: int, operation: int, seconds: float = PROBE_SECONDS) ->
 def _open_gate(common_dir: Path) -> int:
     directory = common_dir / GATE_DIRECTORY
     directory.mkdir(mode=0o700, exist_ok=True)
-    _check_directory(directory, "delivery record directory")
-    return _open(directory / "lock", os.O_CREAT | os.O_RDWR, "delivery lock")
+    check_directory(directory, "delivery record directory")
+    return open_private(directory / "lock", os.O_CREAT | os.O_RDWR, "delivery lock")
 
 
 def exclusive_gate(common_dir: Path) -> int:
@@ -223,9 +225,9 @@ def _take(directory: Path, kind: str, key: str | None, spec: str | None, root: P
     """Take one exclusive lock and describe its holder, or leave nothing open."""
     directory.parent.mkdir(parents=True, exist_ok=True)
     directory.mkdir(mode=0o700, exist_ok=True)
-    _check_directory(directory, "session lock directory")
+    check_directory(directory, "session lock directory")
     path = directory / (f"{kind}.lock" if key is None else f"{kind}-{hashlib.sha256(key.encode()).hexdigest()}.lock")
-    descriptor = _open(path, os.O_CREAT | os.O_RDWR, f"{kind} lock")
+    descriptor = open_private(path, os.O_CREAT | os.O_RDWR, f"{kind} lock")
     try:
         try:
             _acquire(descriptor, fcntl.LOCK_EX, seconds)
@@ -350,14 +352,14 @@ def held_locks(common_dir: Path) -> list[dict[str, Any]]:
         paths.append(("gate", gate))
     directory = common_dir / LOCK_DIRECTORY
     if directory.exists() or directory.is_symlink():
-        _check_directory(directory, "session lock directory")
+        check_directory(directory, "session lock directory")
         for path in sorted(directory.iterdir()):
             match = LOCK_NAME.fullmatch(path.name)
             if match:
                 paths.append((match[1] or match[2], path))
     held = []
     for kind, path in paths:
-        descriptor = _open(path, os.O_RDONLY, f"{kind} lock")
+        descriptor = open_private(path, os.O_RDONLY, f"{kind} lock")
         try:
             fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:

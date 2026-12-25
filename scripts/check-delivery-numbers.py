@@ -284,6 +284,58 @@ class ReservationTests(NumberFixture):
                     write(self.main, path, "# Known\n")
                     self.assertEqual(int(self.reserve(kind)), number + 1, path)
 
+    def test_a_date_in_a_name_is_no_number(self) -> None:
+        dated = {"spec": (".ai/specs/2026-12-26-idea.md", ".ai/specs/completed/2025-01-31.md"),
+                 "adr": (".ai/adr/2026-12-26-idea.md", ".ai/adr/2025-01-31.md"),
+                 "bugfix": (".ai/tasks/todo/2026-12-26-idea/state.md", ".ai/tasks/completed/2025-01-31/state.md")}
+        # These names begin with a number that no year or month explains.
+        counted = {"spec": (".ai/specs/2026-idea.md", 2026), "adr": (".ai/adr/0012-10-12-title.md", 12),
+                   "bugfix": (".ai/tasks/todo/2026-13-26-idea/state.md", 2026)}
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                for path in dated[kind]:
+                    write(self.main, path, "# Dated\n")
+                commit = self.commit(self.stale, {path: "# Dated\n" for path in dated[kind]})
+                self.publish(commit, f"refs/heads/dated-{kind}")
+                self.assertEqual(int(self.reserve(kind)), 1)
+                path, number = counted[kind]
+                write(self.main, path, "# Known\n")
+                self.assertEqual(int(self.reserve(kind)), number + 1)
+
+    def test_a_slug_that_turns_its_number_into_a_date_is_refused(self) -> None:
+        write(self.main, ".ai/adr/2025-known.md", "# Known\n")
+        status, replies = self.run_session(self.allocation("adr", self.main, "12-26-idea"))
+        self.assertEqual((status, len(replies), replies[0]["ok"]), (1, 1, False), replies)
+        self.assertIn("slug", replies[0]["error"])
+        self.assertEqual((self.entries("adr"), self.reserve("adr")), ([], "2026"))
+
+    def test_names_with_any_bytes_keep_their_numbers(self) -> None:
+        blob = git(self.main, "rev-parse", f"HEAD:{SPEC}")
+        for kind in KINDS:
+            for index, name in enumerate((b"%d-caf\xe9", b"%d-line\nbreak", b"%d-tab\t\"quote\"")):
+                with self.subTest(kind=kind, name=name):
+                    number = 20 + 10 * index
+                    path = os.fsencode(numbered(kind, "@")).replace(b"@", name % number)
+                    environment = {**os.environ, "GIT_INDEX_FILE": str(self.base / f"index-{kind}-{index}")}
+                    subprocess.run(["git", "-C", str(self.main), "update-index", "-z", "--index-info"], check=True,
+                                   env=environment, input=b"100644 " + blob.encode() + b"\t" + path + b"\0")
+                    listing = subprocess.check_output(["git", "-C", str(self.main), "write-tree"], env=environment)
+                    commit = git(self.main, "commit-tree", "-m", "Add a name", listing.decode().strip())
+                    git(self.main, "update-ref", f"refs/heads/{kind}-{index}", commit)
+                    self.assertEqual(int(self.reserve(kind)), number + 1)
+
+    def test_a_file_name_that_is_no_text_keeps_its_number(self) -> None:
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                path = os.fsencode(self.main / numbered(kind, "@")).replace(b"@", b"020-caf\xe9")
+                try:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "wb"):
+                        pass
+                except OSError:
+                    self.skipTest("this volume stores only names that are text")
+                self.assertEqual(int(self.reserve(kind)), 21)
+
     def test_a_reservation_is_stored_privately_beside_the_earlier_ones(self) -> None:
         linked = self.linked("linked")
         self.assertEqual(self.reserve("spec", "first-change"), "001")
@@ -586,6 +638,14 @@ class CollisionTests(NumberFixture):
                 live = self.commit(self.live, {numbered("bugfix", existing, completed=True): "# Ours\n"})
                 self.assertEqual(self.found(self.live, head, live), [])
 
+    def test_a_date_in_a_name_is_no_collision(self) -> None:
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                head = self.commit(self.live, {numbered(kind, "2026-12-26-ours"): "# Ours\n"})
+                live = self.commit(self.live, {numbered(kind, "2026-12-26-theirs"): "# Theirs\n",
+                                               numbered(kind, "2026-theirs"): "# Theirs\n"})
+                self.assertEqual(self.found(self.live, head, live), [])
+
     def test_the_task_of_a_specification_does_not_collide_with_a_bugfix(self) -> None:
         specification = {numbered("spec", "046-feature"): "# Feature\n", numbered("bugfix", "046-feature"): "# Task\n"}
         bugfix = {numbered("bugfix", "046-defect"): "# Bugfix\n"}
@@ -612,6 +672,21 @@ class CollisionTests(NumberFixture):
             self.assertIn(part, str(raised.exception))
         self.assertIsNone(module.refuse_collisions(self.author, self.live, head, self.live))
         self.assertEqual(tree(self.author), before)
+
+    def test_the_check_reads_no_missing_object_from_the_network(self) -> None:
+        head = self.commit(self.live, {numbered("spec", "046-ours"): "# Ours\n"})
+        git(self.author, "branch", "stack", head)
+        git(self.author, "config", "uploadpack.allowFilter", "true")
+        clone = self.base / "partial"
+        git(self.base, "clone", "-q", "--no-checkout", "--filter=tree:0", self.author.as_uri(), str(clone))
+
+        def packs() -> list[str]:
+            return sorted(path.name for path in (clone / ".git/objects").rglob("*"))
+
+        before = packs()
+        with self.assertRaises(Blocked):
+            self.module().collisions(clone, self.live, head, self.live)
+        self.assertEqual(packs(), before)
 
     def test_a_commit_that_cannot_be_read_is_never_reported_as_free_of_collisions(self) -> None:
         module = self.module()

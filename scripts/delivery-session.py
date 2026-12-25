@@ -15,6 +15,7 @@ from delivery_closure import Change, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_locks import LockRefused, held_locks
+from delivery_numbers import KINDS, allocate
 from delivery_state import (
     RECORD_LIMIT, Blocked, Lease, ProjectLease, RecoveryLease, SessionLease, active_delivery_task, bind,
     lookup_delivery, recovery_for_key, resume, session_spec, unresolved_deliveries, working_repository,
@@ -286,7 +287,20 @@ def main() -> int:
     parser.add_argument("--repo", action="append", default=[], metavar="DIRECTORY")
     parser.add_argument("--provision", action="store_true")
     parser.add_argument("--recreate", type=Path, metavar="PATH")
+    parser.add_argument("--allocate", choices=KINDS)
+    parser.add_argument("--slug")
     args = parser.parse_args()
+    if (args.allocate is None) != (args.slug is None):
+        parser.error("--allocate and --slug require each other")
+    if args.allocate is not None:
+        if any(value not in (None, False, []) for name, value in vars(args).items()
+               if name not in ("root", "allocate", "slug")):
+            parser.error("--allocate accepts only --root and --slug")
+        try:
+            reply(ok=True, number=allocate(args.root, args.allocate, args.slug))
+        except (Blocked, OSError) as error:
+            return refuse(error)
+        return 0
     if args.repo and not args.standalone:
         parser.error("--repo requires --standalone")
     if args.recreate is not None and not args.provision:
