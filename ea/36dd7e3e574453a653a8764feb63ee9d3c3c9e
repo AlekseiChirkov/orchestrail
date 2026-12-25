@@ -1,0 +1,59 @@
+.ai/adr/0059-explicit-items-instead-of-loops.md
+  s_def0b297422be6::t_c8f243a073e212 1-48
+.ai/adr/index.md
+  s_6078881fa59897::t_0e9f1eef6f516a 71
+.ai/memory/progress.md
+  s_6078881fa59897::t_28b0c4727737f2 574-575
+.ai/memory/state.md
+  s_6078881fa59897::t_49d32bfcc08387 40
+harness/claude/always-on.md
+  s_6078881fa59897::t_5639abd09f2728 6,17-22,34,48,129
+harness/codex/always-on.md
+  s_6078881fa59897::t_0bd2739bac58a3 13-18,30,44,66
+hooks/git_rails.py
+  s_6078881fa59897::t_9dc577cbf18ed0 6606,6620
+scripts/validate-contracts.sh
+  s_576f3008f718c7::t_c3e1a2575131de 1812-1823
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_def0b297422be6::t_d59611da28f721 3446-3455,11939,12582,13850,13855
+tests/fixtures/validator-runtime/source_guard.py
+  s_def0b297422be6::t_cdc20d4aa3b664 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_def0b297422be6::t_6d0a19e8d04d92 1987,2025,2063,2101,2139,2177,2215,2253,2291,2329,2367,2405,2443,2481,2519,2534,2549,2564,2579,2617,2655,2693,2731,2769,2807,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2945,2955,2965,3003,3041,3079,3094,3109,3148,3187,3226,3265,3304,3343,3382,3421,3460,3499,3509,3519,3529,3539,3549,3559,3569,3579,3589,3599,3609,3622,3644,3666,3704,3742,3780,3818,3856,3894,3932,3970,4008,4046,4056,4066,4076,4086,4096,4106,4116,4126,4136,4146,4156,4166,4176,4186,4196,4206,4221,4231,4241,4251,4261,4271,4281,4291,4297,4301,4311,4324,4334,4344,4354,4364,4374,4384,4394,4404,4414,4424,4434,4444,4454,4464,4474,4484,4494,4500,4504,4510,4514,4524,4534,4544,4554,4564,4574,4584,4594,4604,4614,4627,4640,4654,4671,4700,4716,4732,4745,4758,4771,4786,4806,4826,4846,4866,4886,4899,4922,4938,4960,4982,5004,5017,5034,5052,5078,5101,5124,5147,5170,5193,5216,5239,5262,5284,5307,5330,5348,5358,5377,5435,5466,5488,5498,5508,5518,5528,5538,5548,5558,5568,5578,5588,5598,5608,5618,5628,5652,5669,5686,5696,5729,5762,5795,5805,5838,5871,5904,5919,5929,5944
+tests/git-rails.sh
+  s_576f3008f718c7::t_f91c23fa77760c 6630-6639
+tests/validator-runtime-oracle.py
+  s_def0b297422be6::t_04baa4bf5e742c 27,104,132,693
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ea36dd7e3e574453a653a8764feb63ee9d3c3c9e",
+  "prompts": {},
+  "sessions": {
+    "s_576f3008f718c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29786-a66a-7981-a2e1-bc531aeaf5ea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_6078881fa59897": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be93e2ad-cd2c-4438-8d36-9bf7f41a14c8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_def0b297422be6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9e261ff8-9959-4ba8-9e2e-feb5dad445bd",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
