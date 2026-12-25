@@ -1815,6 +1815,14 @@ class PushFixture(RailsFixture):
         self.setup_push_feature()
         self.git(self.project, 'remote', 'set-head', 'origin', 'develop')
 
+    def setup_push_silent_default(self) -> None:
+        self.setup_push_feature()
+        self.github_default = ('', 'o/r')
+
+    def setup_push_foreign_default(self) -> None:
+        self.setup_push_feature()
+        self.github_default = ('main', 'x/y')
+
     def setup_push_extra_pattern(self) -> None:
         self.setup_push_feature()
         self.set_config('orchestrail.protectedBranch', 'stable/*')
@@ -5936,8 +5944,8 @@ SCOPE_CASES: tuple[ScopeCase, ...] = (
               'git switch "$B" && git switch develop && git switch - && git push', 'deny',
               'push-target-unknown', 'R12'),
     ScopeCase('merge_with_deletion_then_pull', 'gh pr merge 5 --squash --delete-branch && git pull', 'allow'),
-    ScopeCase('merge_with_deletion_then_pull_beside_production_default_is_denied',
-              'gh pr merge 4 --squash -d && git pull', 'deny', 'unsupported-form', 'R28', production=('main',)),
+    ScopeCase('merge_with_deletion_then_pull_beside_production_default',
+              'gh pr merge 4 --squash -d && git pull', 'allow', production=('main',)),
     ScopeCase('merge_with_deletion_then_push_is_denied', 'gh pr merge 5 --squash -d && git push', 'deny',
               'push-target-unknown', 'R12'),
     ScopeCase('continued_rebase_then_lease_push', 'git rebase --continue && git push --force-with-lease', 'allow',
@@ -5965,6 +5973,335 @@ SCOPE_CASES: tuple[ScopeCase, ...] = (
     ScopeCase('shell_string_read_loop', "bash -c 'for i in 1; do git log; done'", 'not_applicable'),
     ScopeCase('shell_string_push_loop_is_denied', "bash -c 'for i in 1; do git push origin prod; done'", 'deny',
               'unsupported-form'),
+    # A file that the command itself writes is staged, whatever its name.
+    *(ScopeCase('made_file_' + name, command, *(('allow',) if passes else ('deny', 'staging-not-file', 'R02')))
+      for name, command, passes in (
+        ('by_redirect', 'echo x > sub/pre-commit && git add sub/pre-commit', True),
+        ('by_heredoc', "cat > sub/tool <<'EOF'\nx\nEOF\ngit add sub/tool", True),
+        ('by_append', 'echo x >> sub/tool; git add sub/tool', True),
+        ('by_tee', 'echo x | tee sub/tool && git add sub/tool', True),
+        ('by_copy', 'cp a.txt sub/run && git add sub/run', True),
+        ('by_move', 'mv a.txt sub/run && git add sub/run', True),
+        ('by_git_move', 'git mv a.txt sub/run && git add sub/run', True),
+        ('in_a_new_directory', 'mkdir -p hooks && echo x > hooks/run && chmod +x hooks/run && git add hooks/run', True),
+        ('after_a_program', './generate && echo x > sub/tool && git add sub/tool', True),
+        ('by_recursive_copy_is_denied', 'cp -r a.txt sub/run && git add sub/run', False),
+        ('by_directory_copy_is_denied', 'cp -a sub other && git add other', False),
+        ('by_unknown_copy_is_denied', 'cp "$F" sub/run && git add sub/run', False),
+        ('by_missing_source_copy_is_denied', 'cp gone sub/run && git add sub/run', False),
+        ('by_copy_into_a_new_directory_is_denied', 'mkdir out && cp a.txt out && git add out', False),
+        ('by_copy_after_a_program_is_denied', './generate; cp a.txt out && git add out', False),
+        ('by_redirect_after_a_failed_program_is_denied', './generate; echo x > out; git add out', False),
+        ('by_dynamic_redirect_is_denied', 'echo x > "$F" && git add out', False),
+        ('beside_another_name_is_denied', 'echo x > sub/tool && git add sub/tools', False),
+        ('run_afterwards_is_denied', 'echo x > out && ./generate && git add out', False),
+        ('by_copy_before_a_program_is_denied', 'cp a.txt out && ./generate && git add out', False),
+        ('by_move_before_a_program_is_denied', 'mv a.txt out && ./generate && git add out', False),
+        ('by_touch_before_a_program_is_denied', 'touch out && ./generate && git add out', False),
+        ('by_copy_before_a_runner_is_denied', "cp a.txt out && sudo sh -c 'rm out; mkdir out' && git add out", False),
+        ('by_copy_before_a_reader', 'cp a.txt out && cat a.txt && git add out', True),
+        ('replaced_by_a_directory_is_denied', 'echo x > out; rm out; cp -r sub out; git add out', False))),
+    # A pull request created without a number and merged at once.
+    *(ScopeCase('own_new_pull_' + name, command, *(('ask', 'pr-merge', 'R29') if asks else ('allow',)), setup=setup,
+                production=production) for name, command, asks, setup, production in (
+        ('into_the_default_branch', 'gh pr create --fill && gh pr merge --squash --auto', False, 'push-feature',
+         ('none',)),
+        ('into_a_named_base', 'gh pr create --base main --fill && gh pr merge --squash --auto', False, 'push-feature',
+         ('none',)),
+        ('by_short_base_and_heredoc',
+         "gh pr create -B develop --title x --body \"$(cat <<'EOF'\nok\nEOF\n)\" && gh pr merge -s", False,
+         'push-feature', ('main',)),
+        ('after_a_push', 'git push -u origin HEAD && gh pr create --fill && gh pr merge --squash -d', False,
+         'push-feature', ('none',)),
+        ('from_a_new_branch', 'git switch -c feat/z && gh pr create --fill && gh pr merge -s', False, 'push-feature',
+         ('none',)),
+        ('with_its_own_head', 'gh pr create -H feat/x --fill && gh pr merge -s', False, 'push-feature', ('none',)),
+        ('merged_by_branch', 'gh pr create --fill && gh pr merge feat/x -s', False, 'push-feature', ('none',)),
+        ('into_a_recorded_base', 'gh pr create --fill && gh pr merge -s', False, 'push-merge-base-develop',
+         ('main',)),
+        ('into_a_recorded_production_base_asks', 'gh pr create --fill && gh pr merge -s', True, 'push-merge-base-prod',
+         ('none',)),
+        ('into_a_production_default_asks', 'gh pr create --fill && gh pr merge -s', True, 'push-feature', ('main',)),
+        ('into_production_asks', 'gh pr create -Bprod --fill && gh pr merge -s', True, 'push-feature', ('none',)),
+        ('into_a_dynamic_base_asks', 'gh pr create --base "$B" --fill && gh pr merge -s', True, 'push-feature',
+         ('none',)),
+        ('with_open_options_asks', 'gh pr create --fill $ARGS && gh pr merge -s', True, 'push-feature', ('none',)),
+        ('after_a_push_under_another_name_asks',
+         'git push -u origin feat/x:feat/y && gh pr create -B main --fill && gh pr merge -s', True, 'push-feature',
+         ('none',)),
+        ('without_a_known_default_asks', 'gh pr create --fill && gh pr merge -s', True, 'push-no-default-head',
+         ('none',)),
+        ('beside_an_open_production_pull_asks',
+         'git switch feat/y && gh pr create -B main --fill && gh pr merge -s', True, 'push-feature', ('none',)),
+        ('without_an_answer_asks', 'git switch develop && gh pr create -B main --fill && gh pr merge -s', True,
+         'push-feature', ('none',)),
+        ('of_another_head_asks', 'gh pr create -H feat/y -B main --fill && gh pr merge -s', True, 'push-feature',
+         ('none',)),
+        ('after_leaving_its_branch_asks', 'gh pr create -B main --fill && git switch feat/z && gh pr merge -s', True,
+         'push-feature', ('none',)),
+        ('in_another_repository_asks', 'gh pr create -R x/y -B main --fill && gh pr merge -s', True, 'push-feature',
+         ('none',)),
+        ('with_a_repository_variable_asks', 'GH_REPO=x/y gh pr create -B main --fill && gh pr merge -s', True,
+         'push-feature', ('none',)),
+        ('with_another_default_repository_asks', 'gh pr create -B main --fill && gh pr merge -s', True,
+         'push-two-remotes', ('none',)),
+        ('then_retargeted_asks', 'gh pr create -B main --fill && gh pr edit --base prod && gh pr merge -s', True,
+         'push-feature', ('none',)),
+        ('beside_a_production_one_asks',
+         'gh pr create -B main --fill; gh pr create -B prod --fill; gh pr merge -s', True, 'push-feature', ('none',)),
+        ('beside_a_reopened_one_asks', 'gh pr reopen 6; gh pr create -B main --fill; gh pr merge -s', True,
+         'push-feature', ('none',)))),
+    # A branch that only takes over its own upstream brings nothing new into production.
+    *(ScopeCase('own_pull_' + name, command, *result, setup=setup, production=('dev',))
+      for name, command, result, setup in (
+        ('on_production', 'git pull', ('allow',), 'push-on-dev'),
+        ('after_checkout', 'git checkout dev && git pull', ('allow',), 'push-dev'),
+        ('by_name', 'git checkout dev && git pull --ff-only origin dev', ('allow',), 'push-dev'),
+        ('then_new_branch', 'git checkout dev && git pull && git checkout -b feat/z', ('allow',), 'push-dev'),
+        ('after_merge_with_deletion', 'gh pr merge 5 --squash -d && git pull', ('allow',), 'push-dev'),
+        ('on_an_unknown_branch', 'git switch "$B" && git pull', ('allow',), 'push-dev'),
+        ('rebasing_unpublished_commits', 'git pull --rebase', ('allow',), 'push-on-dev-ahead'),
+        ('rebasing_published_commits_asks', 'git pull --rebase', ('ask', 'merge-into-protected', 'R28'),
+         'push-on-dev-published'),
+        ('rebasing_just_published_commits_asks', 'git push origin dev:feat/n && git pull --rebase',
+         ('ask', 'merge-into-protected', 'R28'), 'push-on-dev-ahead'),
+        ('rebasing_by_configuration_asks', 'git pull', ('ask', 'merge-into-protected', 'R28'),
+         'push-on-dev-published-rebase'),
+        ('rebasing_an_unknown_branch_is_denied', 'git switch "$B" && git pull --rebase',
+         ('deny', 'unsupported-form', 'R28'), 'push-dev'),
+        ('of_another_branch_asks', 'git pull origin feat/x', ('ask', 'merge-into-protected', 'R28'), 'push-on-dev'),
+        ('of_two_branches_asks', 'git pull origin dev feat/x', ('ask', 'merge-into-protected', 'R28'), 'push-on-dev'),
+        ('from_another_upstream_asks', 'git pull', ('ask', 'merge-into-protected', 'R28'), 'push-on-dev-crossed'),
+        ('from_a_local_upstream_asks', 'git pull', ('ask', 'merge-into-protected', 'R28'), 'push-on-dev-local'),
+        ('on_an_unknown_branch_with_a_crossed_one_is_denied', 'git switch "$B" && git pull',
+         ('deny', 'unsupported-form', 'R28'), 'push-dev-crossed'),
+        ('of_another_branch_on_an_unknown_one_is_denied', 'git switch "$B" && git pull origin feat/x',
+         ('deny', 'unsupported-form', 'R28'), 'push-dev'),
+        ('after_upstream_change_is_denied', 'git branch -u origin/feat/x && git pull',
+         ('deny', 'unsupported-form', 'R28'), 'push-on-dev'),
+        ('then_push_asks', 'git pull && git push', ('ask', 'push-protected-target', 'R16'), 'push-on-dev'),
+        ('then_push_on_an_unknown_branch_is_denied', 'gh pr merge 5 -s -d && git pull && git push',
+         ('deny', 'push-target-unknown', 'R12'), 'push-dev'),
+        ('then_merge_asks', 'git pull && git merge feat/x', ('ask', 'merge-into-protected', 'R27'), 'push-on-dev'))),
+    # An explicit commit is no tag.
+    *(ScopeCase('commit_push_' + name, command, *result) for name, command, result in (
+        ('of_an_ancestor', 'git fetch && git push origin HEAD~1:feat/x', ('allow',)),
+        ('of_a_parent', 'git fetch && git push origin feat/x^:feat/x', ('allow',)),
+        ('of_a_remote_branch', 'git fetch && git push origin origin/develop:feat/n', ('allow',)),
+        ('of_a_commit_id', 'git fetch && git push origin @commit@:feat/n', ('allow',)),
+        ('to_production_asks', 'git fetch && git push origin HEAD~1:prod', ('ask', 'push-protected-target', 'R16')),
+        ('to_a_shared_branch_by_force_asks', 'git fetch && git push -f origin HEAD~1:main',
+         ('ask', 'push-force', 'R17')),
+        ('to_a_tag_asks', 'git fetch && git push origin HEAD~1:refs/tags/v3', ('ask', 'push-bulk-or-tags', 'R14')),
+        ('to_a_known_tag_name_asks', 'git fetch && git push origin HEAD~1:v1', ('ask', 'push-bulk-or-tags', 'R14')),
+        ('of_an_unknown_id_asks', 'git fetch && git push origin deadbeef:feat/n', ('ask', 'push-bulk-or-tags', 'R14')),
+        ('of_a_new_tag_named_like_an_id_asks', 'git tag @commit@ && git push origin @commit@:feat/n',
+         ('ask', 'push-bulk-or-tags', 'R14')),
+        ('of_a_new_tag_named_like_a_remote_branch_asks',
+         'git tag origin/develop && git push origin origin/develop:feat/n', ('ask', 'push-bulk-or-tags', 'R14')),
+        ('of_an_unknown_remote_branch_asks', 'git fetch && git push origin origin/v3:feat/n',
+         ('ask', 'push-bulk-or-tags', 'R14')))),
+    ScopeCase('commit_push_of_a_tag_named_like_an_id_asks', 'git fetch && git push origin @commit@:feat/n', 'ask',
+              'push-bulk-or-tags', 'R14', setup='push-tag-like-an-id'),
+    # On a self-hosted server the repository path of origin says nothing about production.
+    *(ScopeCase('server_' + name, command, *(('ask', 'production-target', 'R32') if asks else ('allow',)), setup=setup,
+                targets=('ep-cold-sun',)) for name, command, asks, setup in (
+        ('origin', 'git push origin feat/x', False, 'push-self-hosted'),
+        ('upstream', 'git push upstream feat/x', False, 'push-self-hosted'),
+        ('named_otherwise_asks', 'git push corp feat/x', True, 'push-self-hosted'),
+        ('on_a_production_host_asks', 'git push origin feat/x', True, 'push-origin-on-production-host'),
+        ('on_heroku_asks', 'git push origin feat/x', True, 'push-origin-on-heroku'),
+        ('on_dokku_asks', 'git push origin feat/x', True, 'push-origin-on-dokku'),
+        ('matching_a_target_asks', 'git push origin feat/x', True, 'push-origin-on-target'))),
+    # One quoted variable is one program word.
+    *(ScopeCase('program_word_' + name, command, *result) for name, command, result in (
+        ('version', '"$PY" --version; git status', ('not_applicable',)),
+        ('short_version', '"${PY}" -V; git status', ('not_applicable',)),
+        ('script', '"$PY" script.py && git push origin feat/x', ('allow',)),
+        ('module', '"$PY" -m pytest tests && git status', ('not_applicable',)),
+        ('read', '"$GIT" status && git status', ('not_applicable',)),
+        ('alone_is_denied', '"$CMD"; git status', ('deny', 'unsupported-form')),
+        ('unquoted_version_is_denied', '$PY --version; git status', ('deny', 'unsupported-form')),
+        ('push_is_denied', '"$GIT" push origin prod; git status', ('deny', 'unsupported-form')),
+        ('push_after_an_option_is_denied', '"$GIT" -C . push origin prod; git status', ('deny', 'unsupported-form')),
+        ('switch_is_denied', '"$GIT" switch main && git push -f', ('deny', 'unsupported-form')),
+        ('stash_is_denied', '"$GIT" stash branch x && git push -f', ('deny', 'unsupported-form')),
+        ('config_is_denied', '"$GIT" config push.default matching && git push', ('deny', 'unsupported-form')),
+        ('tag_is_denied', '"$GIT" tag v3 && git push origin v3', ('deny', 'unsupported-form')),
+        ('merge_is_denied', '"$GH" pr merge 6; git status', ('deny', 'unsupported-form')),
+        ('merge_after_an_option_is_denied', '"$GH" -R o/r pr merge 6; git status', ('deny', 'unsupported-form')),
+        ('create_is_denied', '"$GH" -R o/r pr create -B prod --fill && gh pr merge -s', ('deny', 'unsupported-form')),
+        ('checkout_is_denied', '"$GH" co 6 && git push -f', ('deny', 'unsupported-form')),
+        ('string_is_denied', '"$SH" -c "git push origin prod"', ('deny', 'unsupported-form')),
+        ('input_is_denied', '"$SH" -s <<< "git push origin prod"', ('deny', 'unsupported-form')),
+        ('runner_is_denied', '"$RUN" -n git push origin prod', ('deny', 'unsupported-form')),
+        ('runner_shell_is_denied', '"$RUN" bash <<< "git push origin prod"', ('deny', 'unsupported-form')),
+        ('exec_is_denied', '"$RUN" exec tool; git status', ('deny', 'unsupported-form')),
+        ('dynamic_argument_is_denied', '"$GIT" "$VERB"; git status', ('deny', 'unsupported-form')),
+        ('all_arguments_is_denied', '"$@"; git status', ('deny', 'unsupported-form')))),
+    # A message file whose text the command itself shows.
+    *(ScopeCase('message_file_' + name, command, *result) for name, command, result in (
+        ('by_heredoc', "cat > @world@/m <<'EOF'\nfix: x\nEOF\ngit commit -F @world@/m", ('allow',)),
+        ('by_printf', "printf 'fix: x\\n' > m.txt && git commit -F m.txt", ('allow',)),
+        ('by_echo_and_append', "echo 'fix: x' > m.txt && echo body >> m.txt && git commit --file=m.txt", ('allow',)),
+        ('beside_staging', "git add a.txt && git commit -F b.txt", ('allow',)),
+        ('forbidden_is_denied', "cat > m.txt <<'EOF'\nfix: x\n\nCo-Authored-By: x <x@y>\nEOF\ngit commit -F m.txt",
+         ('deny', 'commit-message-forbidden', 'R09')),
+        ('forbidden_append_is_denied',
+         "echo x > m.txt && echo 'Co-Authored-By: x <x@y>' >> m.txt && git commit -F m.txt",
+         ('deny', 'commit-message-forbidden', 'R09')),
+        ('forbidden_first_text_is_denied',
+         "echo 'Co-Authored-By: x <x@y>' > m.txt; echo x > m.txt; git commit -F m.txt",
+         ('deny', 'commit-message-forbidden', 'R09')),
+        ('dynamic_is_denied', 'cat > m.txt <<EOF\n$MSG\nEOF\ngit commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('by_program_is_denied', './generate > m.txt && git commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('changed_by_a_program_is_denied', 'echo x > m.txt && ./generate && git commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('changed_by_an_editor_is_denied', 'echo x > m.txt && sed -i s/x/y/ m.txt && git commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('replaced_by_a_copy_is_denied', 'echo x > m.txt && cp a.txt m.txt && git commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('replaced_by_a_dynamic_write_is_denied', 'echo x > m.txt; echo y > "$F"; git commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('written_by_a_group_is_denied', 'echo x > m.txt; { echo y; } > m.txt; git commit -F m.txt',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('fixup', 'git commit --fixup HEAD', ('allow',)),
+        ('fixup_after_staging', 'git add a.txt && git commit --fixup=HEAD', ('allow',)),
+        ('fixup_after_a_commit_is_denied', 'git commit -m x && git commit --fixup HEAD',
+         ('deny', 'commit-message-unverifiable', 'R08')),
+        ('reword_is_denied', 'git commit --fixup reword:HEAD', ('deny', 'commit-message-unverifiable', 'R08')))),
+    # The top directory and the current branch, read by the command itself.
+    *(ScopeCase('known_value_' + name, command, *result, setup=setup) for name, command, result, setup in (
+        ('top_directory', 'cd "$(git rev-parse --show-toplevel)" && git push origin feat/x', ('allow',),
+         'push-feature'),
+        ('top_directory_variable', 'ROOT=$(git rev-parse --show-toplevel); cd "$ROOT" && git add a.txt', ('allow',),
+         'push-feature'),
+        ('top_directory_then_production_push_asks',
+         'cd "$(git rev-parse --show-toplevel)" && git push origin HEAD:prod',
+         ('ask', 'push-protected-target', 'R16'), 'push-feature'),
+        ('top_directory_of_another_is_denied',
+         'cd "$(git -C @outside@ rev-parse --show-toplevel)" && git push origin feat/x', ('deny', 'unsupported-form'),
+         'push-feature'),
+        ('changed_variable_is_denied',
+         'ROOT=$(git rev-parse --show-toplevel); ROOT=$X; cd "$ROOT" && git push origin feat/x',
+         ('deny', 'unsupported-form'), 'push-feature'),
+        ('read_variable_is_denied',
+         'ROOT=$(git rev-parse --show-toplevel); read ROOT < f; cd "$ROOT" && git push origin feat/x',
+         ('deny', 'unsupported-form'), 'push-feature'),
+        ('variable_that_may_be_unset_is_denied',
+         'test -f x && ROOT=$(git rev-parse --show-toplevel); cd "$ROOT" && git push origin feat/x',
+         ('deny', 'unsupported-form'), 'push-feature'),
+        ('variable_after_an_alternative_is_denied',
+         'test -f x || ROOT=$(git rev-parse --show-toplevel) && cd "$ROOT" && git push origin feat/x',
+         ('deny', 'unsupported-form'), 'push-feature'),
+        ('branch_variable', 'B=$(git branch --show-current); git push -u origin "$B"', ('allow',), 'push-feature'),
+        ('branch_variable_on_production_asks', 'B=$(git branch --show-current) && git push origin "$B"',
+         ('ask', 'push-protected-target', 'R16'), 'push-on-prod'),
+        ('branch_variable_after_switch_is_denied',
+         'B=$(git branch --show-current); git switch feat/y && git push -f origin "$B"', ('deny', 'unsupported-form'),
+         'push'),
+        ('branch_variable_changed_is_denied', 'B=$(git branch --show-current); B=prod; git push origin "$B"',
+         ('deny', 'unsupported-form'), 'push-feature'),
+        ('branch_variable_of_another_directory_is_denied',
+         'B=$(git branch --show-current); cd @tree@ && git push -f origin "$B"', ('deny', 'unsupported-form'),
+         'push-worktree-on-prod'),
+        ('symbolic_ref', 'git push origin "$(git symbolic-ref --short HEAD)"', ('allow',), 'push-feature'),
+        ('symbolic_ref_on_production_asks', 'git push origin $(git symbolic-ref --short HEAD)',
+         ('ask', 'push-protected-target', 'R16'), 'push-on-prod'))),
+    # An editor that does nothing.
+    *(ScopeCase('silent_editor_' + name, command, *result, setup='push-stopped-rebase')
+      for name, command, result in (
+        ('variable', 'GIT_EDITOR=true git rebase --continue', ('allow',)),
+        ('option', 'git -c core.editor=true rebase --continue', ('allow',)),
+        ('sequence', 'GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash main', ('allow',)),
+        ('other_program_is_denied', "GIT_EDITOR='git push origin prod' git rebase --continue",
+         ('deny', 'opaque-environment', 'R31')),
+        ('other_variable_is_denied', 'GIT_DIR=true git rebase --continue', ('deny', 'opaque-environment', 'R31')),
+        ('other_option_is_denied', 'git -c core.hooksPath=x rebase --continue', ('deny', 'unsupported-form', 'R31')),
+        ('reset_still_asks', 'GIT_EDITOR=true git reset --hard', ('ask', 'reset-hard', 'R20')))),
+    *(ScopeCase('housekeeping_loop_' + name, f'for i in 1 2; do {command}; done', *result)
+      for name, command, result in (
+        ('issue_create', 'gh issue create --title $i --body x', ('not_applicable',)),
+        ('issue_close', 'gh issue close $i', ('not_applicable',)),
+        ('pull_label', 'gh pr edit $i --add-label x', ('not_applicable',)),
+        ('pull_ready', 'gh pr ready $i', ('not_applicable',)),
+        ('run_again', 'gh run rerun $i', ('not_applicable',)),
+        ('pull_base_is_denied', 'gh pr edit $i -B prod', ('deny', 'unsupported-form')),
+        ('pull_close_is_denied', 'gh pr close $i -d', ('deny', 'unsupported-form')),
+        ('issue_branch_is_denied', 'gh issue develop $i --checkout', ('deny', 'unsupported-form')),
+        ('workflow_is_denied', 'gh workflow run $i', ('deny', 'unsupported-form')))),
+    ScopeCase('merge_after_a_push_under_another_name_asks', 'git push -u origin feat/x:feat/y && gh pr merge -s',
+              'ask', 'pr-merge', 'R29'),
+    ScopeCase('hidden_retarget_then_merge_asks',
+              'echo "--base prod" | xargs gh pr edit 5 --title x && gh pr merge 5', 'ask', 'pr-merge', 'R29'),
+    # A program that may write anywhere ends what the command showed about its files.
+    *(ScopeCase('unseen_writer_' + name, writer + ' && git commit -F b.txt', 'deny', 'commit-message-unverifiable',
+                'R08') for name, writer in (
+        ('sudo_shell', "sudo sh -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt'"),
+        ('nice_shell', "nice -n 5 bash -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt'"),
+        ('env_shell', "env -u X bash -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt'"),
+        ('xargs_shell', "xargs -I% sh -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt' < a.txt"),
+        ('xargs_names', 'echo b.txt | xargs tee'),
+        ('exec_output', 'exec > b.txt; echo "Co-Authored-By: x <x@y>"; true'),
+        ('exec_descriptor', 'exec 3> b.txt; echo "Co-Authored-By: x <x@y>" >&3; true'),
+        ('exec_before_a_shown_text', 'exec > b.txt; echo ok > b.txt; echo "Co-Authored-By: x <x@y>"; true'),
+        ('unique_lines', 'uniq a.txt b.txt'),
+        ('pager_log', 'cat a.txt | less -o b.txt'),
+        ('search_helper', 'rg --pre ./generate x'),
+        ('copy_by_long_option', 'cp --target-directory=. sub/b.txt'),
+        ('copy_by_joined_option', 'cp -t. sub/b.txt'),
+        ('config_file', 'git config -f b.txt x.y "Co-Authored-By: x <x@y>"'),
+        ('long_config_file', 'git config --file=b.txt x.y z'),
+        ('copy_with_a_suffix', 'mv -bS .txt a.txt b'))),
+    *(ScopeCase('unseen_writer_then_staging_' + name, command, 'deny', 'staging-not-file', 'R02')
+      for name, command in (
+        ('sudo_shell', "sudo sh -c 'mkdir out'; cp a.txt out && git add out"),
+        ('env_shell', "env -u X bash -c 'mkdir out'; echo x > out; git add out"),
+        ('xargs_names', 'echo out | xargs mkdir; cp a.txt out && git add out'),
+        ('later_runner', "echo x > out && nice -n 5 sh -c 'rm out && mkdir out' && git add out"),
+        ('uniq', 'uniq a.txt out; cp a.txt out && git add out'))),
+    # A child shell does not see variables that were only assigned.
+    *(ScopeCase('child_shell_' + name, command, 'deny', 'unsupported-form', setup='push-worktree-on-prod')
+      for name, command in (
+        ('directory', "R=$(git rev-parse --show-toplevel); cd @tree@ && command bash -c 'cd \"$R\" && git push origin HEAD'"),
+        ('branch', "B=$(git branch --show-current); command bash -c 'git push -f origin \"$B\"'"))),
+    # Every way to give a variable another value ends what is known about it.
+    *(ScopeCase('changed_value_' + name, 'B=$(git branch --show-current); ' + change + '; git push origin "$B"',
+                'deny', 'unsupported-form') for name, change in (
+        ('builtin_read', 'builtin read B < f'), ('array_element', 'B[0]=prod'),
+        ('default', 'echo "${B:=prod}"'), ('forced_default', 'true ${B::=prod}'),
+        ('arithmetic', 'true $((B=1))'), ('bracket_arithmetic', 'true $[B=1]'),
+        ('default_in_a_heredoc', 'cat <<EOF\n${B:=prod}\nEOF\ntrue'), ('default_in_a_redirection', 'true < "${B:=prod}"'),
+        ('last_of_a_pipeline', 'echo prod | read B'), ('waited_process', 'wait -n -p B'))),
+    *(ScopeCase('altered_name_' + name, command + '; git push origin "$B"', 'deny', 'unsupported-form')
+      for name, command in (
+        ('reference', 'declare -n r=B; B=$(git branch --show-current); r=prod'),
+        ('typeset_reference', 'typeset -n r=B; B=$(git branch --show-current); r=prod'),
+        ('upper_case', 'declare -u B; B=$(git branch --show-current)'),
+        ('trap', "trap 'B=prod' DEBUG; B=$(git branch --show-current)"))),
+    ScopeCase('shell_variable_as_directory_is_denied',
+              'PWD=$(git rev-parse --show-toplevel); cd @tree@; cd "$PWD" && git push origin HEAD', 'deny',
+              'unsupported-form', setup='push-worktree-on-prod'),
+    # A forced push may move a tag that an earlier part brought.
+    *(ScopeCase('forced_unknown_name_' + name, 'git fetch --tags && git push ' + words, 'ask', 'push-bulk-or-tags', 'R14')
+      for name, words in (
+        ('short_option', '-f origin HEAD~1:v9'), ('long_option', '--force origin HEAD~1:v9'),
+        ('lease', '--force-with-lease origin HEAD~1:v9'), ('plus', 'origin +HEAD~1:v9'),
+        ('of_a_branch', '-f origin feat/x:v9'))),
+    # The base of a new pull request is the default branch on GitHub, not the recorded one.
+    *(ScopeCase('new_pull_default_' + name, 'gh pr create --fill && gh pr merge -s', 'ask', 'pr-merge', 'R29',
+                setup=setup, production=production) for name, setup, production in (
+        ('is_production', 'push-develop-head', ('main',)),
+        ('is_unknown', 'push-silent-default', ('none',)),
+        ('is_of_another_repository', 'push-foreign-default', ('none',)))),
+    # A push that records another upstream decides what the next pull brings.
+    *(ScopeCase('changed_upstream_' + name, command + ' && git pull', 'ask', 'merge-into-protected', 'R28',
+                setup='push-on-dev', production=('dev',)) for name, command in (
+        ('push', 'git push -u origin dev:feat/n'), ('long_push', 'git push --set-upstream origin HEAD:feat/n'))),
+    ScopeCase('changed_upstream_fetch', 'git fetch --set-upstream origin feat/x && git pull', 'deny',
+              'unsupported-form', 'R28', setup='push-on-dev', production=('dev',)),
     # Without the setting nothing changes.
     ScopeCase('unscoped_push_to_main_asks', 'git push origin main', 'ask', 'push-protected-target', 'R16',
               setup='push', production=()),
@@ -5979,13 +6316,20 @@ SCOPE_CASES: tuple[ScopeCase, ...] = (
 
 
 class ScopeFixture(OperationFixture):
-    """A scoped project whose fake gh reports the base branch of a few pull requests."""
+    """A scoped project whose fake gh reports the base branch of a few pull requests and, unless
+    the setup leaves the name empty, the default branch."""
+
+    github_default = ('main', 'o/r')
 
     def location(self, key: str) -> str:
         return str(self.world / 'tree') if key == 'tree' else super().location(key)
 
     def render(self, command: str) -> str:
-        return super().render(command.replace('@tree@', shlex.quote(self.location('tree'))))
+        for key, value in (('tree', self.location('tree')), ('world', str(self.world))):
+            command = command.replace(f'@{key}@', shlex.quote(value))
+        if '@commit@' in command:
+            command = command.replace('@commit@', self.short_head())
+        return super().render(command)
 
     def setup_push_worktree(self) -> None:
         self.setup_push_feature()
@@ -6013,6 +6357,79 @@ class ScopeFixture(OperationFixture):
                                ('tools', 'url', 'git@github.com:o/production-tools.git')):
             self.add_remote(name, ('main',), 'main')
             self.git(self.project, 'config', f'remote.{name}.{key}', url)
+
+    def setup_push_dev(self) -> None:
+        self.setup_push_feature()
+        self.git(self.project, 'branch', 'dev', 'main')
+        self.git(self.project, 'push', '-q', '-u', 'origin', 'dev')
+
+    def setup_push_on_dev(self) -> None:
+        self.setup_push_dev()
+        self.git(self.project, 'switch', '-q', 'dev')
+
+    def setup_push_on_dev_ahead(self) -> None:
+        self.setup_push_on_dev()
+        self.git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Ahead')
+
+    def setup_push_on_dev_published(self) -> None:
+        self.setup_push_on_dev_ahead()
+        self.git(self.project, 'push', '-q', 'origin', 'dev:feat/published')
+
+    def setup_push_on_dev_published_rebase(self) -> None:
+        self.setup_push_on_dev_published()
+        self.set_config('pull.rebase', 'true')
+
+    def setup_push_dev_crossed(self) -> None:
+        self.setup_push_dev()
+        self.git(self.project, 'config', 'branch.dev.merge', 'refs/heads/feat/x')
+
+    def setup_push_on_dev_crossed(self) -> None:
+        self.setup_push_dev_crossed()
+        self.git(self.project, 'switch', '-q', 'dev')
+
+    def setup_push_on_dev_local(self) -> None:
+        self.setup_push_on_dev()
+        self.git(self.project, 'config', 'branch.dev.remote', '.')
+
+    def short_head(self) -> str:
+        result = subprocess.run([REAL_GIT, 'rev-parse', '--short', 'HEAD'], cwd=self.project, env=self.git_environ,
+                                check=True, capture_output=True, text=True)
+        return result.stdout.strip()
+
+    def setup_push_tag_like_an_id(self) -> None:
+        self.setup_push_feature()
+        self.git(self.project, 'tag', self.short_head())
+
+    def setup_push_merge_base_develop(self) -> None:
+        self.setup_push_feature()
+        self.set_config('branch.feat/x.gh-merge-base', 'develop')
+
+    def setup_push_merge_base_prod(self) -> None:
+        self.setup_push_feature()
+        self.set_config('branch.feat/x.gh-merge-base', 'prod')
+
+    def push_origin_to(self, address: str) -> None:
+        self.setup_push_feature()
+        self.set_config('remote.origin.pushurl', address)
+
+    def setup_push_self_hosted(self) -> None:
+        address = 'git@git.corp.example:team/production-app.git'
+        self.push_origin_to(address)
+        for name in ('upstream', 'corp'):
+            self.add_remote(name, ('main',), 'main')
+            self.git(self.project, 'config', f'remote.{name}.url', address)
+
+    def setup_push_origin_on_production_host(self) -> None:
+        self.push_origin_to('git@git.prod.example:team/app.git')
+
+    def setup_push_origin_on_heroku(self) -> None:
+        self.push_origin_to('https://git.heroku.com/app.git')
+
+    def setup_push_origin_on_dokku(self) -> None:
+        self.push_origin_to('dokku@apps.example.com:production')
+
+    def setup_push_origin_on_target(self) -> None:
+        self.push_origin_to('git@git.corp.example:team/ep-cold-sun.git')
 
     def setup_push_hot(self) -> None:
         self.setup_push_feature()
@@ -6053,9 +6470,15 @@ class ScopeFixture(OperationFixture):
     def install_gh(self) -> Path:
         log = self.probe / 'gh.log'
         gh = self.probe / 'bin/gh'
+        default, repository = self.github_default
+        answer = json.dumps({'defaultBranchRef': {'name': default}, 'url': f'https://github.com/{repository}'})
         gh.write_text('#!/bin/bash\n'
                       f'printf "%s\\n" "$*" >> {shlex.quote(str(log))}\n'
                       'case "$*" in\n'
+                      + (f'  "repo view "*) echo {shlex.quote(answer)} ;;\n' if default else '') +
+                      '  "pr list --head feat/x "*|"pr list --head feat/z "*) echo "[]" ;;\n'
+                      '  "pr list --head feat/y "*) echo \'[{"baseRefName": "prod", "headRefName": "feat/y", '
+                      '"url": "https://github.com/o/r/pull/6"}]\' ;;\n'
                       + ''.join(f"  {pattern}) echo '" + json.dumps({
                           'baseRefName': base, 'headRefName': head,
                           'url': f'https://github.com/{slug}/pull/1'}) + "' ;;\n"

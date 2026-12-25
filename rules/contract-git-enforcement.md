@@ -45,7 +45,7 @@ no known default branch, every branch is shared.
 | Operation | Hook result |
 |---|---|
 | Pull request creation, edit, comment or review; issues, labels | allowed |
-| Push, merge or rebase outside production | allowed |
+| Push, merge or rebase outside production; pull from the own upstream | allowed |
 | `gh pr merge` or REST merge, when GitHub reports a base outside production | allowed |
 | Merge with a production, unknown or foreign base, or `--admin` | ask |
 | Force push, delete or amend the caller's own branch | allowed |
@@ -56,11 +56,11 @@ no known default branch, every branch is shared.
 | REST write of a new branch, own branch ref or file outside production | allowed |
 | Other REST writes and GraphQL mutations | ask |
 | `git reset --hard`, `git clean`, bulk and tag pushes | ask |
-| Unverifiable text that only reads, comments, reviews or opens a pull request | allowed |
+| Unverifiable text whose visible commands are harmless | allowed |
 | Other unverifiable git or gh text | deny |
 
-Staging and commit-message rows keep their results, except that a missing path passes when an
-earlier part may create that file. Dynamic arguments of staging, commit, push
+Staging and commit-message rows keep their results, except that a path or message file
+passes when earlier parts visibly write it. Dynamic arguments of staging, commit, push
 and forced commands stay denied, except the current branch name as a push source. Later parts
 are judged by the branch earlier parts check out; after an earlier change of remotes,
 configuration, tags or a pull request base, dependent decisions ask or deny.

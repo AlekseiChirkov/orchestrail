@@ -567,3 +567,5 @@ Verified one permanent branch per composite, journal recovery, scoped temporary 
 - **2026-12-24 — Optional Git task numbers.** Aligned branch, commit and pull request guidance with the hook and both harnesses. Focused checks verified task number acceptance and retained decision and attribution refusals.
 
 - **2026-12-24 — Production scope for the git rails.** A repository can opt in through its local configuration to keep strict checks for production only. Merges read their base branch from the hosting service, read-only shell forms pass, and deployment and database commands ask. Projects without the setting are unchanged. See [ADR-0058](../adr/0058-production-scoped-git-rails.md).
+
+- **2026-12-25 — Everyday commands in the production scope.** Files, messages and pull requests that a command creates itself, pulls of a branch's own upstream, pushes of explicit commits, self-hosted servers and quoted program variables no longer ask or deny needlessly. Projects without the setting are unchanged. See [ADR-0058](../adr/0058-production-scoped-git-rails.md).

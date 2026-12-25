@@ -11926,7 +11926,7 @@
           "after": [
             {
               "path": "tests/git-rails.sh",
-              "sha256": "d46bd514563a9246ca19c6f8dcd934a5c44a0d8a4cd99d18942f1da365cf60ea",
+              "sha256": "14ad1ff193a335d98ee452ee1157b3d4b1a9f88c8c48b68792ab8434e8fbfc1a",
               "provenance": "direct lexical reference"
             }
           ],
@@ -12214,232 +12214,357 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2337,
+              "line": 2345,
               "line_sha256": "ae38b29e623b16d4ec313bc88edd58f6f82c0f8912ae9a272ccf5b68ad1d1284"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2382,
+              "line": 2390,
               "line_sha256": "800d87987c8f504274a64349ef533b8828ead9fa7f5a83f3a862d47921ee3482"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2385,
+              "line": 2393,
               "line_sha256": "758c110d30fb40b3110732d21ec01070e0194262f0fe19413f881953e20a50f5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2991,
+              "line": 2999,
               "line_sha256": "ae38b29e623b16d4ec313bc88edd58f6f82c0f8912ae9a272ccf5b68ad1d1284"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2997,
+              "line": 3005,
               "line_sha256": "ae282e00d2f9eedf36fbe6613649c6eaaf3c3a21836b55c4d2454a38796d9bce"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3212,
+              "line": 3220,
               "line_sha256": "c4d9b098ebbe1fd0d1945f4d825dfac7c3746c7d249432451014002dd0b06f82"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3266,
+              "line": 3274,
               "line_sha256": "cb3e01bcec22ba8638ba729ea6fa880854b131fa405ed5d82196216c9347222b"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3268,
+              "line": 3276,
               "line_sha256": "34a73ba83565e105c363d147c7ac374b2360d22e3fdcbfdaf3aca817ce120e1c"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3270,
+              "line": 3278,
               "line_sha256": "ead5520589edea24014b1de136a12a81956dc5beff9658327ac0e39ebc69343f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3328,
+              "line": 3336,
               "line_sha256": "0bcb842b8471ad5378789ce42d53273df381f2c55cb6c004f26504ca398f6f5c"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3381,
+              "line": 3389,
               "line_sha256": "e23287c8974dff89e42b6dc03ecbed5bbe0ad0109ce1c83e1b110ef4b5bd2aa4"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3382,
+              "line": 3390,
               "line_sha256": "ee1f955eaaad74f4cfba9da33ebc01e47a13b2f087df5fc3c97bda438ca252d8"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3388,
+              "line": 3396,
               "line_sha256": "ee1f955eaaad74f4cfba9da33ebc01e47a13b2f087df5fc3c97bda438ca252d8"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3394,
+              "line": 3402,
               "line_sha256": "485181592be9588028c8b3cd8ccccb192c72a2e1b2e1408d69eb4adb1b35b7b8"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3398,
+              "line": 3406,
               "line_sha256": "ebfe1a21b5614c973074643b90dcd6d11c0dd87748361588af69ee0ad2eef6be"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3438,
+              "line": 3446,
               "line_sha256": "7483dd8e159fd8c45f5e1784c954f126fc3449c6a9bf49614d97342025a6ce75"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4728,
+              "line": 4736,
               "line_sha256": "dd5032f891d287661bff2b69be0c16726d1e67fa289d550f0737435f770f0a5b"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4787,
+              "line": 4795,
               "line_sha256": "b45ca164f6345a6bf901aea5c3cd70f749cee55190d2592c0dafaddf1c8ca82c"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4790,
+              "line": 4798,
               "line_sha256": "4d29ad6eab69ef75eb8063fd1f6c8611cff350eed4e6338089374c7bc37e8d7a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4803,
+              "line": 4811,
               "line_sha256": "d922176a560054ab442c8a7f1c1a7b9e71cc17f31cb64d58b3267c6b515e3b0a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4805,
+              "line": 4813,
               "line_sha256": "12f288d79dbcc2c85fc22df9329d8b1a7c8f9f32aa4f4f44afd44717e7b61c37"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4807,
+              "line": 4815,
               "line_sha256": "e9b3adb7d672d63260657779323322d72708985ff1f9cf4b28ced65c40da27c8"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4981,
+              "line": 4989,
               "line_sha256": "cbc1e3c4516e106a4c7f9c48b3ed60e3774a9c9b6298705ffe899ae2a9aa8663"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5011,
+              "line": 5019,
               "line_sha256": "c36eff9c856e25f0623d52bece11310f58b662b74a4f269e26cd8257c8396b61"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5012,
+              "line": 5020,
               "line_sha256": "ac17bffddb5d5126f8a386c93d849a4ddeeaac787cb0d64d52cdc772b8aeff08"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5017,
+              "line": 5025,
               "line_sha256": "84047f240038252434dcb0fa0782e3c98a19344c5d52d644401c3a29f8ea3525"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5067,
+              "line": 5075,
               "line_sha256": "8e7ee97b8ed624477bab034d2dad136925ad723e8abe5599c68c12d1a739381a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5174,
+              "line": 5182,
               "line_sha256": "a39b23f587f40b4f4176cac100f074b74444e12767921fd485de25b80a24399d"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5175,
+              "line": 5183,
               "line_sha256": "15b35a3d7b64bf57b2bd758d168fd9276eab4b51689ce7873708e2a6b01df195"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5177,
+              "line": 5185,
               "line_sha256": "d5c33829063ccaca4a6aa04344daaa260951efd8925f2b6144c2a709111a96d0"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5178,
+              "line": 5186,
               "line_sha256": "130b4b26609d4f4b901b0493d1040d7265a7084b2b29716e45e35db4fa02acc9"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5280,
+              "line": 5288,
               "line_sha256": "2837b1b13dbb17c64a38855e42cb0fb671133d2fc0bf44b297a1d47e6f23df47"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5405,
+              "line": 5413,
               "line_sha256": "76298d6616b9c3b316062f1b79977b22fd62bda33e343b0914400aee4ce84fa3"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5537,
+              "line": 5545,
               "line_sha256": "c514f739872c0880d6eaa348603b64aec575092331dbcb8c6c6d23ed0aed4ee9"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5708,
+              "line": 5716,
               "line_sha256": "1baf725be6a99959e5cf26ba179b191b5ff1bf0640101c2d8d29ab2b7cba0d3a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5904,
+              "line": 5912,
               "line_sha256": "f00205b737329febe19dfde9afca239962a4d18691807e540d05862445166f0f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5905,
+              "line": 5913,
               "line_sha256": "40acb5445c79e36754a35a198fabc7ff848b0a4a1612470f73ffeb083b75f775"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5906,
+              "line": 5914,
               "line_sha256": "b7e7e929242c0e8e878774a180b5f1238fdd8590ea441eef4748eb849f5cb802"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5907,
+              "line": 5915,
               "line_sha256": "71d62f586999dd96c3024e8d5da3c7b64876ba824cd82f7c8d9e060af7e994d6"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5910,
+              "line": 5918,
               "line_sha256": "585e72f7f769790713e48e8248f69df28f453a861a99b8c943de5e2f5deb7934"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5911,
+              "line": 5919,
               "line_sha256": "22c2e35b097ad974a458f051e01007c98f4c3be4a3db18212b2935ec8c858770"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6056,
+              "line": 5983,
+              "line_sha256": "b1b6100ec948a492aa46ff467ca23ee8aba38edb6d5b430377b23df910da4f41"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5984,
+              "line_sha256": "43ce1371ecba84071ded3562e3bc9e2e3dd08a31a034a74349db77f8878c6b04"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5985,
+              "line_sha256": "ad80b8218a05ed62d990af0fb1a677c1256d62dffcfd5eeb22848877b6511ba4"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5986,
+              "line_sha256": "571cbac55417fe829b62e788e35c435c4630b698e0acb981346d10ee1629184c"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5988,
+              "line_sha256": "1e0300621783d3d902e877a962b40fcbdbf44146bb8748dc0774315988650e66"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5989,
+              "line_sha256": "d3812719c893cc9a345051a5bf8e64a16b2f0b61583c48bb0c8314d27beb20bf"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5990,
+              "line_sha256": "b5ec469d34c556032cf86e25a987043e31e61e8d734ccf2e4f767253855f1773"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5991,
+              "line_sha256": "e1cf10117235d887141e8b1ca4cd472089b51321ddcea75c51a4047e17e362b9"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5992,
+              "line_sha256": "047b9c5e0cffbebbb188cb68da25df6cc124ef1c7aed7e985e3c284c6a15e7ab"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5993,
+              "line_sha256": "eae009352bc7549bbadf82ae3d0b53c55c6d093c9ba828f7b6027b5c9703de40"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5998,
+              "line_sha256": "5fab9a3093a768c12463efcc573530d5870882381448804ccb68ade95f97fb2b"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5999,
+              "line_sha256": "418e2a5ab7ab26e8e581cb445b565f046d6b7118b046b8ed4af613ee89ac0e62"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6000,
+              "line_sha256": "226a1d63385231bc835f09c8dc9ce69ae9e8ea40fa7cd7226dd6ee709f65570a"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6001,
+              "line_sha256": "0244c9c3c1ecef91c84cb90ec7ae0210caea59a8a2118e1a2429c76de33ac9f6"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6002,
+              "line_sha256": "e2c50b9476dcc64351337f67605f3d1052adfd7b369890841d544823bd852c95"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6003,
+              "line_sha256": "da2d544f3cee5134d06a25997429068f2c66b5058e56fb952d0e44885984e9c6"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6164,
+              "line_sha256": "4d2581425160ff3e33cc75dc0245b3e3611509b0dbb12e7edb2474d84633cb84"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6253,
+              "line_sha256": "2b2c57d9061d7f02643e1b7cd9a01b1d569a8b2bb0c90435efa1a546dc3e61d4"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6254,
+              "line_sha256": "cac1a8f532df45590ce7796609907dceeb004a65df60e861ee19160b3d7b06f3"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6257,
+              "line_sha256": "c49919b4efc494318c91f2ec55a84d76232b41c38d964932b7ca4c5685bb53ca"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6260,
+              "line_sha256": "4f57d7ed3bc346b8776f6ab19f0da4bc1da1aab510ce9c5e4e7f59df2811f927"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6261,
+              "line_sha256": "2d5d2956bc37bdf8aa3e940478b1fb8250bac39f062d47815fd27488880dd6f7"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6262,
+              "line_sha256": "fcd4b5931c938f2d99976e913fc06d80141f735f7dd1e4114050b4379ae5fbee"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6263,
+              "line_sha256": "fd8945d39fddb9d9a97782fec4c747222cd2c2ede9335d9262d46b97420be25b"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6264,
+              "line_sha256": "e79cc82eb322d22d9b346019d70938d52e3e419d0517890a264bdbe2ca7f50e0"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 6475,
               "line_sha256": "59e197cbd185c3517495e4c618e3a538cd33bb2a793d3ee7778c694cc29658fa"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6120,
+              "line": 6543,
               "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6129,
+              "line": 6552,
               "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6172,
+              "line": 6595,
               "line_sha256": "179ad7792cedb9bd3cd6379bcee31d2018158fb3f368a9db1d538633ddb2b468"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6211,
+              "line": 6634,
               "line_sha256": "e22a9203449d52944acce948f9c3105d32940bfb9881b2b54fde1e6e672e6819"
             }
           ],
@@ -12908,52 +13033,52 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2490,
+              "line": 2498,
               "line_sha256": "0176233cc18de62f5f66ba5df6a341ea975f39d8c5339fcf0b406c94db4cfcf2"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4446,
+              "line": 4454,
               "line_sha256": "9aba10adf30bf57ef45054e4555c1d88b16da9e3612bb20b9a6a6b862801bde7"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4448,
+              "line": 4456,
               "line_sha256": "8417b4385017f979844bc5afe295db4682f2abf9c1fe8e0118840dde8782246e"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4450,
+              "line": 4458,
               "line_sha256": "4bd43c89ecd09e06ab074f17e7f92ba01e447895ddec4d765f8fabeb15507223"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4452,
+              "line": 4460,
               "line_sha256": "f842d0077591e60c84bb67b35a5615bfa3e131e128362e7d1fda1f40d480274d"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4454,
+              "line": 4462,
               "line_sha256": "42ef3dfe50dd76cb14806295bce76056bcc652bd685b9476f5387f0f219508f4"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4456,
+              "line": 4464,
               "line_sha256": "86be33046f43507b8e338cd1a9b00f1d3fc0b47adb259b6703fad630e7b1bbbd"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4458,
+              "line": 4466,
               "line_sha256": "cf0d2bf753e53cc490b7a24ecedc7d81de4fcf7fada13d71cff603dcbddf2851"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5420,
+              "line": 5428,
               "line_sha256": "bf570ab3d42a341219a280d1337e3beeac495201e8ef5da474794ee7bd1513fe"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5422,
+              "line": 5430,
               "line_sha256": "9938fc40a5193cdcda572fe56393037746dd06a7290fc4574d55b4dca9203f87"
             }
           ],
@@ -13202,223 +13327,208 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2179,
+              "line": 2187,
               "line_sha256": "dfd2721b3e79f974f2cbcb3b123a644ae8c9e9f708bf41369d0cd5c58e8252bc"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2342,
+              "line": 2350,
               "line_sha256": "6e8ddca4f8d01dbd887a5d44313c842a728057338aeb2e3d3afd921703a46886"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2343,
+              "line": 2351,
               "line_sha256": "fdbf58088fbd5c9dd916f3b69953aaf733fe3eba66bebbe5e03e2375cf0f6789"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 2999,
+              "line": 3007,
               "line_sha256": "6e8ddca4f8d01dbd887a5d44313c842a728057338aeb2e3d3afd921703a46886"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3000,
+              "line": 3008,
               "line_sha256": "fdbf58088fbd5c9dd916f3b69953aaf733fe3eba66bebbe5e03e2375cf0f6789"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3182,
+              "line": 3190,
               "line_sha256": "48e44dec9bb04fd4383d50999072d979a965e83549ed7821e57dac4da141435f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3273,
+              "line": 3281,
               "line_sha256": "1d6a885fb41601bc646c5db57157b790cf4c43619fde0a2a31021d21729ca347"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3276,
+              "line": 3284,
               "line_sha256": "33f4ae93576389761dd74e55e20b56905e1f5e888b379d6b3a662de3dd8c52eb"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3454,
+              "line": 3462,
               "line_sha256": "83dc6ac3dac84053f31cd2dc4d86470741be6ec78d33aad80461effac45965a5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3531,
+              "line": 3539,
               "line_sha256": "ffdbe59b007f5a7a823a3519d2e81177345fcc06876da91a89da8e43b02ad939"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3533,
+              "line": 3541,
               "line_sha256": "91b24cedd4f280c0c92ddbc58800a1b5b72f1195568b5ab297e0f49d9fb96798"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3535,
+              "line": 3543,
               "line_sha256": "47063a6eb7e944d8f5c4df2e34d911a8eeef62583f3195045446b45ad75a4dc6"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3704,
+              "line": 3712,
               "line_sha256": "29ae566c85565e8b47165544d56211e7f277d88963bcfe44e669e1601b79e050"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3706,
+              "line": 3714,
               "line_sha256": "fe8553c4a8e7d503f83c603cd5a71bdc10eaf74596ff224ad55f8d2a6b45e004"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 3818,
+              "line": 3826,
               "line_sha256": "23826f2089abadc990321447ca5851b4219aee657f5c71e4da137d1e678a6f77"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4492,
+              "line": 4500,
               "line_sha256": "ab2e2c0dfcd40cf5b277965d1a5bb3fa915e0ea41fe197ab40d2f2ad51278cbc"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4533,
+              "line": 4541,
               "line_sha256": "10817606bb5b0750efeb3b9768a45d6ee208f1a1283c7f332fa660bb4b0aa89a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4537,
+              "line": 4545,
               "line_sha256": "1b527eff3265e85d44788c910d8e8e6887a3168196390229b68812f0e40ce30a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4564,
+              "line": 4572,
               "line_sha256": "b594d08c2f1c0a1e4e7d9b6edd622928db2412b291c9116413ba35c3742d5e26"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4579,
+              "line": 4587,
               "line_sha256": "41b1e09c8a6926d6fac7756886dcf3304003df63229b531314a01b8f3959fcfe"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4580,
+              "line": 4588,
               "line_sha256": "88b68da92af41c44bb085642076fa231dfbf8676f2e30badc13884540fc79f6a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4614,
+              "line": 4622,
               "line_sha256": "7c645ac042b38b7bf41745006d7c7e50b5c9cb0ff31b2b8ccdc6fe0c950badc3"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4615,
+              "line": 4623,
               "line_sha256": "315b599f1e0d4669c4b4ee6ccf83f2e0193be063e4121dbf0fca9956d9287ce3"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4619,
+              "line": 4627,
               "line_sha256": "bc4ebdf1db92077be48394ae38553d11b2cbae7537068332a0d6b581bc46ee14"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4620,
+              "line": 4628,
               "line_sha256": "683c948dbdbbc7de803feca0975d49723ce9360d83103f10d8ef00742269db84"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4621,
+              "line": 4629,
               "line_sha256": "08ee907fa2738447c7fb1dd61869aa689ecd7bcdc551d34b68d5918ede7491cc"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4648,
+              "line": 4656,
               "line_sha256": "1267fd726dcfe61d72540a785a3af8cd5010313840c4763553290720e1a5328a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4650,
+              "line": 4658,
               "line_sha256": "8148470ea167ad795a8cec8b40284eef43f0295e32eeafe7cf9e3d13e05dcd74"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4654,
+              "line": 4662,
               "line_sha256": "1eaf6e39103b3626f2fc8025e440bb37be5541edae6d8290393347caa92236f1"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4655,
+              "line": 4663,
               "line_sha256": "2cff39d21430a74a90a9ece21786e8a6cf06d0bd0a80068eef2c734a4b60c1fd"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4669,
+              "line": 4677,
               "line_sha256": "7872366ba4df8b3f9038e0653530dedd5220b4bc9a31a9b89621837f6c4c1bd5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4672,
+              "line": 4680,
               "line_sha256": "b8de27a346ad706028c266ab663c0157aca85f7ecb25b28cb8cce6e81cf975c1"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4685,
+              "line": 4693,
               "line_sha256": "4654cc525964e4216bdb8eceba3ce849ce43c01cba93dacf92d870e1b0f715c5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4686,
+              "line": 4694,
               "line_sha256": "78aafbe6486281cc4142ed6c616b154a132528412a6ec83298f5e602b629fbc6"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4690,
+              "line": 4698,
               "line_sha256": "1d6a885fb41601bc646c5db57157b790cf4c43619fde0a2a31021d21729ca347"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4691,
+              "line": 4699,
               "line_sha256": "f32dff361744f0431d3ea3391ff75a5d580cbea32b0b2c1ccfd8cab04914932e"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4723,
+              "line": 4731,
               "line_sha256": "cc65e1657a4c38293d64ba450b4bcd654cfc9fd9481f59bbe63c6d620f9b19ec"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4724,
+              "line": 4732,
               "line_sha256": "dc82a6d7909cc8b700824da24419d82e76d51e50aceeaffeb1727dc0e9e40157"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4730,
+              "line": 4738,
               "line_sha256": "6e8ddca4f8d01dbd887a5d44313c842a728057338aeb2e3d3afd921703a46886"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4732,
+              "line": 4740,
               "line_sha256": "9bf965714b9fe9b988bf936bd41a74e7b615ed8e31fb6ecd0d0ec92e6e1d079e"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4733,
+              "line": 4741,
               "line_sha256": "4929bd6bd719356b3c992de62615f1c4d763d7abdde7a7bd28d26c8551636dbb"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4763,
-              "line_sha256": "4b1af27ecb9d84be5cca40b01008e82451e06dcae45b6c302efa011597207845"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4767,
-              "line_sha256": "9325f58f130c815787a50cd8d3c467cebd050d6c8be3f911c0c7f82282f029e9"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4768,
-              "line_sha256": "91c3a874bfd65a2ed952c46ba5270ee603c985cba5ee0b198700eaae3414c9a3"
             },
             {
               "path": "tests/git-rails.sh",
@@ -13437,282 +13547,297 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4781,
+              "line": 4779,
               "line_sha256": "4b1af27ecb9d84be5cca40b01008e82451e06dcae45b6c302efa011597207845"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4782,
-              "line_sha256": "b97cf360452a5e7ae16844dd2d8dcab43e53e3048aca7bf5d433bc491ecc4e5f"
             },
             {
               "path": "tests/git-rails.sh",
               "line": 4783,
-              "line_sha256": "8501d8bd80db10472346131380a8c37986ab1a26c57490c024a82cf6a2d2bd57"
+              "line_sha256": "9325f58f130c815787a50cd8d3c467cebd050d6c8be3f911c0c7f82282f029e9"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4795,
-              "line_sha256": "ee0cb38251f2822350d04d8bdad693b5adaebeb70da07bdedb03063bd0541eb5"
+              "line": 4784,
+              "line_sha256": "91c3a874bfd65a2ed952c46ba5270ee603c985cba5ee0b198700eaae3414c9a3"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4796,
-              "line_sha256": "6f2974cbd9be884bf376eea645d60fae9c7740ceb37a536a02cffc2a50da4a9f"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4797,
-              "line_sha256": "8501d8bd80db10472346131380a8c37986ab1a26c57490c024a82cf6a2d2bd57"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4808,
-              "line_sha256": "140d8281f4343cd95a33f62a5e497ae17b95877487db6b33a9da412ced9fa7eb"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4810,
-              "line_sha256": "e5cc04e38ce236c91f846e6269290764b5d277fc57530a001f7cc6becc8abe9d"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 4842,
+              "line": 4789,
               "line_sha256": "4b1af27ecb9d84be5cca40b01008e82451e06dcae45b6c302efa011597207845"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4843,
-              "line_sha256": "7832fe7f679f3c536e7f08d866b2ddafc529a8ddf46cd9078e6c6a95c17d51aa"
+              "line": 4790,
+              "line_sha256": "b97cf360452a5e7ae16844dd2d8dcab43e53e3048aca7bf5d433bc491ecc4e5f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4844,
+              "line": 4791,
               "line_sha256": "8501d8bd80db10472346131380a8c37986ab1a26c57490c024a82cf6a2d2bd57"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4947,
+              "line": 4803,
+              "line_sha256": "ee0cb38251f2822350d04d8bdad693b5adaebeb70da07bdedb03063bd0541eb5"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4804,
+              "line_sha256": "6f2974cbd9be884bf376eea645d60fae9c7740ceb37a536a02cffc2a50da4a9f"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4805,
+              "line_sha256": "8501d8bd80db10472346131380a8c37986ab1a26c57490c024a82cf6a2d2bd57"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4816,
+              "line_sha256": "140d8281f4343cd95a33f62a5e497ae17b95877487db6b33a9da412ced9fa7eb"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4818,
+              "line_sha256": "e5cc04e38ce236c91f846e6269290764b5d277fc57530a001f7cc6becc8abe9d"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4850,
+              "line_sha256": "4b1af27ecb9d84be5cca40b01008e82451e06dcae45b6c302efa011597207845"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4851,
+              "line_sha256": "7832fe7f679f3c536e7f08d866b2ddafc529a8ddf46cd9078e6c6a95c17d51aa"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4852,
+              "line_sha256": "8501d8bd80db10472346131380a8c37986ab1a26c57490c024a82cf6a2d2bd57"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 4955,
               "line_sha256": "05129a061a99df9efea859714e86190e4cfa8ad6becefbcdbb595fef5bfea2d7"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4949,
+              "line": 4957,
               "line_sha256": "6e4c01a0c2311da89de94235a9906ce07c2ebd91c25a247ef57a903cb024e396"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4951,
+              "line": 4959,
               "line_sha256": "0806a839d35b4776687bec4c3946a2f216e2a67c4c1bb15c3a4407784dda14aa"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4953,
+              "line": 4961,
               "line_sha256": "775fbbf6c26b1361093c20ae2bfce9f84d0e73bdb285807009f1402694a4390a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4957,
+              "line": 4965,
               "line_sha256": "c64a7c57e1688ae6db72b61d79272763e85eef37244ceafff7901c943cd0bec8"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4958,
+              "line": 4966,
               "line_sha256": "c684d34f7b51a1c8fe078f7e30efc1569a9aec8dd8cf07a88ee0691ce4713823"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4982,
+              "line": 4990,
               "line_sha256": "27ebdd69eb0c8d028248112ba30eec381f009f50cfff0f213115b72734a05230"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4991,
+              "line": 4999,
               "line_sha256": "289314353c0bb7a85f4ce10c96f34dce63fbe9759d215d20e0d98953beab8ff5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4992,
+              "line": 5000,
               "line_sha256": "9b0a5c60a77f71f367ea19061279520ba6bd159ee315a17907a9b4072bfd5247"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5006,
+              "line": 5014,
               "line_sha256": "f83a6aa158df5f41d252434d7cacc1d6a66773659eddd759818ad831e2bb5c7d"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5019,
+              "line": 5027,
               "line_sha256": "a99da92d85f392f9295a6c95c816e9436e883ec0aaef1d94342c1be02e81e931"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5020,
+              "line": 5028,
               "line_sha256": "ed51af8b4d4d7ffdd971ea6a5e20b3d8c0165ea448afadbf3f827d7bb0e08ba1"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5022,
+              "line": 5030,
               "line_sha256": "3eb3f2f1d9794b3bab4084feef050c19424a57e7c189d00282df4922ccdf1e00"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5085,
+              "line": 5093,
               "line_sha256": "d929527c903b8cbc55ecbeb92424652d68227471664566345d401f8364a609e7"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5088,
+              "line": 5096,
               "line_sha256": "949201a2d3a4dc36738bd30afd2d8c6f03c5e323854a1b48d2dacae72a8b5791"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5100,
+              "line": 5108,
               "line_sha256": "de9ecdb5123c95d33dcf74857ad949825e5e41b87d90977fa0c9547b29c142e5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5108,
+              "line": 5116,
               "line_sha256": "0083df3de8d45bd9fa1da123933594e69bb3d213f54c44e656e53a79cd8986b1"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5122,
+              "line": 5130,
               "line_sha256": "2a3e7851cea991fd7c3eb2be8903c8cd92c8a5929381c24a05fdad200d530cec"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5218,
+              "line": 5226,
               "line_sha256": "b594d08c2f1c0a1e4e7d9b6edd622928db2412b291c9116413ba35c3742d5e26"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5229,
+              "line": 5237,
               "line_sha256": "34617cfefa4bb67ad1b8cd20fc109bb8e0b8d3ca9064f85e2e6f94af11903017"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5231,
+              "line": 5239,
               "line_sha256": "95cffdbd132523f2caa2f47758a013297bb671c71605e3192f00c2ebee7f266f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5235,
+              "line": 5243,
               "line_sha256": "e1d0272c1c08cb525caf9860bdeefec234ab9d405d3916b9a64dbe8f99d0b083"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5240,
+              "line": 5248,
               "line_sha256": "bada8131760bbc56c05bda1d0773093b53baa38ad1115292b87094c818f1697d"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5242,
+              "line": 5250,
               "line_sha256": "9564a58905b8b80adb1c2544a75999de50212c211e3a298bf60c9b0e8fecc411"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 5243,
-              "line_sha256": "2cc3e576e06a39994c9e5720cd5a9e2ac99040f24ef03b3be8a9b3fa10014598"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 5244,
-              "line_sha256": "f761dab1470dccca13d4fe3492cd5bdc8390501896f1e66b7e22ca8041bb3dda"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 5245,
-              "line_sha256": "11d1c94c1d49236f88488c3b6fe660764e42c2682457e34c279f801f16a8099d"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 5246,
-              "line_sha256": "b8300bef02318e8668b3e09208ba2feadc5813fe830dac8d416a6056f87c7d83"
-            },
-            {
-              "path": "tests/git-rails.sh",
-              "line": 5247,
-              "line_sha256": "9b1234a9cf7eda979f9cec9db645043f819dd740f94ad88eb167c534d6e12b8f"
             },
             {
               "path": "tests/git-rails.sh",
               "line": 5251,
-              "line_sha256": "58fd41cd8d9f9bfd2b428d3a6ff54839750836178ee887584e6147d613f4b960"
+              "line_sha256": "2cc3e576e06a39994c9e5720cd5a9e2ac99040f24ef03b3be8a9b3fa10014598"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5252,
+              "line_sha256": "f761dab1470dccca13d4fe3492cd5bdc8390501896f1e66b7e22ca8041bb3dda"
             },
             {
               "path": "tests/git-rails.sh",
               "line": 5253,
-              "line_sha256": "9564a58905b8b80adb1c2544a75999de50212c211e3a298bf60c9b0e8fecc411"
+              "line_sha256": "11d1c94c1d49236f88488c3b6fe660764e42c2682457e34c279f801f16a8099d"
             },
             {
               "path": "tests/git-rails.sh",
               "line": 5254,
+              "line_sha256": "b8300bef02318e8668b3e09208ba2feadc5813fe830dac8d416a6056f87c7d83"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5255,
+              "line_sha256": "9b1234a9cf7eda979f9cec9db645043f819dd740f94ad88eb167c534d6e12b8f"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5259,
+              "line_sha256": "58fd41cd8d9f9bfd2b428d3a6ff54839750836178ee887584e6147d613f4b960"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5261,
+              "line_sha256": "9564a58905b8b80adb1c2544a75999de50212c211e3a298bf60c9b0e8fecc411"
+            },
+            {
+              "path": "tests/git-rails.sh",
+              "line": 5262,
               "line_sha256": "176e3decdc06bd810a50568d51285743aec45b0f882c1a5b7719e905cd24667f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5269,
+              "line": 5277,
               "line_sha256": "72d6f166e0ca4326df397a04d6ffd467a818deb19f1aa5fcea464dfc02f0474d"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5270,
+              "line": 5278,
               "line_sha256": "364d3cb82455739333b8444618a3e497f097f5cd97eff937f34f53a545fd8907"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5281,
+              "line": 5289,
               "line_sha256": "db095d4540233b8d1c511ed18dca6854d2cd5269cbc3ca4f81940e12296cc639"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5282,
+              "line": 5290,
               "line_sha256": "97f8b111d71f3985c04a0e3ad719c59f0e1fb33405a20fb69bfe4231e56e6a27"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5283,
+              "line": 5291,
               "line_sha256": "ccd460719ade24e09d4fc9295c395f40378ba6ad7129b57890c5cf6b4dd678e2"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5299,
+              "line": 5307,
               "line_sha256": "128d4d3e38b336d1e926fc862297fc4c86b0968b96f98671516d454db20ad903"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6071,
+              "line": 6494,
               "line_sha256": "6e8ddca4f8d01dbd887a5d44313c842a728057338aeb2e3d3afd921703a46886"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6075,
+              "line": 6498,
               "line_sha256": "84099c1fca6511fe658287070c67b0d6822199c10a847673f2cfc6b37856001f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6174,
+              "line": 6597,
               "line_sha256": "f8776a7b97e84db5881c93bc0b545edb888cf74f92566a7b6de88542b80d342a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6176,
+              "line": 6599,
               "line_sha256": "94a126fdf209b03689068073d89f8a59958397f4591229fa6cf473f24b1d14f8"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6178,
+              "line": 6601,
               "line_sha256": "7b100d4d326f68b39221b55c60399627c3de9b95ab2004ad8f2a1d08a015a5ad"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6196,
+              "line": 6619,
               "line_sha256": "72c01ad88483123dea56b572b6b74ecd78d940bb7223919878e9dac3ee16aace"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6197,
+              "line": 6620,
               "line_sha256": "f8af1e339cf0fc5f0e6bebf06c6e41c202ac4c328e143e8cb9e6e9b7516d81d7"
             }
           ],
@@ -14441,172 +14566,172 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 1926,
+              "line": 1934,
               "line_sha256": "1a0b1ed0a77f3e2d74622db148ec86fbb2f70e0f28a4302ea2140c10b5fa0429"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 1930,
+              "line": 1938,
               "line_sha256": "ec21eda12deb48fee58934ba699d929388e5aef333bd60614d932401512c4cdc"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4438,
+              "line": 4446,
               "line_sha256": "1d72f27ef0f35fd2fdbce3dd91c7844365bc6cc1028effa4a3b7f7d052424613"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4534,
+              "line": 4542,
               "line_sha256": "dc8968e9879821e9d89277cdc3e0886b680dbd072aa5780ca3c2f37adf296400"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4537,
+              "line": 4545,
               "line_sha256": "1b527eff3265e85d44788c910d8e8e6887a3168196390229b68812f0e40ce30a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4540,
+              "line": 4548,
               "line_sha256": "b3229901d08fa5df5a8e7ca34b4fe43543697949d30ad738cb731bfd0be54823"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4580,
+              "line": 4588,
               "line_sha256": "88b68da92af41c44bb085642076fa231dfbf8676f2e30badc13884540fc79f6a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4581,
+              "line": 4589,
               "line_sha256": "2a8a9bafdf47892c2b864ef0c4d86793a7b6efafdf82e3d4c865dd071b2f0d21"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4602,
+              "line": 4610,
               "line_sha256": "58e159aa7a3b46dd0ab2ad2e3624ee25e138516b1c7ea9a0a5fa61b3da657183"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4825,
+              "line": 4833,
               "line_sha256": "ae22c4dedd337d710c5ce6b378352fb6369eae98ed2fbc0dd24394ada310dc2b"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 4999,
+              "line": 5007,
               "line_sha256": "b7a825fcf0a0c3eae271200afc31c53cd9278fc99e52ca94b59c8ec4e00f8c1b"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5099,
+              "line": 5107,
               "line_sha256": "edef21edac32f786261e43545c05b3ba6b9630b928593c6cf21cff4d06d8f484"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5106,
+              "line": 5114,
               "line_sha256": "9f0ad8d6eb3269baa3509332a820d05d76e20c79adf2df03f4379af103ead216"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5107,
+              "line": 5115,
               "line_sha256": "92ece47b8eb52d9c4545f02510e87e9dde7e66225baf2a4a045e93eabe1b5155"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5119,
+              "line": 5127,
               "line_sha256": "97507a6e411466b355240023f5eec9761167f418ae5887a9de247f89f10e47d4"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5120,
+              "line": 5128,
               "line_sha256": "5be843bf2809be2ddf0cd1c7b81d1c830a59e7c0bfc0874fd595a99602a35199"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5121,
+              "line": 5129,
               "line_sha256": "3455a5f9b232261518cf1e3440d663ee5baf74c9908ee062cb332afe3345b4da"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5123,
+              "line": 5131,
               "line_sha256": "ce49fdfcff7c57607723b7f88a82a9ab8b41e7a82d1048d5c353450858f3a0b5"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5210,
+              "line": 5218,
               "line_sha256": "f36029e2a367f4a45ff76e526beee07ea02fc11a66cbebb22b696c710b61c1e4"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5233,
+              "line": 5241,
               "line_sha256": "3455a5f9b232261518cf1e3440d663ee5baf74c9908ee062cb332afe3345b4da"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5235,
+              "line": 5243,
               "line_sha256": "e1d0272c1c08cb525caf9860bdeefec234ab9d405d3916b9a64dbe8f99d0b083"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5236,
+              "line": 5244,
               "line_sha256": "26a2638b0645942ba3404c20c746904e55b572db9b3b815c35e793821e5aa7bc"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5593,
+              "line": 5601,
               "line_sha256": "2a7b48165581232e34b38916fa7e93b17700a35831b2a6800e4620e73cae823f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 5727,
+              "line": 5735,
               "line_sha256": "89e1dce342b43859b2b963c5ccc183697018ed63db535721952ae6fcb8a0270b"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6059,
+              "line": 6482,
               "line_sha256": "69c8b1ab9531af6a756f542c36c5fc865f0d116bf3bd9429ec3e63685ce0f46f"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6120,
+              "line": 6543,
               "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6122,
+              "line": 6545,
               "line_sha256": "3455a5f9b232261518cf1e3440d663ee5baf74c9908ee062cb332afe3345b4da"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6124,
+              "line": 6547,
               "line_sha256": "714a27dc7d6ac7af1642fb1d1ee5f6928f1340f11f85668769c2d17e5c075b65"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6129,
+              "line": 6552,
               "line_sha256": "6e5904aed2d9549c87096b551176621a1b5a5ec3821bec4212d40b55932c864a"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6131,
+              "line": 6554,
               "line_sha256": "3455a5f9b232261518cf1e3440d663ee5baf74c9908ee062cb332afe3345b4da"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6134,
+              "line": 6557,
               "line_sha256": "bbc334ba6a8a660f8fcc530ffc22720df75a63fdd6f13ac3aa8a7a5101899f29"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6149,
+              "line": 6572,
               "line_sha256": "260fa3eddb510531d36d31f6b1938d863d71dd4de0bf709b656693d422ab1072"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6150,
+              "line": 6573,
               "line_sha256": "f213eced12dedede37203408083ecc4caf32033988450902338e46a95caa0fda"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6170,
+              "line": 6593,
               "line_sha256": "588ad348c19a6b6d15165018a888e07d9a89203101f71d9926d4ea4ea9155f7c"
             }
           ],
