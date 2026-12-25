@@ -25,7 +25,7 @@ from time import monotonic, sleep
 from typing import Any
 import unittest
 
-from delivery_state import Lease, bind, record_digest
+from delivery_state import Lease, bind, record_digest, recover
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -381,8 +381,8 @@ class LockListingTests(LockFixture):
         self.assertFalse(self.locks.exists() or self.records.exists())
 
 
-class EarlierVersionTests(LockFixture):
-    """Mutual exclusion with the session code that took one exclusive lock."""
+class EarlierCodeFixture(LockFixture):
+    """A repository together with the session code that took one exclusive lock."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -394,6 +394,10 @@ class EarlierVersionTests(LockFixture):
         with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
             bundle.extractall(temporary.name, filter="data")
         cls.earlier = Path(temporary.name).resolve() / "scripts/delivery-session.py"
+
+
+class EarlierVersionTests(EarlierCodeFixture):
+    """Mutual exclusion with the session code that took one exclusive lock."""
 
     def test_a_running_earlier_session_refuses_every_new_one(self) -> None:
         with self.open_session(self.standalone(self.main), script=self.earlier):
@@ -461,6 +465,205 @@ class EarlierVersionTests(LockFixture):
             self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
             self.assertEqual([(row["type"], row["holder"]["pid"]) for row in replies[0]["locks"]],
                              [("gate", UNKNOWN)])
+
+
+# Runs the earlier code up to one stage and leaves its record there, with or without an open intent.
+RECORDING = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from delivery_state import Lease, bind
+request = json.loads(sys.argv[2])
+root = Path(request["root"])
+binding = bind(root, request["spec"], "dev", request["origin"], request["tip"], repository_id=12)
+draft = {"spec": binding.spec, "original_digest": binding.original_digest, "original_blob": binding.original_blob}
+with Lease(binding) as lease:
+    for stage in ("draft", "development", "integration", "finalization"):
+        if stage == request["stage"] and not request["pending"]:
+            break
+        lease.begin(stage, draft if stage == "draft" else {"operation": stage, **request["intent"]})
+        if stage == request["stage"]:
+            break
+        current = None
+        if stage == "finalization":
+            entry, archived, recorded = (root / name for name in request["archive"])
+            archived.parent.mkdir()
+            entry.rename(archived)
+            current = recorded
+        lease.accept(stage, {"verified": stage}, current_spec=current)
+print(binding.key)
+"""
+
+
+def archived_name(spec: str) -> str:
+    path = Path(spec)
+    return (path.parent / "completed" / path.name).as_posix()
+
+
+class RecordedSpellingTests(EarlierCodeFixture):
+    """Records of the earlier code that name a file in other letters than its directory does."""
+
+    ENTRY = SPEC
+    RECORDED = ".ai/specs/CHANGE.md"
+
+    def setUp(self) -> None:
+        super().setUp()
+        for root in (self.main, self.linked):
+            (root / self.ENTRY).write_bytes((root / SPEC).read_bytes())
+        self.assertIn(Path(self.ENTRY).name, os.listdir(self.main / ".ai/specs"))
+        if not (self.main / self.RECORDED).exists():
+            self.skipTest("this volume keeps both spellings apart: each names its own file")
+
+    def record(self, stage: str, *, pending: bool = False, **intent: str) -> Path:
+        """Let the earlier code write a record that stops at a stage."""
+        request = {"root": str(self.main), "spec": self.RECORDED, "origin": ORIGIN, "tip": self.tip,
+                   "stage": stage, "pending": pending, "intent": intent,
+                   "archive": [self.ENTRY, archived_name(self.ENTRY), archived_name(self.RECORDED)]}
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", RECORDING, str(self.earlier.parent), json.dumps(request)],
+            text=True, capture_output=True, timeout=LIMIT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path = self.records / f"{result.stdout.strip()}.json"
+        record = json.loads(path.read_bytes())
+        self.assertEqual((record["identity"]["spec"], record["stage"], record["intent"] is not None),
+                         (self.RECORDED, stage, pending))
+        return path
+
+    def resumption(self, spec: str | None = None) -> list[str]:
+        return self.delivery(self.main, self.RECORDED if spec is None else spec, "--resume")
+
+    def assert_resumes(self, arguments: list[str], path: Path, *, lines: str = "") -> list[dict[str, Any]]:
+        """The earlier and the present code both open the record and leave its bytes unchanged."""
+        before = path.read_bytes()
+        names = {item.name for item in self.records.glob("*.json")}
+        self.opens(arguments, script=self.earlier)
+        status, replies = self.run_session(arguments, lines=lines)
+        self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
+        self.assertEqual((replies[0]["stage"], replies[0]["identity"]["spec"]),
+                         (json.loads(before)["stage"], self.RECORDED))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual({item.name for item in self.records.glob("*.json")}, names)
+        return replies[1:]
+
+    def assert_excludes_the_entry(self, arguments: list[str]) -> None:
+        """A session for the record holds the lock that the directory spelling names."""
+        contenders = {
+            "a standalone writer": self.standalone(self.linked, "--spec", self.ENTRY),
+            "the archive alias": self.standalone(self.linked, "--spec", archived_name(self.ENTRY)),
+            "a new delivery": self.delivery(self.linked, self.ENTRY),
+        }
+        with self.open_session(arguments) as holder:
+            for label, contender in contenders.items():
+                with self.subTest(contender=label):
+                    self.assert_holder(self.refused(contender, "spec-busy"), "spec", holder.pid, self.ENTRY, self.main)
+
+    def test_a_draft_record_resumes_and_reconciles_its_write(self) -> None:
+        path = self.record("draft", pending=True)
+        replies = self.assert_resumes(self.resumption(), path, lines='{"action":"recover-draft-write"}\n')
+        self.assertEqual([(row["ok"], row.get("result", {}).get("outcome")) for row in replies], [(True, "before")])
+
+    def test_a_record_of_a_later_stage_resumes(self) -> None:
+        self.assert_resumes(self.resumption(), self.record("integration", pending=True))
+
+    def test_an_archived_record_resumes_under_both_recorded_paths(self) -> None:
+        path = self.record("closure")
+        for spec in (self.RECORDED, archived_name(self.RECORDED)):
+            with self.subTest(selected=spec):
+                self.assert_resumes(self.resumption(spec), path)
+
+    def test_a_start_without_resume_reopens_the_record_it_names(self) -> None:
+        self.assert_resumes(self.delivery(self.main, self.RECORDED), self.record("draft", pending=True))
+
+    def test_a_resumed_record_excludes_other_sessions_for_its_file(self) -> None:
+        self.record("development")
+        self.assert_excludes_the_entry(self.resumption())
+
+    def test_an_archived_record_excludes_other_sessions_for_its_file(self) -> None:
+        self.record("closure")
+        self.assert_excludes_the_entry(self.resumption())
+
+    def test_a_writer_for_the_file_excludes_the_resumed_and_the_recovered_record(self) -> None:
+        path = self.record("development")
+        contenders = {"resume": self.resumption(),
+                      "recovery": self.delivery(self.main, self.RECORDED, "--recover", path.stem)}
+        with self.open_session(self.standalone(self.linked, "--spec", self.ENTRY)) as holder:
+            for label, arguments in contenders.items():
+                with self.subTest(contender=label):
+                    self.assert_holder(self.refused(arguments, "spec-busy"), "spec", holder.pid, self.ENTRY, self.linked)
+
+    def test_a_recovered_record_excludes_other_sessions_and_can_be_abandoned(self) -> None:
+        path = self.record("draft", pending=True)
+        arguments = self.delivery(self.main, self.RECORDED, "--recover", path.stem)
+        self.assert_excludes_the_entry(arguments)
+        record = json.loads(path.read_bytes())
+        reason, body = "replaced by another run", record_digest(record)
+        request = {"action": "abandon", "evidence": {"references": [], "gaps": []},
+                   "authorization": {"action": "abandon", "record": path.stem, "record_digest": body, "reason": reason},
+                   "confirmation": {"action": "abandon", "record_digest": body, "reason": reason}}
+        status, replies = self.run_session(arguments, lines=json.dumps(request) + "\n")
+        self.assertEqual((status, replies[-1]["ok"]), (0, True), replies)
+        self.assertEqual(replies[-1]["result"]["status"], "abandoned")
+        stored = json.loads(path.read_bytes())
+        self.assertEqual(stored.pop("abandonment")["reason"], reason)
+        self.assertEqual(stored, record)
+
+    def test_finalization_accepts_the_recorded_archive_path(self) -> None:
+        path = self.record("finalization", pending=True)
+        archived = self.main / archived_name(self.ENTRY)
+        archived.parent.mkdir()
+        (self.main / self.ENTRY).rename(archived)
+        identity = json.loads(path.read_bytes())["identity"]
+        binding = recover(self.main, path.stem, base="dev", origin=ORIGIN, repository_id=12).binding
+        with Lease(binding) as lease:
+            lease.accept("finalization", {"verified": "finish"}, current_spec=self.main / archived_name(self.RECORDED))
+        record = json.loads(path.read_bytes())
+        self.assertEqual((record["identity"], record["stage"], record["spec_current"]),
+                         (identity, "closure", archived_name(self.RECORDED)))
+
+    def test_an_interrupted_archive_resumes(self) -> None:
+        task = self.main / ".ai/tasks/todo/task-change"
+        path = self.record("finalization", pending=True, task=str(task))
+        entry, archived = self.main / self.ENTRY, self.main / archived_name(self.ENTRY)
+        original, destination = self.main / self.RECORDED, self.main / archived_name(self.RECORDED)
+        archived.parent.mkdir()
+        entry.rename(archived)
+        stable = digest(f"{self.main}\0{task.relative_to(self.main).as_posix()}")
+        journal = self.main / ".ai/context/finalization" / stable / "journal.json"
+        journal.parent.mkdir(parents=True)
+        journal.write_text(json.dumps({
+            "schema_version": 1, "id": stable, "project_root": str(self.main), "repositories": [], "actions": [],
+            "task_original": str(task), "task_current": str(task), "spec_original": str(original),
+            "spec_current": str(original), "snapshot_path": str(journal.parent / "snapshot"),
+            "authorization": {"invocation": "phase-finalize", "task_path": str(task), "cleanup": True},
+            "manifest": {"spec_sha256": hashlib.sha256(archived.read_bytes()).hexdigest()},
+            "archive_intent": {"move_spec": True, "spec_destination": str(destination), "moving_links": []},
+        }))
+        self.assert_resumes(self.resumption(), path)
+
+    def test_an_unresolved_record_refuses_a_new_delivery_for_the_file(self) -> None:
+        path = self.record("draft", pending=True)
+        before = path.read_bytes()
+        for root in (self.main, self.linked):
+            with self.subTest(worktree=root.name):
+                status, replies = self.run_session(self.delivery(root, self.ENTRY))
+                self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                self.assertIn("unresolved operation", replies[0]["error"])
+        self.assertEqual([item.name for item in self.records.glob("*.json")], [path.name])
+        self.assertEqual(path.read_bytes(), before)
+
+
+class RecordedDecomposedNameTests(RecordedSpellingTests):
+    """The directory holds the composed Unicode form and the record the decomposed one."""
+
+    ENTRY = ".ai/specs/r\u00e9sum\u00e9.md"
+    RECORDED = ".ai/specs/re\u0301sume\u0301.md"
+
+
+class RecordedComposedNameTests(RecordedSpellingTests):
+    """The directory holds the decomposed Unicode form and the record the composed one."""
+
+    ENTRY = RecordedDecomposedNameTests.RECORDED
+    RECORDED = RecordedDecomposedNameTests.ENTRY
 
 
 # Stops a session after it read a dispatch ledger and before it replaces the file.
