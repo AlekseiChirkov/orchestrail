@@ -68,8 +68,8 @@ Parallel subtasks inside one specification, coordination between clones or machi
 
 ## Subtask Progress
 
-T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: repair 1 implemented, awaiting independent validation
+T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK
   target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/selection_checkpoint.py, scripts/testing_evidence.py, scripts/check-testing-evidence.py
   blocker: none
   notes: context-packet: implementer none — unavailable; context-packet: implementer successor none — no-packet; context-packet: validator none — unavailable
@@ -95,10 +95,16 @@ T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execu
          evidence files — published through a private temporary file and a link that never replaces; a file whose bytes do not match its digest is copied to damaged-<sha256> before it is restored
          check-context-tiering.py fails on this host with the same counts as before the repair (358 failures, 1 error), because its sandboxes find a system Python older than 3.11
          context-packet: validator none — unavailable (repair 1)
+         acceptance criteria — all 5 met by the listed tests; the constraint that existing records keep their meaning is not met
+         review finding (important) — scripts/delivery_state.py:106 through lookup_delivery at :552 — the spelling check also applies to the path stored in an existing record: a delivery that the earlier code started as CHANGE.md for the file change.md, or with another Unicode form, can no longer be resumed under either spelling; the earlier code resumes it (REQ-49); reproduced
+         review — the dispatch ledger finding is closed: 0 double reservations and 0 lost execution ids in 40 trials without --spec and 40 with different --spec values
+         verification: review T-01 check none — unavailable
+         review (optional, open) — one lock file that is not private makes the whole --locks listing fail without naming the file; a killed evidence writer leaves a private .evidence-* file; until T-02 two open deliveries that both store an intent block the resume of each other
+         repair 2 of 2 — recorded specification paths stay accepted and lock under the spelling of the directory entry; only new bindings and standalone --spec refuse another spelling
   branch: feat/session-locks
   base_branch: main
   base_commit: 26651210d3775e3d1c3a5fafcda0f6bc3f842bf3
-  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c
+  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c, 7ab3a5d01ba8902df348cd246b94f874325676f8
   pr: none
 
 T-02 | Overlap rules for unresolved records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
