@@ -227,10 +227,15 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
   pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+  last_action: implementer dispatched
   target_files: scripts/delivery_numbers.py, scripts/delivery-session.py, scripts/check-delivery-numbers.py
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: feat/spec-numbers
+  base_branch: feat/spec-worktrees
+  base_commit: 0dee0349151532c617b344ee8e8581f2759b1d83
+  commits:
+  pr: none
 
 T-05 | Integration lock and moved base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
