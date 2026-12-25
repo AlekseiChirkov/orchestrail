@@ -69,5 +69,6 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0057 | Optional task numbers in Git metadata | Accepted | 2026-12-24 | [0057-task-unknown-git-task-numbers.md](0057-task-unknown-git-task-numbers.md) |
 | 0058 | Production-scoped git rails | Accepted | 2026-12-24 | [0058-production-scoped-git-rails.md](0058-production-scoped-git-rails.md) |
 | 0059 | Explicit items instead of shell loops | Accepted | 2026-12-25 | [0059-explicit-items-instead-of-loops.md](0059-explicit-items-instead-of-loops.md) |
+| 0060 | Return correctable worker reports before stopping | Accepted | 2026-12-25 | [0060-worker-report-correction.md](0060-worker-report-correction.md) |
 | 0061 | Bounded duration of the full check | Accepted | 2026-12-25 | [0061-bounded-check-duration.md](0061-bounded-check-duration.md) |
 | 0062 | Parallel specifications in separate worktrees with narrow locks (would amend 0017, 0025, 0026, 0028, 0031, 0038, 0045, 0046, 0050 and 0054 on acceptance) | Provisional | 2026-12-25 | [0062-task-unknown-parallel-spec-worktrees.md](0062-task-unknown-parallel-spec-worktrees.md) |
