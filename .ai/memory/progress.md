@@ -574,6 +574,8 @@ Verified one permanent branch per composite, journal recovery, scoped temporary 
 
 - **2026-12-25 — Explicit items instead of shell loops.** Agents name every item in one command, or run one plain command per item, instead of using loops, `xargs` or `find -exec`. The rule is loaded in every session for both harnesses, the hook gives the same advice, and the validator keeps it. See [ADR-0059](../adr/0059-explicit-items-instead-of-loops.md).
 
+- **2026-12-25 — Correctable worker reports.** A delivery stopped because a worker returned two list fields on one line and left its progress block unwritten after an incorrect assignment. Such a report now returns to its worker as a new attempt, at most twice per boundary. The report rule names the list fields, assignments state block ownership, and rejection details name what to fix. Blockers and safety gates still stop. See [ADR-0060](../adr/0060-worker-report-correction.md).
+
 - **2026-12-25 — Faster full check.** The git hook tests run every table case in the decision core and a sample through the hook, fixtures are built once, and the run-log contract checks share runs. Task validation reads a Git revision in batches, and the logging hook reads long transcripts in blocks. No distinct check was removed. See [ADR-0061](../adr/0061-bounded-check-duration.md).
 
 - **2026-12-25 — Faster deployment checks.** The finalization suites run their tests in up to four worker processes, and the finalization helper starts fewer Git reads. See [ADR-0061](../adr/0061-bounded-check-duration.md).

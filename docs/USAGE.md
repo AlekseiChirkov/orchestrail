@@ -1576,6 +1576,11 @@ are `contract-checkpoints → ## Helper route`,
 `contract-checkpoint-manual → ## Manual route` and
 `contract-checkpoint-stops → ## Stop classes`.
 
+A rejected worker report with a correctable form or an unwritten progress block returns to
+the worker as a new attempt, at most twice per boundary, without asking the owner. Blockers,
+failed tests, changed code or tests and all other stop codes still stop the run. See
+`contract-checkpoint-stops → ### Worker correction`.
+
 The private journal lives at `<task>/checkpoints/`, with `attempts/`, `reports/`, `messages/`,
 `proposals/` and `receipts/`. Records are written once; do not edit, delete, commit or compress
 them. `summary` reports journal counts, not model requests, tokens, cost or elapsed time.

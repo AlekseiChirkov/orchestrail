@@ -3610,7 +3610,7 @@
       "workflows/atomic-execution.md": "b1e6b644c131039e73cbab259eea2e974df81743d468987e2f274f52f835a3f5",
       "workflows/discovery-select-model.md": "517a92532c2d698980983991b650fad57929be50a5d40c655975c6eb0dc16906",
       "workflows/execution-execute.md": "9712b169321cd172a5ed8ebaea3e71378c044a970de14c5ff70f90d8e2379895",
-      "workflows/spec-run.md": "ba3c1feeb33eacd2fbfc4579c74d7fa0f6d58653739f4ece1bcad06bbac406fd"
+      "workflows/spec-run.md": "a1fde1142b407b5208780e936c45f8de27b93203a5de8e771ecf9048c4e9ea46"
     }
   },
   {
@@ -3632,7 +3632,7 @@
       "workflows/atomic-execution.md": "b1e6b644c131039e73cbab259eea2e974df81743d468987e2f274f52f835a3f5",
       "workflows/discovery-select-model.md": "517a92532c2d698980983991b650fad57929be50a5d40c655975c6eb0dc16906",
       "workflows/execution-execute.md": "9712b169321cd172a5ed8ebaea3e71378c044a970de14c5ff70f90d8e2379895",
-      "workflows/spec-run.md": "ba3c1feeb33eacd2fbfc4579c74d7fa0f6d58653739f4ece1bcad06bbac406fd"
+      "workflows/spec-run.md": "a1fde1142b407b5208780e936c45f8de27b93203a5de8e771ecf9048c4e9ea46"
     }
   },
   {
@@ -4900,7 +4900,7 @@
       "scripts/golden-eval.py": "0d86c1593061b9822638ed052db7c75832a66a2bc474e1b3f806249251299810",
       "scripts/golden_cases.py": "660674378789fcbcf2395d3835e37006eacae72cd77e874b87dcf3823feb2ea3",
       "scripts/log-step.sh": "a6d0158e532850ca7027d1a6ecd4e57a9264403eb5e4d85a278205a43f6d0ff9",
-      "workflows/spec-run.md": "ba3c1feeb33eacd2fbfc4579c74d7fa0f6d58653739f4ece1bcad06bbac406fd"
+      "workflows/spec-run.md": "a1fde1142b407b5208780e936c45f8de27b93203a5de8e771ecf9048c4e9ea46"
     },
     "inventory_sha256": "2eb4c9979120765e9143e84f8e74f15a21b0739d77a5c7e04717c16755ead27e"
   },
