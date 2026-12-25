@@ -157,7 +157,7 @@ T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execu
   pr: none
 
 T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: pae-finalize done — a stopped creation or re-creation is recorded and continued, recovery works without a workspace record, and only proven records stop another checkout
+  last_action: second verification check NEEDS WORK; repair 2 of 2 started
   target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
@@ -195,10 +195,17 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
          known limit — a main checkout that moved with an unresolved record of the earlier version admits sessions of other specifications
          architecture: session, worktree and moved-checkout paragraphs applied for the repair; context-packet: second validator none — unavailable
          evidence gap (review repair) — output capture unavailable, ORCHESTRAIL_HOME is unset; Python 3.11 syntax checked only with ast.parse(feature_version)
+         acceptance criteria (second review) — AC-33 is not fully met: a start from a locked linked worktree is refused after its writes; the other criteria are met by the listed tests
+         review finding (important) — scripts/delivery_workspace.py:544, 600, 618, 629, 647 — a clean linked worktree that is locked with git worktree lock counts as suitable; the run writes the intended record, creates the home branch and switches the worktree, and only then refuses because of the lock; sessions in that worktree and every start of the specification stay refused, and after the worktree is removed neither a start nor --recreate can continue; isolated agent worktrees of Claude Code are locked (docs/analysis/2026-12-08-claude-capability-probe.md); present before the repair too; reproduced
+         review — the six earlier important findings are closed; the optional item about an interrupted adoption whose worktree is gone is graded too low while the locked worktree finding is open
+         review (optional, open) — a re-creation reports setup.required false although installed dependencies are gone; a kill before Git writes HEAD of a new registration ends in a refusal without a step; the delete step is also printed for an original directory that was put back after a failed re-creation; files that a fresh checkout shows as modified repeat the delete step without end; an interrupted fast-forward is reported only as a changed path; a lost workspace record together with a lost directory needs manual Git steps; a copied repository inherits the unresolved record of its main checkout; a linked worktree with a merge in progress is refused after the record is written
+         review evidence — check-delivery-workspace.py 70 of 70, check-delivery-state.py 66 of 66, check-delivery-handoffs.py 70 of 70, check-delivery-locks.py 73 run, 1 skipped; full validator exit 0, 2 skipped; repair tests replayed at e86cbede: 21 run, 48 failures with subtests; kills beside each Git write and 60 kills at random moments recovered with the main checkout unchanged
+         verification: second review T-03 check none — unavailable
+         decided by the coordinator — a linked worktree that is locked or has an unfinished Git operation is unsuitable for adoption, so the run creates its own worktree and leaves that one alone; a re-creation needs the setup command again
   branch: feat/spec-worktrees
   base_branch: feat/record-overlap
   base_commit: fb0a1c219d3090eb55dc4b7fc5335897a030032f
-  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a
+  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a, 71d7641e2975a89b5aefcf4f77137418f397430d
   pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
