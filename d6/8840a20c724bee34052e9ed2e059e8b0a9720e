@@ -1,0 +1,25 @@
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_576f3008f718c7::t_ee4ade0f67235b 125-127,130-135,139
+scripts/check-delivery-handoffs.py
+  s_576f3008f718c7::t_2c489190c178be 366-369,1274,1284,1522-1544,1745-1997
+scripts/check-delivery-locks.py
+  s_576f3008f718c7::t_cbaf84406be28a 481,486-487,672-702
+scripts/check-delivery-state.py
+  s_576f3008f718c7::t_36e175ae53304c 6,11,22-28,993-1191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d68840a20c724bee34052e9ed2e059e8b0a9720e",
+  "prompts": {},
+  "sessions": {
+    "s_576f3008f718c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29786-a66a-7981-a2e1-bc531aeaf5ea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
