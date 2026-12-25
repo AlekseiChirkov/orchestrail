@@ -52,6 +52,14 @@ def process(arguments: list[str], cwd: Path, *, binary: bool = False) -> subproc
         raise Refusal('evidence-unavailable', f'{arguments[0]} read failed: {error}') from error
 
 
+# One read of every setting that decides where origin transports go; Git prints names in lower case.
+ORIGIN_CONFIG_READ = ('--null', '--get-regexp',
+                      r'^(remote\.origin\.(url|pushurl|mirror|uploadpack|receivepack|vcs)|core\.sshcommand)$')
+# Facts about full object IDs and branch-name syntax cannot change while this process runs, so each
+# is read once. Refs, configuration, remotes and worktree state are never kept here.
+IMMUTABLE_FACTS: dict[tuple[str, ...], str | bool] = {}
+
+
 def git(repo: Path, *arguments: str, codes: tuple[int, ...] = (0,)) -> str:
     """This allowlist cannot perform Git mutations, including through aliases."""
     require(bool(arguments) and arguments[0] in {'rev-parse', 'show-ref', 'merge-base', 'status', 'worktree',
@@ -59,7 +67,8 @@ def git(repo: Path, *arguments: str, codes: tuple[int, ...] = (0,)) -> str:
     if arguments[0] == 'worktree':
         require(arguments[1:] == ('list', '--porcelain'), 'internal-read-policy', 'Only worktree listing is permitted')
     if arguments[0] == 'config':
-        require(arguments[1] in {'--get', '--get-all'}, 'internal-read-policy', 'Only config reads are permitted')
+        require(arguments[1] in {'--get', '--get-all'} or arguments[1:] == ORIGIN_CONFIG_READ,
+                'internal-read-policy', 'Only config reads are permitted')
     if arguments[0] == 'remote':
         require(len(arguments) == 1 or arguments[1:] in {('get-url', '--all', 'origin'), ('get-url', '--push', '--all', 'origin')},
                 'internal-read-policy', 'Only remote listing and exact origin URL reads are permitted')
@@ -78,20 +87,42 @@ def git_blob(repo: Path, object_id: str) -> bytes:
 
 
 def commit(repo: Path, revision: str) -> str | None:
+    known = ('commit', str(repo), revision)
+    if known in IMMUTABLE_FACTS:
+        return str(IMMUTABLE_FACTS[known])
     value = git(repo, 'rev-parse', '--verify', '--quiet', revision + '^{commit}', codes=(0, 1))
+    if value and SHA.fullmatch(revision):
+        IMMUTABLE_FACTS[known] = value
     return value or None
 
 
 def ancestor(repo: Path, source: str, target: str) -> bool:
+    known = ('ancestor', str(repo), source, target)
+    if known in IMMUTABLE_FACTS:
+        return bool(IMMUTABLE_FACTS[known])
     result = process(['git', '--no-replace-objects', '-c', 'core.fsmonitor=false', 'merge-base', '--is-ancestor', source, target], repo)
     require(result.returncode in (0, 1), 'git-read-failed', result.stderr.strip())
+    if SHA.fullmatch(source) and SHA.fullmatch(target):
+        IMMUTABLE_FACTS[known] = result.returncode == 0
     return result.returncode == 0
+
+
+def repository_layout(repo: Path) -> list[str]:
+    """Read the root, shallow state, common directory and Git directory of a repository at once."""
+    reads = (('--show-toplevel',), ('--is-shallow-repository',),
+             ('--path-format=absolute', '--git-common-dir'), ('--absolute-git-dir',))
+    lines = git(repo, 'rev-parse', *(option for read in reads for option in read)).split('\n')
+    # A path may hold a line break, which only separate reads can tell from the next value.
+    return [line.strip() for line in lines] if len(lines) == len(reads) else [git(repo, 'rev-parse', *read) for read in reads]
 
 
 def valid_branch(repo: Path, name: object) -> str:
     require(isinstance(name, str) and BRANCH.fullmatch(name) is not None and '..' not in name,
             'branch-invalid', f'Invalid branch: {name}')
-    git(repo, 'check-ref-format', 'refs/heads/' + name)
+    known = ('branch-name', name)
+    if known not in IMMUTABLE_FACTS:
+        git(repo, 'check-ref-format', 'refs/heads/' + name)
+        IMMUTABLE_FACTS[known] = True
     return name
 
 
@@ -1535,9 +1566,20 @@ def verify_merged_pull(repo: Path, candidate: dict, target: dict, receipt: dict)
 
 def remote_identity(repo: Path) -> dict:
     """Bind configured and expanded transport destinations without contacting a remote."""
-    urls = git(repo, 'config', '--get-all', 'remote.origin.url', codes=(0, 1)).splitlines()
+    settings: dict[str, list[str]] = {}
+    for entry in git(repo, 'config', *ORIGIN_CONFIG_READ, codes=(0, 1)).split('\0'):
+        name, _, value = entry.partition('\n')
+        settings.setdefault(name, []).append(value)
+
+    def every(name: str) -> list[str]:
+        return '\n'.join(settings.get(name, [])).strip().splitlines()
+
+    def last(name: str) -> str:
+        return settings.get(name, [''])[-1].strip()
+
+    urls = every('remote.origin.url')
     require(len(urls) <= 1, 'remote-unsafe', 'Multiple origin URLs cannot establish an exact delete destination')
-    pushurls = git(repo, 'config', '--get-all', 'remote.origin.pushurl', codes=(0, 1)).splitlines()
+    pushurls = every('remote.origin.pushurl')
     require(len(pushurls) <= 1 and (not pushurls or urls), 'remote-unsafe', 'Multiple or orphan push URLs are not task scoped')
     fetched = git(repo, 'remote', 'get-url', '--all', 'origin').splitlines() if urls else []
     pushed = git(repo, 'remote', 'get-url', '--push', '--all', 'origin').splitlines() if urls else []
@@ -1546,9 +1588,9 @@ def remote_identity(repo: Path) -> dict:
     for remote in [*urls, *pushurls, *fetched, *pushed]:
         require(remote and not remote.startswith('-') and re.match(r'^[A-Za-z][A-Za-z0-9+.-]*::', remote) is None,
                 'remote-unsafe', 'External Git transports are not permitted')
-    require(git(repo, 'config', '--get', 'remote.origin.mirror', codes=(0, 1)).casefold() not in {'true', 'yes', '1', 'on'}, 'remote-unsafe', 'Mirror remotes are not task scoped')
+    require(last('remote.origin.mirror').casefold() not in {'true', 'yes', '1', 'on'}, 'remote-unsafe', 'Mirror remotes are not task scoped')
     for key in ('remote.origin.uploadpack', 'remote.origin.receivepack', 'remote.origin.vcs', 'core.sshCommand'):
-        require(not git(repo, 'config', '--get', key, codes=(0, 1)), 'remote-unsafe', f'Executable transport configuration: {key}')
+        require(not last(key.lower()), 'remote-unsafe', f'Executable transport configuration: {key}')
     return {'name': 'origin', 'configured_fetch_urls': urls, 'configured_push_urls': pushurls,
             'effective_fetch_urls': fetched, 'effective_push_urls': pushed}
 
@@ -2678,10 +2720,11 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
     for entry in specs:
         repo = safe_path(Path(entry['path']), root)
         require(repo.is_dir(), 'repository-unavailable', f'Missing repository {repo}')
-        require(git(repo, 'rev-parse', '--show-toplevel') == str(repo), 'repository-set-invalid', 'Recorded repository path is not its root')
-        require(git(repo, 'rev-parse', '--is-shallow-repository') == 'false', 'integration-unverified', 'Shallow ancestry is not sufficient evidence')
-        common = safe_path(Path(git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')))
-        gitdir = safe_path(Path(git(repo, 'rev-parse', '--absolute-git-dir')))
+        toplevel, shallow, common_name, gitdir_name = repository_layout(repo)
+        require(toplevel == str(repo), 'repository-set-invalid', 'Recorded repository path is not its root')
+        require(shallow == 'false', 'integration-unverified', 'Shallow ancestry is not sufficient evidence')
+        common = safe_path(Path(common_name))
+        gitdir = safe_path(Path(gitdir_name))
         for marker in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG', 'rebase-merge', 'rebase-apply'):
             require(not (gitdir / marker).exists(), 'operation-in-progress', f'Unfinished Git operation: {marker}')
         require(not (common / 'info/grafts').exists(), 'integration-unverified', 'Grafted ancestry is not authoritative')

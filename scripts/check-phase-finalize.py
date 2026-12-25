@@ -2,19 +2,24 @@
 """Behavioral finalization checks; creates and mutates disposable repositories only.
 
 Run: python3 scripts/check-phase-finalize.py [unittest selection ...]
+ORCHESTRAIL_TEST_JOBS=1 runs the tests one after another in this process.
 The standalone suite is intentionally outside the frozen validator inventory.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 import fcntl
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -83,6 +88,116 @@ Approved: none
 Review: complete — no unresolved findings
 '''
 
+
+WORKER_OPTION = '--serve-tests'
+
+
+def test_jobs() -> int:
+    """Worker processes of a suite: ORCHESTRAIL_TEST_JOBS when set, never more than four."""
+    requested = os.environ.get('ORCHESTRAIL_TEST_JOBS', '')
+    if not requested:
+        return min(os.cpu_count() or 1, 4)
+    if not re.fullmatch('[1-9][0-9]{0,2}', requested):
+        raise SystemExit('ORCHESTRAIL_TEST_JOBS must be a positive integer below 1000')
+    return min(int(requested), 4)
+
+
+class WorkerFailure(Exception):
+    """Carries the formatted traceback of a test that ran in a worker process."""
+
+
+class ReportedTest:
+    """Reports what a worker process observed for one test, under that test's own identity."""
+
+    def __init__(self, test: unittest.TestCase, outcome: Future[list[list[str]]]) -> None:
+        self.test, self.outcome = test, outcome
+
+    def countTestCases(self) -> int:
+        return 1
+
+    def __call__(self, result: unittest.TestResult) -> None:
+        result.startTest(self.test)
+        for event, detail in self.outcome.result():
+            if event == 'pass':
+                result.addSuccess(self.test)
+            elif event == 'skip':
+                result.addSkip(self.test, detail)
+            else:
+                report = result.addFailure if event == 'fail' else result.addError
+                report(self.test, (WorkerFailure, WorkerFailure(detail), None))
+        result.stopTest(self.test)
+
+
+class SuiteRunner(unittest.TextTestRunner):
+    """Runs the tests of a program in a few worker processes and reports them in suite order.
+
+    Every test builds its own disposable projects, and a worker runs one test at a time. A run
+    stays in this process with one job, and under scripts/run_tests_unit.py, which selects shards
+    and records durations from the tests themselves.
+    """
+
+    def run(self, test: unittest.TestSuite | unittest.TestCase) -> unittest.TextTestResult:
+        tests = list(self.flatten(test))
+        jobs = min(test_jobs(), len(tests))
+        recorded = any(Path(argument).name == 'run_tests_unit.py' for argument in sys.orig_argv)
+        served = vars(sys.modules['__main__'])
+        if jobs < 2 or recorded or any(served.get(type(case).__name__) is not type(case) for case in tests):
+            return super().run(test)
+        local = threading.local()
+        workers: list[subprocess.Popen[str]] = []
+
+        def start() -> None:
+            command = [sys.executable, *(['-I'] if sys.flags.isolated else []), sys.argv[0], WORKER_OPTION]
+            local.worker = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            text=True, encoding='utf-8')
+            workers.append(local.worker)
+
+        def observe(case: unittest.TestCase) -> list[list[str]]:
+            answer = ''
+            try:
+                local.worker.stdin.write(f'{type(case).__name__} {case._testMethodName}\n')
+                local.worker.stdin.flush()
+                answer = local.worker.stdout.readline()
+            except BrokenPipeError:
+                pass
+            if not answer:
+                return [['error', f'The worker process ended with status {local.worker.wait()}']]
+            return json.loads(answer)
+
+        pool = ThreadPoolExecutor(jobs, initializer=start)
+        try:
+            reported = unittest.TestSuite()
+            reported.addTests([ReportedTest(case, pool.submit(observe, case)) for case in tests])
+            return super().run(reported)
+        finally:
+            pool.shutdown(cancel_futures=True)
+            for worker in workers:
+                worker.communicate()
+
+    def flatten(self, test: unittest.TestSuite | unittest.TestCase) -> Iterator[unittest.TestCase]:
+        if isinstance(test, unittest.TestSuite):
+            for item in test:
+                yield from self.flatten(item)
+        else:
+            yield test
+
+
+def serve_tests() -> None:
+    """Run each `<class> <test>` named on standard input; answer with one JSON line of events."""
+    answers = os.fdopen(os.dup(1), 'w', encoding='utf-8')
+    os.dup2(2, 1)
+    served = vars(sys.modules['__main__'])
+    for line in sys.stdin:
+        case, name = line.split()
+        result = unittest.TestResult()
+        served[case](name).run(result)
+        events = [('fail', text) for _, text in result.failures]
+        events += [('error', text) for _, text in result.errors]
+        events += [('skip', reason) for _, reason in result.skipped]
+        if result.expectedFailures or result.unexpectedSuccesses:
+            events.append(('error', 'A worker process cannot report expected failures'))
+        answers.write(json.dumps(events or [('pass', '')]) + '\n')
+        answers.flush()
 
 
 class FinalizationChecks(unittest.TestCase):
@@ -3280,4 +3395,7 @@ class ArchivedRelocationChecks(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main(verbosity=2)
+    if sys.argv[1:] == [WORKER_OPTION]:
+        serve_tests()
+    else:
+        unittest.main(verbosity=2, testRunner=SuiteRunner)
