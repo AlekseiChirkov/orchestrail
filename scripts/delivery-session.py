@@ -19,7 +19,9 @@ from delivery_state import (
     RECORD_LIMIT, Blocked, Lease, ProjectLease, RecoveryLease, SessionLease, active_delivery_task, bind,
     lookup_delivery, recovery_for_key, resume, session_spec, unresolved_deliveries, working_repository,
 )
-from delivery_workspace import WorkspaceRefused, prepare_delivery, provision, record_setup, require_setup
+from delivery_workspace import (
+    WorkspaceRefused, prepare_delivery, provision, record_setup, refuse_unfinished, require_setup,
+)
 
 RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
 
@@ -342,6 +344,8 @@ def main() -> int:
                 serve(controller, controller.binding.root, lease)
             return 0
         base = "dev" if args.base is None else args.base
+        root, common_dir = working_repository(args.root)
+        refuse_unfinished(common_dir, root)  # The lease repeats this; missing files would hide the cause here.
         if args.reconcile_testing_policy:
             reconcile_testing(args, base)
             return 0

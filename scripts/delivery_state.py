@@ -542,39 +542,8 @@ def checkout_name(root: Path, common_dir: Path) -> str:
     return Path(git(root, "rev-parse", "--absolute-git-dir")).resolve().relative_to(common_dir).as_posix()
 
 
-def _worktree_name(name: str) -> str:
-    """Replace the characters that Git does not keep when it names a worktree after its directory."""
-    return re.sub(r"[^\w.]", "-", name)
-
-
-def moved_here(root: Path, common_dir: Path, recorded: Path, written: float) -> bool:
-    """Tell whether an earlier record, whose checkout is gone, can belong to this one.
-
-    Such a record holds only a path. Git knows the last path of each linked worktree and names it
-    after its first directory. Without proof of another checkout the record may belong here.
-    """
-    own = checkout_name(root, common_dir)
-    named = []
-    for entry in (common_dir / "worktrees").glob("*/gitdir"):
-        name = entry.parent.relative_to(common_dir).as_posix()
-        try:
-            # Git can store this path relative to its own directory.
-            known = entry.parent / os.fsdecode(entry.read_bytes()).strip()
-            if Path(os.path.normpath(known)).parent == recorded:
-                return name == own
-            # Git writes this file once, so a newer worktree cannot be the recorded one.
-            older = (entry.parent / "commondir").stat().st_mtime <= written
-        except OSError:
-            continue
-        if not older and name == own:
-            return False
-        if older and re.fullmatch(re.escape(_worktree_name(recorded.name)) + r"\d*", _worktree_name(entry.parent.name)):
-            named.append(name)
-    return own in named or not named
-
-
 def same_checkout(root: Path, common_dir: Path, path: Path, record: dict[str, Any]) -> bool:
-    """Compare checkouts by directory, and follow one that moved to another path."""
+    """Compare checkouts by directory, and follow one that provably moved to another path."""
     recorded = record.get("root")
     if not isinstance(recorded, str) or recorded == str(root):
         return True
@@ -584,10 +553,24 @@ def same_checkout(root: Path, common_dir: Path, path: Path, record: dict[str, An
         present = True
     except OSError:
         present = False
-    name = record.get("checkout")
-    if isinstance(name, str):
-        return name == checkout_name(root, common_dir)
-    return not present and moved_here(root, common_dir, Path(recorded), path.stat().st_mtime)
+    name, own, written = record.get("checkout"), checkout_name(root, common_dir), path.stat().st_mtime
+    if own == ".":
+        return name == own
+    entry = common_dir / own
+    try:
+        # Git writes this file once, and it can give the name of a removed worktree to a newer one.
+        if (entry / "commondir").stat().st_mtime > written:
+            return False
+        if isinstance(name, str):
+            return name == own
+        known = entry / os.fsdecode((entry / "gitdir").read_bytes()).strip()
+        moved = (entry / "gitdir").stat().st_mtime > written
+    except OSError:
+        return False
+    # An earlier record holds only a path. Git still knows it after a move by hand. After a move or repair
+    # by Git the worktree keeps the name of its first directory, and Git wrote its path after the record.
+    return not present and (Path(os.path.normpath(known)).parent == Path(recorded) or moved and re.fullmatch(
+        re.escape(re.sub(r"[^\w.]", "-", Path(recorded).name)) + r"\d*", entry.name) is not None)
 
 
 def touches_specification(work: Work, record: dict[str, Any]) -> bool:
@@ -624,7 +607,7 @@ def overlap(common_dir: Path, work: Work) -> str | None:
     """
     if work.operation not in SESSION_OPERATIONS + PUBLICATION_OPERATIONS:
         raise ValueError("unknown operation")
-    unreadable, blockers, claimed, lost = [], [], False, {}
+    unreadable, blockers, claimed = [], [], False
     for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
         try:
             record = load_filed_record(path)
@@ -641,13 +624,10 @@ def overlap(common_dir: Path, work: Work) -> str | None:
             claimed = claimed or same and work.operation != "write"
         if stops:
             blockers.append(blocker_entry(path, record))
-            if isinstance(record.get("root"), str) and not os.path.lexists(record["root"]):
-                lost[path.name] = f"; its record {path.name} names the missing checkout {record['root']}"
     if unreadable and work.operation in ("start", "merge"):
         return min(unreadable)
     if blockers:
-        first = min(blockers, key=blocker_order)
-        return f"another delivery has an unresolved operation: {describe_blocker(first)}{lost.get(first['record'], '')}"
+        return f"another delivery has an unresolved operation: {describe_blocker(min(blockers, key=blocker_order))}"
     return "spec already belongs to a delivery with a different target or origin" if claimed else None
 
 
@@ -896,6 +876,13 @@ class SessionLease(WriterLease):
 
     def __enter__(self) -> Self:
         self.locks.__enter__()
+        from delivery_workspace import refuse_unfinished
+        try:
+            for root, common_dir in self.locks.checkouts:
+                refuse_unfinished(common_dir, root)
+        except BaseException:
+            self.locks.release()
+            raise
         self.descriptor = self.locks.gate
         return self
 
@@ -1114,7 +1101,6 @@ class RecoveryLease(Lease):
                 raise Blocked("no delivery record for the recovery binding")
             if "abandonment" in self.read() and not self.recovery.replay:
                 raise Blocked("the delivery was abandoned and cannot be recovered")
-            self.check_workspace()
         except BaseException:
             SessionLease.__exit__(self)
             raise
