@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -5409,9 +5410,11 @@ class TaskValidatorReceiptsTests(StateToolCase):
     def test_completed_task_directories_still_conform(self) -> None:
         directories = sorted(path for path in COMPLETED_TASKS.iterdir() if (path / "state.md").is_file())
         self.assertTrue(directories)
-        for directory in directories:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda path: run_bash([str(TASK_VALIDATOR), str(path)], ROOT),
+                                    directories))
+        for directory, result in zip(directories, results, strict=True):
             with self.subTest(task=directory.name):
-                result = run_bash([str(TASK_VALIDATOR), str(directory)], ROOT)
                 self.assertEqual(result.code, 0, result.stdout[-2000:])
 
 

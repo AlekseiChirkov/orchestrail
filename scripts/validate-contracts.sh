@@ -3294,27 +3294,60 @@ with tempfile.TemporaryDirectory(prefix='run-log-contract-') as temporary:
                        '1.0','1e0','raw:','NEEDS WORKING'):
             assert phrase in original_rule, phrase
     elif scenario == 'mutations':
-        for key, (line, value) in rows.items():
-            alternatives = ([value[:-1], value+['unexpected'], ['unexpected']+value[1:], value+[value[0]]]
-                            if isinstance(value,list) else ['', value+'unexpected'])
-            for alternative in alternatives:
-                rule.write_text(original_rule.replace(line, f'| `{key}` | {json.dumps(alternative)} |',1))
-                gate(key)
-            rule.write_text(original_rule.replace(line+'\n','',1)); gate(key)
-            rule.write_text(original_rule.replace(line,line+'\n'+line,1)); gate(key)
-            rule.write_text(original_rule)
+        # Each run changes every key in the same way; the gate must name each changed key.
+        def gate_all(expected):
+            result = subprocess.run(['bash', str(fixture/'scripts/validate-contracts.sh'),
+                                     '--run-log-contract-only'], capture_output=True, text=True)
+            output = result.stdout + result.stderr
+            reported = set(re.findall(r'^run-log contract ([^:]+): ', output, re.M))
+            assert result.returncode != 0 and reported == set(expected), (set(expected)^reported, output)
+        def drifted(items, extra='unexpected'):
+            return [items[:-1], items+[extra], [extra]+items[1:], items+[items[0]]]
+        for form in range(4):
+            changed_rows = {}
+            for key, (line, value) in rows.items():
+                forms = drifted(value) if isinstance(value, list) else ['', value+'unexpected']
+                if form < len(forms):
+                    changed_rows[key] = (line, f'| `{key}` | {json.dumps(forms[form])} |')
+            text = original_rule
+            for line, changed in changed_rows.values():
+                text = text.replace(line, changed, 1)
+            rule.write_text(text); gate_all(changed_rows)
+        text = original_rule
+        for line, _ in rows.values():
+            text = text.replace(line, line+'\n'+line, 1)
+        rule.write_text(text); gate_all(rows)
+        # Keep one row under each heading: an empty table would report the heading instead.
+        first = [next(key for key, (line, _) in rows.items() if original_rule.index(line) > original_rule.index(heading))
+                 for heading in ('### Runtime vocabulary', '### Legacy normalization')]
+        for removed in (rows.keys()-set(first), set(first)):
+            text = original_rule
+            for key in removed:
+                text = text.replace(rows[key][0]+'\n', '', 1)
+            rule.write_text(text); gate_all(removed)
+        rule.write_text(original_rule)
+        def definition(key):
             pattern = re.compile(r'(^  \['+re.escape(key)+r"\]=)'([^']*)'", re.M)
             assert pattern.search(original_helper), key
-            raw = contract[key]
-            separator = ' ' if key in ('count.fields', 'hook.required') else '|'
-            changed = ([separator.join(raw.split(separator)[:-1]), raw+separator+'unexpected',
-                        'unexpected'+separator+separator.join(raw.split(separator)[1:]), raw+separator+raw.split(separator)[0]]
-                       if isinstance(value,list) else ['', raw+'unexpected'])
-            for alternative in changed:
-                helper.write_text(pattern.sub(lambda m:m[1]+"'"+alternative+"'", original_helper, count=1))
-                gate(key)
-            helper.write_text(pattern.sub('',original_helper,count=1)); gate(key)
-            helper.write_text(original_helper)
+            return pattern
+        for form in range(4):
+            text, changed_keys = original_helper, set()
+            for key, (_, value) in rows.items():
+                raw = contract[key]
+                separator = ' ' if key in ('count.fields', 'hook.required') else '|'
+                forms = ([separator.join(items) for items in drifted(raw.split(separator))]
+                         if isinstance(value, list) else ['', raw+'unexpected'])
+                if form < len(forms):
+                    text = definition(key).sub(lambda m: m[1]+"'"+forms[form]+"'", text, count=1)
+                    changed_keys.add(key)
+            helper.write_text(text); gate_all(changed_keys)
+        kept = next(iter(rows))
+        for removed in (rows.keys()-{kept}, {kept}):
+            text = original_helper
+            for key in removed:
+                text = definition(key).sub('', text, count=1)
+            helper.write_text(text); gate_all(removed)
+        helper.write_text(original_helper)
         rule.write_text(original_rule+'\n| `alias.gate.EXTRA` | "fail" |\n'); gate('alias.gate.EXTRA')
         rule.write_text(original_rule)
         helper.write_text(original_helper.replace('declare -Ar RUN_LOG_CONTRACT=(',
@@ -3410,7 +3443,9 @@ with tempfile.TemporaryDirectory(prefix='operand boundaries ') as temporary:
                'log-step: run-start flags missing-operand\n')
     reject(('run-start', '--pipeline', 'fixture', '--private-option', 'private text'),
            'log-step: run-start argument invalid-option\n')
-    for flags in ('--step-by-step', '--allow-pr --dry-run'):
+    # The rejections do not depend on the accepted flags text, so the first run takes them;
+    # the loop above covers the run-start rejection of every known option.
+    for index, flags in enumerate(('--step-by-step', '--allow-pr --dry-run')):
         result = invoke('run-start', '--pipeline', '--custom-pipeline',
                         '--project', '--custom-project', '--task', '--custom-task',
                         '--spec', '--custom-spec', '--flow', '--custom-flow', '--flags', flags)
@@ -3418,18 +3453,20 @@ with tempfile.TemporaryDirectory(prefix='operand boundaries ') as temporary:
         assert re.fullmatch('[0-9a-f]{8}', run) and result.stderr == b'', ('documented flags rejected', flags, result)
         file = next(p for p in (store / 'runs').glob('*.jsonl') if run in p.name)
         file.with_suffix('.md').write_text('Existing digest fixture\n')
-        for option in known:
-            for event, prefix, field in (
-                    ('run-start', ('--pipeline', 'fixture', '--flags'), 'flags'),
-                    ('step', ('--run', run, '--step', 'fixture-known', '--outcome', 'ok', '--note'), 'note'),
-                    ('run-end', ('--run', run, '--outcome', 'completed', '--note'), 'note')):
-                reject((event, *prefix, option), f'log-step: {event} {field} missing-operand\n')
-        for event, prefix in (
-                ('run-start', ('--pipeline', 'fixture')),
-                ('step', ('--run', run, '--step', 'fixture-known', '--outcome', 'ok')),
-                ('run-end', ('--run', run, '--outcome', 'completed'))):
-            reject((event, *prefix, '--private-option', 'private text'),
-                   f'log-step: {event} argument invalid-option\n')
+        if index == 0:
+            reject(('run-start', '--pipeline', 'fixture', '--flags', known[0]),
+                   'log-step: run-start flags missing-operand\n')
+            for option in known:
+                for event, prefix in (
+                        ('step', ('--run', run, '--step', 'fixture-known', '--outcome', 'ok', '--note')),
+                        ('run-end', ('--run', run, '--outcome', 'completed', '--note'))):
+                    reject((event, *prefix, option), f'log-step: {event} note missing-operand\n')
+            for event, prefix in (
+                    ('run-start', ('--pipeline', 'fixture')),
+                    ('step', ('--run', run, '--step', 'fixture-known', '--outcome', 'ok')),
+                    ('run-end', ('--run', run, '--outcome', 'completed'))):
+                reject((event, *prefix, '--private-option', 'private text'),
+                       f'log-step: {event} argument invalid-option\n')
         result = invoke('step', '--run', run, '--step', 'fixture-known', '--outcome', 'ok',
                         '--note', '--custom-note', '--blocker', '--custom-blocker', '--subtask', '--custom-subtask')
         assert result.stdout == b'' and result.stderr == b'', result
@@ -3583,22 +3620,22 @@ test_run_log_step_rejects_invalid_fields_without_mutation() (
   active="$fixture/store/.active/$run"
   reject_step() {
     label="$1"; shift
-    before_log="$(sha256sum "$file" | awk '{print $1}')"
-    before_active="$(sha256sum "$active" | awk '{print $1}')"
     : > "$fixture/stdout"; : > "$fixture/stderr"
     status=0
     python3 -I "$REPO_ROOT/scripts/run-with-timeout.py" 2 bash "$helper/scripts/log-step.sh" step --run "$run" --step atomic-execution-tests "$@" > "$fixture/stdout" 2> "$fixture/stderr" || status=$?
-    after_log="$(sha256sum "$file" | awk '{print $1}')"
-    after_active="$(sha256sum "$active" | awk '{print $1}')"
     if [ "$status" -ne 0 ] || [ -s "$fixture/stdout" ] || ! assert_one_redacted_warning "$fixture/stderr" raw-probe-741; then
       printf 'step did not reject or safely report invalid %s input\n' "$label"
       failures=$((failures + 1))
     fi
-    if [ "$before_log" != "$after_log" ] || [ "$before_active" != "$after_active" ]; then
+    if ! cmp -s "$fixture/log-before" "$file" || ! cmp -s "$fixture/active-before" "$active"; then
       printf 'step changed event or active metadata for invalid %s input\n' "$label"
       failures=$((failures + 1))
+      cp "$file" "$fixture/log-before" && cp "$active" "$fixture/active-before" || return 1
     fi
   }
+  # Every rejected call must leave these bytes unchanged.
+  cp "$file" "$fixture/log-before" || return 1
+  cp "$active" "$fixture/active-before" || return 1
   reject_step outcome --outcome raw-probe-741
   reject_step missing-outcome
   reject_step unknown-option --outcome ok --surprise raw-probe-741
@@ -3618,15 +3655,18 @@ test_run_log_step_rejects_invalid_fields_without_mutation() (
   reject_step gate-case --outcome ok --gate Pass
   reject_step outcome-whitespace --outcome 'ok '
   reject_step flag-as-operand --outcome --tests green
-  for count_flag in --stops --escalations --decisions --questions --fix-tasks --amendments --files; do
+  # One shared function validates every count field: one field takes every malformed form and
+  # each other field one form, so that a field it does not reach is still found.
+  reject_step malformed-count --outcome ok --stops 01
+  reject_step negative-count --outcome ok --stops -1
+  reject_step fractional-count --outcome ok --stops 1.5
+  reject_step signed-count --outcome ok --stops +1
+  reject_step exponent-count --outcome ok --stops 1e3
+  reject_step oversized-count --outcome ok --stops 9007199254740992
+  reject_step empty-count --outcome ok --stops ''
+  reject_step whitespace-count --outcome ok --stops ' 1'
+  for count_flag in --escalations --decisions --questions --fix-tasks --amendments --files; do
     reject_step "malformed-$count_flag" --outcome ok "$count_flag" 01
-    reject_step "negative-$count_flag" --outcome ok "$count_flag" -1
-    reject_step "fractional-$count_flag" --outcome ok "$count_flag" 1.5
-    reject_step "signed-$count_flag" --outcome ok "$count_flag" +1
-    reject_step "exponent-$count_flag" --outcome ok "$count_flag" 1e3
-    reject_step "oversized-$count_flag" --outcome ok "$count_flag" 9007199254740992
-    reject_step "empty-$count_flag" --outcome ok "$count_flag" ''
-    reject_step "whitespace-$count_flag" --outcome ok "$count_flag" ' 1'
   done
   reject_step duplicate-option --outcome ok --outcome failed
   reject_step missing-operand --outcome ok --note
@@ -3971,7 +4011,9 @@ test_run_log_preserves_unrestricted_flow_across_events() (
   for mode in jq no-jq; do
     rm -f "$fakebin/jq"
     [ "$mode" != jq ] || ln -s "$(command -v jq)" "$fakebin/jq" || return 1
-    for flow in $'custom\nflow' $'custom\n' $'\n' 'literal\nflow\\' $'custom\nseq=91\npipeline=other\n' $'\n\n' $'literal%0A%25\\n\n'; do
+    # Newlines only, literal backslashes, injected fields with inner and trailing newlines,
+    # and literal escapes; each value is compared byte for byte below.
+    for flow in $'\n\n' 'literal\nflow\\' $'custom\nseq=91\npipeline=other\n' $'literal%0A%25\\n\n'; do
       status=0
       run="$(invoke_log run-start --pipeline execution --flow "$flow" 2> "$fixture/stderr")" || status=$?
       if [ "$status" -ne 0 ] || [[ ! "$run" =~ ^[0-9a-f]{8}$ ]] || [ -s "$fixture/stderr" ]; then
@@ -4089,18 +4131,18 @@ test_run_log_metadata_preserves_text_boundaries_and_legacy_records() (
   for mode in jq no-jq; do
     rm -f "$fakebin/jq"
     [ "$mode" != jq ] || ln -s "$(command -v jq)" "$fakebin/jq" || return 1
-    for field in flags-collision pipeline project task spec flags log-root legacy legacy-percent format-marker; do
+    # `every-field` gives all five text fields their own payload, so a value that is changed
+    # or that reaches another field is found in one run.
+    for field in every-field flags-collision log-root legacy legacy-percent format-marker; do
       pipeline=execution project=fixture-project task=fixture-task spec=fixture-spec flags=fixture-flags flow='literal%0Aflow'
       payload=$'custom%0A\\n\nflow_encoding=percent\nseq=91\npipeline=injected\n'
       export ORCHESTRAIL_LOG_ROOT="$fixture/store-$mode-$field"
       case "$field" in
         flags-collision) flags=$'custom\nflow_encoding=percent' ;;
         format-marker) flags=$'# run-log-metadata percent-v1\nflow_encoding=percent\n' ;;
-        pipeline) pipeline="$payload" ;;
-        project) project="$payload" ;;
-        task) task="$payload" ;;
-        spec) spec="$payload" ;;
-        flags) flags="$payload" ;;
+        every-field)
+          pipeline="pipeline $payload" project="project $payload" task="task $payload"
+          spec="spec $payload" flags="flags $payload" ;;
         log-root) ORCHESTRAIL_LOG_ROOT+=$'\nflow_encoding=percent\n' ;;
         legacy-percent) flow=$'encoded\nflow%0A\\n\n' ;;
       esac
@@ -5564,7 +5606,7 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
   local path_field line_field token_field path lines token count line_number file input
   local row candidate_count=0 row_count=0 expected_count=0 identity_prefix identity_join identity_suffix identity_pattern
   local content token_entry matches status
-  local -A token_counts=()
+  local -A token_counts=() tracked_knowledge=()
   root="$(pwd -P)" || return 1
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/identity-scan.XXXXXX")" || return 1
   trap 'rm -rf "$scratch"' EXIT
@@ -5576,32 +5618,53 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
   identity_pattern="${identity_prefix}${identity_join}${identity_suffix}"
 
   git ls-files --cached --others --exclude-standard -z > "$scratch/all-files" || return 1
-  : > "$scratch/scan-files" || return 1
 
   # The one state record carrying the ledger is discovered by its unique heading.
   # Split the heading fragments so this source cannot discover itself as the ledger.
   ledger_title='Exact Identity'
   ledger_suffix='Match Ledger'
   ledger_heading="### ${ledger_title} ${ledger_suffix}"
+  # One pass over every repository file lists the ledger candidates and the files the exact
+  # scan below must read: a file that holds the pattern once its NUL bytes are dropped, and
+  # every symlink or path that cannot be read, which that scan reports.
+  python3 -I - "$scratch" "$ledger_heading" "$identity_pattern" <<'PYIDENTITYSELECT' || {
+import os
+import re
+import sys
+from pathlib import Path
+scratch = Path(sys.argv[1])
+heading, pattern = os.fsencode(sys.argv[2]), re.compile(os.fsencode(sys.argv[3]), re.IGNORECASE)
+ledgers, selected = [], []
+for name in (scratch / 'all-files').read_bytes().split(b'\0')[:-1]:
+    try:
+        content = None
+        if os.path.isfile(name):
+            with open(name, 'rb') as stream:
+                content = stream.read()
+    except OSError:
+        content = None
+    if content is not None and heading in content:
+        ledgers.append(name)
+    if content is None or os.path.islink(name) or pattern.search(content.replace(b'\0', b'')):
+        selected.append(name)
+(scratch / 'ledger-files').write_bytes(b''.join(name + b'\0' for name in ledgers))
+(scratch / 'scan-files').write_bytes(b''.join(name + b'\0' for name in selected))
+PYIDENTITYSELECT
+    echo 'Identity scan could not read the repository files'; return 1;
+  }
   while IFS= read -r -d '' candidate; do
-    if [ -f "$root/$candidate" ] && grep -Fq "$ledger_heading" "$root/$candidate"; then
-      ledger_file="$candidate"
-      candidate_count=$((candidate_count + 1))
-      printf '  %s\n' "$candidate" >> "$scratch/ledger-candidates" || return 1
-    fi
-  done < "$scratch/all-files"
+    ledger_file="$candidate"
+    candidate_count=$((candidate_count + 1))
+    printf '  %s\n' "$candidate" >> "$scratch/ledger-candidates" || return 1
+  done < "$scratch/ledger-files"
   [ "$candidate_count" -eq 1 ] || {
     echo "Expected exactly one identity match ledger; found $candidate_count"
     [ "$candidate_count" -eq 0 ] || cat "$scratch/ledger-candidates"
     return 1;
   }
 
-  # Scan all repository files. Mask only the markdown table rows beneath the
-  # discovered ledger heading; its heading and surrounding prose remain scanned.
-  while IFS= read -r -d '' file; do
-    printf '%s\0' "$file" >> "$scratch/scan-files" || return 1
-  done < "$scratch/all-files"
-
+  # Scan the selected files and every ledger path. Mask only the markdown table rows
+  # beneath the discovered ledger heading; its heading and surrounding prose remain scanned.
   awk -F'|' -v start="$ledger_heading" '
     function valid_row() {
       return NF == 5 && substr($0, 1, 1) == "|" && substr($0, length($0), 1) == "|" &&
@@ -5766,7 +5829,7 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
   }
 
   knowledge_path_is_tracked() {
-    [ -f "$1" ] && git --literal-pathspecs ls-files --error-unmatch -- "$1" >/dev/null 2>&1 || {
+    [ -f "$1" ] && [ -n "${tracked_knowledge[$1]+set}" ] || {
       printf 'Knowledge file is no longer tracked: %s\n' "$1"
       return 1
     }
@@ -5810,6 +5873,10 @@ test_public_identity_matches_exact_ledger_and_preserves_knowledge() (
     return 1
   }
 
+  git ls-files -z -- .ai > "$scratch/tracked" || return 1
+  while IFS= read -r -d '' file; do
+    tracked_knowledge[$file]=1
+  done < "$scratch/tracked"
   git ls-tree -r -z --name-only "$baseline_commit" -- .ai > "$scratch/baseline" || return 1
   while IFS= read -r -d '' file; do
     knowledge_path_is_safe "$file" || return 1
@@ -6400,6 +6467,7 @@ ACCEPTANCE_PARALLEL_GROUPS=(
   test_git_rails_acceptance
   test_user_hook_installation_acceptance
   test_state_tool_acceptance
+  test_codegraph_navigation_acceptance
 )
 # The longest groups start first, so that the slowest of them does not begin near the end
 # of the region and bound its wall time; results are still printed in registration order.

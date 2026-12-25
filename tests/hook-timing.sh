@@ -34,7 +34,14 @@ def compact(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
+LINKED = ('rules', 'workflows', 'templates', 'principles')
+# Development suites and their data; no timing or installation script reads them.
+UNUSED = shutil.ignore_patterns('__pycache__', 'check-*', 'check_*', 'golden*', 'audit*', 'run-tests*',
+                                'run_tests*', 'test-*')
+
+
 class HookTiming(unittest.TestCase):
+    shared: Path
     root: Path
     checkout: Path
     project: Path
@@ -43,13 +50,24 @@ class HookTiming(unittest.TestCase):
     run_id: str
     session: str
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Tests only read these folders, so one private copy serves them all.
+        shared = tempfile.TemporaryDirectory(prefix='timing acceptance shared ')
+        cls.addClassCleanup(shared.cleanup)
+        cls.shared = Path(shared.name).resolve()
+        for folder in LINKED:
+            shutil.copytree(SOURCE / folder, cls.shared / folder)
+
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory(prefix='timing acceptance ')
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.checkout = self.root / "source 'quoted' with spaces"
-        for folder in ('scripts', 'hooks', 'rules', 'workflows', 'harness', 'templates', 'principles'):
-            shutil.copytree(SOURCE / folder, self.checkout / folder)
+        for folder in ('scripts', 'hooks', 'harness'):
+            shutil.copytree(SOURCE / folder, self.checkout / folder, ignore=UNUSED)
+        for folder in LINKED:
+            (self.checkout / folder).symlink_to(self.shared / folder, target_is_directory=True)
         self.project = self.root / 'registered project'
         self.project.mkdir()
         config = self.root / 'config'
