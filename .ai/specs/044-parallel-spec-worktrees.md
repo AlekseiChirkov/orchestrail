@@ -322,7 +322,7 @@ No existing record is migrated or rewritten.
 | Local branches | Isolated by branch ownership. Git prevents one branch in two worktrees. |
 | `refs/remotes/origin/*` | Shared. Git updates each reference atomically. Every decision binds the full tip it read. |
 | Delivery and workspace records | One writer through the spec lock, atomic replacement. |
-| Selection dispatch ledgers | One writer through the spec lock, because the key contains the task. |
+| Selection dispatch ledgers | A short exclusive lock per ledger covers each read and replacement, because a standalone session need not hold the spec lock. |
 | Restack, composite and Finalization hook records | Isolated by worktree directory. |
 | Captured output, check receipts, context packets | Shared content-addressed or uniquely named files, unchanged. |
 | CodeGraph cache | Isolated by root with its own lock. |
