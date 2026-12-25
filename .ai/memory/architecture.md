@@ -624,10 +624,24 @@ authority; its writer holds the specification lock. It is `intended` before Git 
 worktree and `ready` after a check of path, branch, tip, lock and clean files. Every session in
 a worktree with an `intended` record is refused. A repeated start completes a killed one when
 the worktree is whole. An incomplete directory can hold somebody's files, so the refusal asks
-the owner to check and delete it and to repeat the command. Once it is gone, the repeated
+the owner to check and delete it and to repeat the command. It prints the delete command only
+while Git's own creation lock is there; for any other directory it names the cause and asks the
+owner to restore it or move it away. Once it is gone, the repeated
 command removes the stale registration and creates the worktree. It unlocks only its own
 registration, and only when the lock reason is `initializing`, which Git sets during creation;
-any other lock stops it. The main checkout keeps its branch, HEAD, index and
+any other lock stops it. If the base has advanced, it first moves the home branch forward with
+a compare-and-swap update; the optional field `moved_from` holds the earlier tip until the
+worktree is ready.
+
+`Provisioning.obstacle` alone decides whether an existing linked worktree is suitable. It runs
+before the first write, under the worktree lock and after the wait for the allocation lock. A
+lock, an unfinished Git operation or a leftover Git lock file makes a worktree unsuitable. An
+adoption that stopped is finished only while its worktree still matches exactly. Otherwise the
+run creates its own worktree and reuses the home branch only at the recorded tip and only when
+no worktree holds it. If the adopted worktree or its stale registration holds the branch, the
+refusal names the owner step. The run never unlocks, removes or switches such a worktree.
+
+The main checkout keeps its branch, HEAD, index and
 files; the shared writes are Git's worktree and reference data, the record, lock files and the
 line `/.worktrees/` in `info/exclude`. No Git operation is forced. A sparse main checkout is
 refused before any write, because Git copies its patterns to a new worktree. Paths are compared
@@ -638,11 +652,13 @@ the `setup:` command of the runbook in that worktree. `record-setup` stores its 
 `begin-development` is refused while the last result is a failure and the runbook still
 configures a setup command. A new delivery in a worktree
 that waits with a drafted specification first fast-forwards its home branch to the live base,
-or stops with `workspace-diverged`. `--recreate` adds a missing worktree again only at the
+or stops with `workspace-diverged`. When an interrupted fast-forward can have left the changed
+paths, the refusal names them, asks the owner to check them and prints commands that restore
+only these paths. `--recreate` adds a missing worktree again only at the
 recorded path that the owner names, and refuses a detached or locked registration. Before its
 first Git write it sets the record to `intended` with the optional field `recreate`, the branch
 to check out. Only a repeated `--recreate` finishes it, and then the record has its earlier
-bytes again. Delivery
+content with `setup` null, so the setup command is required again. Delivery
 records name the workspace record in an optional `workspace` field and copy nothing from it; a
 start or resume stops when that record is missing, damaged, ended or names another checkout.
 Recovery and abandonment do not need it, because `root` in the delivery record names the

@@ -301,7 +301,7 @@ review and recovery guarantee stays in force.
 
 | Entity | Status | Fields and lifecycle |
 |---|---|---|
-| Workspace record | New | `<git-common-dir>/orchestrail-worktrees/<sha256 of spec identity>.json`: `schema_version`, `spec`, `base`, `base_tip`, `state` (`intended`, `ready` or `removed`), `path`, `home_branch`, `created_by_run`, `created_at`, `removed_at`, `setup` (`{command_sha256, exit_code, finished_at}` or null). Optional `recreate`: the branch to check out, present only with state `intended` while a re-creation is unfinished; after success the record has its earlier content with `setup` null, because installed dependencies are gone. It is the only authority for the worktree lifecycle and exists for every spec worktree. Its writer holds the spec lock and replaces it atomically. A missing record is rebuilt from a delivery record that names it when `root` is a registered linked worktree of this repository, with `created_by_run` false; a damaged record is never overwritten. REQ-57 updates `base_tip`, `record-setup` updates `setup`, cleanup sets `removed`. Kept after cleanup. |
+| Workspace record | New | `<git-common-dir>/orchestrail-worktrees/<sha256 of spec identity>.json`: `schema_version`, `spec`, `base`, `base_tip`, `state` (`intended`, `ready` or `removed`), `path`, `home_branch`, `created_by_run`, `created_at`, `removed_at`, `setup` (`{command_sha256, exit_code, finished_at}` or null). Optional `recreate`: the branch to check out, present only with state `intended` while a re-creation is unfinished; after success the record has its earlier content with `setup` null, because installed dependencies are gone. Optional `moved_from`: the earlier tip of the home branch, present only with state `intended` and `created_by_run` true while an unfinished creation moves that branch forward to a newer `base_tip`. It is the only authority for the worktree lifecycle and exists for every spec worktree. Its writer holds the spec lock and replaces it atomically. A missing record is rebuilt from a delivery record that names it when `root` is a registered linked worktree of this repository, with `created_by_run` false; a damaged record is never overwritten. REQ-57 updates `base_tip`, `record-setup` updates `setup`, cleanup sets `removed`. Kept after cleanup. |
 | Delivery record | Existing (`scripts/delivery_state.py:687`), extended | Optional `workspace`: the file name of the workspace record, stored when the delivery starts and never a copy of its fields. The checkout in `root` must equal the workspace `path`, otherwise a start or resume stops; recovery and abandonment use `root` alone and do not need the workspace record. Optional `checkout`: the Git directory of the checkout relative to the common directory (`.` for the main checkout), so a moved checkout still matches its record; earlier records lack it. A record stops another checkout only with positive evidence that it belongs there, and a linked worktree created after the record is another one. A main checkout moved with an unresolved earlier record is not recognized. Optional `superseded_plans`: ordered earlier integration intents. Optional `closure_attempts`: ordered `{branch, parent, tree, head, number, state, replacements, review, superseded_at}`, with state `planned`, `committed`, `published` or `superseded`. An integration intent can hold `merged` facts and state `awaiting-candidate`. The key and existing fields do not change. A record without `workspace` belongs to the checkout in `root` and has no managed worktree. |
 | Lock file | New | `<git-common-dir>/orchestrail-locks/<type>-<sha256 of key>.lock`, type `worktree`, `spec` or `integration`, and `allocation.lock`. Keys: physical checkout path; spec identity; canonical origin and base joined by a newline. Mode 0600 in a 0700 directory. Files are never deleted. |
 | Holder description | New | One JSON object in the lock file: `type`, `pid`, `spec` or null, `worktree`, `started_at` (UTC). Diagnostic only. The kernel lock alone decides ownership. |
@@ -369,13 +369,27 @@ is not the main checkout, it is on a branch that is not protected, its registrat
 and no Git operation is unfinished there, its tracked files and index are clean, no other
 specification records it, and its `HEAD` equals the fetched base tip. The run then creates
 the home branch at that `HEAD` and switches the worktree to it; the previous branch stays where it
-was. Otherwise the run creates its own spec worktree and leaves that checkout unchanged.
+was. Otherwise the run creates its own spec worktree and leaves that checkout unchanged. A leftover
+`index.lock` or `HEAD.lock` counts as an unfinished operation. The run decides these conditions
+before its first write, again under the worktree lock and again after the wait for the allocation
+lock.
+
+A repeated start finishes an adoption that stopped after its record was written only while the
+worktree still meets these conditions and either the home branch does not exist or the worktree is on
+it. Otherwise the run creates its own spec worktree. It reuses the home branch only at the recorded
+base tip and only when no worktree has it checked out, rebases it or bisects it. If the adopted
+worktree or its stale registration holds the home branch, the start stops and names the owner step.
+The run never unlocks, removes or switches that worktree. If only that worktree holds the
+specification, the start stops and names it.
 
 A spec worktree whose specification has no delivery record can hold a drafted specification. `/spec-draft` leaves it
 uncommitted. When a delivery starts there, the home branch is fast-forwarded if its `HEAD` is an
 ancestor of the live base, the index is clean, the only difference is the untracked specification,
 and the live base has no file at that path. Otherwise the start stops with `workspace-diverged` and
-names the difference.
+names the difference. When every changed path differs between `HEAD` and the live base, an interrupted
+fast-forward can be the cause. The refusal then names all these paths, asks the owner to check them
+and prints commands that restore only them. For a leftover Git lock file it prints the removal
+command and says that no Git process may be running there.
 
 Re-creation requires a live owner request that names the recorded path, and a missing directory
 there. The run holds the spec lock and stores the branch to check out in the optional field
@@ -395,8 +409,14 @@ The workspace record is written with state `intended` before `git worktree add` 
 after the path, branch, tip, lock and files of the worktree are verified; a re-creation accepts the
 current tip of its branch. No session opens in a worktree whose record is `intended`. When a kill
 left an incomplete directory, the run refuses it, names the path and asks the owner to check it,
-delete it and repeat the command. Once the directory is gone, the repeated command removes the
-stale registration and finishes. It unlocks only the registration of its own unfinished record, and
+delete it and repeat the command. It prints the delete command only while the registration has the
+lock reason `initializing`. Any other directory can be an original one: the run names the changed
+path or the cause and asks the owner to restore it or move it away. Once the directory is gone, the
+repeated command removes the stale registration and finishes. A start whose record has
+`created_by_run` true then uses the live base when that descends from the recorded tip. If the home
+branch exists, it has to be exactly at the recorded tip and checked out nowhere. The run stores the
+new tip in `base_tip` and the earlier one in `moved_from`, and then moves the branch with a
+compare-and-swap update. It unlocks only the registration of its own unfinished record, and
 only when the lock reason is `initializing`, which Git sets during creation. Any other lock stops
 it. It uses no forced option and no general prune.
 
