@@ -1,0 +1,29 @@
+.ai/specs/044-parallel-spec-worktrees.md
+  s_ff60c5cdcd387a::t_febd958b742507 304,368-370,385-386
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_576f3008f718c7::t_456edb52902ebe 160,198-204,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "397adb4ed229ed75167b20124023aa5bee28b1ad",
+  "prompts": {},
+  "sessions": {
+    "s_576f3008f718c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29786-a66a-7981-a2e1-bc531aeaf5ea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_ff60c5cdcd387a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "261777cb-a743-4a7c-befa-9deda26c9214",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
