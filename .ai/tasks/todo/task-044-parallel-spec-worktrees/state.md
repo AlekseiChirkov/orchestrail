@@ -122,9 +122,9 @@ T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execu
   commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c, 7ab3a5d01ba8902df348cd246b94f874325676f8, 68940fca5195bdb9aec070d3a7a462890d29177d, a8d45ae3b0d09a880120c78d6da285b6e443698c, 5ef37d0f3193c38f99cbb23f74b76b8278b18492, 8c1d4b480639849d2269c72a8ac8ce62d6a8fd4b
   pr: none
 
-T-02 | Overlap rules for unresolved records | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 18 failing tests written (integration)
-  target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py, scripts/check-delivery-locks.py
+T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — one overlap rule decides for sessions, publications and the continuation; a base that advanced from the starting tip is admitted
+  target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py, scripts/check-delivery-locks.py, scripts/delivery_locks.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: compare specification identity by directory entry, not by text — an old record under another spelling, without an open intent, does not refuse a new delivery for the same file (Lease.__enter__, Checkpoints.continuation)
          tdd: integration — 18 tests, AC coverage 5/5; 2 more tests pin refusals that must stay
@@ -133,10 +133,20 @@ T-02 | Overlap rules for unresolved records | atomic-tests: red | atomic-executi
          tdd: test amended — check-delivery-handoffs.py test_live_session_holds_the_lease_between_commands — the refused base is now one that does not contain the starting tip, because a descendant base is admitted (REQ-59)
          tdd: fixtures extended — the recorder in check-delivery-locks.py also reaches the closure stage and can leave a provider effect; plant in check-delivery-handoffs.py accepts record fields
          evidence gap — output capture unavailable, ORCHESTRAIL_HOME is unset
+         tdd: green — check-delivery-state.py 66 of 66, check-delivery-handoffs.py 70 of 70, check-delivery-locks.py 73 run, 1 skipped by the volume probe; the committed tests are unchanged
+         tdd: test added — check-delivery-state.py test_a_lost_checkout_or_file_does_not_release_the_specification, written after the code; it passes with the code and fails in a scratch copy whose comparison accepts missing names
+         known gap until the integration lock (T-05) — the overlap check and the stored pending effect are separate steps, so two sessions that request a merge into one base at the same moment can both pass; the same holds for two simultaneous publications of one pull request or branch
+         missing checkout or specification — spellings that some volumes treat as equal count as one specification, so an unresolved record still refuses the same specification; its former checkout no longer refuses other work
+         unreadable record — it stops new deliveries and merges and is named; a resume or a standalone writer continues beside it (REQ-25), and a standalone writer cannot learn whether that record belongs to its checkout
+         for T-05 — an integration intent without a pending effect no longer stops merges of other deliveries; the first delivery is then refused at publication because the target moved, until re-planning exists
+         for T-05 — the refusal of merges and publications that overlap a pending effect exists as Checkpoints.refuse_publication; the integration lock has to cover the check and the stored effect together
+         for T-11 — WriterLease.require_resolved, which CodeGraph index builds use, still refuses on any unresolved record of the repository
+         check-delivery-closure.py fails at times while a temporary repository is removed (Directory not empty: .git): 2 of 4 runs with this change, 3 of 9 runs of the committed code before it
+         architecture: recovery section applied; context-packet: validator none — unavailable
   branch: feat/record-overlap
   base_branch: feat/session-locks
   base_commit: a47d08b383bbaf65e181c068729ca8e3f9f86af3
-  commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a
+  commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a, d68840a20c724bee34052e9ed2e059e8b0a9720e, 23e11f4c57c6d0129acc669b0f05a92f3222cc93
   pr: none
 
 T-03 | Worktree provisioning and environment | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

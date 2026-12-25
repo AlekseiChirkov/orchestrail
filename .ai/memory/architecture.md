@@ -604,8 +604,20 @@ request that reads and replaces a dispatch ledger; a busy ledger stops the reque
 
 ### Delivery recovery and abandonment
 
-A record left with an intent or a pending provider effect blocks later deliveries
-until it is recovered or abandoned. `scripts/delivery-session.py --inspect` (only
+A record left with an intent or a pending provider effect blocks only the work it overlaps
+until it is resumed, recovered or abandoned. `overlap` in `scripts/delivery_state.py` is the
+one rule. `SessionLease`, `Lease`, the publication requests and `continuation` ask it with a
+`Work` value (`write`, `start`, `resume`, `publish` or `merge`). An unresolved record stops
+sessions for its specification or in its checkout. A pending effect stops requests for the
+same pull request or branch and, unless it is a retarget, merges into the same base. Any other
+record of a specification that is not abandoned stops a second delivery of it.
+`same_specification` in `scripts/delivery_locks.py` compares directory entries; when a
+checkout or file is gone, spellings that some volumes treat as equal count as one
+specification. An unreadable record stops new deliveries, merges and `continuation`, and is
+named; other sessions continue. The check and the stored effect are separate steps, so two
+simultaneous requests can both pass. Draft and development continue when the live base
+descends from the recorded starting tip. `WriterLease` still refuses on every unresolved
+record. `scripts/delivery-session.py --inspect` (only
 `--root`) lists every unresolved record read-only, without the lease. `--recover KEY`
 (with the requested `--spec`, `--origin`, `--target-tip`, `--repository-id`, optional
 `--base` and `--run`) opens a session for that one record through `RecoveryLease`,
@@ -617,8 +629,9 @@ records and receipts are never authority. Recovery accepts authoritative
 observations plus reachable Git objects and binds a moved spec only when the whole
 stack is proven. Abandonment is an additive versioned `abandonment` disposition in
 the same record: terminal, never complete, refused while a provider effect is
-unresolved, replayed without a write. `recheck` re-lists blockers and repeats the
-requested delivery's preflight. Decision: ADR-0050.
+unresolved, replayed without a write. `recheck` lists every unresolved record, stops only on
+one that overlaps the requested delivery or on an unreadable one, and repeats that delivery's
+preflight. Decision: ADR-0050.
 
 ## CodeGraph project navigation
 
