@@ -6537,6 +6537,33 @@ class ScopeTable(ScopeFixture):
         self.decide(self.event('gh pr merge 5', str(self.project)))
         self.assertEqual(log.read_text().splitlines(), ['pr view 5 --json baseRefName,headRefName,url'])
 
+    def merge_from(self, address: str, command: str) -> str:
+        self.set_config('remote.origin.url', address)
+        return self.decide(self.event(command, str(self.project)))[0]
+
+    def test_own_repository_is_known_by_its_full_name(self) -> None:
+        self.apply_setup('push-feature')
+        self.install_gh()
+        gh = self.probe / 'bin/gh'
+        gh.write_text(gh.read_text().replace('github.com/o/r', 'github.com/acme/widget.app'))
+        self.configure(('none',))
+        for address in ('git@github.com:acme/widget.app.git', 'git@github.com:acme/widget.app',
+                        'https://github.com/acme/widget.app.git', 'https://github.com/acme/widget.app',
+                        'https://github.com/Acme/Widget.app/', 'ssh://git@github.com/acme/widget.app.git',
+                        'ssh://git@github.com:22/acme/widget.app.git'):
+            with self.subTest(address=address):
+                self.assertEqual(self.merge_from(address, 'gh pr merge 5 --squash'), 'allow')
+                self.assertEqual(self.merge_from(address, 'gh pr merge 5 -R acme/widget.app'), 'allow')
+                self.assertEqual(self.merge_from(address, 'gh api -X PUT repos/acme/widget.app/pulls/5/merge'), 'allow')
+                self.assertEqual(self.merge_from(address, 'gh pr create --fill && gh pr merge --squash'), 'allow')
+                self.assertEqual(self.merge_from(address, 'gh pr merge 6 --squash'), 'ask')
+                self.assertEqual(self.merge_from(address, 'gh pr merge 5 -R acme/widget'), 'ask')
+        for address in ('git@github.com:acme/w.git', 'git@github.com:acme/widget.git',
+                        'git@github.com:acme/widget.app.old.git', 'git@github.com:my-acme/widget.app.git',
+                        'https://github.com/widget.app', '/srv/git/widget.app.git', ''):
+            with self.subTest(address=address):
+                self.assertEqual(self.merge_from(address, 'gh pr merge 5 --squash'), 'ask')
+
     def test_hanging_base_read_asks(self) -> None:
         self.apply_setup('push-feature')
         self.install_gh()
