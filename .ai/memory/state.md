@@ -37,6 +37,7 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 - [Production scope for the git rails](../adr/0058-production-scoped-git-rails.md) | completed: 2026-12-25 | note: Opt-in local setting; strict checks follow production, other repositories are unchanged.
 - [Everyday commands in the production scope](../adr/0058-production-scoped-git-rails.md) | completed: 2026-12-25 | note: Commands whose effect the hook can read no longer ask or deny; production checks are unchanged.
+- [Commit entries in checkpoint records](../adr/0061-checkpoint-commit-entries.md) | completed: 2026-12-25 | note: The checkpoint helper reads revisions with summaries, refuses unusable messages before publication and resumes older journals.
 - [Explicit items instead of shell loops](../adr/0059-explicit-items-instead-of-loops.md) | completed: 2026-12-25 | note: Always-loaded instructions forbid loops for repeating commands; the hook advice says to name every item.
 
 - [Git task numbers](../adr/0057-task-unknown-git-task-numbers.md) | completed: 2026-12-24 | note: Optional in branch names, commits and pull requests.
