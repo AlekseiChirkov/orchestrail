@@ -3,10 +3,12 @@
 
 from pathlib import Path
 import hashlib
+import importlib.util
 import json
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from typing import Any
 import unittest
 from unittest import mock
 
@@ -16,6 +18,13 @@ from delivery_state import Blocked, Lease, bind, child_snapshot, resume, reviewe
 ORIGIN = "https://github.com/example/delivery.git"
 SPEC = ".ai/specs/change.md"
 OTHER = ".ai/specs/other.md"
+
+LOCKS_SPEC = importlib.util.spec_from_file_location(
+    "lock_fixture", Path(__file__).with_name("check-delivery-locks.py"),
+)
+assert LOCKS_SPEC is not None and LOCKS_SPEC.loader is not None
+LOCKS = importlib.util.module_from_spec(LOCKS_SPEC)
+LOCKS_SPEC.loader.exec_module(LOCKS)
 
 
 class DeliveryStateTests(unittest.TestCase):
@@ -979,6 +988,205 @@ class RecoveryLeaseTests(unittest.TestCase):
             self.assertTrue(lease.provider_pending(operation))
             self.assertTrue(lease.provider_pending(other))
         self.assertEqual(path.read_bytes(), durable)
+
+
+
+class RecordOverlapTests(LOCKS.EarlierCodeFixture):
+    """What an unresolved or unreadable record of one delivery stops, between real sessions."""
+
+    def policy(self) -> dict[str, Any]:
+        return {"repository": "example/delivery", "repository_id": 12, "target": "dev", "target_tip": self.tip,
+                "allow_merge_commit": True, "linear_history": False, "strict_up_to_date": False,
+                "auto_delete_heads": False}
+
+    def ask(self, process: subprocess.Popen[str], action: str, **request: Any) -> Any:
+        process.stdin.write(json.dumps({"action": action, **request}) + "\n")
+        process.stdin.flush()
+        reply = json.loads(process.stdout.readline())
+        self.assertTrue(reply["ok"], reply)
+        return reply["result"]
+
+    def develop(self, process: subprocess.Popen[str], root: Path, spec: str) -> None:
+        """Take an open session from its start to active development."""
+        digest = hashlib.sha256((root / spec).read_bytes()).hexdigest()
+        self.ask(process, "check-policy", target_tip=self.tip, policy=self.policy())
+        self.ask(process, "begin-draft")
+        self.ask(process, "accept-draft", report={
+            "spec": spec, "verdict": "READY FOR DEVELOPMENT", "original_digest": digest,
+            "reviewed_digest": digest, "review_evidence": "independent review receipt"})
+        self.ask(process, "begin-development")
+
+    def record(self, root: Path, spec: str, stage: str, *, pending: bool = True,
+               effect: dict[str, Any] | None = None) -> Path:
+        """Let the earlier code write one record, which it refuses to do beside an open one."""
+        aside = {path: path.with_suffix(".aside") for path in self.records.glob("*.json")}
+        for path, hidden in aside.items():
+            path.rename(hidden)
+        archived = LOCKS.archived_name(spec)
+        request = {"root": str(root), "spec": spec, "origin": ORIGIN, "tip": self.tip, "stage": stage,
+                   "pending": pending, "intent": {}, "effect": effect, "archive": [spec, archived, archived]}
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", LOCKS.RECORDING, str(self.earlier.parent), json.dumps(request)],
+            text=True, capture_output=True, timeout=LOCKS.LIMIT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for path, hidden in aside.items():
+            hidden.rename(path)
+        path = self.records / f"{result.stdout.strip()}.json"
+        record = json.loads(path.read_bytes())
+        self.assertEqual((record["stage"], record["intent"] is not None, bool(record["pending_provider_effects"])),
+                         (stage, pending, effect is not None))
+        return path
+
+    def rejected(self, arguments: list[str]) -> str:
+        status, replies = self.run_session(arguments)
+        self.assertEqual((status, len(replies), replies[0]["ok"]), (1, 1, False), replies)
+        return replies[0]["error"]
+
+    def test_a_killed_development_leaves_other_specifications_free_and_resumes_where_it_stopped(self) -> None:
+        with self.open_session(self.delivery(self.main)) as first:
+            self.develop(first, self.main, SPEC)
+            first.kill()
+            first.wait(timeout=LOCKS.LIMIT)
+        path, = self.records.glob("*.json")
+        before = path.read_bytes()
+        with self.open_session(self.delivery(self.linked, OTHER)) as second:
+            self.develop(second, self.linked, OTHER)
+            with self.open_session(self.delivery(self.main, SPEC, "--resume")) as resumed:
+                status = self.ask(resumed, "status")
+                self.assertEqual((status["stage"], status["root"]), ("development", str(self.main)))
+                self.assertEqual(status["intent"], json.loads(before)["intent"])
+                self.ask(resumed, "begin-development")
+            self.assertEqual(self.ask(second, "status")["stage"], "development")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_an_unresolved_operation_leaves_other_work_in_other_checkouts_free(self) -> None:
+        path = self.record(self.main, SPEC, "draft")
+        before = path.read_bytes()
+        for label, arguments in {
+            "a writer without a specification": self.standalone(self.linked),
+            "a writer for another specification": self.standalone(self.linked, "--spec", OTHER),
+            "a new delivery": self.delivery(self.linked, OTHER),
+            "a resumed delivery": self.delivery(self.linked, OTHER, "--resume"),
+        }.items():
+            with self.subTest(session=label):
+                self.opens(arguments)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_two_deliveries_with_open_operations_resume_together(self) -> None:
+        paths = [self.record(self.main, SPEC, "development"), self.record(self.linked, OTHER, "draft")]
+        before = [path.read_bytes() for path in paths]
+        with (self.open_session(self.delivery(self.main, SPEC, "--resume")) as first,
+              self.open_session(self.delivery(self.linked, OTHER, "--resume")) as second):
+            self.assertEqual([self.ask(process, "status")["identity"]["spec"] for process in (first, second)],
+                             [SPEC, OTHER])
+        self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_an_unresolved_operation_admits_only_its_own_delivery_there(self) -> None:
+        path = self.record(self.main, SPEC, "draft")
+        foreign = self.record(self.main, OTHER, "draft")
+        parked = foreign.with_suffix(".aside")
+        foreign.rename(parked)
+        before = path.read_bytes()
+        for label, arguments in {
+            "another delivery in its checkout": self.delivery(self.main, OTHER),
+            "a writer in its checkout": self.standalone(self.main),
+            "its specification in another checkout": self.delivery(self.linked),
+            "its specification under another run": self.delivery(self.linked, SPEC, "--run", "second"),
+            "a writer for its specification": self.standalone(self.linked, "--spec", SPEC),
+            "a writer for its archived name": self.standalone(self.linked, "--spec", LOCKS.ARCHIVED),
+        }.items():
+            with self.subTest(session=label):
+                self.rejected(arguments)
+        self.assertEqual([item.name for item in self.records.glob("*.json")], [path.name])
+        self.opens(self.delivery(self.main, SPEC, "--resume"))
+        self.opens(self.delivery(self.main, SPEC, "--recover", path.stem))
+        parked.rename(foreign)
+        self.assertIn(SPEC, self.rejected(self.delivery(self.main, OTHER, "--resume")))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_an_unreadable_record_stops_only_new_deliveries(self) -> None:
+        self.records.mkdir(mode=0o700)
+        broken = self.records / ("e" * 64 + ".json")
+        misplaced = {"schema_version": 1, "stage": "draft", "receipts": [], "intent": None, "root": str(self.spare),
+                     "identity": {"origin": "example/delivery", "repository_id": 12, "spec": ".ai/specs/third.md",
+                                  "base": "dev"}}
+        kinds = {
+            "a link without a target": lambda: broken.symlink_to(self.base / "missing"),
+            "an identity of another file": lambda: broken.write_text(json.dumps(misplaced)),
+            "damaged text": lambda: broken.write_text("{not json"),
+        }
+        with self.open_session(self.delivery(self.main)) as running:
+            known = {*self.records.glob("*.json"), broken}
+            for label, damage in kinds.items():
+                with self.subTest(record=label):
+                    broken.unlink(missing_ok=True)
+                    damage()
+                    status, replies = self.run_session(self.delivery(self.linked, OTHER))
+                    created = set(self.records.glob("*.json")) - known
+                    for path in created:
+                        path.unlink()
+                    self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                    self.assertIn(broken.name, replies[0]["error"])
+                    self.assertEqual(created, set())
+            self.develop(running, self.main, SPEC)
+            running.kill()
+            running.wait(timeout=LOCKS.LIMIT)
+        for label, arguments in {
+            "the interrupted delivery": self.delivery(self.main, SPEC, "--resume"),
+            "a standalone writer": self.standalone(self.linked),
+        }.items():
+            with self.subTest(session=label):
+                self.opens(arguments)
+        self.assertEqual(broken.read_text(), "{not json")
+
+    def test_a_delivery_whose_own_record_is_unreadable_is_not_resumed(self) -> None:
+        path = self.record(self.main, SPEC, "development")
+        path.write_text("{not json")
+        for label, arguments in {
+            "resume": self.delivery(self.main, SPEC, "--resume"), "start": self.delivery(self.main),
+            "recovery": self.delivery(self.main, SPEC, "--recover", path.stem),
+        }.items():
+            with self.subTest(session=label):
+                self.assertIn(path.name, self.rejected(arguments))
+        self.assertEqual(path.read_text(), "{not json")
+
+    def test_records_of_the_earlier_version_resume_at_every_stage_beside_each_other(self) -> None:
+        stages = ("draft", "development", "integration", "finalization", "closure")
+        effect = {"stage": "integration", "action": "merge", "number": 5, "branch": "feature/change", "target": "dev"}
+        cases = [(stage, pending) for stage in stages for pending in (False, True)] + [("complete", False)]
+        written = {}
+        for stage, pending in cases:
+            name = f"{stage}-{'open' if pending else 'settled'}"
+            root, spec = self.worktree(name), f".ai/specs/{name}.md"
+            (root / spec).write_bytes((root / SPEC).read_bytes())
+            path = self.record(root, spec, stage, pending=pending,
+                               effect=effect if pending and stage == "integration" else None)
+            written[path] = root, spec, path.read_bytes()
+
+        status, replies = self.run_session(["--inspect", "--root", str(self.main)], lines='{"action":"blockers"}\n')
+        self.assertEqual((status, replies[1]["ok"]), (0, True), replies)
+        self.assertEqual({row["record"] for row in replies[1]["result"]},
+                         {path.name for path, (_, spec, _) in written.items() if spec.endswith("-open.md")})
+        for path, (root, spec, before) in written.items():
+            with self.subTest(record=Path(spec).stem):
+                status, replies = self.run_session(self.delivery(root, spec, "--resume"), lines='{"action":"status"}\n')
+                self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
+                record = json.loads(before)
+                self.assertEqual({name: replies[1]["result"][name] for name in ("root", "stage", "intent", "receipts")},
+                                 {name: record[name] for name in ("root", "stage", "intent", "receipts")})
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_a_pending_merge_leaves_the_development_of_another_specification_free(self) -> None:
+        path = self.record(self.main, SPEC, "integration", effect={
+            "stage": "integration", "action": "merge", "number": 5, "branch": "feature/change", "target": "dev"})
+        before = path.read_bytes()
+        with self.open_session(self.delivery(self.linked, OTHER)) as session:
+            self.develop(session, self.linked, OTHER)
+            (self.linked / "product").write_text("developed\n")
+            self.git(self.linked, "add", "--", "product")
+            self.git(self.linked, "commit", "-qm", "Develop the other specification")
+            self.assertEqual(self.ask(session, "status")["stage"], "development")
+        self.assertEqual(path.read_bytes(), before)
 
 
 if __name__ == "__main__":

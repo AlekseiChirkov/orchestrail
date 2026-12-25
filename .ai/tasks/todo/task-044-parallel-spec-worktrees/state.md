@@ -122,15 +122,21 @@ T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execu
   commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c, 7ab3a5d01ba8902df348cd246b94f874325676f8, 68940fca5195bdb9aec070d3a7a462890d29177d, a8d45ae3b0d09a880120c78d6da285b6e443698c, 5ef37d0f3193c38f99cbb23f74b76b8278b18492, 8c1d4b480639849d2269c72a8ac8ce62d6a8fd4b
   pr: none
 
-T-02 | Overlap rules for unresolved records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
-  target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py
+T-02 | Overlap rules for unresolved records | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — 18 failing tests written (integration)
+  target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py, scripts/check-delivery-locks.py
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: compare specification identity by directory entry, not by text — an old record under another spelling, without an open intent, does not refuse a new delivery for the same file (Lease.__enter__, Checkpoints.continuation)
+         tdd: integration — 18 tests, AC coverage 5/5; 2 more tests pin refusals that must stay
+         tdd: red digest — AC-08 → test_a_killed_development_leaves_other_specifications_free_and_resumes_where_it_stopped, test_an_unresolved_operation_leaves_other_work_in_other_checkouts_free, test_two_deliveries_with_open_operations_resume_together; AC-10 → test_an_unreadable_record_stops_only_new_deliveries, test_an_unreadable_record_refuses_a_merge_and_is_named, test_an_unreadable_record_blocks_the_continuation_and_is_named; AC-27 → test_records_of_the_earlier_version_resume_at_every_stage_beside_each_other; AC-36 → test_a_draft_and_its_development_continue_after_the_base_advances; AC-09 → test_a_pending_merge_leaves_the_development_of_another_specification_free, test_a_pending_merge_refuses_a_merge_into_the_same_base_until_it_is_settled, test_a_pending_effect_refuses_publication_of_the_same_pull_request_or_branch, test_a_pending_effect_refuses_a_closure_branch_of_the_same_name, test_an_unresolved_record_of_another_checkout_is_listed_and_does_not_stop_the_continuation; edge: diverged base → test_a_base_without_the_starting_tip_stops_an_open_draft_and_names_both_tips, test_a_base_without_the_starting_tip_stops_the_start_of_development, test_a_base_without_the_starting_tip_stops_a_resumed_draft_and_development; edge: spelling → test_a_record_without_an_open_operation_refuses_a_new_delivery_for_the_file, test_a_recovery_does_not_continue_with_a_file_that_another_record_owns
+         tdd: pins outside RED — test_an_unresolved_operation_admits_only_its_own_delivery_there, test_a_delivery_whose_own_record_is_unreadable_is_not_resumed pass before the change
+         tdd: test amended — check-delivery-handoffs.py test_live_session_holds_the_lease_between_commands — the refused base is now one that does not contain the starting tip, because a descendant base is admitted (REQ-59)
+         tdd: fixtures extended — the recorder in check-delivery-locks.py also reaches the closure stage and can leave a provider effect; plant in check-delivery-handoffs.py accepts record fields
+         evidence gap — output capture unavailable, ORCHESTRAIL_HOME is unset
   branch: feat/record-overlap
   base_branch: feat/session-locks
   base_commit: a47d08b383bbaf65e181c068729ca8e3f9f86af3
-  commits: none
+  commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a
   pr: none
 
 T-03 | Worktree provisioning and environment | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

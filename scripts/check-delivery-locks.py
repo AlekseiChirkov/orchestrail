@@ -478,11 +478,13 @@ root = Path(request["root"])
 binding = bind(root, request["spec"], "dev", request["origin"], request["tip"], repository_id=12)
 draft = {"spec": binding.spec, "original_digest": binding.original_digest, "original_blob": binding.original_blob}
 with Lease(binding) as lease:
-    for stage in ("draft", "development", "integration", "finalization"):
+    for stage in ("draft", "development", "integration", "finalization", "closure"):
         if stage == request["stage"] and not request["pending"]:
             break
         lease.begin(stage, draft if stage == "draft" else {"operation": stage, **request["intent"]})
         if stage == request["stage"]:
+            if request.get("effect"):
+                lease.provider_pending(request["effect"], True)
             break
         current = None
         if stage == "finalization":
@@ -666,6 +668,37 @@ class RecordedSpellingTests(EarlierCodeFixture):
                 self.assertIn("unresolved operation", replies[0]["error"])
         self.assertEqual([item.name for item in self.records.glob("*.json")], [path.name])
         self.assertEqual(path.read_bytes(), before)
+
+    def test_a_record_without_an_open_operation_refuses_a_new_delivery_for_the_file(self) -> None:
+        path = self.record("development")
+        before = path.read_bytes()
+        for root in (self.main, self.linked):
+            with self.subTest(worktree=root.name):
+                status, replies = self.run_session(self.delivery(root, self.ENTRY))
+                created = [item for item in self.records.glob("*.json") if item != path]
+                for item in created:
+                    item.unlink()
+                self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                self.assertIn("already belongs", replies[0]["error"])
+                self.assertEqual(created, [])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_recovery_does_not_continue_with_a_file_that_another_record_owns(self) -> None:
+        self.record("development")
+        other = bind(self.linked, OTHER, "dev", ORIGIN, self.tip, repository_id=12)
+        with Lease(other) as lease:
+            lease.begin("draft", {"operation": "draft"})
+            body = record_digest(lease.read())
+        reason = "replaced by another run"
+        request = {"action": "abandon", "evidence": {"references": [], "gaps": []},
+                   "authorization": {"action": "abandon", "record": other.key, "record_digest": body, "reason": reason},
+                   "confirmation": {"action": "abandon", "record_digest": body, "reason": reason}}
+        status, replies = self.run_session(self.delivery(self.linked, self.ENTRY, "--recover", other.key),
+                                           lines=json.dumps(request) + "\n")
+        self.assertEqual((status, replies[-1]["ok"]), (0, True), replies)
+        continuation = replies[-1]["result"]["continuation"]
+        self.assertEqual(continuation["status"], "blocked", continuation)
+        self.assertIn("already belongs", continuation["reason"])
 
 
 class RecordedDecomposedNameTests(RecordedSpellingTests):
