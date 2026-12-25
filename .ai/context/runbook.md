@@ -24,6 +24,11 @@ Notes:
   manual export.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
+- `python3 scripts/delivery-session.py --provision --root <checkout> --spec <path> --base <branch>`
+  creates, adopts or returns the worktree of a specification. The optional key
+  `setup: <command>` in this section names the command that prepares a new worktree; this
+  repository configures none. Run `python3 scripts/check-delivery-workspace.py` for the focused
+  tests.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable

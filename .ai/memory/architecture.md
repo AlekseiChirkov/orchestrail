@@ -602,6 +602,41 @@ index builds. `SessionLease`, `Lease` and `RecoveryLease` in `scripts/delivery_s
 hold the session locks. `SessionLocks.ledger` adds a short exclusive lock around one
 request that reads and replaces a dispatch ledger; a busy ledger stops the request.
 
+The lock identity also covers tasks: `.ai/tasks/todo/<name>` and `.ai/tasks/completed/<name>`
+are one specification, named by the todo path. A start that has yet to choose its worktree
+opens `SessionLocks` with `own_checkouts=False` and names the worktree later with
+`own_worktree`. `SessionLocks.allocation` holds `allocation.lock` for one short step and waits
+at most 30 seconds (`allocation-busy`). A multi-repository run opens a standalone session at
+the project root with one `--repo <directory>` per participating repository. `ProjectLease`
+then holds the gate and worktree lock of each repository, and one specification lock under
+`${XDG_STATE_HOME:-$HOME/.local/state}/orchestrail/locks/`, keyed by the project root and the
+specification. The local branch of the base plays no part in a start; only the fetched origin
+reference and the live tip are compared.
+
+### Specification worktrees
+
+`scripts/delivery_workspace.py` owns the worktree of a specification.
+`scripts/delivery-session.py --provision --root --spec --base [--recreate PATH]` returns the
+recorded worktree, adopts a suitable linked worktree, or creates
+`<main checkout>/.worktrees/<stem>` on the branch `spec/<stem>` from the fetched base. The
+record `<git-common-dir>/orchestrail-worktrees/<sha256 of the specification>.json` is the only
+authority; its writer holds the specification lock. It is `intended` before Git creates the
+worktree and `ready` after a check of path, branch and tip, so a repeated start completes a
+killed one only when all three match. The main checkout keeps its branch, HEAD, index and
+files; the shared writes are Git's worktree and reference data, the record, lock files and the
+line `/.worktrees/` in `info/exclude`. No Git operation is forced.
+
+The reply names ignored environment files that the worktree lacks, without reading them, and
+the `setup:` command of the runbook in that worktree. `record-setup` stores its result, and
+`begin-development` is refused while the last result is a failure. A new delivery in a worktree
+that waits with a drafted specification first fast-forwards its home branch to the live base,
+or stops with `workspace-diverged`. `--recreate` adds a missing worktree again only at the
+recorded path that the owner names, and refuses a detached or locked registration. Delivery
+records name the workspace record in an optional `workspace` field and copy nothing from it; a
+delivery stops when that record is missing, ended or names another checkout.
+`scripts/delivery_state.py` loads the module only when a delivery opens, and it is one of the
+deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its tests.
+
 ### Delivery recovery and abandonment
 
 A record left with an intent or a pending provider effect blocks only the work it overlaps
@@ -613,7 +648,10 @@ same pull request or branch and, unless it is a retarget, merges into the same b
 record of a specification that is not abandoned stops a second delivery of it.
 `same_specification` in `scripts/delivery_locks.py` compares directory entries; when a
 checkout or file is gone, spellings that some volumes treat as equal count as one
-specification. An unreadable record stops new deliveries, merges and `continuation`, and is
+specification. A new record holds an optional `checkout` field, the checkout's Git directory
+below the common directory, so a moved checkout still matches its record. For an earlier record
+whose path is gone, Git's own worktree entries decide; without proof of another checkout the
+record stops the session, and the refusal names the record and the missing path. An unreadable record stops new deliveries, merges and `continuation`, and is
 named; other sessions continue. The check and the stored effect are separate steps, so two
 simultaneous requests can both pass. Draft and development continue when the live base
 descends from the recorded starting tip. `WriterLease` still refuses on every unresolved

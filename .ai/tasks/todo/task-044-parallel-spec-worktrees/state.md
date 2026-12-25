@@ -156,9 +156,9 @@ T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execu
   commits: d082218c74b9f8f043d6e90b7ee8f09a744c5b0a, d68840a20c724bee34052e9ed2e059e8b0a9720e, 23e11f4c57c6d0129acc669b0f05a92f3222cc93, e60e433a1fc2e8a018130e36e7fc49dd751cb332
   pr: none
 
-T-03 | Worktree provisioning and environment | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 52 failing tests written (integration)
-  target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md
+T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — a run creates, adopts, resumes or re-creates the worktree of its specification without changing the main checkout
+  target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
          tdd: integration — 52 tests, AC coverage 10/10
@@ -166,10 +166,17 @@ T-03 | Worktree provisioning and environment | atomic-tests: red | atomic-execut
          evidence gap — output capture unavailable, ORCHESTRAIL_HOME is unset; full file: 52 run, 80 failures with subtests, no errors
          decided by the coordinator — a multi-repository session repeats --repo <directory>; the provisioning reply has a setup field with command, command_sha256 and required, or null; both are recorded in contract C-1
          before the test commit the coordinator moved one digest out of an f-string expression, because Python 3.11 cannot parse a backslash there; no assertion changed; continuation context-packet: implementer successor none — no-packet
+         tdd: green — check-delivery-workspace.py 52 of 52, the committed file is unchanged; check-delivery-state.py 66 of 66, check-delivery-handoffs.py 70 of 70, check-delivery-locks.py 73 run, 1 skipped by the volume probe; full validator exit 0, 2 skipped
+         tdd: test amended — check-delivery-handoffs.py test_an_unresolved_record_of_another_checkout_is_listed_and_does_not_stop_the_continuation — its planted record now has the checkout name of another worktree; without it the record could belong to the current checkout at an earlier path and has to stop the session; every assertion is unchanged
+         evidence gap — output capture unavailable, so no green output digest; Python 3.11 syntax checked only with ast.parse(feature_version), run with 3.13
+         a base fetch is tried up to 4 times, because Git refuses one of two simultaneous updates of the origin reference
+         known limit — a start killed while Git still writes the files of the new worktree leaves an incomplete one; the repeated start refuses it and names the path
+         check-delivery-workflows.py fails 1 of 17 tests and check-context-tiering.py has 358 failures and 1 error, the counts recorded before this change; the full check-run-tests.py needs Linux and was not run, its 5 definition tests pass
+         architecture: worktree section, session locks and moved checkouts applied; context-packet: validator none — unavailable
   branch: feat/spec-worktrees
   base_branch: feat/record-overlap
   base_commit: fb0a1c219d3090eb55dc4b7fc5335897a030032f
-  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0
+  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955
   pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
