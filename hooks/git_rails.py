@@ -587,6 +587,7 @@ class Simple:
     opaque: bool = False
     hidden: list[str] = field(default_factory=list)
     outputs: list[Output] = field(default_factory=list)
+    sets: bool = False
 
 
 @dataclass(frozen=True)
@@ -828,6 +829,7 @@ class Parser:
         if self.peek() in ('', '\n', ';', '&', '|', '(', ')', '<', '>'):
             raise ParseError('missing redirection target')
         word, raw = self.read_word(node)
+        node.sets |= SETTING_EXPANSION.search(raw) is not None
         node.redirects += 1
         if writes_file(operator, word):
             node.writes = True
@@ -856,6 +858,7 @@ class Parser:
             if document.position is not None and document.position == document.owner.inputs:
                 document.owner.stdin, document.owner.stdin_kind = Word(body, dynamic), 'heredoc'
             if not document.quoted:
+                document.owner.sets |= SETTING_EXPANSION.search(body) is not None
                 self.scan_expansions(document.owner, body)
 
     def read_heredoc_body(self: Parser, document: PendingHeredoc) -> str:
@@ -1161,7 +1164,26 @@ TOP_LEVEL_TEXT = re.compile(r'"?\$\(git rev-parse --show-toplevel\)"?')
 VARIABLE_TEXT = re.compile(r'"?\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})"?')
 # Builtins that may give a variable another value.
 SETTING_BUILTINS = frozenset({'read', 'mapfile', 'readarray', 'unset', 'eval', 'source', '.', 'getopts', 'let',
-                              'printf', 'export', 'declare', 'typeset', 'readonly', 'local', 'for', 'select'})
+                              'printf', 'export', 'declare', 'typeset', 'readonly', 'local', 'builtin', 'wait',
+                              'trap', 'alias', 'enable', 'set', 'integer', 'float', 'vared', 'zparseopts'})
+# Statements after which a plain assignment may do more than store its value.
+ALTERING_BUILTINS = frozenset({'eval', 'builtin', 'trap', 'alias', 'enable', 'integer', 'float'})
+# An expansion that can assign: ${NAME:=value} and arithmetic.
+SETTING_EXPANSION = re.compile(r'\$\{[^}]*=|\$\(\(|\$\[|\$\{[\s|]')
+ARRAY_ELEMENT = re.compile(r'[A-Za-z_]\w*\[')
+# Variables the shell itself changes.
+SHELL_VARIABLES = re.compile(r'(OLD)?PWD|_|REPLY|RANDOM|SRANDOM|SECONDS|LINENO|DIRSTACK|OPT(ARG|IND)|PIPESTATUS|'
+                             r'status|path|(BASH|EPOCH|FUNC|HIST|COMP|MAP|ZSH)\w*')
+
+
+def alters_names(words: Sequence[Word]) -> bool:
+    """Whether a statement gives names attributes, such as a reference to another variable, or may
+    do so in text it runs."""
+    name = words[0].text
+    if name in ALTERING_BUILTINS:
+        return True
+    return name in EXPORTING_BUILTINS and any(word.dynamic and not ASSIGNMENT.match(word.text)
+                                              or re.match(r'[-+].*[^-+gprx]', word.text) for word in words[1:])
 
 
 @dataclass(frozen=True)
@@ -1199,6 +1221,7 @@ class Scope:
     names: tuple[str, ...] = ()
     values: tuple[Word, ...] = ()
     known: dict[str, KnownValue] = field(default_factory=dict)
+    altered: bool = False
 
     def copy(self: Scope) -> Scope:
         return replace(self, stack=list(self.stack), known=dict(self.known))
@@ -1304,12 +1327,19 @@ class Walker:
             for element in pipeline.elements:
                 if isolated or pipeline.negated:
                     self.new_chain()
-                self.walk_node(element, scope.copy() if isolated else scope)
+                inner = scope.copy() if isolated else scope
+                self.walk_node(element, inner)
+                if inner.known != scope.known or inner.altered != scope.altered:
+                    scope.known.clear()  # some shells run the last part of a pipeline themselves
             if isolated or pipeline.negated:
                 self.chain = chain
         self.optional, self.firm = optional, firm
 
     def walk_node(self: Walker, node: Simple | Group, scope: Scope) -> None:
+        words = [node.redirections] if isinstance(node, Group) else [node]
+        if any(item.sets for item in words) or isinstance(node, Simple) and any(
+                SETTING_EXPANSION.search(word.text) for word in (*node.words, *node.assignments)):
+            scope.known.clear()
         if isinstance(node, Group):
             self.walk_nested(node.redirections, scope)
             if node.redirections.writes:
@@ -1370,7 +1400,9 @@ class Walker:
         """Keep a variable whose value the hook can read, and forget any other assignment."""
         name, _, value = word.text.partition('=')
         scope.known.pop(name.removesuffix('+'), None)
-        if not word.dynamic or scope.directory is None or scope.unsure or self.optional:
+        if not word.dynamic or scope.directory is None or scope.unsure or self.optional or scope.altered:
+            return
+        if SHELL_VARIABLES.fullmatch(name):
             return
         chain = None if self.firm else self.chain
         # An assignment never splits its value, so an unquoted one counts as quoted.
@@ -1407,10 +1439,14 @@ class Walker:
         for word in environment:
             self.anchor_values(word, scope)
         if not words:
+            if node.redirects:  # exec without a program redirects every later command
+                self.step([Word('exec')], environment, scope, node)
             return
         self.step(words, environment, scope, node)
-        if words[0].text in SETTING_BUILTINS:
+        name = words[0].text
+        if words[0].dynamic or name in SETTING_BUILTINS | RESERVED_WORDS or ARRAY_ELEMENT.match(name):
             scope.known.clear()
+        scope.altered |= alters_names(words)
         if words[0].dynamic:
             self.opaque(scope)
             return
@@ -1453,6 +1489,7 @@ class Walker:
         arguments = command.words[1:]
         if exact_command_string(arguments):
             inner = scope.copy()
+            inner.known.clear()  # a child shell sees only exported variables
             note_names([assignment_name(word) for word in command.environment], inner)
             depth = child_depth(command.node.depth)
             parser = LooseParser if self.loose else Parser
@@ -2777,9 +2814,11 @@ def names_commit(name: str, invocation: Invocation, context: Context) -> bool:
     return found.returncode == 0
 
 
-def tag_destinations(specs: Sequence[Refspec], invocation: Invocation, context: Context) -> frozenset[str] | None:
+def tag_destinations(specs: Sequence[Refspec], forced: bool, invocation: Invocation,
+                     context: Context) -> frozenset[str] | None:
     """In a project with a production scope, short destinations given beside a source that name a
-    known tag and no known branch: git updates that tag on the remote."""
+    known tag and no known branch: git updates that tag on the remote. After an earlier part a
+    forced push may also move a tag the hook does not know."""
     names = sorted({spec.destination for spec in specs if spec.source and spec.source != spec.destination
                     and spec.destination and not spec.destination.startswith('refs/')})
     if not names or not scoped(invocation, context):
@@ -2789,8 +2828,9 @@ def tag_destinations(specs: Sequence[Refspec], invocation: Invocation, context: 
         return None
     refs = set(result.stdout.split('\n'))
     tracked = {ref.split('/', 3)[3] for ref in refs if ref.startswith('refs/remotes/') and ref.count('/') > 2}
-    return frozenset(name for name in names if TAG_PREFIX + name in refs and BRANCH_PREFIX + name not in refs
-                     and name not in tracked)
+    possible = {spec.destination for spec in specs if invocation.follows and (forced or spec.forced)}
+    return frozenset(name for name in names if (TAG_PREFIX + name in refs or name in possible)
+                     and BRANCH_PREFIX + name not in refs and name not in (*tracked, *invocation.branches))
 
 
 def qualified(spec: Refspec, tags: frozenset[str], targets: frozenset[str] = frozenset()) -> Refspec:
@@ -2812,7 +2852,8 @@ def push_plan(parsed: ParsedOptions, invocation: Invocation, context: Context) -
         return None
     specs = requested_refspecs(parsed, state)
     tags = None if specs is None else tag_only_sources(specs, invocation, context)
-    targets = None if specs is None else tag_destinations(specs, invocation, context)
+    forced = any(parsed.last(key) not in (None, False) for key in ('force', 'force-with-lease'))
+    targets = None if specs is None else tag_destinations(specs, forced, invocation, context)
     if specs is None or tags is None or targets is None:
         return None
     bulk = config_true(setting(state, 'push.followtags')) or config_true(setting(state, f'remote.{remote}.mirror'))
@@ -4276,7 +4317,8 @@ def takes_own_upstream(parsed: ParsedOptions, invocation: Invocation, context: C
     """In a project with a production scope, whether a pull only brings a branch what its own
     upstream already holds and rewrites no published commit."""
     scope = production_scope(invocation.directory, context.environ)
-    state = None if scope is None or state_changed(invocation) else read_push_state(invocation, context)
+    changed = state_changed(invocation) or CHANGED_UPSTREAM in invocation.changed
+    state = None if scope is None or changed else read_push_state(invocation, context)
     if scope is None or state is None:
         return False
     branch = current_branch(invocation, context)
@@ -4634,7 +4676,7 @@ def reading_git(subcommand: str, texts: Sequence[str]) -> bool:
     if subcommand in READ_ONLY_GIT_SUBCOMMANDS or subcommand == 'ls-remote':
         return True
     if subcommand == 'fetch':
-        return not any(':' in text or text.startswith('--upload-pack') for text in texts)
+        return not any(':' in text or text.startswith(('--upload-pack', '--set-u')) for text in texts)
     if subcommand == 'branch':
         parsed = parse_options(texts, BRANCH_OPTIONS)
         writes = parsed.error or any(parsed.last(key) not in (None, False) for key in BRANCH_WRITES)
@@ -5104,6 +5146,8 @@ def git_effect(words: Sequence[Word], directory: str, context: Context) -> StepE
         return StepEffect(changed=frozenset({CHANGED_TAGS}))
     if name == 'push':
         return StepEffect(changed=frozenset({CHANGED_UPSTREAM})) if sets_other_upstream(texts) else None
+    if name in ('fetch', 'pull') and any(text.startswith('--set-u') for text in texts):
+        return CONFIG_EFFECT
     moves = name == 'bisect' or name == 'symbolic-ref' and len(operands_of(texts)) > 1
     return StepEffect(UNKNOWN_HEAD, False) if moves or name == 'stash' and texts[:1] == ['branch'] else None
 
@@ -5195,9 +5239,15 @@ class Earlier:
 
 
 # Programs that write nothing by themselves, and those that change only the paths they name.
-STILL_PROGRAMS = DATA_PROGRAMS | {'cd', 'pushd', 'popd', 'true', 'false', ':', 'sleep', 'pwd', 'date', 'basename',
-                                  'dirname', 'cut', 'tr', 'uniq', 'jq', 'set', 'export'}
+STILL_PROGRAMS = DATA_PROGRAMS - {'less', 'more', 'man', 'file'} | {
+    'cd', 'pushd', 'popd', 'true', 'false', ':', 'sleep', 'pwd', 'date', 'basename', 'dirname', 'cut', 'tr', 'jq',
+    'set', 'export'}
 NAMING_PROGRAMS = frozenset({'touch', 'mkdir', 'chmod', 'rm', 'cp', 'mv', 'tee'})
+# Options of these programs that neither name another file nor run a program.
+PLAIN_OPTIONS = {'cp': re.compile(r'-[HLPRafinprvx]+'), 'mv': re.compile(r'-[finv]+'),
+                 'tee': re.compile(r'-[ai]+|--append'), 'rg': re.compile(r'(?!--pre|--hostname-bin)-.*')}
+# Statements after which text shown by a later command may also go elsewhere.
+REDIRECTING_BUILTINS = frozenset({'exec', 'eval', 'source', '.', 'builtin', 'trap', 'alias', 'enable'})
 STILL_GIT = frozenset({'add', 'stage', 'commit', 'push', 'fetch', 'branch', 'tag', 'config', 'rm'})
 SHELL_PATTERN = re.compile(r'[*?\[{~]')
 FILE_ON_DISK = '\x00disk'
@@ -5229,12 +5279,17 @@ class FileTrail:
     def __init__(self: FileTrail) -> None:
         self.written: dict[str, list[str | None]] = {}
         self.untouched = self.no_directories = self.same_commit = True
-        self.pushed = False
+        self.pushed = self.unreadable = False
         self.files: list[str] = []
 
-    def follow(self: FileTrail, step: Step, words: Sequence[Word], sure: bool) -> None:
+    def follow(self: FileTrail, step: Step, words: Sequence[Word], sure: bool, carried: bool) -> None:
+        """``carried`` marks a command behind a runner, which may add names or run it elsewhere."""
         program = base_name(words[0])
-        if program == 'git':
+        self.unreadable |= words[0].dynamic or program in REDIRECTING_BUILTINS
+        if carried:
+            self.pushed |= program == 'git'
+            self.lose()
+        elif program == 'git':
             self.follow_git(words[1:])
         elif words[0].dynamic or not self.is_still(program, words):
             self.lose()
@@ -5249,6 +5304,9 @@ class FileTrail:
             self.write(step, output, shown_text(step, words) if len(step.outputs) == 1 else None, sure)
 
     def is_still(self: FileTrail, program: str, words: Sequence[Word]) -> bool:
+        plain = PLAIN_OPTIONS.get(program)
+        if plain and any(word.text.startswith('-') and not plain.fullmatch(word.text) for word in words[1:]):
+            return False
         if program in NAMING_PROGRAMS:
             return not any(word.dynamic or SHELL_PATTERN.search(word.text) for word in words)
         if program == 'gh':
@@ -5270,7 +5328,8 @@ class FileTrail:
         self.same_commit = False
         self.pushed |= name == 'push'
         starts = name in ('switch', 'checkout') and len(texts) == 2 and texts[0] in ('-c', '-b')
-        if name not in STILL_GIT and not starts:
+        names_file = name == 'config' and any(text.startswith(('-f', '--f')) for text in texts)
+        if names_file or name not in STILL_GIT and not starts:
             self.lose()
 
     def follow_names(self: FileTrail, step: Step, program: str, words: Sequence[Word], operands: Sequence[str],
@@ -5310,6 +5369,8 @@ class FileTrail:
             self.files.append(path)
 
     def texts(self: FileTrail, path: str) -> list[str | None]:
+        if self.unreadable:
+            return [None]
         if path in self.written:
             return self.written[path]
         parents = [known for known, texts in self.written.items() if path.startswith(known + os.sep)]
@@ -5414,8 +5475,10 @@ def earlier_effects(found: Found, location: tuple[str, str], context: Context) -
         start, fed = carried_command(step.words)
         words = step.words[start:] or step.words
         sure = step.chain == found.chain and not step.optional
+        if start:
+            written.lose()
         made = made_paths(step, words, written)
-        written.follow(step, words, sure and not fed)
+        written.follow(step, words, sure and not fed, start > 0)
         directories += made[0]
         files += made[1]
         program = base_name(words[0])
@@ -5704,6 +5767,19 @@ def read_pull(selector: str | None, slug: str | None, invocation: Invocation,
     return pull_branches(read_gh(words, invocation, context), invocation, context)
 
 
+def github_default_branch(invocation: Invocation, context: Context) -> str | None:
+    """The default branch GitHub reports for the repository origin names."""
+    document = read_gh(['repo', 'view', '--json', 'defaultBranchRef,url'], invocation, context)
+    if not isinstance(document, dict):
+        return None
+    default, url = document.get('defaultBranchRef'), document.get('url')
+    name = default.get('name') if isinstance(default, dict) else None
+    if not isinstance(name, str) or not name or not isinstance(url, str):
+        return None
+    answered = '/'.join(urllib.parse.urlsplit(url).path.split('/')[1:3])
+    return name if own_repository(answered, invocation, context) else None
+
+
 def open_pull_bases(head: str, invocation: Invocation, context: Context) -> list[str] | None:
     """The bases of all open pull requests from a branch; None when GitHub gives no clear answer."""
     words = ['pr', 'list', '--head', head, '--state', 'open', '--json', PULL_FIELDS]
@@ -5765,12 +5841,14 @@ def merges_new_pull(selector: str | None, deletes_head: bool, scope: ProductionS
         return False  # gh would look for the branch under its name on the remote
     for pull in invocation.pulls:
         opened = current if pull.head is None else pull.head.removeprefix(BRANCH_PREFIX)
-        base = (pull.base or setting(state, f'branch.{opened}.gh-merge-base')
-                or remote_default_branch('origin', invocation, context))
-        if opened != head or base is None or is_protected(BRANCH_PREFIX + base, scope.branches):
+        base = pull.base or setting(state, f'branch.{opened}.gh-merge-base')
+        # The clone may record an outdated default branch, so GitHub is asked as well.
+        bases = [base] if base else [remote_default_branch('origin', invocation, context),
+                                     github_default_branch(invocation, context)]
+        if opened != head or any(name is None or is_protected(BRANCH_PREFIX + name, scope.branches) for name in bases):
             return False
-    bases = open_pull_bases(head, invocation, context)
-    if bases is None or any(is_protected(BRANCH_PREFIX + base, scope.branches) for base in bases):
+    existing = open_pull_bases(head, invocation, context)
+    if existing is None or any(is_protected(BRANCH_PREFIX + base, scope.branches) for base in existing):
         return False
     return not deletes_head or own_branch(BRANCH_PREFIX + head, invocation, context, 'origin')
 

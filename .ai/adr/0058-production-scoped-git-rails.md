@@ -108,14 +108,16 @@ requests by itself is not followed. The capability record lists the residual ris
 A result that depends on something the command itself may change is not guessed: after a pull
 request is opened, reopened, closed or merged, only a merge by number passes; a pushed name that is
 no known branch counts as a possible tag after any earlier part, unless it is an ancestor
-expression, a commit id or a remote-tracking branch with an explicit destination; and a missing
+expression, a commit id or a remote-tracking branch with an explicit destination; a forced push to
+a destination that is no known branch keeps the question about a tag; and a missing
 path is staged only when its name or the command that makes it shows that it is a file: a
 redirection, `tee`, or a copy or move of one file to a path no directory occupies. A program that
 runs after the file is written ends that knowledge.
 
 A pull request opened by the same command is merged by branch only when the base it gets and the
 base of every pull request already open for that branch are outside production. That base is the
-literal `--base`, the recorded merge base of the branch, or the default branch of `origin`.
+literal `--base`, the recorded merge base of the branch, or the default branch. The clone may record
+an outdated default branch, so both its record and the answer from GitHub must be outside production.
 
 A pull that brings a production branch only its own upstream passes, because it adds nothing the
 remote branch does not hold; a rebase passes only over commits that no remote has. When the

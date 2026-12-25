@@ -1815,6 +1815,14 @@ class PushFixture(RailsFixture):
         self.setup_push_feature()
         self.git(self.project, 'remote', 'set-head', 'origin', 'develop')
 
+    def setup_push_silent_default(self) -> None:
+        self.setup_push_feature()
+        self.github_default = ('', 'o/r')
+
+    def setup_push_foreign_default(self) -> None:
+        self.setup_push_feature()
+        self.github_default = ('main', 'x/y')
+
     def setup_push_extra_pattern(self) -> None:
         self.setup_push_feature()
         self.set_config('orchestrail.protectedBranch', 'stable/*')
@@ -6223,6 +6231,72 @@ SCOPE_CASES: tuple[ScopeCase, ...] = (
               'ask', 'pr-merge', 'R29'),
     ScopeCase('hidden_retarget_then_merge_asks',
               'echo "--base prod" | xargs gh pr edit 5 --title x && gh pr merge 5', 'ask', 'pr-merge', 'R29'),
+    # A program that may write anywhere ends what the command showed about its files.
+    *(ScopeCase('unseen_writer_' + name, writer + ' && git commit -F b.txt', 'deny', 'commit-message-unverifiable',
+                'R08') for name, writer in (
+        ('sudo_shell', "sudo sh -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt'"),
+        ('nice_shell', "nice -n 5 bash -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt'"),
+        ('env_shell', "env -u X bash -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt'"),
+        ('xargs_shell', "xargs -I% sh -c 'echo \"Co-Authored-By: x <x@y>\" > b.txt' < a.txt"),
+        ('xargs_names', 'echo b.txt | xargs tee'),
+        ('exec_output', 'exec > b.txt; echo "Co-Authored-By: x <x@y>"; true'),
+        ('exec_descriptor', 'exec 3> b.txt; echo "Co-Authored-By: x <x@y>" >&3; true'),
+        ('exec_before_a_shown_text', 'exec > b.txt; echo ok > b.txt; echo "Co-Authored-By: x <x@y>"; true'),
+        ('unique_lines', 'uniq a.txt b.txt'),
+        ('pager_log', 'cat a.txt | less -o b.txt'),
+        ('search_helper', 'rg --pre ./generate x'),
+        ('copy_by_long_option', 'cp --target-directory=. sub/b.txt'),
+        ('copy_by_joined_option', 'cp -t. sub/b.txt'),
+        ('config_file', 'git config -f b.txt x.y "Co-Authored-By: x <x@y>"'),
+        ('long_config_file', 'git config --file=b.txt x.y z'),
+        ('copy_with_a_suffix', 'mv -bS .txt a.txt b'))),
+    *(ScopeCase('unseen_writer_then_staging_' + name, command, 'deny', 'staging-not-file', 'R02')
+      for name, command in (
+        ('sudo_shell', "sudo sh -c 'mkdir out'; cp a.txt out && git add out"),
+        ('env_shell', "env -u X bash -c 'mkdir out'; echo x > out; git add out"),
+        ('xargs_names', 'echo out | xargs mkdir; cp a.txt out && git add out'),
+        ('later_runner', "echo x > out && nice -n 5 sh -c 'rm out && mkdir out' && git add out"),
+        ('uniq', 'uniq a.txt out; cp a.txt out && git add out'))),
+    # A child shell does not see variables that were only assigned.
+    *(ScopeCase('child_shell_' + name, command, 'deny', 'unsupported-form', setup='push-worktree-on-prod')
+      for name, command in (
+        ('directory', "R=$(git rev-parse --show-toplevel); cd @tree@ && command bash -c 'cd \"$R\" && git push origin HEAD'"),
+        ('branch', "B=$(git branch --show-current); command bash -c 'git push -f origin \"$B\"'"))),
+    # Every way to give a variable another value ends what is known about it.
+    *(ScopeCase('changed_value_' + name, 'B=$(git branch --show-current); ' + change + '; git push origin "$B"',
+                'deny', 'unsupported-form') for name, change in (
+        ('builtin_read', 'builtin read B < f'), ('array_element', 'B[0]=prod'),
+        ('default', 'echo "${B:=prod}"'), ('forced_default', 'true ${B::=prod}'),
+        ('arithmetic', 'true $((B=1))'), ('bracket_arithmetic', 'true $[B=1]'),
+        ('default_in_a_heredoc', 'cat <<EOF\n${B:=prod}\nEOF\ntrue'), ('default_in_a_redirection', 'true < "${B:=prod}"'),
+        ('last_of_a_pipeline', 'echo prod | read B'), ('waited_process', 'wait -n -p B'))),
+    *(ScopeCase('altered_name_' + name, command + '; git push origin "$B"', 'deny', 'unsupported-form')
+      for name, command in (
+        ('reference', 'declare -n r=B; B=$(git branch --show-current); r=prod'),
+        ('typeset_reference', 'typeset -n r=B; B=$(git branch --show-current); r=prod'),
+        ('upper_case', 'declare -u B; B=$(git branch --show-current)'),
+        ('trap', "trap 'B=prod' DEBUG; B=$(git branch --show-current)"))),
+    ScopeCase('shell_variable_as_directory_is_denied',
+              'PWD=$(git rev-parse --show-toplevel); cd @tree@; cd "$PWD" && git push origin HEAD', 'deny',
+              'unsupported-form', setup='push-worktree-on-prod'),
+    # A forced push may move a tag that an earlier part brought.
+    *(ScopeCase('forced_unknown_name_' + name, 'git fetch --tags && git push ' + words, 'ask', 'push-bulk-or-tags', 'R14')
+      for name, words in (
+        ('short_option', '-f origin HEAD~1:v9'), ('long_option', '--force origin HEAD~1:v9'),
+        ('lease', '--force-with-lease origin HEAD~1:v9'), ('plus', 'origin +HEAD~1:v9'),
+        ('of_a_branch', '-f origin feat/x:v9'))),
+    # The base of a new pull request is the default branch on GitHub, not the recorded one.
+    *(ScopeCase('new_pull_default_' + name, 'gh pr create --fill && gh pr merge -s', 'ask', 'pr-merge', 'R29',
+                setup=setup, production=production) for name, setup, production in (
+        ('is_production', 'push-develop-head', ('main',)),
+        ('is_unknown', 'push-silent-default', ('none',)),
+        ('is_of_another_repository', 'push-foreign-default', ('none',)))),
+    # A push that records another upstream decides what the next pull brings.
+    *(ScopeCase('changed_upstream_' + name, command + ' && git pull', 'ask', 'merge-into-protected', 'R28',
+                setup='push-on-dev', production=('dev',)) for name, command in (
+        ('push', 'git push -u origin dev:feat/n'), ('long_push', 'git push --set-upstream origin HEAD:feat/n'))),
+    ScopeCase('changed_upstream_fetch', 'git fetch --set-upstream origin feat/x && git pull', 'deny',
+              'unsupported-form', 'R28', setup='push-on-dev', production=('dev',)),
     # Without the setting nothing changes.
     ScopeCase('unscoped_push_to_main_asks', 'git push origin main', 'ask', 'push-protected-target', 'R16',
               setup='push', production=()),
@@ -6237,7 +6311,10 @@ SCOPE_CASES: tuple[ScopeCase, ...] = (
 
 
 class ScopeFixture(OperationFixture):
-    """A scoped project whose fake gh reports the base branch of a few pull requests."""
+    """A scoped project whose fake gh reports the base branch of a few pull requests and, unless
+    the setup leaves the name empty, the default branch."""
+
+    github_default = ('main', 'o/r')
 
     def location(self, key: str) -> str:
         return str(self.world / 'tree') if key == 'tree' else super().location(key)
@@ -6388,9 +6465,12 @@ class ScopeFixture(OperationFixture):
     def install_gh(self) -> Path:
         log = self.probe / 'gh.log'
         gh = self.probe / 'bin/gh'
+        default, repository = self.github_default
+        answer = json.dumps({'defaultBranchRef': {'name': default}, 'url': f'https://github.com/{repository}'})
         gh.write_text('#!/bin/bash\n'
                       f'printf "%s\\n" "$*" >> {shlex.quote(str(log))}\n'
                       'case "$*" in\n'
+                      + (f'  "repo view "*) echo {shlex.quote(answer)} ;;\n' if default else '') +
                       '  "pr list --head feat/x "*|"pr list --head feat/z "*) echo "[]" ;;\n'
                       '  "pr list --head feat/y "*) echo \'[{"baseRefName": "prod", "headRefName": "feat/y", '
                       '"url": "https://github.com/o/r/pull/6"}]\' ;;\n'
