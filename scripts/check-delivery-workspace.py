@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import stat
@@ -283,6 +284,29 @@ class WorkspaceFixture(unittest.TestCase):
             self.assertEqual(replies[0].get("code"), code, replies[0])
         self.assertEqual(self.repository_state(), before)
         return replies[0]
+
+    # Owner steps
+
+    def follow_steps(self, arguments: list[str], *named: str, stays: Callable[[], object] = lambda: None
+                     ) -> dict[str, Any]:
+        """Run the commands that the refusals print, exactly as written, until the session opens."""
+        for number in range(4):
+            before, kept = self.repository_state(), stays()
+            status, replies = self.run_session(arguments)
+            if status == 0:
+                self.assertGreater(number, 0, "nothing was refused")
+                return replies[0]
+            self.assertEqual((self.repository_state(), stays()), (before, kept), "the refusal changed something")
+            error = replies[0]["error"]
+            for name in named:
+                self.assertIn(name, error)
+            commands = re.findall(r"`([^`]+)`", error)
+            self.assertTrue(commands, f"the refusal names no command: {error}")
+            for command in commands:
+                done = subprocess.run(["bash", "-c", command], cwd="/", stdin=subprocess.DEVNULL, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=LIMIT)
+                self.assertEqual(done.returncode, 0, f"{command}: {done.stdout}")
+        return self.fail("the named steps do not lead to a session")
 
 
 class ProvisioningTests(WorkspaceFixture):
@@ -1365,6 +1389,388 @@ exec cat
                 self.assertEqual(self.record_file(spec).read_bytes(), record)
                 self.opens(self.delivery(root, spec, *(("--resume",) if delivered else ())))
                 self.assertEqual(checkout_state(self.main), before)
+
+    def test_a_registration_without_a_head_is_finished_after_the_named_owner_step(self) -> None:
+        """Git locks a new registration before it writes HEAD there. A kill between both is built by hand."""
+        for number, (recreated, lost) in enumerate((
+                (False, ("HEAD",)), (True, ("HEAD",)),
+                (False, ("HEAD", "commondir")), (True, ("HEAD", "commondir")))):
+            with self.subTest(recreated=recreated, missing=lost):
+                spec = f".ai/specs/headless-{number}.md"
+                if recreated:
+                    root, branch, tip, _ = self.on_a_working_branch(spec)
+                else:
+                    root, branch, tip = self.path(spec), f"spec/headless-{number}", self.live
+                arguments = self.recreation(spec) if recreated else self.provisioning(self.main, spec)
+                self.kill(arguments)
+                administration = Path(git(root, "rev-parse", "--absolute-git-dir"))
+                for name in (*lost, "index", "index.lock"):
+                    (administration / name).unlink(missing_ok=True)
+                for entry in root.iterdir():
+                    if entry.name != ".git":
+                        shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+                self.assertEqual((administration / "locked").read_text().strip(), "initializing")
+                self.follow_steps(arguments, str(root), "incomplete", "delete")
+                self.assert_complete(root, branch, tip)
+                self.assertEqual(self.workspace(spec)["state"], "ready")
+
+    def test_a_base_that_spoils_its_own_checkout_can_be_repaired_on_the_base(self) -> None:
+        # The filter that the base names changes another tracked file of every new worktree.
+        write(self.base, "filter", "#!/bin/sh\necho spoiled >> product.txt\nexec cat\n")
+        status, replies = self.run_session(self.provisioning(self.main))
+        self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+        self.assertIn(str(self.path()), replies[0]["error"])
+        with self.subTest(check="the cause is named"):
+            self.assertIn("product.txt", replies[0]["error"])
+        self.live = self.advance({".gitattributes": "\n"})
+        self.path().rename(self.base / "moved-away")
+        self.assertEqual(self.provision()["workspace"]["base_tip"], self.live)
+        self.assert_complete(self.path(), "spec/change", self.live)
+
+    def test_an_interrupted_move_to_the_live_base_continues_after_the_named_owner_step(self) -> None:
+        for kind in ("killed", "failed"):
+            with self.subTest(fast_forward=kind):
+                spec = f".ai/specs/{kind}.md"
+                self.provision(spec)
+                root = self.path(spec)
+                write(root, spec, TEXT)
+                self.live = self.advance({"added.txt": f"{kind}\n", "product.txt": f"{kind}\n",
+                                          "slow.txt": f"{kind}\n"})
+                self.fetch()
+                before = checkout_state(self.main)
+                if kind == "killed":
+                    self.kill(self.delivery(root, spec))
+                else:
+                    (self.base / "failing").touch()
+                    status, replies = self.run_session(self.delivery(root, spec))
+                    (self.base / "failing").unlink()
+                    self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                self.assertNotEqual(git(root, "status", "--porcelain", "--untracked-files=all"), f"?? {spec}")
+                self.follow_steps(self.delivery(root, spec), str(root))
+                self.assertEqual((git(root, "rev-parse", "HEAD"), git(root, "symbolic-ref", "HEAD")),
+                                 (self.live, f"refs/heads/spec/{kind}"))
+                self.assertEqual(git(root, "status", "--porcelain", "--untracked-files=all"), f"?? {spec}")
+                self.assertEqual((root / spec).read_text(), TEXT)
+                self.assertEqual(checkout_state(self.main), before)
+
+    def test_a_failed_start_is_finished_by_the_next_one(self) -> None:
+        (self.base / "failing").touch()
+        status, replies = self.run_session(self.provisioning(self.main))
+        self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+        (self.base / "failing").unlink()
+        self.provision()
+        self.assert_complete(self.path(), "spec/change", self.live)
+
+
+class LinkedWorktreeTests(WorkspaceFixture):
+    """Linked worktrees that a run may not take, and adoptions that stopped."""
+
+    STOPPING_GIT = UnfinishedWorktreeTests.STOPPING_GIT
+    kill = UnfinishedWorktreeTests.kill
+
+    def administration(self, root: Path) -> Path:
+        return Path(git(root, "rev-parse", "--absolute-git-dir"))
+
+    def linked_state(self, root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The checkout with its lock and the state of its Git operations."""
+        return checkout_state(root), tree(self.administration(root))
+
+    def attempt(self, root: Path, *arguments: str) -> None:
+        """Run a Git command that can stop in the middle of its operation."""
+        subprocess.run(["git", "-C", str(root), *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=LIMIT, check=False)
+
+    def assert_own_worktree(self, reply: dict[str, Any], spec: str) -> None:
+        record, root = reply["workspace"], self.path(spec)
+        self.assertEqual((reply["created"], record["path"], record["created_by_run"], record["state"],
+                          record["base_tip"]), (True, str(root), True, "ready", self.live))
+        self.assertEqual((git(root, "symbolic-ref", "HEAD"), git(root, "rev-parse", "HEAD"),
+                          git(root, "status", "--porcelain")), (f"refs/heads/spec/{root.name}", self.live, ""))
+        self.assertEqual(self.workspace(spec), record)
+
+    def assert_left_alone(self, root: Path, label: str) -> None:
+        """A start in the worktree creates another one and changes nothing here."""
+        spec, before = f".ai/specs/for-{label}.md", self.linked_state(root)
+        status, replies = self.run_session(self.provisioning(root, spec))
+        self.assertEqual(self.linked_state(root), before)
+        self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
+        self.assert_own_worktree(replies[0], spec)
+
+    def test_a_locked_linked_worktree_stays_unchanged_and_a_new_one_is_created(self) -> None:
+        for label, reason in (("locked", ()), ("reasoned", ("--reason", "used by an agent")),
+                              ("starting", ("--reason", "initializing"))):
+            with self.subTest(worktree=label):
+                root = self.linked(label)
+                git(self.main, "worktree", "lock", *reason, str(root))
+                self.assert_left_alone(root, label)
+
+    def test_a_linked_worktree_with_an_unfinished_operation_stays_unchanged(self) -> None:
+        self.fetch()
+        side = git(self.main, "commit-tree", "-p", self.stale, "-m", "Side", f"{self.stale}^{{tree}}")
+        empty = git(self.main, "commit-tree", "-p", self.live, "-m", "Empty", f"{self.live}^{{tree}}")
+        patch_file = write(self.base, "broken.patch", "From: A <a@example.invalid>\nSubject: Broken\n\n---\n"
+                           "diff --git a/product.txt b/product.txt\n--- a/product.txt\n+++ b/product.txt\n"
+                           "@@ -1 +1 @@\n-absent\n+changed\n")
+        operations = {
+            "merge": ("MERGE_HEAD", ("merge", "--no-commit", "--no-ff", "-s", "ours", side)),
+            "cherry-pick": ("CHERRY_PICK_HEAD", ("cherry-pick", empty)),
+            "revert": ("REVERT_HEAD", ("revert", "--no-commit", empty)),
+            "bisect": ("BISECT_LOG", ("bisect", "start")),
+            "rebase": ("rebase-merge", ("rebase", "--force-rebase", "--exec", "false", "HEAD^")),
+            "patches": ("rebase-apply", ("am", str(patch_file))),
+        }
+        for label, (marker, command) in operations.items():
+            with self.subTest(operation=label):
+                root = self.linked(label)
+                self.attempt(root, *command)
+                self.assertTrue((self.administration(root) / marker).exists(), "the operation did not stop")
+                self.assertEqual(git(root, "status", "--porcelain"), "")
+                self.assert_left_alone(root, label)
+
+    def test_a_linked_worktree_with_a_leftover_git_lock_file_stays_unchanged(self) -> None:
+        for number, name in enumerate(("index.lock", "HEAD.lock")):
+            with self.subTest(file=name):
+                root = self.linked(f"leftover-{number}")
+                (self.administration(root) / name).touch()
+                self.assert_left_alone(root, root.name)
+
+    def test_a_worktree_that_is_locked_while_its_start_waits_stays_unchanged(self) -> None:
+        root = self.linked("waiting")
+        directory = self.common / "orchestrail-locks"
+        directory.mkdir(mode=0o700)
+        allocation = directory / "allocation.lock"
+        allocation.touch(mode=0o600)
+        owned = directory / f"worktree-{digest(str(root))}.lock"
+        with allocation.open("rb") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            with subprocess.Popen([sys.executable, "-B", str(SESSION), *self.provisioning(root)], text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as start:
+                deadline = monotonic() + LIMIT
+                while not owned.exists() and start.poll() is None and monotonic() < deadline:
+                    sleep(0.02)
+                # The start has passed its last check before the wait.
+                sleep(2)
+                git(self.main, "worktree", "lock", "--reason", "used by an agent", str(root))
+                before = self.linked_state(root)
+                fcntl.flock(holder, fcntl.LOCK_UN)
+                output, errors = start.communicate(timeout=LIMIT)
+        self.assertTrue(owned.exists(), output + errors)
+        self.assertEqual(self.linked_state(root), before, output)
+        self.provision(root=root)
+        self.assertEqual(self.linked_state(root), before)
+        self.assertEqual(self.workspace()["path"], str(self.path()))
+
+    # Adoptions that stopped after their record was written
+
+    def stopped(self, label: str, moment: str) -> tuple[str, Path]:
+        """Kill an adoption before or after Git switches the worktree to the home branch."""
+        spec, root = f".ai/specs/{label}.md", self.linked(f"linked-{label}")
+        self.kill(self.provisioning(root, spec), "switch", moment)
+        self.assertEqual((self.workspace(spec)["state"], self.workspace(spec)["path"]), ("intended", str(root)))
+        return spec, root
+
+    def test_a_killed_adoption_is_finished_while_its_worktree_matches(self) -> None:
+        for moment in ("before", "after"):
+            with self.subTest(killed=moment):
+                spec, root = self.stopped(f"kept-{moment}", moment)
+                before = checkout_state(self.main)
+                reply = self.provision(spec)
+                self.assertEqual((reply["created"], reply["workspace"]["path"], reply["workspace"]["state"]),
+                                 (False, str(root), "ready"))
+                self.assertEqual(git(root, "symbolic-ref", "HEAD"), f"refs/heads/spec/{Path(spec).stem}")
+                self.assertEqual(checkout_state(self.main), before)
+
+    def test_an_adoption_that_stopped_between_the_branch_and_the_switch_continues(self) -> None:
+        """Git creates the branch and moves HEAD in one command, so this state is built by hand."""
+        spec, _ = self.stopped("halfway", "before")
+        git(self.main, "branch", "--no-track", "spec/halfway", self.live)
+        record = self.provision(spec)["workspace"]
+        self.assertEqual((record["state"], record["base_tip"]), ("ready", self.live))
+        self.assertEqual(git(Path(record["path"]), "symbolic-ref", "HEAD"), "refs/heads/spec/halfway")
+
+    def test_a_stopped_adoption_whose_worktree_is_gone_gets_its_own_worktree(self) -> None:
+        def delete(root: Path) -> None:
+            shutil.rmtree(root)
+
+        def delete_locked(root: Path) -> None:
+            git(self.main, "worktree", "lock", "--reason", "used by an agent", str(root))
+            shutil.rmtree(root)
+
+        def remove(root: Path) -> None:
+            git(self.main, "worktree", "remove", str(root))
+
+        for number, (moment, lose) in enumerate((moment, lose) for moment in ("before", "after")
+                                                for lose in (delete, delete_locked, remove)):
+            with self.subTest(killed=moment, worktree=lose.__name__):
+                spec, root = self.stopped(f"gone-{number}", moment)
+                lose(root)
+                before = checkout_state(self.main)
+                arguments = self.provisioning(self.main, spec)
+                if moment == "after" and lose is not remove:
+                    # The registration that the run did not create still holds the home branch.
+                    reply = self.follow_steps(arguments, str(root))
+                else:
+                    known = root in self.registered()
+                    reply = self.provision(spec)
+                    self.assertEqual(root in self.registered(), known)
+                self.assert_own_worktree(reply, spec)
+                self.assertEqual(checkout_state(self.main), before)
+
+    def test_a_stopped_adoption_whose_worktree_changed_gets_its_own_worktree(self) -> None:
+        def lock(root: Path) -> None:
+            git(self.main, "worktree", "lock", str(root))
+
+        def edit(root: Path) -> None:
+            write(root, "product.txt", "edited\n")
+
+        def commit(root: Path) -> None:
+            git(root, "commit", "-q", "--allow-empty", "-m", "Continue elsewhere")
+
+        def merge(root: Path) -> None:
+            side = git(root, "commit-tree", "-p", self.stale, "-m", "Side", f"{self.stale}^{{tree}}")
+            self.attempt(root, "merge", "--no-commit", "--no-ff", "-s", "ours", side)
+            self.assertTrue((self.administration(root) / "MERGE_HEAD").exists())
+
+        def switch_back(root: Path) -> None:
+            git(root, "switch", "-q", f"fixture-{root.name}")
+
+        def switch_away(root: Path) -> None:
+            git(root, "switch", "-qc", f"another-{root.name}")
+
+        def detach(root: Path) -> None:
+            git(root, "switch", "-q", "--detach")
+
+        for number, (moment, change) in enumerate((
+                ("before", lock), ("before", edit), ("before", commit), ("before", merge), ("before", detach),
+                ("after", switch_back), ("after", switch_away), ("after", detach))):
+            with self.subTest(killed=moment, worktree=change.__name__):
+                spec, root = self.stopped(f"changed-{number}", moment)
+                change(root)
+                before = self.linked_state(root)
+                reply = self.provision(spec)
+                self.assert_own_worktree(reply, spec)
+                self.assertEqual(self.linked_state(root), before)
+                self.opens(self.standalone(root))
+
+    def test_a_stopped_adoption_that_holds_the_home_branch_continues_after_the_named_step(self) -> None:
+        with self.subTest(worktree="locked"):
+            spec, root = self.stopped("held", "after")
+            git(self.main, "worktree", "lock", "--reason", "used by an agent", str(root))
+            reply = self.follow_steps(self.provisioning(self.main, spec), str(root),
+                                      stays=lambda: self.linked_state(root))
+            self.assertEqual(reply["workspace"]["state"], "ready")
+        with self.subTest(worktree="edited"):
+            spec, root = self.stopped("edited", "after")
+            write(root, "product.txt", "edited\n")
+            before = self.linked_state(root)
+            self.assert_refused(self.provisioning(self.main, spec), str(root), "product.txt")
+            self.assertEqual(self.linked_state(root), before)
+            git(root, "restore", "--", "product.txt")
+            self.assertEqual(self.provision(spec)["workspace"]["path"], str(root))
+
+    def test_a_home_branch_that_is_not_free_stops_a_stopped_adoption(self) -> None:
+        with self.subTest(branch="has other commits"):
+            spec, root = self.stopped("advanced", "after")
+            git(root, "commit", "-q", "--allow-empty", "-m", "Work on the home branch")
+            git(self.main, "worktree", "remove", str(root))
+            self.assert_refused(self.provisioning(self.main, spec), "spec/advanced")
+            git(self.main, "branch", "-m", "spec/advanced", "kept-work")
+            self.assert_own_worktree(self.provision(spec), spec)
+        with self.subTest(branch="is checked out elsewhere"):
+            spec, root = self.stopped("taken", "after")
+            git(self.main, "worktree", "remove", str(root))
+            holder = self.base / "holder"
+            git(self.main, "worktree", "add", "-q", str(holder), "spec/taken")
+            self.assert_refused(self.provisioning(self.main, spec), "spec/taken", str(holder))
+            git(self.main, "worktree", "remove", str(holder))
+            self.assert_own_worktree(self.provision(spec), spec)
+
+    def test_a_killed_start_names_the_worktree_that_holds_its_home_branch(self) -> None:
+        self.kill(self.provisioning(self.main), "worktree add")
+        holder = self.base / "holder"
+        git(self.main, "worktree", "add", "-q", "--no-track", "-b", "spec/change", str(holder), self.live)
+        self.assert_refused(self.provisioning(self.main), "spec/change", str(holder))
+        git(self.main, "worktree", "remove", str(holder))
+        self.assert_own_worktree(self.provision(), SPEC)
+
+
+class ReturnedDirectoryTests(WorkspaceFixture):
+    """Directories that Git did not mark as unfinished, and what a re-creation loses."""
+
+    STOPPING_GIT = UnfinishedWorktreeTests.STOPPING_GIT
+    kill = UnfinishedWorktreeTests.kill
+    recreation = UnfinishedWorktreeTests.recreation
+
+    def assert_kept(self, arguments: list[str], root: Path, *named: str) -> None:
+        """Expect a refusal that asks to move the directory away and prints no command that deletes."""
+        files = tree(root)
+        error = self.assert_refused(arguments, str(root), *named)["error"]
+        self.assertRegex(error, r"\bmove\b")
+        self.assertNotRegex(error, r"\brm\b|\bdelete\b")
+        self.assertEqual(tree(root), files)
+
+    def test_an_original_directory_that_was_put_back_is_never_marked_for_deletion(self) -> None:
+        def stage(root: Path) -> None:
+            write(root, "product.txt", "changed\n")
+            git(root, "add", "--", "product.txt")
+
+        changes: dict[str, tuple[str, Callable[[Path], object], tuple[str, ...]]] = {
+            "edited": ("worktree remove", lambda root: write(root, "product.txt", "changed\n"),
+                       ("restore", "product.txt")),
+            "staged": ("worktree remove", stage, ("restore", "product.txt")),
+            "deleted": ("worktree remove", lambda root: (root / "notes.txt").unlink(), ("restore", "notes.txt")),
+            "unregistered": ("worktree add", lambda root: write(root, "product.txt", "changed\n"), ()),
+        }
+        for label, (command, change, named) in changes.items():
+            with self.subTest(directory=label):
+                spec = f".ai/specs/{label}.md"
+                self.provision(spec)
+                root, aside = self.path(spec), self.base / f"aside-{label}"
+                change(root)
+                root.rename(aside)
+                self.kill(self.recreation(spec), command)
+                aside.rename(root)
+                self.assert_kept(self.recreation(spec), root, *named)
+                root.rename(aside)
+                self.provision(spec, "--recreate", str(root))
+                self.assertEqual(git(root, "status", "--porcelain"), "")
+
+    def test_an_unchanged_directory_that_was_put_back_finishes_the_recreation(self) -> None:
+        self.provision()
+        root, aside, record = self.path(), self.base / "aside", self.record_file().read_bytes()
+        root.rename(aside)
+        self.kill(self.recreation(), "worktree remove")
+        aside.rename(root)
+        self.provision(SPEC, "--recreate", str(root))
+        self.assertEqual(self.record_file().read_bytes(), record)
+
+    def test_the_directory_of_a_killed_start_is_never_marked_for_deletion_when_git_finished_it(self) -> None:
+        for spec, at, relative, named in ((SPEC, "after", "product.txt", ("restore", "product.txt")),
+                                          (OTHER, "before", "kept.txt", ())):
+            with self.subTest(killed=at):
+                root = self.path(spec)
+                self.kill(self.provisioning(self.main, spec), "worktree add", at)
+                write(root, relative, "of the owner\n")
+                self.assert_kept(self.provisioning(self.main, spec), root, *named)
+                root.rename(self.base / f"aside-{root.name}")
+                self.assertEqual(self.provision(spec)["workspace"]["state"], "ready")
+
+    def test_a_recreated_worktree_needs_its_setup_again(self) -> None:
+        self.advance({RUNBOOK: runbook("setup: true")})
+        for spec, code, killed in ((SPEC, 0, False), (OTHER, 0, True), (".ai/specs/failed.md", 3, False)):
+            with self.subTest(exit_code=code, killed=killed):
+                self.provision(spec)
+                root = self.path(spec)
+                with self.open_session(self.standalone(root, "--spec", spec)) as process:
+                    self.ask(process, "record-setup", command_sha256=digest("true"), exit_code=code)
+                record = self.workspace(spec)
+                self.assertEqual(record["setup"]["exit_code"], code)
+                shutil.rmtree(root)
+                if killed:
+                    self.kill(self.recreation(spec), "worktree add")
+                reply = self.provision(spec, "--recreate", str(root))
+                self.assertEqual(self.workspace(spec), {**record, "setup": None})
+                self.assertEqual((reply["workspace"]["setup"], reply["setup"]["required"]), (None, True))
 
 
 class EarlyRefusalTests(WorkspaceFixture):
