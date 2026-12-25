@@ -554,6 +554,8 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-20 — Provider-aware model selection integrated.** Eight pull requests (#395–#402) merged into main in dependency order through 4153fcc0. The complete integrated tree matched the reviewed tip. Full validation passed 920 checks, with two local private pattern checks skipped. Shell syntax, instruction lint and context budgets passed. The eight delivery branches were removed locally and remotely after recovery pack verification. Deployment remained unverified at the integration checkpoint.
 
+- **2026-12-19 — Specification 040 archived.** Moved the [delivery recovery and abandonment specification](../specs/completed/040-delivery-recovery-and-abandonment.md) to the completed archive and updated the roadmap, decision record and task references.
+
 ## 2026-12-21 — Sequential composite delivery validation
 
 Verified one permanent branch per composite, journal recovery, scoped temporary cleanup and replay after historical pruning. The staging check exposed an obsolete deletion interface assertion. The corrected fixture also verifies refusal without evidence. Full validation passed 932 checks with two unavailable private patterns. Both offline reference histories matched.
