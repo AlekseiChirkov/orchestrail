@@ -40172,6 +40172,28 @@
       "approved_by": "independent-review",
       "approved_on": "2026-12-24",
       "approval_reference": ".ai/adr/0057-task-unknown-git-task-numbers.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "test_git_rails_acceptance",
+      "kind": "count-reduced",
+      "replacements": [],
+      "reason": "Table cases repeated through the hook are sampled by distinct result and adapter path; every case still runs in the decision core.",
+      "evidence": ".ai/adr/0061-bounded-check-duration.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-25",
+      "approval_reference": ".ai/adr/0061-bounded-check-duration.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "tests/validator-runtime-guard-regressions.py::UnsafeInvocationRegressions.test_cli_scans_project_with_pinned_classifications",
+      "kind": "removed",
+      "replacements": [],
+      "reason": "The guard check itself runs the same project scan as its first command.",
+      "evidence": ".ai/adr/0061-bounded-check-duration.md",
+      "approved_by": "owner",
+      "approved_on": "2026-12-25",
+      "approval_reference": ".ai/adr/0061-bounded-check-duration.md"
     }
   ]
 }

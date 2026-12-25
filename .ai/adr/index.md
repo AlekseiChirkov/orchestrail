@@ -69,3 +69,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0057 | Optional task numbers in Git metadata | Accepted | 2026-12-24 | [0057-task-unknown-git-task-numbers.md](0057-task-unknown-git-task-numbers.md) |
 | 0058 | Production-scoped git rails | Accepted | 2026-12-24 | [0058-production-scoped-git-rails.md](0058-production-scoped-git-rails.md) |
 | 0059 | Explicit items instead of shell loops | Accepted | 2026-12-25 | [0059-explicit-items-instead-of-loops.md](0059-explicit-items-instead-of-loops.md) |
+| 0061 | Bounded duration of the full check | Accepted | 2026-12-25 | [0061-bounded-check-duration.md](0061-bounded-check-duration.md) |

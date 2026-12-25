@@ -191,14 +191,19 @@ def parses(source: str) -> bool:
     return result.returncode == 0
 
 
-def function_end(text: str, start: int) -> int:
-    end = text.find('\n', start)
-    while end >= 0:
-        if parses(text[start:end + 1]):
-            return end + 1
-        end = text.find('\n', end + 1)
-    if parses(text[start:]):
-        return len(text)
+def function_end(text: str, active: str, start: int, closer: str) -> int:
+    """Return the end of the shortest prefix that parses as one declaration.
+
+    Only a line with an unquoted closing delimiter can complete the body, so other
+    lines need no shell process.
+    """
+    begin = start
+    while begin < len(text):
+        end = text.find('\n', begin)
+        end = len(text) if end < 0 else end + 1
+        if closer in active[begin:end] and parses(text[start:end]):
+            return end
+        begin = end
     raise AssertionError('unparseable function declaration')
 
 
@@ -211,7 +216,8 @@ def functions(text: str) -> dict[str, ShellFunction]:
         name = declaration.group(1) or declaration.group(2)
         if name in found:
             raise AssertionError(f'duplicate function declaration: {name}')
-        end = function_end(text, declaration.start())
+        closer = '}' if declaration.group().endswith('{') else ')'
+        end = function_end(text, active, declaration.start(), closer)
         found[name] = ShellFunction(name, text[declaration.start():end],
                                     active[declaration.start():end])
     if not found:

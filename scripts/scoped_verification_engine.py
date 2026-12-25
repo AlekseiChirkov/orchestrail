@@ -27,7 +27,7 @@ import signal
 import stat
 import subprocess
 import sys
-from typing import Callable, TypeAlias
+from typing import Callable, Iterable, TypeAlias
 
 
 JSON: TypeAlias = None | bool | int | str | list["JSON"] | dict[str, "JSON"]
@@ -267,12 +267,13 @@ class Repository:
         self.owners: dict[Path, Path | None] = {}
 
     def git(self, *args: str, cwd: Path | None = None,
-            required: bool = True, codes: tuple[int, ...] = (0,)) -> bytes | None:
+            required: bool = True, codes: tuple[int, ...] = (0,), data: bytes | None = None) -> bytes | None:
         command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
                    "-c", "status.renames=false", *args]
         try:
             result = subprocess.run(command, cwd=cwd or self.work, env=self.env,
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+                                    capture_output=True, timeout=30,
+                                    **({"stdin": subprocess.DEVNULL} if data is None else {"input": data}))
         except (OSError, subprocess.TimeoutExpired) as exc:
             if not required:
                 return None
@@ -490,13 +491,10 @@ def native_selected_snapshot(root: Path, task: Path, listed: set[str], *,
                                   relocated_task=relocated_task)
 
 
-def git_snapshot_object(repo: Repository, revision: str, name: str) -> tuple[int | None, str | None, bytes | None]:
-    entry = repo.git("ls-tree", "-z", revision, "--", ":(literal)" + name, cwd=repo.root)
-    if not entry:
-        return None, None, None
-    object_info, entry_path = entry.rstrip(b"\0").split(b"\t", 1)
+def snapshot_object(object_info: bytes) -> tuple[int | None, str, bytes | None]:
+    """Map one ls-tree record to its mode, kind and blob identity."""
     git_mode, object_type, object_id = object_info.split()
-    if entry_path != name.encode("utf-8") or object_type not in {b"blob", b"tree"}:
+    if object_type not in {b"blob", b"tree"}:
         raise VerificationError("path-invalid", "Invalid selected integration object")
     if object_type == b"tree":
         return None, "directory", None
@@ -504,7 +502,75 @@ def git_snapshot_object(repo: Repository, revision: str, name: str) -> tuple[int
     if git_mode not in modes:
         raise VerificationError("path-invalid", "Invalid selected integration mode")
     mode, kind = modes[git_mode]
+    return mode, kind, object_id
+
+
+def git_snapshot_object(repo: Repository, revision: str, name: str) -> tuple[int | None, str | None, bytes | None]:
+    entry = repo.git("ls-tree", "-z", revision, "--", ":(literal)" + name, cwd=repo.root)
+    if not entry:
+        return None, None, None
+    object_info, entry_path = entry.rstrip(b"\0").split(b"\t", 1)
+    if entry_path != name.encode("utf-8"):
+        raise VerificationError("path-invalid", "Invalid selected integration object")
+    mode, kind, object_id = snapshot_object(object_info)
+    if object_id is None:
+        return mode, kind, None
     return mode, kind, repo.git("cat-file", "blob", object_id.decode("ascii"), cwd=repo.root)
+
+
+class RevisionObjects:
+    """Read one revision with a constant number of Git processes.
+
+    A process per selected path makes a composite check of a long task take most of a
+    minute. Anything the two batch reads cannot provide falls back to the single-path
+    read, which owns every diagnostic.
+    """
+
+    def __init__(self, repo: Repository, revision: str, names: Iterable[str]) -> None:
+        self.repo = repo
+        self.revision = revision
+        listing = repo.git("ls-tree", "-r", "-t", "-z", revision, cwd=repo.root, required=False)
+        self.objects: dict[bytes, bytes] | None = None
+        self.blobs: dict[bytes, bytes] = {}
+        if listing is None:
+            return
+        self.objects = {}
+        for record in listing.split(b"\0"):
+            if record:
+                object_info, path = record.split(b"\t", 1)
+                self.objects[path] = object_info
+        wanted = {}
+        for name in names:
+            fields = self.objects.get(os.fsencode(name), b"").split()
+            if len(fields) == 3 and fields[1] == b"blob":
+                wanted[fields[2]] = None
+        if wanted:
+            self.read_blobs(b"".join(object_id + b"\n" for object_id in wanted))
+
+    def read_blobs(self, request: bytes) -> None:
+        output = self.repo.git("cat-file", "--batch", cwd=self.repo.root, required=False, data=request) or b""
+        position = 0
+        while (end := output.find(b"\n", position)) >= 0:
+            header = output[position:end].split()
+            position = end + 1
+            if len(header) == 3 and header[1] == b"blob":
+                size = int(header[2])
+                self.blobs[header[0]] = output[position:position + size]
+                position += size + 1
+
+    def entry(self, name: str) -> tuple[int | None, str | None, bytes | None]:
+        if self.objects is None or not name:
+            return git_snapshot_object(self.repo, self.revision, name)
+        object_info = self.objects.get(os.fsencode(name))
+        if object_info is None:
+            return None, None, None
+        name.encode("utf-8")  # A recorded path that is not UTF-8 is refused, as in the single-path read.
+        mode, kind, object_id = snapshot_object(object_info)
+        if object_id is None:
+            return mode, kind, None
+        if object_id not in self.blobs:
+            return git_snapshot_object(self.repo, self.revision, name)
+        return mode, kind, self.blobs[object_id]
 
 
 def revision_link_path(path: Path, entry_for: Callable[[str], tuple[int | None, str | None, bytes | None]]) -> str:
@@ -559,10 +625,11 @@ def selected_snapshot(repo: Repository, task: Path, base: str | None, listed: se
     links: dict[str, str] = {}
     rows = {}
     pending = sorted(paths)
+    objects = RevisionObjects(repo, revision, pending) if revision is not None else None
 
     def revision_entry(name: str) -> tuple[int | None, str | None, bytes | None]:
         if name not in entries:
-            entries[name] = git_snapshot_object(repo, revision, name)
+            entries[name] = objects.entry(name)
         return entries[name]
 
     for name in pending:
