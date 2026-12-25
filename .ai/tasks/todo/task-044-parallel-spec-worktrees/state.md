@@ -226,8 +226,8 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
   commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a, 71d7641e2975a89b5aefcf4f77137418f397430d, 397adb4ed229ed75167b20124023aa5bee28b1ad, 12d9ebd57635b67a8912452f51493eb8a5caf897, 4a018c0313d97adc2aa6f848203cdf066e9d144a, f2f327a70059c8e80f417b41650578b49d03ee83
   pr: none
 
-T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — numbers are reserved under the allocation lock and collisions with the base are found before a merge
+T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK; repair 1 of 2 started
   target_files: scripts/delivery_numbers.py, scripts/delivery-session.py, scripts/check-delivery-numbers.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/delivery_state.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -244,17 +244,22 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
          evidence gap (GREEN) — output capture unavailable; run with Python 3.13 on macOS only
          check-run-tests.py CompletenessTest.test_the_repository_is_complete fails for 13 scripts that are no units; none belongs to this subtask
          architecture: numbers section applied; context-packet: validator none — unavailable
+         acceptance criteria — AC-17 partial: untracked numbers in the main checkout of a submodule are missed; AC-18 met for the function, its use before a merge belongs to T-05
+         review finding F1 (important) — scripts/delivery_numbers.py:154 (known_numbers) — Git lists the main checkout of a submodule, or of a repository with a separate Git directory, under its Git directory, so the files of the requesting checkout are never read: with an untracked 006-draft in a submodule a reservation returns 006 without a refusal (C-6, REQ-35); a linked worktree that was moved with mv has the same cause; reproduced
+         review (optional, open) — a missing tree object of .ai/specs reads as an empty directory in the reservation and in the collision check; a reservation file at 4 MiB (about 23000 entries) is stored and then refused as damaged; --repository-id 0 is accepted beside --allocate
+         for T-05 — pass the point, head and live tip of each pull request (Entry.point): 342 merges of the real history give no false collision with the merge base, but the start of a whole stack reports ADR 0054, which that stack renamed after its first part was merged
+         verification: review T-04 check none — unavailable
   branch: feat/spec-numbers
   base_branch: feat/spec-worktrees
   base_commit: 0dee0349151532c617b344ee8e8581f2759b1d83
-  commits: 99c71e22a8cd589b3c8a4e32d4b27acf1a7d2bd9, 081b1de1c0f2f48322fdbefc01cbbdfadd77ccfe, eb47036315e26d23bb60023ce95df9ca44d5fb75
+  commits: 99c71e22a8cd589b3c8a4e32d4b27acf1a7d2bd9, 081b1de1c0f2f48322fdbefc01cbbdfadd77ccfe, eb47036315e26d23bb60023ce95df9ca44d5fb75, 2f1581a117fe38e58d16cb9a3c730da25f59daea
   pr: none
 
 T-05 | Integration lock and moved base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py
   blocker: none
-  notes:
+  notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
