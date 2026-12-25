@@ -306,7 +306,7 @@ review and recovery guarantee stays in force.
 | Lock file | New | `<git-common-dir>/orchestrail-locks/<type>-<sha256 of key>.lock`, type `worktree`, `spec` or `integration`, and `allocation.lock`. Keys: physical checkout path; spec identity; canonical origin and base joined by a newline. Mode 0600 in a 0700 directory. Files are never deleted. |
 | Holder description | New | One JSON object in the lock file: `type`, `pid`, `spec` or null, `worktree`, `started_at` (UTC). Diagnostic only. The kernel lock alone decides ownership. |
 | Compatibility gate | Existing | `<git-common-dir>/orchestrail-delivery/lock`. New sessions create it when absent and never write its content. |
-| Number reservation | New | `<git-common-dir>/orchestrail-allocations/<kind>.json`: `schema_version` and `entries` of `{number, slug, worktree, reserved_at}`. Kind is `spec`, `adr` or `bugfix`. Numbers are not reused, so an interrupted run may leave a gap. |
+| Number reservation | New | `<git-common-dir>/orchestrail-allocations/<kind>.json`: `schema_version` and `entries` of `{number, slug, worktree, reserved_at}`. Kind is `spec`, `adr` or `bugfix`. `number` is a positive integer, `worktree` the physical root of the requesting checkout and `reserved_at` a UTC time. Mode 0600 in a 0700 directory; a damaged or non-private file is refused and never overwritten. Numbers are not reused, so an interrupted run may leave a gap, and a repeated slug gets a new number. |
 | Knowledge delta | New | `<task>/knowledge-deltas.json`: `schema_version` and ordered `entries` of `{id, path, operation, anchor, before, after, source_step}`, see C-8. |
 | Evidence archive | New | `<git-common-dir>/orchestrail-archive/<sha256 of spec identity>/<UTC timestamp>/` with the copied files and `manifest.json` (`schema_version`, source worktree, relative path, size and SHA-256 per file). Moved hook records are in its `hook-records/` subdirectory and listed in the manifest. An existing directory is never reused. The owner manages retention. |
 | Finalization journal | Existing, extended | Optional per repository `checkout` (`{branch, ref}`), optional `knowledge_delta_replacements`. A journal without them keeps its current meaning. |
@@ -476,6 +476,24 @@ Closure pull requests follow the same sequence.
 The reservation considers active and completed entries of the kind in every registered worktree of
 the repository, including untracked files, in every local branch and `refs/remotes/origin/*` tree,
 and in existing reservations. Bugfix numbers use task directories in `todo` and `completed`.
+
+Numbered names are `<digits>-<name>.md` in `.ai/specs`, `.ai/specs/completed` and `.ai/adr`, and
+task directories `<digits>-<name>`, `task-<digits>-<name>` and `fix-<digits>-<name>`. A name that
+begins with a date (`YYYY-MM-DD`) carries no number. Specification and bugfix numbers have at least
+three digits, decision numbers at least four. A slug has lower-case ASCII words and digits joined
+by single hyphens, at most 100 characters, and may not turn its number into a date.
+
+All sources are read while the allocation lock is held. A reservation takes no specification or
+worktree lock and fetches nothing. The commit of a missing registered worktree still counts; its
+untracked files cannot. A directory that cannot be listed or a commit that cannot be read stops
+the reservation.
+
+The kinds are numbered independently, so a specification and a bugfix can have the same number. A
+task directory with the number and name of a specification in the same tree belongs to that
+specification and is no bugfix for the collision check. The check compares the entries that a stack
+adds with the live base, whenever the base gained the number. The same name in the other directory,
+another phase (`-p<N>`), an earlier `task-` or `fix-` prefix and a rename by the stack itself are
+the same entry. The check writes and fetches nothing.
 
 ### C-7 Cleanup conditions
 

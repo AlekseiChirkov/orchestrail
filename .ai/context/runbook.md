@@ -29,6 +29,10 @@ Notes:
   `setup: <command>` in this section names the command that prepares a new worktree; this
   repository configures none. Run `python3 scripts/check-delivery-workspace.py` for the focused
   tests.
+- `python3 scripts/delivery-session.py --allocate <spec|adr|bugfix> --root <checkout> --slug <slug>`
+  reserves the next number of one kind for all worktrees of the repository. An unused number
+  leaves a gap. Keep a damaged reservation file and correct its content, because it can hold
+  numbers that no file shows. Run `python3 scripts/check-delivery-numbers.py` for the focused tests.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable

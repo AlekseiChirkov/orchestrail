@@ -226,15 +226,28 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
   commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a, 71d7641e2975a89b5aefcf4f77137418f397430d, 397adb4ed229ed75167b20124023aa5bee28b1ad, 12d9ebd57635b67a8912452f51493eb8a5caf897, 4a018c0313d97adc2aa6f848203cdf066e9d144a, f2f327a70059c8e80f417b41650578b49d03ee83
   pr: none
 
-T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: implementer dispatched
-  target_files: scripts/delivery_numbers.py, scripts/delivery-session.py, scripts/check-delivery-numbers.py
+T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — numbers are reserved under the allocation lock and collisions with the base are found before a merge
+  target_files: scripts/delivery_numbers.py, scripts/delivery-session.py, scripts/check-delivery-numbers.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/delivery_state.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 26 tests, AC coverage 2/2
+         tdd: red digest — AC-17 → test_simultaneous_reservations_get_different_numbers_above_every_known_number, test_a_reservation_exceeds_the_numbers_of_every_source; AC-18 → test_a_number_that_the_base_gained_under_another_name_is_a_collision, test_every_collision_of_a_stack_is_returned, test_a_number_that_the_base_held_before_the_stack_is_a_collision, test_the_same_entry_on_the_base_is_no_collision, test_a_moved_or_renamed_form_of_one_entry_is_no_collision, test_the_task_of_a_specification_does_not_collide_with_a_bugfix, test_a_collision_is_refused_with_its_code_and_both_names, test_a_commit_that_cannot_be_read_is_never_reported_as_free_of_collisions; edge → test_a_reservation_counts_the_commits_of_a_missing_worktree, test_a_directory_that_cannot_be_listed_stops_the_reservation, test_numbers_are_padded_by_kind_and_grow_past_their_width, test_only_the_names_of_a_kind_give_it_a_number, test_a_reservation_is_stored_privately_beside_the_earlier_ones, test_a_session_killed_during_its_reservation_frees_the_lock_and_keeps_a_stored_number, test_a_damaged_reservation_file_is_refused_and_never_replaced, test_a_reservation_file_that_is_not_private_is_refused, test_a_reservation_directory_that_is_not_private_is_refused, test_an_unusable_slug_is_refused_before_a_write, test_an_incomplete_or_mixed_request_is_a_usage_error_before_a_write, test_a_root_outside_a_repository_is_refused, test_a_busy_allocation_lock_is_reported_with_its_holder_after_the_limit, test_a_session_of_an_earlier_version_stops_a_reservation, test_a_reservation_succeeds_beside_open_sessions_and_changes_no_checkout, test_a_damaged_delivery_record_does_not_stop_a_reservation
+         evidence gap — output capture unavailable, ORCHESTRAIL_HOME is unset; full file: 26 run, 122 failures with subtests, no errors; Python 3.11 syntax checked only with ast.parse(feature_version)
+         tdd: subtests outside RED — the 10 refused requests of test_an_incomplete_or_mixed_request_is_a_usage_error_before_a_write are usage errors before the change too; the test fails through its accepted request
+         tdd: reading — a task directory with the number and name of a specification in the same tree belongs to that specification, so it collides with no bugfix; the two kinds are numbered independently
+         tdd: interface — delivery_numbers.collisions(root, point, head, live_tip) returns rows with kind, number, added and existing; refuse_collisions with the same arguments raises Blocked with code number-collision
+         tdd: tests added in GREEN — test_a_date_in_a_name_is_no_number, test_a_slug_that_turns_its_number_into_a_date_is_refused and test_a_date_in_a_name_is_no_collision failed against the first version of the code; test_names_with_any_bytes_keep_their_numbers, test_a_file_name_that_is_no_text_keeps_its_number and test_the_check_reads_no_missing_object_from_the_network passed from the start
+         tdd: green — check-delivery-numbers.py 32 run, 3 subtests skipped, because this volume stores only names that are text; the 26 committed tests are unchanged
+         decided by the coordinator — names that begin with a date (YYYY-MM-DD) carry no number, in the sources and in the collision check
+         measured — one reservation takes 0.25 s with 300 local and 300 origin branches, 0.13 s of it for the start of the command; the number of Git commands does not grow with the branches
+         evidence gap (GREEN) — output capture unavailable; run with Python 3.13 on macOS only
+         check-run-tests.py CompletenessTest.test_the_repository_is_complete fails for 13 scripts that are no units; none belongs to this subtask
+         architecture: numbers section applied; context-packet: validator none — unavailable
   branch: feat/spec-numbers
   base_branch: feat/spec-worktrees
   base_commit: 0dee0349151532c617b344ee8e8581f2759b1d83
-  commits:
+  commits: 99c71e22a8cd589b3c8a4e32d4b27acf1a7d2bd9, 081b1de1c0f2f48322fdbefc01cbbdfadd77ccfe, eb47036315e26d23bb60023ce95df9ca44d5fb75
   pr: none
 
 T-05 | Integration lock and moved base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

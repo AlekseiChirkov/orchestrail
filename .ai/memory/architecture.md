@@ -667,6 +667,25 @@ is a registered linked worktree, with `created_by_run` false. It never overwrite
 `scripts/delivery_state.py` loads the module only when a delivery opens, and it is one of the
 deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its tests.
 
+### Number reservation
+
+`scripts/delivery_numbers.py` owns the numbers of specifications, decision records and bugfix
+tasks. `scripts/delivery-session.py --allocate <spec|adr|bugfix> --root --slug` reserves the next
+number of one kind and prints it padded. It holds the shared compatibility gate and the allocation
+lock, but no specification or worktree lock, because no checkout changes. All sources are read
+after the lock is held: the files of every registered worktree, the commits of worktrees, local
+branches and `refs/remotes/origin/*`, and the earlier reservations in
+`<git-common-dir>/orchestrail-allocations/<kind>.json`. The number of Git commands does not grow
+with the number of branches. The file is replaced durably before the reply, so a killed run leaves
+a gap and never a second owner. A damaged or non-private file, a directory that cannot be listed
+and an unreadable commit stop the reservation; the file is never overwritten then.
+
+`collisions(root, point, head, live_tip)` compares the entries that a stack adds with the live
+base and returns kind, number and both paths. `refuse_collisions` raises `number-collision` for
+them. Both only read local objects; a missing object of a partial clone is refused and not fetched.
+Kinds are numbered independently: the task directory of a specification carries the number of that
+specification and collides with no bugfix. `scripts/check-delivery-numbers.py` holds the tests.
+
 ### Delivery recovery and abandonment
 
 A record left with an intent or a pending provider effect blocks only the work it overlaps
