@@ -68,9 +68,9 @@ Parallel subtasks inside one specification, coordination between clones or machi
 
 ## Subtask Progress
 
-T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-execution: complete | atomic-validation: failed
-  last_action: repair 2 failing tests written and observed
-  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/selection_checkpoint.py, scripts/testing_evidence.py, scripts/check-testing-evidence.py
+T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: repair 2 implemented, tests green
+  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, scripts/selection_checkpoint.py, scripts/testing_evidence.py, scripts/check-testing-evidence.py, docs/audits/2026-11-25-rule-migration-map.md
   blocker: none
   notes: context-packet: implementer none — unavailable; context-packet: implementer successor none — no-packet; context-packet: validator none — unavailable
          tdd: integration — 20 tests, AC coverage 5/5
@@ -104,11 +104,17 @@ T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-executi
          tdd: repair 2 — integration, 11 tests in check-delivery-locks.py, each run for letter case and for both Unicode directions (33 runs); existing tests unchanged, the earlier-code setup moved to a shared fixture class; full file: 61 run, 30 red (42 failures with subtests), 1 skipped
          tdd: repair 2 red digest — resume → test_a_draft_record_resumes_and_reconciles_its_write, test_a_record_of_a_later_stage_resumes, test_an_archived_record_resumes_under_both_recorded_paths, test_a_start_without_resume_reopens_the_record_it_names; archival → test_finalization_accepts_the_recorded_archive_path, test_an_interrupted_archive_resumes; exclusion → test_a_resumed_record_excludes_other_sessions_for_its_file, test_an_archived_record_excludes_other_sessions_for_its_file, test_a_writer_for_the_file_excludes_the_resumed_and_the_recovered_record; recovery and abandonment → test_a_recovered_record_excludes_other_sessions_and_can_be_abandoned
          tdd: repair 2 pin — test_an_unresolved_record_refuses_a_new_delivery_for_the_file passes before the repair
+         tdd: repair 2 — 2 tests added during implementation and observed red first: test_another_name_of_the_same_file_does_not_change_the_lock, test_a_record_that_disappears_before_the_lock_is_not_created_again; the committed tests are unchanged
+         tdd: repair 2 green — check-delivery-locks.py 67 run, 1 skipped by the volume probe; on a case-sensitive image 67 run, 14 skipped by the probes, and the Unicode tests run there; check-delivery-state.py 57 of 57, check-delivery-handoffs.py 60 of 60
+         repair 2 — the specification lock and its holder description use the directory entry of the original file, or of the archived file when the original is gone; the spelling refusal applies to standalone --spec and to a binding without a record, and the lease repeats it under its locks before it creates a record
+         known limit — after Finalization moved a file to the spelling of its record, that checkout locks the recorded spelling, while a worktree that still has the original file locks the original one; this needs two worktrees with different file states, and sessions in one worktree still exclude each other
          for T-02 — the check for a specification that already belongs to a delivery compares spellings: a record without an intent under another spelling of the same file does not stop a new delivery, in the earlier code and now
+         tdd: test amended — check-lint-instructions.py test_migrated_sections_name_current_readers_and_evidence — new digest of the migration map, which gained a row for the historical invocation value in the lock suite fixture
+         context-packet: validator none — unavailable (repair 2)
   branch: feat/session-locks
   base_branch: main
   base_commit: 26651210d3775e3d1c3a5fafcda0f6bc3f842bf3
-  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c, 7ab3a5d01ba8902df348cd246b94f874325676f8, 68940fca5195bdb9aec070d3a7a462890d29177d
+  commits: f037ff747abd21c9f28d4bd8bcb7d75100401941, 72550b6ed3d7f9b26d0fadde7ed135dad2ea3220, 8c737a6a27e1ff181ac1e80f9de737ee756ed3b7, 7101b9723dc880d8e4d9859b999fb0a493f9efaa, ce2f620476669435550e2f0ca95fb5f1c17f3899, 3396bf279643e8887482bf68c01ca031e2aae91c, c219f858af5e761e33306bb151118fd6a735e3f7, 2a0da69b8672b616f860746a24d0d6dcb1509d2c, 7ab3a5d01ba8902df348cd246b94f874325676f8, 68940fca5195bdb9aec070d3a7a462890d29177d, a8d45ae3b0d09a880120c78d6da285b6e443698c, 5ef37d0f3193c38f99cbb23f74b76b8278b18492
   pr: none
 
 T-02 | Overlap rules for unresolved records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

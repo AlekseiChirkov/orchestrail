@@ -588,7 +588,11 @@ archive; a separate verified PR publishes the eligible tracked closure files.
 `scripts/delivery_locks.py` is the only owner of kernel locks for sessions. `SessionLocks`
 takes the compatibility gate (`<git-common-dir>/orchestrail-delivery/lock`) in shared mode,
 then the exclusive specification lock, then the exclusive worktree locks, each group in
-sorted order, and releases all of them when one is refused. Lock files are private, stay in
+sorted order, and releases all of them when one is refused. The specification lock uses the
+name that the directory holds for the original file, or for the archived file when the original
+is gone, so a record that names the file in another letter case or Unicode form shares one lock
+with every other session. A standalone `--spec` and a binding without a record are refused under
+another spelling. Lock files are private, stay in
 `<git-common-dir>/orchestrail-locks/` and hold a diagnostic holder description; the kernel
 lock alone decides ownership. `LockRefused` carries `spec-busy`, `worktree-busy` or
 `legacy-session-active` and the holder fields. `held_locks` backs the read-only
