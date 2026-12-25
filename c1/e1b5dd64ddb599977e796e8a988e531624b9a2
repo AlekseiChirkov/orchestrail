@@ -1,0 +1,25 @@
+.ai/memory/progress.md
+  s_d882b7a18e5fe5::t_0f50af01330251 10-14
+.ai/specs/045-codex-runtime-requalification.md
+  s_d882b7a18e5fe5::t_e3920dbaa98f4a 1-350
+.ai/specs/046-standalone-suite-reliability.md
+  s_d882b7a18e5fe5::t_0275cddd235a1e 1-343
+.ai/specs/README.md
+  s_d882b7a18e5fe5::t_9dfca7c203f05f 158-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1e1b5dd64ddb599977e796e8a988e531624b9a2",
+  "prompts": {},
+  "sessions": {
+    "s_d882b7a18e5fe5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5833c700-cb43-4b84-a314-73cfaed2f520",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
