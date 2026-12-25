@@ -33,7 +33,7 @@ the full checks, about 14 minutes, and the next attempt repeated them on the sam
   `${XDG_STATE_HOME:-~/.local/state}/orchestrail/validation.json`.
 - The record is bound to the checkout path, commit, index, content and mode of every file including
   ignored ones, private pattern file, platform, main tools and `ORCHESTRAIL_*` settings. Only
-  bytecode, `output/`, `logs/` and `.DS_Store` are left out.
+  untracked bytecode, `output/`, `logs/runs/`, `logs/.active/` and `.DS_Store` are left out.
 - `--reuse-validation` accepts the record for 24 hours. Any difference, damage, unsafe permission or
   missing Git runs the validator. Without the flag the validator always runs.
 - A failed validation removes the record. Inputs that change during validation leave none.

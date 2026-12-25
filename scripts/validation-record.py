@@ -21,9 +21,9 @@ import time
 VERSION = 1
 MAX_AGE_SECONDS = 24 * 3600
 MAX_RECORD_BYTES = 4096
-# Generated output that no check reads as input.
-SKIPPED_NAMES = frozenset({"__pycache__", ".DS_Store"})
-SKIPPED_ROOTS = frozenset({"output", "logs"})
+# Untracked generated output that no check reads as input. Tracked files always count.
+SKIPPED_NAMES = frozenset({b"__pycache__", b".DS_Store"})
+SKIPPED_PREFIXES = (b"output/", b"logs/runs/", b"logs/.active/")
 TOOLS = ("bash", "python3", "git", "jq", "flock", "awk", "sed", "grep", "find", "perl", "node", "shellcheck")
 
 
@@ -75,14 +75,11 @@ def fingerprint(root: Path) -> str:
         raise Unavailable("the source is not the root of a Git checkout")
     names = set(_git(root, "ls-files", "-z", "--cached").split(b"\0"))
     # Without exclude options this also lists ignored files.
-    names.update(_git(root, "ls-files", "-z", "--others").split(b"\0"))
+    for name in _git(root, "ls-files", "-z", "--others").split(b"\0"):
+        if not name.startswith(SKIPPED_PREFIXES) and not SKIPPED_NAMES.intersection(name.split(b"/")):
+            names.add(name)
     names.discard(b"")
-    files = []
-    for name in sorted(names):
-        parts = Path(os.fsdecode(name)).parts
-        if parts[0] in SKIPPED_ROOTS or SKIPPED_NAMES.intersection(parts):
-            continue
-        files.append([name.hex(), _entry(root / os.fsdecode(name))])
+    files = [[name.hex(), _entry(root / os.fsdecode(name))] for name in sorted(names)]
     inputs = {
         "version": VERSION,
         "root": os.fsencode(root).hex(),

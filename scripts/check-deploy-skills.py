@@ -2905,9 +2905,10 @@ esac
         self.write(self.source / ".gitignore", b"__pycache__/\n/local.json\n")
         self.write(self.source / "scripts/validation-record.py",
                    (SOURCE / "scripts/validation-record.py").read_bytes())
+        self.write(self.source / "logs/.gitignore", b"/runs/\n")
         self.source_git("init", "-q")
         self.source_git("add", "--", ".gitignore", "scripts", "rules", "workflows", "principles",
-                        "templates", "harness")
+                        "templates", "harness", "logs")
         self.source_git("commit", "-qm", "source")
 
     @property
@@ -2966,6 +2967,9 @@ esac
 
         self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run[1:])
         self.assertIn("Reusing the validation passed", self.last_output)
+        self.write(self.source / "logs/runs/run.log", b"Generated\n")
+        self.write(self.source / "scripts/__pycache__/module.pyc", b"Generated\n")
+        self.assertEqual(self.recorded_calls("--reuse-validation"), self.full_run[1:])
         self.assertEqual(self.recorded_calls(), self.full_run)
 
     def test_reuse_runs_the_validator_after_any_input_change(self) -> None:
@@ -2982,6 +2986,8 @@ esac
             "untracked file": lambda: self.write(self.source / "extra.md", b"Extra\n"),
             "ignored file": lambda: self.write(self.source / "local.json", b"{}\n"),
             "staged change": lambda: self.source_git("rm", "-q", "--cached", "templates/.ai/README.md"),
+            "deleted tracked file in a log directory": (self.source / "logs/.gitignore").unlink,
+            "untracked file in a log directory": lambda: self.write(self.source / "logs/note.md", b"Note\n"),
             "private patterns": lambda: self.write(patterns, b"example\n"),
         }
         for name, change in changes.items():
