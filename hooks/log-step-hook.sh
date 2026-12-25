@@ -314,10 +314,9 @@ transcript_skill() {
 }
 
 bounded_transcript_tail() {
-  tail -c 16777216 -- "$1" | {
-    if [ "$2" -gt 16777216 ]; then IFS= read -r _ || true; fi
-    cat
-  }
+  # `tail` drops the partial first row in blocks. `read` would take it from the pipe one
+  # byte at a time, which needs many seconds when that row is a large tool result.
+  tail -c 16777216 -- "$1" | if [ "$2" -gt 16777216 ]; then tail -n +2; else cat; fi
 }
 
 native_skill_evidence() {

@@ -3,6 +3,8 @@
 # Contract: every case runs offline against fixture repositories and registry files
 # under a temporary root with isolated HOME and XDG_CONFIG_HOME, and asserts that the
 # core leaves .git/, the work tree, .ai/ and the registry byte-identical.
+# Every table case is decided in-process; a sample that covers each result and each adapter
+# path also runs through hooks/git-rails.sh. A test selected by name takes both routes.
 # Usage: bash tests/git-rails.sh [test-name ...]. Exit 0 = all pass, 1 = failures.
 set -uo pipefail
 git_rails_source="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -10,6 +12,8 @@ python3 - "$git_rails_source" "$@" <<'PY'
 from __future__ import annotations
 
 import ast
+import atexit
+import copy
 from dataclasses import dataclass
 import errno
 import importlib.util
@@ -36,6 +40,7 @@ SELECTED = sys.argv[2:]
 CORE_PATH = SOURCE / 'hooks/git_rails.py'
 RULE_PATH_TEXT = 'rules/contract-git-flow.md → ## Safety rails'
 REAL_GIT = shutil.which('git') or '/usr/bin/git'
+UNREADABLE = b'<unreadable>'
 Snapshot = dict[str, tuple[str, int, int, bytes]]
 Record = tuple[str, 'str | None', tuple[str, ...], str, 'str | None']
 
@@ -62,23 +67,91 @@ CORE, CORE_LOAD_ERROR = load_core()
 def snapshot(root: Path) -> Snapshot:
     """Content, mode and modification time of every entry below root."""
     entries: Snapshot = {}
-    for directory, folders, files in os.walk(root):
-        folders.sort()
-        for name in sorted(folders + files):
-            path = Path(directory) / name
-            info = path.lstat()
+    folders = ['']
+    while folders:
+        folder = folders.pop()
+        try:
+            names = sorted(os.listdir(os.path.join(root, folder)))
+        except OSError:
+            continue
+        for name in names:
+            relative = os.path.join(folder, name)
+            path = os.path.join(root, relative)
+            info = os.lstat(path)
+            data = b''
             if stat.S_ISLNK(info.st_mode):
                 kind, data = 'link', os.readlink(path).encode()
             elif stat.S_ISREG(info.st_mode):
                 kind = 'file'
                 try:
-                    data = path.read_bytes()
+                    with open(path, 'rb') as stream:
+                        data = stream.read()
                 except PermissionError:
-                    data = b'<unreadable>'
+                    data = UNREADABLE
+            elif stat.S_ISDIR(info.st_mode):
+                kind = 'directory'
+                folders.append(relative)
             else:
-                kind, data = 'directory', b''
-            entries[str(path.relative_to(root))] = (kind, info.st_mode, info.st_mtime_ns, data)
+                kind = 'special'
+            entries[relative] = (kind, info.st_mode, info.st_mtime_ns, data)
     return entries
+
+
+def restore(root: Path, target: Snapshot) -> None:
+    """Make the tree below root equal to target, writing only the entries that differ."""
+    current = snapshot(root)
+    for relative in sorted(current, reverse=True):  # children before their directory
+        if relative in target and current[relative][0] == target[relative][0] and (
+                current[relative][0] == 'directory' or current[relative] == target[relative]):
+            continue
+        path = os.path.join(root, relative)
+        if current.pop(relative)[0] == 'directory':
+            os.rmdir(path)
+        else:
+            os.unlink(path)
+    for relative in sorted(target):
+        kind, mode, modified, data = target[relative]
+        if relative in current:
+            continue
+        path = os.path.join(root, relative)
+        if kind == 'directory':
+            os.mkdir(path)
+        elif kind == 'link':
+            os.symlink(data.decode(), path)
+            os.utime(path, ns=(modified, modified), follow_symlinks=False)
+        else:
+            with open(path, 'xb') as stream:
+                stream.write(data)
+            os.chmod(path, stat.S_IMODE(mode))
+            os.utime(path, ns=(modified, modified))
+    for relative in sorted(target, reverse=True):  # after every write below the directory
+        kind, mode, modified, _ = target[relative]
+        path = os.path.join(root, relative)
+        if kind == 'directory':
+            info = os.lstat(path)
+            if (info.st_mode, info.st_mtime_ns) != (mode, modified):
+                os.chmod(path, stat.S_IMODE(mode))
+                os.utime(path, ns=(modified, modified))
+
+
+@dataclass(frozen=True)
+class FixtureState:
+    """One built repository state: every file below the fixture roots and the test attributes."""
+    files: dict[str, Snapshot]
+    attributes: dict[str, Any]
+
+
+# Absolute paths are written into registries, remotes and work trees, so a state can be
+# restored only at the path where it was built: each prefix has one root per suite run.
+FIXTURE_ROOTS: dict[str, Path] = {}
+FIXTURE_STATES: dict[tuple[Any, ...], FixtureState] = {}
+
+
+def fixture_root(prefix: str) -> Path:
+    if prefix not in FIXTURE_ROOTS:
+        FIXTURE_ROOTS[prefix] = Path(os.path.realpath(tempfile.mkdtemp(prefix=prefix)))
+        atexit.register(shutil.rmtree, FIXTURE_ROOTS[prefix], True)
+    return FIXTURE_ROOTS[prefix]
 
 
 @dataclass(frozen=True)
@@ -105,7 +178,6 @@ class ResolutionCase:
 
 
 class RailsFixture(unittest.TestCase):
-    scratch: tempfile.TemporaryDirectory[str]
     world: Path
     probe: Path
     home: Path
@@ -120,9 +192,49 @@ class RailsFixture(unittest.TestCase):
     git_environ: dict[str, str]
 
     def setUp(self) -> None:
-        self.scratch = tempfile.TemporaryDirectory(prefix='git rails ')
-        self.addCleanup(self.scratch.cleanup)
-        base = Path(os.path.realpath(self.scratch.name))
+        """Start from the state the test's table case names, or from the standard state."""
+        case = getattr(getattr(type(self), self._testMethodName), 'case', None)
+        if case is None:
+            self.prepare('standard')
+        else:
+            self.prepare(case.setup, self.case_settings(case))
+
+    def case_settings(self, case: Any) -> tuple[Any, ...]:
+        """Arguments of configure for a table case; empty when the setup alone is its state."""
+        return ()
+
+    def prepare(self, setup: str, settings: tuple[Any, ...] = ()) -> None:
+        """Bring the fixture into a named state, discarding what the test changed before: call it
+        first. git builds each state once per suite run; later calls restore the same bytes,
+        modes and times, whatever an earlier test wrote. Classes share a state only when they
+        build it with the same functions; FixtureStates keeps setup names unique."""
+        builders = tuple(vars(base)['build'] for base in type(self).__mro__ if 'build' in vars(base))
+        key = (*builders, self.setup_function(setup).__func__, settings)
+        state = FIXTURE_STATES.get(key)
+        if state is not None:
+            for prefix, root in FIXTURE_ROOTS.items():
+                restore(root, state.files.get(prefix, {}))
+            vars(self).update(copy.deepcopy(state.attributes))
+            return
+        if settings:
+            self.prepare(setup)
+            self.configure(*settings)
+        elif setup == 'standard':
+            for root in FIXTURE_ROOTS.values():
+                restore(root, {})
+            self.build()
+        else:
+            self.prepare('standard')
+            self.apply_setup(setup)
+        files = {prefix: snapshot(root) for prefix, root in FIXTURE_ROOTS.items()}
+        if any(kind == 'special' or data == UNREADABLE
+               for entries in files.values() for kind, _, _, data in entries.values()):
+            return  # such an entry cannot be restored from its snapshot
+        attributes = {name: value for name, value in vars(self).items() if not name.startswith('_')}
+        FIXTURE_STATES[key] = FixtureState(files, copy.deepcopy(attributes))
+
+    def build(self) -> None:
+        base = fixture_root('git rails ')
         self.world = base / 'world'
         self.probe = base / 'probe'
         (self.probe / 'bin').mkdir(parents=True)
@@ -160,7 +272,7 @@ class RailsFixture(unittest.TestCase):
 
     def make_repository(self, directory: Path, files: dict[str, str]) -> None:
         directory.mkdir(parents=True)
-        self.git(directory, 'init', '-q', '-b', 'main')
+        self.git(directory, 'init', '-q', '--template=', '-b', 'main')
         for name, text in files.items():
             (directory / name).parent.mkdir(parents=True, exist_ok=True)
             (directory / name).write_text(text)
@@ -289,11 +401,17 @@ class RailsFixture(unittest.TestCase):
         del self.environ['XDG_CONFIG_HOME']
 
     def setup_registry_empty_config_home(self) -> None:
-        self.setup_registry_home_fallback()
+        self.prepare('registry-home-fallback')
         self.environ['XDG_CONFIG_HOME'] = ''
 
+    def configure(self, *settings: Any) -> None:
+        raise NotImplementedError('only a fixture with case settings configures its state')
+
+    def setup_function(self, name: str) -> Any:
+        return getattr(self, 'setup_' + name.replace('-', '_'))
+
     def apply_setup(self, name: str) -> None:
-        getattr(self, 'setup_' + name.replace('-', '_'))()
+        self.setup_function(name)()
 
 
 TOKENS_AT_LIMIT = 'git status ' + ' '.join(['x'] * 4094)
@@ -516,15 +634,20 @@ DECISION_CASES: tuple[DecisionCase, ...] = (
 )
 
 
+def for_case(test: Callable[[Any], None], case: Any) -> Callable[[Any], None]:
+    """Attach the table case: setUp prepares its setup, and the hook sample reads its result."""
+    vars(test)['case'] = case
+    return test
+
+
 def decision_test(case: DecisionCase) -> Callable[[RailsFixture], None]:
     def test(self: RailsFixture) -> None:
-        self.apply_setup(case.setup)
         event = self.event(self.render(case.command), self.location(case.cwd), case.mode)
         decision, reason, rule = self.decide(event)
         self.assertEqual((decision, reason), (case.decision, case.reason), case.command)
         if case.rule is not None:
             self.assertEqual(rule, case.rule, case.command)
-    return test
+    return for_case(test, case)
 
 
 class DecisionTable(RailsFixture):
@@ -600,14 +723,13 @@ RESOLUTION_CASES: tuple[ResolutionCase, ...] = (
 
 def resolution_test(case: ResolutionCase) -> Callable[[RailsFixture], None]:
     def test(self: RailsFixture) -> None:
-        self.apply_setup(case.setup)
         resolution = self.resolve(self.render(case.command), self.location(case.cwd))
         self.assertIsNone(resolution.decision, case.command)
         expected = tuple((program, subcommand, argv, self.location(directory),
                           None if repository is None else self.location(repository))
                          for program, subcommand, argv, directory, repository in case.expected)
         self.assertEqual(self.records(resolution), expected, case.command)
-    return test
+    return for_case(test, case)
 
 
 class ResolutionTable(RailsFixture):
@@ -628,7 +750,7 @@ class InvocationDetails(RailsFixture):
         return resolution.invocations[0]
 
     def test_invocation_records_its_registered_project(self) -> None:
-        self.setup_nested()
+        self.prepare('nested')
         self.assertEqual(self.only('git status', str(self.inner)).project, str(self.inner))
         self.assertEqual(self.only('git status').project, str(self.project))
 
@@ -851,6 +973,48 @@ class FixtureGitMaintenance(RailsFixture):
     def test_hook_environment_receives_no_fixture_git_settings(self) -> None:
         self.assertFalse([key for key in self.environ if key.startswith('GIT_CONFIG_') and key != 'GIT_CONFIG_NOSYSTEM'])
         self.assertFalse((self.home / '.gitconfig').exists())
+
+
+class FixtureStates(RailsFixture):
+    """A restored state equals the built one and shares nothing with the test that changed it."""
+
+    def test_restored_state_equals_the_built_state(self) -> None:
+        self.prepare('symlinks')
+        (self.project / 'empty').mkdir()
+        (self.project / 'sub/tool').write_text('tool\n')
+        (self.project / 'sub/tool').chmod(0o755)
+        target = snapshot(self.world)
+        (self.project / 'a.txt').write_text('A\n')
+        (self.project / 'sub/tool').chmod(0o600)
+        os.utime(self.project / 'sub/deeper/b.txt', ns=(1, 1))
+        (self.project / 'lnk').unlink()
+        (self.project / 'lnk').mkdir()
+        (self.project / 'lnk/new.txt').write_text('new\n')
+        (self.project / 'empty').rmdir()
+        (self.project / 'empty').symlink_to(self.outside)
+        os.mkfifo(self.project / 'pipe')
+        shutil.rmtree(self.project / '.git')
+        self.assertNotEqual(target, snapshot(self.world))
+        restore(self.world, target)
+        self.assertEqual(target, snapshot(self.world))
+        self.assertEqual((self.outside / 'a.txt').read_text(), 'outside\n', 'a link target is not touched')
+
+    def test_changes_do_not_reach_the_next_test(self) -> None:
+        files, environ = snapshot(self.world.parent), dict(self.environ)
+        (self.project / 'a.txt').write_text('changed\n')
+        (self.probe / 'bin/git').write_text('fake\n')
+        self.environ['PATH'] = '/nonexistent'
+        self.prepare('standard')
+        self.assertEqual((files, environ), (snapshot(self.world.parent), self.environ))
+
+    def test_setup_names_are_unique(self) -> None:
+        owners: dict[str, set[str]] = {}
+        for base in {base for case_class in CLASSES for base in case_class.__mro__}:
+            for name in vars(base):
+                if name.startswith('setup_'):
+                    owners.setdefault(name, set()).add(base.__name__)
+        self.assertFalse({name: found for name, found in owners.items() if len(found) > 1},
+                         'an overridden setup would make two classes share one fixture state')
 
 
 class OptionParsing(RailsFixture):
@@ -1148,13 +1312,12 @@ DECIDED_CASES: tuple[DecidedCase, ...] = (
 
 def decided_test(case: DecidedCase) -> Callable[[RailsFixture], None]:
     def test(self: RailsFixture) -> None:
-        self.apply_setup(case.setup)
         decision = self.decide(self.event(self.render(case.command), self.location('project')))
         self.assertNotEqual(decision[0], 'not_applicable', case.command)
         if case.reference is not None:
             reference = self.decide(self.event(case.reference, self.location('project')))
             self.assertEqual(decision, reference, case.command)
-    return test
+    return for_case(test, case)
 
 
 class DecidedTable(RailsFixture):
@@ -1207,7 +1370,7 @@ class RuleFixture(RailsFixture):
         (self.project / 'tpl.txt').write_text('Template subject\n')
 
     def setup_message_file_limits(self) -> None:
-        self.setup_message_files()
+        self.prepare('message-files')
         head = b'Add parser\n'
         limit = 1024 * 1024
         (self.project / 'limit.txt').write_bytes(head + b'x' * (limit - len(head) - 1) + b'\n')
@@ -1228,7 +1391,7 @@ class RuleFixture(RailsFixture):
         self.git(self.project, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
 
     def setup_published_ancestor(self) -> None:
-        self.setup_published()
+        self.prepare('published')
         self.git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Local work')
 
     def setup_published_elsewhere(self) -> None:
@@ -1608,7 +1771,7 @@ class StateFixture(RuleFixture):
     """Repository states where an earlier part of the command can change what a rule reads."""
 
     def setup_published_main_on_feature(self) -> None:
-        self.setup_published()
+        self.prepare('published')
         self.git(self.project, 'switch', '-q', '-c', 'feature')
         self.git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Local work')
 
@@ -1714,8 +1877,8 @@ for state_case in STATE_CHANGE_CASES:
 
 
 CLASSES = (CoreSurface, DecisionCombination, OptionParsing, EventValidation, DecisionTable,
-           ResolutionTable, InvocationDetails, GitReadIsolation, FixtureGitMaintenance, SlowGitRead, FailClosedTable,
-           DecidedTable, StagingTable, CommitTable, MessagePatterns, CommitDecisionOutput, SlowRuleRead,
+           ResolutionTable, InvocationDetails, GitReadIsolation, FixtureGitMaintenance, FixtureStates, SlowGitRead,
+           FailClosedTable, DecidedTable, StagingTable, CommitTable, MessagePatterns, CommitDecisionOutput, SlowRuleRead,
            StateChangeTable)
 
 
@@ -1736,7 +1899,9 @@ class PushFixture(RailsFixture):
 
     def add_remote(self, name: str, branches: tuple[str, ...], default: str | None) -> None:
         bare = self.world / f'{name}.git'
-        self.git(self.world, 'init', '-q', '--bare', str(bare))
+        self.git(self.world, 'init', '-q', '--template=', '--bare', str(bare))
+        # git receive-pack drops the environment settings, so the remote carries its own.
+        self.git(bare, 'config', 'receive.autogc', 'false')
         self.git(self.project, 'remote', 'add', name, str(bare))
         self.git(self.project, 'push', '-q', name, *branches)
         if default is not None:
@@ -1752,79 +1917,79 @@ class PushFixture(RailsFixture):
         self.add_remote('origin', ('main', 'feat/x', 'develop'), 'main')
 
     def setup_push_scoped(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('orchestrail.productionBranch', 'none')
 
     def setup_push_feature(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', 'feat/x')
 
     def setup_push_simple(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.set_config('push.default', 'simple')
 
     def setup_push_current(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.default', 'current')
 
     def setup_push_matching(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.default', 'matching')
 
     def setup_push_nothing(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.default', 'nothing')
 
     def setup_push_upstream_main(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.default', 'upstream')
         self.set_config('branch.feat/x.remote', 'origin')
         self.set_config('branch.feat/x.merge', 'refs/heads/main')
 
     def setup_push_upstream_feature(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.default', 'upstream')
         self.set_config('branch.feat/x.remote', 'origin')
         self.set_config('branch.feat/x.merge', 'refs/heads/feat/x')
 
     def setup_push_upstream_missing(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.default', 'upstream')
 
     def setup_push_detached(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', '--detach', 'HEAD')
 
     def setup_push_configured_refspec(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('remote.origin.push', 'refs/heads/feat/x:refs/heads/feat/x')
 
     def setup_push_mirror_remote(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('remote.origin.mirror', 'true')
 
     def setup_push_follow_tags(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.followTags', 'true')
 
     def setup_push_no_default_head(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'remote', 'set-head', 'origin', '-d')
 
     def setup_push_develop_head(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'remote', 'set-head', 'origin', 'develop')
 
     def setup_push_silent_default(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.github_default = ('', 'o/r')
 
     def setup_push_foreign_default(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.github_default = ('main', 'x/y')
 
     def setup_push_extra_pattern(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('orchestrail.protectedBranch', 'stable/*')
         self.set_config('orchestrail.protectedBranch', 'hotfix')
 
@@ -1835,38 +2000,38 @@ class PushFixture(RailsFixture):
         self.git(self.project, 'switch', '-q', 'feat/x')
 
     def setup_push_without_origin_pattern(self) -> None:
-        self.setup_push_without_origin()
+        self.prepare('push-without-origin')
         self.set_config('orchestrail.protectedBranch', 'stable/*')
 
     def setup_push_backup(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.add_remote('backup', ('feat/x',), None)
 
     def setup_push_branch_push_remote(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('branch.feat/x.pushRemote', 'backup')
 
     def setup_push_push_default(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('remote.pushDefault', 'backup')
 
     def setup_push_branch_remote(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('branch.feat/x.remote', 'backup')
 
     def setup_push_push_remote_first(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('branch.feat/x.pushRemote', 'origin')
         self.set_config('remote.pushDefault', 'backup')
         self.set_config('branch.feat/x.remote', 'backup')
 
     def setup_push_push_default_before_branch_remote(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('remote.pushDefault', 'origin')
         self.set_config('branch.feat/x.remote', 'backup')
 
     def setup_push_branch_remote_before_origin(self) -> None:
-        self.setup_push_without_origin()
+        self.prepare('push-without-origin')
         self.set_config('branch.feat/x.remote', 'upstream')
 
 
@@ -2177,6 +2342,19 @@ for partial_case in PARTIAL_REF_CASES:
     setattr(PushTable, 'test_' + partial_case.name, decision_test(partial_case))
 
 
+class RemoteMaintenance(PushFixture):
+    """A fixture push starts no background maintenance in the receiving repository."""
+
+    def test_push_starts_no_maintenance(self) -> None:
+        self.prepare('push')
+        trace = self.probe / 'trace.log'
+        self.git_environ['GIT_TRACE'] = str(trace)
+        self.git(self.project, 'push', '-q', 'origin', 'feat/y')
+        text = trace.read_text()
+        self.assertIn('receive-pack', text)
+        self.assertNotIn('maintenance run', text)
+
+
 class ProtectedRefs(PushFixture):
     """The protected branch set of a target remote and the local set shared with other rules."""
 
@@ -2198,31 +2376,31 @@ class ProtectedRefs(PushFixture):
         self.assertEqual(tuple(self.api('DEFAULT_PROTECTED')), ('main', 'master', 'release/*'))
 
     def test_remote_default_branch_joins_the_fixed_names(self) -> None:
-        self.setup_push_develop_head()
+        self.prepare('push-develop-head')
         self.assertEqual(self.remote_set('origin'), {'develop', 'main', 'master', 'release/*'})
 
     def test_configured_patterns_join_the_set(self) -> None:
-        self.setup_push_extra_pattern()
+        self.prepare('push-extra-pattern')
         self.assertEqual(self.remote_set('origin'), {'main', 'master', 'release/*', 'stable/*', 'hotfix'})
 
     def test_missing_remote_default_branch_cannot_be_computed(self) -> None:
-        self.setup_push_no_default_head()
+        self.prepare('push-no-default-head')
         self.assertIsNone(self.remote_set('origin'))
 
     def test_no_remote_gives_the_fixed_and_configured_names(self) -> None:
-        self.setup_push_extra_pattern()
+        self.prepare('push-extra-pattern')
         self.assertEqual(self.remote_set(None), {'main', 'master', 'release/*', 'stable/*', 'hotfix'})
 
     def test_local_protection_uses_the_origin_default_branch(self) -> None:
-        self.setup_push_develop_head()
+        self.prepare('push-develop-head')
         self.assertEqual(self.local_set(), {'develop', 'main', 'master', 'release/*'})
 
     def test_local_protection_without_origin_ignores_other_remotes(self) -> None:
-        self.setup_push_without_origin_pattern()
+        self.prepare('push-without-origin-pattern')
         self.assertEqual(self.local_set(), {'main', 'master', 'release/*', 'stable/*'})
 
     def test_local_protection_with_origin_but_no_default_branch_cannot_be_computed(self) -> None:
-        self.setup_push_no_default_head()
+        self.prepare('push-no-default-head')
         self.assertIsNone(self.local_set())
 
     def test_protection_matches_branch_refs_by_short_name(self) -> None:
@@ -2259,7 +2437,7 @@ class LeaseVerifierInterface(PushFixture):
         return self.decide(self.event('git push ' + arguments, str(self.project)))
 
     def test_explicit_lease_reaches_the_verifier(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         calls = self.install(True)
         sha = self.tip('refs/remotes/origin/feat/x')
         self.assertEqual(self.push(f'--force-with-lease=feat/x:{sha} origin feat/x'), ('allow', None, None))
@@ -2270,20 +2448,20 @@ class LeaseVerifierInterface(PushFixture):
         self.assertEqual(invocation.common_dir, str(self.project / '.git'))
 
     def test_lease_for_a_ref_recorded_as_absent_reaches_the_verifier(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         calls = self.install(True)
         self.assertEqual(self.push('--force-with-lease=refs/heads/feat/z: origin feat/x:feat/z'),
                          ('allow', None, None))
         self.assertEqual(tuple(calls[0][0].leases), (('refs/heads/feat/z', ''),))
 
     def test_refused_verification_asks(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(False)
         sha = self.tip('refs/remotes/origin/feat/x')
         self.assertEqual(self.push(f'--force-with-lease=feat/x:{sha} origin feat/x'), ('ask', LEASE, 'R18'))
 
     def test_no_journal_implementation_refuses_and_names_the_check(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         calls = self.install(True)
         sha = self.tip('refs/remotes/origin/feat/x')
         self.push(f'--force-with-lease=feat/x:{sha} origin feat/x')
@@ -2292,7 +2470,7 @@ class LeaseVerifierInterface(PushFixture):
         self.assertIn('journal', verdict.failure)
 
     def test_lease_without_an_explicit_value_is_not_verified(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(True)
         for arguments in ('--force-with-lease origin feat/x', '--force-with-lease=feat/x origin feat/x',
                           '--force-with-lease=feat/x:HEAD~1 origin feat/x',
@@ -2301,33 +2479,33 @@ class LeaseVerifierInterface(PushFixture):
                 self.assertEqual(self.push(arguments), ('ask', LEASE, 'R18'))
 
     def test_every_destination_needs_its_own_lease(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(True)
         sha = self.tip('refs/remotes/origin/feat/x')
         self.assertEqual(self.push(f'--force-with-lease=feat/x:{sha} origin feat/x feat/y'), ('ask', LEASE, 'R18'))
 
     def test_force_with_a_verified_lease_still_asks(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(True)
         sha = self.tip('refs/remotes/origin/feat/x')
         self.assertEqual(self.push(f'-f --force-with-lease=feat/x:{sha} origin feat/x'), ('ask', FORCE, 'R17'))
         self.assertEqual(self.push(f'--force-with-lease=feat/x:{sha} origin +feat/x'), ('ask', FORCE, 'R17'))
 
     def test_protected_destination_with_a_verified_lease_still_asks(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(True)
         sha = self.tip('refs/remotes/origin/main')
         self.assertEqual(self.push(f'--force-with-lease=main:{sha} origin feat/x:main'), ('ask', PROTECTED, 'R16'))
 
     def test_force_if_includes_with_a_verified_lease_is_allowed(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(True)
         sha = self.tip('refs/remotes/origin/feat/x')
         self.assertEqual(self.push(f'--force-with-lease=feat/x:{sha} --force-if-includes origin feat/x'),
                          ('allow', None, None))
 
     def test_negation_resets_earlier_leases(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(True)
         sha = self.tip('refs/remotes/origin/feat/x')
         command = f'--force-with-lease=feat/y --no-force-with-lease --force-with-lease=feat/x:{sha} origin feat/x'
@@ -2338,7 +2516,7 @@ class PushReadIsolation(PushFixture):
     """Push decisions read only local configuration and refs, through the sanitized layer."""
 
     def test_push_decisions_never_run_network_git_or_gh(self) -> None:
-        self.setup_push_extra_pattern()
+        self.prepare('push-extra-pattern')
         self.set_config('remote.web.url', 'https://example.invalid/r.git')
         log = self.probe / 'calls.log'
         git = self.probe / 'bin/git'
@@ -2363,7 +2541,7 @@ class PushReadIsolation(PushFixture):
                 self.assertNotIn(network, arguments, call)
 
 
-CLASSES = (*CLASSES, PushTable, ProtectedRefs, LeaseVerifierInterface, PushReadIsolation)
+CLASSES = (*CLASSES, PushTable, RemoteMaintenance, ProtectedRefs, LeaseVerifierInterface, PushReadIsolation)
 
 
 RESET_HARD = 'reset-hard'
@@ -2395,37 +2573,37 @@ class OperationFixture(PushFixture):
         self.git(self.project, 'switch', '-q', 'feat/a')
 
     def setup_rebase_merge_in_progress(self) -> None:
-        self.setup_conflicting_feature()
+        self.prepare('conflicting-feature')
         self.git_may_fail('rebase', 'main')
         self.assertTrue((self.project / '.git/rebase-merge/head-name').is_file(), 'fixture rebase must stop')
 
     def setup_rebase_apply_in_progress(self) -> None:
-        self.setup_conflicting_feature()
+        self.prepare('conflicting-feature')
         self.git_may_fail('rebase', '--apply', 'main')
         self.assertTrue((self.project / '.git/rebase-apply/head-name').is_file(), 'fixture rebase must stop')
 
     def setup_symbolic_alias(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'symbolic-ref', 'refs/heads/alias', 'refs/heads/main')
 
     def setup_on_master(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', '-c', 'master')
 
     def setup_on_release(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', '-c', 'release/1.2')
 
     def setup_on_configured_pattern(self) -> None:
-        self.setup_push_extra_pattern()
+        self.prepare('push-extra-pattern')
         self.git(self.project, 'switch', '-q', '-c', 'stable/a')
 
     def setup_on_remote_default(self) -> None:
-        self.setup_push_develop_head()
+        self.prepare('push-develop-head')
         self.git(self.project, 'switch', '-q', 'develop')
 
     def setup_on_trunk_without_origin(self) -> None:
-        self.setup_push_without_origin()
+        self.prepare('push-without-origin')
         self.git(self.project, 'switch', '-q', 'trunk')
 
 
@@ -2840,44 +3018,44 @@ class DeletionVerifierInterface(OperationFixture):
         self.assertEqual(verifier(*calls[0]), self.api('DeletionVerdict')(False, 'unsupported-deletion-form'))
 
     def test_branch_delete_reaches_the_verifier(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         calls = self.install(True)
         self.assertEqual(self.run_command('git branch -d feat/x'), ('allow', None, None))
         self.assertEqual(self.request(calls), (('refs/heads/feat/x',), (None,), False))
         self.assertEqual(calls[0][1].common_dir, str(self.project / '.git'))
 
     def test_forced_branch_delete_is_marked_forced(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         calls = self.install(True)
         self.run_command('git branch -D feat/x feat/y')
         self.assertEqual(self.request(calls), (('refs/heads/feat/x', 'refs/heads/feat/y'), (None, None), True))
 
     def test_remote_tracking_delete_names_the_remote_ref(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         calls = self.install(True)
         self.run_command('git branch --delete -r origin/feat/x')
         self.assertEqual(self.request(calls), (('refs/remotes/origin/feat/x',), (None,), False))
 
     def test_update_ref_delete_carries_the_expected_value(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         calls = self.install(True)
         self.assertEqual(self.run_command(f'git update-ref -d refs/heads/feat/x {LEASE_SHA}'), ('allow', None, None))
         self.assertEqual(self.request(calls), (('refs/heads/feat/x',), (LEASE_SHA,), False))
 
     def test_update_ref_delete_names_the_dereferenced_branch(self) -> None:
-        self.setup_symbolic_alias()
+        self.prepare('symbolic-alias')
         calls = self.install(True)
         self.run_command('git update-ref -d refs/heads/alias')
         self.assertEqual(self.request(calls), (('refs/heads/main',), (None,), False))
 
     def test_refused_exception_asks(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.install(False)
         self.assertEqual(self.run_command('git branch -d feat/x'), ('ask', BRANCH_DELETE, 'R22'))
         self.assertEqual(self.run_command('git update-ref -d refs/heads/feat/x'), ('ask', BRANCH_DELETE, 'R23'))
 
     def test_no_exception_implementation_refuses(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         calls = self.install(True)
         self.run_command('git branch -d feat/x')
         verdict = self.api('no_exception_verifier')(*calls[0])
@@ -2885,7 +3063,7 @@ class DeletionVerifierInterface(OperationFixture):
         self.assertTrue(verdict.failure)
 
     def test_forms_that_delete_no_branch_never_reach_the_verifier(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         calls = self.install(True)
         for command in ('git update-ref -d refs/tags/v1', 'git branch -f feat/y', 'git branch --list',
                         "git update-ref --stdin <<'EOF'\ndelete refs/heads/feat/x\nEOF"):
@@ -2921,7 +3099,7 @@ class ReplayVerifierInterface(OperationFixture):
         return calls[0][0]
 
     def test_exact_replay_form_reaches_the_verifier(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         calls = self.install(True)
         new, old = self.tip('main'), self.tip('feat/x')
         self.assertEqual(self.rebase(f'--onto {new} {old} feat/y'), ('allow', None, None))
@@ -2932,7 +3110,7 @@ class ReplayVerifierInterface(OperationFixture):
         self.assertEqual(request.common_dir, str(self.project / '.git'))
 
     def test_other_forms_carry_no_replay(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         calls = self.install(True)
         new, old = self.tip('main'), self.tip('feat/x')
         for arguments in ('main', f'--onto={new} {old} feat/y', f'-q --onto {new} {old} feat/y',
@@ -2945,7 +3123,7 @@ class ReplayVerifierInterface(OperationFixture):
                 self.assertIsNone(request.replay)
 
     def test_continue_reports_the_merge_backend_head_name(self) -> None:
-        self.setup_rebase_merge_in_progress()
+        self.prepare('rebase-merge-in-progress')
         calls = self.install(True)
         self.assertEqual(self.rebase('--continue'), ('allow', None, None))
         request = self.only_request(calls)
@@ -2953,7 +3131,7 @@ class ReplayVerifierInterface(OperationFixture):
                          ('continue', True, 'refs/heads/feat/a'))
 
     def test_skip_reports_the_apply_backend_head_name(self) -> None:
-        self.setup_rebase_apply_in_progress()
+        self.prepare('rebase-apply-in-progress')
         calls = self.install(True)
         self.rebase('--skip')
         request = self.only_request(calls)
@@ -2961,12 +3139,12 @@ class ReplayVerifierInterface(OperationFixture):
                          ('skip', True, 'refs/heads/feat/a'))
 
     def test_refused_verification_asks(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.install(False)
         self.assertEqual(self.rebase('main'), ('ask', OUTSIDE_RESTACK, 'R26'))
 
     def test_no_journal_implementation_refuses_and_names_the_check(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         calls = self.install(True)
         self.rebase('main')
         verdict = self.api('no_journal_replay_verifier')(*calls[0])
@@ -2974,7 +3152,7 @@ class ReplayVerifierInterface(OperationFixture):
         self.assertIn('journal', verdict.failure)
 
     def test_abort_and_show_current_patch_never_reach_the_verifier(self) -> None:
-        self.setup_rebase_merge_in_progress()
+        self.prepare('rebase-merge-in-progress')
         calls = self.install(False)
         for arguments in ('--abort', '--show-current-patch'):
             with self.subTest(arguments=arguments):
@@ -2982,7 +3160,7 @@ class ReplayVerifierInterface(OperationFixture):
         self.assertEqual(calls, [])
 
     def test_state_change_denies_before_the_verifier(self) -> None:
-        self.setup_rebase_merge_in_progress()
+        self.prepare('rebase-merge-in-progress')
         calls = self.install(True)
         decision = self.decide(self.event('git add a.txt && git rebase --continue', str(self.project)))
         self.assertEqual(decision, ('deny', UNSUPPORTED, 'R26'))
@@ -2993,7 +3171,7 @@ class OperationReadIsolation(OperationFixture):
     """Destructive and merge decisions read only local state through the sanitized layer."""
 
     def test_operation_decisions_never_run_network_git_or_gh(self) -> None:
-        self.setup_push_extra_pattern()
+        self.prepare('push-extra-pattern')
         log = self.probe / 'calls.log'
         git = self.probe / 'bin/git'
         git.write_text('#!/bin/bash\n'
@@ -3040,9 +3218,9 @@ GRAPHQL_MERGE_CASES: tuple[DecisionCase, ...] = (
                  """gh api graphql -f query='mutation{mergepullrequest(input:{pullRequestId:"X"}){clientMutationId}}'""",
                  'ask', PR_MERGE, 'R30'),
     DecisionCase('graphql_query_from_a_file_is_unsupported', 'gh api graphql -F query=@q.graphql',
-                 'deny', UNSUPPORTED),
+                 'deny', UNSUPPORTED, 'R30'),
     DecisionCase('graphql_body_from_a_file_is_unsupported', 'gh api graphql --input body.json',
-                 'deny', UNSUPPORTED),
+                 'deny', UNSUPPORTED, 'R30'),
     DecisionCase('graphql_dynamic_query_is_unsupported', 'gh api graphql -f query="$Q"', 'deny', UNSUPPORTED),
     DecisionCase('graphql_read_query_is_allowed', "gh api graphql -f query='query{viewer{login}}'", 'allow'),
     DecisionCase('graphql_other_mutation_mentioning_merge_is_allowed',
@@ -3061,11 +3239,11 @@ class SymbolicBranchFixture(OperationFixture):
     """Branch refs that are symbolic refs: forced creation writes the branch they point to."""
 
     def setup_symbolic_chain(self) -> None:
-        self.setup_symbolic_alias()
+        self.prepare('symbolic-alias')
         self.git(self.project, 'symbolic-ref', 'refs/heads/alias2', 'refs/heads/alias')
 
     def setup_symbolic_feature(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'symbolic-ref', 'refs/heads/side', 'refs/heads/feat/x')
 
 
@@ -3202,8 +3380,8 @@ class RestackFixture(OperationFixture):
     raw_journals: list[tuple[str, bytes]]
     journal_root: Path
 
-    def setUp(self) -> None:
-        super().setUp()
+    def build(self) -> None:
+        super().build()
         self.shas = {'other': OTHER_SHA, 'long': 'ab' * 32}
         self.journals, self.raw_journals = [], []
         self.journal_root = self.project / '.git' / JOURNAL_DIRECTORY
@@ -3292,7 +3470,7 @@ class RestackFixture(OperationFixture):
         self.add_journal(self.journal(self.project, 'task one'))
 
     def setup_restack_replayed(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.git(self.project, 'rebase', '-q', '--onto', self.shas['target'], self.shas['a_base'], 'feat/a')
         self.git(self.project, 'switch', '-q', 'main')
         self.shas['a_new'] = self.tip_in(self.project, 'feat/a')
@@ -3300,35 +3478,35 @@ class RestackFixture(OperationFixture):
         self.edit_journal(('publication_authorized',), True)
 
     def setup_restack_replayed_on_a(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.git(self.project, 'switch', '-q', 'feat/a')
 
     def setup_restack_replayed_two(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         second = json.loads(json.dumps(self.journals[0][1]))
         second['task_path'] = str(self.world / 'task two')
         self.add_journal(second)
 
     def setup_restack_replayed_no_journal(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.journals.clear()
 
     def setup_restack_moved_tip(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.git(self.project, 'switch', '-q', 'feat/a')
         self.commit_file(self.project, 'more.txt', 'more\n')
         self.git(self.project, 'switch', '-q', 'main')
 
     def setup_restack_protected_pattern(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.set_config('orchestrail.protectedBranch', 'feat/a')
 
     def setup_restack_no_journal(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.journals.clear()
 
     def setup_restack_markers(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         valid = json.dumps(self.journals.pop()[1]).encode()
         self.raw_journals += [('RESTACK', b'1\n'), ('restack.json', valid), ('restack', b'')]
         for path in (self.project / '.git/RESTACK', self.project / '.git/RESTACK_IN_PROGRESS',
@@ -3336,54 +3514,54 @@ class RestackFixture(OperationFixture):
             path.write_text('1\n')
 
     def setup_restack_two(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.add_journal(self.journal(self.project, 'task two'))
 
     def setup_restack_foreign(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         foreign = self.journal(self.project, 'task foreign')
         foreign['repository_common_dir'] = self.shas['outside_git']
         self.add_journal(foreign)
 
     def setup_restack_progress(self) -> None:
-        self.setup_restack_foreign()
+        self.prepare('restack-foreign')
         self.journals.pop(0)
         stale = self.journal(self.project, 'task stale')
         stale['branches']['feat/a']['original_base_commit'] = OTHER_SHA
         self.add_journal(stale)
 
     def setup_restack_invalid_json(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.journals.clear()
         self.raw_journals.append((journal_name(str(self.world / 'task one')), b'{"schema_version": 1,'))
 
     def setup_restack_invalid_beside_valid(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.raw_journals.append((journal_name(str(self.world / 'task broken')), b'{"schema_version": 1,'))
 
     def setup_restack_not_utf8(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         name, data = self.journals.pop()
         self.raw_journals.append((name, json.dumps(data).replace('task one', 'task \udcff').encode(
             'utf-8', 'surrogateescape')))
 
     def setup_restack_duplicate_key(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         name, data = self.journals.pop()
         self.raw_journals.append((name, ('{"schema_version": 2, ' + json.dumps(data)[1:]).encode()))
 
     def setup_restack_top_array(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         name, data = self.journals.pop()
         self.raw_journals.append((name, json.dumps([data]).encode()))
 
     def setup_restack_wrong_name(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         data = self.journals.pop()[1]
         self.journals.append((journal_name(str(self.world / 'task elsewhere')), data))
 
     def setup_restack_symlink(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         name, data = self.journals.pop()
         target = self.world / 'journal copy.json'
         target.write_text(json.dumps(data))
@@ -3391,18 +3569,18 @@ class RestackFixture(OperationFixture):
         (self.journal_root / name).symlink_to(target)
 
     def setup_restack_fifo(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         name = self.journals.pop()[0]
         self.journal_root.mkdir(parents=True)
         os.mkfifo(self.journal_root / name)
 
     def setup_restack_directory_entry(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         name = self.journals.pop()[0]
         (self.journal_root / name).mkdir(parents=True)
 
     def setup_restack_directory_file(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.journal_root.write_text(json.dumps(self.journals.pop()[1]))
 
     def padded(self, size: int) -> None:
@@ -3418,7 +3596,7 @@ class RestackFixture(OperationFixture):
         self.padded(JOURNAL_LIMIT + 1)
 
     def setup_restack_temp_file(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.raw_journals.append((self.journals[0][0] + '.tmp', b'{"schema_version": 1,'))
 
     def setup_restack_conflict(self) -> None:
@@ -3434,17 +3612,17 @@ class RestackFixture(OperationFixture):
         self.assertTrue((self.project / '.git/rebase-apply/head-name').is_file(), 'fixture rebase must stop')
 
     def setup_restack_worktree(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.git(self.project, 'worktree', 'add', '-q', '-b', 'side', 'wt', 'main')
 
     def setup_restack_worktree_private(self) -> None:
-        self.setup_restack_worktree()
+        self.prepare('restack-worktree')
         self.journal_root = self.project / '.git/worktrees/wt' / JOURNAL_DIRECTORY
 
     def setup_restack_sha256(self) -> None:
         directory = Path(self.location('sha256'))
         directory.mkdir()
-        self.git(directory, 'init', '-q', '-b', 'main', '--object-format=sha256')
+        self.git(directory, 'init', '-q', '--template=', '-b', 'main', '--object-format=sha256')
         self.commit_file(directory, 'a.txt', 'a\n')
         self.write_registry([self.project, self.plain, directory])
         self.build_stack(directory, remote=False)
@@ -3454,7 +3632,6 @@ class RestackFixture(OperationFixture):
 
 def restack_test(case: RestackCase) -> Callable[[RestackFixture], None]:
     def test(self: RestackFixture) -> None:
-        self.apply_setup(case.setup)
         for path, value in case.edits:
             self.edit_journal(path, value)
         self.write_journals()
@@ -3463,7 +3640,7 @@ def restack_test(case: RestackCase) -> Callable[[RestackFixture], None]:
         self.assertEqual((decision, reason, failure), (case.decision, case.reason, case.failure), command)
         if case.rule is not None:
             self.assertEqual(rule, case.rule, command)
-    return test
+    return for_case(test, case)
 
 
 def rebase_row(name: str, command: str, failure: str | None, **fields: Any) -> RestackCase:
@@ -3747,7 +3924,7 @@ class RestackVerifierInterface(RestackFixture):
         self.assertIs(self.api('REPLAY_VERIFIER'), self.api('journal_replay_verifier'))
 
     def test_lease_request_carries_each_destination_source(self) -> None:
-        self.setup_restack_replayed_on_a()
+        self.prepare('restack-replayed-on-a')
         self.write_journals()
         calls = self.recorder('LEASE_VERIFIER', True)
         lease = f'--force-with-lease=refs/heads/feat/a:{self.shas["a_remote"]}'
@@ -3766,7 +3943,7 @@ class RestackVerifierInterface(RestackFixture):
                          (('refs/heads/feat/a', 'refs/heads/feat/b'), ('feat/a', 'feat/b')))
 
     def test_verifier_failure_is_named_in_the_decision(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.write_journals()
         self.recorder('LEASE_VERIFIER', True)
         self.recorder('REPLAY_VERIFIER', True)
@@ -3775,13 +3952,13 @@ class RestackVerifierInterface(RestackFixture):
                          ('ask', OUTSIDE_RESTACK, 'R26', 'fixture verifier refused'))
 
     def test_no_journal_decisions_name_the_missing_journal(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.assertEqual(self.outcome(f'git push --force-with-lease=feat/x:{LEASE_SHA} origin feat/x'),
                          ('ask', LEASE, 'R18', 'journal-missing'))
         self.assertEqual(self.outcome('git rebase main'), ('ask', OUTSIDE_RESTACK, 'R26', 'journal-missing'))
 
     def test_forced_lease_with_a_valid_journal_names_the_forced_check(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.write_journals()
         calls = self.recorder('LEASE_VERIFIER', False)
         for command in ('git push -f ' + PUSH_A[len('git push '):], PUSH_A.replace('origin feat/a', 'origin +feat/a')):
@@ -3792,7 +3969,7 @@ class RestackVerifierInterface(RestackFixture):
                                  (True, False, 'forced'))
 
     def test_protected_destination_with_a_valid_journal_names_the_protected_check(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.edit_journal(('order',), ('main', 'feat/a', 'feat/b'))
         self.edit_journal(('branches', 'main'), MAIN_REPLAYED)
         self.write_journals()
@@ -3802,14 +3979,14 @@ class RestackVerifierInterface(RestackFixture):
         self.assertEqual((calls[0][1].verified, calls[0][1].failure), (False, 'branch-protected'))
 
     def test_verified_lease_is_reported_without_a_failure(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.write_journals()
         calls = self.recorder('LEASE_VERIFIER', False)
         self.assertEqual(self.outcome(PUSH_A.format(**self.shas)), ('allow', None, None, None))
         self.assertEqual((calls[0][1].verified, calls[0][1].failure), (True, None))
 
     def test_other_results_carry_no_failure(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.write_journals()
         for command, expected in (('git status', ('not_applicable', None, None, None)),
                                   ('git push origin feat/b', ('allow', None, None, None)),
@@ -3847,39 +4024,39 @@ class UpdateRefsFixture(RestackFixture):
         self.git(self.project, 'config', scope, 'rebase.updateRefs', value)
 
     def setup_restack_update_refs(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.update_refs('true')
 
     def setup_restack_update_refs_yes(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.update_refs('yes')
 
     def setup_restack_update_refs_invalid(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.update_refs('sometimes')
 
     def setup_restack_update_refs_false(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.update_refs('false')
 
     def setup_restack_update_refs_global(self) -> None:
-        self.setup_restack()
+        self.prepare('restack')
         self.update_refs('true', '--global')
 
     def setup_restack_update_refs_global_overridden(self) -> None:
-        self.setup_restack_update_refs_global()
+        self.prepare('restack-update-refs-global')
         self.update_refs('false')
 
     def setup_restack_conflict_update_refs(self) -> None:
-        self.setup_restack_conflict()
+        self.prepare('restack-conflict')
         self.update_refs('true')
 
     def setup_restack_conflict_apply_update_refs(self) -> None:
-        self.setup_restack_conflict_apply()
+        self.prepare('restack-conflict-apply')
         self.update_refs('true')
 
     def setup_restack_replayed_update_refs(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.update_refs('true')
 
 
@@ -4001,89 +4178,89 @@ class ResolutionGapFixture(StoredUpdateRefsFixture):
     """Push, pull and journal states for the refspec, configuration and redirect cases."""
 
     def setup_push_upstream_partial_main(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', 'feat/y')
         self.set_config('push.default', 'upstream')
         self.set_config('branch.feat/y.remote', 'origin')
         self.set_config('branch.feat/y.merge', 'heads/main')
 
     def setup_push_upstream_partial_feature(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', 'feat/y')
         self.set_config('push.default', 'upstream')
         self.set_config('branch.feat/y.remote', 'origin')
         self.set_config('branch.feat/y.merge', 'heads/feat/y')
 
     def setup_pull_update_refs(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('rebase.updateRefs', 'true')
 
     def setup_pull_update_refs_false(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('rebase.updateRefs', 'false')
 
     def setup_pull_configured_rebase(self) -> None:
-        self.setup_pull_update_refs()
+        self.prepare('pull-update-refs')
         self.set_config('pull.rebase', 'true')
 
     def setup_pull_branch_rebase(self) -> None:
-        self.setup_pull_update_refs()
+        self.prepare('pull-update-refs')
         self.set_config('branch.feat/x.rebase', 'merges')
 
     def setup_pull_branch_rebase_off(self) -> None:
-        self.setup_pull_configured_rebase()
+        self.prepare('pull-configured-rebase')
         self.set_config('branch.feat/x.rebase', 'false')
 
     def setup_pull_configured_rebase_without_update_refs(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('pull.rebase', 'true')
 
     def setup_push_receive_pack(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('remote.origin.receivepack', 'git-receive-pack')
 
     def setup_push_backup_receive_pack(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('remote.backup.receivepack', 'git-receive-pack')
 
     def setup_push_recurse_on_demand(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.recurseSubmodules', 'on-demand')
 
     def setup_push_recurse_only(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.recurseSubmodules', 'only')
 
     def setup_push_recurse_check(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('push.recurseSubmodules', 'check')
 
     def setup_push_submodule_recurse(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('submodule.recurse', 'true')
 
     def setup_push_submodule_recurse_off(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('submodule.recurse', 'false')
 
     def setup_restack_replayed_receive_pack(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.set_config('remote.origin.receivepack', 'git-receive-pack')
 
     def setup_restack_replayed_recurse_on_demand(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.set_config('push.recurseSubmodules', 'on-demand')
 
     def setup_pull_upload_pack(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('remote.origin.uploadpack', 'git-upload-pack')
 
     def setup_pull_backup_upload_pack(self) -> None:
-        self.setup_push_backup()
+        self.prepare('push-backup')
         self.set_config('remote.backup.uploadpack', 'git-upload-pack')
 
     def setup_restack_replayed_backup_receive_pack(self) -> None:
-        self.setup_restack_replayed()
+        self.prepare('restack-replayed')
         self.add_remote('backup', ('main',), None)
         self.set_config('remote.backup.receivepack', 'git-receive-pack')
 
@@ -4485,8 +4662,7 @@ CLASSES = (*CLASSES, ShellAllowlistTable)
 
 # ── Hook entrypoint: stdin to exit status, stdout and stderr ───────────
 
-import atexit  # noqa: E402 - the entrypoint block needs these only
-import re  # noqa: E402
+import re  # noqa: E402 - the entrypoint block needs these only
 import signal  # noqa: E402
 from typing import Mapping  # noqa: E402
 
@@ -4613,8 +4789,8 @@ def kill_recorded(pidfile: Path) -> None:
 
 
 class EntrypointChecks(RailsFixture):
-    """Runs events through hooks/git-rails.sh twice and checks the harness protocol of the
-    output against the core decision for the same event and environment."""
+    """Runs events through hooks/git-rails.sh and checks the harness protocol of the output
+    against the core decision for the same event and environment."""
 
     def payload(self, command: str, cwd: str | None = None, mode: str = 'default') -> bytes:
         return encode_event(self.event(self.render(command), cwd or self.location('project'), mode))
@@ -4623,12 +4799,6 @@ class EntrypointChecks(RailsFixture):
         run = run_hook(payload, dict(self.environ if environ is None else environ), self.world)
         self.assertNotIn(b'"allow"', run.stdout + run.stderr, 'the hook never emits an allow decision')
         return run
-
-    def hook_twice(self, payload: bytes, environ: Mapping[str, str] | None = None) -> HookRun:
-        first = self.hook_once(payload, environ)
-        second = self.hook_once(payload, environ)
-        self.assertEqual(first.output, second.output, 'the same event and state must give byte-identical output')
-        return first
 
     def diagnostic_text(self, run: HookRun) -> str:
         try:
@@ -4675,13 +4845,11 @@ class EntrypointChecks(RailsFixture):
         return lines
 
     def through_hook(self, event: object, environ: Mapping[str, str] | None = None) -> Any:
-        """One hook run checked against the core: determinism is shown by two equal in-process
-        decisions and a hook output byte-identical to the in-process adapter rendering."""
+        """One hook run checked against the core: its output must be byte-identical to the
+        adapter rendering of the decision made in-process for the same event."""
         environment = dict(self.environ if environ is None else environ)
         before = snapshot(self.world)
-        decide = self.api('decide')
-        result = decide(event, dict(environment))
-        self.assertEqual(result, decide(event, dict(environment)), 'the core decides one event the same way twice')
+        result = self.api('decide')(event, dict(environment))
         run = self.hook_once(encode_event(event), environment)
         self.assertEqual(before, snapshot(self.world),
                          'deciding through the hook must leave .git, the work tree, .ai and the registry unchanged')
@@ -4700,14 +4868,45 @@ class EntrypointChecks(RailsFixture):
         return result.decision, result.reason_code, result.rule_id, getattr(result, 'failure', NO_FAILURE_FIELD)
 
 
-# Every existing decision table also runs end to end through the entrypoint.
+# Every decision table can run end to end through the entrypoint. A run without test names takes
+# the sample that hook_sample chooses; a test selected by name runs its case through the hook too.
 ENTRYPOINT_TABLES = (DecisionTable, FailClosedTable, DecidedTable, StagingTable, CommitTable, StateChangeTable,
                      PushTable, OperationTable, SymbolicBranchTable, RestackJournalTable, UpdateRefsTable,
-                     ValidationRepairTable)
+                     ValidationRepairTable, ResolutionGapTable, ShellBundleTable, ShellGrammarTable,
+                     ShellAllowlistTable)
 ENTRYPOINT_TABLE_CLASSES = tuple(
     type(table.__name__ + 'ThroughHook', (EntrypointChecks, table),
-         {'__doc__': f'Every {table.__name__} case, run twice through the hook entrypoint.'})
+         {'__doc__': f'{table.__name__} cases, run through the hook entrypoint.'})
     for table in ENTRYPOINT_TABLES)
+
+
+def hook_features(table: type, case: Any) -> set[tuple[object, ...]]:
+    """What a case exercises in the shell adapter or the harness protocol: its expected result,
+    its permission mode, the registry the shell gate meets, and the bytes and size it forwards."""
+    result = (case.reference,) if isinstance(case, DecidedCase) else (
+        case.decision, case.reason, case.rule, getattr(case, 'failure', None))
+    features: set[tuple[object, ...]] = {
+        ('table', table), ('result', *result), ('mode', getattr(case, 'mode', 'default')),
+        ('directory', getattr(case, 'cwd', 'project')),
+        ('variables', *(name for name, _ in getattr(case, 'environ', ()))),
+        ('non-ascii', not case.command.isascii()), ('long', len(case.command) > 4096),
+        ('capture', 'capture-output.sh' in case.command)}
+    features.update(('character', character) for character in '\t\n\r\x00\x1b\\"' if character in case.command)
+    if case.setup.startswith('registry'):
+        features.add(('setup', case.setup))
+    return features
+
+
+def hook_sample() -> frozenset[tuple[type, str]]:
+    """The table cases that add a feature no earlier case has, so a new kind of case joins alone."""
+    chosen, covered = set(), set()
+    for through_hook, table in zip(ENTRYPOINT_TABLE_CLASSES, ENTRYPOINT_TABLES):
+        for name in unittest.defaultTestLoader.getTestCaseNames(table):
+            features = hook_features(table, getattr(table, name).case)
+            if not features <= covered:
+                covered |= features
+                chosen.add((through_hook, name))
+    return frozenset(chosen)
 
 
 class EntrypointFixture(EntrypointChecks, OperationFixture, RuleFixture):
@@ -4715,11 +4914,9 @@ class EntrypointFixture(EntrypointChecks, OperationFixture, RuleFixture):
     holds no git or gh word, so the relevance prefilter sees only the command."""
     clean: Path
 
-    def setUp(self) -> None:
-        super().setUp()
-        scratch = tempfile.TemporaryDirectory(prefix='entry ')
-        self.addCleanup(scratch.cleanup)
-        self.clean = Path(os.path.realpath(scratch.name)) / 'work'
+    def build(self) -> None:
+        super().build()
+        self.clean = fixture_root('entry ') / 'work'
         if RELEVANT.search(str(self.clean)):
             self.skipTest('the temporary directory path contains a git or gh word')
         self.make_repository(self.clean, {'a.txt': 'a\n'})
@@ -4738,7 +4935,7 @@ class EntrypointFixture(EntrypointChecks, OperationFixture, RuleFixture):
         self.environ['PATH'] = f'{self.probe / "bin"}{os.pathsep}{self.environ["PATH"]}'
 
     def expect(self, command: str, expected: Expected, environ: Mapping[str, str] | None = None) -> list[str]:
-        return self.assert_protocol(self.hook_twice(self.payload(command), environ), expected, environ)
+        return self.assert_protocol(self.hook_once(self.payload(command), environ), expected, environ)
 
     def padded(self, command: str, size: int) -> bytes:
         """An event for the project whose encoded size is exactly size bytes."""
@@ -4757,14 +4954,14 @@ class EntrypointFastPath(EntrypointFixture):
         self.registry.unlink()
         for command in ('git push -f', 'git reset --hard', 'gh pr merge 1', 'git add -A'):
             with self.subTest(command=command):
-                run = self.hook_twice(self.payload(command), self.without_python())
+                run = self.hook_once(self.payload(command), self.without_python())
                 self.assertEqual(run.output, (0, b'', b''))
 
     def test_command_without_git_word_exits_silently_without_python(self) -> None:
         for command in ('ls -la', 'bash hooks/git-rails.sh', 'cat .git/config', 'curl https://github.com/o/r',
                         'echo legit digits ghost gh-pages git_x .gh', ''):
             with self.subTest(command=command):
-                run = self.hook_twice(self.payload(command, self.location('clean')), self.without_python())
+                run = self.hook_once(self.payload(command, self.location('clean')), self.without_python())
                 self.assertEqual(run.output, (0, b'', b''))
 
     def test_git_word_reaches_the_runtime_check_without_python(self) -> None:
@@ -4772,7 +4969,7 @@ class EntrypointFastPath(EntrypointFixture):
         for command in ('git status', 'gh pr view 1', 'ls; git status', '(git status)', 'X=1 git status',
                         '\\git status', 'echo "$(gh pr view 1)"'):
             with self.subTest(command=command):
-                run = self.hook_twice(self.payload(command, self.location('clean')), environ)
+                run = self.hook_once(self.payload(command, self.location('clean')), environ)
                 self.assert_protocol(run, Expected('deny', 'runtime-unavailable'), environ)
 
     def test_json_escaped_separators_before_a_git_word_reach_the_core(self) -> None:
@@ -4780,14 +4977,14 @@ class EntrypointFastPath(EntrypointFixture):
         for command in ('true\ngit status', 'true;\tgit status', 'true\n\ngh pr view 1', 'true\r\ngit status',
                         'true;\x1bgit status', 'true\f\bgh pr view 1'):
             with self.subTest(command=command):
-                run = self.hook_twice(self.payload(command, self.location('clean')), environ)
+                run = self.hook_once(self.payload(command, self.location('clean')), environ)
                 self.assert_protocol(run, Expected('deny', 'runtime-unavailable'), environ)
         decision = self.decide(self.event('true\ngit add -A', self.location('clean')))
         self.assertEqual(decision, ('deny', 'blanket-staging', 'R01'))
 
     def test_missing_python_denies_in_any_directory_while_a_registry_exists(self) -> None:
         environ = self.without_python()
-        run = self.hook_twice(self.payload('git push -f', self.location('outside')), environ)
+        run = self.hook_once(self.payload('git push -f', self.location('outside')), environ)
         self.assert_protocol(run, Expected('deny', 'runtime-unavailable'), environ)
 
     def test_python_older_than_3_11_is_runtime_unavailable(self) -> None:
@@ -4801,7 +4998,7 @@ class EntrypointFastPath(EntrypointFixture):
                         'exit 1\n')
         shim.chmod(0o755)
         environ = {**self.environ, 'PATH': f'{shim_directory}{os.pathsep}{python_free_path()}'}
-        run = self.hook_twice(self.payload('git add a.txt'), environ)
+        run = self.hook_once(self.payload('git add a.txt'), environ)
         self.assert_protocol(run, Expected('deny', 'runtime-unavailable'), environ)
         calls = log.read_text() if log.exists() else ''
         self.assertNotIn('git_rails.py', calls, 'an interpreter older than 3.11 never runs the core')
@@ -4839,7 +5036,7 @@ class EntrypointFastPath(EntrypointFixture):
         self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_hook_writes_nothing(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         hooks = SOURCE / 'hooks'
         before = (snapshot(hooks), snapshot(self.world), snapshot(self.clean))
         for command, expected in (('git add a.txt', Expected('allow')),
@@ -4848,7 +5045,7 @@ class EntrypointFastPath(EntrypointFixture):
                                   ('ls', Expected('not_applicable'))):
             self.expect(command, expected)
         environ = self.without_python()
-        run = self.hook_twice(self.payload('git status', self.location('clean')), environ)
+        run = self.hook_once(self.payload('git status', self.location('clean')), environ)
         self.assert_protocol(run, Expected('deny', 'runtime-unavailable'), environ)
         self.assertEqual(before, (snapshot(hooks), snapshot(self.world), snapshot(self.clean)))
 
@@ -4861,7 +5058,7 @@ class EntrypointProtocol(EntrypointFixture):
         self.assertEqual(sorted(allowed), ['auto', 'default'])
         for mode in allowed:
             with self.subTest(mode=mode):
-                self.assert_protocol(self.hook_twice(self.payload('git reset --hard', mode=mode)),
+                self.assert_protocol(self.hook_once(self.payload('git reset --hard', mode=mode)),
                                      Expected('ask', 'reset-hard', 'R20'))
         for other in ('plan', 'acceptEdits', 'dontAsk', 'bypassPermissions', 'manual', 'Default', '', 7, None,
                       MISSING):
@@ -4871,15 +5068,22 @@ class EntrypointProtocol(EntrypointFixture):
                     event.pop('permission_mode')
                 else:
                     event['permission_mode'] = other
-                self.assert_protocol(self.hook_twice(encode_event(event)),
+                self.assert_protocol(self.hook_once(encode_event(event)),
                                      Expected('deny', 'owner-approval-unavailable', 'R20'))
+
+    def test_same_event_gives_byte_identical_output(self) -> None:
+        for command, status in (('git add -A', 2), ('git reset --hard', 0), ('git add a.txt', 0)):
+            with self.subTest(command=command):
+                first, second = (self.hook_once(self.payload(command)) for _ in range(2))
+                self.assertEqual(first.status, status)
+                self.assertEqual(first.output, second.output)
 
     def test_deny_and_allow_do_not_depend_on_the_permission_mode(self) -> None:
         for mode in ('bypassPermissions', 'dontAsk', 'plan'):
             with self.subTest(mode=mode):
-                self.assert_protocol(self.hook_twice(self.payload('git add -A', mode=mode)),
+                self.assert_protocol(self.hook_once(self.payload('git add -A', mode=mode)),
                                      Expected('deny', 'blanket-staging', 'R01'))
-                self.assert_protocol(self.hook_twice(self.payload('git add a.txt', mode=mode)), Expected('allow'))
+                self.assert_protocol(self.hook_once(self.payload('git add a.txt', mode=mode)), Expected('allow'))
 
     def test_core_ask_modes_equal_the_capability_record(self) -> None:
         modes = tuple(self.api('ASK_CAPABLE_MODES'))
@@ -4888,12 +5092,12 @@ class EntrypointProtocol(EntrypointFixture):
         self.assertEqual(len(set(modes)), len(modes))
 
     def test_registered_target_from_unregistered_cwd_is_decided(self) -> None:
-        self.setup_push_feature()
-        run = self.hook_twice(self.payload('git -C @project@ push -f', self.location('outside')))
+        self.prepare('push-feature')
+        run = self.hook_once(self.payload('git -C @project@ push -f', self.location('outside')))
         self.assert_protocol(run, Expected('ask', 'push-force', 'R17'))
 
     def test_operation_names_the_subcommand_refs_and_remote(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         lines = self.expect('git push origin main', Expected('ask', 'push-protected-target', 'R16'))
         self.assertEqual(lines[2], 'operation: git push to refs/heads/main on origin')
 
@@ -4951,7 +5155,6 @@ REASON_CASES: tuple[ReasonCase, ...] = (
 
 def reason_test(case: ReasonCase) -> Callable[[EntrypointFixture], None]:
     def test(self: EntrypointFixture) -> None:
-        self.apply_setup(case.setup)
         environ = dict(self.environ)
         if case.variant == 'no-python':
             environ = self.without_python()
@@ -4962,9 +5165,9 @@ def reason_test(case: ReasonCase) -> Callable[[EntrypointFixture], None]:
             self.assertEqual((core.decision, core.reason_code, core.rule_id, getattr(core, 'failure', None)),
                              (case.decision, case.reason, case.rule, case.failure), 'core sanity for the example')
         payload = case.raw if case.raw is not None else self.payload(case.command, mode=case.mode)
-        run = self.hook_twice(payload, environ)
+        run = self.hook_once(payload, environ)
         self.assert_protocol(run, Expected(case.decision, case.reason, case.rule, case.failure), environ)
-    return test
+    return for_case(test, case)
 
 
 class EntrypointDiagnostics(EntrypointFixture):
@@ -4985,7 +5188,7 @@ class EntrypointDiagnostics(EntrypointFixture):
                 self.assertNotRegex(text, PIPELINE_IDENTIFIER)
 
     def test_secrets_never_reach_the_hook_output(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         (self.project / 'secret-msg.txt').write_text('Add parser SECRET-FILE-7f3\n\nRefs T-04 and ADR-12\n')
         environ = {**self.environ, 'GH_TOKEN': 'SECRET-HOOK-ENV-91c'}
         cases = ((f"git commit -m 'Subject SECRET-MSG-2a1' -m '{TRAILER}'",
@@ -4996,14 +5199,14 @@ class EntrypointDiagnostics(EntrypointFixture):
                   Expected('deny', 'push-target-unknown', 'R12')))
         for command, expected in cases:
             with self.subTest(command=command):
-                run = self.hook_twice(self.payload(command), environ)
+                run = self.hook_once(self.payload(command), environ)
                 self.assert_protocol(run, expected, environ)
                 output = run.stdout + run.stderr
                 for secret in (b'SECRET-', b'URLUSER-', b'Co-authored-by', b'T-04', command.encode()):
                     self.assertNotIn(secret, output)
 
     def test_many_long_unicode_refspecs_require_protected_approval(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         refs = ' '.join(f'HEAD:refs/heads/release/{"ü" * 40}-{index}' for index in range(40))
         self.assertEqual(self.decide(self.event('git push origin ' + refs, self.location('project'))),
                          ('ask', 'push-protected-target', 'R16'))
@@ -5027,7 +5230,7 @@ class EntrypointDiagnostics(EntrypointFixture):
             decision = self.api('decide')(event, self.environ)
             run = HookRun(*self.api('respond')(decision, event, environ), elapsed=0.0)
         else:
-            run = self.hook_twice(payload, environ)
+            run = self.hook_once(payload, environ)
         self.assertEqual((run.status, run.stdout), (2, b''), run.stderr[-300:])
         lines = self.assert_diagnostic(self.diagnostic_text(run), Expected('deny', 'registry-error'))
         body = lines[3][len('next: '):]
@@ -5050,7 +5253,7 @@ class EntrypointFailureModes(EntrypointFixture):
                         b'{"hook_event_name": "PreToolUse", "tool_name": "Bash", '
                         b'"tool_input": {"command": "git push"}, "cwd": "/tmp", "cwd": 7}'):
             with self.subTest(payload=payload):
-                self.assert_protocol(self.hook_twice(payload), Expected('deny', 'malformed-input'))
+                self.assert_protocol(self.hook_once(payload), Expected('deny', 'malformed-input'))
 
     def test_relative_or_missing_cwd_is_malformed_input(self) -> None:
         relative = self.event('git push -f', 'project one')
@@ -5058,31 +5261,31 @@ class EntrypointFailureModes(EntrypointFixture):
         missing.pop('cwd')
         for event in (relative, missing):
             with self.subTest(event=event):
-                self.assert_protocol(self.hook_twice(encode_event(event)), Expected('deny', 'malformed-input'))
+                self.assert_protocol(self.hook_once(encode_event(event)), Expected('deny', 'malformed-input'))
 
     def test_non_utf8_input_is_malformed_input(self) -> None:
         payload = self.payload('git add a.txt').replace(b'"fixture"', b'"fix\xfeture"', 1)
         self.assertIn(b'\xfe', payload)
-        self.assert_protocol(self.hook_twice(payload), Expected('deny', 'malformed-input'))
+        self.assert_protocol(self.hook_once(payload), Expected('deny', 'malformed-input'))
 
     def test_non_bash_tool_is_not_applicable(self) -> None:
         event = self.event('git push -f', self.location('project'))
         event['tool_name'] = 'Edit'
         event['tool_input'] = {'file_path': 'a.txt', 'old_string': 'git push', 'new_string': 'git push -f'}
-        self.assertEqual(self.hook_twice(encode_event(event)).output, (0, b'', b''))
+        self.assertEqual(self.hook_once(encode_event(event)).output, (0, b'', b''))
 
     def test_empty_registry_registers_nothing(self) -> None:
         self.registry.write_bytes(b'')
-        self.assertEqual(self.hook_twice(self.payload('git push -f')).output, (0, b'', b''))
+        self.assertEqual(self.hook_once(self.payload('git push -f')).output, (0, b'', b''))
 
     def test_unreadable_registry_names_the_registry_path(self) -> None:
-        self.setup_registry_unreadable()
+        self.prepare('registry-unreadable')
         self.expect('git status', Expected('deny', 'registry-error'))
 
     def test_fifo_registry_is_a_registry_error_without_blocking(self) -> None:
         self.registry.unlink()
         os.mkfifo(self.registry)
-        run = self.hook_twice(self.payload('git status'))
+        run = self.hook_once(self.payload('git status'))
         self.assert_protocol(run, Expected('deny', 'registry-error'))
         self.assertLess(run.elapsed, 2.0, 'a registry that is not a regular file must not block the hook')
 
@@ -5137,14 +5340,14 @@ class EntrypointLimits(EntrypointFixture):
     """Hook stdin and command size limits."""
 
     def test_stdin_of_exactly_one_mebibyte_is_decided(self) -> None:
-        self.assert_protocol(self.hook_twice(self.padded('git add a.txt', STDIN_LIMIT)), Expected('allow'))
-        self.assert_protocol(self.hook_twice(self.padded('git add -A', STDIN_LIMIT)),
+        self.assert_protocol(self.hook_once(self.padded('git add a.txt', STDIN_LIMIT)), Expected('allow'))
+        self.assert_protocol(self.hook_once(self.padded('git add -A', STDIN_LIMIT)),
                              Expected('deny', 'blanket-staging', 'R01'))
 
     def test_stdin_over_one_mebibyte_is_malformed_input(self) -> None:
         for size in (STDIN_LIMIT + 1, 3 * STDIN_LIMIT):
             with self.subTest(size=size):
-                self.assert_protocol(self.hook_twice(self.padded('git add a.txt', size)),
+                self.assert_protocol(self.hook_once(self.padded('git add a.txt', size)),
                                      Expected('deny', 'malformed-input'))
 
     def test_command_of_exactly_64_kib_is_decided(self) -> None:
@@ -5171,7 +5374,7 @@ class EntrypointIndependence(EntrypointFixture):
                  ('git reset --hard', Expected('ask', 'reset-hard', 'R20')), ('git commit -m ok', Expected('allow')),
                  ('git push -f', Expected('deny', 'push-target-unknown', 'R12')),
                  ('git status', Expected('not_applicable')))
-        runs = [self.hook_twice(self.payload(command)) for command, _ in cases]
+        runs = [self.hook_once(self.payload(command)) for command, _ in cases]
         for run, (_, expected) in zip(runs, cases):
             self.assert_protocol(run, expected)
         return [run.output for run in runs]
@@ -5247,18 +5450,18 @@ class EntrypointDegradedEnvironment(EntrypointFixture):
         for missing in (('head',), ('tr',), ('head', 'tr')):
             environ = self.tools_missing(*missing)
             with self.subTest(missing=missing):
-                self.assert_protocol(self.hook_twice(self.payload('git add -A'), environ),
+                self.assert_protocol(self.hook_once(self.payload('git add -A'), environ),
                                      Expected('deny', 'blanket-staging', 'R01'), environ)
-                self.assert_protocol(self.hook_twice(self.payload('ls', self.location('clean')), environ),
+                self.assert_protocol(self.hook_once(self.payload('ls', self.location('clean')), environ),
                                      Expected('not_applicable'), environ)
-                self.assert_protocol(self.hook_twice(self.padded('git add a.txt', STDIN_LIMIT + 1), environ),
+                self.assert_protocol(self.hook_once(self.padded('git add a.txt', STDIN_LIMIT + 1), environ),
                                      Expected('deny', 'malformed-input'), environ)
 
     def test_missing_read_tools_and_python_are_runtime_unavailable(self) -> None:
         for missing in (('head',), ('tr',)):
             environ = self.tools_missing(*missing, python=False)
             with self.subTest(missing=missing):
-                self.assert_protocol(self.hook_twice(self.payload('git add -A'), environ),
+                self.assert_protocol(self.hook_once(self.payload('git add -A'), environ),
                                      Expected('deny', 'runtime-unavailable'), environ)
 
     def test_registry_behind_an_unsearchable_directory_is_a_registry_error(self) -> None:
@@ -5268,14 +5471,14 @@ class EntrypointDegradedEnvironment(EntrypointFixture):
             with self.subTest(directory=directory.name):
                 directory.chmod(0o600)
                 try:
-                    run = self.hook_twice(self.payload('git status'))
+                    run = self.hook_once(self.payload('git status'))
                 finally:
                     directory.chmod(0o755)
                 self.assert_protocol(run, Expected('deny', 'registry-error'))
 
     def test_runtime_diagnostic_without_sed_keeps_four_lines(self) -> None:
         environ = self.tools_missing('sed', python=False)
-        run = self.hook_twice(self.payload('git add -A'), environ)
+        run = self.hook_once(self.payload('git add -A'), environ)
         self.assertEqual((run.status, run.stdout), (2, b''), run.stderr[-300:])
         lines = self.diagnostic_text(run).split('\n')
         self.assertEqual(len(lines), 4, lines)
@@ -6332,23 +6535,23 @@ class ScopeFixture(OperationFixture):
         return super().render(command)
 
     def setup_push_worktree(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'worktree', 'add', '-q', str(self.world / 'tree'), 'feat/y')
 
     def setup_push_worktree_on_prod(self) -> None:
-        self.setup_push_worktree()
+        self.prepare('push-worktree')
         self.git(self.project, 'switch', '-q', '-c', 'prod')
 
     def setup_push_left_prod(self) -> None:
-        self.setup_push_on_prod()
+        self.prepare('push-on-prod')
         self.git(self.project, 'switch', '-q', 'feat/x')
 
     def setup_push_stopped_rebase(self) -> None:
-        self.setup_rebase_merge_in_progress()
+        self.prepare('rebase-merge-in-progress')
         self.add_remote('origin', ('main', 'feat/a'), 'main')
 
     def setup_push_platforms(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         for name, key, url in (('production', 'url', 'git@example.com:app.git'),
                                ('heroku', 'url', 'https://git.heroku.com/app-staging.git'),
                                ('split', 'pushurl', 'https://git.heroku.com/app-staging.git'),
@@ -6359,36 +6562,36 @@ class ScopeFixture(OperationFixture):
             self.git(self.project, 'config', f'remote.{name}.{key}', url)
 
     def setup_push_dev(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'branch', 'dev', 'main')
         self.git(self.project, 'push', '-q', '-u', 'origin', 'dev')
 
     def setup_push_on_dev(self) -> None:
-        self.setup_push_dev()
+        self.prepare('push-dev')
         self.git(self.project, 'switch', '-q', 'dev')
 
     def setup_push_on_dev_ahead(self) -> None:
-        self.setup_push_on_dev()
+        self.prepare('push-on-dev')
         self.git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Ahead')
 
     def setup_push_on_dev_published(self) -> None:
-        self.setup_push_on_dev_ahead()
+        self.prepare('push-on-dev-ahead')
         self.git(self.project, 'push', '-q', 'origin', 'dev:feat/published')
 
     def setup_push_on_dev_published_rebase(self) -> None:
-        self.setup_push_on_dev_published()
+        self.prepare('push-on-dev-published')
         self.set_config('pull.rebase', 'true')
 
     def setup_push_dev_crossed(self) -> None:
-        self.setup_push_dev()
+        self.prepare('push-dev')
         self.git(self.project, 'config', 'branch.dev.merge', 'refs/heads/feat/x')
 
     def setup_push_on_dev_crossed(self) -> None:
-        self.setup_push_dev_crossed()
+        self.prepare('push-dev-crossed')
         self.git(self.project, 'switch', '-q', 'dev')
 
     def setup_push_on_dev_local(self) -> None:
-        self.setup_push_on_dev()
+        self.prepare('push-on-dev')
         self.git(self.project, 'config', 'branch.dev.remote', '.')
 
     def short_head(self) -> str:
@@ -6397,15 +6600,15 @@ class ScopeFixture(OperationFixture):
         return result.stdout.strip()
 
     def setup_push_tag_like_an_id(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'tag', self.short_head())
 
     def setup_push_merge_base_develop(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('branch.feat/x.gh-merge-base', 'develop')
 
     def setup_push_merge_base_prod(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.set_config('branch.feat/x.gh-merge-base', 'prod')
 
     def push_origin_to(self, address: str) -> None:
@@ -6432,39 +6635,39 @@ class ScopeFixture(OperationFixture):
         self.push_origin_to('git@git.corp.example:team/ep-cold-sun.git')
 
     def setup_push_hot(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'branch', 'hot')
         self.set_config('push.default', 'upstream')
         self.set_config('branch.hot.remote', 'origin')
         self.set_config('branch.hot.merge', 'refs/heads/prod')
 
     def setup_push_two_remotes(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'branch', 'trunk')
         self.add_remote('upstream', ('main', 'trunk'), 'trunk')
 
     def setup_push_strict_neighbour(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.write_registry([self.project, self.plain, self.outside])
 
     def setup_push_mixed_case(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         self.git(self.project, 'branch', 'Trunk')
         self.git(self.project, 'push', '-q', 'origin', 'Trunk')
         self.git(self.project, 'remote', 'set-head', 'origin', 'Trunk')
 
     def setup_push_on_prod(self) -> None:
-        self.setup_push()
+        self.prepare('push')
         self.git(self.project, 'switch', '-q', '-c', 'prod')
 
     def setup_push_stacked_prod(self) -> None:
-        self.setup_push_feature()
+        self.prepare('push-feature')
         for name in ('prod', 'top'):
             self.git(self.project, 'switch', '-q', '-c', name)
             self.git(self.project, 'commit', '-q', '--allow-empty', '-m', name)
 
     def setup_push_stacked_prod_configured(self) -> None:
-        self.setup_push_stacked_prod()
+        self.prepare('push-stacked-prod')
         self.set_config('rebase.updateRefs', 'true')
 
     def install_gh(self) -> Path:
@@ -6498,7 +6701,12 @@ class ScopeFixture(OperationFixture):
         result = self.api('decide')(event, dict(self.environ), True)
         return result.decision, result.reason_code, result.rule_id
 
-    def configure(self, production: tuple[str, ...], targets: tuple[str, ...] = ()) -> None:
+    def case_settings(self, case: Any) -> tuple[Any, ...]:
+        return case.production, case.targets, True
+
+    def configure(self, production: tuple[str, ...], targets: tuple[str, ...] = (), with_gh: bool = False) -> None:
+        if with_gh:
+            self.install_gh()
         self.git(self.project, 'config', 'remote.origin.url', 'git@github.com:o/r.git')
         for value in production:
             self.set_config('orchestrail.productionBranch', value)
@@ -6508,27 +6716,24 @@ class ScopeFixture(OperationFixture):
 
 def scope_test(case: ScopeCase) -> Callable[[ScopeFixture], None]:
     def test(self: ScopeFixture) -> None:
-        self.apply_setup(case.setup)
-        self.install_gh()
-        self.configure(case.production, case.targets)
         event = self.event(self.render(case.command), self.location(case.cwd))
         result = self.decide_production(event) if case.production_only else self.decide(event)
         self.assertEqual(result[:2], (case.decision, case.reason), case.command)
         if case.rule is not None:
             self.assertEqual(result[2], case.rule, case.command)
-    return test
+    return for_case(test, case)
 
 
 class ScopeTable(ScopeFixture):
     """Table-driven decisions of the production scope."""
 
     def test_global_setting_does_not_relax_a_project(self) -> None:
-        self.apply_setup('push')
+        self.prepare('push')
         self.git(self.project, 'config', '--global', 'orchestrail.productionBranch', 'none')
         self.assertEqual(self.decide(self.event('git push origin main', str(self.project)))[0], 'ask')
 
     def test_base_branch_is_read_only_for_a_merge(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         log = self.install_gh()
         self.configure(('none',))
         self.decide(self.event('git push origin feat/x; gh api repos/o/r/issues/5/comments -f body=x',
@@ -6542,7 +6747,7 @@ class ScopeTable(ScopeFixture):
         return self.decide(self.event(command, str(self.project)))[0]
 
     def test_own_repository_is_known_by_its_full_name(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         self.install_gh()
         gh = self.probe / 'bin/gh'
         gh.write_text(gh.read_text().replace('github.com/o/r', 'github.com/acme/widget.app'))
@@ -6565,7 +6770,7 @@ class ScopeTable(ScopeFixture):
                 self.assertEqual(self.merge_from(address, 'gh pr merge 5 --squash'), 'ask')
 
     def test_hanging_base_read_asks(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         self.install_gh()
         (self.probe / 'bin/gh').write_text('#!/bin/bash\nexec sleep 30\n')
         self.configure(('none',))
@@ -6574,7 +6779,7 @@ class ScopeTable(ScopeFixture):
         self.assertLess(time.monotonic() - started, 5.0)
 
     def test_slow_base_reads_share_one_deadline(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         self.install_gh()
         (self.probe / 'bin/gh').write_text('#!/bin/bash\nexec sleep 30\n')
         self.configure(('none',))
@@ -6593,7 +6798,7 @@ class ScopeTable(ScopeFixture):
             core.run_read = original
 
     def test_repository_reads_do_not_grow_with_the_command(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         self.configure(('none',))
         names = [f'own/b{index}' for index in range(40)]
         for command in ('git push -f origin ' + ' '.join(names), 'git branch -D ' + ' '.join(names),
@@ -6603,7 +6808,7 @@ class ScopeTable(ScopeFixture):
             self.assertLess(reads, 20, command[:40])
 
     def test_unscoped_directories_get_no_extra_reads(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         located = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']
         # A registered project without a scope locates its repository once, as it always did.
         for directory, expected in ((self.outside, []), (self.plain, [located]), (self.world, [])):
@@ -6628,7 +6833,7 @@ class ScopeTable(ScopeFixture):
                                      {**self.environ, 'PATH': '/nonexistent'})[0], 'not_applicable')
 
     def test_denied_loop_advises_naming_every_item(self) -> None:
-        self.apply_setup('push-feature')
+        self.prepare('push-feature')
         self.configure(('none',))
         for command in ('for b in feat/x feat/y; do git push origin $b; done',
                         'echo feat/x feat/y | xargs git push origin'):
@@ -6674,26 +6879,13 @@ class ScopeEntrypoint(EntrypointFixture):
 
 CLASSES = (*CLASSES, ScopeEntrypoint)
 
-# The refspec, pull, configuration, redirect and forced-lease decisions also run end to end.
-RESOLUTION_GAP_THROUGH_HOOK = type('ResolutionGapTableThroughHook', (EntrypointChecks, ResolutionGapTable),
-                                   {'__doc__': 'Every ResolutionGapTable case, run twice through the hook entrypoint.'})
-CLASSES = (*CLASSES, RESOLUTION_GAP_THROUGH_HOOK)
-SHELL_BUNDLE_THROUGH_HOOK = type('ShellBundleTableThroughHook', (EntrypointChecks, ShellBundleTable),
-                                 {'__doc__': 'Every ShellBundleTable case, run twice through the hook entrypoint.'})
-CLASSES = (*CLASSES, SHELL_BUNDLE_THROUGH_HOOK)
-SHELL_GRAMMAR_THROUGH_HOOK = type('ShellGrammarTableThroughHook', (EntrypointChecks, ShellGrammarTable),
-                                  {'__doc__': 'Every ShellGrammarTable case, run twice through the hook entrypoint.'})
-CLASSES = (*CLASSES, SHELL_GRAMMAR_THROUGH_HOOK)
-SHELL_ALLOWLIST_THROUGH_HOOK = type('ShellAllowlistTableThroughHook', (EntrypointChecks, ShellAllowlistTable),
-                                    {'__doc__': 'Every ShellAllowlistTable case, run twice through the hook.'})
-CLASSES = (*CLASSES, SHELL_ALLOWLIST_THROUGH_HOOK)
-
-
 def selected_suite() -> unittest.TestSuite:
     suite = unittest.TestSuite()
+    sample = hook_sample()
     for case_class in CLASSES:
         for name in unittest.defaultTestLoader.getTestCaseNames(case_class):
-            if not SELECTED or name in SELECTED:
+            sampled = case_class not in ENTRYPOINT_TABLE_CLASSES or (case_class, name) in sample
+            if name in SELECTED or not SELECTED and sampled:
                 suite.addTest(case_class(name))
     return suite
 

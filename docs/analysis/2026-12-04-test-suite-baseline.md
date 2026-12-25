@@ -2269,6 +2269,12 @@ fixtures and the usage publication fixtures) are the ones to watch for contentio
 concurrent validator is first measured; a group that fails under contention leaves the
 parallel table rather than gaining a retry.
 
+Added on 2026-12-25: `test_codegraph_navigation_acceptance`, registered after this record. Its
+fixtures use temporary directories with their own home, configuration, cache and state roots,
+reject socket access, and already run beside other units in `scripts/test-set.json`. All 53
+tests passed on a 10-core macOS host during other test runs (load average 161 when they
+ended). Running alone, the group added 59 s after every other group.
+
 ## Decision point
 
 The first plan predicted at most 720 s under each reference interpreter using only

@@ -25,6 +25,10 @@ from typing import TypeAlias, TypedDict, Unpack
 SOURCE = Path(sys.argv[1])
 SELECTED = sys.argv[2:]
 
+LINKED = ('rules', 'workflows', 'principles', 'templates')
+# Development suites and their data; neither installation nor deployment reads them.
+UNUSED = shutil.ignore_patterns('__pycache__', 'check-*', 'check_*', 'golden*', 'audit*', 'run-tests*',
+                                'run_tests*', 'test-*')
 JsonValue: TypeAlias = str | int | float | Decimal | bool | None | list['JsonValue'] | dict[str, 'JsonValue']
 JsonObject: TypeAlias = dict[str, JsonValue]
 Environment: TypeAlias = dict[str, str]
@@ -36,6 +40,7 @@ class InstallOptions(TypedDict, total=False):
 
 class HookInstallation(unittest.TestCase):
     scratch: tempfile.TemporaryDirectory[str]
+    shared: Path
     root: Path
     checkout: Path
     home: Path
@@ -67,10 +72,28 @@ class HookInstallation(unittest.TestCase):
         for name in ('PYTHONPATH', 'PYTHONSTARTUP', 'BASH_ENV', 'ENV'):
             self.env.pop(name, None)
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        shared = tempfile.TemporaryDirectory(prefix='hook installation shared ')
+        cls.addClassCleanup(shared.cleanup)
+        cls.shared = Path(shared.name).resolve()
+        for folder in LINKED:
+            shutil.copytree(SOURCE / folder, cls.shared / folder)
+
     def copy_source(self, target: Path) -> None:
-        for folder in ('scripts', 'hooks', 'harness', 'rules', 'workflows', 'principles', 'templates'):
-            if (SOURCE / folder).exists():
-                shutil.copytree(SOURCE / folder, target / folder)
+        # Installation reads scripts, hooks and harness. The other folders are links to one
+        # private copy, because copying every file costs more than most of these tests.
+        for folder in ('scripts', 'hooks', 'harness'):
+            shutil.copytree(SOURCE / folder, target / folder, ignore=UNUSED)
+        for folder in LINKED:
+            (target / folder).symlink_to(self.shared / folder, target_is_directory=True)
+
+    def complete_checkout(self) -> None:
+        """Replace the links with real copies for the scripts that read the whole source."""
+        for folder in LINKED:
+            if (self.checkout / folder).is_symlink():
+                (self.checkout / folder).unlink()
+                shutil.copytree(SOURCE / folder, self.checkout / folder)
 
     def write_settings(self, value: JsonObject) -> None:
         self.settings.parent.mkdir(parents=True, exist_ok=True)
@@ -126,6 +149,7 @@ class HookInstallation(unittest.TestCase):
                      for path in (self.settings, self.receipt, self.registry))
 
     def setup_project(self, cwd: Path | None = None, env: Environment | None = None) -> subprocess.CompletedProcess[str]:
+        self.complete_checkout()
         result = subprocess.run(['bash', str(self.checkout / 'scripts' / 'setup-new-project.sh')],
                                 cwd=cwd or self.project, env=env or self.env, input='2\n',
                                 text=True, capture_output=True, timeout=20)
@@ -133,6 +157,7 @@ class HookInstallation(unittest.TestCase):
         return result
 
     def sync(self) -> subprocess.CompletedProcess[str]:
+        self.complete_checkout()
         # Isolate acceptance preflights only in this private source copy; the real
         # deployment script still exercises installation and every provider target.
         (self.checkout / 'scripts' / 'validate-contracts.sh').write_text('#!/bin/bash\nexit 0\n')

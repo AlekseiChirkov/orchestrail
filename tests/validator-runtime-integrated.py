@@ -21,14 +21,27 @@ class IntegratedContracts(unittest.TestCase):
         match = re.search(r'^test_nested_validator_source_guard\(\) \{\n.*?^\}',
                           source, flags=re.M | re.S)
         self.assertIsNotNone(match)
-        script = 'REPO_ROOT=$1\n' + match.group() + '\ntest_nested_validator_source_guard\n'
-        with tempfile.TemporaryDirectory(prefix='validator-wrapper-') as temp:
-            wrapper_path = Path(temp) / 'wrapper.sh'
-            wrapper_path.write_text(script)
-            result = subprocess.run(['bash', str(wrapper_path), str(ROOT)], cwd=ROOT,
-                                    capture_output=True, text=True, timeout=90)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, '')
+        # The validator runs the real scan and suites in this wrapper itself, and any text they
+        # print makes that check fail. Here a stand-in interpreter shows the wrapper's own part:
+        # it hides the scan's success text, starts every suite and passes a failure on.
+        script = ('python3() {\n  printf \'%s\\n\' "${2##*/}" >> "$2.calls"\n'
+                  '  [ "${2##*/}" != source_guard.py ] || echo "nested validator source guard: pass"\n'
+                  '  [ "${2##*/}" != "$FAILING" ]\n}\n'
+                  'REPO_ROOT=$1 FAILING=$2\n' + match.group() + '\ntest_nested_validator_source_guard\n')
+        started = ['source_guard.py'] + re.findall(r'tests/(validator-runtime-[a-z-]+\.py)', match.group())
+        self.assertGreater(len(started), 1)
+        for failing in ('', *started):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory(prefix='validator-wrapper-') as temp:
+                (Path(temp) / 'tests/fixtures/validator-runtime').mkdir(parents=True)
+                wrapper_path = Path(temp) / 'wrapper.sh'
+                wrapper_path.write_text(script)
+                result = subprocess.run(['bash', str(wrapper_path), temp, failing], cwd=temp,
+                                        capture_output=True, text=True, timeout=90)
+                calls = {path.name.removesuffix('.calls') for path in Path(temp).rglob('*.calls')}
+                expected = started[:started.index(failing) + 1] if failing else started
+                self.assertEqual(result.returncode, 1 if failing else 0, result.stderr)
+                self.assertEqual(result.stdout, '')
+                self.assertEqual(calls, set(expected))
 
     def test_registration_and_wrapper_mutations_are_rejected(self) -> None:
         source = (ROOT / 'scripts/validate-contracts.sh').read_text()

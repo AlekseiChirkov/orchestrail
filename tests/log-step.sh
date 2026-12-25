@@ -54,12 +54,82 @@ PY
 
 cd "$ORCHESTRAIL_HOME"
 export REPO_ROOT="$ORCHESTRAIL_HOME"
-while IFS= read -r acceptance_check; do
-  if bash -euo pipefail -c 'source "$1"; "$2"' acceptance \
-      "$ORCHESTRAIL_HOME/focused-checks.sh" "$acceptance_check"; then
-    printf '[PASS] %s\n' "$acceptance_check"
-  else
-    printf '[FAIL] %s\n' "$acceptance_check" >&2
-    exit 1
-  fi
-done < "$ORCHESTRAIL_HOME/focused-names"
+# Every check owns its fixture, so a few run at once. Output keeps the list order and the
+# first failing check ends the run. The runner stops the other checks before it exits.
+python3 - "$ORCHESTRAIL_HOME" <<'PY' &
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+checkout = Path(sys.argv[1])
+requested = os.environ.get('ORCHESTRAIL_TEST_JOBS', '')
+jobs = min(4, int(requested)) if requested.isdecimal() and int(requested) > 0 else 4
+running: set[subprocess.Popen[bytes]] = set()
+guard = threading.RLock()
+stopping = False
+
+
+def signal_group(child: subprocess.Popen[bytes], number: int) -> None:
+    try:
+        os.killpg(child.pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def stop(code: int) -> None:
+    """End every running check, let its traps remove the fixture, then exit."""
+    global stopping
+    with guard:
+        stopping = True
+        remaining = list(running)
+        for child in remaining:
+            signal_group(child, signal.SIGTERM)
+        deadline = time.monotonic() + 5
+        for child in remaining:
+            try:
+                child.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                signal_group(child, signal.SIGKILL)
+                child.wait()
+    sys.stdout.flush()
+    os._exit(code)
+
+
+def run(name: str) -> tuple[int, bytes, bytes]:
+    with guard:
+        if stopping:
+            return 1, b'', b''
+        child = subprocess.Popen(
+            ['bash', '-euo', 'pipefail', '-c', 'source "$1"; "$2"', 'acceptance',
+             str(checkout / 'focused-checks.sh'), name],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, process_group=0)
+        running.add(child)
+    output, errors = child.communicate()
+    with guard:
+        running.discard(child)
+    return child.returncode, output, errors
+
+
+signal.signal(signal.SIGTERM, lambda *_: stop(143))
+names = (checkout / 'focused-names').read_text().split()
+pool = ThreadPoolExecutor(max_workers=jobs)
+for name, result in [(name, pool.submit(run, name)) for name in names]:
+    code, output, errors = result.result()
+    sys.stdout.buffer.write(output)
+    sys.stdout.buffer.flush()
+    sys.stderr.buffer.write(errors)
+    sys.stderr.buffer.flush()
+    if code != 0:
+        print(f'[FAIL] {name}', file=sys.stderr, flush=True)
+        stop(1)
+    print(f'[PASS] {name}', flush=True)
+PY
+runner=$!
+trap 'kill -TERM "$runner" 2>/dev/null; wait "$runner"; exit 130' INT
+trap 'kill -TERM "$runner" 2>/dev/null; wait "$runner"; exit 143' TERM
+wait "$runner"
