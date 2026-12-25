@@ -1521,7 +1521,9 @@ class RecoverySessionTests(unittest.TestCase):
 
     def test_an_unresolved_record_of_another_checkout_is_listed_and_does_not_stop_the_continuation(self) -> None:
         self.stuck()
-        elsewhere, path = self.plant("third", root=str(self.root.with_name(self.root.name + "-elsewhere")))
+        # Without the checkout name, this record could belong to the current checkout at an earlier path.
+        elsewhere, path = self.plant("third", root=str(self.root.with_name(self.root.name + "-elsewhere")),
+                                     checkout="worktrees/elsewhere")
         planted = path.read_bytes()
         with self.session() as session:
             continuation = session.send(self.abandon_request())["result"]["continuation"]

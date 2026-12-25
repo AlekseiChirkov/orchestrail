@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -15,9 +16,10 @@ from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_locks import LockRefused, held_locks
 from delivery_state import (
-    RECORD_LIMIT, Blocked, Lease, RecoveryLease, SessionLease, active_delivery_task, bind,
+    RECORD_LIMIT, Blocked, Lease, ProjectLease, RecoveryLease, SessionLease, active_delivery_task, bind,
     lookup_delivery, recovery_for_key, resume, session_spec, unresolved_deliveries, working_repository,
 )
+from delivery_workspace import WorkspaceRefused, prepare_delivery, provision, record_setup, require_setup
 
 RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
 
@@ -81,7 +83,11 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.recover_draft_write()
         case "accept-draft":
             return controller.draft_ready(request["report"])
+        case "record-setup":
+            return record_setup(controller.binding.common_dir, controller.lease.locks.spec, controller.binding.root,
+                                request)
         case "begin-development":
+            require_setup(controller.binding.common_dir, controller.lease.locks.spec)
             return controller.begin_development()
         case "check-policy":
             return controller.check_policy(request["policy"], request["target_tip"])
@@ -140,9 +146,45 @@ def refuse(error: Exception) -> int:
     """Report why no session opened, with the holder when a lock is busy."""
     if isinstance(error, LockRefused):
         reply(ok=False, error=str(error), code=error.code, holder=error.holder)
+    elif isinstance(error, WorkspaceRefused):
+        reply(ok=False, error=str(error), code=error.code)
     else:
         reply(ok=False, error=str(error))
     return 1
+
+
+def standalone_lease(work: Path, spec: str | None, names: list[str]) -> SessionLease:
+    """Choose the locks of a writer in one checkout, or in the repositories of a project root."""
+    try:
+        root, common_dir = working_repository(work)
+    except Blocked as error:
+        if not names:
+            raise Blocked(f"{work} is not a Git repository; a multi-repository project names each participating "
+                          "repository with --repo <directory>") from error
+        project = work.resolve()
+        selected = None if spec is None else session_spec(project, spec)
+        return ProjectLease(project, participating_repositories(project, names), selected)
+    if names:
+        raise Blocked("--repo needs a project root that is not a Git repository")
+    return SessionLease(root, common_dir, None if spec is None else session_spec(root, spec))
+
+
+def participating_repositories(project: Path, names: list[str]) -> list[tuple[Path, Path]]:
+    """Resolve repositories that are direct children of a project root."""
+    present = os.listdir(project)
+    checkouts = []
+    for name in names:
+        path = project / name
+        if name not in present or names.count(name) > 1:
+            raise Blocked(f"--repo has to name a different directory directly below {project}: {name}")
+        try:
+            found = working_repository(path)
+        except Blocked:
+            found = None
+        if found is None or found[0] != path:
+            raise Blocked(f"--repo names no Git repository: {name}")
+        checkouts.append(found)
+    return checkouts
 
 
 def list_locks(root: Path) -> int:
@@ -193,7 +235,9 @@ def serve(controller: Checkpoints | None, root: Path, writer: SessionLease) -> N
             request = json.loads(line, object_pairs_hook=_unique)
             if not isinstance(request, dict):
                 raise ValueError("expected session request")
-            if controller is None:
+            if controller is None and request.get("action") == "record-setup":
+                result = record_setup(writer.directory.parent, writer.locks.spec, root, request)
+            elif controller is None:
                 from selection_checkpoint import handle
                 result = handle(root, writer, request)
             else:
@@ -237,7 +281,26 @@ def main() -> int:
     parser.add_argument("--locks", action="store_true")
     parser.add_argument("--recover", metavar="KEY")
     parser.add_argument("--run")
+    parser.add_argument("--repo", action="append", default=[], metavar="DIRECTORY")
+    parser.add_argument("--provision", action="store_true")
+    parser.add_argument("--recreate", type=Path, metavar="PATH")
     args = parser.parse_args()
+    if args.repo and not args.standalone:
+        parser.error("--repo requires --standalone")
+    if args.recreate is not None and not args.provision:
+        parser.error("--recreate requires --provision")
+    if args.provision:
+        if args.spec is None or args.base is None:
+            parser.error("--provision requires --spec and --base")
+        if (args.standalone or args.resume or args.inspect or args.locks or args.reconcile_testing_policy
+                or any(value is not None for value in (args.origin, args.target_tip, args.repository_id,
+                                                       args.recover, args.run))):
+            parser.error("--provision accepts only --root, --spec, --base and --recreate")
+        try:
+            reply(ok=True, **provision(args.root, args.spec, args.base, args.recreate))
+        except (Blocked, OSError) as error:
+            return refuse(error)
+        return 0
     if args.reconcile_testing_policy and not args.resume:
         parser.error("--reconcile-testing-policy requires --resume")
     binding_args = (args.spec, args.origin, args.target_tip, args.repository_id)
@@ -263,12 +326,10 @@ def main() -> int:
         parser.error("delivery requires --spec, --origin, --target-tip and --repository-id")
     try:
         if args.standalone:
-            root, common_dir = working_repository(args.root)
-            spec = None if args.spec is None else session_spec(root, args.spec)
-            with SessionLease(root, common_dir, spec) as writer:
+            with standalone_lease(args.root, args.spec, args.repo) as writer:
                 writer.require_resolved()
                 reply(ok=True, mode="standalone")
-                serve(None, root, writer)
+                serve(None, writer.root, writer)
             return 0
         if args.recover is not None:
             requested = {"spec": args.spec, "base": "dev" if args.base is None else args.base,
@@ -280,17 +341,17 @@ def main() -> int:
                 reply(ok=True, mode="recovery", stage=lease.read()["stage"], identity=recovery.binding.identity)
                 serve(controller, controller.binding.root, lease)
             return 0
-        resolve = resume if args.resume else bind
         base = "dev" if args.base is None else args.base
         if args.reconcile_testing_policy:
             reconcile_testing(args, base)
             return 0
         if args.resume:
-            binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
-                              repository_id=args.repository_id)
+            binding = resume(args.root, args.spec, base, args.origin, args.target_tip,
+                             repository_id=args.repository_id)
         else:
-            binding = resolve(args.root, args.spec, base, args.origin, args.target_tip,
-                              repository_id=args.repository_id, run=args.run)
+            prepare_delivery(args.root, args.spec, base, args.origin, args.target_tip)
+            binding = bind(args.root, args.spec, base, args.origin, args.target_tip,
+                           repository_id=args.repository_id, run=args.run)
         with Lease(binding) as lease:
             controller = Checkpoints(binding, lease)
             reply(ok=True, stage=lease.read()["stage"], identity=binding.identity)

@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "c0cfef49d3f9d76003f9e1b5ed32e5534f33f084d46d6854ecb8edcc565ef787"
+AMENDMENT_SHA256 = "71b66d4c9c1b95ad7903497b81f6ddc59c4dd5305f043e343a06ffb48c65fd10"
 GIT_METADATA_SHA256 = "dc542ff14a522dcbe9af6aaade960beae29f81779562dfea2b9cfac52dcdccaa"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
@@ -117,6 +117,7 @@ ADDED_RESOURCE_PATHS = {
         "scripts/atomic_filesystem.py",
         "scripts/delivery_locks.py",
         "scripts/delivery_state.py",
+        "scripts/delivery_workspace.py",
         "scripts/testing_policy.py",
         "scripts/finalization_archive.py",
         "scripts/finalization_attempts.py",

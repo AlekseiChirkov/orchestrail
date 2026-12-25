@@ -3199,7 +3199,7 @@ class ReferenceDeploymentFixture(LauncherFixture):
                      "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py",
                      "codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
                      "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
-                     "delivery_locks.py", "delivery_state.py", "finalization_support.py"):
+                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py"):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:
@@ -3335,6 +3335,7 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
             "scripts/atomic_filesystem.py",
             "scripts/delivery_locks.py",
             "scripts/delivery_state.py",
+            "scripts/delivery_workspace.py",
             "scripts/finalization_support.py",
             "rules/contract-codegraph-navigation.md",
         )

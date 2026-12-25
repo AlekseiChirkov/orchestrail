@@ -23,10 +23,12 @@ import unicodedata
 
 GATE_DIRECTORY = "orchestrail-delivery"
 LOCK_DIRECTORY = "orchestrail-locks"
-SPECS = Path(".ai/specs")
+# A finished specification or task moves to the second directory and keeps its first path as identity.
+LOCATIONS = ((Path(".ai/specs"), Path(".ai/specs/completed")), (Path(".ai/tasks/todo"), Path(".ai/tasks/completed")))
 # A listing probes with a shared lock, so a busy result is retried before it is reported.
 PROBE_SECONDS = 1.0
 RETRY_SECONDS = 0.025
+ALLOCATION_SECONDS = 30.0
 UNKNOWN = "unknown"
 HOLDER_LIMIT = 64 * 1024
 DESCRIBED = ("pid", "spec", "worktree", "started_at")
@@ -51,11 +53,21 @@ class LockRefused(Blocked):
 
 
 def spec_identity(value: str) -> str:
-    """Return the original path of a specification, also for its archived location."""
+    """Return the original path of a specification or task, also for its archived location."""
     path = Path(value)
-    if path.parts[:3] == (".ai", "specs", "completed"):
-        path = Path(".ai/specs", *path.parts[3:])
+    for original, archived in LOCATIONS:
+        if path.is_relative_to(archived):
+            return (original / path.relative_to(archived)).as_posix()
     return path.as_posix()
+
+
+def spec_locations(identity: str) -> tuple[str, ...]:
+    """Return the original and the archived path of an identity."""
+    path = Path(identity)
+    for original, archived in LOCATIONS:
+        if path.is_relative_to(original):
+            return identity, (archived / path.relative_to(original)).as_posix()
+    return (identity,)
 
 
 def _folded(name: str) -> str:
@@ -83,11 +95,12 @@ def _directory_spelling(directory: Path, path: Path) -> Path:
 def _entry_identity(root: Path, value: str) -> str | None:
     """Return the original path as the directory entry in a checkout spells it, or None without one."""
     identity = Path(spec_identity(value))
-    if identity.parts[:2] == SPECS.parts:
-        name = identity.relative_to(SPECS)
-        for directory in (SPECS, SPECS / "completed"):
-            if os.path.lexists(root / directory / name):
-                return spec_identity((SPECS / _directory_spelling(root / directory, name)).as_posix())
+    for original, archived in LOCATIONS:
+        if identity.is_relative_to(original):
+            name = identity.relative_to(original)
+            for directory in (original, archived):
+                if os.path.lexists(root / directory / name):
+                    return spec_identity((original / _directory_spelling(root / directory, name)).as_posix())
     return None
 
 
@@ -131,9 +144,9 @@ def _open(path: Path, flags: int, subject: str) -> int:
     return descriptor
 
 
-def _acquire(descriptor: int, operation: int) -> None:
-    """Take a lock, or raise BlockingIOError when it stays busy longer than a probe."""
-    deadline = monotonic() + PROBE_SECONDS
+def _acquire(descriptor: int, operation: int, seconds: float = PROBE_SECONDS) -> None:
+    """Take a lock, or raise BlockingIOError when it stays busy longer than the limit."""
+    deadline = monotonic() + seconds
     while True:
         try:
             fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
@@ -199,16 +212,23 @@ def _write_holder(descriptor: int, holder: dict[str, Any]) -> None:
     os.pwrite(descriptor, data, 0)
 
 
-def _take(common_dir: Path, kind: str, key: str, spec: str | None, root: Path) -> int:
+def user_lock_directory() -> Path:
+    """Return the lock directory of the user, for a project root that is not a repository."""
+    state = Path(os.environ.get("XDG_STATE_HOME", ""))
+    return (state if state.is_absolute() else Path.home() / ".local/state") / "orchestrail/locks"
+
+
+def _take(directory: Path, kind: str, key: str | None, spec: str | None, root: Path,
+          seconds: float = PROBE_SECONDS) -> int:
     """Take one exclusive lock and describe its holder, or leave nothing open."""
-    directory = common_dir / LOCK_DIRECTORY
+    directory.parent.mkdir(parents=True, exist_ok=True)
     directory.mkdir(mode=0o700, exist_ok=True)
     _check_directory(directory, "session lock directory")
-    path = directory / f"{kind}-{hashlib.sha256(key.encode()).hexdigest()}.lock"
+    path = directory / (f"{kind}.lock" if key is None else f"{kind}-{hashlib.sha256(key.encode()).hexdigest()}.lock")
     descriptor = _open(path, os.O_CREAT | os.O_RDWR, f"{kind} lock")
     try:
         try:
-            _acquire(descriptor, fcntl.LOCK_EX)
+            _acquire(descriptor, fcntl.LOCK_EX, seconds)
         except BlockingIOError as error:
             raise LockRefused(f"{kind}-busy", _read_holder(descriptor, kind), f"the {kind} lock") from error
         _write_holder(descriptor, {
@@ -226,17 +246,22 @@ class SessionLocks:
 
     Gates come first, then the specification, then worktrees, each in sorted order, so
     two sessions never wait for each other. A failure releases every lock already taken.
+    The specification of a project root that is not a repository is locked for the user.
+    A start that has yet to choose its worktree names it later with `own_worktree`.
     """
 
-    def __init__(self, checkouts: Iterable[tuple[Path, Path]], *, spec: str | None = None) -> None:
+    def __init__(self, checkouts: Iterable[tuple[Path, Path]], *, spec: str | None = None,
+                 project: Path | None = None, own_checkouts: bool = True) -> None:
         checkouts = set(checkouts)
         self.common_dirs = sorted({common_dir for _, common_dir in checkouts})
         self.checkouts = sorted(checkouts)
         if not self.checkouts:
             raise ValueError("a session needs a checkout")
-        if spec is not None and len(self.common_dirs) != 1:
-            raise ValueError("a specification lock needs one Git common directory")
-        self.spec = None if spec is None else spec_lock_identity(self.checkouts[0][0], spec)
+        if spec is not None and project is None and len(self.common_dirs) != 1:
+            raise ValueError("a specification lock needs one Git common directory or a project root")
+        self.project = project
+        self.own_checkouts = own_checkouts
+        self.spec = None if spec is None else spec_lock_identity(project or self.checkouts[0][0], spec)
         self._descriptors: list[int] = []
 
     @property
@@ -250,11 +275,14 @@ class SessionLocks:
         try:
             for common_dir in self.common_dirs:
                 self._share_gate(common_dir)
-            if self.spec is not None:
+            if self.spec is not None and self.project is not None:
+                self._own(user_lock_directory(), "spec", f"{self.project}\n{self.spec}", self.project)
+            elif self.spec is not None:
                 root, common_dir = self.checkouts[0]
-                self._own(common_dir, "spec", self.spec, root)
-            for root, common_dir in self.checkouts:
-                self._own(common_dir, "worktree", str(root), root)
+                self._own(common_dir / LOCK_DIRECTORY, "spec", self.spec, root)
+            if self.own_checkouts:
+                for root, common_dir in self.checkouts:
+                    self._own(common_dir / LOCK_DIRECTORY, "worktree", str(root), root)
         except BaseException:
             self.release()
             raise
@@ -267,6 +295,24 @@ class SessionLocks:
         while self._descriptors:
             os.close(self._descriptors.pop())
 
+    def own_worktree(self, root: Path) -> None:
+        """Own one more worktree of the only repository, which may not exist yet."""
+        if not self._descriptors or self.own_checkouts:
+            raise Blocked("only a start without a worktree lock can choose its worktree")
+        self._own(self.common_dirs[0] / LOCK_DIRECTORY, "worktree", str(root), root)
+
+    @contextmanager
+    def allocation(self) -> Iterator[None]:
+        """Own the creation of worktrees and shared entries for one short step."""
+        if not self._descriptors:
+            raise Blocked("an allocation lock needs the session locks")
+        root, common_dir = self.checkouts[0]
+        descriptor = _take(common_dir / LOCK_DIRECTORY, "allocation", None, self.spec, root, ALLOCATION_SECONDS)
+        try:
+            yield
+        finally:
+            os.close(descriptor)
+
     @contextmanager
     def ledger(self, name: str) -> Iterator[None]:
         """Own one shared ledger for a single request, after every other lock.
@@ -277,7 +323,7 @@ class SessionLocks:
         if not self._descriptors:
             raise Blocked("a ledger lock needs the session locks")
         root, common_dir = self.checkouts[0]
-        descriptor = _take(common_dir, "ledger", name, self.spec, root)
+        descriptor = _take(common_dir / LOCK_DIRECTORY, "ledger", name, self.spec, root)
         try:
             yield
         finally:
@@ -292,8 +338,8 @@ class SessionLocks:
             path = common_dir / GATE_DIRECTORY / "lock"
             raise LockRefused("legacy-session-active", _unknown("gate"), f"the compatibility gate {path}") from error
 
-    def _own(self, common_dir: Path, kind: str, key: str, root: Path) -> None:
-        self._descriptors.append(_take(common_dir, kind, key, self.spec, root))
+    def _own(self, directory: Path, kind: str, key: str, root: Path) -> None:
+        self._descriptors.append(_take(directory, kind, key, self.spec, root))
 
 
 def held_locks(common_dir: Path) -> list[dict[str, Any]]:

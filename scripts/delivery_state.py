@@ -31,7 +31,7 @@ ORIGIN = re.compile(
 )
 
 
-def git_bytes(root: Path, *arguments: str) -> bytes:
+def git_bytes(root: Path, *arguments: str, timeout: float = 15) -> bytes:
     """Read Git state without inherited Git overrides or a configured fsmonitor."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment.update({"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
@@ -39,7 +39,7 @@ def git_bytes(root: Path, *arguments: str) -> bytes:
         result = subprocess.run(
             ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root),
              "-c", "core.fsmonitor=false", *arguments],
-            env=environment, capture_output=True, check=False, timeout=15,
+            env=environment, capture_output=True, check=False, timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Blocked(f"Git read unavailable ({arguments[0]})") from error
@@ -253,19 +253,14 @@ def repository(work: Path, origin: str) -> tuple[Path, Path, str]:
 
 
 def upstream_tip(root: Path, base: str) -> str:
+    """Return the fetched tip of the target. The local branch of that name plays no part."""
     if not base or base.startswith("-") or git(root, "check-ref-format", "--branch", base) != base:
         raise Blocked("invalid target branch")
     remote_ref = f"refs/remotes/origin/{base}"
     try:
-        upstream = git(
-            root, "for-each-ref", "--format=%(upstream)", f"refs/heads/{base}",
-        )
-        tip = git(root, "show-ref", "--verify", "--hash", remote_ref)
+        return git(root, "show-ref", "--verify", "--hash", remote_ref)
     except Blocked as error:
         raise Blocked("target upstream is missing") from error
-    if upstream != remote_ref:
-        raise Blocked("target upstream must be the selected origin branch")
-    return tip
 
 
 def bind(
@@ -280,8 +275,7 @@ def bind(
     check_spec(path)
     check_fresh_task(root, path)
     tip = upstream_tip(root, base)
-    if (not OID.fullmatch(authoritative_tip) or tip != authoritative_tip
-            or git(root, "show-ref", "--verify", "--hash", f"refs/heads/{base}") != tip):
+    if not OID.fullmatch(authoritative_tip) or tip != authoritative_tip:
         raise Blocked("target tip does not match authoritative origin")
     try:
         git(root, "symbolic-ref", "--quiet", "HEAD")
@@ -379,6 +373,27 @@ def verify_child_write(
         name = row[3:]
         if name not in after:
             raise Blocked(f"foreign tracked path during interruption: {name}")
+
+
+def replace_durably(path: Path, data: bytes, mode: int = 0o600) -> None:
+    """Replace a file atomically, so a reader finds the old or the new content."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def load_record(path: Path) -> dict[str, Any]:
@@ -522,14 +537,57 @@ SESSION_OPERATIONS = ("write", "start", "resume")
 PUBLICATION_OPERATIONS = ("publish", "merge")
 
 
-def same_checkout(root: Path, recorded: Any) -> bool:
-    """Compare checkouts by directory; a record that names none may belong to this one."""
+def checkout_name(root: Path, common_dir: Path) -> str:
+    """Return the Git directory of a checkout below the common directory, which a move does not change."""
+    return Path(git(root, "rev-parse", "--absolute-git-dir")).resolve().relative_to(common_dir).as_posix()
+
+
+def _worktree_name(name: str) -> str:
+    """Replace the characters that Git does not keep when it names a worktree after its directory."""
+    return re.sub(r"[^\w.]", "-", name)
+
+
+def moved_here(root: Path, common_dir: Path, recorded: Path, written: float) -> bool:
+    """Tell whether an earlier record, whose checkout is gone, can belong to this one.
+
+    Such a record holds only a path. Git knows the last path of each linked worktree and names it
+    after its first directory. Without proof of another checkout the record may belong here.
+    """
+    own = checkout_name(root, common_dir)
+    named = []
+    for entry in (common_dir / "worktrees").glob("*/gitdir"):
+        name = entry.parent.relative_to(common_dir).as_posix()
+        try:
+            # Git can store this path relative to its own directory.
+            known = entry.parent / os.fsdecode(entry.read_bytes()).strip()
+            if Path(os.path.normpath(known)).parent == recorded:
+                return name == own
+            # Git writes this file once, so a newer worktree cannot be the recorded one.
+            older = (entry.parent / "commondir").stat().st_mtime <= written
+        except OSError:
+            continue
+        if not older and name == own:
+            return False
+        if older and re.fullmatch(re.escape(_worktree_name(recorded.name)) + r"\d*", _worktree_name(entry.parent.name)):
+            named.append(name)
+    return own in named or not named
+
+
+def same_checkout(root: Path, common_dir: Path, path: Path, record: dict[str, Any]) -> bool:
+    """Compare checkouts by directory, and follow one that moved to another path."""
+    recorded = record.get("root")
     if not isinstance(recorded, str) or recorded == str(root):
         return True
     try:
-        return os.path.samefile(root, recorded)
+        if os.path.samefile(root, recorded):
+            return True
+        present = True
     except OSError:
-        return False
+        present = False
+    name = record.get("checkout")
+    if isinstance(name, str):
+        return name == checkout_name(root, common_dir)
+    return not present and moved_here(root, common_dir, Path(recorded), path.stat().st_mtime)
 
 
 def touches_specification(work: Work, record: dict[str, Any]) -> bool:
@@ -566,7 +624,7 @@ def overlap(common_dir: Path, work: Work) -> str | None:
     """
     if work.operation not in SESSION_OPERATIONS + PUBLICATION_OPERATIONS:
         raise ValueError("unknown operation")
-    unreadable, blockers, claimed = [], [], False
+    unreadable, blockers, claimed, lost = [], [], False, {}
     for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
         try:
             record = load_filed_record(path)
@@ -579,14 +637,17 @@ def overlap(common_dir: Path, work: Work) -> str | None:
             stops = touches_publication(work, record)
         else:
             same = touches_specification(work, record)
-            stops = is_unresolved(record) and (same or same_checkout(work.root, record.get("root")))
+            stops = is_unresolved(record) and (same or same_checkout(work.root, common_dir, path, record))
             claimed = claimed or same and work.operation != "write"
         if stops:
             blockers.append(blocker_entry(path, record))
+            if isinstance(record.get("root"), str) and not os.path.lexists(record["root"]):
+                lost[path.name] = f"; its record {path.name} names the missing checkout {record['root']}"
     if unreadable and work.operation in ("start", "merge"):
         return min(unreadable)
     if blockers:
-        return f"another delivery has an unresolved operation: {describe_blocker(min(blockers, key=blocker_order))}"
+        first = min(blockers, key=blocker_order)
+        return f"another delivery has an unresolved operation: {describe_blocker(first)}{lost.get(first['record'], '')}"
     return "spec already belongs to a delivery with a different target or origin" if claimed else None
 
 
@@ -846,6 +907,20 @@ class SessionLease(WriterLease):
         refuse_overlap(self.directory.parent, Work("write", self.root, self.spec))
 
 
+class ProjectLease(SessionLease):
+    """Hold the session locks of every participating repository below a project root."""
+
+    def __init__(self, project: Path, checkouts: list[tuple[Path, Path]], spec: str | None = None) -> None:
+        self.locks = SessionLocks(checkouts, spec=spec, project=project)
+        WriterLease.__init__(self, self.locks.checkouts[0][1])
+        self.root = project
+        self.spec = spec
+
+    def require_resolved(self) -> None:
+        for root, common_dir in self.locks.checkouts:
+            refuse_overlap(common_dir, Work("write", root))
+
+
 class Lease(SessionLease):
     """Persist exact stage intents while holding the locks of the delivery."""
 
@@ -864,7 +939,10 @@ class Lease(SessionLease):
             if operation == "resume":
                 if "abandonment" in self.read() and not self.allow_abandoned:
                     raise Blocked("this delivery was abandoned; a later run needs a distinct run identity")
+                self.check_workspace()
             else:
+                from delivery_workspace import workspace_for_delivery
+                workspace = workspace_for_delivery(self.directory.parent, self.locks.spec, self.root)
                 check_spelling(self.binding.root, self.binding.root / self.binding.spec)
                 self.write({
                     "schema_version": 1,
@@ -878,11 +956,21 @@ class Lease(SessionLease):
                     "intent": None,
                     "receipts": [],
                     "pending_provider_effects": {},
+                    "checkout": checkout_name(self.binding.root, self.binding.common_dir),
+                    **({} if workspace is None else {"workspace": workspace}),
                 })
         except BaseException:
             super().__exit__()
             raise
         return self
+
+    def check_workspace(self) -> None:
+        """Stop when the workspace record that the delivery names does not lead to this checkout."""
+        name = self.read().get("workspace")
+        if name is not None:
+            from delivery_workspace import workspace_for_delivery
+            if workspace_for_delivery(self.directory.parent, self.locks.spec, self.root) != name:
+                raise Blocked(f"the delivery needs its workspace record {name}, which is missing or ended")
 
     def read(self) -> dict[str, Any]:
         if self.descriptor is None:
@@ -897,25 +985,10 @@ class Lease(SessionLease):
             raise Blocked("delivery lease is not active")
         if self.path.exists() and "abandonment" in load_record(self.path):
             raise Blocked("an abandoned delivery is terminal and cannot be overwritten")
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile("w", dir=self.directory, delete=False) as stream:
-                temporary = Path(stream.name)
-                json.dump(value, stream, allow_nan=False, sort_keys=True)
-                stream.write("\n")
-                stream.flush()
-                if os.fstat(stream.fileno()).st_size > RECORD_LIMIT:
-                    raise Blocked("delivery record exceeds byte limit")
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-            directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        data = (json.dumps(value, allow_nan=False, sort_keys=True) + "\n").encode()
+        if len(data) > RECORD_LIMIT:
+            raise Blocked("delivery record exceeds byte limit")
+        replace_durably(self.path, data)
 
     def begin(self, stage: str, intent: dict[str, Any]) -> None:
         current = self.read()
@@ -1041,6 +1114,7 @@ class RecoveryLease(Lease):
                 raise Blocked("no delivery record for the recovery binding")
             if "abandonment" in self.read() and not self.recovery.replay:
                 raise Blocked("the delivery was abandoned and cannot be recovered")
+            self.check_workspace()
         except BaseException:
             SessionLease.__exit__(self)
             raise
