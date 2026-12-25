@@ -340,8 +340,8 @@ No existing record is migrated or rewritten.
 
 | Interface | Success | Failure |
 |---|---|---|
-| `--standalone --root <checkout> [--spec <path>]` | `{"ok": true, "mode": "standalone"}`; `--spec` also takes the spec lock | `{"ok": false, "error", "code", "holder"}` |
-| `--provision --root <checkout> --spec <path> --base <branch> [--recreate <path>]` | `{"ok": true, "workspace": {...}, "created": bool, "warnings": [...], "missing_env": [...]}` | as above, no partial worktree remains registered without a workspace record |
+| `--standalone --root <checkout> [--spec <path>] [--repo <directory> ...]` | `{"ok": true, "mode": "standalone"}`; `--spec` also takes the spec lock; `--repo`, only for a multi-repository project root, names each participating repository | `{"ok": false, "error", "code", "holder"}` |
+| `--provision --root <checkout> --spec <path> --base <branch> [--recreate <path>]` | `{"ok": true, "workspace": {...}, "created": bool, "warnings": [...], "missing_env": [...], "setup": {"command", "command_sha256", "required"} or null}` | as above, no partial worktree remains registered without a workspace record |
 | `--allocate <spec\|adr\|bugfix> --root <checkout> --slug <slug>` | `{"ok": true, "number": "<padded>"}` | as above, nothing reserved |
 | `--deployment-gate -- <command>` | exit status of the command, see C-12 | exit 4 and the list of busy projects, command not started; exit 3 keeps its current meaning in `scripts/sync.sh` |
 | `--locks --root <checkout>` | read-only list of held locks and their holders; each lock is probed once in shared mode and released at once | `{"ok": false, "error"}` |
