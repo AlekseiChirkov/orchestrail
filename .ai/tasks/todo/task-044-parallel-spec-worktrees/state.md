@@ -157,7 +157,7 @@ T-02 | Overlap rules for unresolved records | atomic-tests: green | atomic-execu
   pr: none
 
 T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK; repair 1 of 2 started
+  last_action: pae-finalize done — a stopped creation or re-creation is recorded and continued, recovery works without a workspace record, and only proven records stop another checkout
   target_files: scripts/delivery_workspace.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-workspace.py, templates/.ai/context/runbook.md, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; from review: a checkout that was moved to another path no longer matches its unresolved record in same_checkout (scripts/delivery_state.py), so a standalone writer opens in that working tree; recognize a moved checkout; from review: a bugfix task must keep one specification lock identity in todo and completed
@@ -185,10 +185,20 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
          review evidence — RED replayed at 7ef176a9: 52 of 52 tests fail; now check-delivery-workspace.py 52 of 52, check-delivery-state.py 66 of 66, check-delivery-handoffs.py 70 of 70, check-delivery-locks.py 73 run, 1 skipped; full validator exit 0, 2 skipped
          verification: review T-03 check none — unavailable
          decided by the coordinator — REQ-22 stands: an earlier record stops another checkout only with positive evidence that it belongs there; the earlier instruction to refuse an ambiguous record contradicted it and is withdrawn; a main checkout moved with an unresolved earlier record is a recorded limit
+         tdd: red digest (review repair) — killed or failed re-creation → test_a_killed_recreation_is_continued_on_the_working_branch, test_a_failed_recreation_keeps_the_working_branch_for_the_next_one, test_a_recreation_killed_while_git_writes_files_is_never_used_before_it_finished; killed start → test_a_start_killed_while_git_writes_files_finishes_after_the_named_owner_step, test_an_owner_lock_stops_a_start_that_was_killed_while_git_wrote_files; refusal before a write → test_a_sparse_main_checkout_stops_every_creation_before_a_write, test_a_specification_with_decomposed_letters_gets_its_worktree, test_a_repository_below_a_directory_with_decomposed_letters_gets_its_worktrees; lost workspace record → test_a_delivery_is_abandoned_without_a_usable_workspace_record, test_a_repeated_start_rebuilds_a_missing_workspace_record_from_the_delivery, test_a_missing_workspace_record_lets_recovery_settle_the_pending_merge, test_a_damaged_workspace_record_lets_recovery_settle_the_pending_merge; REQ-22 → test_a_removed_worktree_stops_only_its_own_specification, test_an_older_worktree_with_the_same_directory_name_is_another_checkout; owner messages → test_a_setup_failure_ends_with_the_setup_command_of_the_runbook, test_a_worktree_that_was_moved_works_again_after_the_named_owner_step
+         tdd: pins outside RED — test_a_recovery_needs_the_recorded_checkout_of_this_repository, test_a_start_rebuilds_nothing_for_a_checkout_that_is_not_registered pass before the change
+         tdd: test amended — test_a_moved_repository_keeps_the_unresolved_delivery_of_its_main_checkout — the earlier-record half now expects admission of other specifications and refusal of its own, because REQ-22 stands; the new-format half is unchanged
+         tdd: test restored — check-delivery-handoffs.py test_an_unresolved_record_of_another_checkout_is_listed_and_does_not_stop_the_continuation has its bytes of 7ef176a9 again and fails with the current code
+         tdd: green (review repair) — check-delivery-workspace.py 70 of 70 and check-delivery-handoffs.py 70 of 70, both files as committed; no test changed during the repair
+         repair — the workspace record is intended with the optional field recreate (the branch to check out) from before the first Git write of a re-creation until its worktree is verified; then it has its earlier bytes
+         repair — real kills before and after worktree unlock and worktree remove, and before worktree add, for a start and for a re-creation: the repeated command finished each time (scratch script, not committed)
+         known limit — a main checkout that moved with an unresolved record of the earlier version admits sessions of other specifications
+         architecture: session, worktree and moved-checkout paragraphs applied for the repair; context-packet: second validator none — unavailable
+         evidence gap (review repair) — output capture unavailable, ORCHESTRAIL_HOME is unset; Python 3.11 syntax checked only with ast.parse(feature_version)
   branch: feat/spec-worktrees
   base_branch: feat/record-overlap
   base_commit: fb0a1c219d3090eb55dc4b7fc5335897a030032f
-  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d
+  commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a
   pr: none
 
 T-04 | Number reservation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

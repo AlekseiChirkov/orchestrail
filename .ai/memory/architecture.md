@@ -621,19 +621,33 @@ recorded worktree, adopts a suitable linked worktree, or creates
 `<main checkout>/.worktrees/<stem>` on the branch `spec/<stem>` from the fetched base. The
 record `<git-common-dir>/orchestrail-worktrees/<sha256 of the specification>.json` is the only
 authority; its writer holds the specification lock. It is `intended` before Git creates the
-worktree and `ready` after a check of path, branch and tip, so a repeated start completes a
-killed one only when all three match. The main checkout keeps its branch, HEAD, index and
+worktree and `ready` after a check of path, branch, tip, lock and clean files. Every session in
+a worktree with an `intended` record is refused. A repeated start completes a killed one when
+the worktree is whole. An incomplete directory can hold somebody's files, so the refusal asks
+the owner to check and delete it and to repeat the command. Once it is gone, the repeated
+command removes the stale registration and creates the worktree. It unlocks only its own
+registration, and only when the lock reason is `initializing`, which Git sets during creation;
+any other lock stops it. The main checkout keeps its branch, HEAD, index and
 files; the shared writes are Git's worktree and reference data, the record, lock files and the
-line `/.worktrees/` in `info/exclude`. No Git operation is forced.
+line `/.worktrees/` in `info/exclude`. No Git operation is forced. A sparse main checkout is
+refused before any write, because Git copies its patterns to a new worktree. Paths are compared
+by directory, because Git and the file system can spell one Unicode name differently.
 
 The reply names ignored environment files that the worktree lacks, without reading them, and
 the `setup:` command of the runbook in that worktree. `record-setup` stores its result, and
-`begin-development` is refused while the last result is a failure. A new delivery in a worktree
+`begin-development` is refused while the last result is a failure and the runbook still
+configures a setup command. A new delivery in a worktree
 that waits with a drafted specification first fast-forwards its home branch to the live base,
 or stops with `workspace-diverged`. `--recreate` adds a missing worktree again only at the
-recorded path that the owner names, and refuses a detached or locked registration. Delivery
+recorded path that the owner names, and refuses a detached or locked registration. Before its
+first Git write it sets the record to `intended` with the optional field `recreate`, the branch
+to check out. Only a repeated `--recreate` finishes it, and then the record has its earlier
+bytes again. Delivery
 records name the workspace record in an optional `workspace` field and copy nothing from it; a
-delivery stops when that record is missing, ended or names another checkout.
+start or resume stops when that record is missing, damaged, ended or names another checkout.
+Recovery and abandonment do not need it, because `root` in the delivery record names the
+checkout. `--provision` rebuilds a missing record from the delivery that names it when `root`
+is a registered linked worktree, with `created_by_run` false. It never overwrites a damaged one.
 `scripts/delivery_state.py` loads the module only when a delivery opens, and it is one of the
 deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its tests.
 
@@ -649,9 +663,13 @@ record of a specification that is not abandoned stops a second delivery of it.
 `same_specification` in `scripts/delivery_locks.py` compares directory entries; when a
 checkout or file is gone, spellings that some volumes treat as equal count as one
 specification. A new record holds an optional `checkout` field, the checkout's Git directory
-below the common directory, so a moved checkout still matches its record. For an earlier record
-whose path is gone, Git's own worktree entries decide; without proof of another checkout the
-record stops the session, and the refusal names the record and the missing path. An unreadable record stops new deliveries, merges and `continuation`, and is
+below the common directory, so a moved checkout still matches its record. A record stops
+another checkout only with positive evidence that it belongs there. A linked worktree created
+after the record is another one, even when Git gave it the same name. For an earlier record
+whose path is gone, a linked worktree matches when Git still knows it at that path, or when it
+has the name of that directory and Git rewrote its path after the record. A main checkout that
+moved with an unresolved earlier record is not recognized, so it admits other specifications.
+An unreadable record stops new deliveries, merges and `continuation`, and is
 named; other sessions continue. The check and the stored effect are separate steps, so two
 simultaneous requests can both pass. Draft and development continue when the live base
 descends from the recorded starting tip. `WriterLease` still refuses on every unresolved
