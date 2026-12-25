@@ -26,7 +26,7 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0014 | Clarify workflow execution and context ownership | Accepted | 2026-10-28 | [0014-task-unknown-workflow-contract-clarity.md](0014-task-unknown-workflow-contract-clarity.md) |
 | 0015 | Optional cached catalog and conservative model resolution | Partially superseded by ADR-0051 | 2026-10-28 | [0015-task-04-cached-model-selection.md](0015-task-04-cached-model-selection.md) |
 | 0016 | Additive usage telemetry | Accepted | 2026-10-30 | [0016-task-05-additive-usage-telemetry.md](0016-task-05-additive-usage-telemetry.md) |
-| 0017 | Enforced git rails through a PreToolUse hook with owner-approval asks | Accepted | 2026-11-05 | [0017-task-06-enforced-git-rails-hook.md](0017-task-06-enforced-git-rails-hook.md) |
+| 0017 | Enforced git rails through a PreToolUse hook with owner-approval asks | Accepted (amended by 0058 for repositories with a production scope) | 2026-11-05 | [0017-task-06-enforced-git-rails-hook.md](0017-task-06-enforced-git-rails-hook.md) |
 | 0018 | Bounded contract validator runtime with preserved expression semantics | Accepted as amended by ADR-0040 (schema-2 inventory amendment recorded by ADR-0029) | 2026-11-05 | [0018-task-06-1-bounded-validator-runtime.md](0018-task-06-1-bounded-validator-runtime.md) |
 | 0019 | Independent bounded Devil's Advocate review in specification authoring | Accepted | 2026-11-13 | [0019-task-unknown-spec-draft-devils-advocate-review.md](0019-task-unknown-spec-draft-devils-advocate-review.md) |
 | 0020 | Source guard timeouts are watchdogs, not budgets | Accepted | 2026-11-13 | [0020-task-unknown-source-guard-watchdog-timeouts.md](0020-task-unknown-source-guard-watchdog-timeouts.md) |
@@ -67,3 +67,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0055 | Reasoning effort policy | Accepted | 2026-12-21 | [0055-task-018-effort-policy.md](0055-task-018-effort-policy.md) |
 | 0056 | Bounded local repair policy | Accepted | 2026-12-23 | [0056-task-019-bounded-repair.md](0056-task-019-bounded-repair.md) |
 | 0057 | Optional task numbers in Git metadata | Accepted | 2026-12-24 | [0057-task-unknown-git-task-numbers.md](0057-task-unknown-git-task-numbers.md) |
+| 0058 | Production-scoped git rails | Accepted | 2026-12-24 | [0058-production-scoped-git-rails.md](0058-production-scoped-git-rails.md) |

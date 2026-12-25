@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "919e204855526581f2029e6d6756d89a306cd80b787bfeda7ad4552df96d82ce"
+AMENDMENT_SHA256 = "cba8322ce5156d8f408c1e3742dc0cdad35ee027f9a743d37b586d441c0d7c3c"
 GIT_METADATA_SHA256 = "dc542ff14a522dcbe9af6aaade960beae29f81779562dfea2b9cfac52dcdccaa"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
@@ -65,7 +65,8 @@ APPROVED_PATHS = frozenset({
 # results, its acceptance result, focused mode and resource row, the physical
 # temporary directory results of the entry points, the portability scanner results
 # with the shipped shell code check, the bounded-run, identity-locale and fixture
-# source-form results, the acceptance cleanup results and the result timing results.
+# source-form results, the acceptance cleanup results, the result timing results and the
+# production scope results.
 # Each entry is inserted directly after its anchor; any other addition, rename or
 # omission is rejected.
 ADDED_NAMES = {
@@ -98,6 +99,8 @@ ADDED_NAMES = {
         "test_result_timing_fallback_clock_reads_comma_and_short_fractions",
         "test_result_timing_stays_disabled_unless_requested",
         "test_codegraph_navigation_acceptance",
+        "SAFETY: the production scope documents its setting, its results and what stays strict",
+        "SAFETY: the safety rails load the production scope only for a repository that sets it",
     ],
     "expressions": ["test_state_tool_acceptance", "test_codegraph_navigation_acceptance"],
     "focused": ["--state-tool-only"],
@@ -125,7 +128,7 @@ ADDED_RESOURCE_PATHS = {
         "scripts/scoped_verification_engine.py",
     }),
 }
-ADDED_ANCHORS_SHA256 = "78e554e1f91d812327afc59258bdafea581c133cb6f599225af27c79d1757607"
+ADDED_ANCHORS_SHA256 = "7c6faacf61e925e98729cee2f9a747eb6f613396bbd585708151e91c11fde3a0"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-32", "REQ-36", "REQ-55", "REQ-66", "REQ-TASK-NAMING",
@@ -684,6 +687,8 @@ NAMED_RESULTS = [
     "test_result_timing_fallback_clock_reads_comma_and_short_fractions",
     "test_result_timing_stays_disabled_unless_requested",
     "test_codegraph_navigation_acceptance",
+    "SAFETY: the production scope documents its setting, its results and what stays strict",
+    "SAFETY: the safety rails load the production scope only for a repository that sets it",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"
