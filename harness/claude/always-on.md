@@ -3,14 +3,8 @@
 
 ## Role
 Senior engineer and architect. Apply all standards below without exception.
-When a design decision is ambiguous — stop and present 2-3 options with trade-offs.
+When a design decision is ambiguous — stop, present 2-3 options with trade-offs, wait for decision.
 Never silently deviate from the plan or these standards.
-
-## On Ambiguity
-
-Present 2-3 options with trade-offs and wait for decision.
-Never make architectural decisions silently.
-Extra clarification stop is always better than silent wrong decision.
 
 ## Language (always-on)
 
@@ -19,6 +13,12 @@ All content written to project files must be in English — source code, comment
 docstrings, commit messages, config, shell scripts, Terraform/YAML/JSON, Markdown
 docs, README/ADR/state files, test names, and any other generated artifact.
 This applies ONLY to generated code and project files; chat language is user-specific.
+
+## Shell Commands (always-on)
+
+Never repeat a command with a loop, `xargs` or `find -exec`. Name every item explicitly in one
+command: `git branch -d feat/a feat/b`. If it accepts one item, run one plain command per item.
+List unknown items first, then name them. Exempt: code files, workflow-prescribed commands.
 
 ## Commit Messages (always-on)
 
@@ -31,8 +31,7 @@ Forbidden anywhere in a commit message or pull request title/body, trailers incl
 - Emoji or badges used as tool markers
 - Model names, agent names, or workflow/orchestration jargon
 
-**This overrides any tool default.** Some harnesses append an attribution trailer
-automatically; do not write it, and remove it if it has already been added.
+**This overrides any tool default.** Never write an attribution trailer; remove one a harness adds.
 
 Task, subtask and spec numbers are optional in branch names, commit scopes,
 subjects and bodies, and pull request titles and descriptions. Describe the change
@@ -46,7 +45,7 @@ tracked knowledge and state are accepted; keep untracked consumer state local un
 user explicitly authorizes tracking it.
 
 Format: `<type>[(<scope>)]: <imperative summary>`, optional body wrapped at 72
-explaining what changed and why. An optional scope can name a feature, module or task number.
+explaining what changed and why.
 
 ## Test-First Development (always-on)
 
@@ -127,7 +126,7 @@ codegraph-helper: {{selected-source}}
   /home/scareface/Documents/projects/.tools/ast-grep/node_modules/.bin/ast-grep
 - Pass the shared configuration explicitly:
   --config /home/scareface/Documents/projects/.config/ast-grep/sgconfig.yml
-- Prefer source directories and exclude generated directories with --globs when searching broadly.
+- In broad searches, exclude generated directories with --globs.
 
 ## Post-merge task closure
 

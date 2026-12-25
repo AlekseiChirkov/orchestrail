@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "eae967fc594d0cecde6153261b3b2f6b6f3b7830c92a68d8795047c45f57ccf2"
+AMENDMENT_SHA256 = "d81a75bc243fb199a7f242026ebb8fbcf3add6b657720098f944c5c1127349df"
 GIT_METADATA_SHA256 = "dc542ff14a522dcbe9af6aaade960beae29f81779562dfea2b9cfac52dcdccaa"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
@@ -101,6 +101,7 @@ ADDED_NAMES = {
         "test_codegraph_navigation_acceptance",
         "SAFETY: the production scope documents its setting, its results and what stays strict",
         "SAFETY: the safety rails load the production scope only for a repository that sets it",
+        "ORCH: global instructions name every item instead of looping",
     ],
     "expressions": ["test_state_tool_acceptance", "test_codegraph_navigation_acceptance"],
     "focused": ["--state-tool-only"],
@@ -128,7 +129,7 @@ ADDED_RESOURCE_PATHS = {
         "scripts/scoped_verification_engine.py",
     }),
 }
-ADDED_ANCHORS_SHA256 = "7c6faacf61e925e98729cee2f9a747eb6f613396bbd585708151e91c11fde3a0"
+ADDED_ANCHORS_SHA256 = "998a24654101157baafe404495032bc3957ccded03fe9af20fa71968ed6a14dc"
 CONTRACT_REQUIREMENTS = frozenset({
     "REQ-05", "REQ-06", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-14", "REQ-15",
     "REQ-23", "REQ-32", "REQ-36", "REQ-55", "REQ-66", "REQ-TASK-NAMING",
@@ -689,6 +690,7 @@ NAMED_RESULTS = [
     "test_codegraph_navigation_acceptance",
     "SAFETY: the production scope documents its setting, its results and what stays strict",
     "SAFETY: the safety rails load the production scope only for a repository that sets it",
+    "ORCH: global instructions name every item instead of looping",
 ]
 NAMED_ACCEPTANCE = "test_state_tool_acceptance"
 NAMED_FLAG = "--state-tool-only"

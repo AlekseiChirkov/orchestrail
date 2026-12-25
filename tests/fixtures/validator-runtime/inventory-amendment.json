@@ -3443,6 +3443,16 @@
           "name": "SAFETY: the safety rails load the production scope only for a repository that sets it",
           "expression": "\"$(safety_rails_has 'when `git config --local orchestrail.productionBranch` is set, its `## Production scope` overrides this table' && echo pass || echo 'contract-git-flow.md → ## Safety rails must say when to load the production scope and that its table overrides the safety rails')\""
         }
+      },
+      {
+        "after": {
+          "name": "ORCH: no-attribution rule overrides harness defaults",
+          "expression": "\"$(grep -qi 'overrides any tool default' rules/git-flow.md 2>/dev/null && echo pass || echo 'git-flow.md must state the no-attribution rule overrides harness defaults that append a trailer')\""
+        },
+        "value": {
+          "name": "ORCH: global instructions name every item instead of looping",
+          "expression": "\"$(explicit_items_required harness/claude/always-on.md && explicit_items_required harness/codex/always-on.md && echo pass || echo 'harness/<name>/always-on.md → ## Shell Commands must forbid loops, xargs and find -exec and require every item to be named explicitly')\""
+        }
       }
     ]
   },
@@ -11926,7 +11936,7 @@
           "after": [
             {
               "path": "tests/git-rails.sh",
-              "sha256": "db2a6e435eda390dff202a7ceff0825258fd0170e7c1f5a2b9f2767fc29afcf0",
+              "sha256": "53fde9eb337330e821a61ff539522c97d8ea82ed0e2f5d967bb8e2eb2b3329fb",
               "provenance": "direct lexical reference"
             }
           ],
@@ -12569,7 +12579,7 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6661,
+              "line": 6671,
               "line_sha256": "e22a9203449d52944acce948f9c3105d32940bfb9881b2b54fde1e6e672e6819"
             }
           ],
@@ -13837,12 +13847,12 @@
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6646,
+              "line": 6656,
               "line_sha256": "72c01ad88483123dea56b572b6b74ecd78d940bb7223919878e9dac3ee16aace"
             },
             {
               "path": "tests/git-rails.sh",
-              "line": 6647,
+              "line": 6657,
               "line_sha256": "f8af1e339cf0fc5f0e6bebf06c6e41c202ac4c328e143e8cb9e6e9b7516d81d7"
             }
           ],

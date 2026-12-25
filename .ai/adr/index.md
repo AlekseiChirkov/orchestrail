@@ -68,3 +68,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0056 | Bounded local repair policy | Accepted | 2026-12-23 | [0056-task-019-bounded-repair.md](0056-task-019-bounded-repair.md) |
 | 0057 | Optional task numbers in Git metadata | Accepted | 2026-12-24 | [0057-task-unknown-git-task-numbers.md](0057-task-unknown-git-task-numbers.md) |
 | 0058 | Production-scoped git rails | Accepted | 2026-12-24 | [0058-production-scoped-git-rails.md](0058-production-scoped-git-rails.md) |
+| 0059 | Explicit items instead of shell loops | Accepted | 2026-12-25 | [0059-explicit-items-instead-of-loops.md](0059-explicit-items-instead-of-loops.md) |
