@@ -1809,6 +1809,18 @@ for entry in "${managed_instruction_sources[@]}"; do
     "$(grep -q 'Co-Authored-By' "$instruction_source" 2>/dev/null && grep -qi 'overrides any tool default' "$instruction_source" 2>/dev/null && echo pass || echo "$instruction_source missing the no-attribution commit rule — harness defaults would append an attribution trailer")"
 done
 
+# Repeated actions name their items, so that each command shows everything it changes.
+explicit_items_required() {
+  local flat
+  grep -qxF '## Shell Commands (always-on)' "$1" 2>/dev/null || return 1
+  flat="$(tr '\n' ' ' < "$1" | tr -s ' ')"
+  printf '%s' "$flat" | grep -qF 'Never repeat a command with a loop, `xargs` or `find -exec`' || return 1
+  printf '%s' "$flat" | grep -qF 'Name every item explicitly in one command'
+}
+
+check "ORCH: global instructions name every item instead of looping" \
+  "$(explicit_items_required harness/claude/always-on.md && explicit_items_required harness/codex/always-on.md && echo pass || echo 'harness/<name>/always-on.md → ## Shell Commands must forbid loops, xargs and find -exec and require every item to be named explicitly')"
+
 check "ORCH: Co-Authored-By named as forbidden" \
   "$(grep -q 'Co-Authored-By' rules/contract-git-commits.md 2>/dev/null && echo pass || echo 'contract-git-flow.md must name Co-Authored-By trailers as forbidden')"
 

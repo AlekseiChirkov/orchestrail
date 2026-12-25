@@ -6627,6 +6627,16 @@ class ScopeTable(ScopeFixture):
         self.assertEqual(self.decide(self.event('gh pr view 1', str(self.outside)),
                                      {**self.environ, 'PATH': '/nonexistent'})[0], 'not_applicable')
 
+    def test_denied_loop_advises_naming_every_item(self) -> None:
+        self.apply_setup('push-feature')
+        self.configure(('none',))
+        for command in ('for b in feat/x feat/y; do git push origin $b; done',
+                        'echo feat/x feat/y | xargs git push origin'):
+            result = self.decide(self.event(command, str(self.project)))
+            self.assertEqual(result[:2], ('deny', 'unsupported-form'), command)
+        self.assertIn('name every item', self.api('NEXT_STEPS')['unsupported-form'])
+        self.assertEqual(self.decide(self.event('git push origin feat/x feat/y', str(self.project)))[0], 'allow')
+
     def test_entrypoint_forwards_every_production_program(self) -> None:
         text = (SOURCE / 'hooks/git-rails.sh').read_text(encoding='utf-8')
         listed = [line.split("'")[1] for line in text.splitlines() if 'local production=' in line]
