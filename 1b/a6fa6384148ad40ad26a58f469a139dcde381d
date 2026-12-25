@@ -1,0 +1,27 @@
+.ai/context/runbook.md
+  s_d8a1df346a11d2::t_6ba2d74c54007a 27-31
+.ai/memory/architecture.md
+  s_d8a1df346a11d2::t_f0987a925c9c6d 605-639,651-654
+.ai/specs/044-parallel-spec-worktrees.md
+  s_d8a1df346a11d2::t_7e8f28d0fdb8a9 305
+.ai/tasks/todo/task-044-parallel-spec-worktrees/plan.md
+  s_d8a1df346a11d2::t_d65c28e209ec05 9
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_d8a1df346a11d2::t_c801d506467d84 159-161,169-175,179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ba6fa6384148ad40ad26a58f469a139dcde381d",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
