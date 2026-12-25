@@ -5995,6 +5995,11 @@ SCOPE_CASES: tuple[ScopeCase, ...] = (
         ('by_dynamic_redirect_is_denied', 'echo x > "$F" && git add out', False),
         ('beside_another_name_is_denied', 'echo x > sub/tool && git add sub/tools', False),
         ('run_afterwards_is_denied', 'echo x > out && ./generate && git add out', False),
+        ('by_copy_before_a_program_is_denied', 'cp a.txt out && ./generate && git add out', False),
+        ('by_move_before_a_program_is_denied', 'mv a.txt out && ./generate && git add out', False),
+        ('by_touch_before_a_program_is_denied', 'touch out && ./generate && git add out', False),
+        ('by_copy_before_a_runner_is_denied', "cp a.txt out && sudo sh -c 'rm out; mkdir out' && git add out", False),
+        ('by_copy_before_a_reader', 'cp a.txt out && cat a.txt && git add out', True),
         ('replaced_by_a_directory_is_denied', 'echo x > out; rm out; cp -r sub out; git add out', False))),
     # A pull request created without a number and merged at once.
     *(ScopeCase('own_new_pull_' + name, command, *(('ask', 'pr-merge', 'R29') if asks else ('allow',)), setup=setup,

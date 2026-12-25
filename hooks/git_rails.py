@@ -5469,7 +5469,6 @@ def earlier_effects(found: Found, location: tuple[str, str], context: Context) -
     changed: set[str] = set()
     pulls: list[NewPull] = []
     directories: list[str] = []
-    files: list[str] = []
     branches: list[str] = []
     for step in found.earlier:
         start, fed = carried_command(step.words)
@@ -5480,7 +5479,7 @@ def earlier_effects(found: Found, location: tuple[str, str], context: Context) -
         made = made_paths(step, words, written)
         written.follow(step, words, sure and not fed, start > 0)
         directories += made[0]
-        files += made[1]
+        written.files += made[1]  # a later unknown program ends this knowledge too
         program = base_name(words[0])
         changed |= hidden_pull_changes(words, fed)
         if program not in ('git', 'gh') or words[0].dynamic:
@@ -5504,7 +5503,7 @@ def earlier_effects(found: Found, location: tuple[str, str], context: Context) -
             switched = subcommand is not None and words[1 + subcommand].text in ('checkout', 'switch')
             trail.move(effect.head, sure and effect.certain, switched)
     return Earlier(tuple(dict.fromkeys(trail.heads)), frozenset(changed), tuple(directories),
-                   (*files, *written.files), tuple(branches), tuple(pulls), written)
+                   tuple(written.files), tuple(branches), tuple(pulls), written)
 
 
 def with_current_branch(invocation: Invocation, found: Found, stays: bool, context: Context) -> Invocation:
