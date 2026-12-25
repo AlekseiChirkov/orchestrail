@@ -67,11 +67,15 @@ Parallel subtasks inside one specification, coordination between clones or machi
 
 ## Subtask Progress
 
-T-01 | Session locks and compatibility gate | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: branch created
-  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py
+T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: RED reached — 20 failing tests written, 2 existing tests amended (integration)
+  target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 20 tests, AC coverage 5/5
+         tdd: red digest — AC-02 → test_a_second_session_for_one_specification_gets_spec_busy_and_the_holder, test_a_refusal_leaves_the_lock_file_of_the_holder_untouched; AC-03 → test_a_second_session_in_one_worktree_gets_worktree_busy_and_the_holder, test_a_standalone_holder_is_described_without_a_specification, test_every_delivery_mode_takes_the_worktree_lock; AC-28 → test_a_running_earlier_session_refuses_every_new_one, test_earlier_code_is_refused_until_the_last_new_session_ends, test_earlier_code_opens_beside_finished_records_and_files_of_new_sessions, test_the_listing_shows_a_running_earlier_session; AC-35 → test_opposite_request_orders_always_end_with_success_or_a_refusal, test_a_refused_lock_set_releases_the_locks_it_already_took; session-locks → test_sessions_use_kernel_locks_only_through_the_lock_module, test_sessions_for_different_specifications_in_different_worktrees_are_open_together; edge → test_a_killed_holder_frees_every_lock_for_the_next_session, test_lock_files_are_private_describe_the_holder_and_stay_after_release, test_an_unusable_holder_description_is_unknown_and_does_not_free_the_lock, test_a_lock_path_that_is_not_private_refuses_the_session_unchanged, test_a_short_shared_probe_does_not_refuse_a_session, test_the_listing_names_every_held_lock_and_its_holder, test_the_listing_writes_nothing
+         tdd: test amended — check-delivery-state.py test_lease_serializes_linked_worktrees — another specification in another worktree is now admitted and the same one refused, because worktree and specification locks replace the exclusive lease (REQ-13, REQ-14)
+         tdd: test amended — check-delivery-state.py test_standalone_writer_and_delivery_exclude_each_other_across_worktrees — the standalone writer names the specification, because a writer without one holds only its worktree lock (REQ-13, REQ-14)
   branch: feat/session-locks
   base_branch: main
   base_commit: 26651210d3775e3d1c3a5fafcda0f6bc3f842bf3

@@ -138,21 +138,22 @@ class DeliveryStateTests(unittest.TestCase):
         other = self.spec.with_name("other.md").relative_to(self.root)
         (linked / other).write_text(self.spec.read_text())
         left = bind(self.root, SPEC, "dev", ORIGIN, self.tip)
+        same = bind(linked, SPEC, "dev", ORIGIN, self.tip)
         right = bind(linked, other, "another", ORIGIN, self.tip)
         self.assertEqual(left.common_dir, right.common_dir)
         with Lease(left):
             with self.assertRaisesRegex(Blocked, "active"):
-                with Lease(right):
+                with Lease(same):
                     self.fail("competing lease entered")
-        with Lease(right):
-            pass
+            with Lease(right):
+                pass
 
     def test_standalone_writer_and_delivery_exclude_each_other_across_worktrees(self) -> None:
         linked = self.root.parent / 'linked'
         self.git('worktree', 'add', '-q', '-b', 'fixture-linked', str(linked))
         binding = bind(self.root, SPEC, 'dev', ORIGIN, self.tip)
         command = [sys.executable, '-B', str(Path(__file__).with_name('delivery-session.py')),
-                   '--standalone', '--root', str(linked)]
+                   '--standalone', '--root', str(linked), '--spec', SPEC]
         with Lease(binding):
             result = subprocess.run(command, input='', text=True, capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 1)
