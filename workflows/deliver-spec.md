@@ -83,6 +83,8 @@ within the delegated task boundary. Send `record-decision` with the alternatives
 source, rationale and accepted checkpoint evidence. If a RED commit already exists,
 bind it and preserve its bytes when resuming. Preserve TDD, independent review and PR
 promotion. On interruption reconcile the exact child evidence before resuming.
+Let the child return a correctable report to its worker under
+`contract-checkpoint-stops → ### Worker correction`; it does not end the delivery.
 Require completed task Validation and authoritative verified ready PRs.
 
 ## Stage 3 — Integration

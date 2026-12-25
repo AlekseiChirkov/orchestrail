@@ -1556,7 +1556,7 @@ def parse_report(text: str, schemas: dict[str, list[str]]) -> ParsedReport:
 
 def report_consistency(kind: str, role: str, selected: dict | None, report: ParsedReport,
                        has_test_source: bool) -> list[dict]:
-    reasons = []
+    reasons, invalid_fields = [], []
     names = [form.name for form in report.forms]
     valid_forms = False
     if kind in ("red", "pinned"):
@@ -1576,14 +1576,22 @@ def report_consistency(kind: str, role: str, selected: dict | None, report: Pars
                 continue
             value = form.values[field_name]
             if form.items[field_name]:
-                valid_forms &= value == ""
+                valid = value == ""
             else:
-                valid_forms &= (value == "none" or any(value.startswith(prefix) and bool(value[len(prefix):].strip())
-                                for prefix in ("unknown — ", "not applicable — ")))
+                valid = (value == "none" or any(value.startswith(prefix) and bool(value[len(prefix):].strip())
+                         for prefix in ("unknown — ", "not applicable — ")))
+            if not valid:
+                invalid_fields.append(form.name + " " + field_name)
     if not names:
         reasons.append(reason("report-form-missing", "report forms"))
-    elif not valid_forms:
-        reasons.append(reason("report-form-unexpected", "report forms"))
+    elif not valid_forms or invalid_fields:
+        # Name fields and forms only: report values stay out of rejection records.
+        details = []
+        if not valid_forms:
+            details.append(f"{kind} checkpoint does not accept these forms or their Mode or Verdict: found " + ", ".join(names))
+        if invalid_fields:
+            details.append("needs a `- ` item list or a report value: " + ", ".join(invalid_fields))
+        reasons.append(reason("report-form-unexpected", "; ".join(details)))
     valid_state = selected is not None and role == ("validator" if kind == "review" else "implementer")
     if selected:
         tests = selected["atomic_tests"]
@@ -1601,7 +1609,13 @@ def report_consistency(kind: str, role: str, selected: dict | None, report: Pars
             valid_state &= selected["atomic_validation"] == expected if expected else selected["atomic_validation"] in ("complete", "failed")
     if not valid_state and selected:
         code = "red-not-established" if kind == "red" and selected["atomic_tests"] == "failed" else "checkpoint-mismatch"
-        reasons.append(reason(code, "checkpoint block state"))
+        expected_state = {"red": "atomic-tests red", "pinned": "atomic-tests pinned",
+                          "green": "atomic-tests green with test evidence or a recorded exemption, atomic-execution complete, blocker none",
+                          "review": "atomic-validation matching the Verdict"}[kind]
+        recorded = ", ".join(f"{label} {selected[key] or 'absent'}" for label, key in (
+            ("atomic-tests", "atomic_tests"), ("atomic-execution", "atomic_execution"), ("atomic-validation", "atomic_validation")))
+        blocker = "none" if selected["blocker"] == "none" else "recorded"
+        reasons.append(reason(code, f"{role} block has {recorded}, blocker {blocker}; expected {expected_state}"))
     return reasons
 
 

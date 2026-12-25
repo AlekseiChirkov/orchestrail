@@ -1,4 +1,4 @@
-# ADR-0061: Read commit entries with summaries in checkpoint records
+# ADR-0063: Read commit entries with summaries in checkpoint records
 
 ## Status
 

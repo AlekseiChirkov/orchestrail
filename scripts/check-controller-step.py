@@ -1032,6 +1032,42 @@ class ControllerCompositionTests(unittest.TestCase):
                 self.seed_attempt("validator" if kind == "review" else "implementer")
                 self.rejected(self.compose(kind, body=body), *codes)
 
+    def test_rejection_details_name_each_field_and_status_to_correct(self) -> None:
+        self.state("not-started")
+        self.seed_attempt()
+        write(self.fixture.work / "tests/test_example.py", "assert 2 + 2 == 4\n")
+        body = report_form("RED", **{"Acceptance criteria": "2/2 mapped",
+                                     "Tests": "tests/test_example.py, identities in delta"})
+        data = self.rejected(self.compose(body=body), "checkpoint-mismatch",
+                             "report-form-unexpected", "test-paths-unreported")
+        details = {item["code"]: item["detail"] for item in data["reasons"]}
+        self.assertIn("RED Acceptance criteria", details["report-form-unexpected"])
+        self.assertIn("list", details["report-form-unexpected"])
+        self.assertNotIn("2/2 mapped", details["report-form-unexpected"])
+        self.assertIn("atomic-tests not-started", details["checkpoint-mismatch"])
+        self.assertIn("expected atomic-tests red", details["checkpoint-mismatch"])
+        self.assertIn("tests/test_example.py", details["test-paths-unreported"])
+        data = self.rejected(self.compose(body=report_form("RED") + report_form("GREEN")),
+                             "checkpoint-mismatch", "report-form-unexpected")
+        details = {item["code"]: item["detail"] for item in data["reasons"]}
+        self.assertIn("found RED, GREEN", details["report-form-unexpected"])
+
+    def test_corrected_report_is_accepted_as_a_new_attempt_without_touching_the_rejected_one(self) -> None:
+        self.state("not-started")
+        self.seed_attempt()
+        write(self.fixture.work / "tests/test_example.py", "assert 2 + 2 == 4\n")
+        self.rejected(self.compose(body=report_form("RED", Tests="tests/test_example.py, identities in delta")),
+                      "checkpoint-mismatch", "test-paths-unreported")
+        report = self.fixture.task / f"checkpoints/reports/{LEAF}.implementer.1.red.md"
+        original = report.read_bytes()
+        attempt = self.document(self.attempt_command())
+        self.assertEqual((attempt["attempt"], attempt["supersedes"]), (2, LEAF + ".implementer.1"))
+        write(self.fixture.task / f"checkpoints/attempts/{attempt['attempt_id']}.json", canonical(attempt))
+        self.state("red")
+        data = self.document(self.compose(number=2, body=report_form("RED")))
+        self.assertEqual(data["stage_paths"], ["tests/test_example.py"])
+        self.assertEqual(report.read_bytes(), original)
+
     def test_report_forms_are_strict_ordered_and_role_bound(self) -> None:
         self.state("red")
         self.seed_attempt()
@@ -3333,6 +3369,40 @@ class ControllerWorkflowTests(unittest.TestCase):
                                   "target-outside-repository", "second", "git apply --check",
                                   "stop, then fallback (run), fallback (boundary), fallback (facts), no-op",
                                   "complete report", "branch", "commits", "journal"))
+
+    def test_correctable_rejections_return_to_the_worker_before_any_stop(self) -> None:
+        text = self.rule("contract-checkpoint-stops")
+        self.assertEqual(text.count("### Worker correction\n"), 1)
+        lines = [line for line in text.splitlines() if line.startswith("Correctable codes: ")]
+        self.assertEqual(len(lines), 1)
+        codes = lines[0].split(": ", 1)[1].split(" | ")
+        self.assertEqual(codes, ["checkpoint-mismatch", "report-form-unexpected", "report-form-missing",
+                                 "report-contains-marker", "report-not-canonical", "delta-truncated",
+                                 "delta-invalid", "test-paths-unreported", "unlisted-changes"])
+        for code in ("red-not-established", "worktree-changed", "block-invalid", "event-exists",
+                     "conflict", "protected-field", "commit-mismatch", "journal-record-invalid"):
+            self.assertNotIn(code, codes)
+        section = text.split("### Worker correction\n", 1)[1]
+        self.assert_tokens(section, ("neither a stop nor an owner question", "blocker", "`atomic-tests: failed`",
+                                     "past the expected boundary", "new `attempt`", "same worker",
+                                     "fresh worker", "every code and detail", "digests", "two corrections",
+                                     "never edits the worker's"))
+        self.assertIn("before each spawn/recreation/correction", self.flat(self.rule("contract-checkpoints")))
+        delivery = self.flat(self.text("workflows/deliver-spec.md"))
+        self.assertIn("`contract-checkpoint-stops → ### Worker correction`", delivery)
+
+    def test_workers_know_the_list_fields_and_write_their_own_progress_block(self) -> None:
+        reports = self.rule("contract-reports")
+        self.assertEqual([line for line in reports.splitlines() if line.startswith("List fields: ")],
+                         ["List fields: Acceptance criteria | Tests | Findings | Blockers | Decisions needed | Evidence"])
+        fields = set().union(*(item.split("|") for item in REPORT_FIELDS.values()))
+        self.assertLessEqual({"Acceptance criteria", "Tests", "Findings", "Blockers", "Decisions needed", "Evidence"}, fields)
+        self.assert_tokens(reports, ("followed by a space", "never on the field line"))
+        run = self.text("workflows/spec-run.md")
+        anchor = "Worker state ownership: every Implementer and Validator assignment says that the worker writes its own `## Subtask Progress` block before it reports, and returns deltas only for shared files; never ask a worker to return its own block."
+        self.assertEqual([line for line in run.splitlines() if line.startswith("Worker state ownership:")], [anchor])
+        self.assertIn("Write the leaf block to `state.md` before reporting; never return it as a delta.",
+                      self.flat(self.text("workflows/atomic-execution-tests.md")))
 
     def test_manual_route_rejects_incomplete_deltas_and_applies_receiptless_reports_once(self) -> None:
         text = self.rule("contract-checkpoint-manual")

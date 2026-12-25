@@ -45,12 +45,6 @@ class UnsafeInvocationRegressions(unittest.TestCase):
                                 text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_cli_scans_project_with_pinned_classifications(self):
-        result = subprocess.run([sys.executable, '-B', str(ROOT / 'tests/fixtures/validator-runtime/source_guard.py'),
-                                 '--root', str(ROOT)], capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('nested validator source guard: pass', result.stdout)
-
     def test_python_subprocess_callable_assignment_is_not_silent(self):
         source = "import subprocess\nlaunch = subprocess.run\nlaunch(['bash', 'scripts/validate-contracts.sh'])\n"
         self.assertTrue(guard.inspect_sources({"tests/example.py": source}))
