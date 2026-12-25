@@ -1,4 +1,4 @@
-# ADR-0063: Reuse of a passed validation in sync
+# ADR-0064: Reuse of a passed validation in sync
 
 ## Status
 

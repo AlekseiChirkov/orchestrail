@@ -570,6 +570,26 @@ def comma_values(value: str | None) -> list[str]:
     return [item.strip() for item in (value or "").split(",") if item.strip()]
 
 
+def commit_revisions(value: str | None) -> list[str]:
+    """Read `commits:`: full revisions, each with an optional summary that can hold commas.
+
+    An entry that names no full revision is returned as written, so that boundaries refuse
+    it instead of reading it as part of the previous summary.
+    """
+    if value in (None, "none", "\u2014"):
+        return []
+    revisions, titled = [], False
+    for piece in comma_values(value):
+        match = re.fullmatch(r"([0-9a-f]{64}|[0-9a-f]{40})(?:\s+(\S.*))?", piece)
+        if match:
+            revisions.append(match[1])
+            titled = match[2] is not None
+        elif not titled or re.match(r"[0-9a-fA-F]{7,64}\s+[a-z]+(?:\([^)]*\))?!?: ", piece):
+            revisions.append(piece)
+            titled = False
+    return revisions
+
+
 def leaf_document(block: Block, blocks: dict[str, Block]) -> dict:
     result = {"id": block.leaf_id,
               "atomic_tests": block.header.get("atomic-tests"),
@@ -577,8 +597,8 @@ def leaf_document(block: Block, blocks: dict[str, Block]) -> dict:
               "atomic_validation": block.header.get("atomic-validation")}
     for name in ("last_action", "blocker", "repo", "branch", "base_branch", "base_commit", "pr"):
         result[name] = block.value(name)
-    for name in ("target_files", "commits"):
-        result[name] = comma_values(block.value(name))
+    result["target_files"] = comma_values(block.value("target_files"))
+    result["commits"] = commit_revisions(block.value("commits"))
     result["notes"] = note_entries(block)
     result["unknown_fields"] = sorted({item.name for item in block.groups if item.name not in BODY_FIELDS}
                                       | (set(block.header) - HEADER_FIELDS))
@@ -1817,8 +1837,12 @@ def compose_document(context: Context, options: dict, schemas: dict[str, list[st
         if existing is not None:
             refuse("event-exists", event)
         raise
+    saved = None
     if existing is not None and existing != canonical(message):
-        refuse("event-exists", event)
+        if not saved_as_legacy(context.git, message, existing):
+            refuse("event-exists", event)
+        # Repeat the immutable record exactly instead of publishing a corrected copy.
+        saved = parse_json(existing, "checkpoint message")
     if identity_changed:
         refuse("worktree-changed", "repository, worktree or branch identity")
     if reasons:
@@ -1833,10 +1857,53 @@ def compose_document(context: Context, options: dict, schemas: dict[str, list[st
         raise CheckpointRejected(list(merged.values()))
     if len(canonical(message)) > INPUT_LIMIT:
         raise ControllerError("input-too-large", 2, "checkpoint message")
-    return message
+    # A published message is immutable, so refuse one that its own readers cannot use.
+    unusable = [name for name, values in (("base_commit", [selected["base_commit"]]),
+                                          ("commits", selected["commits"] if kind != "review" else []))
+                if not all(matches(value, REVISION_PATTERN, nullable=name == "base_commit") for value in values)]
+    if unusable:
+        refuse("block-invalid", ", ".join(unusable) + " must record full commit revisions")
+    if not message_valid(message, event):
+        refuse("journal-record-invalid", "composed message " + event)
+    return message if saved is None else saved
 
 
-def checkpoint_message(journal: Journal, event: str) -> dict:
+def legacy_parent(git: Git, message: dict) -> str | None:
+    """Resolve the text that earlier releases saved for a `commits:` entry with a summary.
+
+    They split the field at every comma and saved the last piece: the revision with its
+    summary, or only the end of a summary that holds commas. Accept that end only when the
+    subject of the recorded head reproduces it. Commit checks still verify the parent.
+    """
+    text = message["expected_parent"]
+    if message["checkpoint"] == "review" or not single_line(text):
+        return None
+    match = re.fullmatch(r"([0-9a-f]{64}|[0-9a-f]{40}) (\S.*)", text)
+    if match:
+        return match[1]
+    info = commit_info(git, message["head_revision"])
+    if info is None:
+        return None
+    subject = info[1].split(b"\n", 1)[0].decode("utf-8", errors="replace")
+    pieces = comma_values(subject)
+    return message["head_revision"] if "," in subject and pieces and pieces[-1] == text else None
+
+
+def saved_as_legacy(git: Git, message: dict, data: bytes) -> bool:
+    """Tell whether saved bytes differ from this message only by a legacy parent text."""
+    try:
+        saved = parse_json(data, "checkpoint message")
+        text = saved.get("expected_parent")
+        value = {key: item for key, item in message.items() if key != "payload_digest"}
+        value["expected_parent"] = text
+        value["payload_digest"] = digest(canonical(value, newline=False))
+        return (canonical(value) == data and not matches(text, REVISION_PATTERN, nullable=True)
+                and legacy_parent(git, value) == message["expected_parent"])
+    except ReadError:
+        return False
+
+
+def checkpoint_message(context: Context, journal: Journal, event: str) -> dict:
     """Validate a saved message before using any of its identity or delta fields."""
     name = "messages/" + event + ".json"
     if name not in journal.files:
@@ -1844,8 +1911,19 @@ def checkpoint_message(journal: Journal, event: str) -> dict:
     data = journal.files[name]
     message = journal_object(data, name, kind="checkpoint_message", fields=MESSAGE_FIELDS,
                              self_digest="payload_digest")
+    intact = canonical(message) == data
+    if intact and not matches(message["expected_parent"], REVISION_PATTERN, nullable=True):
+        # The file and its digest stay as saved; only this reading uses the revision.
+        message["expected_parent"] = legacy_parent(context.git, message)
+        intact = message["expected_parent"] is not None
+    if not intact or not message_valid(message, event):
+        refuse("journal-record-invalid", name)
+    return message
+
+
+def message_valid(message: dict, event: str) -> bool:
     leaf, role, number, kind = event.rsplit(".", 3)
-    valid = (canonical(message) == data and message["event_id"] == event
+    valid = (message["event_id"] == event
              and message["attempt_id"] == event.rsplit(".", 1)[0]
              and message["leaf_id"] == leaf and message["role"] == role
              and type(message["attempt"]) is int and message["attempt"] == int(number)
@@ -1909,15 +1987,13 @@ def checkpoint_message(journal: Journal, event: str) -> dict:
     if valid:
         records = message["test_paths"] if kind in ("red", "pinned") else message["changed_paths"]
         valid = message["stage_paths"] == [item["path"][5:] for item in records]
-    if not valid:
-        refuse("journal-record-invalid", name)
-    return message
+    return valid
 
 
 def render_inputs(context: Context, event: str) -> tuple[dict, Journal, dict]:
     repository = boundary_repository(context)
     journal = checkpoint_journal(context.task)
-    message = checkpoint_message(journal, event)
+    message = checkpoint_message(context, journal, event)
     attempts = attempts_in(journal)
     attempt = attempts.get(message["attempt_id"])
     if attempt is None:
@@ -2521,7 +2597,7 @@ def receipt_document(context: Context, options: dict) -> dict:
         event = record_event(name)
         if event is None:
             refuse("journal-record-invalid", name)
-        prior_message = checkpoint_message(journal, event)
+        prior_message = checkpoint_message(context, journal, event)
         prior = checkpoint_receipt(context, journal, prior_message, repository,
                                    event_proposals(journal, prior_message))
         sequences.append(prior["seq"])
@@ -2603,7 +2679,7 @@ def recovered_event(context: Context, recovery: RecoveryJournal, repository: dic
     journal = recovery.journal
     try:
         if "messages/" + event + ".json" in journal.files:
-            message = checkpoint_message(journal, event)
+            message = checkpoint_message(context, journal, event)
             result["message"] = message
             attempt = recovery.attempts.get(message["attempt_id"])
             if attempt is None or message["role"] != ("validator" if message["checkpoint"] == "review" else "implementer"):

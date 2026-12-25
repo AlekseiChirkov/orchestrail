@@ -35,10 +35,11 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
-- [Repeated deployments](../adr/0063-reuse-of-a-passed-validation.md) | completed: 2026-12-25 | note: Sync defers before its checks, and `--reuse-validation` skips a validation that already passed for the same inputs.
+- [Repeated deployments](../adr/0064-reuse-of-a-passed-validation.md) | completed: 2026-12-25 | note: Sync defers before its checks, and `--reuse-validation` skips a validation that already passed for the same inputs.
 - [Worker report correction](../adr/0060-worker-report-correction.md) | completed: 2026-12-25 | note: A correctable worker report returns to its worker, at most twice per boundary, before a stop. Deployed 2026-12-25.
 - [Production scope for the git rails](../adr/0058-production-scoped-git-rails.md) | completed: 2026-12-25 | note: Opt-in local setting; strict checks follow production, other repositories are unchanged.
 - [Everyday commands in the production scope](../adr/0058-production-scoped-git-rails.md) | completed: 2026-12-25 | note: Commands whose effect the hook can read no longer ask or deny; production checks are unchanged.
+- [Commit entries in checkpoint records](../adr/0063-checkpoint-commit-entries.md) | completed: 2026-12-25 | note: The checkpoint helper reads revisions with summaries, refuses unusable messages before publication and resumes older journals.
 - [Explicit items instead of shell loops](../adr/0059-explicit-items-instead-of-loops.md) | completed: 2026-12-25 | note: Always-loaded instructions forbid loops for repeating commands; the hook advice says to name every item.
 - [Faster full check](../adr/0061-bounded-check-duration.md) | completed: 2026-12-25 | note: Repeated hook tests are sampled, fixtures are reused and slow product reads are batched; distinct checks are unchanged.
 

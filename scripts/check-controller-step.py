@@ -97,7 +97,7 @@ def snapshot(root: Path) -> dict[str, tuple[bytes, int, int]]:
 class ProjectFixture:
     """Reusable real Git repository, task grammar and isolated report checkout."""
 
-    def __init__(self, root: Path, *, ignored: bool = False) -> None:
+    def __init__(self, root: Path, *, ignored: bool = False, object_format: str = "sha1") -> None:
         self.root = root
         self.work = root / "workspace"
         self.home = root / "home"
@@ -117,7 +117,7 @@ class ProjectFixture:
             "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0",
             "ORCHESTRAIL_HOME": str(self.source),
         }
-        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "-b", "main", "--object-format=" + object_format)
         write(self.work / "src/example.py", "VALUE = 1\n")
         write(self.work / "tests/test_example.py", "assert 1 + 1 == 2\n")
         write(self.work / ".gitignore", ".ai/\n" if ignored else ".ai/tasks/*/*/checkpoints/\n")
@@ -523,6 +523,26 @@ class ControllerInspectionTests(unittest.TestCase):
                 read = next(item for item in data["reads"] if item["name"] == "leaf-block")
                 self.assertEqual(read["error_code"], "parse-error")
                 self.assertEqual(next(item for item in data["reads"] if item["name"] == "leaf-description")["status"], "ok")
+
+    def test_inspect_reads_every_recorded_commit_entry_form_as_revisions(self) -> None:
+        for size in (40, 64):
+            first, second, third = "a" * size, "b" * size, "c" * size
+            for value, expected in (
+                    ("", []), ("none", []), ("\u2014", []),
+                    (first, [first]), (f"{first}, {second}", [first, second]), (f"{first},{second},", [first, second]),
+                    (f"{first} test: cover parser", [first]),
+                    (f"{first} test(parser)!: cover a, b, and c, {second} feat: parse a, b", [first, second]),
+                    (f"{first} test: cover a, {second}, {third} merge: parser, lexer", [first, second, third]),
+                    (f"{first} Merge branch 'feat/a' into feat/b, {second} fix: drop faded, defaced", [first, second]),
+                    # An unusable entry stays visible; it is never absorbed into the previous summary.
+                    (f"{first} test: cover a, abc1234 feat: parse a", [first, "abc1234 feat: parse a"]),
+                    (f"{first}, loose words", [first, "loose words"]),
+                    (first[:-1] + " test: cover a", [first[:-1] + " test: cover a"]),
+                    (first.upper(), [first.upper()])):
+                with self.subTest(size=size, value=value):
+                    self.fixture.set_state(base=self.fixture.base)
+                    write(self.fixture.state, self.fixture.state.read_text().replace("  commits:\n", "  commits: " + value + "\n"))
+                    self.assertEqual(self.document(self.fixture.inspect())["leaf"]["commits"], expected)
 
     def test_inspect_missing_and_ambiguous_descriptions_are_explicit(self) -> None:
         self.fixture.description.unlink()
@@ -1147,6 +1167,26 @@ class ControllerCompositionTests(unittest.TestCase):
         self.assertEqual(data["changed_paths"], [{"path": "work:src/example.py", "sha256": None}])
         self.assertEqual(data["stage_paths"], ["src/example.py"])
 
+    def test_compose_rejects_unusable_revisions_before_publication(self) -> None:
+        good, notes = self.fixture.base, "  notes: tdd: none \u2014 Documentation only.\n"
+        for commits in ("abc1234 test: cover parser", good[:-1], good.upper(), "loose words",
+                        f"{good} test: cover a, abc1234 feat: parse a"):
+            with self.subTest(commits=commits):
+                self.state("n-a", execution="complete", notes=notes, commits=commits)
+                self.seed_attempt()
+                before = snapshot(self.fixture.task / "checkpoints/attempts")
+                data = self.rejected(self.compose("green", body=report_form("GREEN")), "block-invalid")
+                self.assertIn("commits", data["reasons"][0]["detail"])
+                self.assertEqual(snapshot(self.fixture.task / "checkpoints/attempts"), before)
+        with self.subTest(base="abbreviated"):
+            self.state("n-a", execution="complete", notes=notes)
+            write(self.fixture.state, self.fixture.state.read_text().replace("base_commit: " + good, "base_commit: " + good[:7]))
+            data = self.rejected(self.compose("green"), "block-invalid")
+            self.assertIn("base_commit", data["reasons"][0]["detail"])
+        with self.subTest(commits="none"):
+            self.state("n-a", execution="complete", notes=notes, commits="none")
+            self.assertEqual(self.document(self.compose("green"))["expected_parent"], good)
+
     def test_unlisted_changes_compare_dispatch_scratch_digest_and_report_all_paths(self) -> None:
         self.state()
         write(self.fixture.work / "scratch.txt", "scratch\n")
@@ -1354,10 +1394,10 @@ class ControllerCompositionTests(unittest.TestCase):
                 if isinstance(stream, ObservedFile):
                     return stream
                 try:
-                    observed = Path(os.readlink("/proc/self/fd/" + str(stream.fileno())))
+                    observed = os.fstat(stream.fileno())
                 except (OSError, AttributeError):
                     return stream
-                return ObservedFile(stream) if observed == packet_path else stream
+                return ObservedFile(stream) if os.path.samestat(observed, packet_path.stat()) else stream
             return opening
 
         def observed_command(command: str, *suffix: str) -> dict:
@@ -2194,6 +2234,8 @@ class ControllerRecoveryTests(unittest.TestCase):
         self.replace_leaf(change)
 
     def append_commit(self, revision: str) -> None:
+        if getattr(self, "titled", False):
+            revision += " " + self.fixture.git("log", "-1", "--format=%s", revision).stdout.decode().strip()
         def change(block: str) -> str:
             return re.sub(r"^  commits:([^\n]*)$", lambda match: "  commits: " +
                           (match[1].strip() + ", " if match[1].strip() else "") + revision,
@@ -2249,6 +2291,8 @@ class ControllerRecoveryTests(unittest.TestCase):
         self.fixture.env.update(GIT_AUTHOR_DATE="2001-01-01T00:00:00Z",
                                 GIT_COMMITTER_DATE="2001-01-01T00:00:00Z")
         subject = "test: pin checkpoint example" if message["checkpoint"] in ("red", "pinned") else "feat: complete checkpoint example"
+        if getattr(self, "titled", False):
+            subject += getattr(self, "suffix", ", its commas, and its quotes")
         self.fixture.git("commit", "--allow-empty", "-qm", subject)
         revision = self.fixture.git("rev-parse", "HEAD").stdout.decode().strip()
         if append:
@@ -2594,6 +2638,102 @@ class ControllerRecoveryTests(unittest.TestCase):
                 self.assert_state(message["event_id"], "receipted", "none")
                 count = self.fixture.git("log", "--format=%s", attempt["dispatched"]["head_revision"] + "..HEAD").stdout
                 self.assertEqual(count.splitlines(), [b"feat: complete checkpoint example"])
+
+    def test_titled_entries_complete_red_green_review_and_recovery(self) -> None:
+        self.titled = True
+        for object_format, size in (("sha1", 40), ("sha256", 64)):
+            with self.subTest(object_format=object_format):
+                self.fixture = ProjectFixture(self.root / ("titled-" + object_format), object_format=object_format)
+                messages = self.full_ledger(public_receipts=True)
+                self.assertEqual([item["checkpoint"] for item in messages[:3]], ["red", "green", "review"])
+                history = self.fixture.git("rev-list", "--reverse", "HEAD").stdout.decode().split()
+                self.assertTrue(all(len(revision) == size for revision in history))
+                self.assertEqual([item["expected_parent"] for item in messages if item["checkpoint"] != "review"], history[:-1])
+                self.assertIn(f"  commits: {history[1]} test: pin checkpoint example, its commas, and its quotes, {history[2]} feat: ",
+                              self.fixture.state.read_text())
+                self.assertEqual(self.document(self.fixture.inspect())["leaf"]["commits"], history[1:3])
+                self.assertEqual({item["state"] for item in self.reconciliation()["events"]}, {"receipted"})
+                self.assertEqual(self.document(self.command("summary"))["totals"]["receipts"], 10)
+
+    def test_titled_entries_resume_after_every_commit_interruption(self) -> None:
+        self.titled = True
+        for stage, state, action in ((2, "received", "commit"), (3, "commit-found", "record-commit"),
+                                     (4, "committed", "manual-then-render"), (7, "applied-unreceipted", "receipt")):
+            with self.subTest(stage=stage):
+                self.fixture = ProjectFixture(self.root / ("titled-interruption-" + str(stage)))
+                values = self.interruption_fixture(stage)
+                attempt, message = values[:2]
+                self.assert_state(message["event_id"], state, action, attempt=attempt["attempt_id"])
+                self.complete_interruption(stage, *values, real_receipt=True)
+                self.assert_state(message["event_id"], "receipted", "none")
+
+    def test_manual_test_boundary_is_recognised_in_titled_entries(self) -> None:
+        self.titled = True
+        self.configure("red")
+        attempt = self.dispatch()
+        write(self.fixture.work / "tests/test_example.py", "assert 3 + 3 == 6\n")
+        self.fixture.git("add", "--", "tests/test_example.py")
+        self.fixture.git("commit", "-qm", "test(example)!: establish a, b")
+        boundary = self.fixture.git("rev-parse", "HEAD").stdout.decode().strip()
+        self.append_commit(boundary)
+        self.statuses("green")
+        write(self.fixture.work / "src/example.py", "VALUE = 3\n")
+        message = self.compose_saved(attempt, "green", self.body("green"))
+        self.assertEqual([item["path"] for item in message["test_paths"]], ["work:tests/test_example.py"])
+        self.assertEqual(message["expected_parent"], boundary)
+        commit = self.commit_message(message)
+        self.save_proposal(message)
+        self.assertEqual(self.document(self.receipt(message, commit))["commit"]["parent"], boundary)
+
+    def legacy_message(self, message: dict, parent: str) -> tuple[dict, Path, bytes]:
+        """Save the bytes that earlier releases published for a titled commits entry."""
+        value = {key: item for key, item in message.items() if key != "payload_digest"}
+        value["expected_parent"] = parent
+        value["payload_digest"] = digest(canonical(value)[:-1])
+        path = write(self.fixture.task / f"checkpoints/messages/{message['event_id']}.json", canonical(value))
+        return value, path, path.read_bytes()
+
+    def test_saved_messages_with_legacy_parent_text_resume_without_rewriting(self) -> None:
+        self.titled = True
+        for object_format in ("sha1", "sha256"):
+            for suffix, last in (("", None), (", its commas, and its quotes", "and its quotes")):
+                with self.subTest(object_format=object_format, last=last):
+                    self.suffix = suffix
+                    self.fixture = ProjectFixture(self.root / f"legacy-{object_format}-{bool(last)}", object_format=object_format)
+                    attempt, message, *rest = self.interruption_fixture(2)
+                    parent = message["expected_parent"]
+                    message, path, original = self.legacy_message(message, last or parent + " test: pin checkpoint example")
+                    self.assert_state(message["event_id"], "received", "commit")
+                    repeated = self.command("compose", "--attempt-id", attempt["attempt_id"], "--checkpoint", "green")
+                    self.assertEqual((repeated.returncode, repeated.stdout), (0, original))
+                    self.complete_interruption(2, attempt, message, *rest, real_receipt=True)
+                    receipt = json.loads((self.fixture.task / f"checkpoints/receipts/{message['event_id']}.json").read_bytes())
+                    self.assertEqual(receipt["commit"]["parent"], parent)
+                    self.assert_state(message["event_id"], "receipted", "none")
+                    self.assertEqual(path.read_bytes(), original)
+
+    def test_legacy_parent_text_cannot_replace_parent_evidence(self) -> None:
+        self.titled = True
+        attempt, message, *_ = self.interruption_fixture(2)
+        parent = message["expected_parent"]
+        for text in ("its quotes", "and its quotes ", "its commas", "none", parent[:7] + " test: pin", parent.upper(),
+                     parent + "\ttest: pin", parent + " ", parent + " test: pin\nfeat: more", parent + "0 test: pin"):
+            with self.subTest(text=text):
+                value, path, original = self.legacy_message(message, text)
+                self.rejected(self.render(value), "journal-record-invalid")
+                self.assert_state(value["event_id"], "invalid", "stop")
+                self.rejected(self.command("compose", "--attempt-id", attempt["attempt_id"], "--checkpoint", "green"), "event-exists")
+                self.assertEqual(path.read_bytes(), original)
+        with self.subTest(text="another commit"):
+            value, _, _ = self.legacy_message(message, self.fixture.base + " test: establish checkpoint fixture")
+            self.rejected(self.command("compose", "--attempt-id", attempt["attempt_id"], "--checkpoint", "green"), "event-exists")
+            commit = self.commit_message(value)
+            self.save_proposal(value)
+            self.rejected(self.receipt(value, commit, manual=True), "commit-mismatch")
+        with self.subTest(text="unsigned change"):
+            value, path, original = self.legacy_message(message, parent + " test: pin checkpoint example")
+            write(path, original.replace(b"test: pin", b"test: pun"))
+            self.rejected(self.render(value), "journal-record-invalid")
 
     def test_reconcile_receipts_use_recorded_branch_and_survive_reviewed_replay(self) -> None:
         for scenario in ("different-head", "reset-away", "missing-branch", "reviewed-closed"):
