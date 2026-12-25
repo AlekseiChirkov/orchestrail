@@ -126,7 +126,12 @@ T-02 | Overlap rules for unresolved records | atomic-tests: not-started | atomic
   last_action: created by decomposition
   target_files: scripts/delivery_state.py, scripts/delivery_controller.py, scripts/check-delivery-state.py, scripts/check-delivery-handoffs.py
   blocker: none
-  notes: from review: compare specification identity by directory entry, not by text — an old record under another spelling, without an open intent, does not refuse a new delivery for the same file (Lease.__enter__, Checkpoints.continuation)
+  notes: context-packet: implementer none — unavailable; from review: compare specification identity by directory entry, not by text — an old record under another spelling, without an open intent, does not refuse a new delivery for the same file (Lease.__enter__, Checkpoints.continuation)
+  branch: feat/record-overlap
+  base_branch: feat/session-locks
+  base_commit: a47d08b383bbaf65e181c068729ca8e3f9f86af3
+  commits: none
+  pr: none
 
 T-03 | Worktree provisioning and environment | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
