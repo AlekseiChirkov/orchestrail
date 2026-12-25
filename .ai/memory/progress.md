@@ -7,6 +7,11 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-25 — Two specifications added, not implemented.** [Codex runtime requalification](../specs/045-codex-runtime-requalification.md)
+  lets a run check a new Codex CLI version itself instead of stopping. [Standalone suite
+  reliability](../specs/046-standalone-suite-reliability.md) records ten check suites that fail on
+  macOS at `4ef1c6ba`, with causes, and 13 check scripts missing from the test-set definition.
+
 - **2026-12-20 — Decomposition coverage passed validation.** All 25 active criteria passed. Mandatory execution control now routes both initial entry points through the same checks while retaining the frozen workflow fingerprints. The complete suite passed 932 checks with two private-pattern skips. All 55 focused tests passed. See the [decision](../adr/0053-decomposition-contract.md).
 
 - **2026-12-20 — Risk-based testing passed validation.** All 17 criteria matched after one fixture repair. The full suite on f17dccd4 passed 920 checks with two private-pattern skips. All 63 focused checks passed. The [isolated comparison](../../docs/analysis/2026-12-20-testing-method-pilot.md) found no additional detection over ordinary review. See the [decision](../adr/0052-task-038-testing-methods.md).
