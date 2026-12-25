@@ -68,8 +68,8 @@ Parallel subtasks inside one specification, coordination between clones or machi
 
 ## Subtask Progress
 
-T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK
+T-01 | Session locks and compatibility gate | atomic-tests: red | atomic-execution: complete | atomic-validation: failed
+  last_action: repair 1 tests written and observed red
   target_files: scripts/delivery_locks.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/check-delivery-locks.py, scripts/check-delivery-state.py, scripts/check-run-tests.py, scripts/test-set.json, scripts/deploy-skills.py, scripts/check-deploy-skills.py, scripts/check-context-tiering.py, scripts/check-lint-instructions.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable; context-packet: implementer successor none — no-packet; context-packet: validator none — unavailable
@@ -87,6 +87,9 @@ T-01 | Session locks and compatibility gate | atomic-tests: green | atomic-execu
          acceptance criteria — all 5 met by the listed tests; the finding concerns the Shared resources rule of the specification for selection dispatch ledgers
          verification: review T-01 check none — unavailable
          repair 1 of 2 — owner decision of 2026-12-25: a short exclusive lock around each read and replacement of the dispatch ledger; also refuse a specification path whose letter case differs from the file name
+         tdd: repair 1 — integration, 7 tests added in check-delivery-locks.py, existing tests unchanged; full file: 28 run, 6 tests red (11 failures with subtests), 1 skipped
+         tdd: repair 1 red digest — dispatch ledger → test_a_request_during_another_reservation_is_stopped_and_reserves_nothing, test_a_request_that_waited_decides_on_the_published_reservation, test_a_receipt_cannot_replace_one_that_another_session_is_storing, test_a_killed_reservation_blocks_no_other_task_and_frees_its_own, test_the_listing_names_a_held_ledger_lock_and_its_holder; spelling → test_a_path_spelled_unlike_its_directory_entry_is_refused
+         tdd: repair 1 pin — test_files_whose_names_differ_only_in_case_are_separate_specifications passes before the repair on a case-sensitive volume and is skipped by a probe on the host volume; the spelling refusal test is skipped by the same probe on a case-sensitive volume
   branch: feat/session-locks
   base_branch: main
   base_commit: 26651210d3775e3d1c3a5fafcda0f6bc3f842bf3

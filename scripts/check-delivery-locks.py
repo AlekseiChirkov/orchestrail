@@ -21,7 +21,7 @@ import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Timer
-from time import monotonic
+from time import monotonic, sleep
 from typing import Any
 import unittest
 
@@ -224,6 +224,35 @@ class SessionLockTests(LockFixture):
                 self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
         self.assertFalse(self.locks.exists())
         self.opens(self.standalone(self.main, "--spec", str(self.main / ".ai/specs/planned.md")))
+
+    def test_a_path_spelled_unlike_its_directory_entry_is_refused(self) -> None:
+        if not (self.main / ".ai/specs/CHANGE.md").exists():
+            self.skipTest("this volume is case-sensitive: another spelling names another file")
+        (self.main / ".ai/specs/completed").mkdir()
+        respelled = ".ai/specs/CHANGE.md"
+        contenders = {
+            "a delivery": self.delivery(self.main, respelled),
+            "a standalone writer": self.standalone(self.main, "--spec", respelled),
+            "an absolute path": self.standalone(self.main, "--spec", str(self.main / respelled)),
+            "a directory of a planned file": self.standalone(self.main, "--spec", ".ai/specs/Completed/planned.md"),
+        }
+        for label, arguments in contenders.items():
+            with self.subTest(contender=label):
+                status, replies = self.run_session(arguments)
+                self.assertEqual((status, replies[0]["ok"]), (1, False), replies)
+                self.assertIn("spelling", replies[0]["error"])
+        self.assertFalse(self.locks.exists())
+        self.opens(self.standalone(self.main, "--spec", ".ai/specs/PLANNED.md"))
+        self.opens(self.delivery(self.main))
+
+    def test_files_whose_names_differ_only_in_case_are_separate_specifications(self) -> None:
+        respelled = ".ai/specs/CHANGE.md"
+        if (self.main / respelled).exists():
+            self.skipTest("this volume ignores case: both spellings name one file")
+        (self.linked / respelled).write_bytes((self.linked / SPEC).read_bytes())
+        with self.open_session(self.standalone(self.main, "--spec", SPEC)):
+            self.opens(self.standalone(self.linked, "--spec", respelled))
+            self.opens(self.delivery(self.linked, respelled))
 
     def test_a_killed_holder_frees_every_lock_for_the_next_session(self) -> None:
         with self.open_session(self.delivery(self.main)) as holder:
@@ -432,6 +461,205 @@ class EarlierVersionTests(LockFixture):
             self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
             self.assertEqual([(row["type"], row["holder"]["pid"]) for row in replies[0]["locks"]],
                              [("gate", UNKNOWN)])
+
+
+# Stops a session after it read a dispatch ledger and before it replaces the file.
+PAUSING = """
+import os, runpy, sys, time
+from pathlib import Path
+reached, proceed = Path(sys.argv[1]), Path(sys.argv[2])
+sys.argv = sys.argv[3:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+replace = os.replace
+def pause(source, target, **options):
+    if str(target).endswith(".ledger"):
+        reached.touch()
+        while not proceed.exists():
+            time.sleep(0.01)
+    return replace(source, target, **options)
+os.replace = pause
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+# Reports a busy lock, then waits for it without the usual limit, so no result depends on speed.
+WAITING = """
+import fcntl, runpy, sys
+from pathlib import Path
+reached = Path(sys.argv[1])
+sys.argv = sys.argv[2:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+flock = fcntl.flock
+def wait(descriptor, operation):
+    try:
+        flock(descriptor, operation)
+    except BlockingIOError:
+        reached.touch()
+        flock(descriptor, operation & ~fcntl.LOCK_NB)
+fcntl.flock = wait
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+class DispatchLedgerTests(LockFixture):
+    """The dispatch ledger that sessions in several worktrees share."""
+
+    ROW = "T-01"
+    TASKS = (".ai/tasks/todo/first", ".ai/tasks/todo/second")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.today = datetime.now(timezone.utc).date().isoformat()
+        self.proceed = self.base / "proceed"
+        self.pausing = self.base / "pausing.py"
+        self.pausing.write_text(PAUSING)
+        self.waiting = self.base / "waiting.py"
+        self.waiting.write_text(WAITING)
+        route = {"status": "selected", "provider": "openai", "kind": "session-default", "model": None,
+                 "effort": None, "confidence": "preliminary", "observed_default": None,
+                 "route_observation": "route", "observation_date": self.today,
+                 "unknowns": ["inherited-effort"], "evidence": ["fixture", "route"], "reasons": ["permitted"]}
+        for root in (self.main, self.linked):
+            for task in self.TASKS:
+                leaf = root / task / f"{self.ROW}-read"
+                leaf.mkdir(parents=True)
+                (leaf / "description.md").write_text("## Context\n- type: leaf\n")
+                (root / task / "state.md").write_text("# Task\n")
+                (root / task / "plan.md").write_text(
+                    "# Fixture\n\n## Subtasks\n\n"
+                    "| ID | Name | Key Steps (summary) | Depends On | Status | Model (Codex) |\n"
+                    "| --- | --- | --- | --- | --- | --- |\n"
+                    f"| {self.ROW} | Read | Read | — | pending |  |\n")
+                self.ask(self.standalone(root), {"action": "selection-write", "task": task, "provider": "openai",
+                                                 "decisions": {self.ROW: route}})
+
+    def request(self, task: str, **receipt: str) -> dict[str, Any]:
+        """Ask for a dispatch, or for its reconciliation when a receipt is given."""
+        harness = {"reference": "fixture", "date": self.today, "provider": "openai", "models": [],
+                   "session_default": {"supported": True, "permitted": True, "route_observation": "route",
+                                       "observed_default": None}}
+        selection = {"scores": dict.fromkeys(("C", "A", "V", "R", "Ver", "Crit", "RW"), 2),
+                     "hard_constraints": [], "traits": [], "task_class": "fixture-work",
+                     "requirements": {"context_tokens": 8000, "tools": ["read"]}, "harness": harness,
+                     "owner": {"allowed_models": None, "excluded_models": []}, "default_model": None,
+                     "cost_comparisons": [], "reasoning_effort": "medium"}
+        request = {"action": "selection-dispatch", "task": task, "provider": "openai", "row": self.ROW,
+                   "catalog": None, "selection": selection}
+        if receipt:
+            request.update(action="selection-reconcile", receipt={
+                "date": self.today, "provider": "openai", "reference": "fixture", **receipt})
+        return request
+
+    def ask(self, arguments: list[str], request: dict[str, Any]) -> dict[str, Any]:
+        status, replies = self.run_session(arguments, lines=json.dumps(request) + "\n")
+        self.assertEqual((status, len(replies), replies[-1]["ok"]), (0, 2, True), replies)
+        return replies[1]["result"]
+
+    def assert_stopped(self, report: dict[str, Any], reason: str) -> None:
+        self.assertEqual((report["status"], report["dispatch"]), ("stopped", False), report)
+        self.assertIn(reason, " ".join(report["reasons"]))
+
+    def entries(self, task: str) -> dict[str, Any]:
+        path = self.records / f"dispatch-{digest(task)}.ledger"
+        return json.loads(path.read_bytes())["entries"] if path.exists() else {}
+
+    @contextmanager
+    def paused(self, arguments: list[str], request: dict[str, Any]) -> Iterator[subprocess.Popen[str]]:
+        """Hold a session between its read of the ledger and the replacement."""
+        reached = self.base / "reached"
+        for path in (reached, self.proceed):
+            path.unlink(missing_ok=True)
+        with self.open_session([str(reached), str(self.proceed), str(SESSION), *arguments],
+                               script=self.pausing) as process:
+            process.stdin.write(json.dumps(request) + "\n")
+            process.stdin.flush()
+            self.await_signal(reached, process)
+            self.assertTrue(reached.exists(), "the session did not reach the ledger replacement")
+            yield process
+
+    @staticmethod
+    def await_signal(path: Path, process: subprocess.Popen[str]) -> None:
+        """Wait until a process gives its signal or ends."""
+        deadline = monotonic() + LIMIT
+        while not path.exists() and process.poll() is None and monotonic() < deadline:
+            sleep(0.01)
+
+    def finish(self, process: subprocess.Popen[str]) -> dict[str, Any]:
+        self.proceed.touch()
+        reply = json.loads(process.stdout.readline())
+        self.assertTrue(reply["ok"], reply)
+        return reply["result"]
+
+    def test_a_request_during_another_reservation_is_stopped_and_reserves_nothing(self) -> None:
+        scenarios = (("no specification", (), ()),
+                     ("different specifications", ("--spec", SPEC), ("--spec", OTHER)))
+        for task, (label, first, second) in zip(self.TASKS, scenarios, strict=True):
+            with self.subTest(sessions=label):
+                request = self.request(task)
+                rival = self.standalone(self.linked, *second)
+                with self.paused(self.standalone(self.main, *first), request) as process:
+                    self.assert_stopped(self.ask(rival, request), "busy")
+                    self.assertEqual(self.entries(task), {})
+                    report = self.finish(process)
+                self.assertTrue(report["dispatch"], report)
+                self.assert_stopped(self.ask(rival, request), "unknown prior dispatch outcome")
+                self.assertEqual(self.entries(task)[self.ROW]["execution_id"], report["execution_id"])
+
+    def test_a_request_that_waited_decides_on_the_published_reservation(self) -> None:
+        task = self.TASKS[0]
+        request = self.request(task)
+        blocked = self.base / "blocked"
+        with self.paused(self.standalone(self.main), request) as process:
+            with subprocess.Popen([sys.executable, "-B", str(self.waiting), str(blocked), str(SESSION),
+                                   *self.standalone(self.linked)], text=True, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as rival:
+                try:
+                    rival.stdin.write(json.dumps(request) + "\n")
+                    rival.stdin.close()
+                    rival.stdin = None
+                    self.await_signal(blocked, rival)
+                    first = self.finish(process)
+                    output, errors = rival.communicate(timeout=LIMIT)
+                finally:
+                    if rival.poll() is None:
+                        rival.kill()
+        self.assertEqual(rival.returncode, 0, errors)
+        second = json.loads(output.splitlines()[1])["result"]
+        self.assertEqual((first["dispatch"], second["dispatch"]), (True, False), "one row was reserved twice")
+        self.assert_stopped(second, "unknown prior dispatch outcome")
+        self.assertEqual(self.entries(task)[self.ROW]["execution_id"], first["execution_id"])
+
+    def test_a_receipt_cannot_replace_one_that_another_session_is_storing(self) -> None:
+        task = self.TASKS[0]
+        execution = self.ask(self.standalone(self.main), self.request(task))["execution_id"]
+        completed, failed = (self.request(task, execution_id=execution, outcome=outcome)
+                             for outcome in ("completed", "failed"))
+        with self.paused(self.standalone(self.main), completed) as process:
+            self.assert_stopped(self.ask(self.standalone(self.linked), failed), "busy")
+            self.assertIsNone(self.entries(task)[self.ROW]["receipt"])
+            self.assertEqual(self.finish(process)["outcome"], "completed")
+        self.assert_stopped(self.ask(self.standalone(self.linked), failed), "conflicting execution receipt")
+        self.assertEqual(self.entries(task)[self.ROW]["receipt"], completed["receipt"])
+
+    def test_a_killed_reservation_blocks_no_other_task_and_frees_its_own(self) -> None:
+        task, other = self.TASKS
+        rival = self.standalone(self.linked)
+        with self.paused(self.standalone(self.main), self.request(task)) as process:
+            self.assertTrue(self.ask(rival, self.request(other))["dispatch"])
+            self.assert_stopped(self.ask(rival, self.request(task)), "busy")
+            process.kill()
+            process.wait(timeout=LIMIT)
+        report = self.ask(rival, self.request(task))
+        self.assertTrue(report["dispatch"], report)
+        self.assertEqual(self.entries(task)[self.ROW]["execution_id"], report["execution_id"])
+
+    def test_the_listing_names_a_held_ledger_lock_and_its_holder(self) -> None:
+        with self.paused(self.standalone(self.main), self.request(self.TASKS[0])) as process:
+            status, replies = self.run_session(["--locks", "--root", str(self.main)])
+            self.assertEqual((status, replies[0]["ok"]), (0, True), replies)
+            self.assertEqual([(row["type"], row["holder"]["pid"], row["holder"]["worktree"])
+                              for row in replies[0]["locks"] if row["type"] != "worktree"],
+                             [("ledger", process.pid, str(self.main))])
+            self.finish(process)
 
 
 CONTENDER = """

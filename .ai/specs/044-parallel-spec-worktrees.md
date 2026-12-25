@@ -392,7 +392,8 @@ after it.
 
 Compatibility gates in sorted order of their physical common directories, spec lock, worktree locks
 in sorted path order, then either the allocation lock or the integration lock. A session never holds the allocation and integration locks
-together. Failure at any step releases all locks taken so far. All locks except the integration
+together. A dispatch ledger lock is taken last, for one request only, and waits at most one second;
+a busy ledger stops that request without a reservation. `--locks` lists it with type `ledger`. Failure at any step releases all locks taken so far. All locks except the integration
 lock and the allocation lock fail immediately when busy. The allocation lock waits at most 30
 seconds. A shared probe by `--locks` can collide with an acquisition, so a busy result is retried
 for up to one second before it is reported.
