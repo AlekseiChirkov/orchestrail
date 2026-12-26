@@ -215,8 +215,10 @@ review and recovery guarantee stays in force.
 - **REQ-69** IF that check fails, THEN THE SYSTEM SHALL stop the delivery with
   `merged-candidate-failed` and report the merge commit and failed check for an owner decision. The
   check fails when a complete run on the unchanged merged tree is unsuccessful for any reason, an
-  exception or a collection error included. An incomplete run, a changed tree or an inconsistent
-  report is an ordinary refusal.
+  exception or a collection error included. An incomplete run, a changed tree, or a missing or
+  inconsistent report is an ordinary refusal. This includes a run that ends before it writes a
+  report, such as an import error in the top-level `conftest.py`, because the session cannot tell
+  it from a wrong command line.
 - **REQ-29** IF the candidate check was invalidated by a moved base three times in one
   integration, THEN THE SYSTEM SHALL stop with `base-moving`. The count covers distinct target tips
   whose check one invocation started or approved, before and after the first plan of a pull request;
@@ -377,7 +379,9 @@ The session frees the lock itself after a confirmed result, `schedule-poll`, a s
 check, `report` and `base-moving`, and at its end, but never beside a pending effect while it
 lives. A refusal inside an open session carries `code` when it has one, and `holder` for a lock.
 A failed check of a merged tree is `merged-candidate-failed`: a complete report with a failure or
-an error and exit code 1 or 2. Another exit code or an incomplete run is not.
+an error and exit code 1 or 2, also when it lists a case several times. Its totals of errors,
+failures and skipped cases must match; the total of tests is not compared, because the runner counts
+results there that it does not show. Another exit code, a missing report or an incomplete run is not.
 
 `/spec-draft`, `/spec-run`, `/deliver-spec` and `/bugfix` accept `--in-place`. A bugfix task uses
 its task directory name as the spec stem and its task path as the spec identity. `/spec-sync`,

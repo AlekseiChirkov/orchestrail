@@ -714,10 +714,12 @@ plan, so it does not refuse the lock. When the provider merged on a later parent
 confirmed facts in `merged` and settles the effect, so a lost session continues with the same
 observation. If the testing policy applies, the intent waits as `awaiting-candidate` for the check
 of the merged tree. `unsuccessful` in `scripts/testing_candidate.py` decides whether that check
-failed, also by another exception or a collection error; `parse_native` still accepts only assertion
-failures as evidence. A base that changes closure paths is refused; the rebuild does not exist yet.
+failed, also by another exception or a collection error. It compares the totals of errors, failures
+and skipped cases, but not the total of tests, and accepts repeated cases, because the runner writes
+such reports; `parse_native` still accepts only assertion failures as evidence. A base that changes closure paths is refused; the rebuild does not exist yet.
 The transport in `harness/claude/delivery` is not in use and may not send a merge until it takes
-the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests.
+the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests;
+`tests/fixtures/native-reports.json` holds the recorded pytest reports that they use.
 
 ### Delivery recovery and abandonment
 

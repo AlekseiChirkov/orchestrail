@@ -455,6 +455,10 @@ principle set when invoked. Preserve task history, state and existing evidence r
 - `merged-candidate-failed`: a complete run on the merged tree failed, also by an import error or
   another exception. Repeat the check on the same tree after an environment failure, or
   abandon the record as described below and deliver a fix or revert as a new run.
+- A check of a merged tree that ends with exit code 4 and no report is only refused. Read the output
+  of the runner: correct a wrong command line and repeat the check. If `conftest.py` cannot be
+  imported, the merged tree is broken; treat it like `merged-candidate-failed`. Delete an older
+  report file before each run.
 
 ### Recover or abandon a blocked delivery
 A new delivery refused with an unresolved prior record names its first blocker.

@@ -269,8 +269,8 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
   pr: none
 
 T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: second verification check NEEDS WORK, second repair started
-  target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+  last_action: second repair implemented, awaiting validation
+  target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/native-reports.json
   blocker: none
   notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
          from review: with several merge bases the answer can depend on the choice; treat an entry of any merge base as known, or decide and record which one the merge gate passes
@@ -321,10 +321,17 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
          tdd audit (second review) — the 49 and 66 earlier test bodies are unchanged; the repair RED was replayed with 66 run, 8 tests failing, 12 failures; parse_native gives the same results as before the change on 60000 generated reports
          review evidence (second review) — check-delivery-integration.py 69 of 69, handoffs 70, state 66, locks 73 with 1 skipped, closure 21, testing-candidate 13, testing-evidence 17; full validator exit 0, 970 passed, 2 skipped
          verification: second review T-05 check none — unavailable
+         tdd: repair 2 — 4 tests added to check-delivery-integration.py with 82 recorded runs of pytest 9.2.0 in tests/fixtures/native-reports.json; the 69 earlier tests are unchanged
+         tdd: repair 2 red digest — AC-47 → test_every_failed_run_that_the_runner_can_report_names_the_merge (19 of its 54 runs fail), test_a_failed_run_with_repeated_or_hidden_results_names_the_merge (9 of 9 runs fail)
+         tdd: repair 2 pins — test_a_recorded_run_that_did_not_fail_is_refused_as_before, test_only_recorded_runs_without_any_other_result_are_read_as_successful pass before the change
+         tdd: repair 2 conflict — five hand-made reports in frozen tests have the shape of real complete failed runs: another count of cases, one case twice, the error first, a success beside it, a second error; the coordinator decides before GREEN
+         tdd: test amended — check-delivery-integration.py — five hand-made reports removed from the expected ordinary refusals (another count of cases, one case twice, the error first, a success beside it, a second error); pytest 9.2.0 writes each shape for a complete failed run, two reproduced by the coordinator; the recorded runs in tests/fixtures/native-reports.json now cover them with the correct result
+         repair 2 rule — a finished check of a merged tree failed when its report has a failure or an error, every case has a name, the totals of errors, failures and skipped cases match and the exit code is 1 or 2; the total of tests and repeated cases are not compared; an exit code 4 without a report stays an ordinary refusal
+         tdd: repair 2 green — check-delivery-integration.py 73 of 73, tests unchanged; neighbouring suites and the full validator pass (970 passed, 2 skipped); check-delivery-closure.py failed once while a temporary repository was removed and passed when repeated; output capture unavailable, ORCHESTRAIL_HOME is unset
   branch: feat/integration-lock
   base_branch: feat/spec-numbers
   base_commit: 1d271f5072ed5b133bbc1a5ea1e78f655365bccf
-  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73
+  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73, 475bfc089a876b630b88348b891c9227b2546b94, e50f37b648361c2d7231ef56555038aad4a57229, 04d2b30f4ec160395351a0788bd671cb8b63b855, 1902d4fbb533fd5de2a7b2f886f97e934abed56c
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
