@@ -1,0 +1,25 @@
+.ai/context/runbook.md
+  s_576f3008f718c7::t_352a2007781bd0 448-451,455-456
+.ai/memory/architecture.md
+  s_576f3008f718c7::t_775169dc7ea382 707-713,716-718
+.ai/specs/044-parallel-spec-worktrees.md
+  s_576f3008f718c7::t_f377e647c58d90 175-177,204-206,216-219,222-223,359,362,368-371,379-380,490-491,762-764,766-767
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_576f3008f718c7::t_a07e0480177836 272,304-314,318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "475bfc089a876b630b88348b891c9227b2546b94",
+  "prompts": {},
+  "sessions": {
+    "s_576f3008f718c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29786-a66a-7981-a2e1-bc531aeaf5ea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
