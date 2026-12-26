@@ -26,6 +26,7 @@ from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_locks import SessionLocks
 from delivery_state import RECORD_LIMIT, Binding, Blocked, Lease, bind, record_digest
+from testing_evidence import parse_native
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -493,6 +494,39 @@ class IntegrationLockTests(IntegrationFixture):
         holder.ask("release-integration")
         self.requested(waiting, second, second.pulls[0])
 
+    def test_a_wait_for_the_lock_extends_the_time_for_checks_only_by_their_common_part(self) -> None:
+        first, second = self.pair()
+        lost = self.session(first)
+        self.requested(lost, first, first.pulls[0])
+        lost.kill()
+        waiting, holder = self.session(first), self.session(second)
+        self.take(holder)
+        self.assertFalse(self.acquired(waiting))
+        waiting.pass_time(800)
+        waiting.ask("schedule-poll")
+        waiting.pass_time(300)
+        holder.ask("release-integration")
+        self.take(waiting)
+        # The polls began 300 seconds before the lock was free, so 900 seconds remain from here.
+        waiting.pass_time(700)
+        self.assertTrue(waiting.ask("poll-pending")["ready"])
+        waiting.pass_time(210)
+        self.refused(waiting.send("poll-pending"), "budget exhausted")
+
+    def test_a_pending_merge_has_a_limited_time_for_its_result_while_the_lock_is_held(self) -> None:
+        first, second = self.pair()
+        holder, other = self.session(first), self.session(second)
+        self.requested(holder, first, first.pulls[0])
+        holder.ask("schedule-poll")
+        holder.pass_time(700)
+        self.assertTrue(holder.ask("poll-pending")["ready"])
+        # A repeated acquire or poll request gives no further time.
+        self.take(holder)
+        holder.ask("schedule-poll")
+        holder.pass_time(210)
+        self.refused(holder.send("poll-pending"), "budget exhausted")
+        self.assertFalse(self.acquired(other))
+
     def test_a_session_that_ends_frees_the_lock_and_its_pending_merge_still_protects_the_base(self) -> None:
         first, second = self.pair()
         pull, = first.pulls
@@ -732,6 +766,41 @@ class MovedBaseTests(IntegrationFixture):
         self.refused(self.try_merge(session, delivery, pull), "retry delay")
         session.kill()
         self.refused(self.try_merge(self.session(delivery), delivery, pull), "retry delay")
+
+    def test_the_time_before_a_new_plan_does_not_use_up_the_time_for_checks(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        pull, = delivery.pulls
+        session.ask("schedule-poll")
+        self.advance({"elsewhere.txt": "other\n"})
+        # The caller checks the merged tree on its own before it asks for the new plan.
+        session.pass_time(1000)
+        self.refused(self.try_merge(session, delivery, pull), "fresh poll")
+        self.assertTrue(session.ask("poll-pending")["ready"])
+        self.requested(session, delivery, pull)
+
+    def test_a_repeated_plan_for_one_tip_gives_no_further_time_for_checks(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        pull, = delivery.pulls
+        session.ask("schedule-poll")
+        tip = self.advance({"elsewhere.txt": "other\n"})
+        for seconds in (0, 400, 300, 210):
+            session.pass_time(seconds)
+            self.assertTrue(self.replan(session, pull, tip)["ok"])
+        for action in ("schedule-poll", "poll-pending"):
+            self.refused(session.send(action), "budget exhausted")
+        self.refused(self.try_merge(session, delivery, pull), "budget exhausted")
+        self.assertEqual(self.record(delivery)["pending_provider_effects"], {})
+
+    def test_a_new_plan_gives_no_further_merge_attempts(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        pull, = delivery.pulls
+        for number in range(3):
+            self.advance({"elsewhere.txt": f"{number}\n"})
+            intent = self.requested(session, delivery, pull)["intent"]
+            session.ask("confirm-unapplied", intent=intent, pull=asdict(pull), target_tip=self.live(),
+                        provider_outcome="transient-no-effect")
+        self.advance({"elsewhere.txt": "last\n"})
+        self.refused(self.try_merge(session, delivery, pull), "attempt limit")
 
     def test_an_advance_over_reviewed_paths_sends_no_request_and_names_the_paths(self) -> None:
         delivery, session = self.planned({"first.txt": "first\n", "docs/guide.txt": "ours\n"},
@@ -1116,15 +1185,54 @@ TESTING = runpy.run_path(str(SCRIPTS / "check-testing-candidate.py"))
 FAILED = TESTING["fixture"]["report"]([(TESTING["CASE"], TESTING["fixture"]["FAIL"])])
 
 
+def native_report(*cases: tuple[str, str, str], **counts: int) -> str:
+    """Build the report that pytest writes for cases with a class name, a name and a result element."""
+    rows = "".join(f'<testcase classname="{owner}" name="{name}" time="0.0">{result}</testcase>'
+                   for owner, name, result in cases)
+    totals = {"errors": rows.count("<error"), "failures": rows.count("<failure"),
+              "skipped": rows.count("<skipped"), "tests": len(cases), **counts}
+    fields = " ".join(f'{name}="{value}"' for name, value in totals.items())
+    return f'<testsuites name="pytest tests"><testsuite name="pytest" {fields}>{rows}</testsuite></testsuites>'
+
+
+OWNER, NAME = TESTING["CASE"].split("::")
+RAISED = (OWNER, NAME, """<failure message="TypeError: title() takes 0 positional arguments">def test_title():
+&gt;       title(1)
+E       TypeError: title() takes 0 positional arguments
+
+test_view.py:2: TypeError</failure>""")
+SETUP = (OWNER, NAME, """<error message="failed on setup with &quot;RuntimeError: no title&quot;">def title():
+&gt;       raise RuntimeError("no title")
+E       RuntimeError: no title
+
+test_view.py:4: RuntimeError</error>""")
+SKIPPED = (OWNER, "test_other", '<skipped type="pytest.skip" message="not here">test_view.py:7: not here</skipped>')
+COLLECTION = ("", OWNER, """<error message="collection failure">test_view.py:1: in &lt;module&gt;
+    from view import title
+E   ImportError: cannot import name 'title' from 'view'</error>""")
+# Complete unsuccessful runs that are no plain assertion failure, with the exit code of pytest.
+UNSUCCESSFUL = {
+    "another exception": (native_report(RAISED), 1),
+    "an error in a fixture": (native_report(SETUP), 1),
+    "a failure beside a skipped case": (native_report(RAISED, SKIPPED), 1),
+    "a collection error": (native_report(COLLECTION), 2),
+}
+
+
 class CandidateTests(IntegrationFixture):
     """Merges of a delivery whose testing policy requires a check of the merged tree."""
 
     REPOSITORY = 17
 
     def setUp(self) -> None:
+        self.develop()
+        self.pull, = self.delivery.pulls
+
+    def develop(self, **shape: Any) -> None:
+        """Accept a delivery with reviewed testing evidence, as a stack if the shape asks for one."""
         source = self.source = TESTING["CandidateTests"]()
         self.addCleanup(source.doCleanups)
-        source.prepare()
+        source.prepare(**shape)
         source.freeze()
         # Real sessions continue the delivery that the fixture developed in this process.
         source.controller.lease.__exit__()
@@ -1132,7 +1240,6 @@ class CandidateTests(IntegrationFixture):
         self.base = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.tip, self.sessions, self.checkouts = source.tip, 0, 0
         self.delivery = Delivery(source.controller.binding, source.pulls)
-        self.pull, = self.delivery.pulls
 
     def other(self) -> Delivery:
         """A delivery beside it that has no testing policy of its own."""
@@ -1157,10 +1264,13 @@ class CandidateTests(IntegrationFixture):
                             **{**run, "native": native, "exit_code": code, "complete": True, **changes})
 
     def passes(self, session: Session, tip: str) -> None:
-        run = self.begin(session, tip)
+        self.approve(session, self.begin(session, tip))
+
+    def approve(self, session: Session, run: dict[str, Any]) -> None:
+        """Finish an open check successfully and let the reviewer accept it."""
         reply = self.finish(session, run, TESTING["PASS"], 0)
         self.assertTrue(reply["ok"], reply)
-        session.ask("testing-candidate", op="review", target_tip=tip, leaf="title", guarantee="display",
+        session.ask("testing-candidate", op="review", target_tip=run["target_tip"], leaf="title", guarantee="display",
                     digest=reply["result"]["digest"], impact="unaffected", **self.source.review)
 
     def merged_elsewhere(self) -> tuple[str, Pull]:
@@ -1227,6 +1337,115 @@ class CandidateTests(IntegrationFixture):
         self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
         self.assertEqual(self.record(self.delivery)["stage"], "finalization")
 
+    def test_every_complete_unsuccessful_check_of_a_merged_tree_names_its_merge(self) -> None:
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        for label, (native, code) in UNSUCCESSFUL.items():
+            with self.subTest(run=label):
+                run = self.begin(session, parent)
+                reply = self.finish(session, run, native, code)
+                self.refused(reply, receipt.merge_commit, "title/display", code="merged-candidate-failed")
+                self.settle(session, self.delivery, receipt)
+                self.assert_awaiting(receipt)
+        self.passes(session, parent)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        self.assertEqual(self.record(self.delivery)["stage"], "finalization")
+
+    def assert_ordinary_refusal(self, session: Session, tip: str, native: Any, code: Any, **changes: Any) -> None:
+        reply = self.finish(session, self.begin(session, tip), native, code, **changes)
+        self.refused(reply)
+        self.assertNotEqual(reply.get("code"), "merged-candidate-failed", reply)
+
+    def test_a_report_that_proves_no_failure_of_the_merged_tree_is_refused_as_before(self) -> None:
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        raised, collection = native_report(RAISED), native_report(COLLECTION)
+        reports = {
+            "no XML": ("Traceback: no report", 1), "a cut report": (raised[:-20], 1),
+            "a document type": ("<!DOCTYPE testsuites>" + raised, 1), "no text": (None, 1),
+            "another count of failures": (native_report(RAISED, failures=0), 1),
+            "another count of errors": (native_report(COLLECTION, errors=0), 2),
+            "another count of cases": (native_report(RAISED, tests=2), 1),
+            "one case twice": (native_report(RAISED, RAISED), 1),
+            "a failure with a successful exit": (raised, 0), "an error with a successful exit": (collection, 0),
+            "a success with a failed exit": (TESTING["PASS"], 1), "no exit code": (raised, None),
+            "an exit code that is no number": (raised, True), "a killed runner": (raised, -9),
+            "only skipped cases": (native_report(SKIPPED), 0), "no cases": (native_report(), 5),
+        }
+        for label, (native, code) in reports.items():
+            with self.subTest(report=label):
+                self.assert_ordinary_refusal(session, parent, native, code)
+        for label, (native, code) in {"an assertion": (FAILED, 1), **UNSUCCESSFUL}.items():
+            for complete in (False, None, 1):
+                with self.subTest(run=label, complete=complete):
+                    self.assert_ordinary_refusal(session, parent, native, code, complete=complete)
+            with self.subTest(run=label, tree="changed"):
+                run = self.begin(session, parent)
+                (Path(run["root"]) / "labels").write_text("changed")
+                reply = self.finish(session, run, native, code)
+                self.refused(reply)
+                self.assertNotEqual(reply.get("code"), "merged-candidate-failed", reply)
+        self.settle(session, self.delivery, receipt)
+        self.assert_awaiting(receipt)
+
+    def test_an_unsuccessful_check_before_the_merge_is_refused_as_before(self) -> None:
+        session = self.session(self.delivery)
+        for label, (native, code) in {"an assertion": (FAILED, 1), **UNSUCCESSFUL}.items():
+            with self.subTest(run=label):
+                self.assert_ordinary_refusal(session, self.tip, native, code)
+                self.refused(self.plan(session, self.delivery, self.pull), "title/display")
+                self.assertIsNone(self.record(self.delivery)["intent"])
+
+    def test_other_readers_of_a_report_still_accept_only_assertion_failures(self) -> None:
+        self.assertEqual([*parse_native(FAILED, 1)], [TESTING["CASE"]])
+        for label, (native, code) in UNSUCCESSFUL.items():
+            with self.subTest(run=label), self.assertRaises(Blocked):
+                parse_native(native, code)
+
+    def test_a_run_cannot_take_the_lock_during_its_own_candidate_check(self) -> None:
+        other, session = self.session(self.other()), self.session(self.delivery)
+        for label, complete in (("a success", True), ("a refusal", False)):
+            with self.subTest(ends_with=label):
+                run = self.begin(session, self.tip)
+                before = self.record_file(self.delivery).read_bytes()
+                self.refused(session.send("acquire-integration"), "title/display")
+                self.assertEqual(self.record_file(self.delivery).read_bytes(), before)
+                self.assert_lock_free(other)
+                self.assertEqual(self.finish(session, run, TESTING["PASS"], 0, complete=complete)["ok"], complete)
+                self.assert_lock_free(session)
+
+    def test_a_run_cannot_take_the_lock_while_it_checks_its_merged_tree(self) -> None:
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        run = self.begin(session, parent)
+        self.refused(session.send("acquire-integration"), "title/display")
+        self.refused(self.finish(session, run, FAILED, 1), code="merged-candidate-failed")
+        self.assert_lock_free(session)
+
+    def test_a_candidate_check_that_is_over_does_not_block_the_lock(self) -> None:
+        lost = self.session(self.delivery)
+        self.begin(lost, self.tip)
+        lost.kill()
+        session = self.session(self.delivery)
+        with self.subTest(check="left open by a lost session"):
+            self.assert_lock_free(session)
+        with self.subTest(check="replaced by a repeated one"):
+            self.begin(session, self.tip)
+            self.approve(session, self.begin(session, self.tip))
+            self.assert_lock_free(session)
+        with self.subTest(check="dropped with a renewed inventory"):
+            self.begin(session, self.tip)
+            session.ask("testing-candidate", op="renew", target_tip=self.tip,
+                        **{**self.source.inventory, "reason": "reviewed the inventory again"})
+            self.assert_lock_free(session)
+        with self.subTest(check="invalidated by a moved base"):
+            self.begin(session, self.tip)
+            self.advance({"elsewhere.txt": "other\n"})
+            self.assert_lock_free(session)
+
     def test_a_candidate_check_leaves_the_lock_to_others(self) -> None:
         session, other = self.session(self.delivery), self.session(self.other())
         self.take(session)
@@ -1257,6 +1476,98 @@ class CandidateTests(IntegrationFixture):
         resumed = self.session(self.delivery)
         self.passes(resumed, self.live())
         self.merge(resumed, self.delivery, self.pull)
+
+    def assert_third_move_stops(self, session: Session, observer: Session) -> None:
+        """Move the base during three checks, with the live tip as the first one that is checked."""
+        self.begin(session, self.live())
+        for number in range(1, 4):
+            tip = self.advance({"elsewhere.txt": f"{self.live()}\n"})
+            self.take(session)
+            for _ in range(1 if number == 3 else 2):
+                reply = self.plan(session, self.delivery, self.pull)
+                self.refused(reply)
+                self.assertEqual(reply.get("code") == "base-moving", number == 3, reply)
+            if number < 3:
+                session.ask("release-integration")
+                self.begin(session, tip)
+        self.assert_lock_free(observer)
+        self.assertEqual(self.record(self.delivery)["pending_provider_effects"], {})
+
+    def test_the_third_check_that_a_moving_base_invalidates_stops_a_run_without_a_plan(self) -> None:
+        observer, session = self.session(self.other()), self.session(self.delivery)
+        self.assert_third_move_stops(session, observer)
+        self.assertIsNone(self.record(self.delivery)["intent"])
+        session.kill()
+
+        resumed = self.session(self.delivery)
+        self.passes(resumed, self.live())
+        self.merge(resumed, self.delivery, self.pull)
+
+    def test_invalidated_checks_before_and_after_the_first_plan_count_together(self) -> None:
+        session = self.session(self.delivery)
+        self.passes(session, self.tip)
+        tip = self.advance({"elsewhere.txt": "1\n"})
+        self.assertNotEqual(self.plan(session, self.delivery, self.pull).get("code"), "base-moving")
+        self.passes(session, tip)
+        self.assertTrue(self.plan(session, self.delivery, self.pull)["ok"])
+        tip = self.advance({"elsewhere.txt": "2\n"})
+        self.assertNotEqual(self.plan(session, self.delivery, self.pull).get("code"), "base-moving")
+        self.begin(session, tip)
+        self.advance({"elsewhere.txt": "3\n"})
+        self.refused(self.plan(session, self.delivery, self.pull), code="base-moving")
+
+    def test_a_later_pull_request_of_a_stack_counts_moved_bases_anew(self) -> None:
+        self.develop(stack=True)
+        self.pull = self.delivery.pulls[0]
+        observer, session = self.session(self.other()), self.session(self.delivery)
+        for number in (1, 2):
+            self.begin(session, self.live())
+            self.advance({"elsewhere.txt": f"{number}\n"})
+            self.assertNotEqual(self.plan(session, self.delivery, self.pull).get("code"), "base-moving")
+        self.passes(session, self.live())
+        self.merge(session, self.delivery, self.pull)
+        self.pull = self.delivery.pulls[1]
+        self.assert_third_move_stops(session, observer)
+
+    def test_only_checks_that_a_moved_base_invalidated_are_counted(self) -> None:
+        session = self.session(self.delivery)
+
+        def plan(tree: str | None = None) -> None:
+            live = self.live()
+            reply = session.send("begin-merge", target_tip=live,
+                                 verified_tree=tree or self.merged_tree(live, self.pull.head))
+            self.refused(reply)
+            self.assertNotEqual(reply.get("code"), "base-moving", reply)
+
+        for number in range(4):  # No check was started for any of these tips.
+            plan()
+            self.advance({"elsewhere.txt": f"{number}\n"})
+        for _ in range(4):  # Repeated checks and plans on one tip.
+            self.begin(session, self.live())
+            plan()
+        for number in (5, 6):
+            self.advance({"elsewhere.txt": f"{number}\n"})
+            plan()
+            self.begin(session, self.live())
+        # Two bases moved during a check; the check of the live tip is still open.
+        plan()
+        self.advance({"elsewhere.txt": "7\n"})
+        plan("a" * 40)
+
+    def test_a_candidate_check_does_not_use_up_the_time_for_checks_of_the_new_plan(self) -> None:
+        session = self.session(self.delivery)
+        self.passes(session, self.tip)
+        self.assertTrue(self.plan(session, self.delivery, self.pull)["ok"])
+        session.ask("schedule-poll")
+        session.pass_time(20)
+        self.assertTrue(session.ask("poll-pending")["ready"])
+        tip = self.advance({"elsewhere.txt": "other\n"})
+        self.take(session)
+        self.refused(self.plan(session, self.delivery, self.pull), "title/display")
+        run = self.begin(session, tip)
+        session.pass_time(1000)
+        self.approve(session, run)
+        self.requested(session, self.delivery, self.pull)
 
     def test_a_resumed_run_counts_moved_bases_anew(self) -> None:
         session = self.session(self.delivery)
