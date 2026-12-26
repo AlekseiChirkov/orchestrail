@@ -455,8 +455,8 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
   commits: 18deadfe809a2af0918c909e33752a07c7b3beff, 8f73a8c0bd8ef4bb35f5ee6d0366e1afed4f28aa, 280919a397a82d7f5240a3ea6cdd7686088d0bc6
   pr: none
 
-T-08 | Finalization from a spec worktree | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: branch created, tests started
+T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: implementation complete, review pending
   target_files: scripts/finalization_evidence.py, scripts/finalization_knowledge.py, scripts/finalization_archive.py, scripts/phase-finalize.py, hooks/git_rails.py, tests/git-rails.sh, scripts/check-phase-finalize.py, scripts/check-finalization-worktree.py
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -466,10 +466,20 @@ T-08 | Finalization from a spec worktree | atomic-tests: red | atomic-execution:
          tdd: pins — test_decisions_in_the_main_checkout_stay_unchanged, test_decisions_in_another_linked_worktree_stay_unchanged, test_an_earlier_journal_is_continued_in_its_place
          check of the hook tests — all 22 pass on a prototype outside the repository, and 9 of 10 removed conditions are caught; the uncaught one is checked twice in the prototype
          not run by owner decision — check-phase-finalize.py, check-finalization-workflow.py, check-finalization-record.py, tests/git-rails.sh, integration and workspace suites, validate-contracts.sh
+         tdd: green — all 42 tests of scripts/check-finalization-worktree.py pass; no frozen assertion changed; 2 tests for interruption and archive states were added after the implementation
+         seeded defects — 15 of 17 removed conditions caught at first; one more after a test was made stricter; the explicit check that the home branch is no candidate is also covered by the checks of tips and checked-out branches
+         related tests — 10 of check-phase-finalize.py, 9 of check-finalization-safety.py, 7 of check-finalization-workflow.py, 3 of the inventory oracle and 5 of check-run-tests.py pass; source guard and lint pass
+         limit — some selected runs took longer than one minute under host load; the unit finalization-worktree needs about five minutes in sequence, so its provisional 60 s in scripts/test-set.json is too low
+         for T-09 — a closure commit on the home branch moves it beyond the pinned tip, and every later Finalization command then stops with checkout-diverged
+         not run by owner decision — the complete suites named above and the oracle suite as a whole
+         for T-09 — a closure commit on the home branch moves it beyond the pinned tip and later Finalization commands stop with checkout-diverged; closure must commit on its own branch or handle this
+         for T-13 — workflows/finalization.md: checkout and refresh actions, receipt limit per location, the render step with replacement review and conflicts, the pinned tip, insertions at an anchor; rules/contract-git-finalization.md: the switch and merge commands of a spec worktree and receipt version 2
+         for the final run — measure finalization-worktree on a quiet host and correct expected_seconds
+         context-packet: validator none — unavailable
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
-  commits: none
+  commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7
   pr: none
 
 T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

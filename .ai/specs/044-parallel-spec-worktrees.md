@@ -321,7 +321,7 @@ review and recovery guarantee stays in force.
 | Number reservation | New | `<git-common-dir>/orchestrail-allocations/<kind>.json`: `schema_version` and `entries` of `{number, slug, worktree, reserved_at}`. Kind is `spec`, `adr` or `bugfix`. `number` is a positive integer, `worktree` the physical root of the requesting checkout and `reserved_at` a UTC time. Mode 0600 in a 0700 directory; a damaged or non-private file is refused and never overwritten. Numbers are not reused, so an interrupted run may leave a gap, and a repeated slug gets a new number. |
 | Knowledge delta | New | `<task>/knowledge-deltas.json`: `schema_version` and ordered `entries` of `{id, path, operation, anchor, before, after, source_step}`, see C-8. |
 | Evidence archive | New | `<git-common-dir>/orchestrail-archive/<sha256 of spec identity>/<UTC timestamp>/` with the copied files and `manifest.json` (`schema_version`, source worktree, relative path, size and SHA-256 per file). Moved hook records are in its `hook-records/` subdirectory and listed in the manifest. An existing directory is never reused. The owner manages retention. |
-| Finalization journal | Existing, extended | Optional per repository `checkout` (`{branch, ref}`), optional `knowledge_delta_replacements`. A journal without them keeps its current meaning. |
+| Finalization journal | Existing, extended | Optional per repository `checkout` (`{branch, ref}`), optional `knowledge_delta_replacements`, optional `knowledge_rendering` (`files` with `path`, `before_sha256`, `after_sha256`; `conflicts` with `id`, `path`, `reason`, `detail`) and `knowledge_rendering_history` with the `files` of earlier renderings. A journal without them keeps its current meaning. |
 | Finalization hook receipt | Existing version 1, new version 2 | Version 2 has the version 1 fields and `checkout`. Version 1 receipts keep their current checks. |
 | Scoped hook records | New location | `<git-common-dir>/orchestrail-{restack,composite,finalize}/<sha256 of worktree path>/<existing file name>`. Document formats change only as stated for the Finalization journal and receipt. |
 | Journal path command | New | `scripts/composite_run.py journal-path --kind <restack\|composite> --repo <checkout> --task <task directory>` prints `{"path": "<absolute path>"}` and creates nothing. An existing journal of the task keeps its place, also when it is damaged. A new journal is scoped when a `ready` workspace record names the checkout, and unscoped otherwise. Journals in both locations are refused with `journal-ambiguous`, a missing task directory with `journal-invalid`; a refusal exits with 2. |
@@ -645,6 +645,20 @@ review is refused, none of that file is applied and each is reported.
 Before `finish` it is stored in the journal as `knowledge_delta_replacements`; after `finish`, in the
 closure attempt. The task file `knowledge-deltas.json` does not change after Finalization `prepare`.
 
+In a spec worktree, `phase-finalize.py render` applies the deltas of the task snapshot to the
+inventoried files at the pinned tip. It needs a complete checkout (`required-operation-incomplete`)
+and is refused after the archive step started (`knowledge-change-invalid`) and outside a spec
+worktree (`checkout-invalid`). The evidence key `knowledge_delta_replacements` supplies the
+replacements; without it the ones in the journal apply. A future `observed_at`, or a `provenance`
+equal to the `source_step` of any delta, gives `knowledge-replacement-invalid`. The journal stores
+`knowledge_rendering` before the first file changes, so a repeated `render` completes an interrupted
+one. The status is `rendered` or `conflicts`. While a conflict is left, `knowledge`, `archive` and
+`finish` stop with `knowledge-delta-conflict`. Another content of a shared file, or a missing
+rendering, gives `knowledge-change-invalid`. A changed rendering needs a new knowledge attestation.
+`render --dry-run` writes nothing and returns `knowledge_previews` (`path`, `sha256`, `text`) for
+the reviewer. `prepare` refuses a delta for an existing file outside `knowledge_inventory`
+(`knowledge-change-invalid`).
+
 Changes to `.ai/principles/` are ordinary stack changes and conflict like product files.
 
 ### C-9 Closure rebuild
@@ -679,10 +693,21 @@ The Finalization journal stays complete and unchanged. A rebuild sends no forced
   the base and the second one replaces the pull.
 - The hook accepts a version 2 receipt only when the journal root equals the invocation's
   repository; that repository is a linked worktree of the recorded common directory and lies inside
-  the registered project; the current branch is `checkout.ref`, is not protected and is not a
+  a registered project root, also with a production scope; the current branch is `checkout.ref`, is not protected and is not a
   deletion candidate; its tip equals the integration tip; the integration tip is reachable from
   `refs/remotes/origin/<base>`; and all other version 1 checks pass, including recovery packs,
   candidate tips, ancestry or merged pull request evidence, leases and clean tracked files.
+- For the hook, a spec worktree is a linked worktree that has its own scope directory
+  `<git-common-dir>/orchestrail-finalize/<sha256 of the worktree path>/`. Only there are valid
+  receipts of other repositories non-matches. Everywhere else the version 1 reading stays strict.
+- The first `prepare` takes `checkout` from the ready workspace record; later the journal decides.
+  A journal without `checkout` continues with version 1. Before any write, `prepare` refuses with
+  `checkout-diverged` (the home branch cannot be fast-forwarded), `branch-protected`,
+  `checkout-invalid` (the home branch is missing or a delivered branch, or the workspace record is
+  damaged or unfinished) or `integration-unverified` (the tip is not reachable from
+  `refs/remotes/origin/<base>`). A live tip that is not fetched gives
+  `integration-object-unavailable` and leaves the pin unchanged. A live base that does not descend
+  from the pinned tip gives `integration-diverged` with both tips.
 - Structurally valid means that the receipt file is readable, has the exact field set of its version,
   its name matches its `id`, and its `repository` and `common_dir` are absolute paths. Its journal is
   not opened when the repository differs, because that worktree may be gone. An unreadable or

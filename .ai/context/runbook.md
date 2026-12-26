@@ -40,8 +40,11 @@ Notes:
   `{"action":"acquire-integration"}`, repeat it after `wait_seconds` while `acquired` is false,
   fetch the base after it was acquired, and send `replan-merge` when the base moved. Run
   `python3 scripts/check-delivery-integration.py` for the focused tests.
-- Changes of shared knowledge files are recorded in `<task>/knowledge-deltas.json`; Finalization does
-  not apply them yet. Run `python3 scripts/check-delivery-knowledge.py` for the focused tests.
+- Changes of shared knowledge files are recorded in `<task>/knowledge-deltas.json`. In the worktree of
+  a specification `phase-finalize.py render` applies them. For the status `conflicts`, get a reviewed
+  replacement for each named change, check it with `render --dry-run`, and render again with
+  `knowledge_delta_replacements` in the evidence. Run `python3 scripts/check-delivery-knowledge.py`
+  and `python3 scripts/check-finalization-worktree.py` for the focused tests.
 - The conflict `structure-unclear` names a line and a construct of a shared knowledge file. If the file
   itself is unclear, correct that line on the base branch and render again; a replacement cannot resolve
   it. If the detail names a line that may show the heading, entry or row, write that line in a plain form

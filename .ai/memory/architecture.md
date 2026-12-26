@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 147 Python files
+Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 148 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 20 shell scripts. Automated consistency and smoke checks cover the layers.
@@ -736,7 +736,14 @@ The caller passes it to `render`, so `delivery_knowledge.py` imports only `final
 hides code, comments and raw blocks. Its docstring lists the known forms; a line in any other form, or one
 that may show the wanted heading, entry or row, is reported as `structure-unclear`. It imports only the
 standard library.
-Finalization and closure do not call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
+In the worktree of a specification, `phase-finalize.py render` applies the changes to the files at the
+pinned base tip and stores the digests and conflicts in the journal before it writes. Closure does not
+call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
+
+Finalization in such a worktree works on the home branch. The journal repository has `checkout`, the
+base tip stays pinned, and the hook receipt has version 2 and is stored in
+`orchestrail-finalize/<sha256 of the worktree path>/`. Every other run keeps version 1.
+`scripts/check-finalization-worktree.py` holds the tests.
 
 ### Delivery recovery and abandonment
 
