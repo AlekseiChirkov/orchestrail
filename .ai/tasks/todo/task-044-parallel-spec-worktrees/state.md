@@ -21,6 +21,7 @@ adr: .ai/adr/0062-task-unknown-parallel-spec-worktrees.md (Provisional)
 - Defects found in review → repaired without a new question while the approved requirements stay unchanged, test first and with a new independent validation, at most two attempts per subtask; then the owner decides (source: user, 2026-12-25)
 - Order of subtasks → the split in the specification Notes, one stacked branch per subtask (source: specification Notes)
 - flow: full — gate: 1fail 2fail 3fail 4fail (more than three files, public contracts, several modules, irreversible operations)
+- Heavy checks → long suites, the full validator and mass generators run once after the last unit; problems found then get a separate new unit (source: user, 2026-12-26)
 
 ## Open Questions (batch)
 None
@@ -342,8 +343,8 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
   commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73, 475bfc089a876b630b88348b891c9227b2546b94, e50f37b648361c2d7231ef56555038aad4a57229, 04d2b30f4ec160395351a0788bd671cb8b63b855, 1902d4fbb533fd5de2a7b2f886f97e934abed56c, c9526ea87f58bc79dda653e86e513bf5ea3cfc2c
   pr: none
 
-T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK after repair 1, second repair started
+T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — the findings of two reviews are closed, no critical or important finding open; long suites deferred
   target_files: scripts/delivery_knowledge.py, scripts/knowledge_markdown.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py, scripts/test-set.json, scripts/check-run-tests.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -417,6 +418,12 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
          repair 2 delta for the specification, architecture and runbook returned to the coordinator
          context-packet: implementer none — unavailable (repair 2)
          context-packet: validator none — unavailable (repair 2)
+         acceptance criteria (third review) — AC-15 and REQ-32 met, INV-5 met; REQ-30, REQ-31 and AC-14 are supported and completed by later units
+         review (third) — the three finding classes are closed: 20000 random replacement renderings, 100000 generated documents compared with a Markdown parser, 80000 and 150000 combinations of inline forms and 90000 tables without a plausible wrong result; six of six seeded defects caught
+         review (optional, open) — a link target with an escaped or encoded closing parenthesis counts as a simple link; an HTML heading tag split over lines is not recognised; inline code that names a heading tag makes the file unclear; insert-entry accepts a table row outside a table; an order number of three digits hides the specification number; a minus sign or a Cyrillic look-alike counts as different
+         review evidence (third review) — knowledge 136, closure 21, lint-instructions and validate-task exit 0; not completed and stopped by owner decision: phase-finalize, finalization-workflow, finalization-record; not run: full validator
+         for the final run — repeat these four checks after the last unit
+         verification: third review T-06 check none — unavailable
   branch: feat/knowledge-deltas
   base_branch: feat/integration-lock
   base_commit: b6e6c05aa60e944d94cc979b94330a900c1fbeb1
@@ -543,3 +550,18 @@ None
 - Rewrap the architecture line on the missing closure rebuild
 - Refuse the lock also for an open check that a lost session left, because finish with complete false can end it
 - Store only the changed fields of superseded closure plans
+
+## Improvement Proposals (T-06)
+
+### Do Now
+- Treat a link target with an escaped or encoded closing parenthesis as an unknown form (left for the unit after the final run)
+- Recognise an HTML heading whose tag is split over lines (left for the unit after the final run)
+
+### Do Later
+- Refuse a single table row as new text of insert-entry outside the decision index, before workflows record deltas (T-13)
+- Run phase-finalize, finalization-workflow, finalization-record and the full validator after the last unit
+
+### Optional
+- Ignore a heading tag inside complete inline code
+- Report a conflict when a later cell of a specification row begins with the wanted number
+- Map the minus sign to a hyphen when keys are compared
