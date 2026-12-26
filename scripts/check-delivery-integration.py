@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import subprocess
@@ -1219,6 +1220,24 @@ UNSUCCESSFUL = {
 }
 
 
+# Reports that pytest wrote for small test files, one for each way in which a run can end.
+RECORDED = {run["name"]: (run["native"], run["exit_code"]) for run in
+            json.loads((SCRIPTS.parent / "tests/fixtures/native-reports.json").read_text())["runs"]}
+# Runs without a failure, runs that did not finish, and runs that wrote no report.
+NOT_FAILED = {
+    "pass", "skip", "xfail", "xpass not strict", "xfail covers teardown error", "xfail covers setup and teardown",
+    "collection skip", "subtests pass", "subtests skip, body skips", "properties of a pass", "empty parameters",
+    "no cases", "missing file", "conftest error", "wrong option", "internal error", "interrupted",
+    "interrupted without a failure", "pytest.exit",
+}
+# Failed runs that report one case several times, or count more results than they show.
+REPEATED = {
+    "repeated failure", "repeated exception", "repeated setup error", "repeated pass then failure",
+    "repeated failure then pass", "repeated error then failure",
+    "repeated failure with teardown error then setup error", "same dotted name", "subtests pass and body fails",
+}
+
+
 class CandidateTests(IntegrationFixture):
     """Merges of a delivery whose testing policy requires a check of the merged tree."""
 
@@ -1359,10 +1378,6 @@ class CandidateTests(IntegrationFixture):
         # The runner then writes the same case twice, first with the failure and then with the error.
         reply = self.finish(session, self.begin(session, parent), native_report(RAISED, SETUP), 1)
         self.refused(reply, receipt.merge_commit, "title/display", code="merged-candidate-failed")
-        for label, cases in {"the error first": (SETUP, RAISED), "a success beside it": ((OWNER, NAME, ""), RAISED),
-                             "a second error": (RAISED, SETUP, SETUP)}.items():
-            with self.subTest(report=label):
-                self.assert_ordinary_refusal(session, parent, native_report(*cases), 1)
         for code in (3, 4, 5):  # The runner itself failed, or it found no case to run.
             with self.subTest(exit_code=code):
                 self.assert_ordinary_refusal(session, parent, native_report(RAISED), code)
@@ -1383,6 +1398,73 @@ class CandidateTests(IntegrationFixture):
         self.assert_awaiting(receipt)
         self.refused(session.send("poll-pending"), "budget exhausted")
 
+    def awaiting_check(self) -> tuple[Session, Pull, dict[str, Any]]:
+        """Return a session whose merge waits for its check, the merge and the inputs of the check."""
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        return session, receipt, self.candidate(parent)
+
+    def observe(self, session: Session, inputs: dict[str, Any], native: Any, code: Any,
+                **changes: Any) -> dict[str, Any]:
+        """Report one more run in the same checkout."""
+        run = {**inputs, "invocation": session.ask("testing-candidate", op="begin", **inputs)["invocation"]}
+        return self.finish(session, run, native, code, **changes)
+
+    def assert_recorded_runs_fail(self, names: set[str]) -> None:
+        session, receipt, inputs = self.awaiting_check()
+        for name in sorted(names):
+            with self.subTest(run=name):
+                self.refused(self.observe(session, inputs, *RECORDED[name]), receipt.merge_commit, "title/display",
+                             code="merged-candidate-failed")
+        self.settle(session, self.delivery, receipt)
+        self.assert_awaiting(receipt)
+
+    def test_every_failed_run_that_the_runner_can_report_names_the_merge(self) -> None:
+        self.assert_recorded_runs_fail(RECORDED.keys() - NOT_FAILED - REPEATED)
+
+    def test_a_failed_run_with_repeated_or_hidden_results_names_the_merge(self) -> None:
+        self.assert_recorded_runs_fail(REPEATED)
+
+    def test_a_recorded_run_that_did_not_fail_is_refused_as_before(self) -> None:
+        session, receipt, inputs = self.awaiting_check()
+
+        def ordinary(native: Any, code: Any, **changes: Any) -> None:
+            reply = self.observe(session, inputs, native, code, **changes)
+            self.refused(reply)
+            self.assertNotEqual(reply.get("code"), "merged-candidate-failed", reply)
+
+        for name in sorted(NOT_FAILED):
+            with self.subTest(run=name):
+                ordinary(*RECORDED[name])
+        for name in ("setup and teardown error", "skip and teardown error", "subtests two fail", "captured output"):
+            native, code = RECORDED[name]
+            for label, changed in {"cut": native[:-30], "errors": re.sub('errors="', 'errors="1', native),
+                                   "failures": re.sub('failures="', 'failures="1', native),
+                                   "skipped": re.sub('skipped="', 'skipped="1', native)}.items():
+                with self.subTest(run=name, changed=label):
+                    ordinary(changed, code)
+            with self.subTest(run=name, changed="exit code"):
+                ordinary(native, 0)
+            with self.subTest(run=name, changed="incomplete"):
+                ordinary(native, code, complete=False)
+        (Path(inputs["root"]) / "labels").unlink()
+        with self.subTest(changed="tree"):
+            self.refused(session.send("testing-candidate", op="begin", **inputs))
+        self.settle(session, self.delivery, receipt)
+        self.assert_awaiting(receipt)
+
+    def test_only_recorded_runs_without_any_other_result_are_read_as_successful(self) -> None:
+        accepted = set()
+        for name, (native, code) in RECORDED.items():
+            try:
+                results = parse_native(native, code)
+            except Blocked:
+                continue
+            if not any(results.values()):
+                accepted.add(name)
+        self.assertEqual(accepted, {"pass", "xpass not strict"})
+
     def assert_ordinary_refusal(self, session: Session, tip: str, native: Any, code: Any, **changes: Any) -> None:
         reply = self.finish(session, self.begin(session, tip), native, code, **changes)
         self.refused(reply)
@@ -1398,8 +1480,6 @@ class CandidateTests(IntegrationFixture):
             "a document type": ("<!DOCTYPE testsuites>" + raised, 1), "no text": (None, 1),
             "another count of failures": (native_report(RAISED, failures=0), 1),
             "another count of errors": (native_report(COLLECTION, errors=0), 2),
-            "another count of cases": (native_report(RAISED, tests=2), 1),
-            "one case twice": (native_report(RAISED, RAISED), 1),
             "a failure with a successful exit": (raised, 0), "an error with a successful exit": (collection, 0),
             "a success with a failed exit": (TESTING["PASS"], 1), "no exit code": (raised, None),
             "an exit code that is no number": (raised, True), "a killed runner": (raised, -9),
