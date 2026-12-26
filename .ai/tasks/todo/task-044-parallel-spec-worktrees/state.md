@@ -456,10 +456,15 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
   pr: none
 
 T-08 | Finalization from a spec worktree | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+  last_action: branch created, tests started
   target_files: scripts/finalization_evidence.py, scripts/finalization_knowledge.py, scripts/finalization_archive.py, scripts/phase-finalize.py, hooks/git_rails.py, tests/git-rails.sh, scripts/check-phase-finalize.py, scripts/check-finalization-worktree.py
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: feat/worktree-finalization
+  base_branch: feat/scoped-hook-records
+  base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
+  commits: none
+  pr: none
 
 T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
