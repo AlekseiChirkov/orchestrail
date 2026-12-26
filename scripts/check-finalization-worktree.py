@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
@@ -55,6 +55,7 @@ TASK = f'.ai/tasks/todo/task-{STEM}'
 HOME = f'spec/{STEM}'
 STATE, PROGRESS = '.ai/memory/state.md', '.ai/memory/progress.md'
 DECISIONS, SPECS = '.ai/adr/index.md', '.ai/specs/README.md'
+ARCHITECTURE = '.ai/memory/architecture.md'
 INVENTORY = [{'path': STATE, 'kind': 'current-record'}, {'path': PROGRESS, 'kind': 'progress'},
              {'path': DECISIONS, 'kind': 'adr-index'}, {'path': SPECS, 'kind': 'current-record'}]
 OTHER_ENTRY = 'task-other | phase: execution | note: in progress'
@@ -664,6 +665,26 @@ class DeletionDecisions(WorktreeFixture):
         other.symlink_to(self.work / 'moved', target_is_directory=True)
         self.assert_allowed()
 
+    def test_a_receipt_that_spells_the_worktree_in_another_way_is_refused(self) -> None:
+        self.record(self.delivery)
+        alias = self.work / 'alias'
+        alias.symlink_to(self.project, target_is_directory=True)
+        own, common = str(self.worktree), str(self.common)
+        cases = [{'repository': value} for value in (
+            own + '/', own.replace('/.worktrees/', '/./.worktrees/'), own.replace('/.worktrees/', '//.worktrees/'),
+            f'{own}/../{STEM}', '/' + own, str(alias / '.worktrees' / STEM))]
+        if Path(own.replace(STEM, STEM.upper())).exists():
+            cases.append({'repository': own.replace(STEM, STEM.upper())})
+        cases += [{'common_dir': common + '/'}, {'common_dir': f'{common}/./'}]
+        self.assert_allowed()
+        for fields in cases:
+            with self.subTest(fields):
+                receipt = self.foreign('gone', **fields)
+                self.assert_refused()
+                receipt.unlink()
+        self.foreign('gone')
+        self.assert_allowed()
+
     def second_phase(self) -> Delivery:
         """Deliver again from the same worktree, after the branches of the first phase are deleted."""
         self.git(self.worktree, 'branch', '-q', '-D', self.delivery.branch)
@@ -892,6 +913,113 @@ class FinalizationPlan(HelperFixture):
         self.assertIn(self.delivery.base, reason)
 
 
+class ChangedBase(HelperFixture):
+    """A base that changes again before Finalization starts."""
+
+    def change(self, files: dict[str, str | bytes | None]) -> None:
+        """Move the fetched base. A path without content is removed."""
+        for name, content in files.items():
+            path = self.author / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if content is None:
+                path.unlink()
+            else:
+                path.write_bytes(content.encode() if isinstance(content, str) else content)
+            self.git(self.author, 'add', '--', name)
+        self.git(self.author, 'commit', '-q', '-m', 'chore: change the base')
+        self.git(self.author, 'push', '-q', 'origin', 'main')
+        self.git(self.project, 'fetch', '-q', 'origin')
+        self.delivery = replace(self.delivery, integration=self.git(self.project, 'rev-parse', 'origin/main'))
+
+    def refused(self, check: str, *named: str) -> None:
+        reason = self.blocked(self.checkpoint('prepare'), check)
+        for text in named:
+            self.assertIn(text, reason)
+        self.assertFalse((self.worktree / '.ai/context/finalization').exists())
+        self.assertFalse(self.store.exists())
+
+
+class PinnedContents(ChangedBase):
+    """Contents of the base that no later step could correct, because the pinned tip stays."""
+
+    def test_a_file_that_no_change_can_use_is_refused_until_the_base_is_corrected(self) -> None:
+        self.evidence_file()
+        self.change({STATE: FILES[STATE].replace('# State\n', 'State\n=====\n')})
+        self.refused('knowledge-file-unusable', STATE, 'line 2', 'underlined heading')
+        self.change({STATE: FILES[STATE]})
+        prepared = self.prepare()
+        self.assertEqual(self.delivery.integration, prepared['repositories'][0]['integration']['tip'])
+        rendered = self.succeed('rendered', self.checkpoint('render', self.execute(prepared)))
+        self.assertEqual([], rendered['knowledge_rendering']['conflicts'])
+        self.assertEqual(self.rendering().files, self.shared_files())
+
+    def test_an_absent_or_unreadable_file_is_refused_at_the_start(self) -> None:
+        listed = [row for row in INVENTORY if row['path'] != STATE]
+        for content, inventory in ((None, INVENTORY), (None, listed), (b'\xff\n', INVENTORY)):
+            with self.subTest(content=content, listed=inventory is INVENTORY):
+                self.setUp()
+                self.evidence_file(knowledge_inventory=inventory)
+                self.change({STATE: content})
+                self.refused('knowledge-file-unusable', STATE)
+
+    def test_a_conflict_that_a_replacement_resolves_does_not_stop_the_start(self) -> None:
+        # Indented text is clear as it is, but would continue an entry that is inserted above it.
+        self.change({PROGRESS: FILES[PROGRESS].replace('- **', '  - **'), DECISIONS: '# Decisions\n',
+                     SPECS: FILES[SPECS] + '\n## Active\n'})
+        self.assertEqual({'log': 'structure-unclear', 'decision': 'anchor-missing', 'listed': 'anchor-repeated'},
+                         {conflict.id: conflict.reason for conflict in self.rendering().conflicts})
+        self.evidence_file()
+        self.succeed('recovery-required', self.checkpoint('prepare'))
+
+    def test_an_inventoried_file_that_the_base_lacks_is_refused_before_any_write(self) -> None:
+        environment = {'path': '.ai/context/environment.md', 'kind': 'current-record'}
+        self.write(self.worktree, {environment['path']: 'only here\n'})
+        self.evidence_file(knowledge_inventory=[*INVENTORY, environment])
+        self.refused('knowledge-change-invalid', environment['path'])
+
+    def test_a_base_that_the_archive_step_would_refuse_is_refused_at_the_start(self) -> None:
+        link = f'See [gone](../tasks/todo/task-{STEM}/gone.md).\n'
+        cases = (('protected-content-changed', f'{TASK}/plan.md', 'other\n'),
+                 ('requirements-changed', SPEC, '# Delivery\n\n## Requirements\n- Another scope.\n'),
+                 ('archive-collision', f'.ai/tasks/completed/task-{STEM}/state.md', 'other\n'),
+                 ('archive-collision', f'.ai/specs/completed/{STEM}.md', 'other\n'),
+                 ('archive-link-broken', STATE, FILES[STATE].replace('## Done\n', f'## Done\n\n{link}')))
+        for check, path, content in cases:
+            with self.subTest(path=path, check=check):
+                self.setUp()
+                self.evidence_file()
+                self.change({path: content})
+                self.refused(check, path)
+
+    def test_a_task_that_changed_on_the_base_is_finalized_from_the_home_branch(self) -> None:
+        plan = (self.author / TASK / 'plan.md').read_text()
+        self.change({f'{TASK}/plan.md': plan + '\nSee [gone](gone.md).\n'})
+        self.go_home(self.delivery)
+        self.evidence_file()
+        self.refused('archive-link-broken', 'gone.md')
+        self.change({f'{TASK}/plan.md': plan + '\nNote.\n'})
+        self.go_home(self.delivery)
+        self.succeed('recovery-required', self.checkpoint('prepare'))
+
+
+class AddedSharedFile(ChangedBase):
+    """The delivery changes a shared file that another run added to the base after the branch started."""
+
+    stage = 'added'
+    deltas = [*DELTAS, delta('component', ARCHITECTURE, 'insert-entry', '## Components', '- Delivery.')]
+
+    def build(self) -> None:
+        super().build()
+        self.change({ARCHITECTURE: '# Architecture\n\n## Components\n\n- Product.\n'})
+
+    def test_a_file_that_only_the_base_has_is_inventoried_and_rendered(self) -> None:
+        self.evidence_file()
+        self.refused('knowledge-change-invalid', ARCHITECTURE)
+        prepared = self.prepare(knowledge_inventory=[*INVENTORY, {'path': ARCHITECTURE, 'kind': 'current-record'}])
+        self.succeed('rendered', self.checkpoint('render', self.execute(prepared)))
+        self.assertIn('- Delivery.\n', (self.worktree / ARCHITECTURE).read_text())
+
+
 class CompleteRun(HelperFixture):
     """One Finalization from its start to its end, with every planned command sent to the hook."""
 
@@ -1003,6 +1131,31 @@ class RenderedKnowledge(HelperFixture):
         self.assertEqual(pending['review']['subject'], digest(texts[STATE]))
         self.assertEqual((before, self.prior['revision']), (self.shared_files(), shown['revision']))
 
+    def test_a_dry_run_names_the_conflicts_that_the_shown_files_lack(self) -> None:
+        unfit = {**self.replacement(result='pending'), 'before': 'text that no version had'}
+        self.evidence_file(knowledge_delta_replacements=[unfit])
+        shown = self.succeed('ready', self.call('render', '--dry-run'))
+        deltas = delivery_knowledge.parse_deltas(self.delta_file().read_bytes())
+        expected = delivery_knowledge.preview({row['path']: self.pinned(row['path']) for row in INVENTORY}, deltas,
+                                              delivery_knowledge.parse_replacements([unfit], deltas)).conflicts
+        self.assertEqual(['other'], [conflict.id for conflict in expected])
+        self.assertEqual([vars(conflict) for conflict in expected], shown.get('knowledge_conflicts'))
+
+    def test_a_review_from_before_the_rendering_is_not_accepted(self) -> None:
+        replacement = self.replacement()
+        self.evidence_file(knowledge_delta_replacements=[replacement])
+        rendered = self.succeed('rendered', self.checkpoint('render', self.prior))
+        self.attest(self.changed())
+        evidence = json.loads(self.evidence.read_text())
+        for kind in ('audit', 'knowledge'):
+            with self.subTest(kind):
+                rows = [{**row, 'observed_at': moment(-3600)} if row['kind'] == kind else row
+                        for row in evidence['attestations']]
+                self.evidence.write_text(json.dumps({**evidence, 'attestations': rows}))
+                self.blocked(self.checkpoint('knowledge', rendered), 'knowledge-unverified')
+        self.evidence.write_text(json.dumps(evidence))
+        self.succeed('recorded', self.checkpoint('knowledge', rendered))
+
     def test_only_the_rendered_content_of_a_shared_file_is_accepted(self) -> None:
         replacement = self.replacement()
         self.evidence_file(knowledge_delta_replacements=[replacement])
@@ -1077,6 +1230,17 @@ class RenderingStart(HelperFixture):
     def test_rendering_waits_for_the_home_branch(self) -> None:
         prepared = self.prepare()
         self.blocked(self.checkpoint('render', prepared), 'required-operation-incomplete')
+
+    def test_rendering_waits_for_the_planned_deletions(self) -> None:
+        prepared = self.prepare()
+        for action in prepared['actions'][:-1]:
+            self.git(self.worktree, *action['command'][1:])
+        recorded = self.succeed('recorded', self.checkpoint('record', prepared))
+        self.assertEqual(('complete', 'incomplete'),
+                         (recorded['outcomes']['checkout'], recorded['outcomes']['cleanup']))
+        before = self.shared_files()
+        self.blocked(self.checkpoint('render', recorded), 'required-operation-incomplete')
+        self.assertEqual(before, self.shared_files())
 
     def test_a_changed_file_outside_the_inventory_is_named_at_the_start(self) -> None:
         self.evidence_file(knowledge_inventory=[row for row in INVENTORY if row['path'] != DECISIONS])
