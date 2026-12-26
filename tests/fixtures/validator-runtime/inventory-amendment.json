@@ -1775,12 +1775,12 @@
             },
             {
               "path": "scripts/delivery_locks.py",
-              "sha256": "cc11d3158d468669895c86781efdcb486dd331c26e33081e7f1e3c7715469d19",
+              "sha256": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
               "provenance": "static import or dynamic target candidate"
             },
             {
               "path": "scripts/delivery_state.py",
-              "sha256": "f3783b56ebe9d1bcc22fae63e143413dd453d89bcb0adda42f99c7e7d7bd7797",
+              "sha256": "135138189e1f379b1464e85f9114ffb9e2e4bdc4a475069da047e7c7eb5ee7ed",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2509,52 +2509,77 @@
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 263,
+                "line": 253,
+                "line_sha256": "b4ac564ad31fdc1426062a20e6bbe6ebb11359f17d5418efa1a43d69a6dce7a0"
+              },
+              {
+                "path": "scripts/delivery_locks.py",
+                "line": 254,
+                "line_sha256": "d78aab725a2c480bbca85ca45f6eca434153d8aa127d538b3123fff57213e62f"
+              },
+              {
+                "path": "scripts/delivery_locks.py",
+                "line": 265,
                 "line_sha256": "068c419633bb6533c7bf65e951caa1d464d3ca42549a57566049f41453af36d6"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 303,
+                "line": 308,
                 "line_sha256": "991bd0edd1cde62119d121caad50593f2f793e76a4ffd1a5fa44be3547767dd9"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 310,
+                "line": 315,
                 "line_sha256": "3868f9bb5af390f56d5f35404fbae51183477722bbf9ddcfd7da753310098b35"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 320,
+                "line": 317,
+                "line_sha256": "cb472f96cc377949ed428367d1060ff8ac274443e720f1d2da3672754effdac3"
+              },
+              {
+                "path": "scripts/delivery_locks.py",
+                "line": 330,
+                "line_sha256": "cf26f1c9da2ac5ed1fa3c8f7e0310fde1acd2e1c176beaf62f15618dd66e7d0a"
+              },
+              {
+                "path": "scripts/delivery_locks.py",
+                "line": 332,
+                "line_sha256": "03d08810ddc5966e0063406765fdb174c9e12b0b5d007dc69a77aaa4e6393963"
+              },
+              {
+                "path": "scripts/delivery_locks.py",
+                "line": 344,
                 "line_sha256": "e8a158dba9bd2bca320f7d1855a8e0aa71425a66df3bdaec3d2ae94696f3738c"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 326,
+                "line": 350,
                 "line_sha256": "2a1942db00015c929820f9e2519c12e11c8628d50fe07fed4c92a7dbf107013e"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 340,
+                "line": 364,
                 "line_sha256": "017226dea33856c413fd95405abfbd10cdbfd43e4b78881a999aea8b7016634e"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 350,
+                "line": 374,
                 "line_sha256": "93814742d6339dbfb8f687eac5a7c59380ff04e05e078f7cdf1382fd581c9775"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 355,
+                "line": 379,
                 "line_sha256": "14c274f52c6398542102fb8651e33e39a3534ddcb9b73190e46935766e0e3327"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 362,
+                "line": 386,
                 "line_sha256": "8445f67f6b7859bc121a30aec93b08beed7ad27f7c714e2f0d5b4bb6eee8f51d"
               },
               {
                 "path": "scripts/delivery_locks.py",
-                "line": 364,
+                "line": 388,
                 "line_sha256": "d0e2f3c1445fa3fe8ddaa9013a4c99673e7f0bb58eb000ca402e110b0132083a"
               },
               {
@@ -2631,12 +2656,12 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 809,
+                "line": 817,
                 "line_sha256": "996f21779965876742249cc388e7ea82e90daacc497498a341d43bf4353060b7"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 1024,
+                "line": 1032,
                 "line_sha256": "06d88eb74cc7f7bc25fe6e3eb3c7ddd78761ca71fbfc39b1ca3ef10f06f349a6"
               },
               {

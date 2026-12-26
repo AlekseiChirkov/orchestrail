@@ -108,6 +108,12 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             if request["action"] == "begin-merge":
                 controller.begin_merge(plan, request["verified_tree"])
             return asdict(plan)
+        case "acquire-integration":
+            return controller.acquire_integration()
+        case "release-integration":
+            return controller.release_integration()
+        case "replan-merge":
+            return asdict(controller.replan_merge(request["target_tip"], request["verified_tree"]))
         case "begin-publication":
             return controller.begin_publication(Pull(**request["pull"]), request["target_tip"], request["policy"])
         case "schedule-poll":
@@ -146,7 +152,7 @@ def reply(**fields: Any) -> None:
 
 
 def refuse(error: Exception) -> int:
-    """Report why no session opened, with the holder when a lock is busy."""
+    """Report a refusal with its code, and with the holder when a lock is busy."""
     if isinstance(error, LockRefused):
         reply(ok=False, error=str(error), code=error.code, holder=error.holder)
     elif isinstance(error, WorkspaceRefused):
@@ -247,7 +253,7 @@ def serve(controller: Checkpoints | None, root: Path, writer: SessionLease) -> N
                 result = dispatch(controller, request)
             reply(ok=True, result=result)
         except Blocked as error:
-            reply(ok=False, error=str(error))
+            refuse(error)
         except (TypeError, ValueError, KeyError, RecursionError):
             reply(ok=False, error="invalid delivery session request")
 

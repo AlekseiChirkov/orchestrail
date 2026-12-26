@@ -250,6 +250,8 @@ class SessionLocks:
     two sessions never wait for each other. A failure releases every lock already taken.
     The specification of a project root that is not a repository is locked for the user.
     A start that has yet to choose its worktree names it later with `own_worktree`.
+    After these a session holds either the allocation lock or the integration lock, and a
+    ledger lock comes last.
     """
 
     def __init__(self, checkouts: Iterable[tuple[Path, Path]], *, spec: str | None = None,
@@ -265,6 +267,8 @@ class SessionLocks:
         self.own_checkouts = own_checkouts
         self.spec = None if spec is None else spec_lock_identity(project or self.checkouts[0][0], spec)
         self._descriptors: list[int] = []
+        self._allocating = False
+        self.integration: int | None = None
 
     @property
     def gate(self) -> int | None:
@@ -294,6 +298,7 @@ class SessionLocks:
         self.release()
 
     def release(self) -> None:
+        self.release_integration()
         while self._descriptors:
             os.close(self._descriptors.pop())
 
@@ -308,12 +313,31 @@ class SessionLocks:
         """Own the creation of worktrees and shared entries for one short step."""
         if not self._descriptors:
             raise Blocked("an allocation lock needs the session locks")
+        if self.integration is not None:
+            raise Blocked("a session that holds the integration lock cannot take the allocation lock")
         root, common_dir = self.checkouts[0]
         descriptor = _take(common_dir / LOCK_DIRECTORY, "allocation", None, self.spec, root, ALLOCATION_SECONDS)
+        self._allocating = True
         try:
             yield
         finally:
+            self._allocating = False
             os.close(descriptor)
+
+    def acquire_integration(self, origin: str, base: str) -> None:
+        """Own merges into one base branch until the release, with a single attempt."""
+        if not self._descriptors:
+            raise Blocked("an integration lock needs the session locks")
+        if self._allocating:
+            raise Blocked("a session that holds the allocation lock cannot take the integration lock")
+        if self.integration is None:
+            root, common_dir = self.checkouts[0]
+            self.integration = _take(common_dir / LOCK_DIRECTORY, "integration", f"{origin}\n{base}", self.spec, root)
+
+    def release_integration(self) -> None:
+        if self.integration is not None:
+            os.close(self.integration)
+            self.integration = None
 
     @contextmanager
     def ledger(self, name: str) -> Iterator[None]:

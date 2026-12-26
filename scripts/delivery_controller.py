@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import json
 from math import ceil, isfinite
@@ -20,18 +21,25 @@ import testing_candidate
 from testing_policy import verify as verify_testing_policy
 from delivery_git import (
     Entry, Merge, Pull, changes_between, commit_tree, encoded_tree_id, freeze, freeze_ready_stack,
-    is_ancestor, paths_overlap, plan_merge, verify_integrated, verify_merge, verify_moved_path,
+    is_ancestor, paths_overlap, plan_merge, reaches, verify_integrated, verify_merge, verify_moved_path,
 )
+from delivery_locks import LockRefused
+from delivery_numbers import refuse_collisions
 from delivery_state import (
     RECORD_LIMIT, STARTING_STAGES, Binding, Blocked, Lease, OID, Work, active_delivery_task, bind,
     check_authorization, check_starting_tip, file_digest, git, load_record, overlap, refuse_credentials,
     refuse_overlap, reviewed_draft, spec_selector, specification, unresolved_deliveries, upstream_tip,
 )
+from delivery_workspace import WorkspaceRefused
 
 
 OperationKey = tuple[str, str, int, str, str]
 RECONCILIATION_SECONDS = 900
 POLL_SECONDS = 15
+INTEGRATION_WAIT_SECONDS = 1200
+INTEGRATION_RETRY_SECONDS = 5
+MOVED_CHECKS = 3
+MERGING_STAGES = ("integration", "closure")
 
 
 @dataclass
@@ -53,6 +61,9 @@ class Checkpoints:
         self.wall_clock = time
         self.draft_policy_tip: str | None = None
         self.poll_windows: dict[OperationKey, PollWindow] = {}
+        self.waiting_since: float | None = None
+        # The target tips whose candidate check this invocation started for the next merge.
+        self.candidate_tips: set[str] = set()
 
     def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
         self.draft_policy_tip = None
@@ -246,6 +257,7 @@ class Checkpoints:
         if record.get("terminal_report") != outcome:
             record["terminal_report"] = outcome
             self.lease.write(record)
+        self.leave_integration()
         return outcome
 
     def ready_stack(
@@ -327,6 +339,104 @@ class Checkpoints:
             "target_tip": plan.target_tip, "expected_tree": plan.tree,
         })
 
+    def acquire_integration(self) -> dict[str, Any]:
+        """Try once to own merges into the base; the caller repeats the request until the limit."""
+        stage, now = self.lease.read()["stage"], self.clock()
+        if stage not in MERGING_STAGES:
+            raise Blocked(f"a delivery in stage {stage} has nothing to merge and takes no integration lock")
+        try:
+            self.lease.locks.acquire_integration(self.binding.origin, self.binding.base)
+        except LockRefused as error:
+            if self.waiting_since is None:
+                self.waiting_since = now
+            remaining = self.waiting_since + INTEGRATION_WAIT_SECONDS - now
+            if remaining <= 0:
+                raise LockRefused("integration-lock-timeout", error.holder, "the integration lock") from error
+            return {"acquired": False, "holder": error.holder, "wait_seconds": INTEGRATION_RETRY_SECONDS,
+                    "remaining_seconds": ceil(remaining)}
+        if self.waiting_since is not None:
+            # Waiting for another run does not use up the time that the provider has for its checks.
+            for window in self.poll_windows.values():
+                window.deadline += now - self.waiting_since
+            self.waiting_since = None
+        return {"acquired": True}
+
+    def release_integration(self) -> dict[str, Any]:
+        if self.lease.read().get("pending_provider_effects"):
+            raise Blocked("a pending provider effect keeps the integration lock until its result is known")
+        self.leave_integration()
+        return {"released": True}
+
+    def leave_integration(self) -> None:
+        """Let other runs merge, unless the result of an own request is still unknown."""
+        if not self.lease.read().get("pending_provider_effects"):
+            self.lease.locks.release_integration()
+            self.waiting_since = None
+
+    def replan_merge(self, target_tip: str, verified_tree: str) -> Merge:
+        """Replace the plan of the next merge after the base moved; a failed check changes nothing."""
+        record = self.lease.read()
+        stage, intent = record["stage"], record["intent"] or {}
+        if record.get("pending_provider_effects"):
+            raise Blocked("a pending provider effect must be reconciled before a new plan")
+        planned = (intent.get("merge") or {}).get("tip") if stage == "closure" else intent.get("target_tip")
+        if stage not in MERGING_STAGES or planned is None or "merged" in intent:
+            raise Blocked("no merge plan to replace")
+        if not reaches(self.binding.root, planned, target_tip):
+            raise Blocked(f"the base diverged: {target_tip} does not contain the planned tip {planned}")
+        plan = self.plan_at(stage, target_tip)
+        if plan.tree != verified_tree:
+            raise Blocked("independent candidate check does not match the new merge plan")
+        if target_tip == planned:
+            return plan
+        if stage == "integration":
+            try:
+                testing_candidate.check(self.lease, plan)
+            except Blocked as error:
+                if len(self.candidate_tips - {target_tip}) < MOVED_CHECKS:
+                    raise
+                self.leave_integration()
+                raise WorkspaceRefused("base-moving", f"the base moved during {MOVED_CHECKS} candidate checks of "
+                                                      f"pull request #{plan.entry.pull.number}: {error}") from error
+        self.replace_plan(plan)
+        return plan
+
+    def plan_at(self, stage: str, target_tip: str) -> Merge:
+        """Plan the merge of the current stage on another tip of the base."""
+        return self.next_merge(target_tip) if stage == "integration" else self.closure_plan(target_tip)
+
+    def replace_plan(self, plan: Merge, merged: Pull | None = None) -> None:
+        """Bind the intent to another tip and keep the earlier intent, in one write.
+
+        With the facts of a confirmed merge the same write settles its provider effect.
+        """
+        record = self.lease.read()
+        stage, intent = record["stage"], record["intent"]
+        record.setdefault("superseded_plans", []).append(intent)
+        if stage == "closure":
+            planned, tree = intent["merge"]["tip"], intent["merge"]["tree"]
+            target = {"merge": self.closure_merge(plan)}
+        else:
+            planned, tree = intent["target_tip"], intent["expected_tree"]
+            target = {"target_tip": plan.target_tip, "expected_tree": plan.tree}
+        record["intent"] = {**intent, **target}
+        if merged is not None:
+            record["intent"]["merged"] = asdict(merged)
+            if stage == "integration" and isinstance(record.get("testing_policy"), dict):
+                record["intent"]["state"] = "awaiting-candidate"
+            record.update(pending_provider_effects={}, provider_retry_deadlines={})
+        # The request stays the same one for the provider, so its waits and attempts still count.
+        deadlines = record.get("provider_retry_deadlines") or {}
+        for action in ("retarget", "merge"):
+            operation = self.publication_intent(stage, plan, action)
+            earlier = self.lease.provider_key({**operation, "target_tip": planned, "tree": tree})
+            if earlier in deadlines:
+                deadlines[self.lease.provider_key(operation)] = deadlines.pop(earlier)
+        self.lease.write(record)
+        for table in (self.poll_windows, self.retry_times, self.publication_attempts):
+            for key in [key for key in table if key[-1] == planned]:
+                table[(*key[:-1], plan.target_tip)] = table.pop(key)
+
     def accept_retarget(self, plan: Merge, authoritative: Pull, target_tip: str) -> None:
         original = plan.entry.pull
         if (
@@ -350,6 +460,8 @@ class Checkpoints:
     def accept_merge(self, plan: Merge, authoritative: Pull, live_tip: str) -> str:
         before = dict(self.lease.read()["intent"] or {})
         retarget = before.pop("retarget", None)
+        before.pop("merged", None)
+        before.pop("state", None)
         if before != {
             "number": plan.entry.pull.number, "head": plan.entry.pull.head,
             "original_base": plan.entry.pull.base, "destination": plan.entry.target,
@@ -367,6 +479,7 @@ class Checkpoints:
                             **({"candidate_digest": acceptance} if acceptance else {})},
             advance=final,
         )
+        self.candidate_tips.clear()
         return merge
 
     def begin_finalization(self) -> None:
@@ -422,7 +535,6 @@ class Checkpoints:
         names = git(root, "for-each-ref", "--format=%(refname)", *sorted(refs)).splitlines()
         if refs.intersection(names) or branch in {entry.pull.branch for entry in self.frozen_stack()}:
             raise Blocked("closure branch already exists or belongs to the delivery stack")
-        self.refuse_publication("publish", branch=branch)
         accepted_tip = intent["tip"]
         if not is_ancestor(root, accepted_tip, live_tip):
             raise Blocked("closure target advance is not a proven descendant")
@@ -436,10 +548,10 @@ class Checkpoints:
             else:
                 tree[change["path"]] = tuple(change["after"])
         algorithm = git(root, "rev-parse", "--show-object-format")
-        self.lease.extend("closure", intent, {"publication": {
-            "branch": branch, "base": self.binding.base, "repository": self.binding.origin,
-            "parent": live_tip, "tree": encoded_tree_id(tree, algorithm),
-        }})
+        publication = {"branch": branch, "base": self.binding.base, "repository": self.binding.origin,
+                       "parent": live_tip, "tree": encoded_tree_id(tree, algorithm)}
+        with self.exclusive_publication("publish", branch=branch):
+            self.lease.extend("closure", intent, {"publication": publication})
 
     def accept_closure_commit(self, branch: str, head: str) -> None:
         """Bind the verified local commit before publishing it or opening a pull request."""
@@ -459,6 +571,22 @@ class Checkpoints:
 
     def plan_closure(self, pull: Pull, live_tip: str) -> Merge:
         intent = self.closure_intent()
+        plan = self.verified_closure(intent, pull, live_tip)
+        merge = self.closure_merge(plan)
+        if "merge" in intent:
+            if intent["merge"] != merge:
+                raise Blocked("closure merge intent is unresolved or changed")
+        else:
+            self.lease.extend("closure", intent, {"merge": merge})
+        return plan
+
+    @staticmethod
+    def closure_merge(plan: Merge) -> dict[str, Any]:
+        return {"number": plan.entry.pull.number, "head": plan.entry.pull.head,
+                "tip": plan.target_tip, "tree": plan.tree}
+
+    def verified_closure(self, intent: dict[str, Any], pull: Pull, live_tip: str) -> Merge:
+        """Check a closure pull request against the reserved commit and plan its merge without a write."""
         publication = intent.get("publication", {})
         if (pull.repository, pull.base, pull.branch, pull.head) != (
             publication.get("repository"), publication.get("base"), publication.get("branch"), intent.get("head"),
@@ -479,24 +607,25 @@ class Checkpoints:
             for row in intent["delta"]
         ):
             raise Blocked("closure commit differs from the exact accepted delta")
-        plan = plan_merge(self.binding.root, entry, base, live_tip, [])
-        merge = {"number": pull.number, "head": pull.head, "tip": live_tip, "tree": plan.tree}
-        if "merge" in intent:
-            if intent["merge"] != merge:
-                raise Blocked("closure merge intent is unresolved or changed")
-        else:
-            self.lease.extend("closure", intent, {"merge": merge})
-        return plan
+        return plan_merge(self.binding.root, entry, base, live_tip, [])
 
     def pending_closure(self) -> Merge:
         """Restore the pre-merge plan after a lost closure publication response."""
+        intent = self.closure_intent()
+        plan = self.closure_plan((intent.get("merge") or {}).get("tip"))
+        if intent["merge"] != self.closure_merge(plan):
+            raise Blocked("closure merge intent is unresolved or changed")
+        return plan
+
+    def closure_plan(self, live_tip: str | None) -> Merge:
+        """Plan the merge of the recorded closure pull request on a tip of the base."""
         intent = self.closure_intent()
         publication, merge = intent.get("publication"), intent.get("merge")
         if not publication or not merge:
             raise Blocked("no unresolved closure merge plan")
         pull = Pull(self.binding.origin, merge["number"], self.binding.base,
                     publication["branch"], merge["head"], "open", False)
-        return self.plan_closure(pull, merge["tip"])
+        return self.verified_closure(intent, pull, live_tip)
 
     def publication_plan(self, stage: str) -> Merge:
         if stage == "integration":
@@ -522,6 +651,7 @@ class Checkpoints:
         """Record the earliest allowed read after a pending response."""
         self.validate_retry_delay(retry_after)
         key = self.poll_key()
+        self.leave_integration()
         now = self.clock()
         window = self.poll_windows.setdefault(key, PollWindow(now + RECONCILIATION_SECONDS, now))
         wait = max(POLL_SECONDS, min(retry_after, RECONCILIATION_SECONDS))
@@ -561,6 +691,8 @@ class Checkpoints:
         record = self.lease.read()
         stage = record["stage"]
         plan = self.publication_plan(stage)
+        if "merged" in record["intent"]:
+            raise Blocked("the merge is already confirmed and needs no further request")
         if record.get("pending_provider_effects") and not reconciling:
             raise Blocked("reconcile the pending provider effect before another request")
         if stage == "integration" and not reconciling:
@@ -615,22 +747,40 @@ class Checkpoints:
         ):
             raise Blocked("strict up-to-date rule cannot keep the reviewed stack eligible")
 
-    def refuse_publication(self, operation: str, *, branch: str, number: int | None = None) -> None:
-        """Refuse a request that another delivery's pending effect or unreadable record can affect.
+    @contextmanager
+    def exclusive_publication(self, operation: str, *, branch: str, number: int | None = None) -> Iterator[None]:
+        """Refuse a request that the record of another delivery can affect, and store it in this block.
 
-        The check and the stored effect are separate steps, so two sessions can both pass it at once.
+        One short lock covers the check and the write, so no two sessions pass the check at once.
         """
-        refuse_overlap(self.binding.common_dir, Work(
-            operation, self.binding.root, key=self.binding.key, origin=self.binding.origin,
-            base=self.binding.base, number=number, branch=branch))
+        with self.lease.locks.ledger("provider-effects"):
+            refuse_overlap(self.binding.common_dir, Work(
+                operation, self.binding.root, key=self.binding.key, origin=self.binding.origin,
+                base=self.binding.base, number=number, branch=branch))
+            yield
+
+    def check_merge_request(self, intent: dict[str, Any]) -> None:
+        """Require the integration lock and a plan that contains the fetched base without a number collision."""
+        if self.lease.locks.integration is None:
+            raise WorkspaceRefused("integration-lock-required", "acquire the integration lock before a merge request")
+        root, tip = self.binding.root, intent["target_tip"]
+        fetched = upstream_tip(root, self.binding.base)
+        if not reaches(root, fetched, tip):
+            raise Blocked(f"the base moved to {fetched} after the plan on {tip}; plan the merge again")
+        if intent["stage"] == "integration":
+            # The plan accepts no other merge base than the branch point of the pull request.
+            point, = (entry.point for entry in self.frozen_stack() if entry.pull.number == intent["number"])
+            refuse_collisions(root, point, intent["head"], tip)
 
     def begin_publication(self, observed: Pull, target_tip: str, policy: dict[str, Any]) -> dict[str, Any]:
         """Record the unresolved effect before handing it to the active GitHub transport."""
         intent = self.checked_publication(observed, target_tip)
-        integration = intent["stage"] == "integration"
+        integration, merging = intent["stage"] == "integration", intent["action"] == "merge"
         self.require_policy(policy, target_tip, head=observed.head,
                             stack_count=len(self.frozen_stack()) if integration else 1,
                             source_refs_needed=integration)
+        if merging:
+            self.check_merge_request(intent)
         github = {"repository_full_name": intent["repository"], "pr_number": intent["number"]}
         if intent["action"] == "retarget":
             github["base_branch"] = intent["target"]
@@ -643,16 +793,15 @@ class Checkpoints:
             raise Blocked("provider reconciliation budget exhausted")
         if checks and checks.evidence_needed:
             raise Blocked("pending checks require a fresh poll before publication")
-        wait = max(self.retry_times.get(key, now) - now,
-                   self.lease.provider_retry_deadline(intent) - self.wall_clock())
+        wait = max(self.retry_times.get(key, now) - now, self.lease.provider_retry_deadline(intent) - self.wall_clock())
         if wait > 0:
             raise Blocked(f"provider retry delay has {ceil(wait)} seconds remaining")
         attempts = self.publication_attempts.get(key, 0)
         if attempts >= 3:
             raise Blocked("provider attempt limit reached for this operation")
-        self.refuse_publication("merge" if intent["action"] == "merge" else "publish",
-                                number=intent["number"], branch=intent["branch"])
-        self.lease.provider_pending(intent, True)
+        with self.exclusive_publication("merge" if merging else "publish",
+                                        number=intent["number"], branch=intent["branch"]):
+            self.lease.provider_pending(intent, True)
         self.publication_attempts[key] = attempts + 1
         return {"action": intent["action"], "intent": intent,
                 "argv": self.publication_argv(intent), "github": github}
@@ -674,11 +823,23 @@ class Checkpoints:
         self.retry_times[key] = self.clock() + retry_after
         deadline = self.wall_clock() + retry_after if retry_after else None
         self.lease.provider_pending(current, False, retry_not_before=deadline, confirmed_transient=True)
+        self.leave_integration()
 
     def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
         """Accept one authoritative effect and retain the intent on every mismatch."""
+        merge = self.accept_observation(observed, live_tip)
+        self.leave_integration()
+        return merge
+
+    def accept_observation(self, observed: Pull, live_tip: str) -> str | None:
         record = self.lease.read()
         stage = record["stage"]
+        accept = self.accept_merge if stage == "integration" else self.accept_closure
+        merged = (record["intent"] or {}).get("merged")
+        if merged is not None:
+            if merged != asdict(observed):
+                raise Blocked("the observation differs from the confirmed merge")
+            return accept(self.publication_plan(stage), observed, live_tip)
         pending = tuple(record.get("pending_provider_effects", {}).values())
         if len(pending) != 1:
             raise Blocked("no unique pending provider effect")
@@ -694,16 +855,25 @@ class Checkpoints:
             return None
         if action != "merge":
             raise Blocked("the closure pull request must already target the integration branch")
-        if stage == "integration":
-            return self.accept_merge(plan, observed, live_tip)
-        return self.accept_closure(plan, observed, live_tip)
+        actual = self.plan_on_parent(stage, plan, observed)
+        if actual != plan:
+            verify_merge(self.binding.root, actual, observed, live_tip)
+            self.replace_plan(actual, observed)
+            if "state" in self.lease.read()["intent"]:
+                return None
+        return accept(actual, observed, live_tip)
+
+    def plan_on_parent(self, stage: str, plan: Merge, observed: Pull) -> Merge:
+        """Plan again for the first parent of a merge that landed on a later tip than planned."""
+        root, commit = self.binding.root, observed.merge_commit or ""
+        parents = git(root, "rev-list", "--parents", "-n", "1", commit).split()[1:] if OID.fullmatch(commit) else []
+        if len(parents) == 2 and parents[0] != plan.target_tip and reaches(root, plan.target_tip, parents[0]):
+            return self.plan_at(stage, parents[0])
+        return plan
 
     def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str) -> str:
         intent = self.lease.read()["intent"]
-        if not intent or intent.get("merge") != {
-            "number": plan.entry.pull.number, "head": plan.entry.pull.head,
-            "tip": plan.target_tip, "tree": plan.tree,
-        }:
+        if not intent or intent.get("merge") != self.closure_merge(plan):
             raise Blocked("closure receipt differs from the approved intent")
         merge = verify_merge(self.binding.root, plan, receipt, live_tip)
         original = commit_tree(self.binding.root, plan.target_tip)
@@ -734,7 +904,10 @@ class Checkpoints:
         waiting = [value for value in deadlines.values() if type(value) in {int, float} and value > self.wall_clock()]
         if waiting:
             unmet.append(f"provider retry delay until {max(waiting)}")
-        if not effects and intent is not None:
+        merged = intent.get("merged") if isinstance(intent, dict) else None
+        if merged is not None:
+            unmet.append(f"acceptance of the confirmed merge commit {merged['merge_commit']}")
+        elif not effects and intent is not None:
             unmet.append(f"established outcome of the interrupted {record['stage']} operation")
         if len(effects) > 1 or any(not isinstance(row, dict) for row in effects.values()):
             action = ("inspect the pending effects in the delivery record, settle each with the provider, "
@@ -742,6 +915,9 @@ class Checkpoints:
         elif effects:
             action = ("observe the pull request on the provider and reconcile with that observation, "
                       "or confirm an explicit refusal without effect")
+        elif merged is not None:
+            action = ("resume the delivery, run the candidate check on the merged tree if one is required and "
+                      "reconcile with the same observation, or abandon the delivery with owner confirmation")
         elif intent is not None:
             action = ("verify the interrupted stage operation under this lease, "
                       "or abandon the delivery with owner confirmation")
@@ -780,18 +956,19 @@ class Checkpoints:
         effects = record.get("pending_provider_effects") or {}
         if observed is None or live_tip is None:
             return self.blocked_recovery("no authoritative provider observation was supplied")
-        if outcome is None and not effects:
+        confirmed = isinstance(record["intent"], dict) and "merged" in record["intent"]
+        if outcome is None and not effects and not confirmed:
             if self.recovered_replay(record, observed):
                 return {**self.recovery_report(), "status": "resolved", "replayed": True}
             return self.blocked_recovery("no pending provider effect matches the observation")
-        if (not isinstance(effects, dict) or len(effects) != 1
+        if (not isinstance(effects, dict) or len(effects) != (0 if confirmed else 1)
                 or not all(isinstance(row, dict) for row in effects.values())):
             return self.blocked_recovery("the pending provider effects are ambiguous or malformed")
-        intent, = effects.values()
         try:
             if outcome is not None:
                 if outcome != "transient-no-effect":
                     return self.blocked_recovery("the provider outcome is unknown")
+                intent = next(iter(effects.values()), {})
                 self.confirm_unapplied(intent, observed, live_tip, outcome, retry_after=retry_after)
                 return {**self.recovery_report(), "status": "unapplied", "replayed": False}
             self.reconcile_publication(observed, live_tip)

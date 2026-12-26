@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from delivery_git import Entry, Merge
 from delivery_state import Blocked, Lease, git, record_digest, refuse_credentials
+from delivery_workspace import WorkspaceRefused
 from finalization_evidence import blocks, composite_leaves, inactive_fixes, permanent_units
 from finalization_support import Refusal, field
 from testing_evidence import accepted, artifact, checked_tree, checkout, parse_native, retain, snapshot
@@ -219,7 +220,13 @@ def handle(controller, request: dict) -> dict:
     refuse_credentials(request)
     fields(request, "op", "target_tip")
     tip, op = request["target_tip"], request["op"]
-    require(verify(lease.binding, record, tip), "candidate testing disabled")
+    merged = (record["intent"] or {}).get("merged")
+    if merged is None:
+        require(verify(lease.binding, record, tip), "candidate testing disabled")
+    else:
+        # The merge is already on the base, so its own first parent and the accepted policy decide.
+        require(isinstance(record.get("testing_policy"), dict) and tip == record["intent"]["target_tip"],
+                "check the merged tree at the recorded first parent")
     plan = controller.next_merge(tip)
     if op == "renew":
         development, = controller.stage_evidence("development")
@@ -254,6 +261,10 @@ def handle(controller, request: dict) -> dict:
             observations[key] = dict(incomplete=True)
             lease.write(record)
             current = materialized(lease, plan, request, entry, manual)
+            if (merged is not None and current == run["snapshot"] and request.get("complete") is True
+                    and request.get("exit_code") == 1 and any(parse_native(request.get("native"), 1).values())):
+                raise WorkspaceRefused("merged-candidate-failed", f"merge commit {merged['merge_commit']} fails "
+                                       f"{leaf}/{name}; the owner decides on a repeated check or a new run")
             require(current == run["snapshot"] and request.get("complete") is True and
                     type(request.get("exit_code")) is int and request["exit_code"] == 0,
                     "partial or changed candidate run")
@@ -286,6 +297,8 @@ def handle(controller, request: dict) -> dict:
             observations[key] = run
             rechecks[recheck] = identity
             lease.write(record)
+            controller.candidate_tips.add(tip)
+            controller.leave_integration()
             return dict(digest=record_digest(run)) if manual else dict(invocation=run["invocation"])
         require(op == "reuse" and key not in observations and recheck not in rechecks
                 and request.get("equivalent") is True and request.get("eligible") is True
@@ -306,4 +319,5 @@ def handle(controller, request: dict) -> dict:
     proof = candidate["proofs"][key] = dict(approved=approved, digest=record_digest(approved))
     observations.pop(key, None)
     lease.write(record)
+    controller.candidate_tips.add(tip)
     return dict(approved=proof["digest"])

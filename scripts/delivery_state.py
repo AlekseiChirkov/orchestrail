@@ -587,10 +587,15 @@ def touches_specification(work: Work, record: dict[str, Any]) -> bool:
 
 
 def touches_publication(work: Work, record: dict[str, Any]) -> bool:
-    """Compare a request with the pending provider effects of another delivery."""
+    """Compare a request with the pending effects and the reserved closure branch of another delivery."""
     effects = record.get("pending_provider_effects") or {}
-    identity = record["identity"]
-    if not effects or identity.get("origin") != work.origin:
+    identity, intent = record["identity"], record.get("intent")
+    if identity.get("origin") != work.origin:
+        return False
+    reserved = intent.get("publication") if isinstance(intent, dict) else None
+    if work.branch is not None and isinstance(reserved, dict) and reserved.get("branch") == work.branch:
+        return True
+    if not effects:
         return False
     if not isinstance(effects, dict) or not all(isinstance(effect, dict) for effect in effects.values()):
         return True
@@ -605,8 +610,9 @@ def overlap(common_dir: Path, work: Work) -> str | None:
     """Name the record of another delivery that stops this work, or return None.
 
     An unresolved delivery stops sessions for its specification and in its checkout, requests for
-    the pull request or branch of its pending effect, and merges into the base of its pending
-    merge. A specification belongs to one delivery, so any other record of it stops a delivery.
+    the pull request or branch of its pending effect or for the closure branch it reserved, and
+    merges into the base of its pending merge. A specification belongs to one delivery, so any
+    other record of it stops a delivery.
     An unreadable record can hide each of these, so it stops new deliveries and merges.
     A recovery session does not ask: it only opens the record that it names.
     """
@@ -745,7 +751,9 @@ def resume(
     binding, value = lookup_delivery(work, selected, base, origin, authoritative_tip, repository_id=repository_id)
     if value["stage"] in STARTING_STAGES:
         check_starting_tip(binding, authoritative_tip)
-    if value.get("testing_policy") is not None and not value.get("pending_provider_effects"):
+    # A confirmed merge is checked under the policy that the delivery accepted, not that of a newer base.
+    if (value.get("testing_policy") is not None and not value.get("pending_provider_effects")
+            and "merged" not in (value["intent"] or {})):
         from testing_policy import verify
         verify(binding, value, authoritative_tip)
     return binding

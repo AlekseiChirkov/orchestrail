@@ -14,16 +14,18 @@ from pathlib import Path
 import runpy
 import stat
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Thread
 from time import monotonic, sleep
 from typing import Any
 import unittest
+from unittest import mock
 
 from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_locks import SessionLocks
-from delivery_state import Binding, Blocked, Lease, bind, record_digest
+from delivery_state import RECORD_LIMIT, Binding, Blocked, Lease, bind, record_digest
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -460,6 +462,57 @@ class IntegrationLockTests(IntegrationFixture):
         self.assertIs(reply["acquired"], False)
         self.assertGreater(reply["remaining_seconds"], WAIT_LIMIT - LOCKS.LIMIT)
 
+    def test_a_delivery_that_is_not_ready_to_merge_cannot_take_the_lock(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        record = self.record(delivery)
+        record.update(stage="development", receipts=record["receipts"][:1])
+        self.record_file(delivery).write_text(json.dumps(record))
+        self.refused(self.session(delivery).send("acquire-integration"), "development")
+
+    def test_a_lock_that_is_free_after_the_limit_is_acquired(self) -> None:
+        first, second = self.pair()
+        holder, waiting = self.session(first), self.session(second)
+        self.take(holder)
+        self.assertFalse(self.acquired(waiting))
+        waiting.pass_time(WAIT_LIMIT + 1)
+        for _ in range(2):  # The limit stays reached while the lock is held.
+            self.refused(waiting.send("acquire-integration"), code="integration-lock-timeout")
+        holder.ask("release-integration")
+        self.merge(waiting, second, second.pulls[0])
+
+    def test_the_wait_for_the_lock_does_not_use_up_the_time_for_checks(self) -> None:
+        first, second = self.pair()
+        holder, waiting = self.session(first), self.session(second)
+        self.assertTrue(self.plan(waiting, second, second.pulls[0])["ok"])
+        waiting.ask("schedule-poll")
+        waiting.pass_time(60)
+        self.assertTrue(waiting.ask("poll-pending")["ready"])
+        self.take(holder)
+        self.assertFalse(self.acquired(waiting))
+        waiting.pass_time(WAIT_LIMIT - 100)
+        holder.ask("release-integration")
+        self.requested(waiting, second, second.pulls[0])
+
+    def test_a_session_that_ends_frees_the_lock_and_its_pending_merge_still_protects_the_base(self) -> None:
+        first, second = self.pair()
+        pull, = first.pulls
+        other = self.session(second)
+        for label, last in (("the end of its input", ""), ("an exception", "x" * (RECORD_LIMIT + 2))):
+            with self.subTest(ends_with=label):
+                ending = self.session(first)
+                intent = self.requested(ending, first, pull)["intent"]
+                self.assertFalse(self.acquired(other))
+                ending.process.stdin.write(last)
+                ending.process.stdin.close()
+                self.assertEqual(ending.process.wait(timeout=LOCKS.LIMIT), 1 if last else 0)
+                self.refused(self.try_merge(other, second, second.pulls[0]), first.spec)
+                self.assertEqual(self.record(second)["pending_provider_effects"], {})
+                other.ask("release-integration")
+                resumed = self.session(first)
+                resumed.ask("confirm-unapplied", intent=intent, pull=asdict(pull), target_tip=self.live(),
+                            provider_outcome="transient-no-effect")
+                resumed.kill()
+
     def test_merges_into_different_bases_do_not_wait_for_each_other(self) -> None:
         first = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
         second = self.ready(self.linked, LOCKS.OTHER, {"second.txt": "second\n"}, numbers=[2], base="release")
@@ -502,6 +555,13 @@ class IntegrationLockTests(IntegrationFixture):
             locks.release_integration()
             with locks.allocation():
                 pass
+
+    def test_session_locks_that_end_free_the_integration_lock_too(self) -> None:
+        for spec in (LOCKS.SPEC, LOCKS.OTHER):
+            with SessionLocks([(self.main, self.common)], spec=spec) as locks:
+                locks.acquire_integration("example/delivery", "dev")
+        with self.assertRaisesRegex(Blocked, "session locks"):
+            locks.acquire_integration("example/delivery", "dev")
 
     def test_an_allocation_of_another_process_does_not_delay_a_merge(self) -> None:
         delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
@@ -657,6 +717,22 @@ class MovedBaseTests(IntegrationFixture):
         self.merge(session, delivery, retargeted)
         self.assertEqual(self.record(delivery)["receipts"][-1]["evidence"]["retarget"], earlier["retarget"])
 
+    def test_a_new_plan_keeps_the_waits_that_the_provider_demanded(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        pull, = delivery.pulls
+        session.ask("schedule-poll", retry_after=30)
+        self.advance({"elsewhere.txt": "one\n"})
+        self.refused(self.try_merge(session, delivery, pull), "fresh poll")
+        session.pass_time(31)
+        self.assertTrue(session.ask("poll-pending")["ready"])
+        intent = self.requested(session, delivery, pull)["intent"]
+        session.ask("confirm-unapplied", intent=intent, pull=asdict(pull), target_tip=self.live(),
+                    provider_outcome="transient-no-effect", retry_after=600)
+        self.advance({"elsewhere.txt": "two\n"})
+        self.refused(self.try_merge(session, delivery, pull), "retry delay")
+        session.kill()
+        self.refused(self.try_merge(self.session(delivery), delivery, pull), "retry delay")
+
     def test_an_advance_over_reviewed_paths_sends_no_request_and_names_the_paths(self) -> None:
         delivery, session = self.planned({"first.txt": "first\n", "docs/guide.txt": "ours\n"},
                                          {"next.txt": "next\n"})
@@ -755,6 +831,35 @@ class MovedBaseTests(IntegrationFixture):
         self.assertEqual(report["status"], "resolved", report)
         self.assert_settled(delivery, [planned], moved, receipt)
 
+    def test_a_run_lost_while_it_settles_a_merge_on_an_advanced_parent_continues(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        planned = self.record(delivery)["intent"]
+        self.requested(session, delivery, delivery.pulls[0])
+        session.kill()
+        moved = self.advance({"elsewhere.txt": "other\n"})
+        receipt = self.land(delivery.pulls[0])
+        with Lease(delivery.binding) as lease, mock.patch.object(Lease, "accept", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                Checkpoints(delivery.binding, lease).reconcile_publication(receipt, self.live())
+        interrupted = self.record_file(delivery).read_bytes()
+        key = delivery.binding.key
+        for label in ("a recovery session", "a resumed session"):
+            with self.subTest(continues_in=label):
+                self.record_file(delivery).write_bytes(interrupted)
+                if label == "a resumed session":
+                    session = self.session(delivery)
+                    self.refused(self.settle(session, delivery, replace(receipt, merged_at="2026-12-27T00:00:00Z")))
+                    self.assertEqual(self.record_file(delivery).read_bytes(), interrupted)
+                    reply = self.settle(session, delivery, receipt)
+                    self.assertTrue(reply["ok"], reply)
+                else:
+                    session = self.session(delivery, "--recover", key)
+                    report = session.ask("recover", observed=asdict(receipt), live_tip=self.live(), authorization={
+                        "action": "recover", "record": key, "record_digest": record_digest(self.record(delivery))})
+                    self.assertEqual(report["status"], "resolved", report)
+                    session.kill()
+                self.assert_settled(delivery, [planned], moved, receipt)
+
     def test_a_number_that_the_base_gained_stops_before_the_merge_request(self) -> None:
         ours, theirs = ".ai/adr/0007-ours.md", ".ai/adr/0007-theirs.md"
         delivery = self.ready(self.main, LOCKS.SPEC, {ours: "# Ours\n"}, numbers=[1])
@@ -852,6 +957,57 @@ class PublicationOverlapTests(IntegrationFixture):
         effects = [len(self.record(delivery)["pending_provider_effects"]) for delivery in deliveries]
         self.assertEqual(effects, [int(reply["ok"]) for reply in replies])
 
+    def test_two_simultaneous_reservations_of_one_closure_branch_store_one(self) -> None:
+        deliveries = (self.closing(self.main, LOCKS.SPEC, 1), self.closing(self.linked, LOCKS.OTHER, 2))
+        sessions, live = [self.session(delivery) for delivery in deliveries], self.live()
+        self.slow_records()
+        start, replies = Barrier(2), [None, None]
+
+        def reserve(index: int) -> None:
+            start.wait(timeout=LOCKS.LIMIT)
+            replies[index] = sessions[index].send("reserve-closure-branch", branch="docs/closure", target_tip=live)
+
+        threads = [Thread(target=reserve, args=(index,)) for index in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=2 * LOCKS.LIMIT)
+        self.assertEqual(sorted(reply["ok"] for reply in replies), [False, True], replies)
+        reserved = ["publication" in self.record(delivery)["intent"] for delivery in deliveries]
+        self.assertEqual(reserved, [reply["ok"] for reply in replies])
+        loser = reserved.index(False)
+        self.refused(sessions[loser].send("reserve-closure-branch", branch="docs/closure", target_tip=live),
+                     deliveries[1 - loser].spec)
+        sessions[loser].ask("reserve-closure-branch", branch="docs/closure-2", target_tip=live)
+
+    def test_a_busy_publication_check_refuses_without_a_change_and_ends_with_its_holder(self) -> None:
+        merging = self.ready(self.linked, LOCKS.OTHER, {"other.txt": "other\n"}, numbers=[2])
+        closing = self.closing(self.main, LOCKS.SPEC, 1)
+        merger, closer = self.session(merging), self.session(closing)
+        self.take(merger)
+        self.assertTrue(self.plan(merger, merging, merging.pulls[0])["ok"])
+        self.locks.mkdir(mode=0o700, exist_ok=True)
+        script = ("import fcntl, os, sys, time\n"
+                  "held = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)\n"
+                  "fcntl.flock(held, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(600)\n")
+        path = str(self.lock_file("ledger", "provider-effects"))
+        with subprocess.Popen([sys.executable, "-c", script, path], stdout=subprocess.PIPE, text=True) as holder:
+            try:
+                self.assertEqual(holder.stdout.readline(), "held\n")
+                for label, delivery, attempt in (
+                        ("a merge request", merging, lambda: self.request(merger, merging, merging.pulls[0])),
+                        ("a closure branch", closing, lambda: closer.send(
+                            "reserve-closure-branch", branch="docs/closure", target_tip=self.live()))):
+                    with self.subTest(attempt=label):
+                        before, began = self.record_file(delivery).read_bytes(), monotonic()
+                        self.refused(attempt(), code="ledger-busy")
+                        self.assertLess(monotonic() - began, LOCKS.LIMIT / 4)
+                        self.assertEqual(self.record_file(delivery).read_bytes(), before)
+            finally:
+                holder.kill()
+        closer.ask("reserve-closure-branch", branch="docs/closure", target_tip=self.live())
+        self.assertTrue(self.request(merger, merging, merging.pulls[0])["ok"])
+
     def test_a_pending_retarget_refuses_only_the_same_pull_request_or_branch(self) -> None:
         retargeting = self.stacked(self.main, LOCKS.SPEC, "one", 1, ["feature/one", "feature/late"])
         session = self.session(retargeting)
@@ -893,6 +1049,67 @@ class PublicationOverlapTests(IntegrationFixture):
         reply = self.settle(session, delivery, self.land(pull))
         self.assertTrue(reply["ok"], reply)
         self.assertEqual(self.record(delivery)["stage"], "complete")
+
+    def closure(self) -> tuple[Delivery, Session, Pull]:
+        """A delivery whose closure pull request is planned on the live base."""
+        delivery = self.closing(self.main, LOCKS.SPEC, 1)
+        session, live, branch = self.session(delivery), self.live(), "docs/closure"
+        session.ask("reserve-closure-branch", branch=branch, target_tip=live)
+        head = self.commit({"closed-1.txt": (self.main / LOCKS.SPEC).read_text()}, [live], live)
+        self.git(self.main, "update-ref", f"refs/heads/{branch}", head)
+        session.ask("accept-closure-commit", branch=branch, head=head)
+        pull = Pull("example/delivery", 2, "dev", branch, head, "open", False)
+        session.ask("plan-closure", pull=asdict(pull), target_tip=live)
+        return delivery, session, pull
+
+    def assert_closed(self, delivery: Delivery, earlier: dict[str, Any], parent: str, receipt: Pull) -> None:
+        record = self.record(delivery)
+        accepted = record["receipts"][-1]
+        self.assertEqual((record["stage"], record["intent"], record["pending_provider_effects"]),
+                         ("complete", None, {}))
+        self.assertEqual((accepted["evidence"]["merge_commit"], accepted["intent"]["merge"]["tip"]),
+                         (receipt.merge_commit, parent))
+        self.assertEqual(record["superseded_plans"], [earlier])
+
+    def test_a_closure_merge_is_planned_again_unless_the_base_changed_its_paths(self) -> None:
+        delivery, session, pull = self.closure()
+        planned, before = self.live(), self.record_file(delivery).read_bytes()
+        self.take(session)
+        changed = self.advance({"closed-1.txt": "theirs\n"})
+        self.refused(session.send("replan-merge", target_tip=changed, verified_tree="a" * 40), "closed-1.txt")
+        self.refused(self.request(session, delivery, pull))
+        self.assertEqual(self.record_file(delivery).read_bytes(), before)
+        self.publish(planned)
+        moved = self.advance({"elsewhere.txt": "other\n"})
+        self.refused(session.send("replan-merge", target_tip=moved, verified_tree="a" * 40))
+        self.assertEqual(self.record_file(delivery).read_bytes(), before)
+        for _ in range(2):
+            plan = session.ask("replan-merge", target_tip=moved, verified_tree=self.merged_tree(moved, pull.head))
+            self.assertEqual(plan["target_tip"], moved)
+        self.assertTrue(self.request(session, delivery, pull)["ok"])
+        receipt = self.land(pull)
+        self.assertTrue(self.settle(session, delivery, receipt)["ok"])
+        self.assert_closed(delivery, json.loads(before)["intent"], moved, receipt)
+
+    def test_a_closure_merge_on_an_advanced_parent_settles_only_for_other_paths(self) -> None:
+        delivery, session, pull = self.closure()
+        earlier, planned = self.record(delivery)["intent"], self.live()
+        self.take(session)
+        self.assertTrue(self.request(session, delivery, pull)["ok"])
+        pending = self.record_file(delivery).read_bytes()
+        changed = self.advance({"closed-1.txt": "theirs\n"})
+        head = self.git(self.main, "rev-parse", f"{pull.head}:closed-1.txt")
+        content = self.git(self.main, "cat-file", "blob", head) + "\n"
+        merge = self.publish(self.commit({"closed-1.txt": content}, [changed, pull.head], changed))
+        self.refused(self.settle(session, delivery, replace(pull, state="merged", merge_commit=merge,
+                                                            merged_at=MERGED_AT)))
+        self.assertEqual(self.record_file(delivery).read_bytes(), pending)
+        self.publish(planned)
+        moved = self.advance({"elsewhere.txt": "other\n"})
+        receipt = self.land(pull)
+        reply = self.settle(session, delivery, receipt)
+        self.assertTrue(reply["ok"], reply)
+        self.assert_closed(delivery, earlier, moved, receipt)
 
 
 TESTING = runpy.run_path(str(SCRIPTS / "check-testing-candidate.py"))
@@ -1040,6 +1257,49 @@ class CandidateTests(IntegrationFixture):
         resumed = self.session(self.delivery)
         self.passes(resumed, self.live())
         self.merge(resumed, self.delivery, self.pull)
+
+    def test_a_resumed_run_counts_moved_bases_anew(self) -> None:
+        session = self.session(self.delivery)
+        self.passes(session, self.tip)
+        self.assertTrue(self.plan(session, self.delivery, self.pull)["ok"])
+        for number in (1, 2):
+            tip = self.advance({"elsewhere.txt": f"{number}\n"})
+            self.refused(self.plan(session, self.delivery, self.pull))
+            self.begin(session, tip)
+        session.kill()
+        resumed = self.session(self.delivery)
+        self.begin(resumed, self.live())
+        self.advance({"elsewhere.txt": "3\n"})
+        reply = self.plan(resumed, self.delivery, self.pull)
+        self.refused(reply, "title/display")
+        self.assertNotEqual(reply.get("code"), "base-moving")
+        self.passes(resumed, self.live())
+        self.merge(resumed, self.delivery, self.pull)
+
+    def test_a_delivery_that_waits_for_the_check_of_its_merge_can_be_abandoned(self) -> None:
+        _, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        self.assert_awaiting(receipt)
+        session.kill()
+        waiting, key = self.record(self.delivery), self.delivery.binding.key
+        proof = {"record_digest": record_digest(waiting)}
+        recovery = self.session(self.delivery, "--recover", key)
+        report = recovery.ask("recover", observed=asdict(receipt), live_tip=self.live(),
+                              authorization={"action": "recover", "record": key, **proof})
+        self.assertEqual(report["status"], "blocked", report)
+        self.assertIn("title/display", report["reason"])
+        self.assertIn(receipt.merge_commit, " ".join(report["unmet_evidence"]))
+        self.assertEqual(self.record(self.delivery), waiting)
+        reason = "the merged tree fails its check and a new run delivers the fix"
+        report = recovery.ask("abandon", confirmation={"action": "abandon", "reason": reason, **proof},
+                              authorization={"action": "abandon", "record": key, "reason": reason, **proof})
+        self.assertEqual(report["status"], "abandoned", report)
+        abandoned = self.record(self.delivery)
+        self.assertEqual({name: value for name, value in abandoned.items() if name != "abandonment"}, waiting)
+        recovery.kill()
+        other = self.other()
+        self.merge(self.session(other), other, other.pulls[0])
 
 
 if __name__ == "__main__":

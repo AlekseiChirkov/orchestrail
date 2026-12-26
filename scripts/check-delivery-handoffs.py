@@ -429,6 +429,8 @@ class HandoffTests(unittest.TestCase):
                 self.begin_publication(controller, retargeted, first_merge)
 
     def begin_publication(self, controller: Checkpoints, pull: Pull, tip: str) -> dict:
+        if pull.base == controller.binding.base:  # A merge request needs the integration lock.
+            controller.acquire_integration()
         return controller.begin_publication(pull, tip, self.provider_policy(tip))
 
     def provider_policy(self, tip: str) -> dict:
