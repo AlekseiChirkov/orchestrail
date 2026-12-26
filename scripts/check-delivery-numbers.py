@@ -19,6 +19,7 @@ import sys
 from types import ModuleType
 from typing import Any
 import unittest
+from unittest.mock import patch
 
 from delivery_state import Blocked
 
@@ -39,6 +40,10 @@ git, write, tree, checkout_state = WORKSPACE.git, WORKSPACE.write, WORKSPACE.tre
 KINDS = ("spec", "adr", "bugfix")
 WIDTH = {"spec": 3, "adr": 4, "bugfix": 3}
 ENTRY_FIELDS = {"number", "slug", "worktree", "reserved_at"}
+# Every directory on the way to numbered entries, with the entry below it: its kind and whether it is completed.
+TREES = ((".ai", "spec", False), (".ai/specs", "spec", False), (".ai/specs/completed", "spec", True),
+         (".ai/adr", "adr", False), (".ai/tasks", "bugfix", False), (".ai/tasks/todo", "bugfix", False),
+         (".ai/tasks/completed", "bugfix", True))
 STATE_DIRECTORIES = ("orchestrail-allocations", "orchestrail-locks", "orchestrail-delivery")
 
 # Kills the session before or after it replaces the reservation file.
@@ -128,6 +133,19 @@ class NumberFixture(WORKSPACE.WorkspaceFixture):
     def publish(self, commit: str, reference: str) -> None:
         """Give the main repository a commit of the author under one reference."""
         git(self.author, "push", "-q", str(self.main), f"{commit}:{reference}")
+
+    def module(self) -> Any:
+        self.assertIsNotNone(importlib.util.find_spec("delivery_numbers"), "the number module is missing")
+        return importlib.import_module("delivery_numbers")
+
+    @staticmethod
+    def remove_object(root: Path, name: str) -> Callable[[], None]:
+        """Remove one loose object, and return the step that puts it back."""
+        identity = git(root, "rev-parse", name)
+        path = root / ".git/objects" / identity[:2] / identity[2:]
+        content = path.read_bytes()
+        path.unlink()
+        return lambda: None if path.write_bytes(content) else None
 
     def common_state(self) -> dict[str, Any]:
         """The shared Git directory without the files that sessions keep there."""
@@ -368,6 +386,108 @@ class ReservationTests(NumberFixture):
                     self.assertEqual(int(self.reserve(kind)), following)
 
 
+class CheckoutTests(NumberFixture):
+    """Checkouts that Git lists under another path than their own."""
+
+    def submodule(self, label: str) -> tuple[Path, Path]:
+        """Return the checkout of a submodule and its Git directory."""
+        outer = self.base / f"outer-{label}"
+        git(self.base, "init", "-q", "-b", "main", str(outer))
+        git(outer, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(self.origin), "inner")
+        return outer / "inner", outer / ".git/modules/inner"
+
+    def separate(self, label: str) -> tuple[Path, Path]:
+        """Return a checkout that only a file connects to its Git directory, and that directory."""
+        checkout, store = self.base / f"checkout-{label}", self.base / f"store-{label}"
+        git(self.base, "clone", "-q", f"--separate-git-dir={store}", str(self.origin), str(checkout))
+        return checkout, store
+
+    def beside(self, checkout: Path) -> Path:
+        """Return a linked worktree of a checkout."""
+        path = checkout.with_name(f"{checkout.name}-linked")
+        git(checkout, "worktree", "add", "-q", "--no-track", "-b", "linked", str(path))
+        return path
+
+    def moved(self, label: str) -> Path:
+        """Return a linked worktree whose directory was moved without Git."""
+        path = self.base / f"moved-{label}"
+        self.linked(label).rename(path)
+        return path
+
+    def test_the_asking_checkout_is_listed_under_any_path_that_git_reports(self) -> None:
+        for kind in KINDS:
+            for label, prepare in (("a submodule", lambda name: self.submodule(name)[0]),
+                                   ("a separate Git directory", lambda name: self.separate(name)[0]),
+                                   ("a moved linked worktree", self.moved)):
+                with self.subTest(kind=kind, checkout=label):
+                    root = prepare(f"{kind}-{label.split()[1]}")
+                    write(root, numbered(kind, "006-draft"), "# Draft\n")
+                    self.assertEqual(int(self.reserve(kind, root=root)), 7)
+
+    def test_the_main_checkout_of_a_submodule_is_listed_for_its_linked_worktree(self) -> None:
+        for label in ("shared", "worktree"):
+            with self.subTest(configuration=label):
+                checkout, store = self.submodule(label)
+                if label == "worktree":
+                    # Git moves the setting to this file when worktrees get settings of their own.
+                    git(checkout, "config", "extensions.worktreeConfig", "true")
+                    git(checkout, "config", "--worktree", "core.worktree", str(checkout))
+                    git(checkout, "config", "--file", str(store / "config"), "--unset", "core.worktree")
+                linked = self.beside(checkout)
+                for kind in KINDS:
+                    write(checkout, numbered(kind, "006-draft"), "# Draft\n")
+                    self.assertEqual(int(self.reserve(kind, root=linked)), 7)
+
+    def test_a_configured_main_checkout_is_listed_for_a_separate_git_directory(self) -> None:
+        checkout, _ = self.separate("configured")
+        git(checkout, "config", "core.worktree", str(checkout))
+        linked = self.beside(checkout)
+        write(checkout, numbered("spec", "006-draft"), "# Draft\n")
+        self.assertEqual(int(self.reserve("spec", root=linked)), 7)
+
+    def test_a_main_checkout_that_cannot_be_located_stops_the_reservation(self) -> None:
+        checkout, store = self.separate("unknown")
+        linked = self.beside(checkout)
+        write(checkout, numbered("spec", "006-draft"), "# Draft\n")
+        status, replies = self.run_session(self.allocation("spec", linked))
+        self.assertEqual((status, len(replies), replies[0]["ok"]), (1, 1, False), replies)
+        # The next step is a reservation from the main checkout, because nothing else knows its path.
+        for part in (str(store), "from the main checkout"):
+            self.assertIn(part, replies[0]["error"])
+        self.assertFalse((store / "orchestrail-allocations").exists())
+        self.assertEqual(int(self.reserve("spec", root=checkout)), 7)
+
+    def test_a_bare_main_repository_stops_nothing(self) -> None:
+        for label in ("plain.git", "hub/.git"):
+            with self.subTest(repository=label):
+                bare = self.base / label
+                git(self.base, "clone", "-q", "--bare", str(self.origin), str(bare))
+                linked = self.base / f"linked-{label.split('/')[0]}"
+                git(bare, "worktree", "add", "-q", "-b", "linked", str(linked))
+                write(linked, numbered("spec", "006-draft"), "# Draft\n")
+                self.assertEqual(int(self.reserve("spec", root=linked)), 7)
+
+    def test_the_commit_of_a_checkout_that_is_gone_still_counts(self) -> None:
+        with self.subTest(checkout="the main checkout of a submodule"):
+            checkout, _ = self.submodule("gone")
+            linked = self.beside(checkout)
+            commit = self.commit(self.live, {numbered("spec", "020-known"): "# Known\n"})
+            git(self.author, "push", "-q", str(checkout), f"{commit}:refs/fixture/numbered")
+            git(checkout, "switch", "-q", "--detach", commit)
+            git(checkout, "update-ref", "-d", "refs/fixture/numbered")
+            shutil.rmtree(checkout)
+            self.assertEqual(int(self.reserve("spec", root=linked)), 21)
+        with self.subTest(checkout="a moved worktree, asked from another checkout"):
+            # Git records only the old path, so nothing tells this worktree from a deleted one.
+            commit = self.commit(self.stale, {numbered("spec", "020-known"): "# Known\n"})
+            self.publish(commit, "refs/heads/numbered")
+            path = self.base / "before"
+            git(self.main, "worktree", "add", "-q", "--detach", str(path), commit)
+            git(self.main, "update-ref", "-d", "refs/heads/numbered")
+            path.rename(self.base / "after")
+            self.assertEqual(int(self.reserve("spec")), 21)
+
+
 class RefusalTests(NumberFixture):
     """What stops a reservation, and that a refused one stores nothing."""
 
@@ -485,6 +605,65 @@ class RefusalTests(NumberFixture):
                 self.assertEqual([name for name in STATE_DIRECTORIES if (self.common / name).exists()], [])
         self.assertEqual(self.reserve("spec"), "001")
 
+    def test_every_given_option_is_a_usage_error_beside_a_reservation(self) -> None:
+        for option, value in (("--repository-id", "0"), ("--spec", ""), ("--base", ""), ("--origin", ""),
+                              ("--target-tip", ""), ("--recover", ""), ("--run", ""), ("--repo", ""),
+                              ("--recreate", "")):
+            with self.subTest(option=option):
+                before = self.entries("spec")
+                result = subprocess.run(
+                    [sys.executable, "-B", str(SESSION), *self.allocation("spec", self.main), option, value],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=LIMIT)
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                self.assertEqual(self.entries("spec"), before)
+
+    def test_a_reservation_file_never_grows_past_its_read_limit(self) -> None:
+        module, path = self.module(), self.allocations / "spec.json"
+
+        def refused(limit: int) -> None:
+            before = tree(self.allocations)
+            # The limit is an attribute of the module, so no test needs a file of its real size.
+            with patch.object(module, "RESERVATION_LIMIT", limit, create=True), self.assertRaises(Blocked) as raised:
+                module.allocate(self.main, "spec", "example")
+            message = str(raised.exception)
+            for part in (str(path), str(limit)):
+                self.assertIn(part, message)
+            self.assertNotIn("damaged", message)
+            self.assertEqual(tree(self.allocations), before)
+
+        sizes = []
+        for _ in range(2):
+            self.reserve("spec")
+            sizes.append(path.stat().st_size)
+        # Every entry of this test has one length.
+        following = 2 * sizes[1] - sizes[0]
+        with self.subTest(file="one byte too small for the next entry"):
+            refused(following - 1)
+        with self.subTest(file="full"):
+            refused(sizes[1])
+        with self.subTest(file="over the limit already"):
+            refused(sizes[1] - 1)
+        with self.subTest(file="room for exactly one entry"):
+            known = max(entry["number"] for entry in self.entries("spec"))
+            with patch.object(module, "RESERVATION_LIMIT", path.stat().st_size + following - sizes[1], create=True):
+                self.assertEqual(int(module.allocate(self.main, "spec", "example")), known + 1)
+
+    def test_a_missing_directory_object_stops_the_reservation(self) -> None:
+        for index, (directory, kind, completed) in enumerate(TREES):
+            with self.subTest(directory=directory):
+                name = numbered(kind, f"{20 + index:03d}-hidden", completed=completed)
+                commit, reference = self.commit(self.stale, {name: "# Known\n"}), f"refs/heads/broken-{index}"
+                self.publish(commit, reference)
+                before = self.entries(kind)
+                stored = self.remove_object(self.main, f"{commit}:{directory}")
+                try:
+                    status, replies = self.run_session(self.allocation(kind, self.main))
+                finally:
+                    stored()
+                self.assertEqual((status, len(replies), replies[0]["ok"]), (1, 1, False), replies)
+                self.assertIn(reference, replies[0]["error"])
+                self.assertEqual(self.entries(kind), before)
+
     def test_a_root_outside_a_repository_is_refused(self) -> None:
         directory = self.base / "plain"
         directory.mkdir()
@@ -557,10 +736,6 @@ class NeighbourTests(NumberFixture):
 
 class CollisionTests(NumberFixture):
     """Numbers that a stack adds and that its live base holds under another name."""
-
-    def module(self) -> Any:
-        self.assertIsNotNone(importlib.util.find_spec("delivery_numbers"), "the number module is missing")
-        return importlib.import_module("delivery_numbers")
 
     def found(self, point: str, head: str, live: str) -> list[tuple[str, int, str, str]]:
         """Return the kind, the number, the added entry and the entry of the base for each collision."""
@@ -672,6 +847,55 @@ class CollisionTests(NumberFixture):
             self.assertIn(part, str(raised.exception))
         self.assertIsNone(module.refuse_collisions(self.author, self.live, head, self.live))
         self.assertEqual(tree(self.author), before)
+
+    def test_a_missing_directory_object_stops_the_check(self) -> None:
+        module = self.module()
+        for index, (directory, kind, completed) in enumerate(TREES):
+            # Each commit has directories of its own, so only one of the three cannot be read.
+            names = [numbered(kind, f"{40 + 3 * index + part:03d}-entry", completed=completed) for part in range(3)]
+            point = self.commit(self.live, {names[0]: "# First\n"})
+            head, live = (self.commit(point, {name: "# Next\n"}) for name in names[1:])
+            for label, commit in (("merge base", point), ("head", head), ("live base", live)):
+                with self.subTest(directory=directory, commit=label):
+                    stored = self.remove_object(self.author, f"{commit}:{directory}")
+                    try:
+                        with self.assertRaises(Blocked) as raised:
+                            module.collisions(self.author, point, head, live)
+                        self.assertIn(commit, str(raised.exception))
+                    finally:
+                        stored()
+            self.assertEqual(module.collisions(self.author, point, head, live), ())
+
+    def merged_part(self) -> tuple[str, str, str, str]:
+        """Return the start of a stack, its merged first part, its second part and the live base.
+
+        The second part renames the decision that the first part added.
+        """
+        draft, title = numbered("adr", "0046-draft"), numbered("adr", "0046-title")
+        first = self.commit(self.live, {draft: "# Ours\n"})
+        second = self.commit(first, {title: "# Ours\n"}, draft)
+        advanced = self.commit(self.live, {"product.txt": "third\n"})
+        git(self.author, "switch", "-q", "--detach", advanced)
+        git(self.author, "merge", "-q", "--no-ff", "-m", "Merge the first part", first)
+        return self.live, first, second, git(self.author, "rev-parse", "HEAD")
+
+    def test_a_later_part_that_renames_its_own_merged_record_is_no_collision(self) -> None:
+        _, first, second, live = self.merged_part()
+        self.assertEqual(git(self.author, "merge-base", "--all", second, live), first)
+        self.assertEqual(self.found(first, second, live), [])
+
+    def test_a_commit_that_is_not_the_merge_base_is_refused(self) -> None:
+        module = self.module()
+        start, first, second, live = self.merged_part()
+        other = self.commit(start, {"notes.txt": "other\n"})
+        for label, commit in (("the start of the whole stack", start), ("the live base", live), ("the head", second),
+                              ("a commit beside both", other)):
+            for check in (module.collisions, module.refuse_collisions):
+                with self.subTest(commit=label, check=check.__name__):
+                    with self.assertRaises(Blocked) as raised:
+                        check(self.author, commit, second, live)
+                    self.assertIn("merge base", str(raised.exception))
+                    self.assertNotEqual(getattr(raised.exception, "code", None), "number-collision")
 
     def test_the_check_reads_no_missing_object_from_the_network(self) -> None:
         head = self.commit(self.live, {numbered("spec", "046-ours"): "# Ours\n"})
