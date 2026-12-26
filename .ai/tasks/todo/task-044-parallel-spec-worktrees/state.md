@@ -343,10 +343,15 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+  last_action: implementation started
   target_files: scripts/delivery_knowledge.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: feat/knowledge-deltas
+  base_branch: feat/integration-lock
+  base_commit: b6e6c05aa60e944d94cc979b94330a900c1fbeb1
+  commits:
+  pr: none
 
 T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
