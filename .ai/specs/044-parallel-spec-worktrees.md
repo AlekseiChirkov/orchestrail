@@ -314,7 +314,7 @@ review and recovery guarantee stays in force.
 | Entity | Status | Fields and lifecycle |
 |---|---|---|
 | Workspace record | New | `<git-common-dir>/orchestrail-worktrees/<sha256 of spec identity>.json`: `schema_version`, `spec`, `base`, `base_tip`, `state` (`intended`, `ready` or `removed`), `path`, `home_branch`, `created_by_run`, `created_at`, `removed_at`, `setup` (`{command_sha256, exit_code, finished_at}` or null). Optional `recreate`: the branch to check out, present only with state `intended` while a re-creation is unfinished; after success the record has its earlier content with `setup` null, because installed dependencies are gone. Optional `moved_from`: the earlier tip of the home branch, present only with state `intended` and `created_by_run` true while an unfinished creation moves that branch forward to a newer `base_tip`. It is the only authority for the worktree lifecycle and exists for every spec worktree. Its writer holds the spec lock and replaces it atomically. A missing record is rebuilt from a delivery record that names it when `root` is a registered linked worktree of this repository, with `created_by_run` false; a damaged record is never overwritten. REQ-57 updates `base_tip`, `record-setup` updates `setup`, cleanup sets `removed`. Kept after cleanup. |
-| Delivery record | Existing (`scripts/delivery_state.py:687`), extended | Optional `workspace`: the file name of the workspace record, stored when the delivery starts and never a copy of its fields. The checkout in `root` must equal the workspace `path`, otherwise a start or resume stops; recovery and abandonment use `root` alone and do not need the workspace record. Optional `checkout`: the Git directory of the checkout relative to the common directory (`.` for the main checkout), so a moved checkout still matches its record; earlier records lack it. A record stops another checkout only with positive evidence that it belongs there, and a linked worktree created after the record is another one. A main checkout moved with an unresolved earlier record is not recognized. Optional `superseded_plans`: ordered earlier integration intents. Optional `closure_attempts`: ordered `{branch, parent, tree, head, number, state, replacements, review, superseded_at}`, with state `planned`, `committed`, `published` or `superseded`. `superseded_plans` also holds earlier closure intents. An integration or closure intent holds the confirmed facts in `merged` when the merge landed on another tip than planned; an integration intent then has state `awaiting-candidate` while the testing policy requires its check. The accepted receipt keeps both fields. The key and existing fields do not change. A record without `workspace` belongs to the checkout in `root` and has no managed worktree. |
+| Delivery record | Existing (`scripts/delivery_state.py:687`), extended | Optional `workspace`: the file name of the workspace record, stored when the delivery starts and never a copy of its fields. The checkout in `root` must equal the workspace `path`, otherwise a start or resume stops; recovery and abandonment use `root` alone and do not need the workspace record. Optional `checkout`: the Git directory of the checkout relative to the common directory (`.` for the main checkout), so a moved checkout still matches its record; earlier records lack it. A record stops another checkout only with positive evidence that it belongs there, and a linked worktree created after the record is another one. A main checkout moved with an unresolved earlier record is not recognized. Optional `superseded_plans`: ordered earlier integration intents. Optional `closure_attempts`: ordered `{branch, parent, tree, head, number, state, replacements, review, superseded_at}`, with state `planned`, `committed`, `published` or `superseded`; `head` and `number` are null until they exist, and a record without the field has the one closure of its intent. `superseded_plans` also holds earlier closure intents. An integration or closure intent holds the confirmed facts in `merged` when the merge landed on another tip than planned; an integration intent then has state `awaiting-candidate` while the testing policy requires its check. The accepted receipt keeps both fields. The key and existing fields do not change. A record without `workspace` belongs to the checkout in `root` and has no managed worktree. |
 | Lock file | New | `<git-common-dir>/orchestrail-locks/<type>-<sha256 of key>.lock`, type `worktree`, `spec`, `integration` or `ledger`, and `allocation.lock`. Keys: physical checkout path; spec identity; canonical origin and base joined by a newline; ledger file name, or `provider-effects` for publications. Mode 0600 in a 0700 directory. Files are never deleted. |
 | Holder description | New | One JSON object in the lock file: `type`, `pid`, `spec` or null, `worktree`, `started_at` (UTC). Diagnostic only. The kernel lock alone decides ownership. |
 | Compatibility gate | Existing | `<git-common-dir>/orchestrail-delivery/lock`. New sessions create it when absent and never write its content. |
@@ -363,7 +363,10 @@ No existing record is migrated or rewritten.
 | action `release-integration` | `{"released": true}`, also without the lock | refused while a provider effect is pending |
 | action `record-setup` with `command_sha256` and `exit_code`, in delivery sessions and in standalone sessions with `--spec` | result stored in the workspace record | refused without a workspace record; record unchanged |
 | action `replan-merge` with `target_tip` and `verified_tree` | the new plan of the next stack or closure merge; a repeated request returns the same plan | the failed check, record unchanged; `base-moving` under REQ-29, which `begin-merge` gives as well |
-| action `rebuild-closure` with `target_tip` | the new closure delta | refused while a provider effect is pending |
+| action `closure-step` | read-only: `{step, branch, parent, tree, paths, number}`, where `step` is the first unfinished one: `clear`, `create`, `write`, `review`, `commit`, `record`, `publish`, `close`, `merge`, `rebuild` or `reconcile`; `number` is the pull request to close for `close` | refused for a closure branch at an unexpected commit, a closure that is already merged, or foreign changes in the checkout |
+| action `rebuild-closure` with `target_tip` and optional `replacements`, the complete list | `{status: "planned", branch, parent, tree, delta}`, or `{status: "conflicts", conflicts, previews}` with nothing stored; without `replacements` those of the current attempt apply; a repeated request returns the same plan and is not counted; a new plan frees the integration lock | refused while a provider effect is pending, before the first closure is recorded, when the base changed no closure path and C-9 does not permit other replacements, when a pushed closure has no recorded pull request, and when a closure is already merged; `base-moving` under REQ-62; `knowledge-replacement-invalid` |
+| action `accept-closure-review` with `review` `{observed_at, provenance, subject, result}` | the review is stored in the attempt; `subject` is its expected tree | refused for another tree, a result other than `pass`, a future time or an author of a delta |
+| action `accept-superseded-closure` with `pull` | the attempt becomes `superseded` | refused unless the recorded pull request is observed as closed without a merge |
 
 An `acquire-integration` request makes one attempt and returns. The caller repeats it after
 `wait_seconds`, which is at least 5. Each new wait has the full 1200 seconds, a release ends a
@@ -688,13 +691,34 @@ Changes to `.ai/principles/` are ordinary stack changes and conflict like produc
 5. Create its branch at that parent, restore spec-owned paths from the first closure commit, write
    the rendered files, stage literal paths and compare the index with the expected tree. An
    independent reviewer checks the rendered difference and the receipt is stored in `review`.
+   Files that an uncommitted earlier attempt left in the checkout are restored first; a change that
+   does not equal that attempt is refused by name.
 6. Commit, store `committed`, publish, store `published`, then close the superseded pull request.
 7. On resume, compare branch, index and pull request with the stored state and continue at the
    first unfinished step. An uncommitted attempt is repeated from step 5, because all its input is
    in the first closure commit and the record.
 
+If the reviewer rejects a rebuilt closure, it is planned again from step 4 with other replacements
+under C-8, also for a recorded change without a conflict. This needs an attempt that is `planned` and
+has no accepted review, and a live base that did not change its closure paths since its parent. The
+rejected attempt becomes `superseded`. Such a plan does not count for the limit of REQ-62, because the
+base did not move over the closure paths. When it did, every new plan counts, with or without other
+replacements. For the subject of its review, a replacement is first sent with 64 zeros as `subject`:
+the answer lists it as `review-stale` and contains the file with its SHA-256, and nothing is stored.
+The first closure is not planned again this way, because Finalization attested its knowledge edits.
+
 The Finalization journal stays complete and unchanged. A rebuild sends no forced push. Standalone
-`/finalization` ends after step 1 and leaves publication to the owner, as it does now.
+`/finalization` ends after step 1 and leaves publication to the owner, as it does now. While another
+branch that contains the pinned tip is checked out, `inspect` and `finish` answer from the complete
+journal of a spec worktree, write nothing and plan no action; every other command needs the home branch.
+
+The branch of a rebuilt closure is `<first branch>-<number>`, beginning with 2. Names that exist
+locally, on the fetched remote or in another open delivery are skipped. In a spec worktree the first
+closure starts at the pinned tip; an in-place delivery may start it at a later tip without a change
+on closure paths. A shared file of the first closure with a change that no delta records refuses the
+rebuild and is named. An attempt that the base overtakes before it has a pull request becomes
+`superseded`, with the head of its commit if one exists. A closure that somebody else merged stops the
+delivery for the owner; it is neither recorded as closed nor published again.
 
 ### C-10 Finalization from a spec worktree
 

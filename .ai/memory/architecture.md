@@ -716,7 +716,7 @@ observation. If the testing policy applies, the intent waits as `awaiting-candid
 of the merged tree. `unsuccessful` in `scripts/testing_candidate.py` decides whether that check
 failed, also by another exception or a collection error. It compares the totals of errors, failures
 and skipped cases, but not the total of tests, and accepts repeated cases, because the runner writes
-such reports; `parse_native` still accepts only assertion failures as evidence. A base that changes closure paths is refused; the rebuild does not exist yet.
+such reports; `parse_native` still accepts only assertion failures as evidence. When the base changed closure paths, `rebuild_closure` plans the closure again on the live tip. It also plans a rebuilt closure again with other replacements while no review is accepted; `check_rebuild` counts only a moved base. `FirstClosure` in `scripts/delivery_closure.py` takes the recorded changes and files only from the first closure commit and renders the shared files with `delivery_knowledge.py` and `Relocation`. `closure_step` compares record, branch, index and base and names the next step, so a lost session continues there. `closure_attempts` keeps every closure with its review. `scripts/check-delivery-rebuild.py` holds the tests.
 The transport in `harness/claude/delivery` is not in use and may not send a merge until it takes
 the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests;
 `tests/fixtures/native-reports.json` holds the recorded pytest reports that they use.
@@ -737,8 +737,8 @@ hides code, comments and raw blocks. Its docstring lists the known forms; a line
 that may show the wanted heading, entry or row, is reported as `structure-unclear`. It imports only the
 standard library.
 In the worktree of a specification, the Finalization command `render` applies the changes to the files at the
-pinned base tip and stores the digests and conflicts in the journal before it writes. Closure does not
-call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
+pinned base tip and stores the digests and conflicts in the journal before it writes. A closure rebuild
+calls the module for the live base. `scripts/check-delivery-knowledge.py` holds the tests.
 
 Finalization in such a worktree works on the home branch. The journal repository has `checkout`, the
 base tip stays pinned, and the hook receipt has version 2 and is stored in

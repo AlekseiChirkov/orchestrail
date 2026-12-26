@@ -465,8 +465,20 @@ principle set when invoked. Preserve task history, state and existing evidence r
 ### Continue a merge that stopped
 - `integration-lock-timeout` names the holder. Let that run finish or end its session, then resume.
   Do not delete the lock file; the kernel frees the lock when the holder exits.
-- `base-moving`: the base invalidated three candidate checks, before or after the first plan. Resume
-  when it is quieter; the count starts again.
+- `base-moving`: the base invalidated three candidate checks, before or after the first plan, or moved
+  over the closure paths after three rebuilds. Resume when it is quieter; the count starts again.
+- A closure that stopped: send `{"action":"closure-step"}` and do the step that it names. `clear` is
+  `git restore --source=HEAD --staged --worktree -- <paths>`. `write` is `git add -- <paths>` for the first
+  closure and `git restore --source=<tree> --staged --worktree -- <paths>` for a rebuilt one.
+- The reviewer rejects a rebuilt closure: send `rebuild-closure` with the fetched tip and the complete list
+  of `replacements`, each new one with 64 zeros as `subject`. Give the reviewer the text in `previews`, then
+  repeat the request with its `sha256` as `subject` and continue with `closure-step`.
+- `the closure pull request … is already merged`: somebody merged it without the delivery, and the record
+  cannot be completed. Check the shared knowledge files and the archived files on the base, correct them with
+  an ordinary change, close a rebuilt closure pull request that is still open, and abandon the record as
+  described below. The record then keeps the stage `closure` and blocks no other delivery. The worktree, its
+  workspace record in state `ready`, the home branch and the closure branches stay. Closure files that were
+  not committed are still staged there.
 - `finish the candidate check … before the integration lock is acquired`: send `finish` for the open
   check, with `complete` false if its run was dropped, then repeat `acquire-integration`.
 - `ledger-busy`: another session is storing its request. Repeat the request.

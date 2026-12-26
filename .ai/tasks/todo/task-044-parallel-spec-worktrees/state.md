@@ -516,7 +516,7 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   pr: none
 
 T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: implemented and finalized, waiting for validation; long suites deferred
+  last_action: implementation complete, independent review started
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -531,12 +531,14 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          tdd: added in green — 20 session tests for a base that moves again, a foreign merge, a lost answer, reserved names and a delivery without a managed worktree; the frozen tests are unchanged, their shared fixture moved to a base class
          check of the added tests — 18 were run on the earlier code and fail there; the two branch-name tests were checked by seeded defects; one digest test of the link files is a pin
          seeded defects — 17 in a scratch copy, all caught; one was caught only after a test was added
-         limit: a closure that somebody else merged stops the delivery and needs the owner
-         limit: a rebuilt closure whose review fails is planned again only after the base moves
+         limit: a closure that somebody else merged stops the delivery; the owner can only abandon its record
+         repair before validation: a rebuilt closure without an accepted review is planned again with other replacements while the base stays, outside the limit of three rebuilds
+         repair tests — 6 added, 54 in the file; 4 fail on the earlier code because the base changed none of the closure paths, 2 are pins: test_an_accepted_closure_is_planned_again_only_on_a_changed_base, test_the_text_of_the_first_closure_is_not_replaced; 5 seeded defects caught
+         context-packet: validator none — unavailable
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
-  commits: none
+  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb
   pr: none
 
 T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -545,6 +547,8 @@ T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-star
   blocker: none
   notes: from review: a workspace record without a delivery needs an owner step that ends it; a start that always fails or that names a mistaken base otherwise also refuses the in-place delivery and the right base, and the conditions in C-7 would not end such a record
          from review: print the restore commands of the workspace-diverged refusal only for files whose content equals the old or the new tip, because agents read these messages too
+         from the closure rebuild: a superseded attempt with a head is the recorded head of the cleanup contract, one with head null has its branch at parent, number null means never published
+         from the closure rebuild: a closure that somebody else merged ends only by abandonment and leaves no closure receipt, so the cleanup needs an answer for this worktree
 
 T-11 | CodeGraph builds beside open sessions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
