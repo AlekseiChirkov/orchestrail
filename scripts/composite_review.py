@@ -40,7 +40,7 @@ def project_records(state: str, key: str, pending: list[str]) -> str:
 
 def preflight(repo: Path, task: Path, journal: Path) -> tuple[str, str, list[str]]:
     reader = Reader(repo, task)
-    doc = load_journal(journal, reader.common, reader.task)
+    doc = load_journal(journal, reader.common, reader.task, reader.repo)
     branch = reader.read('symbolic-ref', '--short', 'HEAD')
     stage = None
     for unit in doc['composites']:

@@ -1689,6 +1689,10 @@ class Journal(unittest.TestCase):
                 shared.unlink()
                 self.assertEqual(str(scoped), self.journal_path(kind, own))
 
+    def test_journal_path_refuses_a_missing_task_directory(self) -> None:
+        self.call('journal-path', '--kind', 'restack', '--repo', self.repo, '--task', self.task / 'missing',
+                  error='journal-invalid')
+
     def test_workflows_ask_the_helper_for_their_journal(self) -> None:
         for workflow, command in (('restack', 'composite_run.py" journal-path --kind restack --repo'),
                                   ('spec-run', 'journal-path --kind composite --repo')):

@@ -459,6 +459,7 @@ and the journal, repository, task and plan paths selected by the root. Substitut
 the actual composite and child identifiers for the final two arguments.
 
 ```sh
+python3 scripts/composite_run.py journal-path --kind composite --repo D --task T
 python3 scripts/composite_run.py validate --journal J
 python3 scripts/composite_run.py reconcile --journal J --repo D --task T
 python3 scripts/composite_run.py post-merge-commands --plan P --journal J --composite ID --child ID

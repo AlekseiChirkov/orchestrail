@@ -3034,17 +3034,30 @@ def journal_names(directory: str) -> list[str] | None:
         return None
 
 
-def scan_journals(common_dir: str) -> JournalScan:
-    """Every journal under the common directory; any unusable journal file makes the set unusable."""
-    directory = os.path.join(common_dir, JOURNAL_DIRECTORY)
-    names = journal_names(directory)
-    if names is None:
-        return JournalScan((), JOURNAL_UNREADABLE)
-    try:
-        journals = tuple(load_journal(directory, name) for name in names)
-    except JournalError as error:
-        return JournalScan((), str(error))
-    return JournalScan(journals, None if journals else JOURNAL_MISSING)
+def command_worktree(invocation: Invocation) -> str:
+    return os.path.realpath(invocation.repository or invocation.directory)
+
+
+def record_scope(directory: str, invocation: Invocation) -> str:
+    """The subdirectory with the records of the worktree the command runs in."""
+    path = command_worktree(invocation).encode('utf-8', 'surrogateescape')
+    return os.path.join(directory, hashlib.sha256(path).hexdigest())
+
+
+def scan_journals(common_dir: str, invocation: Invocation) -> JournalScan:
+    """Every shared journal and every journal of the command's worktree as one set; any unusable
+    journal file makes the set unusable. Journals of other worktrees are not read."""
+    shared = os.path.join(common_dir, JOURNAL_DIRECTORY)
+    journals: list[Journal] = []
+    for directory in (shared, record_scope(shared, invocation)):
+        names = journal_names(directory)
+        if names is None:
+            return JournalScan((), JOURNAL_UNREADABLE)
+        try:
+            journals.extend(load_journal(directory, name) for name in names)
+        except JournalError as error:
+            return JournalScan((), str(error))
+    return JournalScan(tuple(journals), None if journals else JOURNAL_MISSING)
 
 
 def first_failure(journal: Journal, checks: Sequence[JournalCheck]) -> int:
@@ -3180,7 +3193,7 @@ def lease_checks(request: LeaseRequest, invocation: Invocation, context: Context
 
 def journal_lease_verifier(request: LeaseRequest, invocation: Invocation, context: Context) -> LeaseVerdict:
     """A lease is proven safe when exactly one restack journal passes every publication check."""
-    scan = scan_journals(common_directory(invocation))
+    scan = scan_journals(common_directory(invocation), invocation)
     if scan.failure == JOURNAL_MISSING:
         return no_journal_verifier(request, invocation, context)
     checks = lease_checks(request, invocation, context)
@@ -3570,10 +3583,13 @@ def no_exception_verifier(request: DeletionRequest, invocation: Invocation, cont
     return DeletionVerdict(False, 'no branch-deletion exception is implemented')
 
 
-def composite_attempt(common: Path, branch: str) -> tuple[str, dict] | None:
-    """Every journal must be usable, including those without a matching child."""
-    directory = common / 'orchestrail-composite'
-    if not common.is_absolute() or directory.resolve(strict=True) != directory:
+def composite_attempt(common: Path, branch: str, invocation: Invocation) -> tuple[str, dict] | None:
+    """Every shared journal and every journal of the command's worktree must be usable, including
+    those without a matching child."""
+    shared = common / 'orchestrail-composite'
+    scope = Path(record_scope(str(shared), invocation))
+    directories = [shared, scope] if os.path.lexists(scope) else [shared]
+    if not common.is_absolute() or any(path.resolve(strict=True) != path for path in directories):
         raise ValueError('journal directory')
     # Load the deployed reader by absolute path, without importing from the event checkout.
     reader = Path(__file__).resolve().parents[1] / 'scripts/composite_run.py'
@@ -3581,10 +3597,10 @@ def composite_attempt(common: Path, branch: str) -> tuple[str, dict] | None:
         raise ValueError('journal reader')
     load_journal = runpy.run_path(str(reader))['load_journal']
     matches = []
-    for path in directory.iterdir():
+    for path in (entry for directory in directories for entry in directory.iterdir()):
         if not re.fullmatch(r'[0-9a-f]{64}\.json', path.name):
             continue
-        for unit in load_journal(path, common)['composites']:
+        for unit in load_journal(path, common, worktree=Path(command_worktree(invocation)))['composites']:
             for child in unit['children']:
                 for attempt in child['attempts']:
                     if attempt['branch'] == branch:
@@ -3637,7 +3653,7 @@ def composite_deletion(request: DeletionRequest, invocation: Invocation, context
     try:
         if not invocation.common_dir:
             raise ValueError('missing common directory')
-        match = composite_attempt(Path(invocation.common_dir), branch)
+        match = composite_attempt(Path(invocation.common_dir), branch, invocation)
     except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError, SyntaxError):
         return DeletionVerdict(False, 'composite-journal-unusable')
     if match is None:
@@ -4075,7 +4091,7 @@ def replay_checks(request: ReplayRequest, invocation: Invocation, context: Conte
 
 def journal_replay_verifier(request: ReplayRequest, invocation: Invocation, context: Context) -> ReplayVerdict:
     """A rebase is a verified replay when exactly one restack journal passes every replay check."""
-    scan = scan_journals(request.common_dir)
+    scan = scan_journals(request.common_dir, invocation)
     if scan.failure == JOURNAL_MISSING:
         return no_journal_replay_verifier(request, invocation, context)
     checks = replay_checks(request, invocation, context)
