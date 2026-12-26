@@ -1,0 +1,37 @@
+scripts/check-delivery-integration.py
+  s_576f3008f718c7::t_dfc7561b3f4c1f 1355-1385,1459-1471
+scripts/delivery_controller.py
+  s_576f3008f718c7::t_baf10372c785a7 47,68-69,338,345-367,373,386,388,421,460-465,683
+scripts/testing_candidate.py
+  s_d8a1df346a11d2::t_74f7eb16815139 16-18,180-208,296-297,334-337
+scripts/testing_evidence.py
+  s_d8a1df346a11d2::t_5aae4cab03877a 84-85,97-107,135
+tests/fixtures/validator-runtime/source_guard.py
+  s_576f3008f718c7::t_fae2ee347b7bff 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_576f3008f718c7::t_0c872f79e04cdb 5668,5685-5686,5704,5721-5722,5740,5757-5758,5786,5803-5804,5822,5839-5840,5858,5875-5876,5934,5951-5952
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5e80a76d2a6b2630876ede6a7712c703430fa73",
+  "prompts": {},
+  "sessions": {
+    "s_576f3008f718c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29786-a66a-7981-a2e1-bc531aeaf5ea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
