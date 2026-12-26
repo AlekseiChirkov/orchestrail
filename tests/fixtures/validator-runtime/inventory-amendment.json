@@ -1790,7 +1790,7 @@
             },
             {
               "path": "scripts/finalization_archive.py",
-              "sha256": "d7802f31573e77fa863b754250bd7f3348c1f8fbe866c509a976d0e869c11f83",
+              "sha256": "92c3210235a8c4490afa520ead07a574516cae4770657ed5dd00d2909101f433",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2269,12 +2269,12 @@
               },
               {
                 "path": "scripts/finalization_archive.py",
-                "line": 125,
+                "line": 129,
                 "line_sha256": "144da306207ab28226f1736908eab248aa755dfbacd3a7a6f67912e6da1d1462"
               },
               {
                 "path": "scripts/finalization_archive.py",
-                "line": 144,
+                "line": 148,
                 "line_sha256": "cd8324c33d3df009909466a9d8a4bbfb99979453a8aa0a24a96b6e1900d575d3"
               },
               {
@@ -2359,6 +2359,11 @@
                 "path": "scripts/delivery_workspace.py",
                 "line": 78,
                 "line_sha256": "251c9730bdcc7559aac7324dfba3732d25969fd3a3151e171b620dca7e5c56a2"
+              },
+              {
+                "path": "scripts/finalization_archive.py",
+                "line": 316,
+                "line_sha256": "3c7be56a866e23284f5ba50a1e9a3a3df3fc3643555bcde65f7ee7a220d0629d"
               },
               {
                 "path": "scripts/finalization_evidence.py",
@@ -3355,22 +3360,22 @@
               },
               {
                 "path": "scripts/finalization_archive.py",
-                "line": 289,
+                "line": 297,
                 "line_sha256": "19830b2285981ae1e865b5aad0b3929eb11720fa31c0309dc6dcdce8d185cb44"
               },
               {
                 "path": "scripts/finalization_archive.py",
-                "line": 343,
+                "line": 391,
                 "line_sha256": "93ac4dc353118a143e4423e8747f2aba3f8d30ff6e0f1e60c000e03c91fe4df1"
               },
               {
                 "path": "scripts/finalization_archive.py",
-                "line": 376,
+                "line": 424,
                 "line_sha256": "bed7dc60856761596268b293c5a868d7a70338744fd321f11d45716816f1c191"
               },
               {
                 "path": "scripts/finalization_archive.py",
-                "line": 474,
+                "line": 528,
                 "line_sha256": "41100d5fb70779a0f6cd67dbe15ee37b8bb0a6ae46dfc423cf9573e92a8d7fcb"
               },
               {

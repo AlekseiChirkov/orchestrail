@@ -263,6 +263,14 @@ class DeltaFileTests(KnowledgeCase):
     def test_text_that_has_no_utf_8_form_is_refused(self) -> None:
         self.refuse(recorded(news(after="- \ud800")))
 
+    def test_names_that_have_no_utf_8_form_are_refused(self) -> None:
+        change = done("a", "T-1")
+        for name, value in {"section": change | {"anchor": entry("## \ud800", "T-1")},
+                            "key": delta("a", STATE, REMOVE, entry("## Done", "\ud800"), "- open"),
+                            "id": change | {"id": "\ud800"}, "step": change | {"source_step": "\ud800"}}.items():
+            with self.subTest(name):
+                self.refuse(recorded(value))
+
     def test_a_repeated_identity_is_refused(self) -> None:
         self.refuse(recorded(news("same"), done("same", "task-061-search")))
 
@@ -560,6 +568,11 @@ class EntryTests(KnowledgeCase):
         self.assertEqual(self.text(STATE, "## Done\n\na | 1\n\n## Deferred\n", removal("a", "a | 1")),
                          "## Done\n\n## Deferred\n")
 
+    def test_a_removed_last_entry_leaves_no_blank_line_at_the_end(self) -> None:
+        change = delta("old", STATE, REMOVE, entry("## Done", "T-1"), "- [T-1] | open")
+
+        self.assertEqual(self.text(STATE, "## Done\n\n- [T-1] | open\n", change), "## Done\n")
+
     def test_a_task_moves_from_active_to_done(self) -> None:
         removal = delta("active", STATE, REMOVE, entry("## Active Tasks", "task-061-search"), SEARCH)
         added = done("done", "task-061-search")
@@ -572,6 +585,35 @@ class EntryTests(KnowledgeCase):
                          DECISIONS_TEXT.replace(LAST_ROW, LAST_ROW.replace("Provisional", "Accepted")))
         self.assertEqual(self.text(DECISIONS, DECISIONS_TEXT, status("0006", "Accepted", "Superseded")),
                          DECISIONS_TEXT.replace("| Accepted |", "| Superseded |"))
+
+    def test_a_status_with_a_remark_can_be_replaced(self) -> None:
+        for old in ("Superseded by ADR-0057 for Git task numbers", "Accepted; integration pending", "Kept \\| split"):
+            content = DECISIONS_TEXT.replace("| Provisional |", f"|  {old} |")
+            with self.subTest(old):
+                self.assertEqual(self.text(DECISIONS, content, status(before=old)),
+                                 content.replace(f"|  {old} |", "|  Accepted |"))
+
+    def test_an_entry_that_begins_with_a_link_is_found_by_its_title(self) -> None:
+        new = LINKED.replace("are reused", "are shared")
+        change = delta("a", STATE, UPSERT, entry("## Done", "Faster check"), LINKED, new)
+
+        self.assertEqual(self.text(STATE, STATE_TEXT, change), STATE_TEXT.replace(LINKED, new))
+
+    def test_a_code_block_inside_an_entry_belongs_to_it(self) -> None:
+        for block in ("  ```\n  ## Example\n\n  ```", "\n  ```\n  - [T-2] | example\n  ```"):
+            old = f"- [T-1] | open\n{block}"
+            change = delta("a", STATE, REMOVE, entry("## Done", "T-1"), old)
+            with self.subTest(block):
+                self.assertEqual(self.text(STATE, f"## Done\n\n{old}\n- [T-2] | open\n", change),
+                                 "## Done\n\n- [T-2] | open\n")
+                self.assert_conflict("before-differs", STATE, f"## Done\n\n{old}\n",
+                                     change | {"before": "- [T-1] | open"})
+
+    def test_code_in_one_line_opens_no_code_block(self) -> None:
+        content = "``` code ``` in a line\n\n" + STATE_TEXT
+
+        self.assertEqual(self.text(STATE, content, done("a", "T-1")),
+                         content.replace(LINKED, f"{LINKED}\n\n{done('a', 'T-1')['after']}"))
 
     def test_a_specification_row_is_found_by_its_own_number(self) -> None:
         new = SEARCH_SPEC.replace("Planned", "Delivered")
@@ -647,6 +689,18 @@ class ConflictTests(KnowledgeCase):
             (STATE, STATE_TEXT, done("a", "T-1") | {"anchor": entry("## Absent", "T-1"), "before": "- [T-1] | open"}),
             (DECISIONS, DECISIONS_TEXT, status("0061")),
             (DECISIONS, "# index.md\n", delta("a", DECISIONS, INSERT, "end", after=NEW_ROW)),
+        ):
+            with self.subTest(path=path, anchor=change["anchor"]):
+                self.assert_conflict("anchor-missing", path, content, change)
+
+    def test_a_row_needs_an_existing_table_in_its_section(self) -> None:
+        row, spec = "| `a.py` | Reads |", "| 16 | [062 — exports](062-exports.md) | 061 | Planned |"
+        for path, content, change in (
+            (ARCHITECTURE, COMPONENTS_TEXT, delta("a", ARCHITECTURE, UPSERT, entry("## Absent", "`a.py`"), after=row)),
+            (INVENTORY, COMPONENTS_TEXT, delta("a", INVENTORY, UPSERT, entry("## Flow", "`a.py`"), after=row)),
+            (SPECS, SPECS_TEXT, delta("a", SPECS, UPSERT, entry("## Absent", "062"), after=spec)),
+            (SPECS, f"## Order\n\n{LOGIN_SPEC}\n{SEARCH_SPEC}\n",
+             delta("a", SPECS, UPSERT, entry("## Order", "062"), after=spec)),
         ):
             with self.subTest(path=path, anchor=change["anchor"]):
                 self.assert_conflict("anchor-missing", path, content, change)
@@ -1006,6 +1060,26 @@ class RelocationTests(KnowledgeCase):
             self.render(self.contents(), [], relocation=relocation)
 
         self.assertEqual(refused.exception.check, "archive-link-broken")
+
+    def test_two_identity_ledgers_are_refused_as_in_the_archive_step(self) -> None:
+        contents = self.contents()
+        contents[".ai/tasks/completed/task-003-other/state.md"] = contents[self.LEDGER]
+        with self.assertRaises(Refusal) as refused:
+            self.archived(contents, move_spec=True)
+        self.assertEqual(refused.exception.check, "identity-ledger-invalid")
+
+        with self.assertRaises(Refusal) as refused:
+            self.render(contents, [], relocation=self.relocation())
+
+        self.assertEqual(refused.exception.check, "identity-ledger-invalid")
+        self.assertEqual(self.render(contents, [], relocation=self.relocation(move_spec=False)).files,
+                         self.archived(contents, move_spec=False))
+
+    def test_a_link_file_that_is_not_utf_8_is_refused(self) -> None:
+        with self.assertRaises(Refusal) as refused:
+            self.render({".ai/README.md": b"\xff"}, [], relocation=self.relocation())
+
+        self.assertEqual(refused.exception.check, "input-unreadable")
 
     def test_files_that_are_already_archived_count_as_existing(self) -> None:
         contents = self.contents()

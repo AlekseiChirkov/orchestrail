@@ -1,7 +1,8 @@
 """Lossless, no-overwrite archival and exact task/journal location resolution."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 import errno
 import os
 from pathlib import Path
@@ -16,6 +17,9 @@ from finalization_outputs import integrity as outputs_integrity
 
 
 IDENTITY_LEDGER_HEADING = '### Exact Identity' + ' Match Ledger'
+# Current files whose links follow an archived task or specification.
+LINK_FILES = ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md',
+              '.ai/specs/00-remaining-scope-index.md', '.ai/README.md')
 PHASE_HANDOFF_SLUG = 'model-only-harnesses-and-rule-naming'
 PHASE_HANDOFF = (
     '- Phase 2 names, content splits, final semantics records, finalization-journal relocation and '
@@ -255,9 +259,13 @@ def section_nonempty(value: str, heading: str) -> bool:
 
 def identity_ledger_path(root: Path) -> str | None:
     directory = safe_path(root / '.ai/tasks/completed', root)
+    return identity_ledger((path.relative_to(root).as_posix(), safe_path(path, root).read_bytes())
+                           for path in sorted(directory.glob('*/state.md')))
+
+
+def identity_ledger(states: Iterable[tuple[str, bytes]]) -> str | None:
     heading = IDENTITY_LEDGER_HEADING.encode()
-    matches = [path.relative_to(root).as_posix() for path in sorted(directory.glob('*/state.md'))
-               if heading in safe_path(path, root).read_bytes().splitlines()]
+    matches = [relative for relative, content in states if heading in content.splitlines()]
     require(len(matches) <= 1, 'identity-ledger-invalid', 'Several completed tasks contain the identity ledger')
     return matches[0] if matches else None
 
@@ -289,14 +297,54 @@ def relocate_identity_ledger(content: str, source: str, destination: str) -> str
     return ''.join(lines)
 
 
+@dataclass(frozen=True)
+class Relocation:
+    """The recorded move of a task and its specification, for files that are given as contents.
+
+    Paths are relative to the repository. The specification stays in place when both of its paths
+    are equal. `existing` names the files that links may lead to, at their old or new location.
+    """
+
+    task_source: str
+    task_destination: str
+    spec_source: str
+    spec_destination: str
+    existing: frozenset[str]
+
+    def relocate(self, files: Mapping[str, bytes]) -> dict[str, bytes]:
+        """Return the files with the links that the archive step writes. This reads nothing from disk."""
+        root = Path('/repository')
+        moves = [root / path for path in (self.task_source, self.task_destination,
+                                          self.spec_source, self.spec_destination)]
+        known = {root / path for path in self.existing}
+        known |= {parent for path in known for parent in path.parents}
+        ledger = None
+        if self.spec_source != self.spec_destination:
+            ledger = identity_ledger((path, content) for path, content in files.items()
+                                     if re.fullmatch(r'\.ai/tasks/completed/[^/]+/state\.md', path))
+        result = dict(files)
+        for relative in files:
+            if relative not in LINK_FILES and relative != ledger:
+                continue
+            try:
+                value = files[relative].decode()
+            except UnicodeDecodeError as error:
+                raise Refusal('input-unreadable', f'{relative} is not UTF-8: {error}') from error
+            if relative == ledger:
+                value = relocate_identity_ledger(value, self.spec_source, self.spec_destination)
+            else:
+                value = relocated_document(root / relative, root / relative, value, root, *moves,
+                                           current_index=True, exists=known.__contains__)
+            result[relative] = value.encode()
+        return result
+
+
 def pointer_plans(root: Path, journal: dict, task_destination: Path, spec_destination: Path, move_spec: bool) -> list[dict]:
     result: list[dict] = []
     original_task = Path(journal['task_original'])
     original_spec = Path(journal['spec_original'])
-    indexes = ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md',
-               '.ai/specs/00-remaining-scope-index.md', '.ai/README.md')
     ledger = identity_ledger_path(root) if move_spec else None
-    for relative in (*indexes, ledger) if ledger else indexes:
+    for relative in (*LINK_FILES, ledger) if ledger else LINK_FILES:
         path = safe_path(root / relative, root)
         if not path.exists():
             continue
@@ -403,8 +451,12 @@ def historical_source_url(repository: dict, root: Path, target: Path, revision: 
 def relocated_document(source: Path, destination: Path, value: str, root: Path,
                        task_source: Path, task_destination: Path, spec_source: Path,
                        spec_destination: Path, *, current_index: bool = False,
-                       source_repository: dict | None = None) -> str:
-    """Relocate Markdown destinations while preserving prose and protected history."""
+                       source_repository: dict | None = None,
+                       exists: Callable[[Path], bool] | None = None) -> str:
+    """Relocate Markdown destinations while preserving prose and protected history.
+
+    Link targets are looked up on disk, or only with `exists` when it is given.
+    """
     fence: str | None = None
     historical = False
     implementation_review = False
@@ -454,8 +506,10 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
             # A document kept in place is affected only by links whose target moves.
             if (current_index or source == destination) and not affected:
                 return match.group(0)
-            safe_path(old_target, root)
-            if old_target.exists() or mapped.exists():
+            if exists is None:
+                safe_path(old_target, root)
+            is_present = exists or Path.exists
+            if is_present(old_target) or is_present(mapped):
                 replacement = quote(os.path.relpath(mapped, destination.parent), safe='/._-~')
             else:
                 replacement = None
