@@ -733,7 +733,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
                         "delivery-knowledge"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
-        starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 360}
+        starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 600}
         for unit in definition["units"]:
             if not unit.get("provisional", False):
                 continue

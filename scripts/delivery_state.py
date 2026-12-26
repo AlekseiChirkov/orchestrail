@@ -31,10 +31,13 @@ ORIGIN = re.compile(
 )
 
 
-def git_bytes(root: Path, *arguments: str, timeout: float = 15, data: bytes | None = None) -> bytes:
-    """Read Git state without inherited Git overrides or a configured fsmonitor."""
+def git_bytes(root: Path, *arguments: str, timeout: float = 15, data: bytes | None = None,
+              index: Path | None = None) -> bytes:
+    """Read Git state without inherited Git overrides or a configured fsmonitor. A private index is optional."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment.update({"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    if index is not None:
+        environment["GIT_INDEX_FILE"] = str(index)
     try:
         result = subprocess.run(
             ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root),
@@ -586,14 +589,35 @@ def touches_specification(work: Work, record: dict[str, Any]) -> bool:
         same_specification(work.root, work.spec, other_root, name) for name in names if isinstance(name, str))
 
 
+def closure_branches(record: dict[str, Any]) -> set[str]:
+    """Return the branches of all closures of an open delivery, also those that do not exist yet."""
+    intent, attempts = record.get("intent"), record.get("closure_attempts")
+    if not isinstance(intent, dict):
+        return set()
+    rows = [intent.get("publication"), *(attempts if isinstance(attempts, list) else [])]
+    return {row["branch"] for row in rows if isinstance(row, dict) and isinstance(row.get("branch"), str)}
+
+
+def reserved_branches(common_dir: Path, own_key: str) -> set[str]:
+    """Return the closure branches of the other open deliveries. An unreadable record names none."""
+    branches: set[str] = set()
+    for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
+        try:
+            record = load_filed_record(path)
+        except Blocked:
+            continue
+        if path.name != f"{own_key}.json" and "abandonment" not in record:
+            branches |= closure_branches(record)
+    return branches
+
+
 def touches_publication(work: Work, record: dict[str, Any]) -> bool:
-    """Compare a request with the pending effects and the reserved closure branch of another delivery."""
+    """Compare a request with the pending effects and the closure branches of another delivery."""
     effects = record.get("pending_provider_effects") or {}
-    identity, intent = record["identity"], record.get("intent")
+    identity = record["identity"]
     if identity.get("origin") != work.origin:
         return False
-    reserved = intent.get("publication") if isinstance(intent, dict) else None
-    if work.branch is not None and isinstance(reserved, dict) and reserved.get("branch") == work.branch:
+    if work.branch in closure_branches(record):
         return True
     if not effects:
         return False
@@ -610,7 +634,7 @@ def overlap(common_dir: Path, work: Work) -> str | None:
     """Name the record of another delivery that stops this work, or return None.
 
     An unresolved delivery stops sessions for its specification and in its checkout, requests for
-    the pull request or branch of its pending effect or for the closure branch it reserved, and
+    the pull request or branch of its pending effect or for a branch of its closures, and
     merges into the base of its pending merge. A specification belongs to one delivery, so any
     other record of it stops a delivery.
     An unreadable record can hide each of these, so it stops new deliveries and merges.
@@ -732,8 +756,10 @@ def lookup_delivery(
         raise Blocked("delivery binding has a different target or origin")
     if identity.get("repository_id") != repository_id:
         raise Blocked("delivery binding has a different authoritative repository ID")
-    current, _ = specification(root, current_path)
-    check_spec(current)
+    if value["stage"] != "closure" or len(value.get("closure_attempts", [])) < 2:
+        current, _ = specification(root, current_path)
+        check_spec(current)
+    # Otherwise the files are in the first closure commit, and the branch of a later closure may lack them.
     binding = Binding(
         root, common_dir, configured_origin, identity["spec"], base,
         value["starting_tip"], value["original_digest"], value["original_blob"], repository_id,

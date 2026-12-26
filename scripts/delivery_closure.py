@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import os
 from pathlib import Path, PurePosixPath
 import re
+from tempfile import TemporaryDirectory
 from typing import Any
 
-from delivery_git import commit_tree
+from delivery_git import Tree, changes_between, commit_tree
+from delivery_knowledge import OPERATIONS, Rendering, parse_deltas, parse_replacements, preview, render
 from delivery_state import Blocked, dirty_paths, file_digest, git, git_bytes
-from finalization_archive import validate_journal
+from delivery_workspace import WorkspaceRefused
+from finalization_archive import LINK_FILES, Relocation, validate_journal
 from finalization_knowledge import KINDS, allowed
-from finalization_support import Refusal
+from finalization_support import Refusal, independent
 
 
 FileIdentity = tuple[str, str]
@@ -184,9 +188,11 @@ def closure_delta(root: Path, base: str, finish: dict[str, Any]) -> tuple[Change
                 raise Blocked("ambiguous finalization spec relocation")
             move(source, target, before, spec_plan[0] if spec_plan else before)
     semantic_then_mechanical: dict[str, tuple[str, str]] = {}
-    for row in [*finish.get("knowledge_changes", []), *archive.get("current_links", [])]:
+    changes, links = finish.get("knowledge_changes", []), archive.get("current_links", [])
+    for position, row in enumerate([*changes, *links]):
         path = relative(root, row["path"], knowledge=True)
-        if not any(allowed(path, kind) for kind in KINDS):
+        # The archive step chose the link files itself; the digests of its receipt are compared below.
+        if position < len(changes) and not any(allowed(path, kind) for kind in KINDS):
             raise Blocked(f"foreign closure knowledge path: {path}")
         before, after = row["before_sha256"], row["after_sha256"]
         if path in semantic_then_mechanical:
@@ -241,3 +247,139 @@ def verify_staged(root: Path, base: str, changes: tuple[Change, ...]) -> None:
             identity = (mode, blob)
         if identity != change.after:
             raise Blocked(f"staged closure identity differs at {change.path}")
+
+
+def recorded_changes(intent: dict[str, Any]) -> tuple[Change, ...]:
+    """Return the changes that a closure intent stores as JSON."""
+    return tuple(Change(row["path"], tuple(row["before"]) if row["before"] else None,
+                        tuple(row["after"]) if row["after"] else None) for row in intent["delta"])
+
+
+# A closure on a later base
+
+
+@dataclass(frozen=True)
+class Rebuilt:
+    """The closure on another tip of the base: its changes and tree, or the conflicts that prevent it."""
+
+    delta: tuple[Change, ...] = ()
+    tree: str = ""
+    conflicts: tuple[dict[str, str], ...] = ()
+    previews: tuple[dict[str, str], ...] = ()
+
+
+class FirstClosure:
+    """The committed first closure, the only source of the recorded changes and files of every later one."""
+
+    def __init__(self, root: Path, finish: dict[str, Any], parent: str, head: str) -> None:
+        self.root = root
+        self.before, self.after = commit_tree(root, parent), commit_tree(root, head)
+        resolution = finish["resolution"]
+        self.moves = tuple(relative(root, path) for path in (
+            resolution["original_task_path"], resolution["task_path"],
+            finish["spec_original"], resolution["spec_path"]))
+        links = finish.get("archive_intent", {}).get("current_links", [])
+        self.shared = {*OPERATIONS, *LINK_FILES, *(row["path"] for row in links)}
+        recorded = self.after.get(f"{self.moves[1]}/knowledge-deltas.json")
+        self.deltas = parse_deltas(self.content(recorded)) if recorded else ()
+        self.authors = {delta.source_step for delta in self.deltas}
+
+    def content(self, identity: FileIdentity) -> bytes:
+        return git_bytes(self.root, "cat-file", "blob", identity[1])
+
+    def shared_files(self, tree: Tree) -> dict[str, bytes]:
+        return {path: self.content(tree[path]) for path in sorted(self.shared) if path in tree}
+
+    def rendered(self, tree: Tree, replacements: list[dict[str, Any]]) -> Rendering:
+        """Render the shared files of a tree with the links that lead to the archived files."""
+        _, task, _, spec = self.moves
+        archived = {path for path in self.after if path.startswith(f"{task}/") or path == spec}
+        return render(self.shared_files(tree), self.deltas, parse_replacements(replacements, self.deltas),
+                      relocation=Relocation(*self.moves, frozenset({*tree, *archived})))
+
+    def previews(self, tree: Tree, replacements: list[dict[str, Any]]) -> tuple[dict[str, str], ...]:
+        """Show a reviewer the changed files as `render` compares them, which is before links are relocated."""
+        files = preview(self.shared_files(tree), self.deltas, parse_replacements(replacements, self.deltas)).files
+        return tuple({"path": path, "sha256": hashlib.sha256(files[path]).hexdigest(), "text": files[path].decode()}
+                     for path in sorted({delta.path for delta in self.deltas} & files.keys()))
+
+    def check_reviews(self, replacements: list[dict[str, Any]]) -> None:
+        for item in parse_replacements(replacements, self.deltas):
+            if not independent(item.observed_at, item.provenance, self.authors):
+                raise Refusal("knowledge-replacement-invalid", f"{item.id}: the review needs a past time and a "
+                                                               "reviewer who recorded none of the changes")
+
+    def check_rendering(self, replacements: list[dict[str, Any]]) -> None:
+        """Refuse a shared file with an edit that no recorded change contains, because a rebuild would lose it."""
+        files = self.rendered(self.before, replacements).files
+        edited = [path for path, content in files.items()
+                  if path not in self.after or self.content(self.after[path]) != content]
+        if edited:
+            raise Blocked(f"the first closure has changes that nobody recorded: {', '.join(edited)}")
+
+    def on(self, target: str, replacements: list[dict[str, Any]]) -> Rebuilt:
+        """Plan the closure on another tip. This writes only Git objects."""
+        live = commit_tree(self.root, target)
+        owned = [(path, after) for path, after in changes_between(self.before, self.after) if path not in self.shared]
+        changed = [path for path, _ in owned if live.get(path) != self.before.get(path)]
+        if changed:
+            raise Blocked(f"the base changed files that only this delivery may change: {', '.join(changed)}")
+        self.check_reviews(replacements)
+        rendering = self.rendered(live, replacements)
+        if rendering.conflicts:
+            return Rebuilt(conflicts=tuple(vars(conflict) for conflict in rendering.conflicts),
+                           previews=self.previews(live, replacements))
+        tree = dict(live)
+        for path, after in owned:
+            if after is None:
+                del tree[path]
+            else:
+                tree[path] = after
+        for path, content in rendering.files.items():
+            blob = git_bytes(self.root, "hash-object", "-w", "--no-filters", "--stdin", data=content)
+            tree[path] = (live[path][0], blob.decode().strip())
+        delta = tuple(Change(path, live.get(path), after) for path, after in changes_between(live, tree))
+        return Rebuilt(delta, store_tree(self.root, target, delta))
+
+
+def store_tree(root: Path, base: str, delta: tuple[Change, ...]) -> str:
+    """Store the tree of a commit with these changes through a private index. No checkout changes."""
+    absent = ("0", "0" * len(base))
+    rows = "".join(f"{' '.join(change.after or absent)}\t{change.path}\0" for change in delta)
+    with TemporaryDirectory() as directory:
+        index = Path(directory) / "index"
+        git_bytes(root, "read-tree", base, index=index)
+        git_bytes(root, "update-index", "-z", "--index-info", index=index, data=os.fsencode(rows))
+        return git_bytes(root, "write-tree", index=index).decode().strip()
+
+
+def check_review(review: Any, tree: str, authors: set[str]) -> None:
+    """Accept only a passed review of exactly this tree by somebody who recorded none of its changes."""
+    fields = {"observed_at", "provenance", "subject", "result"}
+    if (not isinstance(review, dict) or set(review) != fields
+            or not all(isinstance(value, str) for value in review.values())):
+        raise Blocked(f"a closure review needs exactly the text fields {', '.join(sorted(fields))}")
+    if review["subject"] != tree:
+        raise Blocked(f"the closure review does not cover the expected tree {tree}")
+    if review["result"] != "pass" or not independent(review["observed_at"], review["provenance"], authors):
+        raise Blocked("the closure review needs the result pass, a past time and a reviewer who recorded none of "
+                      "the changes")
+
+
+def leftover_paths(root: Path, trees: dict[str, str]) -> list[str]:
+    """Return the changed files of an uncommitted closure, whose tree belongs to the current branch.
+
+    A file with other contents is refused, because clearing the checkout would lose them.
+    """
+    changed = list(filter(None, git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                                    "--name-only", "-z", "HEAD").split("\0")))
+    head, branch = git(root, "rev-parse", "HEAD"), git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    committed, expected = commit_tree(root, head), commit_tree(root, trees.get(branch, head))
+    foreign = []
+    for path in changed:
+        current = git(root, "hash-object", "--no-filters", "--", path) if (root / path).is_file() else None
+        if current not in [files[path][1] if path in files else None for files in (committed, expected)]:
+            foreign.append(path)
+    if foreign:
+        raise Blocked(f"changes that are not part of the closure are in the checkout: {', '.join(foreign)}")
+    return changed

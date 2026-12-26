@@ -155,6 +155,26 @@ class ClosureTests(unittest.TestCase):
         delta = closure_delta(self.root, self.tip, self.report)
         self.assertLessEqual(set(paths), {change.path for change in delta})
 
+    def test_a_link_file_needs_the_digests_of_the_archive_receipt(self) -> None:
+        guide = self.root / ".ai/README.md"
+        guide.write_text("old link\n")
+        self.git("add", "--", ".ai/README.md")
+        self.git("commit", "-qm", "Add link file")
+        self.tip = self.git("rev-parse", "HEAD")
+        self.old.rename(self.new)
+        guide.write_text("new link\n")
+        row = {"path": ".ai/README.md", "before_sha256": self.digest("old link\n"),
+               "after_sha256": self.digest("new link\n")}
+        refused = {
+            "another origin": {"archive_intent": {"current_links": [{**row, "before_sha256": "0" * 64}]}},
+            "another result": {"archive_intent": {"current_links": [{**row, "after_sha256": "0" * 64}]}},
+            "no receipt": {"archive_intent": {"current_links": []}},
+            "a knowledge change": {"knowledge_changes": [row]},
+        }
+        for label, evidence in refused.items():
+            with self.subTest(evidence=label), self.assertRaisesRegex(Blocked, r"\.ai/README\.md"):
+                closure_delta(self.root, self.tip, {**self.report, **evidence})
+
     def test_foreign_tracked_edit_blocks(self) -> None:
         self.old.rename(self.new)
         (self.root / "foreign").write_text("foreign change\n")

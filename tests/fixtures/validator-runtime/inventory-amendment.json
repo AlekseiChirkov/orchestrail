@@ -1780,7 +1780,7 @@
             },
             {
               "path": "scripts/delivery_state.py",
-              "sha256": "135138189e1f379b1464e85f9114ffb9e2e4bdc4a475069da047e7c7eb5ee7ed",
+              "sha256": "127994ed9bbf0c3ef6841918665c959f4a8bd1c3a9afdcfd074917445f3536b7",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -1820,7 +1820,7 @@
             },
             {
               "path": "scripts/finalization_support.py",
-              "sha256": "ef29ff068307ac18921c5e85ebcfb3609fb8d88307eb71fc1224878e49eedaa2",
+              "sha256": "2076e2bb042dfe627b43c75a50738bcdf4d68aa80231c180a6ef144ce8ce444c",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2254,7 +2254,7 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 527,
+                "line": 530,
                 "line_sha256": "e02d633c3d89259045d35d50084bc629b3f7915eb960fc4a43fe3bd6bcdf5214"
               },
               {
@@ -2304,12 +2304,12 @@
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 242,
+                "line": 248,
                 "line_sha256": "44348a444e457996104bec9281a5378d9bbe65604eb2c2b5a9374005a7415007"
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 259,
+                "line": 265,
                 "line_sha256": "2341805f31cbd3e205d06e03ef094f6017d6fc0bc54e2a69b8b9a97b6c233098"
               },
               {
@@ -2639,7 +2639,7 @@
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 263,
+                "line": 269,
                 "line_sha256": "1bf6efa7d31c413d302dc68e9cbfda34be70f00d28edc6dc0277ce914f1eaabd"
               }
             ],
@@ -2651,22 +2651,22 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 266,
+                "line": 269,
                 "line_sha256": "849fdaee146725943f4319a455d131e00caf02f65bd9985502929d1a40b2a2aa"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 363,
+                "line": 366,
                 "line_sha256": "5fb1b9cf1aca8b5820fd00a8dafe610354a5dacbadca2822724dd8f59ef29c3f"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 817,
+                "line": 843,
                 "line_sha256": "996f21779965876742249cc388e7ea82e90daacc497498a341d43bf4353060b7"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 1032,
+                "line": 1058,
                 "line_sha256": "06d88eb74cc7f7bc25fe6e3eb3c7ddd78761ca71fbfc39b1ca3ef10f06f349a6"
               },
               {
@@ -2828,7 +2828,7 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 36,
+                "line": 37,
                 "line_sha256": "ed4659264d6a2cec6237f027726e695a68a551df6c5db5c092a85f8009c2392f"
               },
               {
@@ -3033,12 +3033,12 @@
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 229,
+                "line": 235,
                 "line_sha256": "af2bca02bbfea85fa187a4f7a028e75f75c7e6d5c32e29ebd4be13232a8ea457"
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 231,
+                "line": 237,
                 "line_sha256": "afe31a9844d719619bd862331243229117608e4f4fad3306658a8821c5c0324e"
               },
               {
@@ -3401,11 +3401,11 @@
               {
                 "path": "scripts/delivery_state.py",
                 "line": 34,
-                "line_sha256": "adcae1027f057e43f7f5c00a65df324d82e04c7a6893f37b19c410276ce0b2f4"
+                "line_sha256": "6f9066c3fba266d58657025eafe7fcfad680f60c1d7c354c79297394b3130f3d"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 42,
+                "line": 45,
                 "line_sha256": "1a172ee77c751f4407908f4b00be9bfc9fc4d15a365688c03d8e2188cd4e6057"
               },
               {
@@ -3535,22 +3535,22 @@
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 131,
+                "line": 137,
                 "line_sha256": "f7d6d5d7f494fe875c07fa2c9b7665f1b718e945620a304c09100175719098e3"
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 202,
+                "line": 208,
                 "line_sha256": "f54e1bbd810ca9c8715d98194323aa9856b61838821af93d4ee6d9764aa4074d"
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 216,
+                "line": 222,
                 "line_sha256": "f54e1bbd810ca9c8715d98194323aa9856b61838821af93d4ee6d9764aa4074d"
               },
               {
                 "path": "scripts/finalization_support.py",
-                "line": 232,
+                "line": 238,
                 "line_sha256": "e7816e1b5c1b5720878305ee62d37628ecd0cbda2d9c9a8e0de67d8d887f1a05"
               },
               {

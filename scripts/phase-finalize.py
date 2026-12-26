@@ -41,6 +41,10 @@ is not completion. record rechecks each actual ref/checkout postcondition; comma
 exit codes or caller success flags never establish cleanup. Surviving remote refs
 remain incomplete. Local branch -d refusal MUST preserve that branch; never use -D.
 
+After completion in a spec worktree, inspect and finish also answer while another branch that contains
+the pinned integration tip is checked out, such as the branch of the closure. They read the complete
+journal, write nothing and return no actions. Every other command still needs the home branch.
+
 Relocation evidence applies to one pinned historical relocation. Its regular UTF-8 JSON
 file (up to 1 MiB) contains exactly schema_version ("1"), journal_id, journal_sha256,
 task_old, task_new, spec_old, spec_new and evidence_commit, all strings. The two journal
@@ -321,7 +325,7 @@ from delivery_knowledge import OPERATIONS, Rendering, parse_deltas, parse_replac
 from finalization_attempts import observe_operations, record_attempt, receipt_is_newer
 from finalization_archive import (LINK_FILES, PinnedTree, PlannedCheckout, Relocation, apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
                                   naming, pointer_plans, resolve, snapshot, spec_eligible)
-from finalization_evidence import assess, commit, evidence_file, git, pre_review, process, remote_refs
+from finalization_evidence import ancestor, assess, commit, evidence_file, git, pre_review, process, remote_refs
 import finalization_record
 from finalization_history import inspect_completed_phase
 from finalization_recovery import check_verified, prepare_recovery, recovery_plan
@@ -330,7 +334,7 @@ from finalization_knowledge import (capture as capture_knowledge, capture_indexe
                                     require_rendered, validate_inventory)
 from finalization_relocation import inspect_relocation, matches_alias
 from finalization_support import (Refusal, atomic_write, dated, digest, encoded, expect_revision,
-                                  edit_current_state, fault, field, locked, manifest, normalized_state, now, read_json, require, safe_path, section, text)
+                                  edit_current_state, fault, field, independent, locked, manifest, normalized_state, now, read_json, require, safe_path, section, text)
 
 
 def plan_digest(document: dict) -> str:
@@ -603,9 +607,9 @@ def knowledge_previews(journal: dict, evidence: dict) -> dict:
 def render_knowledge(journal: dict, evidence: dict, path: Path, root: Path, task: Path, spec: Path) -> tuple[Rendering, list[str]]:
     """Write the shared files with the recorded changes that fit. Return the result and the hook receipts."""
     files, deltas, given, replacements = knowledge_input(journal, evidence)
-    authors = {delta.source_step.strip().casefold() for delta in deltas}
+    authors = {delta.source_step for delta in deltas}
     for item in replacements:
-        require(dated(item.observed_at) and item.provenance.strip().casefold() not in authors,
+        require(independent(item.observed_at, item.provenance, authors),
                 'knowledge-replacement-invalid',
                 f'{item.id}: the review needs a past time and a reviewer who recorded none of the changes')
     # The hook allows no planned deletion once tracked files differ.
@@ -841,6 +845,30 @@ def reconcile_knowledge_input(command: str, dry_run: bool, root: Path, task: Pat
                       lambda path, before, after: committed_progress_prepend(journal, path, before, after))
 
 
+def left_home(root: Path, journal: dict) -> bool:
+    """Tell whether a finished spec worktree is on another branch that contains the pinned tip."""
+    repository = journal['repositories'][0]
+    if not journal.get('complete') or 'checkout' not in repository:
+        return False
+    branch = git(root, 'symbolic-ref', '--quiet', '--short', 'HEAD', codes=(0, 1))
+    return bool(branch) and branch != repository['checkout']['branch'] \
+        and ancestor(root, repository['integration']['tip'], commit(root, 'HEAD') or '')
+
+
+def recorded_answer(args: argparse.Namespace, root: Path, task: Path, spec: Path, path: Path, journal: dict) -> dict:
+    """Answer from a complete journal after its closure left the home branch. This writes and plans nothing.
+
+    The shared files are not compared, because a closure on a later base holds another rendering of them.
+    """
+    integrity(root, task, spec, journal, indexes=False, current_knowledge=False)
+    status = 'ready'
+    if args.command == 'finish' and not args.dry_run:
+        require(args.authorize, 'authorization-required', 'An explicit invocation of /finalization for this task is required')
+        expect_revision(path, args.expected_revision)
+        status = 'complete'
+    return {**response(args.command, status, root, task, spec, path, {}, journal), 'actions': []}
+
+
 def execute(args: argparse.Namespace) -> dict:
     root = safe_path(Path(args.root))
     require(root.is_dir(), 'root-invalid', 'Explicit project root does not exist')
@@ -896,6 +924,8 @@ def execute(args: argparse.Namespace) -> dict:
             if path.read_bytes() != data:
                 atomic_write(path, data, root, journal=True)
             return response(args.command, 'recorded', root, task, spec, path, {}, journal)
+    if prior and args.command in {'inspect', 'finish'} and left_home(root, prior):
+        return recorded_answer(args, root, task, spec, path, prior)
     if prior:
         observations = index_observations(prior, git)
         reconcile_knowledge_input(args.command, args.dry_run, root, task, spec, prior, evidence, observations)

@@ -551,7 +551,52 @@ class FirstClosure(ClosureFixture):
         self.assertEqual(home, self.git(self.worktree, "rev-parse", FIRST.home))
 
 
-class OvertakenClosure(ClosureFixture):
+    def test_the_steps_of_the_first_closure_are_named(self) -> None:
+        session = self.session()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        paths = [row["path"] for row in session.ask("begin-closure", target_tip=pinned)]
+        session.ask("reserve-closure-branch", branch=FIRST.closure, target_tip=pinned)
+
+        def step() -> str:
+            answer = session.ask("closure-step")
+            self.assertEqual((FIRST.closure, pinned, paths, None),
+                             tuple(answer[name] for name in ("branch", "parent", "paths", "number")))
+            return answer["step"]
+
+        self.assertEqual("create", step())
+        self.run_command("git", "switch", "-q", "-c", FIRST.closure)
+        self.assertEqual("write", step())
+        self.run_command("git", "add", "--", *paths)
+        self.assertEqual("commit", step())
+        self.run_command("git", "commit", "-q", "-m", "docs: archive the delivery")
+        self.assertEqual("record", step())
+        self.do_record(session, {"branch": FIRST.closure})
+        self.assertEqual("publish", step())
+
+    def test_only_reading_finalization_commands_answer_on_the_closure_branch(self) -> None:
+        self.commit_first(self.session())
+        self.git(self.project, "remote", "set-url", "origin", str(self.origin))
+        self.evidence_file()
+        inspected = self.succeed("ready", self.call("inspect"))
+        self.assertEqual([], inspected["actions"])
+        self.assert_guarded()
+        journal, = (self.worktree / ".ai/context/finalization").glob("*/journal.json")
+        before = journal.read_bytes()
+        for command in ("prepare", "record", "render", "knowledge", "archive"):
+            with self.subTest(command=command):
+                self.blocked(self.checkpoint(command, inspected), "checkout-unowned")
+        for revision in ("HEAD", f"{inspected['repositories'][0]['integration']['tip']}^"):
+            with self.subTest(checkout=revision):
+                self.git(self.worktree, "switch", "-q", "--detach", revision)
+                self.assertEqual("blocked", self.call("inspect")["status"])
+        self.git(self.worktree, "switch", "-q", FIRST.closure)
+        document = json.loads(before)
+        document["complete"] = False
+        journal.write_text(json.dumps(document))
+        self.blocked(self.call("inspect"), "checkout-unowned")
+
+
+class OvertakenFixture(ClosureFixture):
     """An open closure pull request, after another run closed its specification on the base."""
 
     stage = "overtaken"
@@ -594,6 +639,10 @@ class OvertakenClosure(ClosureFixture):
         self.assertEqual((FIRST.closure, first), (attempts[0]["branch"], attempts[0]["head"]))
         for attempt in attempts:
             self.assertEqual(attempt["head"], self.git(self.origin, "rev-parse", f"refs/heads/{attempt['branch']}"))
+
+
+class OvertakenClosure(OvertakenFixture):
+    """The rebuild of an overtaken closure and its interruptions."""
 
     def interrupted(self, step: str, *, answered: bool = True) -> None:
         """Kill the session after a step, or when it cannot learn its result, and continue in a new one."""
@@ -789,6 +838,170 @@ class OvertakenClosure(ClosureFixture):
         self.assert_closed()
 
 
+class ChangedClosure(OvertakenFixture):
+    """An overtaken closure that is disturbed again before its pull request is merged."""
+
+    def advance(self, text: str = "Another round") -> str:
+        """Let the base change a file of the closure again."""
+        return self.move_base({PROGRESS: self.live_text(PROGRESS) + f"\n- **{text}.** Done.\n"})
+
+    def do_clear(self, session: Session, step: dict[str, Any]) -> None:
+        self.run_command("git", "restore", "--source=HEAD", "--staged", "--worktree", "--", *step["paths"])
+
+    def assert_replaced(self, session: Session, head: str | None) -> None:
+        """The second closure was replaced before it had a pull request, and the third one is merged."""
+        self.follow(session)
+        attempts = self.assert_attempts(("superseded", 10), ("superseded", None), ("published", 11))
+        self.assertEqual(head, attempts[1]["head"])
+        self.assertNotEqual(attempts[1]["review"], attempts[2]["review"])
+        self.assertEqual(attempts[2]["tree"], attempts[2]["review"]["subject"])
+        self.assertEqual("- **Another round.** Done.", self.texts(self.live(), PROGRESS)[-1])
+        self.assert_archived(self.live(), FIRST)
+
+    def replaced_after(self, step: str) -> None:
+        session = self.session()
+        self.follow(session, after=step)
+        self.advance()
+        self.assertEqual("rebuild", session.ask("closure-step")["step"])
+        self.assert_replaced(session, None)
+
+    def test_a_closure_without_files_is_replaced_when_the_base_moves_again(self) -> None:
+        self.replaced_after("create")
+
+    def test_a_reviewed_closure_is_replaced_when_the_base_moves_again(self) -> None:
+        self.replaced_after("review")
+
+    def test_the_commit_of_a_replaced_closure_is_recorded(self) -> None:
+        """The later cleanup accepts an unmerged branch only by the recorded head of its closure."""
+        session = self.session()
+        step = self.follow(session, after="commit")
+        head = self.git(self.worktree, "rev-parse", f"refs/heads/{step['branch']}")
+        self.advance()
+        self.assert_replaced(session, head)
+
+    def test_the_files_of_an_older_planned_closure_are_cleared(self) -> None:
+        session = self.session()
+        self.follow(session, after="write")
+        for text in ("First round", "Another round"):
+            self.advance(text)
+            session.ask("rebuild-closure", target_tip=self.live())
+        self.follow(session)
+        self.assert_attempts(("superseded", 10), ("superseded", None), ("superseded", None), ("published", 11))
+        self.assertEqual("", self.git(self.worktree, "status", "--porcelain"))
+
+    def test_a_foreign_change_is_not_cleared(self) -> None:
+        session = self.session()
+        self.follow(session, after="write")
+        self.advance()
+        session.ask("rebuild-closure", target_tip=self.live())
+        path = self.worktree / PROGRESS
+        rendered = path.read_text()
+        path.write_text(rendered + "\n- A note of a person.\n")
+        self.refused(session, "closure-step", PROGRESS)
+        path.write_text(rendered)
+        self.assertEqual("clear", session.ask("closure-step")["step"])
+
+    def test_a_pushed_closure_is_recorded_before_it_is_replaced(self) -> None:
+        """Its pull request may exist although the answer was lost, and nobody would close it."""
+        session = self.session()
+        step = self.follow(session, before="publish")
+        self.do_publish(session, step, answered=False)
+        self.git(self.project, "fetch", "-q", str(self.origin), "+refs/heads/*:refs/remotes/origin/*")
+        self.advance()
+        self.refused(session, "rebuild-closure", step["branch"], target_tip=self.live())
+        self.assertEqual("publish", session.ask("closure-step")["step"])
+        reply = session.send("plan-closure", pull=asdict(self.hosted()[11]), target_tip=self.live())
+        self.assertFalse(reply["ok"], reply)
+        self.assertEqual(("published", 11), tuple(self.attempts()[-1][name] for name in ("state", "number")))
+        self.follow(session)
+        self.assert_attempts(("superseded", 10), ("superseded", 11), ("published", 12))
+        self.assertEqual(["closed", "closed", "merged"], [row.state for row in self.hosted().values()])
+
+    def merged_before(self, step: str) -> tuple[Session, Pull]:
+        """Let somebody merge the first pull request with both sides of its conflicts, and expect a stop."""
+        session = self.session()
+        self.follow(session, before=step)
+        self.git(self.author, "pull", "-q", "--ff-only", "origin", "main")
+        self.git(self.author, "fetch", "-q", str(self.project), FIRST.closure)
+        self.git(self.author, "merge", "-q", "--no-ff", "-X", "ours", "-m", "Merge pull request #10", "FETCH_HEAD")
+        self.git(self.author, "push", "-q", "origin", "main")
+        merged = self.host(replace(self.hosted()[10], state="merged", merge_commit=self.fetch(), merged_at=MERGED_AT))
+        self.refused(session, "closure-step", "#10", self.first)
+        self.refused(session, "rebuild-closure", "#10", target_tip=self.live())
+        return session, merged
+
+    def test_a_pushed_commit_is_recorded_before_it_is_replaced(self) -> None:
+        session = self.session()
+        step = self.follow(session, after="commit")
+        self.run_command("git", "push", "-q", "origin", step["branch"])
+        self.git(self.project, "fetch", "-q", str(self.origin), "+refs/heads/*:refs/remotes/origin/*")
+        self.advance()
+        self.assertEqual("record", session.ask("closure-step")["step"])
+        self.follow(session, after="record")
+        self.assertEqual("publish", session.ask("closure-step")["step"])
+
+    def test_a_merged_earlier_closure_is_not_rebuilt(self) -> None:
+        self.merged_before("rebuild")
+
+    def test_a_merged_earlier_closure_is_not_recorded_as_closed_or_merged_twice(self) -> None:
+        session, merged = self.merged_before("close")
+        self.refused(session, "accept-superseded-closure", "#10", "merged", pull=asdict(merged))
+        session.ask("acquire-integration")
+        self.assertFalse(self.request(session, self.hosted()[11])["ok"])
+        self.assertEqual("open", self.hosted()[11].state)
+
+    def test_a_used_branch_of_a_planned_closure_stops_the_run(self) -> None:
+        session = self.session()
+        step = self.follow(session, before="create")
+        self.git(self.project, "branch", "--no-track", step["branch"], self.first)
+        self.refused(session, "closure-step", step["branch"], self.first)
+
+    def test_a_used_branch_name_is_skipped(self) -> None:
+        self.git(self.project, "branch", "--no-track", f"{FIRST.closure}-2", self.first)
+        self.git(self.project, "update-ref", f"refs/remotes/origin/{FIRST.closure}-3", self.first)
+        planned = self.session().ask("rebuild-closure", target_tip=self.live())
+        self.assertEqual(f"{FIRST.closure}-4", planned["branch"])
+
+    def test_a_rebuild_frees_the_integration_lock_for_its_review(self) -> None:
+        session = self.session()
+        session.ask("acquire-integration")
+        self.assertIn("integration", [row["type"] for row in held_locks(self.common)])
+        session.ask("rebuild-closure", target_tip=self.live())
+        self.assertNotIn("integration", [row["type"] for row in held_locks(self.common)])
+
+    def test_refused_and_repeated_rebuilds_are_not_counted(self) -> None:
+        session = self.session()
+        for _ in range(4):
+            self.refused(session, "rebuild-closure", target_tip=self.first)
+        for number in range(1, 4):
+            session.ask("rebuild-closure", target_tip=self.live())
+            session.ask("rebuild-closure", target_tip=self.live())
+            self.advance(f"Round {number}")
+        self.refused(session, "rebuild-closure", code="base-moving", target_tip=self.live())
+        self.assertEqual(4, len(self.attempts()))
+
+    def test_an_invalid_replacement_keeps_the_session_open(self) -> None:
+        session = self.session()
+        self.refused(session, "rebuild-closure", code="knowledge-replacement-invalid", target_tip=self.live(),
+                     replacements=[{"id": "decision"}])
+        self.assertEqual("rebuild", session.ask("closure-step")["step"])
+
+    def test_a_resume_needs_no_file_of_an_unwritten_closure(self) -> None:
+        session = self.session()
+        self.follow(session, after="create")
+        session.kill()
+        (self.worktree / FIRST.spec).unlink()
+        self.follow(self.session())
+        self.assert_closed()
+
+    def test_a_delivery_without_a_managed_worktree_is_rebuilt(self) -> None:
+        record = self.record()
+        record.pop("workspace", None)
+        self.record_file().write_text(json.dumps(record))
+        self.follow(self.session())
+        self.assert_closed()
+
+
 class TwoSpecifications(ClosureFixture):
     """Two deliveries that wait for their closure on one pinned tip."""
 
@@ -829,6 +1042,30 @@ class TwoSpecifications(ClosureFixture):
         for branch in (planned["branch"], FIRST.closure):
             self.refused(session, "reserve-closure-branch", branch=branch, target_tip=pinned)
         session.ask("reserve-closure-branch", branch=SECOND.closure, target_tip=pinned)
+
+    def test_the_branch_of_a_replaced_plan_stays_reserved(self) -> None:
+        """No ref and no current intent names it, but the record still does."""
+        holder = self.session()
+        self.commit_first(holder)
+        planned = holder.ask("rebuild-closure", target_tip=self.other_run())
+        later = holder.ask("rebuild-closure", target_tip=self.move_base({PROGRESS: self.live_text(PROGRESS) + "\nMore.\n"}))
+        self.assertNotEqual(planned["branch"], later["branch"])
+        self.select(SECOND)
+        session = self.session()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        session.ask("begin-closure", target_tip=pinned)
+        self.refused(session, "reserve-closure-branch", branch=planned["branch"], target_tip=pinned)
+
+    def test_a_rebuild_skips_a_branch_that_another_delivery_reserved(self) -> None:
+        holder = self.session()
+        self.commit_first(holder)
+        self.select(SECOND)
+        session = self.session()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        session.ask("begin-closure", target_tip=pinned)
+        session.ask("reserve-closure-branch", branch=f"{FIRST.closure}-2", target_tip=pinned)
+        planned = holder.ask("rebuild-closure", target_tip=self.other_run())
+        self.assertEqual(f"{FIRST.closure}-3", planned["branch"])
 
 
 if __name__ == "__main__":

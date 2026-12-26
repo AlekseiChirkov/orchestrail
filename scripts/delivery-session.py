@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from delivery_closure import Change, verify_staged
+from delivery_closure import recorded_changes, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
 from delivery_locks import LockRefused, held_locks
@@ -23,6 +23,7 @@ from delivery_state import (
 from delivery_workspace import (
     WorkspaceRefused, prepare_delivery, provision, record_setup, refuse_unfinished, require_setup,
 )
+from finalization_support import Refusal
 
 RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
 
@@ -136,13 +137,19 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
             return controller.reserve_closure_branch(request["branch"], request["target_tip"])
         case "verify-staged-closure":
             intent = controller.closure_intent()
-            changes = tuple(Change(row["path"], tuple(row["before"]) if row["before"] else None,
-                                   tuple(row["after"]) if row["after"] else None) for row in intent["delta"])
-            return verify_staged(controller.binding.root, intent["publication"]["parent"], changes)
+            return verify_staged(controller.binding.root, intent["publication"]["parent"], recorded_changes(intent))
         case "accept-closure-commit":
             return controller.accept_closure_commit(request["branch"], request["head"])
         case "plan-closure":
             return asdict(controller.plan_closure(Pull(**request["pull"]), request["target_tip"]))
+        case "closure-step":
+            return controller.closure_step()
+        case "rebuild-closure":
+            return controller.rebuild_closure(request["target_tip"], request.get("replacements"))
+        case "accept-closure-review":
+            return controller.accept_closure_review(request["review"])
+        case "accept-superseded-closure":
+            return controller.accept_superseded_closure(Pull(**request["pull"]))
         case _:
             raise Blocked("unrecognized delivery session operation")
 
@@ -157,6 +164,8 @@ def refuse(error: Exception) -> int:
         reply(ok=False, error=str(error), code=error.code, holder=error.holder)
     elif isinstance(error, WorkspaceRefused):
         reply(ok=False, error=str(error), code=error.code)
+    elif isinstance(error, Refusal):
+        reply(ok=False, error=f"{error.check}: {error.reason}", code=error.check)
     else:
         reply(ok=False, error=str(error))
     return 1
@@ -252,7 +261,7 @@ def serve(controller: Checkpoints | None, root: Path, writer: SessionLease) -> N
             else:
                 result = dispatch(controller, request)
             reply(ok=True, result=result)
-        except Blocked as error:
+        except (Blocked, Refusal) as error:
             refuse(error)
         except (TypeError, ValueError, KeyError, RecursionError):
             reply(ok=False, error="invalid delivery session request")

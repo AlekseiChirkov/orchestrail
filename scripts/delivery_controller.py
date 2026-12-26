@@ -16,7 +16,8 @@ import sys
 from time import monotonic, time
 from typing import Any
 
-from delivery_closure import Change, accepted_finish, closure_delta
+from delivery_closure import Change, FirstClosure, accepted_finish, check_review, closure_delta, leftover_paths
+from delivery_closure import recorded_changes, verify_staged
 import testing_candidate
 from testing_policy import verify as verify_testing_policy
 from delivery_git import (
@@ -28,9 +29,10 @@ from delivery_numbers import refuse_collisions
 from delivery_state import (
     RECORD_LIMIT, STARTING_STAGES, Binding, Blocked, Lease, OID, Work, active_delivery_task, bind,
     check_authorization, check_starting_tip, file_digest, git, load_record, overlap, refuse_credentials,
-    refuse_overlap, reviewed_draft, spec_selector, specification, unresolved_deliveries, upstream_tip,
+    refuse_overlap, reserved_branches, reviewed_draft, spec_selector, specification, unresolved_deliveries,
+    upstream_tip,
 )
-from delivery_workspace import WorkspaceRefused
+from delivery_workspace import WorkspaceRefused, timestamp
 
 
 OperationKey = tuple[str, str, int, str, str]
@@ -39,6 +41,7 @@ POLL_SECONDS = 15
 INTEGRATION_WAIT_SECONDS = 1200
 INTEGRATION_RETRY_SECONDS = 5
 MOVED_CHECKS = 3
+REBUILDS = 3
 MERGING_STAGES = ("integration", "closure")
 
 
@@ -67,6 +70,8 @@ class Checkpoints:
         self.candidate_tips: set[str] = set()
         # The candidate checks that this invocation started; the record tells which of them are open.
         self.candidate_runs: set[str] = set()
+        # The closures that this invocation planned again after the base moved.
+        self.rebuilds = 0
 
     def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
         self.draft_policy_tip = None
@@ -547,6 +552,206 @@ class Checkpoints:
             raise Blocked("closure publication has no accepted delta")
         return intent
 
+    # The closures of a delivery: the first one, and one more for each time the base moved over its paths
+
+    @staticmethod
+    def attempt(publication: dict[str, Any], replacements: list[dict[str, Any]]) -> dict[str, Any]:
+        return {**{name: publication[name] for name in ("branch", "parent", "tree")}, "head": None, "number": None,
+                "state": "planned", "replacements": replacements, "review": None, "superseded_at": None}
+
+    def finalized_replacements(self) -> list[dict[str, Any]]:
+        final, = self.stage_evidence("finalization")
+        return final.get("knowledge_delta_replacements", [])
+
+    def closure_attempts(self) -> list[dict[str, Any]]:
+        """Return all closures in their order. An earlier version recorded only the intent of its one closure."""
+        record = self.lease.read()
+        intent = record["intent"]
+        if "closure_attempts" in record or "publication" not in intent:
+            return record.get("closure_attempts", [])
+        head, number = intent.get("head"), intent.get("merge", {}).get("number")
+        state = "published" if number else "committed" if head else "planned"
+        only = self.attempt(intent["publication"], self.finalized_replacements())
+        return [{**only, "head": head, "number": number, "state": state}]
+
+    def store_closure(self, intent: dict[str, Any], attempts: list[dict[str, Any]], **fields: Any) -> None:
+        self.lease.write({**self.lease.read(), "intent": intent, "closure_attempts": attempts, **fields})
+
+    def unclosed_attempts(self) -> list[dict[str, Any]]:
+        """Return the earlier closures whose pull requests are not known to be closed."""
+        return [attempt for attempt in self.closure_attempts()[:-1] if attempt["state"] == "published"]
+
+    @staticmethod
+    def needs_review(attempts: list[dict[str, Any]]) -> bool:
+        return len(attempts) > 1 and attempts[-1]["review"] is None
+
+    def first_closure(self, attempts: list[dict[str, Any]]) -> FirstClosure:
+        final, = self.stage_evidence("finalization")
+        return FirstClosure(self.binding.root, final, attempts[0]["parent"], attempts[0]["head"])
+
+    def branch_tip(self, attempt: dict[str, Any]) -> str:
+        """Return the tip of a planned closure branch, or nothing. Only its parent and its commit are expected."""
+        root, branch = self.binding.root, attempt["branch"]
+        tip = git(root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+        if tip and tip != attempt["parent"] and git(
+                root, "log", "-1", "--format=%P %T", tip) != f"{attempt['parent']} {attempt['tree']}":
+            raise Blocked(f"the closure branch {branch} is at {tip}, which is not the expected commit")
+        return tip
+
+    def closure_moved(self, intent: dict[str, Any], tip: str) -> bool:
+        """Tell whether the base changed a path of the current closure after its parent."""
+        root, parent = self.binding.root, intent["publication"]["parent"]
+        if not reaches(root, parent, tip):
+            raise Blocked(f"the base diverged: {tip} does not contain the parent {parent} of the closure")
+        drift = changes_between(commit_tree(root, parent), commit_tree(root, tip))
+        return paths_overlap((path for path, _ in drift), (row["path"] for row in intent["delta"]))
+
+    def refuse_merged_closure(self, attempts: list[dict[str, Any]], tip: str) -> None:
+        """Stop when somebody merged a closure without this delivery. Another one would publish it twice."""
+        for attempt in attempts:
+            if attempt["head"] and is_ancestor(self.binding.root, attempt["head"], tip):
+                name = f"pull request #{attempt['number']}" if attempt["number"] else f"branch {attempt['branch']}"
+                raise Blocked(f"the closure {name} with the commit {attempt['head']} is already merged; "
+                              "the owner has to check the result on the base")
+
+    def pushed_unrecorded(self, attempt: dict[str, Any]) -> bool:
+        """Tell whether a closure was pushed, so that a pull request can exist which the record does not name."""
+        return attempt["number"] is None and bool(
+            git(self.binding.root, "for-each-ref", f"refs/remotes/origin/{attempt['branch']}"))
+
+    def closure_step(self) -> dict[str, Any]:
+        """Compare branch, index and base with the record and name the first unfinished step. Nothing is written."""
+        intent, attempts = self.closure_intent(), self.closure_attempts()
+        if not attempts:
+            raise Blocked("reserve the closure branch first")
+        current, unclosed = attempts[-1], self.unclosed_attempts()
+        step, paths = self.next_step(intent, attempts), [row["path"] for row in intent["delta"]]
+        if step == "create" and len(attempts) > 1:
+            leftover = leftover_paths(self.binding.root, {row["branch"]: row["tree"] for row in attempts})
+            step, paths = ("clear", leftover) if leftover else (step, paths)
+        return {"step": step, "branch": current["branch"], "parent": current["parent"], "tree": current["tree"],
+                "paths": paths, "number": unclosed[0]["number"] if step == "close" else current["number"]}
+
+    def next_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> str:
+        current, live_tip = attempts[-1], upstream_tip(self.binding.root, self.binding.base)
+        if self.lease.read().get("pending_provider_effects") or "merged" in intent:
+            return "reconcile"
+        self.refuse_merged_closure(attempts, live_tip)
+        if self.pushed_unrecorded(current):
+            return "publish" if current["head"] else self.commit_step(intent, attempts)
+        if attempts[0]["head"] and self.closure_moved(intent, live_tip):
+            return "rebuild"
+        if current["state"] == "planned":
+            return self.commit_step(intent, attempts)
+        if "merge" not in intent:
+            return "publish"
+        return "close" if self.unclosed_attempts() else "merge"
+
+    def commit_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> str:
+        """Name the next step up to the recorded commit of the current closure."""
+        root, current = self.binding.root, attempts[-1]
+        tip, unreviewed = self.branch_tip(current), self.needs_review(attempts)
+        if not tip:
+            return "create"
+        if tip != current["parent"]:
+            return "review" if unreviewed else "record"
+        if git(root, "rev-parse", "--abbrev-ref", "HEAD") != current["branch"]:
+            return "write"
+        try:
+            verify_staged(root, current["parent"], recorded_changes(intent))
+        except Blocked:
+            return "write"
+        return "review" if unreviewed else "commit"
+
+    def rebuild_closure(self, target_tip: str, replacements: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Plan the closure again on the live base. Conflicts are returned and store nothing."""
+        intent, attempts = self.closure_intent(), self.closure_attempts()
+        record = self.lease.read()
+        if record.get("pending_provider_effects") or "merged" in intent:
+            raise Blocked("a pending provider effect must be reconciled before a rebuild")
+        if not attempts or attempts[0]["head"] is None:
+            raise Blocked("commit and record the first closure on the pinned tip before a rebuild")
+        if target_tip != upstream_tip(self.binding.root, self.binding.base):
+            raise Blocked(f"{target_tip} is not the fetched tip of the base")
+        self.refuse_merged_closure(attempts, target_tip)
+        last = attempts[-1]
+        chosen = last["replacements"] if replacements is None else replacements
+        repeated = len(attempts) > 1 and (last["parent"], last["replacements"]) == (target_tip, chosen)
+        if not repeated:
+            self.check_rebuild(intent, last, target_tip)
+        first = self.first_closure(attempts)
+        first.check_rendering(attempts[0]["replacements"])
+        rebuilt = first.on(target_tip, chosen)
+        if rebuilt.conflicts:
+            return {"status": "conflicts", "conflicts": rebuilt.conflicts, "previews": rebuilt.previews}
+        plan = {"branch": last["branch"] if repeated else self.free_branch(attempts),
+                "parent": target_tip, "tree": rebuilt.tree}
+        delta = [asdict(change) for change in rebuilt.delta]
+        if not repeated:
+            self.supersede(last)
+            publication = {**intent["publication"], **plan}
+            with self.exclusive_publication("publish", branch=plan["branch"]):
+                self.store_closure({"tip": target_tip, "delta": delta, "publication": publication},
+                                   [*attempts, self.attempt(publication, chosen)],
+                                   superseded_plans=[*record.get("superseded_plans", []), intent])
+            self.rebuilds += 1
+            self.leave_integration()  # The review of the new closure takes time.
+        return {"status": "planned", **plan, "delta": delta}
+
+    def check_rebuild(self, intent: dict[str, Any], last: dict[str, Any], target_tip: str) -> None:
+        """Require a reason for another closure, and stop when the base keeps moving."""
+        if self.pushed_unrecorded(last):
+            raise Blocked(f"the closure branch {last['branch']} was pushed; record its pull request first")
+        if not self.closure_moved(intent, target_tip):
+            raise Blocked("the base changed none of the closure paths")
+        if self.rebuilds >= REBUILDS:
+            self.leave_integration()
+            raise WorkspaceRefused("base-moving", f"the base moved over the closure paths after {REBUILDS} rebuilds")
+
+    def supersede(self, attempt: dict[str, Any]) -> None:
+        """End a closure without a pull request. The cleanup needs the head of its commit, also when the
+        session ended before the commit was recorded. A published one ends when its pull request is closed.
+        """
+        if attempt["number"] is not None:
+            return
+        if attempt["head"] is None:
+            tip = self.branch_tip(attempt)
+            attempt["head"] = None if tip in ("", attempt["parent"]) else tip
+        attempt.update(state="superseded", superseded_at=timestamp())
+
+    def free_branch(self, attempts: list[dict[str, Any]]) -> str:
+        """Number the next branch after the first one. Skip names of refs and of other open deliveries."""
+        first, number = attempts[0]["branch"], len(attempts) + 1
+        refs = git(self.binding.root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+        used = {ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/") for ref in refs.splitlines()}
+        used |= {attempt["branch"] for attempt in attempts}
+        used |= reserved_branches(self.binding.common_dir, self.binding.key)
+        while f"{first}-{number}" in used:
+            number += 1
+        return f"{first}-{number}"
+
+    def accept_closure_review(self, review: Any) -> None:
+        intent, attempts = self.closure_intent(), self.closure_attempts()
+        if len(attempts) < 2 or attempts[-1]["state"] != "planned":
+            raise Blocked("no rebuilt closure waits for a review")
+        check_review(review, attempts[-1]["tree"], self.first_closure(attempts).authors)
+        attempts[-1]["review"] = review
+        self.store_closure(intent, attempts)
+
+    def accept_superseded_closure(self, pull: Pull) -> None:
+        """Record that the pull request of an earlier closure is closed without a merge."""
+        intent, attempts = self.closure_intent(), self.closure_attempts()
+        waiting = [attempt for attempt in attempts[:-1] if attempt["state"] == "published"]
+        if not waiting or attempts[-1]["state"] != "published":
+            raise Blocked("no superseded closure pull request waits to be closed")
+        attempt = next((row for row in waiting if row["number"] == pull.number), waiting[0])
+        if (pull.repository, pull.number, pull.branch, pull.head, pull.state) != (
+                self.binding.origin, attempt["number"], attempt["branch"], attempt["head"], "closed"):
+            raise Blocked(f"the superseded closure pull request #{attempt['number']} is not shown as closed; "
+                          f"observed #{pull.number} {pull.state}")
+        attempt.update(state="superseded", superseded_at=timestamp())
+        self.store_closure(intent, attempts)
+
     def reserve_closure_branch(self, branch: str, live_tip: str) -> None:
         """Record the expected branch and tree before creating any closure ref."""
         intent = self.closure_intent()
@@ -563,6 +768,8 @@ class Checkpoints:
         if refs.intersection(names) or branch in {entry.pull.branch for entry in self.frozen_stack()}:
             raise Blocked("closure branch already exists or belongs to the delivery stack")
         accepted_tip = intent["tip"]
+        if "workspace" in self.lease.read() and live_tip != accepted_tip:
+            raise Blocked(f"the first closure of a spec worktree starts at the pinned tip {accepted_tip}")
         if not is_ancestor(root, accepted_tip, live_tip):
             raise Blocked("closure target advance is not a proven descendant")
         tree = commit_tree(root, live_tip)
@@ -578,7 +785,8 @@ class Checkpoints:
         publication = {"branch": branch, "base": self.binding.base, "repository": self.binding.origin,
                        "parent": live_tip, "tree": encoded_tree_id(tree, algorithm)}
         with self.exclusive_publication("publish", branch=branch):
-            self.lease.extend("closure", intent, {"publication": publication})
+            self.store_closure({**intent, "publication": publication},
+                               [self.attempt(publication, self.finalized_replacements())])
 
     def accept_closure_commit(self, branch: str, head: str) -> None:
         """Bind the verified local commit before publishing it or opening a pull request."""
@@ -594,17 +802,34 @@ class Checkpoints:
             if intent["head"] != head:
                 raise Blocked("closure commit already accepted at a different head")
             return
-        self.lease.extend("closure", intent, {"head": head})
+        attempts = self.closure_attempts()
+        if self.needs_review(attempts):
+            raise Blocked("a rebuilt closure needs an independent review of its tree before its commit is accepted")
+        attempts[-1].update(head=head, state="committed")
+        self.store_closure({**intent, "head": head}, attempts)
 
     def plan_closure(self, pull: Pull, live_tip: str) -> Merge:
         intent = self.closure_intent()
-        plan = self.verified_closure(intent, pull, live_tip)
+        self.check_closure_pull(intent, pull)
+        attempts = self.closure_attempts()
+        attempt = attempts[-1]
+        if attempt["number"] not in (None, pull.number):
+            raise Blocked(f"the closure already has the pull request #{attempt['number']}")
+        found = attempt["number"] is None and pull.state == "open"
+        if found:
+            attempt.update(number=pull.number, state="published")
+        try:
+            plan = self.verified_closure(intent, pull, live_tip)
+        except Blocked:
+            if found:
+                # The pull request exists, also when the base moved and no merge can be planned.
+                self.store_closure(intent, attempts)
+            raise
         merge = self.closure_merge(plan)
-        if "merge" in intent:
-            if intent["merge"] != merge:
-                raise Blocked("closure merge intent is unresolved or changed")
-        else:
-            self.lease.extend("closure", intent, {"merge": merge})
+        if "merge" not in intent:
+            self.store_closure({**intent, "merge": merge}, attempts)
+        elif intent["merge"] != merge:
+            raise Blocked("closure merge intent is unresolved or changed")
         return plan
 
     @staticmethod
@@ -612,8 +837,8 @@ class Checkpoints:
         return {"number": plan.entry.pull.number, "head": plan.entry.pull.head,
                 "tip": plan.target_tip, "tree": plan.tree}
 
-    def verified_closure(self, intent: dict[str, Any], pull: Pull, live_tip: str) -> Merge:
-        """Check a closure pull request against the reserved commit and plan its merge without a write."""
+    def check_closure_pull(self, intent: dict[str, Any], pull: Pull) -> None:
+        """Require the pull request of the reserved closure commit."""
         publication = intent.get("publication", {})
         if (pull.repository, pull.base, pull.branch, pull.head) != (
             publication.get("repository"), publication.get("base"), publication.get("branch"), intent.get("head"),
@@ -621,7 +846,11 @@ class Checkpoints:
             raise Blocked("closure PR differs from the reserved closure commit")
         if pull.number in {entry.pull.number for entry in self.frozen_stack()}:
             raise Blocked("closure PR reuses a stack PR")
-        base = publication["parent"]
+
+    def verified_closure(self, intent: dict[str, Any], pull: Pull, live_tip: str) -> Merge:
+        """Check a closure pull request against the reserved commit and plan its merge without a write."""
+        self.check_closure_pull(intent, pull)
+        base = intent["publication"]["parent"]
         entry, = freeze(self.binding.root, self.binding.origin, self.binding.base, [(pull, base)])
         parents = git(self.binding.root, "rev-list", "--parents", "-n", "1", pull.head).split()
         if parents != [pull.head, base]:
@@ -808,6 +1037,8 @@ class Checkpoints:
                             source_refs_needed=integration)
         if merging:
             self.check_merge_request(intent)
+        if intent["stage"] == "closure" and self.unclosed_attempts():
+            raise Blocked(f"close the superseded closure pull request #{self.unclosed_attempts()[0]['number']} first")
         github = {"repository_full_name": intent["repository"], "pr_number": intent["number"]}
         if intent["action"] == "retarget":
             github["base_branch"] = intent["target"]
