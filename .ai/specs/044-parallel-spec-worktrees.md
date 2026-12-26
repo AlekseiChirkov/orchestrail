@@ -324,6 +324,7 @@ review and recovery guarantee stays in force.
 | Finalization journal | Existing, extended | Optional per repository `checkout` (`{branch, ref}`), optional `knowledge_delta_replacements`. A journal without them keeps its current meaning. |
 | Finalization hook receipt | Existing version 1, new version 2 | Version 2 has the version 1 fields and `checkout`. Version 1 receipts keep their current checks. |
 | Scoped hook records | New location | `<git-common-dir>/orchestrail-{restack,composite,finalize}/<sha256 of worktree path>/<existing file name>`. Document formats change only as stated for the Finalization journal and receipt. |
+| Journal path command | New | `scripts/composite_run.py journal-path --kind <restack\|composite> --repo <checkout> --task <task directory>` prints `{"path": "<absolute path>"}` and creates nothing. An existing journal of the task keeps its place, also when it is damaged. A new journal is scoped when a `ready` workspace record names the checkout, and unscoped otherwise. Journals in both locations are refused with `journal-ambiguous`, a missing task directory with `journal-invalid`; a refusal exits with 2. |
 
 No existing record is migrated or rewritten.
 
