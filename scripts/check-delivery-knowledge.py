@@ -1408,6 +1408,58 @@ class AbsenceTests(KnowledgeCase):
                     self.assertEqual(result.files[path].decode(), content)
                     self.assertEqual(len(result.conflicts), 1)
 
+    def test_a_specification_that_names_another_one_is_not_taken_for_it(self) -> None:
+        for number in ("\\0610", "&#48;610", "<b>0610</b>", "\\0610 and more", "#0610", "No. 0610"):
+            row = f"| 16 | {number} | [062](062.md) | Planned |"
+            change = delta("a", SPECS, UPSERT, entry("## Order", "062"), row, "| 16 | [062](062.md) | — | Planned |")
+            content = SPECS_TEXT.replace(SEARCH_SPEC, row)
+            with self.subTest(number):
+                self.assert_unclear(SPECS, content, change, content.splitlines().index(row) + 1)
+
+    def test_the_number_of_a_specification_can_follow_a_date_or_an_order(self) -> None:
+        for first in ("2026-12-26", "<b>15</b>", "100a"):
+            old, new = (f"| {first} | [062](062.md) | 061 | {state} |" for state in ("Planned", "Delivered"))
+            change = delta("a", SPECS, UPSERT, entry("## Order", "062"), old, new)
+            content = SPECS_TEXT.replace(SEARCH_SPEC, old)
+            with self.subTest(first):
+                self.assertEqual(self.text(SPECS, content, change), content.replace(old, new))
+
+    def test_an_anchor_or_key_in_an_unknown_form_is_compared_too(self) -> None:
+        for heading, key, name, line in (("## <b>Done</b>", "T-1", "T-1", 1), ("## Done", "<b>T-1</b>", "[T-1]", 3),
+                                         ("## Done", "<b>T-1</b>", "T-1", 3)):
+            change = delta("a", STATE, UPSERT, entry(heading, key), after=f"- {key} | done")
+            with self.subTest(heading=heading, key=key, name=name):
+                self.assert_unclear(STATE, f"## Done\n\n- {name} | open\n", change, line)
+
+    def test_other_characters_that_look_the_same_are_unclear(self) -> None:
+        self.assert_unclear(STATE, "## \uff24one\n\n- [T-1] | open\n", self.CHANGE, 1)
+        self.assert_unclear(STATE, "## Done\n\n- [T-\uff11] | open\n", self.CHANGE, 3)
+        for cell in ("0062[1]", "\uff10062"):
+            content = DECISIONS_TEXT.replace(LAST_ROW, NEW_ROW.replace("| 0062 |", f"| {cell} |", 1))
+            with self.subTest(cell):
+                self.assert_unclear(DECISIONS, content, delta("a", DECISIONS, INSERT, "end", after=NEW_ROW), 7)
+
+    def test_many_quotes_inside_each_other_are_unclear(self) -> None:
+        self.assert_unclear(STATE, ">" * 5000 + " text\n", self.CHANGE, 1)
+
+    def test_a_form_that_ends_a_block_or_an_item_clears_what_was_open(self) -> None:
+        for name, content in {
+            "a divider below code below text": "text\n```\ncode\n```\n---\n\n## Done\n",
+            "code in an item below one with a tag": "- <b>a</b>\n\ntext\n\n- b\n  ```\n  c\n  ```\n\n## Done\n",
+            "code in a quote of the section": "## Done\n\n> ```\n> T-1 | sample\n> ```\n",
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.text(STATE, content, self.CHANGE), f"{content}\n{self.CHANGE['after']}\n")
+
+    def test_a_long_first_cell_is_read_in_linear_time(self) -> None:
+        for name, cell in {"marks": "_" * 20_000, "marks behind a number": "0061" + "_" * 20_000 + "x"}.items():
+            content = DECISIONS_TEXT.replace(LAST_ROW, f"| {cell} | Old |")
+            started = time.process_time()
+            result = self.text(DECISIONS, content, delta("a", DECISIONS, INSERT, "end", after=NEW_ROW))
+            with self.subTest(name):
+                self.assertIn(f"\n{NEW_ROW}\n", result)
+                self.assertLess(time.process_time() - started, 1.5)
+
     def test_ordinary_text_beside_the_anchor_is_no_conflict(self) -> None:
         for name, content in {
             "other headings": "# Done\n\n### Done\n\n## Done in 2026\n\n## Not Done\n\n## `Done` and *more*\n\n"
@@ -1441,7 +1493,7 @@ class AbsenceTests(KnowledgeCase):
                            for heading in headings]
             else:
                 changes = [delta("a", name, INSERT, heading, after="- new") for heading in headings]
-            self.assertTrue(changes)
+            self.assertTrue(changes, f"{base / name} has no heading for a change")
             for change in changes:
                 with self.subTest(base=base.name, path=name, anchor=change["anchor"]):
                     self.text(name, content, change)
