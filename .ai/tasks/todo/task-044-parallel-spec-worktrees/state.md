@@ -516,10 +516,17 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   pr: none
 
 T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+  last_action: branch created, tests are being written
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
+         from review: a closure commit on the home branch moves it beyond the pinned tip and later Finalization commands stop with checkout-diverged
+         context-packet: implementer none — unavailable
+  branch: feat/closure-rebuild
+  base_branch: feat/worktree-finalization
+  base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
+  commits: none
+  pr: none
 
 T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
