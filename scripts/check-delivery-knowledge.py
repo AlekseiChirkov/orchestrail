@@ -1283,6 +1283,195 @@ class StructureTests(KnowledgeCase):
                 self.assertLess(time.process_time() - started, 1.5)
 
 
+class AbsenceTests(KnowledgeCase):
+    """Text is created only where no visible line can show it already, whatever its form is."""
+
+    DONE, CHANGE, ADDED = StructureTests.DONE, StructureTests.CHANGE, StructureTests.ADDED
+    # Each form shows the text T, except for marks, links and HTML that a reader does not see.
+    FORMS = ("T <!-- x -->", "<!-- x --> T", "<b>T</b>", '<a id="t"></a>T', "[T][d]", '[T](x "a (b)")', "[T](<a b>)",
+             "![](a.png) T", "**<i>T</i>**", "T&nbsp;", "T\u200b")
+
+    def assert_unclear(self, path: str, content: str, change: dict[str, object], line: int) -> None:
+        self.assert_conflict("structure-unclear", path, content, change)
+        conflict, = self.render({path: content.encode()}, [change]).conflicts
+        self.assertIn(f"line {line}: ", conflict.detail)
+
+    def test_a_raw_block_hides_later_lines_only_from_the_first_column(self) -> None:
+        for start, end in (("<!--", "-->"), ("<pre>", "</pre>"), ("<?x", "?>"), ("<![CDATA[", "]]>"),
+                           ("<!DOCTYPE", ">"), ("<script>", "</script>")):
+            live = "\n\n## Done\n\n- [T-1] | first\n\n"
+            for name, content, line in (
+                ("in an item", f"- a\n\n  {start}{live}  {end}\n", 3),
+                ("below an item", f"- a\n  {start}{live}{end}\n", 2),
+                ("on the line of an item", f"- {start}{live}{end}\n", 1),
+                ("behind spaces", f"   {start}{live}{end}\n", 1),
+                ("behind a tab", f"1.\t{start}{live}{end}\n", 1),
+            ):
+                with self.subTest(name, start=start):
+                    self.assert_unclear(STATE, content, self.CHANGE, line)
+
+    def test_text_behind_the_end_of_a_raw_block_is_unclear(self) -> None:
+        for text, line in (("<!-- a --> [T-1] | open", 5), ("<!--\na\n--> [T-1] | open", 7), ("<pre></pre> [T-1]", 5)):
+            with self.subTest(text):
+                self.assert_unclear(STATE, f"{self.DONE}\n{text}\n", self.CHANGE, line)
+
+    def test_a_line_that_may_belong_to_a_paragraph_can_be_underlined(self) -> None:
+        for above in ("Plan for\n2027. Later work", "Plan for\n2) work", "text\n*", "text\n+\n2. work", "a\n  b",
+                      "> a\nb", "# State\ntext"):
+            for line in ("---", "===", "-"):
+                content = f"{self.DONE}\n{above}\n{line}\n\nbody\n"
+                with self.subTest(above=above, line=line):
+                    self.assert_unclear(STATE, content, self.CHANGE, content.splitlines().index("body") - 1)
+
+    def test_a_heading_in_a_list_or_a_quote_is_unclear(self) -> None:
+        for content, line in (
+            ("- ## Done\n  - [T-1] | open\n", 1), ("> ## Done\n> - [T-1] | open\n", 1), ("1. - ## Done\n", 1),
+            ("- a\n\n    ## Done\n", 3), ("- Done\n  ---\n", 2), ("1. a\n\n   Done\n   ===\n", 4),
+            ("> Done\n> ---\n", 1), (" > Done\n> ---\n", 1),
+            (">\n\t> Done\n> ---\n", 2),
+            ("- > Done\n  > ---\n", 2), ("> > ## Done\n", 1), ("<h2>Done</h2>\n", 1), ("a <h2 id='d'>Done</h2>\n", 1),
+        ):
+            with self.subTest(content):
+                self.assert_unclear(STATE, content, self.CHANGE, line)
+
+    def test_a_code_mark_in_an_unclear_place_is_unclear(self) -> None:
+        for name, content, line in (
+            ("below another mark", "1) - a\n    ~~~\n   b\n\n   ~~~\n     ## Done\n   ~~~\n", 5),
+            ("below a tag in an item", "- <details>\n  ```\n  - [T-1] | open\n  ```\n", 2),
+            ("on a number in the text of an item", "- a\n  2. ~~~\n     x\n  - [T-1] | open\n  ~~~\n", 2),
+            ("at an end that counts only in a list", "- a\n\n  ```\n\n    ```\n  - [T-1] | open\n\n  ```\n", 5),
+            ("in one of two quotes", "1. a\n   > ```\n> ## Done\n> ```\n", 2),
+        ):
+            with self.subTest(name):
+                self.assert_unclear(STATE, content, self.CHANGE, line)
+
+    def test_a_table_without_a_border_at_the_left_is_unclear(self) -> None:
+        content = f"{DECISIONS_TEXT}\nNumber | Status\n--- | ---\n0062 | Accepted\n"
+        line = content.splitlines().index("--- | ---") + 1
+
+        self.assert_unclear(DECISIONS, content, delta("a", DECISIONS, INSERT, "end", after=NEW_ROW), line)
+
+    def test_the_detail_tells_when_a_line_belongs_to_the_result(self) -> None:
+        content = "## Done\n\n- [T-1] | open\n-\n"
+        change = self.CHANGE | {"before": "- [T-1] | open", "after": "T-1 | done"}
+
+        conflict, = self.render({STATE: content.encode()}, [change]).conflicts
+
+        self.assertRegex(conflict.detail, "in (its|the) result, line 4: an underlined heading")
+
+    def test_a_heading_that_may_show_the_anchor_is_unclear(self) -> None:
+        shown = [form.replace("T", "Done") for form in self.FORMS]
+        for text in (*shown, "&#68;one", "D<b>one</b>", "Do<!-- x -->ne", "D**one**", "Done [^1]"):
+            with self.subTest(text):
+                self.assert_unclear(STATE, f"# State\n\n## {text}\n\n- [T-1] | open\n", self.CHANGE, 3)
+
+    def test_an_entry_that_may_show_the_key_is_not_added_again(self) -> None:
+        for form in self.FORMS:
+            for key in ("T-1", "[T-1]", "T\u20111"):
+                for mark in ("- ", "", "2. "):
+                    content = f"{self.DONE}\n{mark}{form.replace('T', key)} | open\n"
+                    with self.subTest(content):
+                        result = self.render({STATE: content.encode()}, [self.CHANGE])
+                        self.assertEqual(result.files[STATE].decode(), content)
+                        self.assertEqual(len(result.conflicts), 1)
+
+    def test_an_indented_entry_that_is_no_part_of_another_one_is_unclear(self) -> None:
+        for above in ("- [T-0] | open\n\n -", "- [T-0] | open\ntext\n\n  -", "- [T-0] | open\n\n<!-- x -->\n\n  -",
+                      "-\n  -", "-\n ", "- ---\n  -", "T-0 | open\n  -", "- a | b\n  --- | ---\n ", "3) a\n  -",
+                      "- [d]: a.md\n ", "text\n2. a\n\n   -"):
+            content = f"## Done\n\n{above} [T-1] | open\n"
+            with self.subTest(above):
+                self.assert_unclear(STATE, content, self.CHANGE, len(content.splitlines()))
+
+    def test_a_decision_number_in_an_unknown_form_is_unclear(self) -> None:
+        insert = delta("a", DECISIONS, INSERT, "end", after=NEW_ROW)
+        shown = [form.replace("T", "0062") for form in self.FORMS]
+        for cell in (*shown, "\\[0062\\]", "ADR 0062", "#0062", "ADR\u20110062", "0062 (draft)", "0061, 0062",
+                     "&#48;062", "00<b>62</b>"):
+            content = DECISIONS_TEXT.replace(LAST_ROW, NEW_ROW.replace("| 0062 |", f"| {cell} |", 1))
+            for change in (insert, status("0062")):
+                with self.subTest(cell=cell, operation=change["operation"]):
+                    self.assert_unclear(DECISIONS, content, change, 7)
+
+    def test_a_row_that_may_show_the_key_is_not_added_again(self) -> None:
+        part = delta("a", ARCHITECTURE, UPSERT, entry("## Scripts", "`a.py`"), after="| `a.py` | Reads |")
+        spec = delta("a", SPECS, UPSERT, entry("## Order", "062"),
+                     after="| 16 | [062 — exports](062.md) | 061 | Planned |")
+        for form in self.FORMS:
+            for path, content, change in (
+                (ARCHITECTURE, COMPONENTS_TEXT.replace("`scripts/search.py`", form.replace("T", "`a.py`")), part),
+                (SPECS, SPECS_TEXT.replace("[061 — search](061-search.md) | 060, 062",
+                                           form.replace("T", "062") + " | 060"), spec),
+            ):
+                with self.subTest(form, path=path):
+                    result = self.render({path: content.encode()}, [change])
+                    self.assertEqual(result.files[path].decode(), content)
+                    self.assertEqual(len(result.conflicts), 1)
+
+    def test_ordinary_text_beside_the_anchor_is_no_conflict(self) -> None:
+        for name, content in {
+            "other headings": "# Done\n\n### Done\n\n## Done in 2026\n\n## Not Done\n\n## `Done` and *more*\n\n"
+                              + self.DONE,
+            "tasks in notes": f"{self.DONE}- [T-2] | depends on T-1\n- [T-3](t-1.md) | see [T-1](t-1.md), <b>T-1</b>\n",
+            "other keys": f"{self.DONE}- [T-10] | open\n- [T-1.2] | open\n- **T-11** | open\n- T-2 after T-1\n",
+            "nested text": f"{self.DONE}  waits for\n  T-1 and T-2\n\n  - T-1 is part of it\n",
+            "a comment in an entry": f"{self.DONE}  <!-- note on T-1 -->\n  more\n",
+            "a divider below a list": f"1. a\n---\n\n7. b\n***\n\n- c\n---\n\n{self.DONE}",
+            "a quote in a quote": f"> > text\n> > more\n\n{self.DONE}",
+            "a quote with code": f"> text\n>\n> ```\n> ## Done\n> ```\n\n{self.DONE}",
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.text(STATE, content, self.CHANGE), f"{content}\n{self.CHANGE['after']}\n")
+        with self.subTest("numbers in other cells"):
+            content = DECISIONS_TEXT.replace("Search index ", "Replaces 0062 and [0062](x.md)")
+            self.assertIn(f"\n{NEW_ROW}\n", self.text(DECISIONS, content,
+                                                      delta("a", DECISIONS, INSERT, "end", after=NEW_ROW)))
+
+    def test_the_shared_files_of_this_repository_accept_ordinary_changes(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        for base, name in itertools.product((root, root / "templates"), ALLOWED):
+            if not (base / name).is_file():
+                continue
+            content = (base / name).read_bytes().decode()
+            headings = sorted({line for line in content.splitlines() if line.startswith("## ") and "`" not in line})
+            if name == DECISIONS:
+                changes = [delta("a", name, INSERT, "end", after=NEW_ROW.replace("0062", "9999"))]
+            elif name == STATE:
+                changes = [delta("a", name, UPSERT, entry(heading, "T-1"), after="- [T-1] | open")
+                           for heading in headings]
+            else:
+                changes = [delta("a", name, INSERT, heading, after="- new") for heading in headings]
+            self.assertTrue(changes)
+            for change in changes:
+                with self.subTest(base=base.name, path=name, anchor=change["anchor"]):
+                    self.text(name, content, change)
+
+    def test_generated_files_are_read_as_a_markdown_parser_reads_them(self) -> None:
+        """The stored lines of headings and the numbers of visible sections and entries come from a parser."""
+        fixture = Path(__file__).resolve().parent.parent / "tests/fixtures/knowledge-markdown/structures.json"
+        for document in json.loads(fixture.read_text(encoding="utf-8"))["documents"]:
+            content = document["text"]
+            with self.subTest(content):
+                result = self.render({STATE: content.encode()}, [self.CHANGE])
+                self.assertEqual(not result.conflicts, document["written"], result.conflicts)
+                self.assertEqual(result.files[STATE].decode(),
+                                 self.expected(document) if document["written"] else content)
+
+    def expected(self, document: dict[str, Any]) -> str:
+        """Return a file with the new entry at the end of its one section, or in a new one."""
+        self.assertEqual((document["sections"], document["entries"]), (int(document["done"] is not None), 0))
+        lines, new = document["text"].removesuffix("\n").split("\n"), str(self.CHANGE["after"])
+        if document["done"] is None:
+            return "\n".join([*lines, *([""] if lines[-1].strip() else []), "## Done", "", new, ""])
+        stop = next((line for line, level in document["headings"] if line > document["done"] and level <= 2),
+                    len(lines))
+        while not lines[stop - 1].strip():
+            stop -= 1
+        below = lines[stop:]
+        ending = "\n" if not below or document["text"].endswith("\n") else ""
+        return "\n".join([*lines[:stop], "", new, *([""] if below and below[0].strip() else []), *below]) + ending
+
+
 # Renders from standard input, fails on any file, process or network access, and prints a digest.
 ISOLATED = """
 import base64, hashlib, json, sys
