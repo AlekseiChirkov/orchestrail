@@ -268,8 +268,8 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
   commits: 99c71e22a8cd589b3c8a4e32d4b27acf1a7d2bd9, 081b1de1c0f2f48322fdbefc01cbbdfadd77ccfe, eb47036315e26d23bb60023ce95df9ca44d5fb75, 2f1581a117fe38e58d16cb9a3c730da25f59daea, 5eb961a1618c3883dbc25eef0855c550ef426a22, dc80e39cc0014c02af78796d34dd1209dea68da2, 1f0ad18a434959cf52082695956c55483c1903de
   pr: none
 
-T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: second repair implemented, awaiting validation
+T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — all 11 criteria met, the findings of two reviews are closed, no critical or important finding open
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/native-reports.json
   blocker: none
   notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
@@ -328,10 +328,18 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
          tdd: test amended — check-delivery-integration.py — five hand-made reports removed from the expected ordinary refusals (another count of cases, one case twice, the error first, a success beside it, a second error); pytest 9.2.0 writes each shape for a complete failed run, two reproduced by the coordinator; the recorded runs in tests/fixtures/native-reports.json now cover them with the correct result
          repair 2 rule — a finished check of a merged tree failed when its report has a failure or an error, every case has a name, the totals of errors, failures and skipped cases match and the exit code is 1 or 2; the total of tests and repeated cases are not compared; an exit code 4 without a report stays an ordinary refusal
          tdd: repair 2 green — check-delivery-integration.py 73 of 73, tests unchanged; neighbouring suites and the full validator pass (970 passed, 2 skipped); check-delivery-closure.py failed once while a temporary repository was removed and passed when repeated; output capture unavailable, ORCHESTRAIL_HOME is unset
+         context-packet: third validator none — unavailable
+         acceptance criteria (third review) — AC-04, 05, 06, 07, 09, 11, 12, 13, 18, 39, 47 met
+         review (third) — the failed check of a merged tree is closed: 82 recorded runs replayed with pytest 9.2.0 without a difference, 49 further runs give no missed complete failure that wrote a report and no named success; nothing is accepted wrongly
+         review (optional, open) — scripts/testing_candidate.py unsuccessful — a run interrupted in setup, in teardown or between tests after an earlier failure has only named cases, so it is named when the caller sends complete true; the comment there is too general
+         for T-13 — send complete false for every interrupted run or pytest.exit, whatever its report contains
+         tdd audit (third review) — the five removed reports each match a real complete failed run; no other earlier test changed; repair 2 RED replayed with 28 failures (19 and 9)
+         review evidence (third review) — check-delivery-integration.py 73 of 73, handoffs 70, state 66, locks 73 with 1 skipped, closure 21, testing-candidate 13, testing-evidence 17; full validator exit 0, 970 passed, 2 skipped
+         verification: third review T-05 check none — unavailable
   branch: feat/integration-lock
   base_branch: feat/spec-numbers
   base_commit: 1d271f5072ed5b133bbc1a5ea1e78f655365bccf
-  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73, 475bfc089a876b630b88348b891c9227b2546b94, e50f37b648361c2d7231ef56555038aad4a57229, 04d2b30f4ec160395351a0788bd671cb8b63b855, 1902d4fbb533fd5de2a7b2f886f97e934abed56c
+  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73, 475bfc089a876b630b88348b891c9227b2546b94, e50f37b648361c2d7231ef56555038aad4a57229, 04d2b30f4ec160395351a0788bd671cb8b63b855, 1902d4fbb533fd5de2a7b2f886f97e934abed56c, c9526ea87f58bc79dda653e86e513bf5ea3cfc2c
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -444,3 +452,19 @@ None
 - Name a command that fetches missing directory objects, such as `git fetch --refetch --filter=blob:none`, in the refusal for a treeless clone
 - Refuse or follow a committed symbolic link at a numbered directory, or state in C-6 that numbers behind it on other branches are not seen
 - List the configured checkout of a submodule whose Git directory is marked bare by mistake
+
+## Improvement Proposals (T-05)
+
+### Do Now
+None
+
+### Do Later
+- State in the delivery workflow: finish and review a candidate check before the lock is acquired, request a plan after every invalidated check, do not poll inside the wait for the lock, request a retarget without the lock, and reconcile with the recorded planned tip (T-13)
+- Send complete false for every interrupted run in the workflow text (T-13)
+- Measure the integration and workspace suites on a quiet host and correct expected_seconds in scripts/test-set.json, because a loaded host came close to the limit of 600 seconds
+
+### Optional
+- Say in the comment of unsuccessful that only an interruption in a test body leaves a case without a name
+- Rewrap the architecture line on the missing closure rebuild
+- Refuse the lock also for an open check that a lost session left, because finish with complete false can end it
+- Store only the changed fields of superseded closure plans
