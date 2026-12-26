@@ -193,7 +193,8 @@ review and recovery guarantee stays in force.
   runs into the same base branch of the same origin until the effect is reconciled.
 - **REQ-24** IF a delivery has any pending provider effect, THEN THE SYSTEM SHALL refuse
   `begin-publication`, `reserve-closure-branch` and `rebuild-closure` requests of other runs that
-  name the same pull request or branch.
+  name the same pull request or branch. A closure branch that an open delivery reserved is refused
+  to other runs in the same way.
 - **REQ-25** IF a delivery record is unreadable, THEN THE SYSTEM SHALL refuse new deliveries and
   merges in that repository, name the file, and let running sessions continue development.
 - **REQ-26** WHEN the base branch moved and no provider effect is pending, THE SYSTEM SHALL
@@ -210,7 +211,8 @@ review and recovery guarantee stays in force.
 - **REQ-69** IF that check fails, THEN THE SYSTEM SHALL stop the delivery with
   `merged-candidate-failed` and report the merge commit and failed check for an owner decision.
 - **REQ-29** IF the candidate check was invalidated by a moved base three times in one
-  integration, THEN THE SYSTEM SHALL stop with `base-moving`.
+  integration, THEN THE SYSTEM SHALL stop with `base-moving`. The count covers distinct target tips
+  whose check one invocation started or approved; a resumed run counts anew.
 - **REQ-59** WHILE a delivery is in the draft or development stage, THE SYSTEM SHALL continue from
   its recorded starting tip when the live base is a descendant of that tip.
 - **REQ-60** WHEN a plan is replaced under REQ-26 or REQ-28, THE SYSTEM SHALL bind the accepted
@@ -302,8 +304,8 @@ review and recovery guarantee stays in force.
 | Entity | Status | Fields and lifecycle |
 |---|---|---|
 | Workspace record | New | `<git-common-dir>/orchestrail-worktrees/<sha256 of spec identity>.json`: `schema_version`, `spec`, `base`, `base_tip`, `state` (`intended`, `ready` or `removed`), `path`, `home_branch`, `created_by_run`, `created_at`, `removed_at`, `setup` (`{command_sha256, exit_code, finished_at}` or null). Optional `recreate`: the branch to check out, present only with state `intended` while a re-creation is unfinished; after success the record has its earlier content with `setup` null, because installed dependencies are gone. Optional `moved_from`: the earlier tip of the home branch, present only with state `intended` and `created_by_run` true while an unfinished creation moves that branch forward to a newer `base_tip`. It is the only authority for the worktree lifecycle and exists for every spec worktree. Its writer holds the spec lock and replaces it atomically. A missing record is rebuilt from a delivery record that names it when `root` is a registered linked worktree of this repository, with `created_by_run` false; a damaged record is never overwritten. REQ-57 updates `base_tip`, `record-setup` updates `setup`, cleanup sets `removed`. Kept after cleanup. |
-| Delivery record | Existing (`scripts/delivery_state.py:687`), extended | Optional `workspace`: the file name of the workspace record, stored when the delivery starts and never a copy of its fields. The checkout in `root` must equal the workspace `path`, otherwise a start or resume stops; recovery and abandonment use `root` alone and do not need the workspace record. Optional `checkout`: the Git directory of the checkout relative to the common directory (`.` for the main checkout), so a moved checkout still matches its record; earlier records lack it. A record stops another checkout only with positive evidence that it belongs there, and a linked worktree created after the record is another one. A main checkout moved with an unresolved earlier record is not recognized. Optional `superseded_plans`: ordered earlier integration intents. Optional `closure_attempts`: ordered `{branch, parent, tree, head, number, state, replacements, review, superseded_at}`, with state `planned`, `committed`, `published` or `superseded`. An integration intent can hold `merged` facts and state `awaiting-candidate`. The key and existing fields do not change. A record without `workspace` belongs to the checkout in `root` and has no managed worktree. |
-| Lock file | New | `<git-common-dir>/orchestrail-locks/<type>-<sha256 of key>.lock`, type `worktree`, `spec` or `integration`, and `allocation.lock`. Keys: physical checkout path; spec identity; canonical origin and base joined by a newline. Mode 0600 in a 0700 directory. Files are never deleted. |
+| Delivery record | Existing (`scripts/delivery_state.py:687`), extended | Optional `workspace`: the file name of the workspace record, stored when the delivery starts and never a copy of its fields. The checkout in `root` must equal the workspace `path`, otherwise a start or resume stops; recovery and abandonment use `root` alone and do not need the workspace record. Optional `checkout`: the Git directory of the checkout relative to the common directory (`.` for the main checkout), so a moved checkout still matches its record; earlier records lack it. A record stops another checkout only with positive evidence that it belongs there, and a linked worktree created after the record is another one. A main checkout moved with an unresolved earlier record is not recognized. Optional `superseded_plans`: ordered earlier integration intents. Optional `closure_attempts`: ordered `{branch, parent, tree, head, number, state, replacements, review, superseded_at}`, with state `planned`, `committed`, `published` or `superseded`. `superseded_plans` also holds earlier closure intents. An integration or closure intent holds the confirmed facts in `merged` when the merge landed on another tip than planned; an integration intent then has state `awaiting-candidate` while the testing policy requires its check. The accepted receipt keeps both fields. The key and existing fields do not change. A record without `workspace` belongs to the checkout in `root` and has no managed worktree. |
+| Lock file | New | `<git-common-dir>/orchestrail-locks/<type>-<sha256 of key>.lock`, type `worktree`, `spec`, `integration` or `ledger`, and `allocation.lock`. Keys: physical checkout path; spec identity; canonical origin and base joined by a newline; ledger file name, or `provider-effects` for publications. Mode 0600 in a 0700 directory. Files are never deleted. |
 | Holder description | New | One JSON object in the lock file: `type`, `pid`, `spec` or null, `worktree`, `started_at` (UTC). Diagnostic only. The kernel lock alone decides ownership. |
 | Compatibility gate | Existing | `<git-common-dir>/orchestrail-delivery/lock`. New sessions create it when absent and never write its content. |
 | Number reservation | New | `<git-common-dir>/orchestrail-allocations/<kind>.json`: `schema_version` and `entries` of `{number, slug, worktree, reserved_at}`. Kind is `spec`, `adr` or `bugfix`. `number` is a positive integer, `worktree` the physical root of the requesting checkout and `reserved_at` a UTC time. Mode 0600 in a 0700 directory; a damaged or non-private file is refused and never overwritten. Numbers are not reused, so an interrupted run may leave a gap, and a repeated slug gets a new number. |
@@ -346,17 +348,24 @@ No existing record is migrated or rewritten.
 | `--deployment-gate -- <command>` | exit status of the command, see C-12 | exit 4 and the list of busy projects, command not started; exit 3 keeps its current meaning in `scripts/sync.sh` |
 | `--locks --root <checkout>` | read-only list of held locks and their holders; each lock is probed once in shared mode and released at once | `{"ok": false, "error"}` |
 | `--cleanup --root <main checkout> --spec <path>` | `{"ok": true, "removed": bool, "path", "reasons": [...]}` | as above |
-| action `acquire-integration` | `{"acquired": true}` or `{"acquired": false, "holder", "wait_seconds", "remaining_seconds"}` | `integration-lock-timeout` after the limit |
-| action `release-integration` | `{"released": true}` | refused while a provider effect is pending |
+| action `acquire-integration` | `{"acquired": true}` or `{"acquired": false, "holder", "wait_seconds", "remaining_seconds"}` | `integration-lock-timeout` after the limit while the lock is still held; refused before the integration stage |
+| action `release-integration` | `{"released": true}`, also without the lock | refused while a provider effect is pending |
 | action `record-setup` with `command_sha256` and `exit_code`, in delivery sessions and in standalone sessions with `--spec` | result stored in the workspace record | refused without a workspace record; record unchanged |
-| action `replan-merge` with `target_tip` and `verified_tree` | the new plan | the failed check, record unchanged |
+| action `replan-merge` with `target_tip` and `verified_tree` | the new plan of the next stack or closure merge; a repeated request returns the same plan | the failed check, record unchanged; `base-moving` under REQ-29 |
 | action `rebuild-closure` with `target_tip` | the new closure delta | refused while a provider effect is pending |
 
 An `acquire-integration` request makes one attempt and returns. The caller repeats it after
-`wait_seconds`, which is at least 5. `begin-publication` for a merge fails with
+`wait_seconds`, which is at least 5. Each new wait has the full 1200 seconds, a release ends a
+wait, and an attempt after the limit still gets a free lock. Waiting for the lock does not use up
+the reconciliation budget for checks. `begin-publication` for a merge fails with
 `integration-lock-required` without the lock. A retarget does not need it. The pending effect is
 stored before the lock can be released, so a process lost during a merge leaves the block of
 REQ-23.
+
+The session frees the lock itself after a confirmed result, `schedule-poll`, a started candidate
+check, `report` and `base-moving`, and at its end, but never beside a pending effect while it
+lives. A refusal inside an open session carries `code` when it has one, and `holder` for a lock.
+A failed check of a merged tree is `merged-candidate-failed`; an incomplete run is not.
 
 `/spec-draft`, `/spec-run`, `/deliver-spec` and `/bugfix` accept `--in-place`. A bugfix task uses
 its task directory name as the spec stem and its task path as the spec identity. `/spec-sync`,
@@ -441,10 +450,15 @@ project root and spec identity joined by a newline, with the same modes and hold
 ### C-4 Lock refusal
 
 The message and the `holder` object name the lock type, PID, specification, worktree and start
-time. Codes: `worktree-busy`, `spec-busy`, `integration-lock-timeout`, `allocation-busy` and
-`legacy-session-active`. An earlier version records no holder, so `legacy-session-active` reports
+time. Codes: `worktree-busy`, `spec-busy`, `integration-lock-timeout`, `allocation-busy`,
+`ledger-busy` and `legacy-session-active`. An earlier version records no holder, so `legacy-session-active` reports
 the gate path and unknown holder fields. A holder description that is unreadable, or whose PID is not
 running, is reported as unknown and does not change the lock decision.
+
+A publication or closure branch reservation takes the ledger lock `provider-effects` as its last
+lock, after the integration lock if it holds one, and only while it checks the other records and
+stores its own. It waits at most one second for that lock and is then refused with `ledger-busy`
+and an unchanged record. A killed holder frees it, because the kernel lock decides.
 
 Consumers of unresolved records follow REQ-22 to REQ-25 as well: the `/deliver-spec` guard, the
 discovery rule in `contract-delivery-recovery` and the `continuation` check. They still list every
@@ -454,22 +468,28 @@ unresolved record, and stop only for overlapping ones.
 
 1. Wait for required checks without the integration lock.
 2. Complete a pending retarget and wait for checks that it triggers, still without the lock.
-3. Acquire the integration lock. Refuse on a block from REQ-23, REQ-24 or REQ-25.
-4. Fetch and read the live base, pull request, rules and checks. Checks are pending → release and
-   return to step 1.
+3. Acquire the integration lock. The merge request in step 6 is refused on a block from REQ-23,
+   REQ-24 or REQ-25.
+4. Fetch and read the live base, pull request, rules and checks. The caller fetches after it
+   acquired the lock; the session does not fetch and only refuses a plan that does not contain the
+   fetched base. Without that fetch the provider can merge on an advanced parent, and REQ-28
+   settles the result. Checks are pending → release and return to step 1.
 5. Re-plan when the base moved. When the testing policy requires a new candidate check, release,
    run it and return to step 3.
 6. Persist the pending effect, send the merge with the expected head, and confirm the result.
 7. Release the lock. A merge onto a tip other than the planned one can enter `awaiting-candidate`:
    the integration intent stays open with the confirmed merge facts, and the candidate check runs on
-   the actual tree without the lock. It uses the recorded first parent as its target and the testing
+   the actual tree without the lock. The caller then repeats `reconcile-publication` with the same
+   observation. The check uses the recorded first parent as its target and the testing
    policy already accepted by the delivery, not the newer live tip. The code is already on the base at that point, so a failed check
    does not block other runs. It is reported. The owner can ask to repeat the check on the same tree, for example after an
    environment failure, or abandon the record under the existing recovery contract and deliver a fix or
    revert as a new run. An unconfirmed result keeps the lock for the existing 900-second
-   reconciliation budget (`scripts/delivery_controller.py:32`), after which the run stops.
+   reconciliation budget (`RECONCILIATION_SECONDS`), after which the run stops. The end of the
+   session frees the lock, and the pending effect in the record still protects the base.
 
-Closure pull requests follow the same sequence.
+Closure pull requests follow the same sequence, without a candidate or number check. A base that
+changed closure paths refuses the new plan and names the paths until C-9 rebuilds the closure.
 
 ### C-6 Number sources
 

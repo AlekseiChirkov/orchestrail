@@ -600,7 +600,8 @@ lock alone decides ownership. `LockRefused` carries `spec-busy`, `worktree-busy`
 both versions exclude each other. `WriterLease` keeps that exclusive mode for CodeGraph
 index builds. `SessionLease`, `Lease` and `RecoveryLease` in `scripts/delivery_state.py`
 hold the session locks. `SessionLocks.ledger` adds a short exclusive lock around one
-request that reads and replaces a dispatch ledger; a busy ledger stops the request.
+request that reads and replaces a dispatch ledger or checks and stores a provider effect or a
+closure branch; when it stays busy for one second, the request is refused without a change.
 
 The lock identity also covers tasks: `.ai/tasks/todo/<name>` and `.ai/tasks/completed/<name>`
 are one specification, named by the todo path. A start that has yet to choose its worktree
@@ -692,6 +693,25 @@ objects and history are refused and not fetched.
 Kinds are numbered independently: the task directory of a specification carries the number of that
 specification and collides with no bugfix. `scripts/check-delivery-numbers.py` holds the tests.
 
+### Integration lock and moved base
+
+`Checkpoints` in `scripts/delivery_controller.py` serializes merges into one base of one origin.
+`acquire-integration` makes one attempt on the integration lock of `SessionLocks`; the caller
+repeats it, and a lock that is still held after 1200 seconds gives `integration-lock-timeout`.
+`begin_publication` refuses a merge without the lock, on a fetched base that the plan does not
+contain, or with a number collision; a retarget needs no lock. The session frees the lock itself
+when a result is confirmed, a check is waited for or started, or the run reports a blocker, and
+at its end. A pending provider effect keeps the lock while the session lives and afterwards
+protects the base through its record. `exclusive_publication` covers the overlap check and the
+stored effect or closure branch with one short lock. `replan_merge` binds the next merge, also
+that of a closure, to a tip that contains the planned one. `replace_plan` keeps the earlier intent
+in `superseded_plans`. When the provider merged on a later parent, the same write stores the
+confirmed facts in `merged` and settles the effect, so a lost session continues with the same
+observation. If the testing policy applies, the intent waits as `awaiting-candidate` for the check
+of the merged tree. A base that changes closure paths is refused; the rebuild does not exist yet.
+The transport in `harness/claude/delivery` is not in use and may not send a merge until it takes
+the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests.
+
 ### Delivery recovery and abandonment
 
 A record left with an intent or a pending provider effect blocks only the work it overlaps
@@ -699,7 +719,8 @@ until it is resumed, recovered or abandoned. `overlap` in `scripts/delivery_stat
 one rule. `SessionLease`, `Lease`, the publication requests and `continuation` ask it with a
 `Work` value (`write`, `start`, `resume`, `publish` or `merge`). An unresolved record stops
 sessions for its specification or in its checkout. A pending effect stops requests for the
-same pull request or branch and, unless it is a retarget, merges into the same base. Any other
+same pull request or branch and, unless it is a retarget, merges into the same base. A closure
+branch that an open delivery reserved is refused to others as well. Any other
 record of a specification that is not abandoned stops a second delivery of it.
 `same_specification` in `scripts/delivery_locks.py` compares directory entries; when a
 checkout or file is gone, spellings that some volumes treat as equal count as one
@@ -711,8 +732,7 @@ whose path is gone, a linked worktree matches when Git still knows it at that pa
 has the name of that directory and Git rewrote its path after the record. A main checkout that
 moved with an unresolved earlier record is not recognized, so it admits other specifications.
 An unreadable record stops new deliveries, merges and `continuation`, and is
-named; other sessions continue. The check and the stored effect are separate steps, so two
-simultaneous requests can both pass. Draft and development continue when the live base
+named; other sessions continue. Draft and development continue when the live base
 descends from the recorded starting tip. `WriterLease` still refuses on every unresolved
 record. `scripts/delivery-session.py --inspect` (only
 `--root`) lists every unresolved record read-only, without the lease. `--recover KEY`

@@ -36,6 +36,10 @@ Notes:
   its path with `git --git-dir=<git-common-dir> config core.worktree <path>`. When the file is full
   and no session of the repository is open, remove entries whose numbers are committed on the base.
   Run `python3 scripts/check-delivery-numbers.py` for the focused tests.
+- A delivery session merges only while it holds the integration lock of its base: send
+  `{"action":"acquire-integration"}`, repeat it after `wait_seconds` while `acquired` is false,
+  fetch the base after it was acquired, and send `replan-merge` when the base moved. Run
+  `python3 scripts/check-delivery-integration.py` for the focused tests.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable
@@ -437,6 +441,17 @@ principle set when invoked. Preserve task history, state and existing evidence r
 5. Compare staged workflows, prefixed rules, principles and capability-appended
    global instructions with their canonical source. Retain the source revision,
    actual results and optional-tool limitations in task evidence.
+
+### Continue a merge that stopped
+- `integration-lock-timeout` names the holder. Let that run finish or end its session, then resume.
+  Do not delete the lock file; the kernel frees the lock when the holder exits.
+- `base-moving`: the base invalidated three candidate checks. Resume when it is quieter; the count
+  starts again.
+- `ledger-busy`: another session is storing its request. Repeat the request.
+- `awaiting-candidate` in the intent: the merge is on the base. Resume, run the candidate check with
+  the recorded `target_tip`, then repeat `reconcile-publication` with the same observation.
+- `merged-candidate-failed`: repeat the check on the same tree after an environment failure, or
+  abandon the record as described below and deliver a fix or revert as a new run.
 
 ### Recover or abandon a blocked delivery
 A new delivery refused with an unresolved prior record names its first blocker.
