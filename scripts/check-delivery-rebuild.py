@@ -319,6 +319,9 @@ class ClosureFixture(WORK.HelperFixture):
     def do_create(self, session: Session, step: dict[str, Any]) -> None:
         self.run_command("git", "switch", "-q", "--no-track", "-c", step["branch"], step["parent"])
 
+    def do_clear(self, session: Session, step: dict[str, Any]) -> None:
+        self.run_command("git", "restore", "--source=HEAD", "--staged", "--worktree", "--", *step["paths"])
+
     def do_write(self, session: Session, step: dict[str, Any]) -> None:
         if self.git(self.worktree, "branch", "--show-current") != step["branch"]:
             self.run_command("git", "switch", "-q", step["branch"])
@@ -513,6 +516,12 @@ class FirstClosure(ClosureFixture):
         self.do_merge(self.session())
         self.assertEqual("complete", self.record()["stage"])
         self.assert_archived(self.live(), FIRST)
+
+    def test_the_text_of_the_first_closure_is_not_replaced(self) -> None:
+        """Its knowledge was attested before Finalization finished."""
+        session = self.session()
+        self.commit_first(session)
+        self.refused(session, "rebuild-closure", "closure paths", target_tip=self.live(), replacements=[])
 
     def test_a_direct_edit_of_a_shared_file_stops_a_rebuild(self) -> None:
         """An edit that no recorded change contains would be lost on another base."""
@@ -845,9 +854,6 @@ class ChangedClosure(OvertakenFixture):
         """Let the base change a file of the closure again."""
         return self.move_base({PROGRESS: self.live_text(PROGRESS) + f"\n- **{text}.** Done.\n"})
 
-    def do_clear(self, session: Session, step: dict[str, Any]) -> None:
-        self.run_command("git", "restore", "--source=HEAD", "--staged", "--worktree", "--", *step["paths"])
-
     def assert_replaced(self, session: Session, head: str | None) -> None:
         """The second closure was replaced before it had a pull request, and the third one is merged."""
         self.follow(session)
@@ -1000,6 +1006,92 @@ class ChangedClosure(OvertakenFixture):
         self.record_file().write_text(json.dumps(record))
         self.follow(self.session())
         self.assert_closed()
+
+
+class RejectedClosure(OvertakenFixture):
+    """A rebuilt closure without a conflict whose meaning the independent reviewer rejects."""
+
+    def other_log(self, text: str, subject: str = "0" * 64) -> dict[str, Any]:
+        """Replace the entry of the log, which has no conflict on any base of these tests."""
+        change = {key: value for key, value in FIRST.deltas()[1].items() if key != "source_step"}
+        return {**change, "after": f"- **2026-12-26 — {text}.** Done.", "review": self.review(subject)}
+
+    def reviewed_log(self, session: Session, text: str) -> dict[str, Any]:
+        """Get the file that the reviewer has to see, which stores nothing, and bind the review to it."""
+        before = self.record_file().read_bytes()
+        answer = session.ask("rebuild-closure", target_tip=self.live(), replacements=[self.other_log(text)])
+        self.assertEqual(("conflicts", [("log", "review-stale")]),
+                         (answer["status"], [(row["id"], row["reason"]) for row in answer["conflicts"]]))
+        shown = {row["path"]: row for row in answer["previews"]}[PROGRESS]
+        self.assertIn(f"- **2026-12-26 — {text}.** Done.", shown["text"])
+        self.assertEqual(WORK.digest(shown["text"]), shown["sha256"])
+        self.assertEqual(before, self.record_file().read_bytes())
+        return self.other_log(text, shown["sha256"])
+
+    def plan_other(self, session: Session, text: str) -> dict[str, Any]:
+        replacement = self.reviewed_log(session, text)
+        planned = session.ask("rebuild-closure", target_tip=self.live(), replacements=[replacement])
+        self.assertEqual("planned", planned["status"], planned)
+        self.assertEqual([replacement], self.attempts()[-1]["replacements"])
+        return planned
+
+    def test_a_rejected_closure_is_planned_with_another_text_on_the_same_base(self) -> None:
+        session, live = self.session(), self.live()
+        rejected = self.follow(session, before="review")
+        planned = self.plan_other(session, "Corrected delivery")
+        self.assertNotEqual(rejected["branch"], planned["branch"])
+        self.assertEqual((live, "superseded", None), tuple(
+            self.attempts()[1][name] for name in ("parent", "state", "review")))
+        before = self.record_file().read_bytes()
+        for request in ({}, {"replacements": self.attempts()[-1]["replacements"]}):
+            self.assertEqual(planned, session.ask("rebuild-closure", target_tip=live, **request))
+        self.assertEqual(before, self.record_file().read_bytes())
+        step = session.ask("closure-step")
+        self.assertEqual("clear", step["step"])
+        self.assertIn(PROGRESS, step["paths"])
+        session.kill()
+        self.follow(self.session())
+        self.assert_attempts(("superseded", 10), ("superseded", None), ("published", 11))
+        self.assertEqual(["- **2026-12-26 — Corrected delivery.** Done.", SECOND.log],
+                         self.texts(self.live(), PROGRESS)[2:4])
+        self.assert_archived(self.live(), FIRST)
+        self.assertEqual("", self.git(self.worktree, "status", "--porcelain"))
+
+    def test_the_unrecorded_commit_of_a_rejected_closure_is_kept(self) -> None:
+        session = self.session()
+        self.do_commit(session, self.follow(session, before="review"))
+        head = self.git(self.worktree, "rev-parse", "HEAD")
+        self.plan_other(session, "Corrected delivery")
+        self.assertEqual(("superseded", head), tuple(self.attempts()[1][name] for name in ("state", "head")))
+        self.assertEqual("create", session.ask("closure-step")["step"])
+
+    def test_an_accepted_closure_is_planned_again_only_on_a_changed_base(self) -> None:
+        session, other = self.session(), [self.other_log("Corrected delivery")]
+        for step in ("review", "record", "publish"):
+            self.follow(session, after=step)
+            with self.subTest(after=step):
+                self.refused(session, "rebuild-closure", "closure paths", target_tip=self.live(), replacements=other)
+
+    def test_a_rejected_closure_is_planned_after_a_base_change_outside_the_closure(self) -> None:
+        session = self.session()
+        self.follow(session, before="review")
+        moved = self.move_base({"elsewhere": "changed\n"})
+        self.refused(session, "rebuild-closure", "closure paths", target_tip=moved)
+        self.assertEqual(moved, self.plan_other(session, "Corrected delivery")["parent"])
+
+    def test_another_text_neither_counts_as_a_moved_base_nor_hides_one(self) -> None:
+        session = self.session()
+        for number in range(1, 4):
+            # The change of the base makes the earlier review stale, so each plan needs a new one.
+            self.plan_other(session, f"Text on base {number}")
+            self.plan_other(session, f"Text {number}")
+            if number < 3:
+                self.move_base({PROGRESS: self.live_text(PROGRESS) + f"\n- **Round {number}.** Done.\n"})
+        self.plan_other(session, "Text 4")
+        self.assertEqual(8, len(self.attempts()))
+        self.move_base({PROGRESS: self.live_text(PROGRESS) + "\n- **Round 3.** Done.\n"})
+        for request in ({}, {"replacements": [self.other_log("Text 5")]}):
+            self.refused(session, "rebuild-closure", code="base-moving", target_tip=self.live(), **request)
 
 
 class TwoSpecifications(ClosureFixture):

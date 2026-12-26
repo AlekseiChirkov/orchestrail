@@ -664,7 +664,10 @@ class Checkpoints:
         return "review" if unreviewed else "commit"
 
     def rebuild_closure(self, target_tip: str, replacements: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        """Plan the closure again on the live base. Conflicts are returned and store nothing."""
+        """Plan the closure again on the live base, or with other replacements after its review failed.
+
+        Conflicts are returned with the files for the reviewer and store nothing.
+        """
         intent, attempts = self.closure_intent(), self.closure_attempts()
         record = self.lease.read()
         if record.get("pending_provider_effects") or "merged" in intent:
@@ -677,8 +680,7 @@ class Checkpoints:
         last = attempts[-1]
         chosen = last["replacements"] if replacements is None else replacements
         repeated = len(attempts) > 1 and (last["parent"], last["replacements"]) == (target_tip, chosen)
-        if not repeated:
-            self.check_rebuild(intent, last, target_tip)
+        moved = not repeated and self.check_rebuild(intent, attempts, chosen, target_tip)
         first = self.first_closure(attempts)
         first.check_rendering(attempts[0]["replacements"])
         rebuilt = first.on(target_tip, chosen)
@@ -694,19 +696,27 @@ class Checkpoints:
                 self.store_closure({"tip": target_tip, "delta": delta, "publication": publication},
                                    [*attempts, self.attempt(publication, chosen)],
                                    superseded_plans=[*record.get("superseded_plans", []), intent])
-            self.rebuilds += 1
+            self.rebuilds += moved
             self.leave_integration()  # The review of the new closure takes time.
         return {"status": "planned", **plan, "delta": delta}
 
-    def check_rebuild(self, intent: dict[str, Any], last: dict[str, Any], target_tip: str) -> None:
-        """Require a reason for another closure, and stop when the base keeps moving."""
+    def check_rebuild(self, intent: dict[str, Any], attempts: list[dict[str, Any]],
+                      replacements: list[dict[str, Any]], target_tip: str) -> bool:
+        """Require a reason for another closure and tell whether it is a moved base, which has a limit.
+
+        The other reason is another text for a rebuilt closure that no reviewer accepted.
+        """
+        last = attempts[-1]
         if self.pushed_unrecorded(last):
             raise Blocked(f"the closure branch {last['branch']} was pushed; record its pull request first")
         if not self.closure_moved(intent, target_tip):
+            if last["state"] == "planned" and self.needs_review(attempts) and replacements != last["replacements"]:
+                return False
             raise Blocked("the base changed none of the closure paths")
         if self.rebuilds >= REBUILDS:
             self.leave_integration()
             raise WorkspaceRefused("base-moving", f"the base moved over the closure paths after {REBUILDS} rebuilds")
+        return True
 
     def supersede(self, attempt: dict[str, Any]) -> None:
         """End a closure without a pull request. The cleanup needs the head of its commit, also when the
