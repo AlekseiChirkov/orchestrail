@@ -471,12 +471,25 @@ principle set when invoked. Preserve task history, state and existing evidence r
   given. Then ask again. Do not repeat an old command, because the next answer contains only what is still
   open. Without a `command`, do the session action of the step. After `publish`, find or open the pull
   request and send `plan-closure`; after `close`, send `accept-superseded-closure`.
-- `changes that are not part of the closure are in the checkout`: somebody changed the named files. Save
-  these changes elsewhere, then restore or unstage the files and ask again. For the first closure, restore
-  the text that Finalization wrote.
-- `the closure branch … is not the expected commit`: keep the commit with `git branch -m <branch> <new name>`
-  and ask again; the step `create` follows. For a branch with a recorded commit, also run the
-  `git branch <branch> <commit>` of the message.
+- `changes that are not part of the closure are in the checkout`: somebody changed the named files. Run the
+  commands of the message; it names them only where no text is lost. Where it says that no commit holds a
+  text, save the file and its staged text (`git show :<path>`) elsewhere first. Then run
+  `git restore --source=<tree> --staged --worktree -- <path>` with the tree of the message for a path of the
+  closure, `git restore --source=HEAD --staged --worktree -- <path>` for another tracked file, or
+  `git restore --staged -- <path>` for an added file. Move a file away when the message says so, also a file
+  or a link that stands in place of a directory. Ask again.
+- `the checkout is at … and not at the parent … of the first closure`: somebody or a hook made another
+  commit. Run the commands of the message in their order and ask again. The commit keeps a name, and no file
+  changes. A file that a hook changed is named next, with the command that restores it. Correct the hook
+  before the next commit, or it changes the file again.
+- `the closure branch … is not the expected commit`: rename it with the command of the message and ask again;
+  the step `create` follows. For a branch with a recorded commit, also run the `git branch <branch> <commit>`
+  of the message.
+- `create` or `switch` fails because Git would overwrite an untracked file: the target commit tracks its
+  path. Move the file away and ask again.
+- `the closure began without these files as Git objects` or `the tree … of the closure is no Git object`: an
+  earlier version began the closure, or Git removed the unreferenced objects. Repeating the request does not
+  store them. Restore the named files by hand to the text that Finalization wrote.
 - `the superseded closure pull request … is not shown as closed with the recorded head`: when it is still
   open, close it and send its new state. When its head changed, somebody pushed to its branch and the record
   cannot be completed. Check that commit, close the open closure pull requests and abandon the record as

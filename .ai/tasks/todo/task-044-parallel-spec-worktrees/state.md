@@ -515,8 +515,8 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8, 5386124ca2b30141f02cbe29175fa5a085ab53e9
   pr: none
 
-T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: second verification check NEEDS WORK, second and last repair started
+T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: second repair complete, third independent review started
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -558,10 +558,21 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          second review finding (important) — scripts/delivery_controller.py commit_step, scripts/delivery_closure.py open_paths and the runbook — after an unexpected commit of the first closure the named create fails without end, or removes the archived files from the checkout and refuses them with a wrong cause
          second review (optional, open) — a shared file with the execute bit stops a first closure because Finalization drops the bit; leftovers under a detached HEAD or after an interrupted create are refused as foreign; an untracked file in the way of create is named only by Git; a path with [ in its name is denied by the hook; refusals do not say whether text, mode or index differs
          second review evidence — the three findings of the first review are closed except for these two cases; 30 tests of the new file, 23 of check-delivery-closure.py, 5 integration tests, source guard, lint-instructions, validate-task pass; 18 own scenarios; 10 of 10 seeded defects caught
+         tdd: second repair level integration — 21 tests added in scripts/check-delivery-rebuild.py, 116 in the file: 8 in RebuiltSteps, 13 in FirstSteps
+         tdd: second repair red — 18 fail: create and switch replace an ignored file, the first closure names create or refuses its own files after an unexpected commit, and no refusal names a command that restores the text of Finalization
+         tdd: second repair pins — test_an_ignored_file_at_a_closure_path_is_kept, test_an_ignored_file_is_kept_before_the_checkout_is_cleared, test_a_delivery_without_a_managed_worktree_starts_from_its_older_tip; test_the_commit_that_a_hook_changed_is_kept_by_its_new_name fails only because its command is not in backticks
+         tdd: second repair check of the tests — all 21 pass on a prototype outside the repository
+         decision: a refusal names a restore command only where it can lose no text: file or index entry missing, equal to HEAD or the expected tree, or its blob in a commit that a ref reaches; every other text has to be saved first
+         tdd: amended before the freeze — test_the_text_of_finalization_is_restored_by_the_named_command, with 3 new tests for unsaved text, mixed paths and missing Git objects; all 4 fail on the committed code
+         tdd: second repair green — the 24 tests of the repair and 3 added in green pass, 122 in the file; the committed tests of FirstSteps, FirstClosure and LostClosure and the foreign-change tests of RebuiltSteps pass in short groups
+         tdd: added in second repair green — test_a_file_outside_the_closure_gets_the_text_of_its_own_branch_back, test_a_returned_file_has_to_be_moved_away, test_an_older_accepted_tip_needs_no_way_back, each because a seeded defect survived
+         seeded defects of the second repair — 18 in a scratch copy, all caught
+         limit: git gc removes unreferenced objects after its expiry; then the refusal says that the tree of the closure is no Git object
+         known test defect — scripts/check-delivery-closure.py fails at times while it removes its temporary directory (Directory not empty: .git); 2 of 16 parallel runs, no assertion failed; for the unit after the final run
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
-  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f
+  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f, 905a1a4350d138d57bb0d611cf2975ca683cdf8f, 1ef8139a51093f006ed9d4f971f53b33c6b008d4, 028dbb3d087b4e3a107920ab53ab6eb5c38aab14, 1e4802f7da63e18958edddd03ea39cc388847d72
   pr: none
 
 T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
