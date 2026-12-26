@@ -1,0 +1,23 @@
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_d8a1df346a11d2::t_ed8ac9b7d7f893 433,438-440
+scripts/check-composite-run.py
+  s_d8a1df346a11d2::t_e6d1e9311fdc14 11,1527-1698
+tests/git-rails.sh
+  s_d8a1df346a11d2::t_417e20e8b7d6a2 6882-7083
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f73a8c0bd8ef4bb35f5ee6d0366e1afed4f28aa",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
