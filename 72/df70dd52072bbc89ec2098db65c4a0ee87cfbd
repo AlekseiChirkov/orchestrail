@@ -1,0 +1,19 @@
+scripts/check-delivery-integration.py
+  s_d8a1df346a11d2::t_20d0193d8786b3 29,497-529,770-804,1188-1221,1228-1232,1235,1267-1270,1273,1340-1448,1480-1571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72df70dd52072bbc89ec2098db65c4a0ee87cfbd",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
