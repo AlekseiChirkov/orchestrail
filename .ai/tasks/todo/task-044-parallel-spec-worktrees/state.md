@@ -455,8 +455,8 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
   commits: 18deadfe809a2af0918c909e33752a07c7b3beff, 8f73a8c0bd8ef4bb35f5ee6d0366e1afed4f28aa, 280919a397a82d7f5240a3ea6cdd7686088d0bc6
   pr: none
 
-T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: implementation complete, review pending
+T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK, first repair started
   target_files: scripts/finalization_evidence.py, scripts/finalization_knowledge.py, scripts/finalization_archive.py, scripts/phase-finalize.py, hooks/git_rails.py, tests/git-rails.sh, scripts/check-phase-finalize.py, scripts/check-finalization-worktree.py
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -476,10 +476,14 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
          for T-13 — workflows/finalization.md: checkout and refresh actions, receipt limit per location, the render step with replacement review and conflicts, the pinned tip, insertions at an anchor; rules/contract-git-finalization.md: the switch and merge commands of a spec worktree and receipt version 2
          for the final run — measure finalization-worktree on a quiet host and correct expected_seconds
          context-packet: validator none — unavailable
+         review finding (important) — scripts/phase-finalize.py base_files and render_knowledge — a shared file that is unclear or absent at the pinned tip is reported only after the pin and the deletions; the pin stays and no replacement can resolve it, so Finalization cannot finish; REQ-31 and REQ-32 partly met
+         review (optional, open) — render --dry-run does not return conflicts; render is accepted before cleanup and the hook then asks for the deletions; an old audit row is accepted after a changed rendering; circular refusal for a shared file that only the base has; a foreign receipt with another spelling of this path is a non-match
+         review evidence — 8 tests of the new file, 5 of check-phase-finalize.py and 5 of check-finalization-safety.py by name, source guard, lint-instructions, validate-task pass; 27 interruptions after single writes recover; 8 of 11 seeded defects caught, the others are redundant checks
+         verification: review T-08 check none — unavailable
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
-  commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7
+  commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6
   pr: none
 
 T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
