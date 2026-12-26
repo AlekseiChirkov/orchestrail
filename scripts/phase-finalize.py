@@ -11,7 +11,7 @@ CLI (one JSON object on stdout, exit 0 success / 1 blocked / 2 usage):
   pre-review TARGET --root ROOT [--evidence JSON]
   export-record COMPLETED_TASK --root ROOT --journal FILE --authorize   (record for an earlier task)
   inspect ARCHIVED_TASK --root ROOT --completed-phase-history [--dry-run]
-  phase-finalize.py prepare|attempt|record|knowledge|archive|finish TARGET --root ROOT
+  phase-finalize.py prepare|attempt|record|render|knowledge|archive|finish TARGET --root ROOT
       [--evidence JSON] --authorize --expected-revision absent|SHA256 [--dry-run]
 No implicit project root/repository discovery, project Git initialization, checkout, fetch, PR/history merge,
 push, branch deletion, reset, stash, clean, worktree removal or logging occurs.
@@ -35,7 +35,8 @@ resolution{task_path,spec_path,original_task_path}, id, journal_path, revision (
 of actual journal bytes; 'absent' initially), plan_digest, repositories, actions,
 outcomes{validation,integration,checkout,cleanup,recovery,knowledge,archival,audit,deployment,
 spec_archival?}, complete, validation_evidence, action_receipts and trust_limitations.
-Statuses: ready, recovery-required, prepared, recorded, archived, complete, blocked. A ready inspection
+Statuses: ready, recovery-required, prepared, recorded, rendered,
+conflicts, archived, complete, blocked. A ready inspection
 is not completion. record rechecks each actual ref/checkout postcondition; command
 exit codes or caller success flags never establish cleanup. Surviving remote refs
 remain incomplete. Local branch -d refusal MUST preserve that branch; never use -D.
@@ -194,6 +195,23 @@ the original tip, it re-establishes conditions 2 to 6 itself from the bound jour
 candidates and local read-only Git (at most 4 + N reads for N chain merges) and never reads
 stack_merge_heads as evidence; any failed read or condition keeps the existing ask/deny.
 
+Worktree of a specification: when a ready workspace record names ROOT, the first prepare adds
+checkout={branch,ref}, the home branch, to the repository in the journal. It pins the live base
+tip, which must exist locally and be reachable from refs/remotes/origin/<base>. The journal
+decides after that: a later base must descend from the pinned tip and changes nothing. The local
+base branch is neither read nor changed. The plan switches to the home branch and merges the full
+pinned tip with --ff-only. The receipt has schema_version=2 and the field checkout, and is stored
+in orchestrail-finalize/<sha256 of the repository path>/. Every other run keeps version 1.
+
+render works only there, after checkout and before archive. It applies knowledge-deltas.json of
+the task to the pinned contents of the inventoried files and writes them. Optional evidence
+knowledge_delta_replacements[] holds reviewed replacements, stored in the journal as given. The
+journal binds knowledge_rendering={files:[{path,before_sha256,after_sha256}],
+conflicts:[{id,path,reason,detail}]} before the first file changes, so a repeated render completes
+an interrupted one. The status is conflicts while one is left; knowledge, archive and finish then
+stop with knowledge-delta-conflict. knowledge accepts exactly the rendered contents. render
+--dry-run returns knowledge_previews[{path,sha256,text}]; a review names that sha256 as subject.
+
 Evidence JSON v1: schema_version=1, provenance object, pull_requests[],
 attestations[], optional delivery_records[]. Caller PR claims are not authoritative:
 canonical pr: none means no PR. #N draft/#N ready resolve via this repository's exact configured GitHub origin; explicit GitHub URLs must match that identity. Production re-reads gh pr view N --repo OWNER/REPO, verifies returned URL identity, and preserves the original pr audit string unchanged.
@@ -285,6 +303,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from typing import Callable
 
 sys.dont_write_bytecode = True
 # Isolated mode (-I) leaves the script directory off sys.path; the sibling modules live there.
@@ -292,15 +311,16 @@ _SCRIPTS = str(Path(__file__).resolve().parent)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+from delivery_knowledge import OPERATIONS, Rendering, parse_deltas, parse_replacements, preview, render
 from finalization_attempts import observe_operations, record_attempt, receipt_is_newer
 from finalization_archive import (apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
                                   pointer_plans, resolve, snapshot, spec_eligible)
-from finalization_evidence import assess, commit, evidence_file, git, pre_review, process, remote_refs
+from finalization_evidence import assess, commit, committed_file, evidence_file, git, pre_review, process, remote_refs
 import finalization_record
 from finalization_history import inspect_completed_phase
 from finalization_recovery import check_verified, prepare_recovery, recovery_plan
 from finalization_knowledge import (capture as capture_knowledge, capture_indexes, changes as knowledge_changes,
-                                    index_observations, reconcile_indexes)
+                                    index_observations, reconcile_indexes, record_rendering, require_rendered)
 from finalization_relocation import inspect_relocation, matches_alias
 from finalization_support import (Refusal, atomic_write, dated, digest, encoded, expect_revision,
                                   edit_current_state, fault, field, locked, manifest, normalized_state, now, read_json, require, safe_path, section, text)
@@ -320,8 +340,14 @@ def publish(journal: dict, path: Path, root: Path) -> list[str]:
         common = safe_path(Path(repository['common_dir']))
         directory = safe_path(common / 'orchestrail-finalize')
         directory.mkdir(exist_ok=True)
+        checkout = repository.get('checkout')
+        if checkout:
+            # The hook reads this directory only for commands in this worktree.
+            directory = safe_path(directory / digest(repository['path'].encode()))
+            directory.mkdir(exist_ok=True)
         destination = safe_path(directory / (journal['id'] + '.json'))
-        receipt = {'schema_version': 1, 'kind': 'task-finalization', 'id': journal['id'],
+        receipt = {'schema_version': 2 if checkout else 1, **({'checkout': checkout} if checkout else {}),
+                   'kind': 'task-finalization', 'id': journal['id'],
                    'task_path': journal['task_original'], 'project_root': str(root),
                    'repository': repository['path'], 'common_dir': str(common), 'journal_path': str(path),
                    'journal_revision': revision, 'plan_digest': journal['plan_digest'],
@@ -463,6 +489,67 @@ def bind(journal: dict, current: dict) -> None:
     journal.update({key: current[key] for key in ('repositories', 'actions', 'validation_evidence')})
     if current.get('remote_rebindings'):
         journal.setdefault('remote_rebindings', []).extend(current['remote_rebindings'])
+
+
+def recorded_deltas(task: Path) -> tuple:
+    """The changes of shared files that the steps of a task recorded."""
+    path = task / 'knowledge-deltas.json'
+    return parse_deltas(path.read_bytes()) if path.exists() else ()
+
+
+def base_files(root: Path, task: Path, evidence: dict, repository: dict) -> Callable[[str], bytes | None]:
+    """Return the reader of files at the pinned base. Every shared file that a delta changes must be inventoried."""
+    pinned = lambda name: committed_file(root, repository['integration']['tip'], name)
+    inventory = {row['path'] for row in evidence.get('knowledge_inventory', [])}
+    missing = sorted({delta.path for delta in recorded_deltas(task)} - inventory)
+    missing = [name for name in missing if pinned(name) is not None]
+    require(not missing, 'knowledge-change-invalid', 'knowledge_inventory lacks changed files: ' + ', '.join(missing))
+    return pinned
+
+
+def knowledge_input(journal: dict, evidence: dict) -> tuple[dict[str, bytes], tuple, list, tuple]:
+    """Return the original shared files, the deltas, and the replacements as given and as checked."""
+    require('checkout' in journal['repositories'][0], 'checkout-invalid',
+            'Only Finalization in the worktree of a specification renders shared files')
+    files = {row['path']: Path(row['snapshot_path']).read_bytes()
+             for row in journal.get('knowledge_files', []) if row['path'] in OPERATIONS}
+    deltas = recorded_deltas(Path(journal['snapshot_path']) / 'task')
+    given = evidence.get('knowledge_delta_replacements', journal.get('knowledge_delta_replacements', []))
+    return files, deltas, given, parse_replacements(given, deltas)
+
+
+def knowledge_previews(journal: dict, evidence: dict) -> list[dict]:
+    """The changed files as a reviewer of the replacements must see them."""
+    files, deltas, _, replacements = knowledge_input(journal, evidence)
+    result = preview(files, deltas, replacements).files
+    return [{'path': path, 'sha256': digest(result[path]), 'text': result[path].decode()}
+            for path in sorted({delta.path for delta in deltas} & set(result))]
+
+
+def render_knowledge(journal: dict, evidence: dict, path: Path, root: Path, task: Path, spec: Path) -> tuple[Rendering, list[str]]:
+    """Write the shared files with the recorded changes that fit. Return the result and the hook receipts."""
+    files, deltas, given, replacements = knowledge_input(journal, evidence)
+    authors = {delta.source_step.strip().casefold() for delta in deltas}
+    for item in replacements:
+        require(dated(item.observed_at) and item.provenance.strip().casefold() not in authors,
+                'knowledge-replacement-invalid',
+                f'{item.id}: the review needs a past time and a reviewer who recorded none of the changes')
+    require(journal['outcomes']['checkout'] == 'complete', 'required-operation-incomplete',
+            'Reach the home branch at the pinned base before rendering')
+    require(not journal.get('archive_intent'), 'knowledge-change-invalid', 'The archive step already relocated links')
+    # The index baseline exists now, so this also compares the files on disk.
+    integrity(root, task, spec, journal)
+    result = render(files, deltas, replacements)
+    journal['knowledge_delta_replacements'] = given
+    record_rendering(journal, [{'path': name, 'before_sha256': digest(files[name]), 'after_sha256': digest(content)}
+                               for name, content in sorted(result.files.items())],
+                     [vars(conflict) for conflict in result.conflicts])
+    # The journal comes first: after an interruption it tells which contents belong to this step.
+    receipts = store(journal, path, root)
+    for name, content in result.files.items():
+        if (root / name).read_bytes() != content:
+            atomic_write(root / name, content, root)
+    return result, receipts
 
 
 def archive(journal: dict, path: Path, root: Path, task: Path, spec: Path) -> tuple[Path, Path]:
@@ -607,7 +694,8 @@ def response(command: str, status: str, root: Path, task: Path, spec: Path, path
             if key in journal:
                 result[key] = journal[key]
         for key in ('knowledge_files', 'knowledge_indexes', 'knowledge_indexes_original', 'knowledge_index_history',
-                    'knowledge_changes', 'knowledge_change_history'):
+                    'knowledge_changes', 'knowledge_change_history', 'knowledge_rendering',
+                    'knowledge_rendering_history', 'knowledge_delta_replacements'):
             if key in journal:
                 result[key] = journal[key]
         result['complete'] = journal.get('complete', False) if command == 'finish' else False
@@ -736,7 +824,11 @@ def execute(args: argparse.Namespace) -> dict:
             bind(observed, current)
             update_postconditions(observed)
             accept_attestations(observed, evidence, task)
-        return response(args.command, 'ready', root, task, spec, path, current, observed)
+        result = response(args.command, 'ready', root, task, spec, path, current, observed)
+        if args.command == 'render':
+            require(observed is not None, 'journal-missing', 'Run prepare before rendering')
+            result['knowledge_previews'] = knowledge_previews(observed, evidence)
+        return result
     require(args.authorize, 'authorization-required', 'An explicit invocation of /finalization for this task is required')
     with locked(path.with_name('journal.lock'), root):
         expect_revision(path, args.expected_revision)
@@ -755,6 +847,8 @@ def execute(args: argparse.Namespace) -> dict:
                 journal = prior
                 bind(journal, current)
             else:
+                repository = current['repositories'][0]
+                pinned = base_files(root, task, evidence, repository) if 'checkout' in repository else None
                 snapshot_path = path.parent / 'snapshot'
                 stored_manifest = snapshot(root, task, spec, snapshot_path)
                 original_task = Path(adoption['original_task_path']) if isinstance(adoption, dict) and task.parent.name == 'completed' else task
@@ -766,7 +860,7 @@ def execute(args: argparse.Namespace) -> dict:
                            'authorization': {'invocation': 'phase-finalize', 'task_path': str(original_task), 'cleanup': True},
                            'created_at': now(), 'complete': False, **current}
                 journal['knowledge_files'] = capture_knowledge(root, path.parent,
-                    evidence.get('knowledge_inventory', []), journal['repositories'])
+                    evidence.get('knowledge_inventory', []), journal['repositories'], pinned)
             if isinstance(adoption, dict) and task.parent.name == 'completed':
                 journal['adoption'] = adoption
                 journal['trust_limitations'] = ['Adopted preexisting archive: snapshots preserve bytes observed at adoption; pre-archive raw bytes and prior execution are not independently recoverable or verified.']
@@ -779,7 +873,13 @@ def execute(args: argparse.Namespace) -> dict:
         journal = prior
         bind(journal, current)
         update_postconditions(journal)
+        if args.command == 'render':
+            rendering, receipts = render_knowledge(journal, evidence, path, root, task, spec)
+            return response(args.command, 'conflicts' if rendering.conflicts else 'rendered',
+                            root, task, spec, path, current, journal, receipts)
         accept_attestations(journal, evidence, task)
+        if args.command in {'knowledge', 'archive', 'finish'}:
+            require_rendered(root, journal)
         if args.command == 'knowledge':
             require(journal['outcomes']['knowledge'] == 'attested' and journal['outcomes']['audit'] == 'attested',
                     'knowledge-unverified', 'Dated independent reconciliation and audit evidence are required')
@@ -800,7 +900,7 @@ def execute(args: argparse.Namespace) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('inspect', 'pre-review', 'prepare', 'attempt', 'record', 'knowledge', 'archive', 'finish', 'export-record'))
+    parser.add_argument('command', choices=('inspect', 'pre-review', 'prepare', 'attempt', 'record', 'render', 'knowledge', 'archive', 'finish', 'export-record'))
     parser.add_argument('target')
     parser.add_argument('--root', required=True)
     parser.add_argument('--evidence')

@@ -77,6 +77,15 @@ def git_blob(repo: Path, object_id: str) -> bytes:
     return result.stdout
 
 
+def committed_file(repo: Path, revision: str, name: str) -> bytes | None:
+    """The content of a regular file in a commit, or None when the commit has no such file."""
+    entry = git(repo, 'ls-tree', revision, '--', name).split()
+    if not entry:
+        return None
+    require(entry[0] in {'100644', '100755'}, 'knowledge-change-invalid', f'{name} is not a regular file at {revision}')
+    return git_blob(repo, entry[2])
+
+
 def commit(repo: Path, revision: str) -> str | None:
     value = git(repo, 'rev-parse', '--verify', '--quiet', revision + '^{commit}', codes=(0, 1))
     return value or None
@@ -1869,6 +1878,68 @@ def owned_metadata_change(root: Path, repo: Path, relative: str, journal: dict |
     return owns_knowledge(root, path, journal)
 
 
+def specification_checkout(repo: Path, common: Path, spec: str) -> dict | None:
+    """The home branch of a linked worktree that a workspace record names, or None for any other one."""
+    from delivery_workspace import WORKSPACE_DIRECTORY, Blocked, read_workspace, same_path, workspace_name
+    for path in sorted((common / WORKSPACE_DIRECTORY).glob('*.json')):
+        try:
+            record = read_workspace(path)
+        except Blocked as error:
+            # The damaged record of another specification must not stop this one.
+            require(path.name != workspace_name(spec), 'checkout-invalid', str(error))
+            continue
+        if record and record['state'] != 'removed' and same_path(record['path'], repo):
+            require(record['state'] == 'ready', 'checkout-invalid', f'The creation of the worktree {repo} did not finish')
+            branch = valid_branch(repo, record['home_branch'])
+            return {'branch': branch, 'ref': 'refs/heads/' + branch}
+    return None
+
+
+def pinned_tip(repo: Path, base: str, live: str | None, pinned: str | None) -> str:
+    """The base tip of a Finalization in a worktree: the live one at its start, and the same one after that."""
+    require(live and commit(repo, live) == live, 'integration-object-unavailable',
+            f'Fetch the exact advertised integration commit explicitly: {base} at {live}')
+    tip = pinned or live
+    require(ancestor(repo, tip, live), 'integration-diverged',
+            f'The live base {base} at {live} does not descend from the pinned tip {tip}')
+    tracking = 'refs/remotes/origin/' + base
+    require(commit(repo, tracking) and ancestor(repo, tip, tracking), 'integration-unverified',
+            f'{tracking} does not contain {tip}; fetch the base branch')
+    return tip
+
+
+def home_actions(root: Path, repo: Path, name: str, checkout: dict, target: dict, current: str, dirty: list[str],
+                 protected: list[str], candidates: list[dict], journal: dict | None) -> list[dict]:
+    """Plan how a worktree reaches its home branch at the pinned tip. The plan of a started run stays."""
+    home, tip = checkout['branch'], target['tip']
+    delivered = {item['branch'] for item in candidates}
+    require(home not in delivered, 'checkout-invalid', f'The home branch {home} is a delivered branch')
+    require(not any(fnmatch.fnmatchcase(home, pattern) for pattern in protected),
+            'branch-protected', f'The home branch {home} is protected')
+    before = commit(repo, checkout['ref'])
+    require(before, 'checkout-invalid', f'The home branch {home} is missing')
+    require(ancestor(repo, before, tip), 'checkout-diverged',
+            f'The home branch {home} at {before} cannot be fast-forwarded to {tip}')
+    require(current == home or current in delivered, 'checkout-unowned',
+            f'Current checkout is detached or unrelated; select {home} explicitly')
+    require(not dirty or current == home and before == tip
+            and all(owned_metadata_change(root, repo, path, journal) for path in dirty),
+            'worktree-dirty', f'Unrelated tracked edits or unsafe checkout edits in {repo}')
+    planned = {action['kind']: action for action in (journal or {}).get('actions', [])
+               if action['kind'] in {'checkout', 'refresh'}}
+    shared = {'repository': str(repo), 'branch': home, 'expected_tip': tip}
+    if current != home:
+        planned.setdefault('checkout', {'id': name + ':checkout', 'kind': 'checkout', **shared,
+                                        'command': ['git', '-C', str(repo), 'switch', '--no-overwrite-ignore', home]})
+    if before != tip:
+        planned.setdefault('refresh', {'id': name + ':refresh', 'kind': 'refresh', **shared, 'before_tip': before,
+                                       'command': ['git', '-C', str(repo), 'merge', '--ff-only', tip]})
+    if current != home or before != tip:
+        collisions = checkout_collisions(repo, tip)
+        require(not collisions, 'checkout-path-collision', 'Checkout would overwrite ignored/untracked files: ' + ', '.join(collisions))
+    return [planned[kind] for kind in ('checkout', 'refresh') if kind in planned]
+
+
 def worktree_locations(repo: Path) -> dict[str, list[str]]:
     """Read the existing branch-to-checkout inventory without changing worktrees."""
     locations: dict[str, list[str]] = {}
@@ -2688,9 +2759,14 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
         dirty = dirty_paths(repo)
         base = valid_branch(repo, entry['base_branch'])
         integration_ref = 'refs/heads/' + base
-        integration_tip = commit(repo, integration_ref)
+        previous_repository = next((item for item in (journal or {}).get('repositories', []) if item['path'] == str(repo)), {})
+        checkout = previous_repository.get('checkout')
+        if not journal and len(specs) == 1 and repo == root and gitdir != common:
+            checkout = specification_checkout(repo, common, original_spec.relative_to(root).as_posix())
+        # The worktree of a specification does not use the local base branch, which may be behind.
+        integration_tip = None if checkout else commit(repo, integration_ref)
         local_integration_tip = integration_tip
-        require(integration_tip, 'integration-unverified', f'Intended integration branch {base} is missing')
+        require(checkout or integration_tip, 'integration-unverified', f'Intended integration branch {base} is missing')
         transport = remote_identity(repo)
         bound = transport
         renamed: frozenset[str] = frozenset()
@@ -2711,7 +2787,10 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
         require(remote_identity(repo) == transport, 'remote-identity-changed', 'Remote destinations changed while observing integration')
         remote_configured = remote_default is not None
         refresh = False
-        if remote_configured:
+        if checkout:
+            integration_tip = pinned_tip(repo, base, refs.get(integration_ref),
+                                         previous_repository['integration']['tip'] if previous_repository else None)
+        elif remote_configured:
             advertised_tip = refs.get(integration_ref)
             require(advertised_tip and commit(repo, advertised_tip) == advertised_tip, 'integration-object-unavailable', 'Fetch the exact advertised integration commit explicitly before preparing')
             if advertised_tip != integration_tip:
@@ -2792,21 +2871,24 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                 require(receipt is not None, 'integration-unverified', f'Original commits from {branch} are not integrated')
                 verify_merged_pull(repo, candidate, target, receipt)
                 candidate['integration_method'] = 'pr'
-        require(not dirty or (current == base and not refresh and all(owned_metadata_change(root, repo, name, journal) for name in dirty)), 'worktree-dirty', f'Unrelated tracked edits or unsafe checkout edits in {repo}')
-        if current != base or refresh:
-            collisions = checkout_collisions(repo, integration_tip)
-            require(not collisions, 'checkout-path-collision', 'Checkout would overwrite ignored/untracked files: ' + ', '.join(collisions))
-        if current != base:
-            require(current in {item['branch'] for item in candidates}, 'checkout-unowned', 'Current checkout is detached or unrelated; select the integration branch explicitly')
-            actions.append({'id': entry['name'] + ':checkout', 'kind': 'checkout', 'repository': str(repo), 'branch': base,
-                            'expected_tip': integration_tip, 'command': ['git', '-C', str(repo), 'switch', '--no-overwrite-ignore', base]})
-        elif journal:
-            actions.extend({**action, 'expected_tip': integration_tip} for action in journal['actions'] if action['repository'] == str(repo) and action['kind'] == 'checkout')
-        if refresh:
-            require(not dirty, 'worktree-dirty', 'Cannot refresh an integration checkout over tracked edits')
-            actions.append({'id': entry['name'] + ':refresh', 'kind': 'refresh', 'repository': str(repo), 'branch': base, 'expected_tip': integration_tip, 'before_tip': local_integration_tip, 'command': ['git', '-C', str(repo), 'pull', '--ff-only']})
-        elif journal:
-            actions.extend({**action, 'expected_tip': integration_tip} for action in journal['actions'] if action['repository'] == str(repo) and action['kind'] == 'refresh')
+        if checkout:
+            actions.extend(home_actions(root, repo, entry['name'], checkout, target, current, dirty, protected, candidates, journal))
+        else:
+            require(not dirty or (current == base and not refresh and all(owned_metadata_change(root, repo, name, journal) for name in dirty)), 'worktree-dirty', f'Unrelated tracked edits or unsafe checkout edits in {repo}')
+            if current != base or refresh:
+                collisions = checkout_collisions(repo, integration_tip)
+                require(not collisions, 'checkout-path-collision', 'Checkout would overwrite ignored/untracked files: ' + ', '.join(collisions))
+            if current != base:
+                require(current in {item['branch'] for item in candidates}, 'checkout-unowned', 'Current checkout is detached or unrelated; select the integration branch explicitly')
+                actions.append({'id': entry['name'] + ':checkout', 'kind': 'checkout', 'repository': str(repo), 'branch': base,
+                                'expected_tip': integration_tip, 'command': ['git', '-C', str(repo), 'switch', '--no-overwrite-ignore', base]})
+            elif journal:
+                actions.extend({**action, 'expected_tip': integration_tip} for action in journal['actions'] if action['repository'] == str(repo) and action['kind'] == 'checkout')
+            if refresh:
+                require(not dirty, 'worktree-dirty', 'Cannot refresh an integration checkout over tracked edits')
+                actions.append({'id': entry['name'] + ':refresh', 'kind': 'refresh', 'repository': str(repo), 'branch': base, 'expected_tip': integration_tip, 'before_tip': local_integration_tip, 'command': ['git', '-C', str(repo), 'pull', '--ff-only']})
+            elif journal:
+                actions.extend({**action, 'expected_tip': integration_tip} for action in journal['actions'] if action['repository'] == str(repo) and action['kind'] == 'refresh')
         for candidate in candidates:
             branch = candidate['branch']
             # Retain original planned actions across retries even after a ref disappears.
@@ -2822,7 +2904,8 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
                              'remote_identity': bound,
                              'hosting_identity': next((receipt['hosting_identity'] for candidate in candidates
                                   for receipt in candidate['pr_receipts'] if 'hosting_identity' in receipt), None),
-                             'protected': protected, 'current_branch': current, 'remote_evidence': 'live ls-remote' if remote_configured else 'origin not configured',
+                             'protected': protected, 'current_branch': current,
+                             **({'checkout': checkout} if checkout else {}), 'remote_evidence': 'live ls-remote' if remote_configured else 'origin not configured',
                              'candidates': candidates})
     require(not heads, 'delivery-head-invalid', f'delivery_heads contains unrecorded branches: {sorted(heads)}')
     record = validation_info.pop('recorded_verification')

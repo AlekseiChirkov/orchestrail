@@ -46,15 +46,22 @@ def validate_inventory(root: Path, inventory: object, repositories: list[dict]) 
     return inventory
 
 
-def capture(root: Path, directory: Path, inventory: object, repositories: list[dict]) -> list[dict]:
+def capture(root: Path, directory: Path, inventory: object, repositories: list[dict],
+            pinned: Callable[[str], bytes | None] | None = None) -> list[dict]:
+    """Keep the original bytes of the inventoried files: those on disk, or those that `pinned` returns.
+
+    In the worktree of a specification the files on disk belong to the delivered branch. A snapshot
+    without a journal is then left from an interrupted start, perhaps on another base, and is replaced.
+    """
     result: list[dict] = []
     for row in validate_inventory(root, inventory, repositories):
         relative = row['path']
-        data = safe_path(root / relative, root).read_bytes()
+        data = pinned(relative) if pinned else safe_path(root / relative, root).read_bytes()
+        require(data is not None, 'knowledge-change-invalid', f'The base has no file {relative}')
         data.decode('utf-8')
         snapshot = safe_path(directory / 'knowledge' / (digest(relative.encode()) + '.md'), root)
         snapshot.parent.mkdir(parents=True, exist_ok=True)
-        if snapshot.exists():
+        if snapshot.exists() and not pinned:
             require(snapshot.read_bytes() == data, 'snapshot-conflict', 'Original knowledge snapshot differs')
         else:
             from finalization_support import atomic_write
@@ -63,24 +70,77 @@ def capture(root: Path, directory: Path, inventory: object, repositories: list[d
     return result
 
 
-def integrity(root: Path, journal: dict, *, current: bool = True, indexes: bool = True) -> None:
+def home(repository: dict) -> str:
+    """The branch that Finalization works on: the home branch of a worktree, otherwise the base."""
+    return repository.get('checkout', repository['integration'])['branch']
+
+
+def rendered_digests(journal: dict, path: str) -> set[str]:
+    """The contents that renderings leave in a file. An interrupted one leaves some files as they were."""
+    if 'knowledge_rendering' not in journal:
+        return set()
+    renderings = [journal['knowledge_rendering']['files'], *journal.get('knowledge_rendering_history', [])]
+    return {row[key] for files in renderings for row in files if row['path'] == path
+            for key in ('before_sha256', 'after_sha256')}
+
+
+def record_rendering(journal: dict, files: list[dict], conflicts: list[dict]) -> None:
+    """Bind rendered contents. Other contents than before need a new review."""
+    previous = journal.get('knowledge_rendering')
+    if previous == {'files': files, 'conflicts': conflicts}:
+        return
+    if previous:
+        journal.setdefault('knowledge_rendering_history', []).append(previous['files'])
+    journal['knowledge_rendering'] = {'files': files, 'conflicts': conflicts}
+    journal['complete'] = False
+    for kind in ('knowledge', 'audit'):
+        journal.get('attestations', {}).pop(kind, None)
+        journal['outcomes'][kind] = 'unverified'
+
+
+def require_rendered(root: Path, journal: dict) -> None:
+    """Stop before a step that relies on the shared files while their recorded changes are not settled."""
+    if not any('checkout' in repo for repo in journal['repositories']):
+        return
+    rendering = journal.get('knowledge_rendering')
+    require(rendering, 'knowledge-change-invalid', 'Render the recorded changes of the shared files first')
+    conflicts = [f"{row['id']} ({row['path']}: {row['reason']})" for row in rendering['conflicts']]
+    require(not conflicts, 'knowledge-delta-conflict',
+            'Recorded changes need a reviewed replacement: ' + ', '.join(conflicts))
+    changed = lambda rows: {row['path']: row['after_sha256'] for row in rows if row['after_sha256'] != row['before_sha256']}
+    paths = {row['path'] for row in rendering['files']}
+    accepted = [row for row in journal.get('knowledge_changes', []) if row['path'] in paths]
+    require(changed(accepted) == changed(rendering['files']), 'knowledge-change-invalid',
+            'The reviewed changes of the shared files differ from the rendered ones')
+    current_records(root, journal, rendered=False)
+
+
+def current_records(root: Path, journal: dict, *, rendered: bool) -> None:
+    """Require the accepted content of every inventoried file, or with `rendered` also one from a rendering."""
     changes = {row['path']: row['after_sha256'] for row in journal.get('knowledge_changes', [])}
+    for row in journal.get('knowledge_files', []):
+        path = safe_path(root / row['path'], root)
+        bound = changes.get(row['path'], row['before_sha256'])
+        permitted = {bound} | (rendered_digests(journal, row['path']) if rendered else set())
+        for plan in journal.get('archive_intent', {}).get('current_links', []):
+            if plan['path'] == row['path'] and plan['before_sha256'] == bound:
+                require(digest(plan['after_text'].encode()) == plan['after_sha256'],
+                        'journal-invalid', 'Current-link operation digest differs')
+                permitted.add(plan['after_sha256'])
+        require(path.is_file() and digest(path.read_bytes()) in permitted,
+                'knowledge-content-changed', 'Inventoried current record differs from its independently accepted binding')
+
+
+def integrity(root: Path, journal: dict, *, current: bool = True, indexes: bool = True) -> None:
+    if any('checkout' in repo for repo in journal['repositories']) and not journal.get('knowledge_indexes'):
+        current = False  # the worktree does not hold the pinned base yet, which the snapshots come from
     for row in journal.get('knowledge_files', []):
         path = safe_path(Path(row['snapshot_path']), root)
         expected = Path(journal['snapshot_path']).parent / 'knowledge' / (digest(row['path'].encode()) + '.md')
         require(path == expected and path.is_file() and digest(path.read_bytes()) == row['before_sha256'],
                 'snapshot-conflict', 'Original knowledge snapshot changed')
-        if current:
-            path = safe_path(root / row['path'], root)
-            bound = changes.get(row['path'], row['before_sha256'])
-            permitted = {bound}
-            for plan in journal.get('archive_intent', {}).get('current_links', []):
-                if plan['path'] == row['path'] and plan['before_sha256'] == bound:
-                    require(digest(plan['after_text'].encode()) == plan['after_sha256'],
-                            'journal-invalid', 'Current-link operation digest differs')
-                    permitted.add(plan['after_sha256'])
-            require(path.is_file() and digest(path.read_bytes()) in permitted,
-                    'knowledge-content-changed', 'Inventoried current record differs from its independently accepted binding')
+    if current:
+        current_records(root, journal, rendered=True)
     for row in journal.get('knowledge_indexes', {}).values() if indexes else []:
         index = safe_path(Path(row['path']))
         require((digest(index.read_bytes()) if index.is_file() else 'absent') == row['sha256'],
@@ -126,7 +186,7 @@ def reconcile_indexes(journal: dict, observations: dict, repositories: list[dict
         current, old = observations[repo['path']], previous[repo['path']]
         require(isinstance(old.get('head'), str) and isinstance(old.get('entries_sha256'), str),
                 'knowledge-index-changed', 'Index generation binding is missing; automatic migration is unavailable')
-        require(repo['current_branch'] == repo['integration']['branch'] and current['head'] == repo['integration']['tip'],
+        require(repo['current_branch'] == home(repo) and current['head'] == repo['integration']['tip'],
                 'knowledge-index-changed', 'Only a freshly verified integration checkout may refresh the index baseline')
         require(git(Path(repo['path']), 'merge-base', old['head'], current['head'], codes=(0, 1)) == old['head'],
                 'knowledge-index-changed', 'Integration source rewound or diverged from the recorded index generation')
@@ -143,7 +203,7 @@ def capture_indexes(journal: dict, git: Callable[..., str]) -> None:
         return
     indexes = index_observations(journal, git)
     require(all(indexes[repo['path']]['head'] == repo['integration']['tip']
-                and repo['current_branch'] == repo['integration']['branch'] for repo in journal['repositories']),
+                and repo['current_branch'] == home(repo) for repo in journal['repositories']),
             'knowledge-index-changed', 'The clean baseline must bind the verified integration checkout')
     journal['knowledge_indexes'] = indexes
     journal['knowledge_indexes_original'] = deepcopy(indexes)
@@ -168,6 +228,7 @@ def changes(journal: dict, evidence: dict, root: Path, task: Path, committed_pre
     inventory = {item['path']: item for item in journal.get('knowledge_files', [])}
     declared = row['file_changes']
     require(isinstance(declared, list) and len(declared) <= 128, 'knowledge-change-invalid', 'Knowledge changes must be a bounded array')
+    rendered = {item['path']: item['after_sha256'] for item in journal.get('knowledge_rendering', {}).get('files', [])}
     seen: set[str] = set()
     for change in declared:
         require(isinstance(change, dict) and set(change) == {'path', 'before_sha256', 'after_sha256'}
@@ -179,6 +240,11 @@ def changes(journal: dict, evidence: dict, root: Path, task: Path, committed_pre
         require(change['before_sha256'] == original['before_sha256'] and path.is_file()
                 and digest(path.read_bytes()) == change['after_sha256'],
                 'knowledge-change-invalid', 'Knowledge delta does not match immutable before and exact current after bytes')
+        if change['path'] in rendered:
+            # A rendered insertion can stand above older entries, so only its exact result counts.
+            require(change['after_sha256'] == rendered[change['path']], 'knowledge-change-invalid',
+                    f"{change['path']} differs from the rendered content")
+            continue
         before = Path(original['snapshot_path']).read_bytes()
         after = path.read_bytes()
         after.decode('utf-8')
@@ -196,7 +262,7 @@ def changes(journal: dict, evidence: dict, root: Path, task: Path, committed_pre
                 require(len(a) == len(b) == 7 and a[:3] == b[:3] and a[4:] == b[4:]
                         and a[1].strip().isdigit() and b[3].strip() in {'Provisional', 'Accepted', 'Superseded', 'Deprecated'},
                         'knowledge-change-invalid', 'ADR decision content is immutable; only indexed status pointers may reconcile')
-    require({item['path'] for item in journal.get('knowledge_changes', [])} <= seen,
+    require({item['path'] for item in journal.get('knowledge_changes', [])} <= seen | set(rendered),
             'knowledge-change-invalid', 'Previously bound changes cannot disappear from the reconciliation attestation')
     previous = journal.get('knowledge_changes', [])
     provenance = journal.get('knowledge_change_provenance')
@@ -211,5 +277,8 @@ def changes(journal: dict, evidence: dict, root: Path, task: Path, committed_pre
 
 
 def owns(root: Path, path: Path, journal: dict) -> bool:
-    return any(path == root / row['path'] and path.is_file() and digest(path.read_bytes()) == row['after_sha256']
-               for row in journal.get('knowledge_changes', []))
+    if any(path == root / row['path'] and path.is_file() and digest(path.read_bytes()) == row['after_sha256']
+           for row in journal.get('knowledge_changes', [])):
+        return True
+    return (path.is_relative_to(root) and path.is_file()
+            and digest(path.read_bytes()) in rendered_digests(journal, path.relative_to(root).as_posix()))

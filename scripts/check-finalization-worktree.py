@@ -1037,6 +1037,39 @@ class RenderedKnowledge(HelperFixture):
         self.assertEqual('blocked', self.checkpoint('render', self.prior)['status'])
         self.assertEqual('work of somebody else\n', (self.worktree / PROGRESS).read_text())
 
+    def test_other_replacements_are_rendered_after_an_interruption_and_need_a_review(self) -> None:
+        self.evidence_file(knowledge_delta_replacements=[self.replacement()])
+        rendered = self.succeed('rendered', self.checkpoint('render', self.prior))
+        reviewed = (self.worktree / STATE).read_bytes()
+        self.evidence_file(knowledge_delta_replacements=[])
+        self.succeed('conflicts', self.checkpoint('render', rendered))
+        # An interruption between the journal and the file leaves the content of the earlier rendering.
+        (self.worktree / STATE).write_bytes(reviewed)
+        completed = self.succeed('conflicts', self.checkpoint('render', self.call('inspect')))
+        self.assertEqual(self.rendering().files, self.shared_files())
+        self.evidence_file(knowledge_delta_replacements=[self.replacement()])
+        again = self.succeed('rendered', self.checkpoint('render', completed))
+        self.attest(self.changed())
+        accepted = self.succeed('recorded', self.checkpoint('knowledge', again))
+        self.evidence_file(knowledge_delta_replacements=[])
+        withdrawn = self.succeed('conflicts', self.checkpoint('render', accepted))
+        self.assertEqual('unverified', withdrawn['outcomes']['knowledge'])
+
+    def test_accepted_files_stay_until_the_archive_and_are_not_rendered_after_it(self) -> None:
+        self.evidence_file(knowledge_delta_replacements=[self.replacement()])
+        rendered = self.succeed('rendered', self.checkpoint('render', self.prior))
+        self.attest(self.changed())
+        accepted = self.succeed('recorded', self.checkpoint('knowledge', rendered))
+        correct = (self.worktree / PROGRESS).read_bytes()
+        (self.worktree / PROGRESS).write_bytes(self.pinned(PROGRESS))
+        self.blocked(self.checkpoint('archive', accepted), 'knowledge-content-changed')
+        self.assertTrue(self.task.is_dir())
+        (self.worktree / PROGRESS).write_bytes(correct)
+        archived = self.succeed('archived', self.checkpoint('archive', accepted))
+        before = self.shared_files()
+        self.blocked(self.checkpoint('render', archived), 'knowledge-change-invalid')
+        self.assertEqual(before, self.shared_files())
+
 
 class RenderingStart(HelperFixture):
     """Conditions that hold before shared files are rendered."""
