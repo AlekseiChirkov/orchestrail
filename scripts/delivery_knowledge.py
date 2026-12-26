@@ -7,8 +7,8 @@ writes no file and uses no clock. A change that no longer fits is a conflict and
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import re
@@ -399,7 +399,7 @@ def require_before(current: str, change: Change) -> None:
 # Rendering
 
 
-def preview(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: Sequence[Replacement]) -> Rendering:
+def preview(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: Sequence[Change]) -> Rendering:
     """Render without a check of the reviews, to show a reviewer the files that the replacements produce."""
     chosen = {item.id: item for item in replacements}
     documents: dict[str, Document] = {}
@@ -423,14 +423,37 @@ def preview(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: S
                      tuple(conflicts))
 
 
-def unusable(content: bytes | None) -> str:
-    """Tell why no change can be applied to a file as it is, or return an empty text."""
-    if content is None:
-        return "the file is absent"
-    try:
-        return Document(content.decode("utf-8")).problem
-    except UnicodeDecodeError as error:
-        return f"the file is not UTF-8: {error}"
+def unresolvable(files: Mapping[str, bytes], deltas: Sequence[Delta]) -> tuple[Conflict, ...]:
+    """Return the conflicts that no permitted replacement can resolve while the files stay as they are."""
+    result, changes = preview(files, deltas, ()), {delta.id: delta for delta in deltas}
+
+    def fits(trial: Change) -> bool:
+        # A trial does not know the old text, which a reviewer can see.
+        return all(conflict.id != trial.id or conflict.reason == "before-differs"
+                   for conflict in preview(files, deltas, (trial,)).conflicts)
+
+    return tuple(conflict for conflict in result.conflicts
+                 if not any(map(fits, trials(changes[conflict.id], result.files.get(conflict.path, b"").decode()))))
+
+
+def trials(delta: Delta, content: str) -> Iterator[Change]:
+    """Return changes that can record the same as a delta, one of each form that its file permits.
+
+    Every file but the decision index also takes new text in a new place. There, a new row needs a row,
+    and a status needs the row of its decision.
+    """
+    lines = content.splitlines()
+    unused = "1" * (max(map(len, lines), default=0) + 1)  # No line shows a name that is longer than itself.
+    if delta.path == STATE:
+        yield Change(delta.id, delta.path, UPSERT, f"## {unused}", unused, None, unused)
+    elif delta.path != DECISIONS:
+        yield Change(delta.id, delta.path, INSERT, END, None, None, unused)
+    else:
+        number = unused if delta.operation == INSERT else decision_number(delta.key or "")
+        if number:
+            yield Change(delta.id, delta.path, INSERT, END, None, None, f"| {number} |")
+        if delta.operation == UPSERT:
+            yield from (replace(delta, anchor=line) for line in lines if heading_level(line))
 
 
 def refused_replacements(candidate: Rendering, deltas: Sequence[Delta],

@@ -498,6 +498,13 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
          repair 2: frozen test corrected — test_a_conflict_that_a_replacement_resolves_does_not_stop_the_start used a decision index without a table, which no permitted replacement can resolve; it now uses a decision number that is already taken and applies a fitting replacement for each listed conflict
          repair 2: coordinator decision before the tests were frozen — no start check for line endings that Git converts; the two drafted tests were removed and the case is a named limit
          repair 2: reproduced with the present code — each new refusal code occurs in render, record, archive or finish after the deletions; besides the review: an indented spec_path, a top-level heading behind the phases, a stored finalization record with other rows, and an untracked last phase
+         repair 2: tdd green — the 13 red tests, the pin, the corrected test and the other tests of PinnedContents pass; one test was added for numbers and names in a file that hide a trial replacement, after a seeded defect showed the gap
+         repair 2: decision — the start tries one permitted replacement of each form with the existing rendering; a new row needs a row and a status needs the row of its decision, so other forms do not count for the decision index
+         repair 2: decision — the archive checks use the files of the pinned tip and the untracked files on disk; the checks of the pointer, the marker, the deployment field and the stored record are the ones of archive and finish, in the same order
+         repair 2: cases run to the end in scratch — a last phase with an archived first one and its stored record, an adopted task in completed; the shared files of this repository give no unresolvable conflict
+         repair 2: seeded defects — 10 on a scratch copy, 9 caught at once and the tenth after the added test
+         repair 2: limit — Git conversion of line endings stops a later step; tried in scratch: a rule `.ai/** -text` in info/attributes of the common Git directory and writing the files again, before the start and after the stop
+         repair 2: not run by owner decision — the complete suites named above, tests/git-rails.sh and the full validator
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d

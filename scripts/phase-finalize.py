@@ -204,7 +204,8 @@ pinned tip with --ff-only. The receipt has schema_version=2 and the field checko
 in orchestrail-finalize/<sha256 of the repository path>/. Every other run keeps version 1.
 
 The first prepare also refuses a base on which a later step would stop, because no correction reaches
-the pinned tip: knowledge-file-unusable names a file that a delta changes and that is absent or unclear.
+the pinned tip: knowledge-file-unusable names a file that is absent, unclear or that neither a recorded
+change nor a permitted replacement fits. Other refusals have the code of the later step.
 
 render works only there, after checkout and cleanup and before archive. It applies knowledge-deltas.json of
 the task to the pinned contents of the inventoried files and writes them. Optional evidence
@@ -316,10 +317,10 @@ _SCRIPTS = str(Path(__file__).resolve().parent)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-from delivery_knowledge import OPERATIONS, Rendering, parse_deltas, parse_replacements, preview, render, unusable
+from delivery_knowledge import OPERATIONS, Rendering, parse_deltas, parse_replacements, preview, render, unresolvable
 from finalization_attempts import observe_operations, record_attempt, receipt_is_newer
-from finalization_archive import (LINK_FILES, PinnedTree, Relocation, apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
-                                  pointer_plans, resolve, snapshot, spec_eligible)
+from finalization_archive import (LINK_FILES, PinnedTree, PlannedCheckout, Relocation, apply_moving_links, apply_pointer_plans, identity, integrity, move_no_replace, moving_link_plans,
+                                  naming, pointer_plans, resolve, snapshot, spec_eligible)
 from finalization_evidence import assess, commit, evidence_file, git, pre_review, process, remote_refs
 import finalization_record
 from finalization_history import inspect_completed_phase
@@ -506,57 +507,75 @@ def recorded_deltas(task: Path) -> tuple:
     return parse_deltas(path.read_bytes()) if path.exists() else ()
 
 
-def check_start(root: Path, task: Path, spec: Path, evidence: dict, repository: dict) -> None:
+def check_start(root: Path, task: Path, spec: Path, evidence: dict, current: dict) -> None:
     """Refuse a base on which a later step would stop for good, because the pinned tip stays.
 
     The contents come from that tip. The task and the specification must be equal there, so the
     archive planners read them on disk. Files that Git does not track stay in the worktree.
     """
+    repository = current['repositories'][0]
     tree, here = PinnedTree(root, repository['integration']['tip']), PinnedTree(root, 'HEAD')
+    planned = PlannedCheckout(tree, here)
     for path, check in ((task, 'protected-content-changed'), (spec, 'requirements-changed')):
         ours, theirs = ({(name, entry[2]) for name, entry in side.below(path).items()} for side in (here, tree))
         changed = sorted({name for name, _ in ours ^ theirs})
         require(not changed, check, 'The base has other versions than this checkout: ' + ', '.join(changed))
 
-    inventory = evidence.get('knowledge_inventory', [])
-    for name in sorted({delta.path for delta in recorded_deltas(task)}):
-        problem = unusable(tree.read(name))
-        require(not problem, 'knowledge-file-unusable', f'No change fits {name} on the base: {problem}')
-        require(name in {row['path'] for row in inventory}, 'knowledge-change-invalid',
-                f'knowledge_inventory lacks the changed file {name}')
+    inventory, deltas = evidence.get('knowledge_inventory', []), recorded_deltas(task)
+    names = sorted({delta.path for delta in deltas})
+    files = {name: content for name in names if (content := tree.read(name)) is not None}
+    for name, content in files.items():
+        try:
+            content.decode()
+        except UnicodeDecodeError as error:
+            raise Refusal('knowledge-file-unusable', f'{name} is not UTF-8 on the base: {error}') from error
+    conflicts = [f'{conflict.path} ({conflict.id}): {conflict.detail}' for conflict in unresolvable(files, deltas)]
+    require(not conflicts, 'knowledge-file-unusable',
+            'The base has files that a recorded change or a replacement of it cannot fit: ' + '; '.join(conflicts))
+    missing = [name for name in names if name not in {row['path'] for row in inventory}]
+    require(not missing, 'knowledge-change-invalid', 'knowledge_inventory lacks changed files: ' + ', '.join(missing))
     validate_inventory(root, inventory, [repository], tree.read)
 
-    original_task, original_spec = root / '.ai/tasks/todo' / task.name, root / '.ai/specs' / spec.name
+    original_task, original_spec = original_paths(task, spec, evidence.get('adoption'))
     archived_task, archived_spec = root / '.ai/tasks/completed' / task.name, root / '.ai/specs/completed' / spec.name
     journal = {'task_original': str(original_task), 'spec_original': str(original_spec),
                'manifest': {'task_files': manifest(task)}, 'repositories': [repository]}
-    try:
-        moves, _ = spec_eligible(root, task, spec, journal, tree)
-    except (Refusal, UnicodeDecodeError):
-        moves = False  # the archive step reports an unusable record of another task
+    moves, _ = spec_eligible(root, task, spec, journal, planned)
     for path, destination in ((task, archived_task), *(((spec, archived_spec),) if moves else ())):
         existing = sorted(tree.below(destination))
         require(path == destination or not existing, 'archive-collision',
                 'The base already has the archive destination: ' + ', '.join(existing))
     archived_spec = archived_spec if moves else original_spec
-
-    def remains(path: Path) -> bool:
-        safe_path(path, root)
-        return bool(tree.below(path)) or path.exists() and not here.below(path)
-
-    moving_link_plans(root, journal, task, spec, archived_task, archived_spec, remains)
-    names = [*LINK_FILES, *(path.relative_to(root).as_posix() for path in tree.states() if moves)]
+    moving_link_plans(root, journal, task, spec, archived_task, archived_spec, planned.exists)
+    linking = [*(root / name for name in LINK_FILES), *(planned.states() if moves else ())]
+    contents = {path.relative_to(root).as_posix(): planned.text(path).encode() for path in linking if planned.exists(path)}
     kept = {path.relative_to(root).as_posix() for path in (spec, *(task / name for name in manifest(task)))}
     paths = [path.relative_to(root).as_posix() for path in (original_task, archived_task, original_spec, archived_spec)]
-    Relocation(*paths, frozenset({*tree.files, *kept})).relocate(
-        {name: content for name in names if (content := tree.read(name)) is not None})
+    Relocation(*paths, frozenset({*tree.files, *kept})).relocate(contents)
+
+    state = text(task / 'state.md')
+    if moves:
+        with naming(f'spec_path in {task / "state.md"}'):
+            moved_pointer(root, state, journal, archived_spec)
+    require_marker(edit_current_state(state, phase='complete').decode())
+    requires_deployment(spec)
+    record = finalization_record.build_record(task.name, 'finish', '', *finalization_record.rows_from_journal(current))
+    stored = finalization_record.record_path(root, task.name)
+    if planned.exists(stored):
+        finalization_record.reconcile(stored, record, tree.read(stored.relative_to(root).as_posix()))
+
+
+def original_paths(task: Path, spec: Path, adoption: object) -> tuple[Path, Path]:
+    """The paths before the archive step, which an adoption names for a task that is already archived."""
+    original_task = Path(adoption['original_task_path']) if isinstance(adoption, dict) and task.parent.name == 'completed' else task
+    return original_task, Path(adoption['original_spec_path']) if original_task != task else spec
 
 
 def assess_run(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | None) -> dict:
     """Assess the run. In the worktree of a specification a start also checks the base that it would pin."""
     current = assess(root, task, spec, evidence, journal)
     if journal is None and 'checkout' in current['repositories'][0]:
-        check_start(root, task, spec, evidence, current['repositories'][0])
+        check_start(root, task, spec, evidence, current)
     return current
 
 
@@ -608,6 +627,14 @@ def render_knowledge(journal: dict, evidence: dict, path: Path, root: Path, task
     return result, receipts
 
 
+def moved_pointer(root: Path, value: str, journal: dict, spec: Path) -> bytes:
+    """The state of the task after the move of its specification to the given path."""
+    pointer = field(value, 'spec_path', top=True)
+    require(pointer in {Path(journal['spec_original']).relative_to(root).as_posix(), spec.relative_to(root).as_posix()},
+            'protected-content-changed', 'Unexpected current spec pointer')
+    return edit_current_state(value, spec=spec.relative_to(root).as_posix())
+
+
 def archive(journal: dict, path: Path, root: Path, task: Path, spec: Path) -> tuple[Path, Path]:
     require(journal['outcomes']['cleanup'] == 'complete' and journal['outcomes']['checkout'] == 'complete'
             and journal['outcomes']['knowledge'] == 'attested' and journal['outcomes']['audit'] == 'attested',
@@ -655,10 +682,7 @@ def archive(journal: dict, path: Path, root: Path, task: Path, spec: Path) -> tu
         # Only this current-location pointer changes; original raw state is recoverable.
         state_path = task / 'state.md'
         value = text(state_path)
-        pointer = field(value, 'spec_path', top=True)
-        require(pointer in {Path(journal['spec_original']).relative_to(root).as_posix(), spec.relative_to(root).as_posix()},
-                'protected-content-changed', 'Unexpected current spec pointer')
-        updated = edit_current_state(value, spec=spec.relative_to(root).as_posix())
+        updated = moved_pointer(root, value, journal, spec)
         if updated != value.encode():
             atomic_write(state_path, updated, root)
         fault('after-pointer-update', root)
@@ -673,13 +697,20 @@ def archive(journal: dict, path: Path, root: Path, task: Path, spec: Path) -> tu
     return task, spec
 
 
+def requires_deployment(spec: Path) -> bool:
+    return field(section(text(spec), '## Delivery Contract'), 'deployment') == 'required'
+
+
+def require_marker(state: str) -> None:
+    require(re.search(r'^- finalization: complete$', section(state, '## Phases'), re.M), 'required-operation-incomplete', 'Finalization phase marker was not persisted')
+
+
 def finish(journal: dict, root: Path, task: Path, spec: Path) -> None:
     required = {'validation': 'complete', 'integration': 'complete', 'checkout': 'complete', 'cleanup': 'complete',
                 'knowledge': 'attested', 'archival': 'complete', 'audit': 'attested', 'verification': 'attested', 'recovery': 'verified'}
     require(all(journal['outcomes'].get(key) == value for key, value in required.items()),
             'required-operation-incomplete', 'Required finalization operations remain incomplete')
-    contract = section(text(spec), '## Delivery Contract')
-    if field(contract, 'deployment') == 'required':
+    if requires_deployment(spec):
         require(journal['outcomes']['deployment'] == 'attested', 'deployment-unverified', 'Required deployment has no dated revision/environment evidence')
     for plan in journal.get('archive_intent', {}).get('current_links', []):
         require(digest((root / plan['path']).read_bytes()) == plan['after_sha256'], 'current-link-changed', 'Current links no longer match archive receipt')
@@ -692,7 +723,7 @@ def finish(journal: dict, root: Path, task: Path, spec: Path) -> None:
     updated = edit_current_state(value, phase='complete')
     if updated != value.encode():
         atomic_write(state_path, updated, root)
-    require(re.search(r'^- finalization: complete$', section(text(state_path), '## Phases'), re.M), 'required-operation-incomplete', 'Finalization phase marker was not persisted')
+    require_marker(text(state_path))
     integrity(root, task, spec, journal)
     journal['complete'] = True
     return written
@@ -751,7 +782,7 @@ def response(command: str, status: str, root: Path, task: Path, spec: Path, path
                 result[key] = journal[key]
         for key in ('knowledge_files', 'knowledge_indexes', 'knowledge_indexes_original', 'knowledge_index_history',
                     'knowledge_changes', 'knowledge_change_history', 'knowledge_rendering',
-                    'knowledge_rendering_history', 'knowledge_delta_replacements'):
+                    'knowledge_rendering_history', 'knowledge_rendered_at', 'knowledge_delta_replacements'):
             if key in journal:
                 result[key] = journal[key]
         result['complete'] = journal.get('complete', False) if command == 'finish' else False
@@ -907,8 +938,7 @@ def execute(args: argparse.Namespace) -> dict:
                 pinned = PinnedTree(root, repository['integration']['tip']).read if 'checkout' in repository else None
                 snapshot_path = path.parent / 'snapshot'
                 stored_manifest = snapshot(root, task, spec, snapshot_path)
-                original_task = Path(adoption['original_task_path']) if isinstance(adoption, dict) and task.parent.name == 'completed' else task
-                original_spec = Path(adoption['original_spec_path']) if original_task != task else spec
+                original_task, original_spec = original_paths(task, spec, adoption)
                 journal = {'schema_version': 1, 'id': identity(root, original_task), 'project_root': str(root),
                            'task_original': str(original_task), 'task_current': str(task), 'spec_original': str(original_spec), 'spec_current': str(spec),
                            'snapshot_path': str(snapshot_path), 'manifest': stored_manifest,

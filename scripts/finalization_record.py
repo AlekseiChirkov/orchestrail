@@ -88,10 +88,12 @@ def refuse_symlinks(path: Path) -> None:
         raise Refusal(CHECK, f'Record path is a symbolic link or directory: {path}')
 
 
-def read_record(path: Path, task_name: str | None = None) -> tuple[dict, bytes]:
-    refuse_symlinks(path)
+def read_record(path: Path, task_name: str | None = None, data: bytes | None = None) -> tuple[dict, bytes]:
+    """Read a record from its path, or check the content that a checkout will write there."""
+    if data is None:
+        refuse_symlinks(path)
     try:
-        data = path.read_bytes()
+        data = path.read_bytes() if data is None else data
         document = json.loads(data, object_pairs_hook=lambda pairs: pairs_unique(pairs))
     except (OSError, ValueError, Refusal) as error:
         raise Refusal(CHECK, f'record is unreadable: {path}: {error}') from error
@@ -117,8 +119,8 @@ def sweep_stale_temporaries(path: Path) -> None:
             continue
 
 
-def _reconcile(path: Path, record: dict) -> Written:
-    stored, data = read_record(path, record['task_name'])
+def reconcile(path: Path, record: dict, data: bytes | None = None) -> Written:
+    stored, data = read_record(path, record['task_name'], data)
     require(_rows(stored) == _rows(record), CHECK,
             f'Stored record rows differ from the rows to write; the record is immutable: {path}')
     return Written(path, digest(data), False)
@@ -132,7 +134,7 @@ def write_record(root: Path, record: dict) -> Written:
     if path.is_dir():
         raise Refusal(CHECK, f'Record path is a symbolic link or directory: {path}')
     if path.exists():
-        return _reconcile(path, record)
+        return reconcile(path, record)
     path.parent.mkdir(parents=True, exist_ok=True)
     sweep_stale_temporaries(path)
     data = encoded(record)
@@ -146,7 +148,7 @@ def write_record(root: Path, record: dict) -> Written:
         try:
             os.link(temporary, path)
         except FileExistsError:
-            return _reconcile(path, record)
+            return reconcile(path, record)
         fsync_dir(path.parent)
         return Written(path, digest(data), True)
     finally:

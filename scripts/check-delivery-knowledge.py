@@ -990,6 +990,14 @@ class ResolvableConflictTests(KnowledgeCase):
         self.assert_resolvable("anchor-missing", DECISIONS, DECISIONS_TEXT, absent, operation=INSERT, anchor="end",
                                before=None, after=NEW_ROW.replace("Provisional", "Accepted"))
 
+    def test_short_numbers_and_names_in_a_file_do_not_hide_a_replacement(self) -> None:
+        rows = "\n".join(f"| {'1' * size} | Other | Accepted | 2026-12-03 | other.md |" for size in range(1, 9))
+        used = DECISIONS_TEXT.replace(LAST_ROW, f"{LAST_ROW}\n{rows}\n{NEW_ROW}")
+        self.assertEqual([], self.unresolvable({DECISIONS: used.encode()}, self.ADDED))
+        content = STATE_TEXT + "".join(f"\n## {'1' * size}\n\n## {'1' * size}\n" for size in range(1, 9))
+        removed = delta("removed", STATE, REMOVE, entry("## Done", "T-1"), "T-1 | old")
+        self.assertEqual([], self.unresolvable({STATE: content.encode()}, removed))
+
     def test_a_conflict_in_another_clear_file_has_a_replacement(self) -> None:
         ends = {"operation": INSERT, "anchor": "end", "before": None}
         for reason, content in (

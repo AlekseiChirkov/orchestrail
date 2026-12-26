@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import errno
 import os
@@ -209,13 +210,32 @@ class PinnedTree:
         require(mode in {'100644', '100755'}, 'unsafe-path', f'{name} is not a regular file at {self.revision}')
         return git_blob(self.root, identity)
 
-    def text(self, path: Path) -> str:
-        return (self.read(path.relative_to(self.root).as_posix()) or b'').decode()
-
     def states(self) -> Iterator[Path]:
         for parent in ('todo', 'completed'):
             yield from sorted(self.root / name for name in self.files
                               if re.fullmatch(rf'\.ai/tasks/{parent}/[^/]+/state\.md', name))
+
+
+class PlannedCheckout:
+    """What the archive step finds on disk: the files of the pinned tip and those that Git does not track."""
+
+    def __init__(self, tip: PinnedTree, here: PinnedTree) -> None:
+        self.root, self.tip, self.here = tip.root, tip, here
+
+    def exists(self, path: Path) -> bool:
+        safe_path(path, self.root)
+        return bool(self.tip.below(path)) or path.exists() and not self.here.below(path)
+
+    def text(self, path: Path) -> str:
+        content = self.tip.read(path.relative_to(self.root).as_posix())
+        try:
+            return text(path) if content is None else content.decode()
+        except UnicodeDecodeError as error:
+            raise Refusal('input-unreadable', f'Cannot read {path}: {error}') from error
+
+    def states(self) -> Iterator[Path]:
+        found = {*self.tip.states(), *(path for path in recorded_states(self.root) if not self.here.below(path))}
+        yield from sorted(found, key=lambda path: (path.parent.parent.name == 'completed', path))
 
 
 def recorded_states(root: Path) -> Iterator[Path]:
@@ -223,8 +243,18 @@ def recorded_states(root: Path) -> Iterator[Path]:
         yield from sorted(parent.glob('*/state.md'))
 
 
-def spec_eligible(root: Path, task: Path, spec: Path, journal: dict, tree: PinnedTree | None = None) -> tuple[bool, str]:
-    """Tell whether the specification is complete, from the tasks on disk or in a given tree."""
+@contextmanager
+def naming(subject: object) -> Iterator[None]:
+    """Begin the reason of a refusal with what it is about, such as a file."""
+    try:
+        yield
+    except Refusal as error:
+        raise Refusal(error.check, f'{subject}: {error.reason}') from error
+
+
+def spec_eligible(root: Path, task: Path, spec: Path, journal: dict,
+                  planned: PlannedCheckout | None = None) -> tuple[bool, str]:
+    """Tell whether the specification is complete, from the tasks on disk or in a planned checkout."""
     phase_entries = [int(value) for value in re.findall(r'^#{2,3} Phase ([1-9][0-9]*)\b', text(spec), re.M)]
     phases = set(phase_entries)
     if len(phase_entries) != len(phases) or (phases and phases != set(range(1, max(phases) + 1))):
@@ -237,43 +267,46 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict, tree: Pinne
     original_spec = Path(journal['spec_original'])
     handoff_spec = (original_spec.parent == root / '.ai/specs' and original_spec.suffix == '.md'
                     and re.fullmatch(r'[0-9]+-' + PHASE_HANDOFF_SLUG, original_spec.stem) is not None)
-    for state_path in tree.states() if tree else recorded_states(root):
-        safe_path(state_path, root)
-        state = tree.text(state_path) if tree else text(state_path)
-        pointer = field(state, 'spec_path', top=True)
-        if not pointer or safe_path(root / pointer, root) not in {spec, original_spec, root / '.ai/specs/completed' / original_spec.name}:
-            continue
-        active = field(state, 'active_phase', top=True)
-        if state_path.parent != task and state_path.parent.parent.name != 'completed':
-            return False, 'active-other-phases'
-        if active:
-            require(active.isdigit(), 'spec-phase-invalid', 'Invalid recorded active phase')
-        phases_section = section(state, '## Phases')
-        for marker in ('execution', 'validation'):
-            recorded = re.findall(r'^- ' + marker + r':\s*(.*?)\s*$', phases_section, re.M)
-            if recorded != ['complete']:
-                return False, 'phase-completion-unverified'
-        if active:
-            number = int(active)
-            if number not in phases or number in completed_phases:
-                return False, 'phase-manifest-ambiguous'
-            completed_phases.add(number)
-        if re.search(r'^- (?:execution|validation): (?!complete\s*$)', state, re.M):
-            return False, 'active-other-phases'
-        plan_path = state_path.parent / 'plan.md'
-        plan = tree.text(plan_path) if tree else text(plan_path) if plan_path.exists() else ''
-        if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', plan, re.M):
-            return False, 'unfinished-scope'
-        preserved_handoff = (
-            handoff_spec and phase_entries == [1, 2]
-            and state_path.parent == root / '.ai/tasks/completed' / ('task-' + original_spec.stem + '-p1')
-            and active == '1' and field(state, 'spec_phase_count', top=True) == '2'
-            and task in {root / '.ai/tasks' / directory / ('task-' + original_spec.stem + '-p2')
-                         for directory in ('todo', 'completed')}
-            and section(state, '## Deferred').strip() == PHASE_HANDOFF
-        )
-        if (not preserved_handoff and section_nonempty(state, '## Deferred')) or section_nonempty(state, '## Outstanding Scope'):
-            return False, 'unfinished-scope'
+    for state_path in planned.states() if planned else recorded_states(root):
+        with naming(state_path) if planned else nullcontext():
+            safe_path(state_path, root)
+            state = planned.text(state_path) if planned else text(state_path)
+            pointer = field(state, 'spec_path', top=True)
+            if not pointer or safe_path(root / pointer, root) not in {spec, original_spec, root / '.ai/specs/completed' / original_spec.name}:
+                continue
+            active = field(state, 'active_phase', top=True)
+            if state_path.parent != task and state_path.parent.parent.name != 'completed':
+                return False, 'active-other-phases'
+            if active:
+                require(active.isdigit(), 'spec-phase-invalid', 'Invalid recorded active phase')
+            phases_section = section(state, '## Phases')
+            for marker in ('execution', 'validation'):
+                recorded = re.findall(r'^- ' + marker + r':\s*(.*?)\s*$', phases_section, re.M)
+                if recorded != ['complete']:
+                    return False, 'phase-completion-unverified'
+            if active:
+                number = int(active)
+                if number not in phases or number in completed_phases:
+                    return False, 'phase-manifest-ambiguous'
+                completed_phases.add(number)
+            if re.search(r'^- (?:execution|validation): (?!complete\s*$)', state, re.M):
+                return False, 'active-other-phases'
+            plan_path = state_path.parent / 'plan.md'
+            plan = ''
+            if planned.exists(plan_path) if planned else plan_path.exists():
+                plan = planned.text(plan_path) if planned else text(plan_path)
+            if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', plan, re.M):
+                return False, 'unfinished-scope'
+            preserved_handoff = (
+                handoff_spec and phase_entries == [1, 2]
+                and state_path.parent == root / '.ai/tasks/completed' / ('task-' + original_spec.stem + '-p1')
+                and active == '1' and field(state, 'spec_phase_count', top=True) == '2'
+                and task in {root / '.ai/tasks' / directory / ('task-' + original_spec.stem + '-p2')
+                             for directory in ('todo', 'completed')}
+                and section(state, '## Deferred').strip() == PHASE_HANDOFF
+            )
+            if (not preserved_handoff and section_nonempty(state, '## Deferred')) or section_nonempty(state, '## Outstanding Scope'):
+                return False, 'unfinished-scope'
     if phases and not phases <= completed_phases:
         return False, 'active-other-phases'
     # Explicit outstanding requirements remain product scope, even with validation complete.
