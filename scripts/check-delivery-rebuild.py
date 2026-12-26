@@ -419,6 +419,29 @@ class ClosureFixture(WORK.HelperFixture):
             done.append(step["step"])
         return done
 
+    def settle(self, session: Session, step: str) -> None:
+        """Follow the refusals until a step is named, with exactly the commands that they show in backticks."""
+        for number in range(1, 5):
+            reply = session.send("closure-step")
+            if reply["ok"]:
+                self.assertEqual(step, reply["result"]["step"], reply)
+                return
+            commands = re.findall(r"`(git [^`]+)`", reply["error"])
+            self.assertTrue(commands, f"the refusal names no command: {reply['error']}")
+            for command in commands:
+                self.run_command(*shlex.split(command.replace("<new name>", f"kept-{number}")))
+        self.fail(f"the refusals do not end: {reply['error']}")
+
+    def assert_reachable(self, commit: str) -> None:
+        self.assertTrue(self.git(self.project, "for-each-ref", "--contains", commit), f"no ref keeps {commit}")
+
+    def hook(self, *lines: str) -> Path:
+        """Install a hook that takes part in the next commit."""
+        self.write(self.common, {"hooks/pre-commit": "\n".join(("#!/bin/sh", "set -e", *lines, ""))})
+        path = self.common / "hooks/pre-commit"
+        path.chmod(0o755)
+        return path
+
     def assert_unlocked(self) -> None:
         self.assertNotIn("integration", [row["type"] for row in held_locks(self.common)])
 
@@ -1438,6 +1461,112 @@ class RebuiltSteps(OvertakenFixture):
                          self.drive(self.replanned()))
         self.assertEqual("", self.git(self.worktree, "status", "--porcelain"))
 
+    def ignore(self, *patterns: str) -> None:
+        self.write(self.common, {"info/exclude": "\n".join(("/.worktrees/", *patterns, ""))})
+
+    def assert_private_kept(self, session: Session, step: str, path: str) -> None:
+        """The command of a step fails instead of replacing an ignored file. It works when the file is gone."""
+        private = self.worktree / path
+        named = self.named(session, step)
+        command = named["command"]
+        self.assertIn(self.decision(shlex.join(command)), UNASKED, command)
+        result = subprocess.run(command, cwd=self.worktree, env=self.environment(), text=True, capture_output=True)
+        self.assertTrue(private.is_file(), f"{command} removed the ignored file")
+        self.assertEqual("private\n", private.read_text(), f"{command} replaced the ignored file")
+        self.assertNotEqual(0, result.returncode, command)
+        private.unlink()
+        if private.parent != self.worktree:
+            private.parent.rmdir()
+        self.run_named(session, self.named(session, step))
+        self.named(session, "write")
+
+    def create_beside(self, private: str, tracked: str) -> None:
+        """Let the base track a path that is in the way of an ignored file, and create the branch on it."""
+        self.move_base({tracked: "shared\n"})
+        self.ignore(private.split("/")[0])
+        session = self.session()
+        self.follow(session, before="create")
+        self.write(self.worktree, {private: "private\n"})
+        self.assert_private_kept(session, "create", private)
+
+    def test_an_ignored_file_is_kept_when_the_branch_is_created(self) -> None:
+        self.create_beside("local.json", "local.json")
+
+    def test_an_ignored_file_is_kept_in_place_of_a_new_directory(self) -> None:
+        self.create_beside("local", "local/config")
+
+    def test_an_ignored_directory_is_kept_in_place_of_a_new_file(self) -> None:
+        self.create_beside("cache/entry", "cache")
+
+    def test_an_ignored_file_is_kept_when_the_base_drops_its_rule(self) -> None:
+        rules = self.live_text(".gitignore")
+        self.move_base({".gitignore": rules + "local.json\n"})
+        session, _ = self.created()
+        self.write(self.worktree, {"local.json": "private\n"})
+        self.move_base({".gitignore": rules, "local.json": "shared\n",
+                        PROGRESS: self.live_text(PROGRESS) + "\n- **Another round.** Done.\n"})
+        session.ask("rebuild-closure", target_tip=self.live())
+        self.assert_private_kept(session, "create", "local.json")
+
+    def test_an_ignored_file_is_kept_when_the_branch_is_checked_out(self) -> None:
+        self.move_base({"local.json": "shared\n"})
+        session, _ = self.created()
+        self.ignore("local.json")
+        self.git(self.worktree, "switch", "-q", FIRST.home)
+        self.write(self.worktree, {"local.json": "private\n"})
+        self.assert_private_kept(session, "switch", "local.json")
+
+    def test_an_ignored_file_at_a_closure_path_is_kept(self) -> None:
+        self.ignore(".ai/specs/completed/", ".ai/tasks/completed/")
+        session, _ = self.created()
+        for path, named in ((FIRST.archived_spec, FIRST.archived_spec), (FIRST.archived_task, FIRST.archived_task),
+                            (f"{FIRST.archived_spec}/entry", FIRST.archived_spec)):
+            with self.subTest(path=path):
+                self.write(self.worktree, {path: "private\n"})
+                self.refused(session, "closure-step", named)
+                self.assertEqual("private\n", (self.worktree / path).read_text())
+            (self.worktree / path).unlink()
+            if path != named:
+                (self.worktree / named).rmdir()
+        self.run_named(session, self.named(session, "write"))
+        self.named(session, "review")
+
+    def test_an_ignored_file_is_kept_before_the_checkout_is_cleared(self) -> None:
+        session = self.replanned()
+        self.ignore(FIRST.spec)
+        self.write(self.worktree, {FIRST.spec: "private\n"})
+        self.assert_kept(session, FIRST.spec)
+
+    def test_the_commit_that_a_hook_changed_is_kept_by_its_new_name(self) -> None:
+        session = self.session()
+        self.follow(session, before="commit")
+        hook = self.hook(f"echo 'A line of a hook.' >> {PROGRESS}", f"git add {PROGRESS}")
+        self.run_named(session, self.named(session, "commit"))
+        hook.unlink()
+        changed = self.git(self.worktree, "rev-parse", "HEAD")
+        self.settle(session, "create")
+        self.drive(session)
+        self.assert_closed()
+        self.assert_reachable(changed)
+        self.assertEqual("A line of a hook.", self.texts(changed, PROGRESS)[-1])
+
+    def test_a_file_outside_the_closure_gets_the_text_of_its_own_branch_back(self) -> None:
+        self.move_base({"product": "changed\n"})
+        session, _ = self.created()
+        self.git(self.worktree, "switch", "-q", FIRST.home)
+        earlier = (self.worktree / "product").read_text()
+        (self.worktree / "product").unlink()
+        self.settle(session, "switch")
+        self.assertEqual(earlier, (self.worktree / "product").read_text())
+
+    def test_a_returned_file_has_to_be_moved_away(self) -> None:
+        """Git does not know the path any more, so no command of Git can process it."""
+        session, _ = self.written()
+        self.write(self.worktree, {FIRST.spec: "# A note of a person\n"})
+        reply = session.send("closure-step")
+        self.assertIn(f"move {FIRST.spec} away", reply["error"])
+        self.assertNotIn("`", reply["error"])
+
     def test_a_shared_file_keeps_its_mode_on_the_base(self) -> None:
         self.git(self.author, "pull", "-q", "--ff-only", "origin", "main")
         (self.author / PROGRESS).chmod(0o755)
@@ -1576,6 +1705,239 @@ class FirstSteps(ClosureFixture):
                 file.chmod(0o644)
                 self.git(self.worktree, "read-tree", "HEAD")
         self.named(session, "write")
+
+    def unexpected(self, session: Session, *messages: str) -> list[str]:
+        """Commit the closure files where the checkout is, and let more commits follow."""
+        self.run_named(session, self.named(session, "write"))
+        for message in messages:
+            self.git(self.worktree, "commit", "-q", "--allow-empty", "-m", message)
+        return self.git(self.worktree, "rev-list", f"HEAD~{len(messages)}..HEAD").splitlines()
+
+    def commit_elsewhere(self, paths: list[str]) -> str:
+        """Commit the closure files where the checkout is, although no step names it."""
+        self.git(self.worktree, "add", "--", *paths)
+        self.git(self.worktree, "commit", "-q", "-m", "chore: commit too early")
+        return self.git(self.worktree, "rev-parse", "HEAD")
+
+    def assert_completed(self, session: Session, step: str, *unexpected: str) -> None:
+        """Follow the refusals and the steps to the merged closure, which holds exactly the text of Finalization."""
+        self.settle(session, step)
+        self.drive(session)
+        self.assert_attempts(("published", 10))
+        merged = self.live()
+        self.assert_archived(merged, FIRST)
+        self.assertEqual([FIRST.log, "- **2026-12-01 — First delivery.** Done."], self.texts(merged, PROGRESS)[2:])
+        for commit in unexpected:
+            self.assert_reachable(commit)
+
+    def test_a_commit_with_a_file_that_a_hook_changed_is_kept(self) -> None:
+        session, _ = self.created()
+        self.run_named(session, self.named(session, "write"))
+        hook = self.hook(f"echo 'A line of a hook.' >> {PROGRESS}", f"git add {PROGRESS}")
+        self.run_named(session, self.named(session, "commit"))
+        hook.unlink()
+        changed = self.git(self.worktree, "rev-parse", "HEAD")
+        self.refused(session, "closure-step", changed)
+        self.assert_completed(session, "commit", changed)
+        self.assertEqual("A line of a hook.", self.texts(changed, PROGRESS)[-1])
+
+    def test_a_commit_with_a_file_that_a_hook_added_is_kept(self) -> None:
+        session, _ = self.created()
+        self.run_named(session, self.named(session, "write"))
+        hook = self.hook("echo 'A line of a hook.' > report", "git add report")
+        self.run_named(session, self.named(session, "commit"))
+        hook.unlink()
+        changed = self.git(self.worktree, "rev-parse", "HEAD")
+        self.assert_completed(session, "commit", changed)
+        self.assertEqual(["A line of a hook."], self.texts(changed, "report"))
+        self.assertEqual("A line of a hook.\n", (self.worktree / "report").read_text())
+        self.assertNotIn("report", self.entries(self.live()))
+
+    def test_a_commit_on_the_home_branch_is_kept(self) -> None:
+        session, paths = self.reserved()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        early = self.commit_elsewhere(paths)
+        self.refused(session, "closure-step", early, pinned)
+        self.assert_completed(session, "create", early)
+        self.assertEqual(pinned, self.git(self.worktree, "rev-parse", FIRST.home))
+
+    def commit_on_another_branch(self, step: str) -> None:
+        session, paths = self.reserved()
+        if step == "switch":
+            self.git(self.worktree, "branch", FIRST.closure)
+        self.git(self.worktree, "switch", "-q", "-c", "other")
+        early = self.commit_elsewhere(paths)
+        self.assert_completed(session, step, early)
+        self.assertEqual(early, self.git(self.worktree, "rev-parse", "other"))
+
+    def test_a_commit_on_another_branch_stays_there(self) -> None:
+        self.commit_on_another_branch("create")
+
+    def test_a_commit_beside_the_created_branch_stays_there(self) -> None:
+        self.commit_on_another_branch("switch")
+
+    def test_a_commit_on_a_detached_checkout_is_kept(self) -> None:
+        session, paths = self.reserved()
+        self.git(self.worktree, "switch", "-q", "--detach")
+        self.assert_completed(session, "create", self.commit_elsewhere(paths))
+
+    def test_two_unexpected_commits_are_kept(self) -> None:
+        session, _ = self.created()
+        self.assert_completed(session, "commit", *self.unexpected(session, "chore: one", "chore: two"))
+
+    def test_a_merge_commit_is_kept(self) -> None:
+        session, _ = self.created()
+        self.move_base({"elsewhere": "changed\n", "product": "changed\n"})
+        self.unexpected(session, "chore: one")
+        self.git(self.worktree, "merge", "-q", "--no-ff", "-m", "chore: merge the base", "origin/main")
+        self.assert_completed(session, "commit", self.git(self.worktree, "rev-parse", "HEAD"))
+
+    def test_an_unexpected_commit_is_kept_after_its_branch_was_left(self) -> None:
+        """The archived files are then neither in the checkout nor on an expected branch."""
+        session, _ = self.created()
+        early = self.unexpected(session, "chore: one", "chore: two")[0]
+        self.git(self.worktree, "switch", "-q", FIRST.home)
+        self.assert_completed(session, "create", early)
+
+    def test_a_renamed_branch_leads_back_too(self) -> None:
+        session, _ = self.created()
+        early = self.unexpected(session, "chore: one", "chore: two")[0]
+        self.git(self.worktree, "branch", "-m", FIRST.closure, "renamed")
+        self.assert_completed(session, "create", early)
+        self.assertEqual(early, self.git(self.worktree, "rev-parse", "renamed"))
+
+    def test_files_that_left_the_checkout_are_restored(self) -> None:
+        """An earlier version named the step that creates the branch also after a commit on the home branch."""
+        session, paths = self.reserved()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        early = self.commit_elsewhere(paths)
+        self.git(self.worktree, "switch", "-q", "--no-track", "-c", FIRST.closure, pinned)
+        self.assert_completed(session, "commit", early)
+
+    def keep_text(self, text: str) -> None:
+        """Commit a text on a branch of somebody else, which is fetched."""
+        self.git(self.author, "switch", "-q", "-c", "notes")
+        self.commit(self.author, "chore: keep a text", {"kept": text})
+        self.git(self.project, "fetch", "-q", str(self.author), "notes:refs/remotes/origin/notes")
+
+    def state_of(self, path: str) -> tuple[bytes | None, int | None, str]:
+        file = self.worktree / path
+        present = file.is_file()
+        return (file.read_bytes() if present else None, file.stat().st_mode if present else None,
+                self.git(self.worktree, "ls-files", "--stage", "--", path))
+
+    def assert_unsaved(self, session: Session, path: str) -> list[str]:
+        """The refusal says that no commit holds the text. Its commands do not touch the path."""
+        before = self.state_of(path)
+        reply = session.send("closure-step")
+        self.assertFalse(reply["ok"], reply)
+        self.assertIn(path, reply["error"])
+        self.assertIn("no commit", reply["error"])
+        commands = [shlex.split(command) for command in re.findall(r"`(git [^`]+)`", reply["error"])]
+        self.assertFalse([command for command in commands if path in command])
+        for command in commands:
+            self.run_command(*command)
+        self.assertEqual(before, self.state_of(path))
+        return [path for command in commands for path in command[command.index("--") + 1:]]
+
+    def test_the_text_of_finalization_is_restored_by_the_named_command(self) -> None:
+        """Nobody staged the files yet, so no commit and no index holds their text. The commands lose no text."""
+        session, _ = self.reserved()
+        file, plan = self.worktree / PROGRESS, self.worktree / FIRST.archived_task / "plan.md"
+        finished, listed = file.read_text(), plan.read_text()
+        note = finished + "\nA note of a person.\n"
+        self.keep_text(note)
+        changes = {"a missing file": plan.unlink, "another mode": lambda: file.chmod(0o755),
+                   "a kept text": lambda: file.write_text(note),
+                   "a kept staged text": lambda: self.stage_only(PROGRESS, note),
+                   "the text of the base": lambda: file.write_text(self.git(
+                       self.worktree, "show", f"HEAD:{PROGRESS}") + "\n")}
+        for label, change in changes.items():
+            with self.subTest(change=label):
+                change()
+                self.settle(session, "create")
+                self.assertEqual((finished, listed), (file.read_text(), plan.read_text()))
+                self.assertEqual(0, file.stat().st_mode & 0o100)
+
+    def test_a_text_that_no_commit_keeps_is_not_restored(self) -> None:
+        session, _ = self.reserved()
+        file, product = self.worktree / PROGRESS, f"product-{FIRST.name}"
+        finished, delivered = file.read_text(), (self.worktree / product).read_text()
+        note = finished + "\nA note of a person.\n"
+
+        def stored() -> None:
+            file.write_text(note)
+            self.git(self.worktree, "hash-object", "-w", "--", PROGRESS)
+
+        def staged_twice() -> None:
+            self.write(self.worktree, {"note": "A staged note.\n"})
+            self.git(self.worktree, "add", "--", "note")
+            self.write(self.worktree, {"note": "Another note.\n"})
+
+        changes = {"another text": (PROGRESS, lambda: file.write_text(note)),
+                   "another staged text": (PROGRESS, lambda: self.stage_only(PROGRESS, note)),
+                   "an object without a ref": (PROGRESS, stored),
+                   "a returned file": (FIRST.spec, lambda: self.write(self.worktree, {FIRST.spec: note})),
+                   "a file outside the closure": (product, lambda: self.write(self.worktree, {product: note})),
+                   "an added file with another staged text": ("note", staged_twice)}
+        for label, (path, change) in changes.items():
+            with self.subTest(change=label):
+                change()
+                self.assertEqual([], self.assert_unsaved(session, path))
+            self.git(self.worktree, "read-tree", "HEAD")
+            self.write(self.worktree, {PROGRESS: finished, product: delivered})
+            for extra in (FIRST.spec, "note"):
+                (self.worktree / extra).unlink(missing_ok=True)
+        self.named(session, "create")
+
+    def test_a_refusal_restores_only_files_without_a_text_to_lose(self) -> None:
+        session, _ = self.reserved()
+        file, plan = self.worktree / PROGRESS, f"{FIRST.archived_task}/plan.md"
+        listed = (self.worktree / plan).read_text()
+        file.write_text(file.read_text() + "\nA note of a person.\n")
+        (self.worktree / plan).unlink()
+        self.assertEqual([plan], self.assert_unsaved(session, PROGRESS))
+        self.assertEqual(listed, (self.worktree / plan).read_text())
+        self.assertEqual([], self.assert_unsaved(session, PROGRESS))
+
+    def test_a_closure_without_stored_files_names_the_cause(self) -> None:
+        """An earlier version began or reserved the first closure without its files as Git objects."""
+        session = self.session()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        rows = session.ask("begin-closure", target_tip=pinned)
+        kept = next(row["after"][1] for row in rows if row["path"] == PROGRESS)
+        lost = self.common / "objects" / kept[:2] / kept[2:]
+        lost.unlink(missing_ok=True)
+        request = {"branch": FIRST.closure, "target_tip": pinned}
+        self.refused(session, "reserve-closure-branch", "Git object", PROGRESS, **request)
+        self.git(self.worktree, "hash-object", "-w", "--", PROGRESS)
+        session.ask("reserve-closure-branch", **request)
+        tree = self.attempts()[0]["tree"]
+        (self.common / "objects" / tree[:2] / tree[2:]).unlink(missing_ok=True)
+        (self.worktree / FIRST.archived_spec).unlink()
+        self.refused(session, "closure-step", FIRST.archived_spec, tree, "Git object")
+
+    def test_a_delivery_without_a_managed_worktree_starts_from_its_older_tip(self) -> None:
+        """Its first closure may start at a later tip, while the checkout is still at the accepted one."""
+        record = self.record()
+        record.pop("workspace", None)
+        self.record_file().write_text(json.dumps(record))
+        session = self.session()
+        session.ask("begin-closure", target_tip=self.git(self.worktree, "rev-parse", "HEAD"))
+        later = self.move_base({"elsewhere": "changed\n"})
+        session.ask("reserve-closure-branch", branch=FIRST.closure, target_tip=later)
+        self.assert_completed(session, "create")
+        self.assertEqual(later, self.attempts()[0]["parent"])
+
+    def test_an_older_accepted_tip_needs_no_way_back(self) -> None:
+        record = self.record()
+        record.pop("workspace", None)
+        self.record_file().write_text(json.dumps(record))
+        session = self.session()
+        session.ask("begin-closure", target_tip=self.git(self.worktree, "rev-parse", "HEAD"))
+        later = self.move_base({"elsewhere": "changed\n"})
+        session.ask("reserve-closure-branch", branch=FIRST.closure, target_tip=later)
+        self.named(session, "create")
 
 
 class TwoSpecifications(ClosureFixture):
