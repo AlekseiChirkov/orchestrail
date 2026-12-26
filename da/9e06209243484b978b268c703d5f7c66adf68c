@@ -1,0 +1,27 @@
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_d8a1df346a11d2::t_616ef0075a363c 518-520,525-529
+scripts/check-delivery-closure.py
+  s_d8a1df346a11d2::t_c560b3e4f3f035 141-157
+scripts/check-delivery-rebuild.py
+  s_d8a1df346a11d2::t_0cb2506d88d17f 1-835
+scripts/check-run-tests.py
+  s_d8a1df346a11d2::t_474c3746751a02 192,736
+scripts/test-set.json
+  s_d8a1df346a11d2::t_eff8d53b12e03a 997-1020
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "da9e06209243484b978b268c703d5f7c66adf68c",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
