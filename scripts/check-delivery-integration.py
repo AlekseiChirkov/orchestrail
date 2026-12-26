@@ -1,0 +1,1046 @@
+#!/usr/bin/env python3
+"""Exercise merges of parallel deliveries between real session processes in disposable repositories."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, replace
+import fcntl
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import Barrier, Event, Thread
+from time import monotonic, sleep
+from typing import Any
+import unittest
+
+from delivery_controller import Checkpoints
+from delivery_git import Pull
+from delivery_locks import SessionLocks
+from delivery_state import Binding, Blocked, Lease, bind, record_digest
+
+
+SCRIPTS = Path(__file__).resolve().parent
+LOCKS_SPEC = importlib.util.spec_from_file_location("lock_fixture", SCRIPTS / "check-delivery-locks.py")
+assert LOCKS_SPEC is not None and LOCKS_SPEC.loader is not None
+LOCKS = importlib.util.module_from_spec(LOCKS_SPEC)
+LOCKS_SPEC.loader.exec_module(LOCKS)
+# These scenarios keep several sessions open, so a loaded host needs more time than the lock tests.
+LOCKS.LIMIT = 120
+
+THIRD = ".ai/specs/third.md"
+WAIT_LIMIT = 1200
+MERGED_AT = "2026-12-26T00:00:00Z"
+# Runs the session with a clock that the test moves forward, so no test waits for a limit.
+CLOCKED = """
+import runpy, sys, time
+from pathlib import Path
+real, offset = time.monotonic, Path(sys.argv[1])
+time.monotonic = lambda: real() + float(offset.read_text())
+sys.argv = sys.argv[2:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+Files = dict[str, str | None]
+
+
+@dataclass
+class Delivery:
+    """A delivery whose stack is accepted and ready to merge."""
+
+    binding: Binding
+    pulls: list[Pull]
+
+    @property
+    def spec(self) -> str:
+        return self.binding.spec
+
+
+class Session:
+    """The caller of one open session process."""
+
+    def __init__(self, process: subprocess.Popen[str], offset: Path) -> None:
+        self.process = process
+        self.offset = offset
+
+    def pass_time(self, seconds: float) -> None:
+        self.offset.write_text(str(float(self.offset.read_text()) + seconds))
+
+    def send(self, action: str, **request: Any) -> dict[str, Any]:
+        self.process.stdin.write(json.dumps({"action": action, **request}) + "\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def ask(self, action: str, **request: Any) -> Any:
+        reply = self.send(action, **request)
+        if not reply["ok"]:
+            raise AssertionError(f"{action} was refused: {reply}")
+        return reply["result"]
+
+    def kill(self) -> None:
+        self.process.kill()
+        self.process.wait(timeout=LOCKS.LIMIT)
+
+
+class IntegrationFixture(LOCKS.LockFixture):
+    """Deliveries in linked worktrees and a provider that the test plays with Git objects."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git(self.main, "config", "maintenance.auto", "false")
+        self.git(self.main, "update-ref", "refs/remotes/origin/release", self.tip)
+        self.sessions = 0
+
+    # The base branch
+
+    def live(self, base: str = "dev") -> str:
+        return self.git(self.main, "rev-parse", f"refs/remotes/origin/{base}")
+
+    def publish(self, commit: str, base: str = "dev") -> str:
+        self.git(self.main, "update-ref", f"refs/remotes/origin/{base}", commit)
+        return commit
+
+    def commit(self, files: Files, parents: Iterable[str], tree: str) -> str:
+        """Commit a tree with changed files and leave every checkout alone."""
+        environment = {**os.environ, "GIT_INDEX_FILE": str(self.main / ".git/fixture-index")}
+
+        def run(*arguments: str, data: str | None = None) -> str:
+            return subprocess.run(["git", "-C", str(self.main), *arguments], input=data, env=environment, text=True,
+                                  capture_output=True, check=True).stdout.strip()
+
+        run("read-tree", tree)
+        for path, content in files.items():
+            if content is None:
+                run("update-index", "--force-remove", "--", path)
+            else:
+                blob = run("hash-object", "-w", "--stdin", data=content)
+                run("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+        links = [argument for parent in parents for argument in ("-p", parent)]
+        return run("commit-tree", *links, "-m", "Change the base", run("write-tree"))
+
+    def advance(self, files: Files, base: str = "dev") -> str:
+        """Let somebody else change the base branch."""
+        live = self.live(base)
+        return self.publish(self.commit(files, [live], live), base)
+
+    def merged_tree(self, target: str, head: str) -> str:
+        return self.git(self.main, "merge-tree", "--write-tree", target, head)
+
+    def land(self, pull: Pull, *, onto: str | None = None, extra: Files | None = None, base: str = "dev") -> Pull:
+        """Merge a pull request on the provider and return what the provider then reports."""
+        target = onto or self.live(base)
+        merge = self.commit(extra or {}, [target, pull.head], self.merged_tree(target, pull.head))
+        self.publish(merge, base)
+        return replace(pull, base=base, state="merged", merge_commit=merge, merged_at=MERGED_AT)
+
+    # Deliveries
+
+    def ready(self, root: Path, spec: str, *parts: Files, numbers: Iterable[int], base: str = "dev",
+              branches: Iterable[str] = (), without_policy: bool = False) -> Delivery:
+        """Develop one pull request per part and accept the stack, each on top of the previous one."""
+        tip, name = self.live(base), Path(spec).stem
+        self.git(root, "switch", "-q", "--detach", tip)
+        self.git(root, "switch", "-q", "-C", f"fixture-{name}-{base}")
+        (root / spec).parent.mkdir(parents=True, exist_ok=True)
+        if not (root / spec).exists():
+            (root / spec).write_text("# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
+        origin = self.git(root, "remote", "get-url", "origin")
+        binding = bind(root, spec, base, origin, tip, repository_id=self.REPOSITORY)
+        task = root / ".ai/tasks/todo" / f"task-{name}"
+        task.mkdir(parents=True)
+        (task / "state.md").write_text(f"spec_path: {spec}\n")
+        names = [*branches] or [f"feature/{name}-{index}" for index, _ in enumerate(parts, 1)]
+        with Lease(binding) as lease:
+            if without_policy:
+                record = lease.read()
+                del record["testing_policy"]
+                lease.write(record)
+            lease.begin("draft", {"spec": spec})
+            lease.accept("draft", {"reviewed_digest": binding.original_digest})
+            lease.begin("development", {"spec": spec, "reviewed_digest": binding.original_digest})
+            pulls, candidates, point, parent = [], [], tip, base
+            for number, files, branch in zip(numbers, parts, names, strict=True):
+                head = self.commit(files, [point], point)
+                self.git(root, "branch", "-f", branch, head)
+                pulls.append(Pull(binding.origin, number, parent, branch, head, "open", False))
+                candidates.append({
+                    "pr": f"https://github.com/{binding.origin}/pull/{number}", "branch": branch,
+                    "original_tip": head, "base_commit": point,
+                    "pr_receipt": {"state": "OPEN", "base_ref": parent, "head_sha": head}})
+                point, parent = head, branch
+            Checkpoints(binding, lease).ready_stack(task, {
+                "command": "pre-review", "status": "ready",
+                "resolution": {"task_path": str(task), "spec_path": str(root / spec)},
+                "repositories": [{"path": str(root), "base_branch": base, "candidates": candidates}]}, pulls)
+        return Delivery(binding, pulls)
+
+    REPOSITORY = 12
+
+    def integrated(self, delivery: Delivery, count: int = 1) -> None:
+        """Merge the first pull requests and accept them, without the actions under test."""
+        with Lease(delivery.binding) as lease:
+            for index, pull in enumerate(delivery.pulls[:count], 1):
+                target = self.live(delivery.binding.base)
+                receipt = self.land(pull, base=delivery.binding.base)
+                lease.begin("integration", {"number": pull.number, "head": pull.head, "original_base": pull.base,
+                                            "destination": delivery.binding.base, "target_tip": target,
+                                            "expected_tree": self.merged_tree(target, pull.head)})
+                lease.accept("integration", {**asdict(receipt), "accepted_target": receipt.merge_commit},
+                             advance=index == len(delivery.pulls))
+
+    def record_file(self, delivery: Delivery) -> Path:
+        return delivery.binding.common_dir / "orchestrail-delivery" / f"{delivery.binding.key}.json"
+
+    def record(self, delivery: Delivery) -> dict[str, Any]:
+        return json.loads(self.record_file(delivery).read_bytes())
+
+    # Sessions
+
+    def session(self, delivery: Delivery, *extra: str) -> Session:
+        """Open a session of a delivery that ends with the test."""
+        binding = delivery.binding
+        self.sessions += 1
+        offset = self.base / f"clock-{self.sessions}"
+        offset.write_text("0")
+        script = self.base / "clocked-session.py"
+        script.write_text(CLOCKED)
+        process = self.enterContext(self.open_session(
+            [str(offset), str(LOCKS.SESSION), "--root", str(binding.root), "--spec", binding.spec,
+             "--base", binding.base, "--origin", self.git(binding.root, "remote", "get-url", "origin"),
+             "--target-tip", self.live(binding.base), "--repository-id", str(binding.repository_id),
+             *(extra or ("--resume",))], script=script))
+        return Session(process, offset)
+
+    def policy(self, delivery: Delivery, tip: str) -> dict[str, Any]:
+        return {"repository": delivery.binding.origin, "repository_id": delivery.binding.repository_id,
+                "target": delivery.binding.base, "target_tip": tip, "allow_merge_commit": True,
+                "linear_history": False, "strict_up_to_date": False, "auto_delete_heads": False}
+
+    def request(self, session: Session, delivery: Delivery, pull: Pull, tip: str | None = None) -> dict[str, Any]:
+        """Ask for the next provider request of a pull request."""
+        tip = tip or self.live(delivery.binding.base)
+        return session.send("begin-publication", pull=asdict(pull), target_tip=tip, policy=self.policy(delivery, tip))
+
+    def plan(self, session: Session, delivery: Delivery, pull: Pull) -> dict[str, Any]:
+        """Plan the merge on the live base, or plan it again when the base moved."""
+        live = self.live(delivery.binding.base)
+        intent = session.ask("status")["intent"]
+        if intent is not None and intent["target_tip"] == live:
+            return {"ok": True}
+        return session.send("begin-merge" if intent is None else "replan-merge", target_tip=live,
+                            verified_tree=self.merged_tree(live, pull.head))
+
+    def acquired(self, session: Session) -> bool:
+        return session.ask("acquire-integration")["acquired"]
+
+    def take(self, session: Session) -> None:
+        self.assertTrue(self.acquired(session), "the integration lock is free and was not acquired")
+
+    def try_merge(self, session: Session, delivery: Delivery, pull: Pull) -> dict[str, Any]:
+        """Go from the lock to the merge request and return the first refusal or the request."""
+        reply = session.send("acquire-integration")
+        if not reply["ok"]:
+            return reply
+        self.assertTrue(reply["result"]["acquired"], reply)
+        reply = self.plan(session, delivery, pull)
+        return self.request(session, delivery, pull) if reply["ok"] else reply
+
+    def requested(self, session: Session, delivery: Delivery, pull: Pull) -> dict[str, Any]:
+        reply = self.try_merge(session, delivery, pull)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["result"]["action"], "merge")
+        return reply["result"]
+
+    def settle(self, session: Session, delivery: Delivery, receipt: Pull) -> dict[str, Any]:
+        return session.send("reconcile-publication", pull=asdict(receipt),
+                            target_tip=self.live(delivery.binding.base))
+
+    def merge(self, session: Session, delivery: Delivery, pull: Pull) -> str:
+        """Merge a pull request through the session and return the merge commit."""
+        self.requested(session, delivery, pull)
+        receipt = self.land(pull, base=delivery.binding.base)
+        reply = self.settle(session, delivery, receipt)
+        self.assertTrue(reply["ok"], reply)
+        accepted = self.record(delivery)["receipts"][-1]
+        self.assertEqual((accepted["stage"], accepted["evidence"]["merge_commit"]),
+                         ("integration", receipt.merge_commit))
+        return receipt.merge_commit
+
+    def refused(self, reply: dict[str, Any], *parts: str, code: str | None = None) -> None:
+        self.assertFalse(reply["ok"], reply)
+        if code is not None:
+            self.assertEqual(reply.get("code"), code, reply)
+        for part in parts:
+            self.assertIn(part, reply["error"])
+
+    def assert_lock_free(self, session: Session) -> None:
+        """Another session of the same base gets the lock, and gives it back."""
+        self.assertTrue(self.acquired(session), "the integration lock is still held")
+        self.assertEqual(session.ask("release-integration"), {"released": True})
+
+    def pair(self) -> tuple[Delivery, Delivery]:
+        """Two deliveries with one pull request each and disjoint changes."""
+        return (self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1]),
+                self.ready(self.linked, LOCKS.OTHER, {"second.txt": "second\n"}, numbers=[2]))
+
+
+class IntegrationLockTests(IntegrationFixture):
+    """Who may send a merge request, and when the lock is free again."""
+
+    def test_a_merge_request_without_the_lock_is_refused_and_stores_nothing(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        pull, = delivery.pulls
+        session = self.session(delivery)
+        self.assertTrue(self.plan(session, delivery, pull)["ok"])
+        before = self.record_file(delivery).read_bytes()
+        self.refused(self.request(session, delivery, pull), code="integration-lock-required")
+        self.assertEqual(self.record_file(delivery).read_bytes(), before)
+        self.requested(session, delivery, pull)
+        self.assertEqual(len(self.record(delivery)["pending_provider_effects"]), 1)
+
+    def test_a_released_lock_allows_no_further_merge_request(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        pull, = delivery.pulls
+        session = self.session(delivery)
+        self.take(session)
+        self.assertTrue(self.plan(session, delivery, pull)["ok"])
+        self.assertEqual(session.ask("release-integration"), {"released": True})
+        self.refused(self.request(session, delivery, pull), code="integration-lock-required")
+        self.assertEqual(self.record(delivery)["pending_provider_effects"], {})
+
+    def test_a_retarget_needs_no_lock(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, {"next.txt": "next\n"}, numbers=[1, 2])
+        self.integrated(delivery)
+        session = self.session(delivery)
+        self.assertTrue(self.plan(session, delivery, delivery.pulls[1])["ok"])
+        reply = self.request(session, delivery, delivery.pulls[1])
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["result"]["action"], "retarget")
+
+    def test_two_processes_merge_one_after_the_other_and_the_second_plans_on_the_new_tip(self) -> None:
+        deliveries = self.pair()
+        sessions = [self.session(delivery) for delivery in deliveries]
+        for session, delivery in zip(sessions, deliveries, strict=True):
+            self.assertTrue(self.plan(session, delivery, delivery.pulls[0])["ok"])
+        start, waited, rows, errors = Barrier(2), Event(), [], []
+
+        def deliver(session: Session, delivery: Delivery) -> None:
+            pull, = delivery.pulls
+            try:
+                start.wait(timeout=LOCKS.LIMIT)
+                while not (reply := session.ask("acquire-integration"))["acquired"]:
+                    waited.set()
+                    session.pass_time(reply["wait_seconds"])
+                    sleep(0.05)
+                reply = self.plan(session, delivery, pull)
+                if not reply["ok"]:
+                    raise AssertionError(reply)
+                began = monotonic()
+                reply = self.request(session, delivery, pull)
+                if not reply["ok"]:
+                    raise AssertionError(reply)
+                # The provider answers after the other process tried to get the lock.
+                if not waited.wait(timeout=LOCKS.LIMIT / 3):
+                    raise AssertionError("the other process did not have to wait for the lock")
+                receipt = self.land(pull)
+                rows.append((began, monotonic(), reply["result"]["intent"]["target_tip"], receipt.merge_commit))
+                session.ask("reconcile-publication", pull=asdict(receipt), target_tip=receipt.merge_commit)
+                session.ask("release-integration")
+            except Exception as error:  # A thread cannot fail the test itself.
+                errors.append(error)
+
+        threads = [Thread(target=deliver, args=pair) for pair in zip(sessions, deliveries, strict=True)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=2 * LOCKS.LIMIT)
+        self.assertEqual(errors, [])
+        first, second = sorted(rows)
+        self.assertLess(first[1], second[0], "the merge requests overlap in time")
+        self.assertEqual((first[2], second[2]), (self.tip, first[3]))
+        self.assertEqual(self.git(self.main, "rev-list", "--first-parent", f"{self.tip}..{self.live()}").split(),
+                         [second[3], first[3]])
+
+    def test_a_confirmed_merge_frees_the_lock(self) -> None:
+        first, second = self.pair()
+        holder, other = self.session(first), self.session(second)
+        self.requested(holder, first, first.pulls[0])
+        self.assertFalse(self.acquired(other))
+        reply = self.settle(holder, first, self.land(first.pulls[0]))
+        self.assertTrue(reply["ok"], reply)
+        self.assert_lock_free(other)
+
+    def test_waiting_for_checks_leaves_the_lock_to_others(self) -> None:
+        first, second = self.pair()
+        waiting, other = self.session(first), self.session(second)
+        self.assertTrue(self.plan(waiting, first, first.pulls[0])["ok"])
+        self.take(waiting)
+        self.assertFalse(self.acquired(other))
+        waiting.ask("schedule-poll", retry_after=30)
+        self.assert_lock_free(other)
+        self.assertFalse(waiting.ask("poll-pending")["ready"])
+
+    def test_a_run_that_stops_leaves_the_lock_to_others(self) -> None:
+        first, second = self.pair()
+        stopping, other = self.session(first), self.session(second)
+        self.take(stopping)
+        self.assertFalse(self.acquired(other))
+        self.assertEqual(stopping.ask("report", blocker="a required check failed")["outcome"], "blocked")
+        self.assert_lock_free(other)
+
+    def test_a_pending_merge_keeps_the_lock_until_its_result_is_known(self) -> None:
+        first, second = self.pair()
+        holder, other = self.session(first), self.session(second)
+        intent = self.requested(holder, first, first.pulls[0])["intent"]
+        before = self.record_file(first).read_bytes()
+        self.refused(holder.send("release-integration"), "pending")
+        holder.ask("schedule-poll")
+        holder.ask("report", blocker="the result of the merge is unknown")
+        self.assertFalse(self.acquired(other))
+        self.assertEqual(self.record(first)["pending_provider_effects"], json.loads(before)["pending_provider_effects"])
+        holder.ask("confirm-unapplied", intent=intent, pull=asdict(first.pulls[0]), target_tip=self.live(),
+                   provider_outcome="transient-no-effect")
+        self.assertEqual(holder.ask("release-integration"), {"released": True})
+        self.assert_lock_free(other)
+
+    def test_a_repeated_acquire_or_release_has_the_same_result(self) -> None:
+        first, second = self.pair()
+        holder, other = self.session(first), self.session(second)
+        self.assertEqual([holder.ask("acquire-integration") for _ in range(2)], [{"acquired": True}] * 2)
+        self.assertFalse(self.acquired(other))
+        # The caller repeats a release whose reply was lost; one release ends both acquisitions.
+        self.assertEqual(holder.ask("release-integration"), {"released": True})
+        self.assert_lock_free(other)
+        self.assertEqual(holder.ask("release-integration"), {"released": True})
+        self.assert_lock_free(other)
+
+    def test_a_wait_ends_at_the_limit_with_the_fields_of_the_holder(self) -> None:
+        first, second = self.pair()
+        holder, waiting = self.session(first), self.session(second)
+        self.take(holder)
+        record, path = self.record_file(second).read_bytes(), self.integration_lock("dev")
+        described = path.read_bytes()
+        reply = waiting.ask("acquire-integration")
+        self.assertEqual(set(reply), {"acquired", "holder", "wait_seconds", "remaining_seconds"})
+        self.assertIs(reply["acquired"], False)
+        self.assertGreaterEqual(reply["wait_seconds"], 5)
+        self.assertGreater(reply["remaining_seconds"], WAIT_LIMIT - LOCKS.LIMIT)
+        self.assertLessEqual(reply["remaining_seconds"], WAIT_LIMIT)
+        waiting.pass_time(WAIT_LIMIT - 100)
+        reply = waiting.ask("acquire-integration")
+        self.assertIs(reply["acquired"], False)
+        self.assertGreater(reply["remaining_seconds"], 0)
+        self.assertLessEqual(reply["remaining_seconds"], 100)
+        waiting.pass_time(101)
+        reply = waiting.send("acquire-integration")
+        self.refused(reply, code="integration-lock-timeout")
+        self.assert_holder(reply, "integration", holder.process.pid, first.spec, self.main)
+        self.assertEqual((self.record_file(second).read_bytes(), path.read_bytes()), (record, described))
+        self.assertIsNone(holder.process.poll())
+        self.requested(holder, first, first.pulls[0])
+
+    def test_a_new_wait_has_the_whole_limit(self) -> None:
+        first, second = self.pair()
+        holder, waiting = self.session(first), self.session(second)
+        self.take(holder)
+        self.assertFalse(self.acquired(waiting))
+        waiting.pass_time(WAIT_LIMIT - 100)
+        self.assertFalse(self.acquired(waiting))
+        holder.ask("release-integration")
+        self.assert_lock_free(waiting)
+        self.take(holder)
+        waiting.pass_time(200)
+        reply = waiting.ask("acquire-integration")
+        self.assertIs(reply["acquired"], False)
+        self.assertGreater(reply["remaining_seconds"], WAIT_LIMIT - LOCKS.LIMIT)
+
+    def test_merges_into_different_bases_do_not_wait_for_each_other(self) -> None:
+        first = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        second = self.ready(self.linked, LOCKS.OTHER, {"second.txt": "second\n"}, numbers=[2], base="release")
+        holder, other = self.session(first), self.session(second)
+        self.requested(holder, first, first.pulls[0])
+        self.merge(other, second, second.pulls[0])
+
+    def integration_lock(self, base: str) -> Path:
+        return self.lock_file("integration", f"example/delivery\n{base}")
+
+    def test_the_lock_file_is_private_and_the_listing_names_its_holder(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        session = self.session(delivery)
+        self.take(session)
+        path = self.integration_lock("dev")
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        description = json.loads(path.read_text())
+        self.assertEqual((description["type"], description["pid"], description["spec"], description["worktree"]),
+                         ("integration", session.process.pid, LOCKS.SPEC, str(self.main)))
+
+        def listed() -> list[dict[str, Any]]:
+            _, replies = self.run_session(["--locks", "--root", str(self.main)])
+            return [row["holder"] for row in replies[0]["locks"] if row["type"] == "integration"]
+
+        self.assertEqual(listed(), [description])
+        session.ask("release-integration")
+        self.assertEqual(listed(), [])
+        self.assertTrue(path.exists(), "a lock file is never deleted")
+
+    def test_one_session_never_holds_the_allocation_and_the_integration_lock(self) -> None:
+        with SessionLocks([(self.main, self.common)], spec=LOCKS.SPEC) as locks:
+            self.assertTrue(hasattr(locks, "acquire_integration"), "the session locks have no integration lock")
+            with locks.allocation():
+                with self.assertRaisesRegex(Blocked, "allocation"):
+                    locks.acquire_integration("example/delivery", "dev")
+            locks.acquire_integration("example/delivery", "dev")
+            with self.assertRaisesRegex(Blocked, "integration"):
+                with locks.allocation():
+                    self.fail("the allocation lock was granted beside the integration lock")
+            locks.release_integration()
+            with locks.allocation():
+                pass
+
+    def test_an_allocation_of_another_process_does_not_delay_a_merge(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        session = self.session(delivery)
+        descriptor = os.open(self.locks / "allocation.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            self.merge(session, delivery, delivery.pulls[0])
+        finally:
+            os.close(descriptor)
+
+
+class InterruptedMergeTests(IntegrationFixture):
+    """What a killed merge leaves behind for its own delivery and for others."""
+
+    def test_a_run_killed_before_its_request_blocks_nobody_and_continues_on_the_new_tip(self) -> None:
+        first, second = self.pair()
+        killed, other = self.session(first), self.session(second)
+        self.take(killed)
+        self.assertTrue(self.plan(killed, first, first.pulls[0])["ok"])
+        killed.kill()
+        record = self.record(first)
+        self.assertEqual((record["intent"]["target_tip"], record["pending_provider_effects"]), (self.tip, {}))
+        merge = self.merge(other, second, second.pulls[0])
+        resumed = self.session(first)
+        self.merge(resumed, first, first.pulls[0])
+        self.assertEqual(self.record(first)["receipts"][-1]["intent"]["target_tip"], merge)
+
+    def test_a_run_killed_with_an_unsent_request_blocks_its_base_until_the_result_is_known(self) -> None:
+        first, second = self.pair()
+        third = self.ready(self.spare, THIRD, {"third.txt": "third\n"}, numbers=[3], base="release")
+        pull, = first.pulls
+        killed = self.session(first)
+        intent = self.requested(killed, first, pull)["intent"]
+        killed.kill()
+        self.assertEqual(list(self.record(first)["pending_provider_effects"].values()), [intent])
+
+        blocked = self.session(second)
+        self.refused(self.try_merge(blocked, second, second.pulls[0]), first.spec)
+        self.assertEqual(self.record(second)["pending_provider_effects"], {})
+        blocked.kill()
+        self.merge(self.session(third), third, third.pulls[0])
+
+        resumed = self.session(first)
+        resumed.ask("confirm-unapplied", intent=intent, pull=asdict(pull), target_tip=self.live(),
+                    provider_outcome="transient-no-effect")
+        self.merge(resumed, first, pull)
+        self.merge(self.session(second), second, second.pulls[0])
+
+    def test_a_run_killed_after_its_merge_blocks_its_base_until_it_is_reconciled(self) -> None:
+        first, second = self.pair()
+        killed = self.session(first)
+        self.requested(killed, first, first.pulls[0])
+        receipt = self.land(first.pulls[0])
+        killed.kill()
+
+        blocked = self.session(second)
+        self.refused(self.try_merge(blocked, second, second.pulls[0]), first.spec)
+        self.assertEqual(self.record(second)["pending_provider_effects"], {})
+        blocked.kill()
+
+        reply = self.settle(self.session(first), first, receipt)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(self.record(first)["stage"], "finalization")
+        self.merge(self.session(second), second, second.pulls[0])
+        self.assertEqual(self.record(second)["receipts"][-1]["intent"]["target_tip"], receipt.merge_commit)
+
+    def test_an_earlier_record_with_a_pending_merge_blocks_its_base_and_settles(self) -> None:
+        first, second = self.pair()
+        third = self.ready(self.spare, THIRD, {"third.txt": "third\n"}, numbers=[3], base="release")
+        pull, = first.pulls
+        # The fields and the pending effect that the version before the integration lock stored.
+        with Lease(first.binding) as lease:
+            controller = Checkpoints(first.binding, lease)
+            plan = controller.next_merge(self.tip)
+            controller.begin_merge(plan, plan.tree)
+            lease.provider_pending(controller.publication_intent("integration", plan, "merge"), True)
+        record = self.record(first)
+        del record["checkout"]
+        self.record_file(first).write_text(json.dumps(record, sort_keys=True) + "\n")
+
+        blocked = self.session(second)
+        self.refused(self.try_merge(blocked, second, second.pulls[0]), first.spec)
+        blocked.kill()
+        self.merge(self.session(third), third, third.pulls[0])
+
+        resumed = self.session(first)
+        self.assertEqual(self.record(first), record)
+        receipt = self.land(pull)
+        reply = self.settle(resumed, first, receipt)
+        self.assertTrue(reply["ok"], reply)
+        accepted = self.record(first)
+        self.assertEqual((accepted["receipts"][:-1], accepted["receipts"][-1]["intent"]),
+                         (record["receipts"], record["intent"]))
+        self.merge(self.session(second), second, second.pulls[0])
+
+
+class MovedBaseTests(IntegrationFixture):
+    """Plans on a base that moved, and merges that landed on another tip than planned."""
+
+    def planned(self, *parts: Files) -> tuple[Delivery, Session]:
+        """A delivery with a plan on the starting tip, whose session holds the lock."""
+        delivery = self.ready(self.main, LOCKS.SPEC, *parts, numbers=range(1, len(parts) + 1))
+        session = self.session(delivery)
+        self.take(session)
+        self.assertTrue(self.plan(session, delivery, delivery.pulls[0])["ok"])
+        return delivery, session
+
+    def planned_again(self) -> tuple[Delivery, Session, str]:
+        """A delivery with a second plan, on a tip that advanced from the starting tip."""
+        delivery, session = self.planned({"first.txt": "first\n"})
+        tip = self.advance({"elsewhere.txt": "planned\n"})
+        self.assertEqual(self.plan(session, delivery, delivery.pulls[0]).get("error"), None)
+        self.assertEqual(self.record(delivery)["intent"]["target_tip"], tip)
+        return delivery, session, tip
+
+    def replan(self, session: Session, pull: Pull, tip: str, tree: str | None = None) -> dict[str, Any]:
+        return session.send("replan-merge", target_tip=tip, verified_tree=tree or self.merged_tree(tip, pull.head))
+
+    def assert_unchanged_refusal(self, delivery: Delivery, session: Session, tip: str, *parts: str,
+                                 tree: str | None = None) -> None:
+        """A failed plan names its cause, changes no record and leads to no merge request."""
+        pull = delivery.pulls[0]
+        before = self.record_file(delivery).read_bytes()
+        self.refused(self.replan(session, pull, tip, tree), *parts)
+        self.assertEqual(self.record_file(delivery).read_bytes(), before)
+        self.refused(self.request(session, delivery, pull))
+        self.assertEqual(self.record(delivery)["pending_provider_effects"], {})
+
+    def test_a_new_plan_binds_the_new_tip_and_keeps_the_earlier_plan_and_the_retarget(self) -> None:
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, {"next.txt": "next\n"}, numbers=[1, 2])
+        self.integrated(delivery)
+        pull = delivery.pulls[1]
+        session = self.session(delivery)
+        self.assertTrue(self.plan(session, delivery, pull)["ok"])
+        self.assertTrue(self.request(session, delivery, pull)["ok"])
+        retargeted = replace(pull, base="dev")
+        self.assertTrue(self.settle(session, delivery, retargeted)["ok"])
+        earlier = self.record(delivery)["intent"]
+
+        tips = [self.advance({"elsewhere.txt": "one\n"})]
+        self.take(session)
+        replies = [session.ask("replan-merge", target_tip=tips[0], verified_tree=self.merged_tree(tips[0], pull.head))]
+        middle = self.record(delivery)["intent"]
+        self.assertEqual(middle, {**earlier, "target_tip": tips[0],
+                                  "expected_tree": self.merged_tree(tips[0], pull.head)})
+        tips.append(self.advance({"elsewhere.txt": "two\n"}))
+        for _ in range(2):  # The second request repeats a plan whose reply was lost.
+            replies.append(session.ask("replan-merge", target_tip=tips[1],
+                                       verified_tree=self.merged_tree(tips[1], pull.head)))
+        self.assertEqual([reply["target_tip"] for reply in replies], [tips[0], tips[1], tips[1]])
+        self.assertEqual(self.record(delivery)["superseded_plans"], [earlier, middle])
+        self.merge(session, delivery, retargeted)
+        self.assertEqual(self.record(delivery)["receipts"][-1]["evidence"]["retarget"], earlier["retarget"])
+
+    def test_an_advance_over_reviewed_paths_sends_no_request_and_names_the_paths(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n", "docs/guide.txt": "ours\n"},
+                                         {"next.txt": "next\n"})
+        started = self.live()
+        for label, changed in (("the same file", ["first.txt", "docs/guide.txt"]), ("a later part", ["next.txt"]),
+                               ("a file instead of a directory", ["docs"])):
+            with self.subTest(advance=label):
+                self.publish(started)
+                tip = self.advance({**dict.fromkeys(changed, "theirs\n"), "elsewhere.txt": "other\n"})
+                self.assert_unchanged_refusal(delivery, session, tip, *changed, tree="a" * 40)
+                self.assertNotIn("elsewhere.txt", self.replan(session, delivery.pulls[0], tip, "a" * 40)["error"])
+
+    def test_a_base_that_diverged_stops_the_plan_with_both_tips(self) -> None:
+        delivery, session, planned = self.planned_again()
+        # Both tips descend from the starting tip, so only the comparison with the plan shows the change.
+        sibling = self.commit({"elsewhere.txt": "other\n"}, [self.tip], self.tip)
+        for label, tip in {"a base that was rewound": self.tip, "another line of commits": sibling,
+                           "a history without a common commit": self.commit({}, [], self.tip)}.items():
+            with self.subTest(base=label):
+                self.publish(tip)
+                self.assert_unchanged_refusal(delivery, session, tip, planned, tip, tree="a" * 40)
+
+    def test_a_plan_with_another_tree_or_beside_a_pending_request_is_refused(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        tip, planned = self.advance({"elsewhere.txt": "other\n"}), self.merged_tree(self.tip, delivery.pulls[0].head)
+        self.assert_unchanged_refusal(delivery, session, tip, tree=planned)
+        self.requested(session, delivery, delivery.pulls[0])
+        later = self.advance({"elsewhere.txt": "later\n"})
+        before = self.record_file(delivery).read_bytes()
+        self.refused(self.replan(session, delivery.pulls[0], later), "pending")
+        self.assertEqual(self.record_file(delivery).read_bytes(), before)
+
+    def test_a_base_that_moved_between_plan_and_request_needs_a_new_plan(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        pull, = delivery.pulls
+        moved = self.advance({"elsewhere.txt": "other\n"})
+        for label, tip in (("the planned tip", self.tip), ("the live tip", moved)):
+            with self.subTest(requested=label):
+                self.refused(self.request(session, delivery, pull, tip))
+                self.assertEqual(self.record(delivery)["pending_provider_effects"], {})
+        self.merge(session, delivery, pull)
+        self.assertEqual(self.record(delivery)["receipts"][-1]["intent"]["target_tip"], moved)
+
+    def test_a_merge_on_an_advanced_parent_settles_only_with_the_recomputed_tree(self) -> None:
+        delivery, session, planned = self.planned_again()
+        pull, = delivery.pulls
+        plans = [*self.record(delivery)["superseded_plans"], self.record(delivery)["intent"]]
+        self.requested(session, delivery, pull)
+        pending = self.record_file(delivery).read_bytes()
+        moved = self.advance({"elsewhere.txt": "other\n"})
+        foreign = self.commit({"elsewhere.txt": "other\n"}, [self.tip], self.tip)
+        overlapping = self.commit({"first.txt": "theirs\n"}, [planned], planned)
+        reviewed = self.git(self.main, "rev-parse", f"{pull.head}:first.txt")
+
+        def merged(parent: str, files: Files) -> Pull:
+            merge = self.commit({"first.txt": "first\n", **files}, [parent, pull.head], parent)
+            self.assertEqual(self.git(self.main, "rev-parse", f"{merge}:first.txt"), reviewed)
+            return replace(pull, state="merged", merge_commit=merge, merged_at=MERGED_AT)
+
+        for label, receipt in {"another tree": merged(moved, {"extra.txt": "unreviewed\n"}),
+                               "a parent beside the planned tip": merged(foreign, {}),
+                               "an advance over a reviewed path": merged(overlapping, {})}.items():
+            with self.subTest(merge=label):
+                self.publish(receipt.merge_commit)
+                self.refused(self.settle(session, delivery, receipt))
+                self.assertEqual(self.record_file(delivery).read_bytes(), pending)
+        self.publish(moved)
+        receipt = self.land(pull)
+        self.advance({"elsewhere.txt": "later\n"})
+        reply = self.settle(session, delivery, receipt)
+        self.assertTrue(reply["ok"], reply)
+        self.assert_settled(delivery, plans, moved, receipt)
+
+    def assert_settled(self, delivery: Delivery, plans: list[dict[str, Any]], parent: str, receipt: Pull) -> None:
+        """The accepted intent names the actual parent and tree, and the earlier plans are kept."""
+        record = self.record(delivery)
+        accepted = record["receipts"][-1]
+        self.assertEqual((record["stage"], record["intent"], record["pending_provider_effects"]),
+                         ("finalization", None, {}))
+        self.assertEqual((accepted["intent"]["target_tip"], accepted["intent"]["expected_tree"]),
+                         (parent, self.git(self.main, "rev-parse", f"{receipt.merge_commit}^{{tree}}")))
+        self.assertEqual(accepted["evidence"]["merge_commit"], receipt.merge_commit)
+        self.assertEqual(record["superseded_plans"], plans)
+
+    def test_recovery_settles_a_merge_on_an_advanced_parent(self) -> None:
+        delivery, session = self.planned({"first.txt": "first\n"})
+        planned = self.record(delivery)["intent"]
+        self.requested(session, delivery, delivery.pulls[0])
+        session.kill()
+        moved = self.advance({"elsewhere.txt": "other\n"})
+        receipt = self.land(delivery.pulls[0])
+        key = delivery.binding.key
+        recovery = self.session(delivery, "--recover", key)
+        report = recovery.ask("recover", observed=asdict(receipt), live_tip=self.live(), authorization={
+            "action": "recover", "record": key, "record_digest": record_digest(self.record(delivery))})
+        self.assertEqual(report["status"], "resolved", report)
+        self.assert_settled(delivery, [planned], moved, receipt)
+
+    def test_a_number_that_the_base_gained_stops_before_the_merge_request(self) -> None:
+        ours, theirs = ".ai/adr/0007-ours.md", ".ai/adr/0007-theirs.md"
+        delivery = self.ready(self.main, LOCKS.SPEC, {ours: "# Ours\n"}, numbers=[1])
+        session = self.session(delivery)
+        self.assertTrue(self.plan(session, delivery, delivery.pulls[0])["ok"])
+        self.advance({theirs: "# Theirs\n"})
+        self.refused(self.try_merge(session, delivery, delivery.pulls[0]), ours, theirs, code="number-collision")
+        self.assertEqual(self.record(delivery)["pending_provider_effects"], {})
+
+    def test_a_squashed_first_part_names_the_restack_as_the_next_step(self) -> None:
+        draft, title = ".ai/adr/0007-draft.md", ".ai/adr/0007-title.md"
+        delivery = self.ready(self.main, LOCKS.SPEC, {draft: "# Ours\n"}, {draft: None, title: "# Ours\n"},
+                              numbers=[1, 2])
+        first, _ = delivery.pulls
+        squash = self.publish(self.commit({draft: "# Ours\n"}, [self.tip], self.tip))
+        with Lease(delivery.binding) as lease:
+            Checkpoints(delivery.binding, lease).reconcile_external_integration(
+                [replace(first, state="merged", merge_commit=squash, merged_at=MERGED_AT)], squash)
+        self.assertEqual(len([row for row in self.record(delivery)["receipts"] if row["stage"] == "integration"]), 1)
+        reply = self.session(delivery).send("next-merge", target_tip=squash)
+        self.refused(reply, "/restack")
+        self.assertNotIn("reserve a new number", reply["error"])
+
+    def test_a_pull_request_with_several_merge_bases_gets_no_plan(self) -> None:
+        left, right = (self.commit({name: "shared\n"}, [self.tip], self.tip) for name in ("left.txt", "right.txt"))
+        delivery = self.ready(self.main, LOCKS.SPEC, {"first.txt": "first\n"}, numbers=[1])
+        # The stack was reviewed with both commits, and the base merged them in the other order.
+        both = self.merged_tree(left, right)
+        head = self.commit({"first.txt": "first\n"}, [left, right], both)
+        record = self.record(delivery)
+        development = next(row["evidence"] for row in record["receipts"] if row["stage"] == "development")
+        entry, = development["stack"]
+        entry["pull"]["head"] = head
+        entry["changes"] += [[name, self.git(self.main, "ls-tree", head, name).split()[0:3:2]]
+                             for name in ("left.txt", "right.txt")]
+        self.record_file(delivery).write_text(json.dumps(record))
+        live = self.publish(self.commit({}, [right, left], both))
+        self.assertEqual(set(self.git(self.main, "merge-base", "--all", head, live).split()), {left, right})
+        self.refused(self.session(delivery).send("next-merge", target_tip=live), "merge base")
+
+
+class PublicationOverlapTests(IntegrationFixture):
+    """Requests that name the pull request or branch of another delivery."""
+
+    def stacked(self, root: Path, spec: str, name: str, number: int, branches: Iterable[str]) -> Delivery:
+        """A delivery whose first part is merged and whose second part waits for its retarget."""
+        delivery = self.ready(root, spec, {f"{name}-1.txt": "one\n"}, {f"{name}-2.txt": "two\n"},
+                              numbers=[number, number + 1], branches=branches)
+        self.integrated(delivery)
+        return delivery
+
+    def closing(self, root: Path, spec: str, number: int) -> Delivery:
+        """A delivery that is integrated and has an accepted closure change."""
+        delivery = self.ready(root, spec, {f"part-{number}.txt": "one\n"}, numbers=[number])
+        self.integrated(delivery)
+        live, path = self.live(), f"closed-{number}.txt"
+        blob = self.git(self.main, "hash-object", "-w", str(root / spec))
+        with Lease(delivery.binding) as lease:
+            lease.begin("finalization", {"operation": "finalization"})
+            lease.accept("finalization", {"verified": "finalization"})
+            lease.begin("closure", {"tip": live, "delta": [
+                {"path": path, "before": None, "after": ["100644", blob]}]})
+        return delivery
+
+    def slow_records(self) -> None:
+        """Add finished deliveries that take long to read, so that two checks run at the same time."""
+        filler = json.dumps([0] * 1_300_000)
+        for number in range(12):
+            identity = {"origin": "example/delivery", "repository_id": 12, "spec": f".ai/specs/old-{number}.md",
+                        "base": "dev"}
+            key = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            head = json.dumps({"schema_version": 1, "identity": identity, "root": str(self.base / "old"),
+                               "stage": "complete", "intent": None, "receipts": []})
+            (self.records / f"{key}.json").write_text(f'{head[:-1]}, "filler": {filler}}}')
+
+    def test_two_simultaneous_requests_for_one_branch_store_one_effect(self) -> None:
+        deliveries = (self.stacked(self.main, LOCKS.SPEC, "one", 1, ["feature/one", "feature/shared"]),
+                      self.stacked(self.linked, LOCKS.OTHER, "two", 11, ["feature/two", "feature/shared"]))
+        sessions = [self.session(delivery) for delivery in deliveries]
+        for session, delivery in zip(sessions, deliveries, strict=True):
+            self.assertTrue(self.plan(session, delivery, delivery.pulls[1])["ok"])
+        self.slow_records()
+        start, replies = Barrier(2), [None, None]
+
+        def publish(index: int) -> None:
+            start.wait(timeout=LOCKS.LIMIT)
+            replies[index] = self.request(sessions[index], deliveries[index], deliveries[index].pulls[1])
+
+        threads = [Thread(target=publish, args=(index,)) for index in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=2 * LOCKS.LIMIT)
+        self.assertEqual(sorted(reply["ok"] for reply in replies), [False, True], replies)
+        effects = [len(self.record(delivery)["pending_provider_effects"]) for delivery in deliveries]
+        self.assertEqual(effects, [int(reply["ok"]) for reply in replies])
+
+    def test_a_pending_retarget_refuses_only_the_same_pull_request_or_branch(self) -> None:
+        retargeting = self.stacked(self.main, LOCKS.SPEC, "one", 1, ["feature/one", "feature/late"])
+        session = self.session(retargeting)
+        self.assertTrue(self.plan(session, retargeting, retargeting.pulls[1])["ok"])
+        self.assertEqual(self.request(session, retargeting, retargeting.pulls[1])["result"]["action"], "retarget")
+
+        root = self.worktree("closing")
+        closing = self.closing(root, ".ai/specs/closing.md", 21)
+        self.git(self.main, "update-ref", "-d", "refs/heads/feature/late")
+        before = self.record_file(closing).read_bytes()
+        self.refused(self.session(closing).send("reserve-closure-branch", branch="feature/late",
+                                                target_tip=self.live()), retargeting.spec)
+        self.assertEqual(self.record_file(closing).read_bytes(), before)
+
+        same = self.ready(self.linked, LOCKS.OTHER, {"same.txt": "same\n"}, numbers=[2])
+        refused = self.session(same)
+        self.refused(self.try_merge(refused, same, same.pulls[0]), retargeting.spec)
+        self.assertEqual(self.record(same)["pending_provider_effects"], {})
+        refused.kill()
+        other = self.ready(self.spare, THIRD, {"other.txt": "other\n"}, numbers=[31])
+        self.merge(self.session(other), other, other.pulls[0])
+
+    def test_a_closure_merge_needs_the_lock(self) -> None:
+        delivery = self.closing(self.main, LOCKS.SPEC, 1)
+        session, live, branch = self.session(delivery), self.live(), "docs/closure"
+        session.ask("reserve-closure-branch", branch=branch, target_tip=live)
+        change, = self.record(delivery)["intent"]["delta"]
+        content = subprocess.check_output(["git", "-C", str(self.main), "cat-file", "blob", change["after"][1]],
+                                          text=True)
+        head = self.commit({change["path"]: content}, [live], live)
+        self.git(self.main, "update-ref", f"refs/heads/{branch}", head)
+        session.ask("accept-closure-commit", branch=branch, head=head)
+        pull = Pull("example/delivery", 2, "dev", branch, head, "open", False)
+        session.ask("plan-closure", pull=asdict(pull), target_tip=live)
+        self.refused(self.request(session, delivery, pull), code="integration-lock-required")
+        self.assertEqual(self.record(delivery)["pending_provider_effects"], {})
+        self.take(session)
+        self.assertTrue(self.request(session, delivery, pull)["ok"])
+        reply = self.settle(session, delivery, self.land(pull))
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(self.record(delivery)["stage"], "complete")
+
+
+TESTING = runpy.run_path(str(SCRIPTS / "check-testing-candidate.py"))
+FAILED = TESTING["fixture"]["report"]([(TESTING["CASE"], TESTING["fixture"]["FAIL"])])
+
+
+class CandidateTests(IntegrationFixture):
+    """Merges of a delivery whose testing policy requires a check of the merged tree."""
+
+    REPOSITORY = 17
+
+    def setUp(self) -> None:
+        source = self.source = TESTING["CandidateTests"]()
+        self.addCleanup(source.doCleanups)
+        source.prepare()
+        source.freeze()
+        # Real sessions continue the delivery that the fixture developed in this process.
+        source.controller.lease.__exit__()
+        self.main = source.repo.root
+        self.base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.tip, self.sessions, self.checkouts = source.tip, 0, 0
+        self.delivery = Delivery(source.controller.binding, source.pulls)
+        self.pull, = self.delivery.pulls
+
+    def other(self) -> Delivery:
+        """A delivery beside it that has no testing policy of its own."""
+        return self.ready(self.worktree("other"), LOCKS.OTHER, {"second.txt": "second\n"}, numbers=[2],
+                          without_policy=True)
+
+    def candidate(self, tip: str) -> dict[str, Any]:
+        """Check out the merge of the pull request into a tip and return the inputs of its check."""
+        self.checkouts += 1
+        root = self.base / f"candidate-{self.checkouts}"
+        self.git(self.main, "worktree", "add", "-q", "--detach", str(root), tip)
+        self.git(root, "merge", "--no-ff", "--no-commit", self.pull.head)
+        return {"target_tip": tip, "leaf": "title", "guarantee": "display",
+                **self.source.evidence.inputs, "root": str(root)}
+
+    def begin(self, session: Session, tip: str) -> dict[str, Any]:
+        inputs = self.candidate(tip)
+        return {**inputs, "invocation": session.ask("testing-candidate", op="begin", **inputs)["invocation"]}
+
+    def finish(self, session: Session, run: dict[str, Any], native: str, code: int, **changes: Any) -> dict[str, Any]:
+        return session.send("testing-candidate", op="finish",
+                            **{**run, "native": native, "exit_code": code, "complete": True, **changes})
+
+    def passes(self, session: Session, tip: str) -> None:
+        run = self.begin(session, tip)
+        reply = self.finish(session, run, TESTING["PASS"], 0)
+        self.assertTrue(reply["ok"], reply)
+        session.ask("testing-candidate", op="review", target_tip=tip, leaf="title", guarantee="display",
+                    digest=reply["result"]["digest"], impact="unaffected", **self.source.review)
+
+    def merged_elsewhere(self) -> tuple[str, Pull]:
+        """Merge on a tip that advanced after the request, and kill the session before the result."""
+        session = self.session(self.delivery)
+        self.passes(session, self.tip)
+        self.requested(session, self.delivery, self.pull)
+        parent = self.advance({"elsewhere.txt": "other\n"})
+        receipt = self.land(self.pull)
+        session.kill()
+        return parent, receipt
+
+    def assert_awaiting(self, receipt: Pull) -> None:
+        record = self.record(self.delivery)
+        self.assertEqual((record["stage"], record["pending_provider_effects"]), ("integration", {}))
+        self.assertEqual((record["intent"]["state"], record["intent"]["merged"]["merge_commit"]),
+                         ("awaiting-candidate", receipt.merge_commit))
+        self.assertEqual([row for row in record["receipts"] if row["stage"] == "integration"], [])
+
+    def test_a_merge_on_another_tip_is_accepted_only_after_the_check_of_its_tree(self) -> None:
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        self.assert_awaiting(receipt)
+        other = self.other()
+        merge = self.merge(self.session(other), other, other.pulls[0])
+        # The policy that the delivery accepted governs the check, not the one of a newer base.
+        self.advance({".ai/context/runbook.md": "## Testing method policy\ntesting-methods: off\n"})
+        session.kill()
+
+        resumed = self.session(self.delivery)
+        self.assert_awaiting(receipt)
+        self.settle(resumed, self.delivery, receipt)
+        self.assert_awaiting(receipt)
+        for tip in (merge, self.live()):
+            self.refused(resumed.send("testing-candidate", op="status", target_tip=tip))
+        self.passes(resumed, parent)
+        reply = self.settle(resumed, self.delivery, receipt)
+        self.assertTrue(reply["ok"], reply)
+        record = self.record(self.delivery)
+        accepted = record["receipts"][-1]
+        self.assertEqual((record["stage"], record["intent"]), ("finalization", None))
+        self.assertEqual((accepted["intent"]["target_tip"], accepted["intent"]["expected_tree"]),
+                         (parent, self.git(self.main, "rev-parse", f"{receipt.merge_commit}^{{tree}}")))
+        self.assertRegex(accepted["evidence"]["candidate_digest"], "^[0-9a-f]{64}$")
+
+    def test_a_failed_check_of_a_merged_tree_stops_only_its_delivery(self) -> None:
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        incomplete = self.finish(session, self.begin(session, parent), TESTING["PASS"], 0, complete=False)
+        self.refused(incomplete)
+        self.assertNotEqual(incomplete.get("code"), "merged-candidate-failed")
+        run = self.begin(session, parent)
+        self.refused(self.finish(session, run, FAILED, 1), receipt.merge_commit, "title/display",
+                     code="merged-candidate-failed")
+        self.assert_awaiting(receipt)
+        self.settle(session, self.delivery, receipt)
+        self.assert_awaiting(receipt)
+        other = self.other()
+        self.merge(self.session(other), other, other.pulls[0])
+        # The owner can have the check repeated on the same tree.
+        self.passes(session, parent)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        self.assertEqual(self.record(self.delivery)["stage"], "finalization")
+
+    def test_a_candidate_check_leaves_the_lock_to_others(self) -> None:
+        session, other = self.session(self.delivery), self.session(self.other())
+        self.take(session)
+        self.assertFalse(self.acquired(other))
+        self.begin(session, self.tip)
+        self.assert_lock_free(other)
+
+    def test_the_third_check_that_a_moving_base_invalidates_stops_the_run(self) -> None:
+        observer = self.session(self.other())
+        session = self.session(self.delivery)
+        self.passes(session, self.tip)
+        self.assertTrue(self.plan(session, self.delivery, self.pull)["ok"])
+        for number in range(1, 4):
+            tip = self.advance({"elsewhere.txt": f"{number}\n"})
+            self.take(session)
+            # A repeated plan for one tip is no further check.
+            replies = [self.plan(session, self.delivery, self.pull) for _ in range(1 if number == 3 else 2)]
+            for reply in replies:
+                self.refused(reply)
+                self.assertEqual(reply.get("code") == "base-moving", number == 3, reply)
+            if number < 3:
+                session.ask("release-integration")
+                self.begin(session, tip)
+        self.assert_lock_free(observer)
+        self.assertEqual(self.record(self.delivery)["pending_provider_effects"], {})
+        session.kill()
+
+        resumed = self.session(self.delivery)
+        self.passes(resumed, self.live())
+        self.merge(resumed, self.delivery, self.pull)
+
+
+if __name__ == "__main__":
+    unittest.main()
