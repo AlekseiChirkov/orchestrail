@@ -743,6 +743,9 @@ call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
 Finalization in such a worktree works on the home branch. The journal repository has `checkout`, the
 base tip stays pinned, and the hook receipt has version 2 and is stored in
 `orchestrail-finalize/<sha256 of the worktree path>/`. Every other run keeps version 1.
+Because the tip stays pinned, the first `prepare` refuses a base on which a later step would stop. It
+reads the files of that tip through `PinnedTree` and calls the planners of the archive step in
+`scripts/finalization_archive.py`.
 `scripts/check-finalization-worktree.py` holds the tests.
 
 ### Delivery recovery and abandonment
