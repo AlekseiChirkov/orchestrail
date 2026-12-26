@@ -268,8 +268,8 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
   commits: 99c71e22a8cd589b3c8a4e32d4b27acf1a7d2bd9, 081b1de1c0f2f48322fdbefc01cbbdfadd77ccfe, eb47036315e26d23bb60023ce95df9ca44d5fb75, 2f1581a117fe38e58d16cb9a3c730da25f59daea, 5eb961a1618c3883dbc25eef0855c550ef426a22, dc80e39cc0014c02af78796d34dd1209dea68da2, 1f0ad18a434959cf52082695956c55483c1903de
   pr: none
 
-T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — merges into one base need the integration lock, are planned again on a moved base and settle on an advanced parent
+T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK, first repair started
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
@@ -292,10 +292,19 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
          check-delivery-closure.py failed 1 of 4 runs while a temporary repository was removed (Directory not empty: .git), as recorded for T-02
          architecture: integration lock section returned as a delta
          context-packet: validator none — unavailable
+         review finding (important) — scripts/delivery_controller.py:332 — AC-13 not met: base-moving is raised only by replan-merge; when the base moves during each check before the first begin-merge, 7 invalidated checks gave only an unresolved candidate guarantee
+         review finding (important) — scripts/delivery_controller.py:436 — REQ-26 partial: the polling window moves to the new tip and includes the candidate check; a 1000 s check after an unrelated base move ends in an exhausted reconciliation budget, and only a new session continues
+         review finding (important) — scripts/testing_candidate.py:264 — AC-47 partial: a complete failed check of a merged tree that raises TypeError or fails at import gives no merged-candidate-failed and no merge commit
+         review finding (optional) — scripts/delivery_controller.py:360 — a window opened during a lock wait is extended by the whole wait; the 900 s confirmation budget reached about 2000 s with the lock held
+         review finding (optional) — the integration lock can be acquired while a candidate check of the same session is running
+         for T-13 — while an effect is pending, confirm-unapplied and a retarget reconciliation need the recorded planned tip, not the live tip; a retarget is requested without the lock
+         acceptance criteria — AC-04, 05, 06, 07, 09, 11, 12, 18, 39 met; AC-13 not met; AC-47 partial
+         tdd audit — 36 frozen tests unchanged, red commit reproduced with 34 failures of 36, the handoff helper weakens no assertion
+         verification: review T-05 check none — unavailable
   branch: feat/integration-lock
   base_branch: feat/spec-numbers
   base_commit: 1d271f5072ed5b133bbc1a5ea1e78f655365bccf
-  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2
+  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
