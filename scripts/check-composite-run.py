@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import tempfile
 import sys
@@ -1522,6 +1523,178 @@ class Journal(unittest.TestCase):
         self.git('branch', 'alternate', a['tip'])
         self.git('symbolic-ref', ref, 'refs/heads/alternate')
         check('symbolic child', invalid)
+
+    def accepted(self) -> str:
+        """Integrate one child and return the command that deletes its branch."""
+        a = self.merging()
+        self.passed(a)
+        a.update(stage='accepted', ended_at=self.stamp)
+        self.save()
+        self.registry = self.repo / 'config/orchestrail/projects'
+        self.registry.parent.mkdir(parents=True)
+        self.registry.write_text(str(self.repo) + '\n')
+        return f"git update-ref -d refs/heads/{a['branch']} {a['tip']}"
+
+    def worktree(self, name: str) -> Path:
+        path = self.repo / '.worktrees' / name
+        self.git('worktree', 'add', '-b', 'side-' + name, str(path), 'main')
+        return path
+
+    def scope(self, checkout: Path, kind: str = 'composite') -> Path:
+        """Return the directory of the journals that belong to one checkout."""
+        return self.repo / '.git' / ('orchestrail-' + kind) / hashlib.sha256(str(checkout).encode()).hexdigest()
+
+    def decision(self, command: str, checkout: Path) -> str:
+        """Run the hook as the harness does and read its answer."""
+        event = dict(session_id='fixture', hook_event_name='PreToolUse', tool_name='Bash',
+                     tool_input=dict(command=command), cwd=str(checkout), permission_mode='default')
+        env = dict(self.env, HOME=str(self.repo), XDG_CONFIG_HOME=str(self.registry.parents[1]))
+        result = subprocess.run(['bash', str(SCRIPTS.parent / 'hooks/git-rails.sh')], input=json.dumps(event),
+                                cwd=checkout, env=env, text=True, capture_output=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        if not result.stdout:
+            return 'allow'
+        self.assertIn('branch-delete (R23)', result.stderr)
+        return json.loads(result.stdout)['hookSpecificOutput']['permissionDecision']
+
+    def test_scoped_journal_allows_child_cleanup_only_in_its_worktree(self) -> None:
+        command = self.accepted()
+        own, other = self.worktree('own'), self.worktree('other')
+        self.scope(own).mkdir()
+        self.file.rename(self.scope(own) / self.file.name)
+        self.assertEqual(['allow', 'ask', 'ask'],
+                         [self.decision(command, path) for path in (own, other, self.repo)])
+
+    def test_damaged_scoped_journal_stops_child_cleanup_only_in_its_worktree(self) -> None:
+        command = self.accepted()
+        own, other = self.worktree('own'), self.worktree('other')
+        scope, moved = self.scope(own), self.repo / 'moved'
+        task = str(self.task.with_name('unrelated'))
+        path = scope / (hashlib.sha256(task.encode()).hexdigest() + '.json')
+        healthy = json.dumps(dict(self.doc, task_path=task, composites=[]))
+
+        def link(entry: Path) -> None:
+            entry.rename(moved)
+            entry.symlink_to(moved)
+
+        def replace_directory() -> None:
+            shutil.rmtree(scope)
+            scope.write_text('not a directory')
+
+        for damage, apply in (
+            (None, lambda: None),
+            ('invalid json', lambda: path.write_text('{')),
+            ('name of another task', lambda: path.rename(scope / ('0' * 64 + '.json'))),
+            ('over the size limit', lambda: path.write_text(healthy.ljust((1 << 20) + 1))),
+            ('symbolic link', lambda: link(path)),
+            ('linked directory', lambda: link(scope)),
+            ('file', replace_directory),
+        ):
+            with self.subTest(damage=damage):
+                scope.mkdir()
+                path.write_text(healthy)
+                apply()
+                self.assertEqual(['ask' if damage else 'allow', 'allow', 'allow'],
+                                 [self.decision(command, checkout) for checkout in (own, other, self.repo)])
+            for entry in (scope, moved):
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink(missing_ok=True)
+
+    def test_damaged_shared_journal_still_stops_child_cleanup_everywhere(self) -> None:
+        command = self.accepted()
+        own = self.worktree('own')
+        self.scope(own).mkdir()
+        self.file.rename(self.scope(own) / self.file.name)
+        self.file.write_text('{')
+        self.assertEqual(['ask', 'ask'], [self.decision(command, path) for path in (own, self.repo)])
+
+    def test_child_cleanup_counts_attempts_of_both_locations(self) -> None:
+        command = self.accepted()
+        own = self.worktree('own')
+        self.assertEqual('allow', self.decision(command, own))
+        self.scope(own).mkdir()
+        (self.scope(own) / self.file.name).write_bytes(self.file.read_bytes())
+        self.assertEqual(['ask', 'allow'], [self.decision(command, path) for path in (own, self.repo)])
+
+    def scoped_journal(self, own: Path) -> tuple[Path, Path]:
+        """Store a journal for the task directory inside a worktree in the scope of that worktree."""
+        task = own / self.task.relative_to(self.repo)
+        path = self.scope(own) / (hashlib.sha256(str(task).encode()).hexdigest() + '.json')
+        path.parent.mkdir()
+        path.write_text(json.dumps(dict(self.doc, task_path=str(task))))
+        return task, path
+
+    def test_reader_accepts_a_scoped_journal_only_for_its_worktree(self) -> None:
+        own, other = self.worktree('own'), self.worktree('other')
+        task, path = self.scoped_journal(own)
+        result = self.call('reconcile', '--journal', path, '--repo', own, '--task', task)
+        self.assertEqual(['redo-composite-branch'], [row['action'] for row in result['composites']])
+        foreign = self.scope(other) / path.name
+        foreign.parent.mkdir()
+        foreign.write_bytes(path.read_bytes())
+        self.call('reconcile', '--journal', foreign, '--repo', own, '--task', task, error='journal-invalid')
+        path.unlink()
+        path.symlink_to(foreign)
+        self.call('reconcile', '--journal', path, '--repo', own, '--task', task, error='journal-invalid')
+
+    def test_review_accepts_the_scoped_journal_of_its_worktree(self) -> None:
+        own = self.worktree('own')
+        self.git('-C', str(own), 'switch', '-c', self.branch)
+        task, path = self.scoped_journal(own)
+        shared = self.repo / '.git/orchestrail-composite' / path.name
+        shared.write_bytes(path.read_bytes())
+        expected = self.review().preflight(own, task, shared)
+        self.assertEqual(expected, self.review().preflight(own, task, path))
+
+    def journal_path(self, kind: str, checkout: Path, error: str = '') -> str:
+        result = self.call('journal-path', '--kind', kind, '--repo', checkout, '--task', self.task, error=error)
+        return result.get('path', '')
+
+    def workspace(self, checkout: Path, state: str = 'ready') -> None:
+        """Record a checkout as the worktree of a specification."""
+        from delivery_workspace import save_workspace
+        save_workspace(self.repo / '.git', dict(
+            schema_version=1, spec='.ai/specs/change.md', base='main', base_tip=self.base, state=state,
+            path=str(checkout), home_branch='side-' + checkout.name, created_by_run=True, created_at=self.stamp,
+            removed_at=self.stamp if state == 'removed' else None, setup=None))
+
+    def test_new_journal_is_scoped_only_in_a_specification_worktree(self) -> None:
+        own, other = self.worktree('own'), self.worktree('other')
+        for kind in ('restack', 'composite'):
+            with self.subTest(kind=kind):
+                shared = self.repo / '.git' / ('orchestrail-' + kind) / self.file.name
+                self.workspace(own)
+                self.assertEqual(str(self.scope(own, kind) / self.file.name), self.journal_path(kind, own))
+                self.assertEqual(str(shared), self.journal_path(kind, other))
+                self.assertEqual(str(shared), self.journal_path(kind, self.repo))
+                self.workspace(own, 'removed')
+                self.assertEqual(str(shared), self.journal_path(kind, own))
+                self.assertFalse(self.scope(own, kind).exists(), 'naming a journal creates nothing')
+
+    def test_existing_journal_is_continued_where_it_is(self) -> None:
+        own = self.worktree('own')
+        self.workspace(own)
+        for kind in ('restack', 'composite'):
+            with self.subTest(kind=kind):
+                scoped = self.scope(own, kind) / self.file.name
+                shared = scoped.parents[1] / scoped.name
+                shared.parent.mkdir(exist_ok=True)
+                shared.write_text('{')
+                self.assertEqual(str(shared), self.journal_path(kind, own))
+                scoped.parent.mkdir()
+                scoped.write_text('{}')
+                self.journal_path(kind, own, error='journal-ambiguous')
+                shared.unlink()
+                self.assertEqual(str(scoped), self.journal_path(kind, own))
+
+    def test_workflows_ask_the_helper_for_their_journal(self) -> None:
+        for workflow, command in (('restack', 'composite_run.py" journal-path --kind restack --repo'),
+                                  ('spec-run', 'journal-path --kind composite --repo')):
+            with self.subTest(workflow=workflow):
+                text = ' '.join((SCRIPTS.parent / f'workflows/{workflow}.md').read_text().split())
+                self.assertIn(command, text)
 
     def test_sequential_resume_and_cleanup(self) -> None:
         for suffix in ('a', 'b'):

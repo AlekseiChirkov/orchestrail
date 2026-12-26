@@ -430,11 +430,14 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
   commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063, 084c3d995c2392e9c01fb1e918cd2e4055bc8e8d, 835261e0947f440384f47c6bdb644cf6fe39cbdb, d662452b8f68095a08868d2fdaeb99303ffa4e7e, 67a79bd9a73bdb4bccbec084cec98b30ac285330, c37541e409abc00fc8dc9eb098df9031cc4e110c, c86cb3a32d4728359eeb5023eaeb5aaeab13a87b, 97e187172a3d592f65a07befdb26ae3ddd36f32b, f85bf5aac1cd62269e97f59464e22f16c0287906
   pr: none
 
-T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+T-07 | Worktree-scoped restack and composite records | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
   last_action: branch created, tests started
   target_files: hooks/git_rails.py, scripts/composite_run.py, workflows/restack.md, tests/git-rails.sh, scripts/check-composite-run.py
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: integration — 23 tests, AC coverage 3/3; 20 red, 3 pins; existing tests unchanged
+         tdd: red digest — AC-19 → test_damaged_scoped_journal_affects_only_its_worktree, test_damaged_scoped_journal_stops_child_cleanup_only_in_its_worktree; AC-20 → test_replay_with_a_scoped_journal_is_allowed_only_in_its_worktree, test_lease_push_with_a_scoped_journal_is_allowed_only_in_its_worktree, test_continuing_a_rebase_needs_a_journal_of_the_worktree_that_runs_it, test_scoped_journal_allows_child_cleanup_only_in_its_worktree; AC-44 → test_journals_of_both_locations_count_together, test_lease_push_counts_journals_of_both_locations, test_child_cleanup_counts_attempts_of_both_locations, test_existing_journal_is_continued_where_it_is; edge → test_scope_follows_the_directory_of_the_command, test_scope_uses_the_physical_path_of_the_worktree, test_two_matching_journals_in_one_scope_are_ambiguous, test_journals_that_do_not_match_leave_the_other_location_in_force, test_many_scoped_journals_do_not_hide_the_matching_one, test_scoped_journal_of_a_removed_worktree_serves_only_the_same_path; writer and readers → test_new_journal_is_scoped_only_in_a_specification_worktree, test_workflows_ask_the_helper_for_their_journal, test_reader_accepts_a_scoped_journal_only_for_its_worktree, test_review_accepts_the_scoped_journal_of_its_worktree
+         tdd: pins — test_damaged_shared_journal_still_stops_every_worktree, test_damaged_shared_journal_still_stops_child_cleanup_everywhere, test_shared_journal_is_continued_from_a_linked_worktree
   branch: feat/scoped-hook-records
   base_branch: feat/knowledge-deltas
   base_commit: fd41b6cc3a8557167d75a396d62dee148db89fcd
