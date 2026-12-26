@@ -16,7 +16,7 @@ from typing import Protocol
 
 from finalization_support import Refusal, digest, encoded, pairs_unique, reject_constant, require
 from knowledge_markdown import UNCLEAR, Document, Mismatch, cell_ranges, cells, heading_level, heading_parts
-from knowledge_markdown import begins_entry, is_row, loose, trimmed, unclear
+from knowledge_markdown import bare, begins_entry, is_row, may_show, number_runs, shown, trimmed, unclear
 
 
 STATE, PROGRESS, DECISIONS = ".ai/memory/state.md", ".ai/memory/progress.md", ".ai/adr/index.md"
@@ -35,7 +35,10 @@ REVIEW_FIELDS = {"observed_at", "provenance", "subject", "result"}
 INVALID_DELTA, INVALID_REPLACEMENT = "knowledge-delta-invalid", "knowledge-replacement-invalid"
 
 SPECIFICATION_NUMBER = re.compile(r"[\[*_`~]*([0-9]{3,})(?![\w-])")
-DECISION_NUMBER = re.compile(r"[\[*_`~]*(?:ADR-)?([0-9]+)(?![\w-])")
+ANY_NUMBER = re.compile(r"(?<![\w-])[0-9]{3,}(?![\w-])")
+# The known forms of a decision number. Every other cell with the same digits is unclear.
+DECISION_NUMBER = re.compile(
+    r"(?:[*_`~]*\[)?[*_`~]*(?:ADR-)?([0-9]+)(?:[*_`~]*\](?:\([^()\s<>]*\))?)?[*_`~]*")
 
 
 @dataclass(frozen=True)
@@ -99,11 +102,23 @@ def row_key(path: str, row: str) -> str | None:
         return decision_number(first or "")
     if path != SPECIFICATIONS:
         return first
-    return next((match[1] for cell in cells(row) if (match := SPECIFICATION_NUMBER.match(cell))), None)
+    for cell in cells(row):
+        if match := SPECIFICATION_NUMBER.match(cell):
+            return match[1]
+        if may_show_number(cell):
+            return None  # The number of a later cell can belong to another specification.
+    return None
+
+
+def may_show_number(cell: str) -> bool:
+    text, certain = shown(cell)
+    if certain:
+        return ANY_NUMBER.search(bare(text)) is not None
+    return any(len(number) > 2 for number in number_runs(cell))
 
 
 def decision_number(text: str) -> str | None:
-    match = DECISION_NUMBER.match(text)
+    match = DECISION_NUMBER.fullmatch(text)
     return match[1] if match else None
 
 
@@ -255,15 +270,14 @@ def parse_replacements(value: object, deltas: Sequence[Delta]) -> tuple[Replacem
 # Application
 
 
-def applied(content: str, change: Change) -> str:
-    """Return the content of a file after one change, or raise Mismatch."""
-    document = Document(content)
+def applied(document: Document, change: Change) -> Document:
+    """Return the file after one change, or raise Mismatch."""
     if document.problem:
         raise Mismatch(UNCLEAR, document.problem)
-    result = changed(document, change)
+    result = Document(changed(document, change))
     # Lines that were apart can touch now, such as a text and the underline of a heading.
-    if problem := Document(result).problem:
-        raise Mismatch(UNCLEAR, f"The change would make the file unclear at {problem}")
+    if result.problem:
+        raise Mismatch(UNCLEAR, f"The change would make the file unclear; in its result, {result.problem}")
     return result
 
 
@@ -289,9 +303,9 @@ def with_decision(document: Document, row: str) -> str:
     tables = document.tables(0, len(document.lines))
     if len(tables) != 1:
         raise Mismatch("anchor-repeated" if tables else "anchor-missing", f"The file has {len(tables)} tables")
-    start, stop = tables[0]
-    number = row_key(DECISIONS, row)
-    if any(row_key(DECISIONS, document.visible[index] or "") == number for index in range(start + 2, stop)):
+    stop = tables[0][1]
+    number = row_key(DECISIONS, row) or ""
+    if keyed_rows(document, tables, DECISIONS, number):
         raise Mismatch("anchor-repeated", f"The table already has the number {number}")
     return document.inserted(stop, row, apart=False)
 
@@ -338,9 +352,20 @@ def keyed_rows(document: Document, tables: list[tuple[int, int]], path: str, key
         current = row_key(path, document.visible[index] or "")
         if current is not None and current == wanted:
             found.append((index, index + 1))
-        elif loose(current or "") == loose(key):
-            raise unclear(index, f"another spelling of the entry {key}")
+        elif may_have_key(path, cells(document.visible[index] or ""), current, wanted or key):
+            raise unclear(index, f"another spelling of the entry {key}, or a row that may show it")
     return found
+
+
+def may_have_key(path: str, row: list[str], current: str | None, key: str) -> bool:
+    """Tell whether a row may show another key than the one that was read from it."""
+    if path == DECISIONS:
+        return key in number_runs("".join(row[:1]))
+    if path != SPECIFICATIONS:
+        return may_show("".join(row[:1]), key)
+    # The cells behind the one with the number name other specifications.
+    known = next((index for index, cell in enumerate(row) if SPECIFICATION_NUMBER.match(cell)), len(row))
+    return any(key in number_runs(cell) for cell in row[:known + 1])
 
 
 def with_status(document: Document, header: int, index: int, change: Change) -> str:
@@ -377,23 +402,24 @@ def require_before(current: str, change: Change) -> None:
 def preview(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: Sequence[Replacement]) -> Rendering:
     """Render without a check of the reviews, to show a reviewer the files that the replacements produce."""
     chosen = {item.id: item for item in replacements}
-    texts: dict[str, str] = {}
+    documents: dict[str, Document] = {}
     for path, content in files.items():
         if path not in OPERATIONS:
             continue
         try:
-            texts[path] = content.decode("utf-8")
+            documents[path] = Document(content.decode("utf-8"))
         except UnicodeDecodeError as error:
             raise Refusal("input-unreadable", f"{path} is not UTF-8: {error}") from error
     conflicts = []
     for delta in deltas:
         try:
-            if delta.path not in texts:
+            if delta.path not in documents:
                 raise Mismatch("file-missing", f"The file is absent: {delta.path}")
-            texts[delta.path] = applied(texts[delta.path], chosen.get(delta.id, delta))
+            documents[delta.path] = applied(documents[delta.path], chosen.get(delta.id, delta))
         except Mismatch as mismatch:
             conflicts.append(Conflict(delta.id, delta.path, mismatch.reason, mismatch.detail))
-    return Rendering({path: texts[path].encode() if path in texts else content for path, content in files.items()},
+    return Rendering({path: "".join(documents[path].lines).encode() if path in documents else content
+                      for path, content in files.items()},
                      tuple(conflicts))
 
 
