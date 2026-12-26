@@ -8,13 +8,16 @@ from collections.abc import Iterable
 import hashlib
 import importlib
 import importlib.util
+import itertools
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
+import unicodedata
 import unittest
 
 from finalization_support import Refusal
@@ -912,6 +915,280 @@ class ReplacementTests(KnowledgeCase):
         }.items():
             with self.subTest(name):
                 self.assert_refused("knowledge-replacement-invalid", module.parse_replacements, value, deltas)
+
+
+class ReviewCoverageTests(KnowledgeCase):
+    """No replacement is written unless its own review passed for exactly the resulting file."""
+
+    LOG = "# Log\n\n## Log\n\n- old\n"
+
+    def assert_nothing_replaced(self, files: dict[str, bytes], entries: list[dict[str, object]],
+                                approved: list[dict[str, object]], reasons: list[str]) -> None:
+        result = self.render(files, entries, approved)
+        self.assertEqual([(item.id, item.reason) for item in result.conflicts],
+                         [(item["id"], reason) for item, reason in zip(entries, reasons, strict=True)])
+        self.assertEqual(result.files, files)
+
+    def reviewed(self, files: dict[str, bytes], entries: list[dict[str, object]], proposed: list[dict[str, object]],
+                 results: Iterable[str]) -> list[dict[str, object]]:
+        """Return the replacements with these results of reviews that saw the preview."""
+        module = self.module()
+        deltas = module.parse_deltas(recorded(*entries))
+        preview = module.preview(files, deltas, module.parse_replacements(proposed, deltas))
+        return [item | {"review": item["review"] | {"subject": sha256(preview.files[item["path"]]), "result": result}}
+                for item, result in zip(proposed, results, strict=True)]
+
+    def test_a_replacement_that_fits_only_without_a_refused_one_is_not_written(self) -> None:
+        files = {PROGRESS: self.LOG.encode()}
+        entries = [news("a", "## Gone", "- A"), news("b", "## Gone", "- B")]
+        # The first one adds a second heading, so the other one finds no single anchor beside it.
+        proposed = [replacement(entries[0], anchor="end", after="## Log\n\n- A"),
+                    replacement(entries[1], anchor="## Log")]
+        for results in (("fail", "fail"), ("fail", "pass")):
+            with self.subTest(results):
+                self.assert_nothing_replaced(files, entries, self.reviewed(files, entries, proposed, results),
+                                             ["review-failed", "anchor-repeated"])
+
+    def test_a_fitting_replacement_is_not_written_beside_an_unfit_one(self) -> None:
+        files = {PROGRESS: self.LOG.encode()}
+        entries = [news("a", "## Gone", "- A"), news("b", "## Gone", "- B")]
+        proposed = [replacement(entries[0], anchor="## Log"), replacement(entries[1], anchor="## Absent")]
+
+        self.assert_nothing_replaced(files, entries, self.reviewed(files, entries, proposed, ("pass", "pass")),
+                                     ["review-stale", "anchor-missing"])
+
+    def test_a_review_of_the_file_without_a_refused_replacement_does_not_count(self) -> None:
+        files = {PROGRESS: self.LOG.encode()}
+        entries = [news("a", "## Gone", "- A"), news("b", "## Gone", "- B")]
+        proposed = [replacement(item, anchor="## Log") for item in entries]
+        approved = self.reviewed(files, entries, proposed, ("fail", "pass"))
+        alone = self.text(PROGRESS, self.LOG, news("b", after="- B"))
+        approved[1] = replacement(entries[1], sha256(alone.encode()), anchor="## Log")
+
+        self.assert_nothing_replaced(files, entries, approved, ["review-failed", "review-stale"])
+
+    def test_every_mix_of_replacements_is_written_completely_or_not_at_all(self) -> None:
+        """One file has two replacements and a change that needs the first one, the other file has one replacement."""
+        reviews: dict[str, dict[str, object]] = {
+            "passed": {}, "failed": {"result": "fail"}, "stale": {"subject": "0" * 64},
+            "own": {"provenance": "validation-finalize"},
+        }
+        first_forms = {"fits": "- [T-0] | open", "unfit": "- [T-0] | other"}
+        second_forms = {"independent": ("T-2", None), "needs the first": ("T-1", "- [T-1] | first"),
+                        "excludes the first": ("T-1", None), "unfit": ("T-9", "- [T-9] | absent")}
+        for first, second, one, two, other_passes in itertools.product(
+                first_forms, second_forms, reviews, reviews, (True, False)):
+            with self.subTest(first=first, second=second, reviews=(one, two), other=other_passes):
+                self.check_mix(first_forms[first], second_forms[second], (reviews[one], reviews[two]),
+                               {} if other_passes else {"result": "fail"})
+
+    def check_mix(self, first_before: str, second: tuple[str, str | None], reviews: tuple[dict[str, object], ...],
+                  other_review: dict[str, object]) -> None:
+        module, section, (key, before) = self.module(), "## Done", second
+        files = {STATE: b"## Done\n\n- [T-0] | open\n", PROGRESS: self.LOG.encode()}
+        one = delta("one", STATE, REMOVE, entry(section, "T-0"), "- [T-0] | gone")
+        two = delta("two", STATE, REMOVE, entry(section, "T-0"), "- [T-0] | lost")
+        needs = delta("needs", STATE, UPSERT, entry(section, "T-1"), "- [T-1] | first", "- [T-1] | needs")
+        log, plain = news("log", "## Gone", "- replaced"), news("plain", "## Log", "- plain")
+        entries = [one, plain, two, needs, log]
+        moved = {"operation": UPSERT, "anchor": entry(section, "T-1"), "before": None, "after": "- [T-1] | first"}
+        # The first replacement adds T-1 and, when it is unfit, expects another text of T-0.
+        if first_before != "- [T-0] | open":
+            moved = {"operation": REMOVE, "anchor": entry(section, "T-0"), "before": first_before, "after": None}
+        proposed = [replacement(one, **moved),
+                    replacement(two, operation=UPSERT, anchor=entry(section, key), before=before,
+                                after=f"- [{key}] | second"),
+                    replacement(log, anchor="## Log")]
+        deltas = module.parse_deltas(recorded(*entries))
+        preview = module.preview(files, deltas, module.parse_replacements(proposed, deltas))
+        approved = [item | {"review": item["review"] | {"subject": sha256(preview.files[item["path"]])} | review}
+                    for item, review in zip(proposed, (*reviews, other_review), strict=True)]
+        unfit = {item.id for item in preview.conflicts}
+
+        result = self.render(files, entries, approved)
+
+        found = [item.id for item in result.conflicts]
+        self.assertEqual(found, [item["id"] for item in entries if item["id"] in found], "each conflict once, in order")
+        for path, replaced, accepted in ((STATE, {"one", "two"}, not any(reviews)),
+                                         (PROGRESS, {"log"}, not other_review)):
+            reported = {item.id for item in result.conflicts if item.path == path}
+            if accepted and not replaced & unfit:
+                self.assertEqual(result.files[path], preview.files[path])
+                self.assertEqual(reported, {item.id for item in preview.conflicts if item.path == path})
+            else:
+                without = self.render({path: files[path]}, [item for item in entries
+                                                            if item["path"] == path and item["id"] not in replaced])
+                self.assertEqual(result.files[path], without.files[path])
+                self.assertEqual(reported, replaced | {item.id for item in without.conflicts})
+
+
+class StructureTests(KnowledgeCase):
+    """Headings, entries and rows are found as Markdown shows them; an unclear file is left alone."""
+
+    DONE = "## Done\n\n- [T-0] | open\n"
+    CHANGE = done("a", "T-1")
+    ADDED = f"{DONE}\n- [T-1] | completed | note: Works.\n"
+    # Complete blocks that only show a heading and an entry.
+    SAMPLES = {
+        "list": "- ```\n  ## Done\n  - [T-1] | sample\n  ```\n",
+        "numbered list": "1. ```bash\n   ## Done\n   ```\n",
+        "list in a list": "- - ~~~\n    ## Done\n    ~~~\n",
+        "indented fence": "  ```\n  ## Done\n  - [T-1] | sample\n   ```\n",
+        "longer end": "```\n## Done\n`````\n",
+        "other and shorter marks inside": "````\n~~~\n```\n## Done\n````\n",
+        "end mark with text": "```\n``` text\n## Done\n```\n",
+        "fence shown in indented code": "text\n\n    ```\n",
+        "quoted fence": "> ```\n> ## Done\n> ```\n",
+        "comment": "<!--\n## Done\n- [T-1] | sample\n-->\n",
+        "comment in one line": "<!-- ## Done -->\n",
+    }
+
+    def test_a_complete_block_hides_only_its_own_lines(self) -> None:
+        for name, sample in self.SAMPLES.items():
+            with self.subTest(name, place="above"):
+                self.assertEqual(self.text(STATE, f"{sample}\n{self.DONE}", self.CHANGE), f"{sample}\n{self.ADDED}")
+            with self.subTest(name, place="only"):
+                self.assertEqual(self.text(STATE, sample, self.CHANGE),
+                                 f"{sample}\n## Done\n\n{self.CHANGE['after']}\n")
+
+    def test_two_complete_blocks_do_not_change_the_result(self) -> None:
+        for (first, above), (second, below) in itertools.product(self.SAMPLES.items(), repeat=2):
+            with self.subTest(above=first, below=second):
+                self.assertEqual(self.text(STATE, f"{above}\n{self.DONE}\n## Next\n\n{below}", self.CHANGE),
+                                 f"{above}\n{self.ADDED}\n## Next\n\n{below}")
+
+    def test_an_insertion_does_not_land_in_a_code_example(self) -> None:
+        content = "- ```\n  a\n  ```\n\n## Log\n\n- old\n\n```\n## Log\n\n```\n"
+
+        self.assertEqual(self.text(PROGRESS, content, news()), content.replace("- old", f"{NEWS}\n\n- old"))
+
+    def test_a_heading_is_found_in_each_spelling_that_shows_the_same(self) -> None:
+        for heading in ("## Done ", "## Done\t", "## Done ##", "## Done #####  ", "##   Done", "##\tDone"):
+            with self.subTest(heading):
+                self.assertEqual(self.text(STATE, self.DONE.replace("## Done", heading), self.CHANGE),
+                                 self.ADDED.replace("## Done", heading))
+        with self.subTest("anchor with closing marks"):
+            self.assertEqual(self.text(STATE, self.DONE, self.CHANGE | {"anchor": entry("## Done ##", "T-1")}),
+                             self.ADDED)
+        with self.subTest("two spellings"):
+            self.assert_conflict("anchor-repeated", STATE, f"{self.DONE}\n## Done ##\n", self.CHANGE)
+
+    def test_a_file_with_an_unclear_structure_is_left_alone(self) -> None:
+        for name, text in {
+            "code without an end": "```\nx\n\n", "tilde code without an end": "~~~\nx\n```\n\n",
+            "end mark in indented code": "```\nx\n    ```\n\n", "comment without an end": "<!-- note\n\n",
+            "raw block without an end": "<pre>\n\n", "heading below a tag": "<div>\n## Done\n\n",
+            "text left of an indented code mark": "  ```\n## Done\n  ```\n\n",
+            "code below a tag": "<details>\n```\n</details>\n\n",
+            "underlined heading": "Done\n----\n\n", "underlined title": "State\n===\n\n",
+            "indented heading": " ## Done\n\n", "carriage return": "text\r## Done\n\n",
+            "heading without a space": "##Done\n\n", "byte order mark": "\ufeff## Done\n\n",
+            "code on a number that may continue a text": "text\n2. ```\n   x\n   ```\n\n",
+        }.items():
+            for place, content in (("above", f"{text}{self.DONE}"), ("only", text)):
+                with self.subTest(name, place=place):
+                    self.assert_conflict("structure-unclear", STATE, content, self.CHANGE)
+        for change in (news(), news(anchor="end")):
+            with self.subTest("insertion", anchor=change["anchor"]):
+                self.assert_conflict("structure-unclear", PROGRESS, f"{PROGRESS_TEXT}\n```\ncode\n", change)
+
+    def test_an_unclear_file_does_not_stop_the_changes_of_another_one(self) -> None:
+        files = {STATE: f"```\n{self.DONE}".encode(), PROGRESS: PROGRESS_TEXT.encode()}
+
+        result = self.render(files, [self.CHANGE, news()])
+
+        self.assertEqual([(item.id, item.reason) for item in result.conflicts], [("a", "structure-unclear")])
+        self.assertEqual(result.files, {**files, PROGRESS: self.text(PROGRESS, PROGRESS_TEXT, news()).encode()})
+
+    def test_an_entry_in_another_spelling_is_a_conflict(self) -> None:
+        for line in ("- **T-1** | open", "- **[T-1]** | open", "- [ ] T-1 | open", "- [x] [T-1] | open",
+                     "- `T-1` | open", "> - [T-1] | open", "1. [T-1] | open", "  - [T-1] | open"):
+            with self.subTest(line):
+                self.assert_conflict("structure-unclear", STATE, f"## Done\n\n{line}\n", self.CHANGE)
+
+    def test_a_key_in_another_unicode_form_is_a_conflict(self) -> None:
+        for form, other in (("NFC", "NFD"), ("NFD", "NFC")):
+            shown, key = (unicodedata.normalize(name, "caf\u00e9") for name in (form, other))
+            with self.subTest(form):
+                self.assert_conflict("structure-unclear", STATE, f"## Done\n\n- [{shown}] | open\n", done("a", key))
+
+    def test_a_table_with_unclear_limits_is_left_alone(self) -> None:
+        table = "| Script | Role |\n|---|---|\n| `b.py` | Writes |\n"
+        part = delta("a", ARCHITECTURE, UPSERT, entry("## Scripts", "`a.py`"), after="| `a.py` | Reads |")
+        decision = delta("a", DECISIONS, INSERT, "end", after=NEW_ROW)
+        for name, content in {
+            "text below": f"{table}more\n", "text above": f"Scripts:\n{table}", "list above": f"- x\n{table}",
+            "separate row": f"{table}\n| `a.py` | Reads |\n", "indented row": f"{table}  | `a.py` | Reads |\n",
+        }.items():
+            for path, change in ((ARCHITECTURE, part), (DECISIONS, decision)):
+                with self.subTest(name, path=path):
+                    self.assert_conflict("structure-unclear", path, f"## Scripts\n\n{content}", change)
+        for cell in ("a.py", "[`a.py`](a.py)", "**`a.py`**"):
+            with self.subTest("another spelling", cell=cell):
+                self.assert_conflict("structure-unclear", ARCHITECTURE,
+                                     f"## Scripts\n\n{table}| {cell} | Reads |\n", part)
+
+    def test_indented_text_does_not_change_its_entry(self) -> None:
+        with self.subTest("indented text below"):
+            self.assert_conflict("structure-unclear", PROGRESS, "## Log\n\n    code\n", news())
+        for text in ("  more", "    - a", "\tcode"):
+            with self.subTest(text):
+                self.assert_refused("knowledge-delta-invalid", self.module().parse_deltas, recorded(news(after=text)))
+
+    def test_a_decision_number_is_compared_without_brackets_and_link(self) -> None:
+        plain = NEW_ROW
+        for shown in ("[0062](0062-exports.md)", "[0062]", "**0062**"):
+            linked = NEW_ROW.replace("| 0062 |", f"| {shown} |")
+            for old, new in ((plain, linked), (linked, plain)):
+                with self.subTest(old=old, new=new):
+                    self.assert_conflict("anchor-repeated", DECISIONS, DECISIONS_TEXT.replace(LAST_ROW, old),
+                                         delta("a", DECISIONS, INSERT, "end", after=new))
+            with self.subTest("status", shown=shown):
+                content = DECISIONS_TEXT.replace(LAST_ROW, linked)
+                self.assertEqual(self.text(DECISIONS, content, status("0062")),
+                                 content.replace("| Provisional |", "| Accepted |"))
+
+    def test_another_line_separator_in_one_line_is_refused(self) -> None:
+        row = delta("row", DECISIONS, INSERT, "end", after=NEW_ROW)
+        part = delta("part", ARCHITECTURE, UPSERT, entry("## Scripts", "`a.py`"), after="| `a.py` | Reads |")
+        parse = self.module().parse_deltas
+        for mark in ("\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\u2029"):
+            for name, change in {
+                "decision row": row | {"after": NEW_ROW.replace("Exports", f"a{mark}b")},
+                "component row": part | {"after": f"| `a.py` | Reads{mark}| `b.py` | x |"},
+                "identity": news(f"a{mark}b"), "anchor": news(anchor=f"## Log{mark}x"),
+                "key": done("a", f"T{mark}1"), "source step": news() | {"source_step": f"a{mark}b"},
+            }.items():
+                with self.subTest(name, mark=ascii(mark)):
+                    self.assert_refused("knowledge-delta-invalid", parse, recorded(change))
+        with self.subTest("carriage return in a longer text"):
+            self.assert_refused("knowledge-delta-invalid", parse, recorded(news(after="- a\r## Log")))
+
+    def test_new_text_is_read_like_a_file(self) -> None:
+        for text in ("- ```\n  ## Log\n  ```", "- step\n\n  ```\n  code\n  ```", "- a\n\n<!--\n## Log\n-->",
+                     "1. ~~~\n   code\n   ~~~"):
+            with self.subTest("accepted", text=text):
+                try:
+                    result = self.text(PROGRESS, PROGRESS_TEXT, news(after=text))
+                except Refusal as error:
+                    self.fail(error.reason)
+                self.assertEqual(result, PROGRESS_TEXT.replace(OLD_NEWS, f"{text}\n\n{OLD_NEWS}"))
+        parse = self.module().parse_deltas
+        for text in ("<!-- hidden", "- a\n\n<pre>", "- a\n\n```\ncode\n    ```", "Log\n---", " ## Log",
+                     "<div>\n## Log"):
+            with self.subTest("refused", text=text):
+                self.assert_refused("knowledge-delta-invalid", parse, recorded(news(after=text)))
+
+    def test_long_lines_are_read_in_linear_time(self) -> None:
+        for name, line in {"code mark": "`" * 150_000 + " `", "table rule": "| a |\n|" + "-" * 50_000 + "x"}.items():
+            started = time.process_time()
+            result = self.render({STATE: f"{line}\n\n{self.DONE}".encode(),
+                                  ARCHITECTURE: f"## Scripts\n{line}\n".encode()},
+                                 [self.CHANGE, delta("b", ARCHITECTURE, UPSERT, entry("## Scripts", "`a.py`"),
+                                                     after="| `a.py` | Reads |")])
+            with self.subTest(name):
+                self.assertEqual(result.files[STATE].decode(), f"{line}\n\n{self.ADDED}")
+                self.assertLess(time.process_time() - started, 1.5)
 
 
 # Renders from standard input, fails on any file, process or network access, and prints a digest.
