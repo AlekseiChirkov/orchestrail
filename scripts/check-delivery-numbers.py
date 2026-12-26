@@ -457,6 +457,42 @@ class CheckoutTests(NumberFixture):
         self.assertFalse((store / "orchestrail-allocations").exists())
         self.assertEqual(int(self.reserve("spec", root=checkout)), 7)
 
+    def test_a_configured_checkout_that_is_not_one_of_the_repository_stops_the_reservation(self) -> None:
+        plain = self.base / "plain"
+        plain.mkdir()
+        for label, foreign in (("another repository", self.main), ("no repository", plain)):
+            with self.subTest(path=label):
+                checkout, store = self.separate(label.split()[0])
+                linked = self.beside(checkout)
+                git(linked, "config", "core.worktree", str(foreign))
+                write(foreign, numbered("spec", "020-foreign"), "# Foreign\n")
+                status, replies = self.run_session(self.allocation("spec", linked))
+                self.assertEqual((status, len(replies), replies[0]["ok"]), (1, 1, False), replies)
+                for part in (str(foreign), str(store), "core.worktree"):
+                    self.assertIn(part, replies[0]["error"])
+                self.assertFalse((store / "orchestrail-allocations").exists())
+
+    def test_a_configured_main_checkout_that_is_gone_stops_nothing(self) -> None:
+        for label, path in (("absolute", str(self.base / "gone")), ("nested", str(self.base / "gone/deep/down")),
+                            ("relative", "../gone/deep")):
+            with self.subTest(path=label):
+                checkout, _ = self.separate(label)
+                linked = self.beside(checkout)
+                git(linked, "config", "core.worktree", path)
+                write(linked, numbered("spec", "006-draft"), "# Draft\n")
+                self.assertEqual(int(self.reserve("spec", root=linked)), 7)
+
+    def test_a_separate_git_directory_with_the_usual_name_is_read_where_git_knows_its_checkout(self) -> None:
+        checkout, holder = self.base / "usual", self.base / "holder"
+        holder.mkdir()
+        git(self.base, "clone", "-q", f"--separate-git-dir={holder / '.git'}", str(self.origin), str(checkout))
+        write(checkout, numbered("spec", "006-draft"), "# Draft\n")
+        self.assertEqual(int(self.reserve("spec", root=checkout)), 7)
+        write(checkout, numbered("adr", "0006-draft"), "# Draft\n")
+        linked = self.beside(checkout)
+        git(linked, "config", "core.worktree", str(checkout))
+        self.assertEqual(int(self.reserve("adr", root=linked)), 7)
+
     def test_a_bare_main_repository_stops_nothing(self) -> None:
         for label in ("plain.git", "hub/.git"):
             with self.subTest(repository=label):
@@ -896,6 +932,30 @@ class CollisionTests(NumberFixture):
                         check(self.author, commit, second, live)
                     self.assertIn("merge base", str(raised.exception))
                     self.assertNotEqual(getattr(raised.exception, "code", None), "number-collision")
+
+    def test_an_unreadable_history_is_refused_and_not_fetched(self) -> None:
+        middle = self.commit(self.live, {"notes.txt": "first\n"})
+        head = self.commit(middle, {numbered("spec", "046-ours"): "# Ours\n"})
+        live = self.commit(self.live, {"product.txt": "next\n"})
+        self.assertEqual(self.found(self.live, head, live), [])
+        # The remote could supply the missing commit.
+        git(self.base, "clone", "-q", "--bare", str(self.author), str(self.base / "complete.git"))
+        git(self.author, "push", "-q", str(self.base / "complete.git"), f"{head}:refs/heads/complete")
+        git(self.author, "remote", "add", "complete", str(self.base / "complete.git"))
+        git(self.author, "config", "remote.complete.promisor", "true")
+        git(self.base / "complete.git", "config", "uploadpack.allowAnySHA1InWant", "true")
+        stored = self.remove_object(self.author, middle)
+        before = tree(self.author)
+        try:
+            for check in (self.module().collisions, self.module().refuse_collisions):
+                with self.subTest(check=check.__name__):
+                    with self.assertRaises(Blocked) as raised:
+                        check(self.author, self.live, head, live)
+                    self.assertIn("history", str(raised.exception))
+                    self.assertNotEqual(getattr(raised.exception, "code", None), "number-collision")
+                    self.assertEqual(tree(self.author), before)
+        finally:
+            stored()
 
     def test_the_check_reads_no_missing_object_from_the_network(self) -> None:
         head = self.commit(self.live, {numbered("spec", "046-ours"): "# Ours\n"})

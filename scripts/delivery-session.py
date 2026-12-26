@@ -293,7 +293,7 @@ def main() -> int:
     if (args.allocate is None) != (args.slug is None):
         parser.error("--allocate and --slug require each other")
     if args.allocate is not None:
-        if any(value not in (None, False, []) for name, value in vars(args).items()
+        if any(value != parser.get_default(name) for name, value in vars(args).items()
                if name not in ("root", "allocate", "slug")):
             parser.error("--allocate accepts only --root and --slug")
         try:

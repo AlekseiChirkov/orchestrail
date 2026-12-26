@@ -966,7 +966,7 @@ def main(argv=None):
     manifest = Path(__file__).with_name("source_guard_exceptions.json")
     try:
         data = manifest.read_bytes()
-        if hashlib.sha256(data).hexdigest() != "df92c244790cf785554adcc5c65134938644f67a68332fa82c6d455d00056d31":
+        if hashlib.sha256(data).hexdigest() != "0f8a8418613345206bb387177ec1b53bb1a0a7e978ac19bb0895a59eee6a6371":
             raise ValueError("classified reference manifest digest differs")
         exceptions = json.loads(data)
         if not isinstance(exceptions, list):

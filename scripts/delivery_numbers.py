@@ -12,13 +12,14 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 from typing import Any
 
 from delivery_locks import LOCATIONS, SessionLocks, check_directory, open_private
 from delivery_state import (
     OID, RECORD_LIMIT, TIMESTAMP, Blocked, git, git_bytes, replace_durably, sync_directory, working_repository,
 )
-from delivery_workspace import WorkspaceRefused, registrations, timestamp
+from delivery_workspace import WorkspaceRefused, is_checkout, registrations, timestamp
 
 
 ALLOCATION_DIRECTORY = "orchestrail-allocations"
@@ -38,6 +39,7 @@ SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 SLUG_LIMIT = 100
 FIELDS = {"number", "slug", "worktree", "reserved_at"}
 READ_SECONDS = 60
+RESERVATION_LIMIT = RECORD_LIMIT
 
 
 @dataclass(frozen=True)
@@ -52,7 +54,7 @@ class Entry:
 
 @dataclass(frozen=True)
 class Collision:
-    """A number that a stack adds and that the base holds under another name."""
+    """A number that a pull request adds and that the base holds under another name."""
 
     kind: str
     number: int
@@ -81,45 +83,76 @@ def read_objects(root: Path, option: str, names: list[str]) -> bytes:
                       "fsck`, and repeat the command") from error
 
 
-def tree_items(content: bytes, width: int) -> Iterator[tuple[str, str]]:
-    """Yield the name and the form of every item in the bytes of a Git tree."""
+def tree_items(content: bytes, width: int) -> dict[str, tuple[str, str | None]]:
+    """Return the form of every item in the bytes of a Git tree, and the identity of each directory."""
     forms = {b"40000": "tree", b"160000": "tree", b"120000": "link"}
+    items: dict[str, tuple[str, str | None]] = {}
     position = 0
     while position < len(content):
         end = content.index(b"\0", position)
         mode, _, name = content[position:end].partition(b" ")
-        yield os.fsdecode(name), forms.get(mode, "blob")
         position = end + 1 + width
+        items[os.fsdecode(name)] = (forms.get(mode, "blob"),
+                                    content[end + 1:position].hex() if mode == b"40000" else None)
+    return items
+
+
+def read_trees(root: Path, trees: list[str]) -> dict[str, dict[str, tuple[str, str | None]]]:
+    """Read directories in one Git command. The result lacks those whose object is missing."""
+    data, position, found = read_objects(root, "--batch", trees), 0, {}
+    for tree in trees:
+        start = data.index(b"\n", position) + 1
+        header = data[position:start].split()
+        position = start
+        if header[1:] != [b"missing"]:
+            size = int(header[2])
+            found[tree] = tree_items(data[start:start + size], len(tree) // 2)
+            position += size + 1
+    return found
 
 
 def committed_entries(root: Path, commits: dict[str, str], kinds: tuple[str, ...] = KINDS) -> dict[str, list[Entry]]:
     """Return the entries of each commit. The values say where a commit comes from.
 
-    Two Git commands read any number of commits, and equal directories are read once.
+    One Git command finds the root directories and one more reads each level below them, for any
+    number of commits. Only a directory that its parent does not name is absent; one that is named
+    and cannot be read stops the caller.
     """
     if not commits:
         return {}
     places = [(kind, directory) for kind in kinds for directory in DIRECTORIES[kind]]
-    names = [f"{commit}{suffix}" for commit in commits
-             for suffix in ("^{tree}", *(f":{directory}" for _, directory in places))]
-    rows = iter(read_objects(root, "--batch-check=%(objectname) %(objecttype)", names).decode().splitlines())
-    found: dict[str, list[tuple[str, str, str]]] = {}
-    for commit, source in commits.items():
-        if not next(rows).endswith(" tree"):
+    below: dict[str, set[str]] = {}
+    for _, directory in places:
+        parts = directory.split("/")
+        for depth, part in enumerate(parts):
+            below.setdefault("/".join(parts[:depth]), set()).add(part)
+    rows = read_objects(root, "--batch-check=%(objectname) %(objecttype)",
+                        [f"{commit}^{{tree}}" for commit in commits]).decode().splitlines()
+    level: dict[tuple[str, str], str] = {}
+    for (commit, source), row in zip(commits.items(), rows, strict=True):
+        if not row.endswith(" tree"):
             raise Blocked(f"cannot read the commit {commit} of {source}; fetch it or repair {source}, and repeat "
                           "the command")
-        found[commit] = [(kind, directory, row.split(" ")[0]) for kind, directory in places
-                         if (row := next(rows)).endswith(" tree")]
-    trees = list(dict.fromkeys(tree for places in found.values() for _, _, tree in places))
-    data, position, items = read_objects(root, "--batch", trees) if trees else b"", 0, {}
-    for tree in trees:
-        start = data.index(b"\n", position) + 1
-        size = int(data[position:start].split()[2])
-        items[tree] = list(tree_items(data[start:start + size], len(tree) // 2))
-        position = start + size + 1
-    return {commit: [entry for kind, directory, tree in rows for name, form in items[tree]
+        level[commit, ""] = row.split(" ")[0]
+    located: dict[tuple[str, str], str] = {}
+    items: dict[str, dict[str, tuple[str, str | None]]] = {}
+    while level:
+        located.update(level)
+        if unread := [tree for tree in dict.fromkeys(level.values()) if tree not in items]:
+            items.update(read_trees(root, unread))
+        following = {}
+        for (commit, directory), tree in level.items():
+            if tree not in items:
+                raise Blocked(f"cannot read the directory {directory or '/'} in the commit {commit} of "
+                              f"{commits[commit]}; fetch it or repair {commits[commit]}, and repeat the command")
+            for name in below.get(directory, ()):
+                if (child := items[tree].get(name, ("", None))[1]) is not None:
+                    following[commit, f"{directory}/{name}".lstrip("/")] = child
+        level = following
+    return {commit: [entry for kind, directory in places if (commit, directory) in located
+                     for name, (form, _) in items[located[commit, directory]].items()
                      if (entry := numbered_entry(kind, directory, name, form))]
-            for commit, rows in found.items()}
+            for commit in commits}
 
 
 # Reservations
@@ -143,17 +176,62 @@ def listed_entries(checkout: str, kind: str) -> Iterator[Entry]:
                           "readable and repeat the reservation") from error
 
 
-def known_numbers(root: Path, kind: str) -> Iterator[int]:
-    """Yield the numbers of a kind in every worktree, local branch and origin branch."""
+def main_checkout(root: Path, common_dir: Path, bare: bool) -> Path | None:
+    """Return the checkout that belongs to the Git directory itself, or None when there is none.
+
+    Git lists it under its Git directory when that lies elsewhere, as for a submodule.
+    """
+    if bare:
+        return None
+    if Path(git(root, "rev-parse", "--absolute-git-dir")).resolve() == common_dir:
+        return root
+    advice = (f"repeat the reservation from the main checkout, or record its path with `git --git-dir="
+              f"{shlex.quote(str(common_dir))} config core.worktree <path>`")
+    try:
+        # Without a configured checkout Git answers with the directory in which it runs.
+        path = Path(git(common_dir, f"--git-dir={common_dir}", "rev-parse", "--show-toplevel"))
+    except Blocked:
+        try:
+            # Git cannot enter the configured directory. A given checkout lets it read the setting.
+            path = common_dir / git(common_dir, f"--git-dir={common_dir}", f"--work-tree={common_dir}", "config",
+                                    "--get", "core.worktree")
+        except Blocked as error:
+            raise Blocked(f"the main checkout of {common_dir} cannot be located, so its numbers are unknown; "
+                          f"{advice}") from error
+    if path.resolve() == common_dir:
+        if common_dir.name == ".git":
+            return common_dir.parent
+        raise Blocked(f"the main checkout of {common_dir} cannot be located, because Git does not know its path; "
+                      f"{advice}")
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError:
+        pass  # The refusal below names the path.
+    if not is_checkout(path, common_dir):
+        raise Blocked(f"core.worktree of {common_dir} names {path}, which cannot be read as a checkout of that "
+                      f"repository; {advice}")
+    return path
+
+
+def known_numbers(root: Path, common_dir: Path, kind: str) -> Iterator[int]:
+    """Yield the numbers of a kind in every checkout, local branch and origin branch."""
     commits = {}
     for row in git(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads",
                    "refs/remotes/origin").split("\n"):
         commit, _, reference = row.partition(" ")
         if commit:
             commits.setdefault(commit, reference)
-    for worktree in registrations(root):
-        for entry in listed_entries(worktree["path"], kind):
+    worktrees = registrations(root)
+    # Git can list the main checkout and a moved worktree under paths that are not theirs.
+    checkouts = [str(root), *(worktree["path"] for worktree in worktrees)]
+    if main := main_checkout(root, common_dir, "bare" in worktrees[0]):
+        checkouts.append(str(main))
+    for checkout in dict.fromkeys(checkouts):
+        for entry in listed_entries(checkout, kind):
             yield entry.number
+    for worktree in worktrees:
         # The commit still counts when the directory is missing or shows only a part of it.
         if worktree.get("HEAD", "").strip("0"):
             commits.setdefault(worktree["HEAD"], f"the worktree {worktree['path']}")
@@ -169,6 +247,12 @@ def valid_reservation(value: Any) -> bool:
             and isinstance(value["reserved_at"], str) and TIMESTAMP.fullmatch(value["reserved_at"]) is not None)
 
 
+def limit_error(path: Path) -> Blocked:
+    return Blocked(f"the reservation file {path} has no room for another entry within its limit of "
+                   f"{RESERVATION_LIMIT} bytes; when no session of this repository is open, remove entries whose "
+                   "numbers are committed on the base, and repeat the reservation")
+
+
 def load_reservations(path: Path) -> list[dict[str, Any]]:
     """Read the reservations of one kind. A file or directory that is unsafe or damaged stops the caller."""
     try:
@@ -182,8 +266,10 @@ def load_reservations(path: Path) -> list[dict[str, Any]]:
                       "and keep the content") from error
     try:
         with os.fdopen(descriptor, "rb") as stream:
-            data = stream.read(RECORD_LIMIT + 1)
-        value = json.loads(data) if len(data) <= RECORD_LIMIT else None
+            data = stream.read(RESERVATION_LIMIT + 1)
+        if len(data) > RESERVATION_LIMIT:
+            raise limit_error(path)
+        value = json.loads(data)
     except (OSError, ValueError, RecursionError):
         value = None
     if (not isinstance(value, dict) or set(value) != {"schema_version", "entries"}
@@ -204,15 +290,18 @@ def allocate(work: Path, kind: str, slug: str) -> str:
     # No file of a checkout changes, so sessions in every worktree can stay open.
     with SessionLocks([(root, common_dir)], own_checkouts=False) as locks, locks.allocation():
         entries = load_reservations(path)
-        number = 1 + max((*known_numbers(root, kind), *(entry["number"] for entry in entries)), default=0)
+        number = 1 + max((*known_numbers(root, common_dir, kind), *(entry["number"] for entry in entries)), default=0)
         padded = f"{number:0{WIDTH[kind]}d}"
         if DATE.match(f"{padded}-{slug}"):
             raise Blocked(f"the name {padded}-{slug} would read as a date; choose a slug that does not begin with one")
         entries.append({"number": number, "slug": slug, "worktree": str(root), "reserved_at": timestamp()})
+        data = (json.dumps({"schema_version": 1, "entries": entries}, sort_keys=True) + "\n").encode()
+        if len(data) > RESERVATION_LIMIT:
+            raise limit_error(path)
         if not path.parent.exists():
             path.parent.mkdir(mode=0o700)
             sync_directory(common_dir)
-        replace_durably(path, (json.dumps({"schema_version": 1, "entries": entries}, sort_keys=True) + "\n").encode())
+        replace_durably(path, data)
     return padded
 
 
@@ -230,26 +319,44 @@ def own_entries(entries: list[Entry]) -> list[Entry]:
     return [entry for entry in entries if entry.kind != "bugfix" or identity(entry)[1:] not in specifications]
 
 
-def collisions(root: Path, point: str, head: str, live_tip: str) -> tuple[Collision, ...]:
-    """Return every number that a stack adds between two commits and that the live base holds under another name.
+def require_merge_base(root: Path, merge_base: str, head: str, live_tip: str) -> None:
+    """Stop when a commit is no merge base of two others. Git may not fetch missing history."""
+    try:
+        found = git_bytes(root, "-c", "protocol.allow=never", "merge-base", "--all", head, live_tip,
+                          timeout=READ_SECONDS).decode().split()
+    except Blocked as error:
+        raise Blocked(f"cannot find the merge base of {head} and {live_tip}, because they share no commit or their "
+                      "history cannot be read; fetch the complete history and repeat the command") from error
+    if merge_base not in found:
+        raise Blocked(f"{merge_base} is not the merge base of {head} and {live_tip}; compare each pull request from "
+                      "its own merge base with the base branch, not from the start of the stack")
 
-    An entry that the stack itself renames is the same entry. Nothing is written or fetched.
+
+def collisions(root: Path, merge_base: str, head: str, live_tip: str) -> tuple[Collision, ...]:
+    """Return every number that a pull request adds and that the live base holds under another name.
+
+    The merge base is the one of the head and the live base. After a part of a stack was merged, the
+    start of the stack is no longer that commit, and records that the stack renamed since would
+    collide with themselves. An entry that the pull request renames is the same entry. Nothing is
+    written or fetched.
     """
-    for commit in (point, head, live_tip):
+    for commit in (merge_base, head, live_tip):
         if not isinstance(commit, str) or OID.fullmatch(commit) is None:
             raise Blocked("the collision check needs full commit identities")
-    trees = committed_entries(root, {point: "the start of the stack", head: "the head of the stack",
+    trees = committed_entries(root, {merge_base: "the merge base", head: "the head of the pull request",
                                      live_tip: "the live base"})
-    before, after = ({identity(entry) for entry in trees[commit]} for commit in (point, head))
+    require_merge_base(root, merge_base, head, live_tip)
+    before, after = ({identity(entry) for entry in trees[commit]} for commit in (merge_base, head))
     added = [entry for entry in own_entries(trees[head]) if identity(entry) not in before]
     live = [entry for entry in own_entries(trees[live_tip]) if identity(entry) not in before - after]
     return tuple(Collision(new.kind, new.number, new.path, old.path) for new in added for old in live
                  if (new.kind, new.number) == (old.kind, old.number) and identity(new) != identity(old))
 
 
-def refuse_collisions(root: Path, point: str, head: str, live_tip: str) -> None:
+def refuse_collisions(root: Path, merge_base: str, head: str, live_tip: str) -> None:
     """Stop before a merge that would give one number to two entries of a kind."""
-    if found := collisions(root, point, head, live_tip):
+    if found := collisions(root, merge_base, head, live_tip):
         pairs = "; ".join(f"{row.added} and {row.existing} both use the {row.kind} number {row.number}"
                           for row in found)
-        raise WorkspaceRefused("number-collision", f"{pairs}; reserve a new number and rename the entry of the stack")
+        raise WorkspaceRefused("number-collision", f"{pairs}; reserve a new number and rename the entry of the "
+                                                   "pull request")
