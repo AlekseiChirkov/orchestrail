@@ -736,7 +736,7 @@ The caller passes it to `render`, so `delivery_knowledge.py` imports only `final
 hides code, comments and raw blocks. Its docstring lists the known forms; a line in any other form, or one
 that may show the wanted heading, entry or row, is reported as `structure-unclear`. It imports only the
 standard library.
-In the worktree of a specification, `phase-finalize.py render` applies the changes to the files at the
+In the worktree of a specification, the Finalization command `render` applies the changes to the files at the
 pinned base tip and stores the digests and conflicts in the journal before it writes. Closure does not
 call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
 

@@ -41,7 +41,7 @@ Notes:
   fetch the base after it was acquired, and send `replan-merge` when the base moved. Run
   `python3 scripts/check-delivery-integration.py` for the focused tests.
 - Changes of shared knowledge files are recorded in `<task>/knowledge-deltas.json`. In the worktree of
-  a specification `phase-finalize.py render` applies them. For the status `conflicts`, get a reviewed
+  a specification the Finalization command `render` applies them. For the status `conflicts`, get a reviewed
   replacement for each named change, check it with `render --dry-run`, and render again with
   `knowledge_delta_replacements` in the evidence. Run `python3 scripts/check-delivery-knowledge.py`
   and `python3 scripts/check-finalization-worktree.py` for the focused tests.
