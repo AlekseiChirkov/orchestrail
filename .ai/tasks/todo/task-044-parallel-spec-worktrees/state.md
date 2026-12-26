@@ -343,7 +343,7 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: first repair implemented — replacements are decided once per file, and an unclear file structure is a conflict that names the line
+  last_action: verification check NEEDS WORK after repair 1, second repair started
   target_files: scripts/delivery_knowledge.py, scripts/knowledge_markdown.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py, scripts/test-set.json, scripts/check-run-tests.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -390,10 +390,17 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
          repair 1 limits — numbers that differ in leading zeros and names that differ in letter case stay different; a linked entry is known only by its whole title; character references in a heading are not resolved
          repair 1 delta for the specification, architecture and runbook returned to the coordinator
          context-packet: validator none — unavailable (repair 1)
+         review round 2 — the finding on unreviewed replacements is closed: 82298 random replacement renderings, each file written with all approved replacements or none
+         review round 2 finding (important) — scripts/knowledge_markdown.py opened_block — a comment or raw HTML block in a list item has indentation 0, so text left of it is hidden instead of unclear; an existing section and its entry are created again without a conflict; introduced by repair 1; AC-15 and C-8 not met
+         review round 2 finding (important) — scripts/knowledge_markdown.py continues_text — an underlined heading whose last text line begins with a later list number is not reported, and an entry lands under another heading
+         review round 2 finding (important) — scripts/knowledge_markdown.py loose and scripts/delivery_knowledge.py with_decision — headings and entries with inline HTML, headings with a reference link or a titled link with parentheses, and decision numbers in escaped brackets or HTML count as absent and are written twice
+         review round 2 (optional, open) — ADR 0062 and #0062 not recognised; nested entries not matched; line number of an unclear result; time grows with deltas times file size
+         review round 2 evidence — knowledge 114, phase-finalize 197, finalization-workflow 101, finalization-record 78, closure 21; lint-instructions and validate-task exit 0; full validator 970 passed, 2 skipped on the second run, the first one had 2 one-second timeouts under host load; 77 and 104 frozen tests unchanged; the parser comparison of repair 1 missed these forms
+         verification: review T-06 check none — unavailable (round 2)
   branch: feat/knowledge-deltas
   base_branch: feat/integration-lock
   base_commit: b6e6c05aa60e944d94cc979b94330a900c1fbeb1
-  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063, 084c3d995c2392e9c01fb1e918cd2e4055bc8e8d, 835261e0947f440384f47c6bdb644cf6fe39cbdb, d662452b8f68095a08868d2fdaeb99303ffa4e7e
+  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063, 084c3d995c2392e9c01fb1e918cd2e4055bc8e8d, 835261e0947f440384f47c6bdb644cf6fe39cbdb, d662452b8f68095a08868d2fdaeb99303ffa4e7e, 67a79bd9a73bdb4bccbec084cec98b30ac285330
   pr: none
 
 T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
