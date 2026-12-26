@@ -342,8 +342,8 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
   commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73, 475bfc089a876b630b88348b891c9227b2546b94, e50f37b648361c2d7231ef56555038aad4a57229, 04d2b30f4ec160395351a0788bd671cb8b63b855, 1902d4fbb533fd5de2a7b2f886f97e934abed56c, c9526ea87f58bc79dda653e86e513bf5ea3cfc2c
   pr: none
 
-T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — recorded changes are applied to given file contents, conflicts and reviews are named, and links are relocated without disk access
+T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK, first repair started
   target_files: scripts/delivery_knowledge.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py, scripts/test-set.json, scripts/check-run-tests.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -365,10 +365,15 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
          for T-08 — finalization_knowledge.py may not import finalization_archive.py; delivery_knowledge.py imports only finalization_support.py, and the caller passes the relocation
          for T-08 and T-09 — the caller checks that a reviewer is independent and that observed_at is not in the future, and never finishes while conflicts remain
          context-packet: validator none — unavailable
+         review finding (important) — scripts/delivery_knowledge.py review_conflicts and render — a replacement that is unfit in the first pass is applied in the second one without a check of its review, and its conflict is not reported; AC-15 and REQ-32 not met
+         review finding (important) — scripts/delivery_knowledge.py Document and applied — a code block opened on a list line hides later headings, so an existing section of state.md is created again and its entry duplicated without a conflict; an entry can also land inside a code example
+         review (optional, open) — quadratic TABLE_RULE and FENCE; lone carriage return in a row; decision number compared as text; headings in HTML comments; Unicode forms of keys; a valid list code block refused in new text
+         review evidence — knowledge 86, phase-finalize 197, finalization-workflow 101, finalization-record 78, closure 21, oracle 27; full validator 970 passed, 2 skipped; RED replayed with 77 tests and 248 failures, frozen tests unchanged; archive relocation identical before and after on 1500 generated trees
+         verification: review T-06 check none — unavailable
   branch: feat/knowledge-deltas
   base_branch: feat/integration-lock
   base_commit: b6e6c05aa60e944d94cc979b94330a900c1fbeb1
-  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89
+  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063
   pr: none
 
 T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
