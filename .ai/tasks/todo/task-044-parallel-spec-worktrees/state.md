@@ -455,11 +455,17 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
   commits: 18deadfe809a2af0918c909e33752a07c7b3beff, 8f73a8c0bd8ef4bb35f5ee6d0366e1afed4f28aa, 280919a397a82d7f5240a3ea6cdd7686088d0bc6
   pr: none
 
-T-08 | Finalization from a spec worktree | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+T-08 | Finalization from a spec worktree | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
   last_action: branch created, tests started
   target_files: scripts/finalization_evidence.py, scripts/finalization_knowledge.py, scripts/finalization_archive.py, scripts/phase-finalize.py, hooks/git_rails.py, tests/git-rails.sh, scripts/check-phase-finalize.py, scripts/check-finalization-worktree.py
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: level integration — scripts/check-finalization-worktree.py, 40 tests with real repositories, a bare origin, linked worktrees and the hook
+         tdd: red — 37 of 40 tests fail; hook checks: the hook asks although a valid version 2 receipt exists; helper checks: the plan names the base branch, the receipt is unscoped, and the command that renders shared files is missing
+         tdd: red limit — 9 tests of the class RenderedKnowledge stop in their fixture, because the planned switch to the base branch fails; their own assertions were not reached
+         tdd: pins — test_decisions_in_the_main_checkout_stay_unchanged, test_decisions_in_another_linked_worktree_stay_unchanged, test_an_earlier_journal_is_continued_in_its_place
+         check of the hook tests — all 22 pass on a prototype outside the repository, and 9 of 10 removed conditions are caught; the uncaught one is checked twice in the prototype
+         not run by owner decision — check-phase-finalize.py, check-finalization-workflow.py, check-finalization-record.py, tests/git-rails.sh, integration and workspace suites, validate-contracts.sh
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
