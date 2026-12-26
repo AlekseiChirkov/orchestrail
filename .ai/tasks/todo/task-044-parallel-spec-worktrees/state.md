@@ -226,8 +226,8 @@ T-03 | Worktree provisioning and environment | atomic-tests: green | atomic-exec
   commits: bdfeb792a3022b15c63feae40baa2edfcb772ff5, 7ef176a99198eea42f854adbff4a7ec9715eebf0, 91d437d9fd8e7a7475effb1c94f78649df25d7fa, 602409559308dd3a397d88fcd4527a224ad8a955, 1ba6fa6384148ad40ad26a58f469a139dcde381d, edf08ae77c81ab9997ab730a27a4e796c4dbe647, e86cbede7b4822b7d4f8c6b80d4d9f03cfb0bff0, 49ecb84fd1b221a071b73321dc5efd9149d8a64a, 71d7641e2975a89b5aefcf4f77137418f397430d, 397adb4ed229ed75167b20124023aa5bee28b1ad, 12d9ebd57635b67a8912452f51493eb8a5caf897, 4a018c0313d97adc2aa6f848203cdf066e9d144a, f2f327a70059c8e80f417b41650578b49d03ee83
   pr: none
 
-T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — repair 1 of 2: every checkout of the repository is listed or the reservation stops; missing directory objects, the read limit, given options and a wrong merge base are refused
+T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — both criteria met, the findings of the first review are closed, no critical or important finding open
   target_files: scripts/delivery_numbers.py, scripts/delivery-session.py, scripts/check-delivery-numbers.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/delivery_state.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -258,6 +258,10 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
          known limit — a separate Git directory named .git, without core.worktree, asked from a linked worktree: Git reports its parent as the main checkout, so untracked numbers of the real one are missed without a refusal; reproduced
          measured (review repair) — one reservation takes 0.30 s with 300 local and 300 origin branches; 8 to 11 Git commands for 1 branch and for 300
          architecture: numbers section updated after the repair; evidence gap — output capture unavailable
+         acceptance criteria (second review) — AC-17 met, AC-18 met for the function, its use before a merge belongs to T-05
+         review finding F1 — closed, reproduced on the code before the repair and gone after it; the four optional findings of the first review are closed too
+         measured (second review) — 458 merges of the real history, 2 with several merge bases: no refusal, 6 collisions in 5 merges, each a real double number
+         verification: review T-04 check none — unavailable
   branch: feat/spec-numbers
   base_branch: feat/spec-worktrees
   base_commit: 0dee0349151532c617b344ee8e8581f2759b1d83
@@ -269,6 +273,8 @@ T-05 | Integration lock and moved base | atomic-tests: not-started | atomic-exec
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py
   blocker: none
   notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
+         from review: with several merge bases the answer can depend on the choice; treat an entry of any merge base as known, or decide and record which one the merge gate passes
+         from review: name the restack as the next step when the first part of a stack was squash-merged and a later part renames its record
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
@@ -365,3 +371,18 @@ None
 - Name the cause when Git refuses a branch update or a fast-forward, such as a leftover lock file or an ignored file in the way
 - Name a specification that only the main checkout holds before a linked worktree is adopted
 - Say that a directory that was moved away no longer has its own Git data
+
+## Improvement Proposals (T-04)
+
+### Do Now
+None
+
+### Do Later
+- Decide which merge base the merge gate passes when a pull request has several, or treat an entry of any merge base as known, because a rename across criss-cross merges is otherwise reported as a collision (T-05)
+- Name the restack as the next step when the first part of a stack was squash-merged and a later part renames its record, because the check then reports a false collision (T-05)
+
+### Optional
+- Name `git submodule update --init` in the refusal for a linked worktree whose submodule was deinitialized or is absent from the outer checkout
+- Name a command that fetches missing directory objects, such as `git fetch --refetch --filter=blob:none`, in the refusal for a treeless clone
+- Refuse or follow a committed symbolic link at a numbered directory, or state in C-6 that numbers behind it on other branches are not seen
+- List the configured checkout of a submodule whose Git directory is marked bare by mistake
