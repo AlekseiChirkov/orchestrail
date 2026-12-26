@@ -431,10 +431,15 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
   pr: none
 
 T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+  last_action: branch created, tests started
   target_files: hooks/git_rails.py, scripts/composite_run.py, workflows/restack.md, tests/git-rails.sh, scripts/check-composite-run.py
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  branch: feat/scoped-hook-records
+  base_branch: feat/knowledge-deltas
+  base_commit: fd41b6cc3a8557167d75a396d62dee148db89fcd
+  commits: none
+  pr: none
 
 T-08 | Finalization from a spec worktree | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
