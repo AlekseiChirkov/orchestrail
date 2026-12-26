@@ -1,0 +1,23 @@
+scripts/testing_candidate.py
+  s_d8a1df346a11d2::t_fadf7d5432b2af 183-187,189
+tests/fixtures/validator-runtime/source_guard.py
+  s_d8a1df346a11d2::t_5f49986d176340 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d8a1df346a11d2::t_a0a8ef78c19cbd 5685,5721,5757,5803,5839,5875,5951
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1902d4fbb533fd5de2a7b2f886f97e934abed56c",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
