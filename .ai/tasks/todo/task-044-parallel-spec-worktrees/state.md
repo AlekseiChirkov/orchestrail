@@ -515,8 +515,8 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8, 5386124ca2b30141f02cbe29175fa5a085ab53e9
   pr: none
 
-T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: implementation complete, independent review started
+T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK, first repair started
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -535,6 +535,12 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          repair before validation: a rebuilt closure without an accepted review is planned again with other replacements while the base stays, outside the limit of three rebuilds
          repair tests — 6 added, 54 in the file; 4 fail on the earlier code because the base changed none of the closure paths, 2 are pins: test_an_accepted_closure_is_planned_again_only_on_a_changed_base, test_the_text_of_the_first_closure_is_not_replaced; 5 seeded defects caught
          context-packet: validator none — unavailable
+         review finding (important) — scripts/delivery_controller.py rebuild_closure — conflicts and a repeated plan keep the integration lock while a review is due
+         review finding (important) — scripts/delivery_controller.py commit_step and the runbook — the step write names removed paths, a foreign staged file or another branch without a refusal, and its documented command fails when it is repeated
+         review finding (important) — scripts/delivery_controller.py commit_step — the step write overwrites an uncommitted foreign edit of a closure file without a refusal
+         review (optional, open) — leftover_paths compares no index entries or modes; a branch that moved after its commit was recorded is not noticed; unclear refusals after a foreign squash merge and for a changed superseded head; no test of file modes; a new link in a file outside the closure causes no rebuild
+         review evidence — 27 tests of the new file, 23 of check-delivery-closure.py, 7 handoff, 4 integration and 2 Finalization tests by name, source guard, lint-instructions, validate-task pass; 17 own scenarios; 7 of 8 seeded defects caught
+         verification: review T-09 check none — unavailable
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
