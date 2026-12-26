@@ -1,0 +1,31 @@
+scripts/check-delivery-rebuild.py
+  s_d8a1df346a11d2::t_7ce14d7bc6f045 1359-1426
+scripts/check-run-tests.py
+  s_d8a1df346a11d2::t_03fa7d53bb904e 736
+scripts/delivery_closure.py
+  s_d8a1df346a11d2::t_22f7f2188775d5 320-328,332,378-440,448-450
+scripts/delivery_controller.py
+  s_d8a1df346a11d2::t_c3a76c0723b46c 20,598-599,617-620,628-641,646-668,671,673,675,677,681-682,684,686,688-693,695,697-710,715-716,718-723,811-813
+scripts/test-set.json
+  s_d8a1df346a11d2::t_b6eec106fa1272 1014-1015
+tests/fixtures/validator-runtime/source_guard.py
+  s_d8a1df346a11d2::t_8f357dc9538f1b 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_d8a1df346a11d2::t_c09ec751d31da7 5667-5668,5703-5704,5739-5740,5785-5786,5821-5822,5857-5858,5933-5934
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "abe0a9272ad2c7a346a038f4d2e1b3b1f387087f",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
