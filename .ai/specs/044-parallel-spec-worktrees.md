@@ -172,7 +172,9 @@ review and recovery guarantee stays in force.
   the final fresh read of the pull request and target.
 - **REQ-16** THE SYSTEM SHALL send a merge request only while it holds the integration lock.
 - **REQ-17** WHEN no provider effect is pending and the run confirms a result, waits for a check,
-  runs a candidate check or stops, THE SYSTEM SHALL release the integration lock.
+  runs a candidate check or stops, THE SYSTEM SHALL release the integration lock. WHILE a candidate
+  check that this session started is open on the fetched base tip, or on the recorded first parent
+  of a confirmed merge, THE SYSTEM SHALL refuse to acquire the lock.
 - **REQ-18** WHILE another run holds the integration lock, THE SYSTEM SHALL retry for at most
   1200 seconds and then stop with `integration-lock-timeout`.
 - **REQ-19** IF a lock cannot be acquired, THEN THE SYSTEM SHALL report the fields in C-4 and
@@ -199,7 +201,9 @@ review and recovery guarantee stays in force.
   merges in that repository, name the file, and let running sessions continue development.
 - **REQ-26** WHEN the base branch moved and no provider effect is pending, THE SYSTEM SHALL
   replace the planned target tip and tree with a new plan that passes the ancestry, path overlap
-  and candidate checks, and retain an accepted retarget receipt.
+  and candidate checks, and retain an accepted retarget receipt. A new plan on a different tip
+  starts a new reconciliation budget; attempts, provider retry delays and a demanded fresh poll
+  carry over.
 - **REQ-27** IF the new plan fails a check, THEN THE SYSTEM SHALL stop before the merge request
   and name the failed check and paths.
 - **REQ-28** WHEN a confirmed merge commit has a first parent other than the planned tip, THE
@@ -209,10 +213,14 @@ review and recovery guarantee stays in force.
   tree of a merge settled under REQ-28, THE SYSTEM SHALL keep the delivery at that integration step
   in state `awaiting-candidate` without a pending provider effect or integration lock.
 - **REQ-69** IF that check fails, THEN THE SYSTEM SHALL stop the delivery with
-  `merged-candidate-failed` and report the merge commit and failed check for an owner decision.
+  `merged-candidate-failed` and report the merge commit and failed check for an owner decision. The
+  check fails when a complete run on the unchanged merged tree is unsuccessful for any reason, an
+  exception or a collection error included. An incomplete run, a changed tree or an inconsistent
+  report is an ordinary refusal.
 - **REQ-29** IF the candidate check was invalidated by a moved base three times in one
   integration, THEN THE SYSTEM SHALL stop with `base-moving`. The count covers distinct target tips
-  whose check one invocation started or approved; a resumed run counts anew.
+  whose check one invocation started or approved, before and after the first plan of a pull request;
+  a resumed run and the next pull request of a stack count anew.
 - **REQ-59** WHILE a delivery is in the draft or development stage, THE SYSTEM SHALL continue from
   its recorded starting tip when the live base is a descendant of that tip.
 - **REQ-60** WHEN a plan is replaced under REQ-26 or REQ-28, THE SYSTEM SHALL bind the accepted
@@ -348,16 +356,19 @@ No existing record is migrated or rewritten.
 | `--deployment-gate -- <command>` | exit status of the command, see C-12 | exit 4 and the list of busy projects, command not started; exit 3 keeps its current meaning in `scripts/sync.sh` |
 | `--locks --root <checkout>` | read-only list of held locks and their holders; each lock is probed once in shared mode and released at once | `{"ok": false, "error"}` |
 | `--cleanup --root <main checkout> --spec <path>` | `{"ok": true, "removed": bool, "path", "reasons": [...]}` | as above |
-| action `acquire-integration` | `{"acquired": true}` or `{"acquired": false, "holder", "wait_seconds", "remaining_seconds"}` | `integration-lock-timeout` after the limit while the lock is still held; refused before the integration stage |
+| action `acquire-integration` | `{"acquired": true}` or `{"acquired": false, "holder", "wait_seconds", "remaining_seconds"}` | `integration-lock-timeout` after the limit while the lock is still held; refused before the integration stage and during an own open candidate check |
 | action `release-integration` | `{"released": true}`, also without the lock | refused while a provider effect is pending |
 | action `record-setup` with `command_sha256` and `exit_code`, in delivery sessions and in standalone sessions with `--spec` | result stored in the workspace record | refused without a workspace record; record unchanged |
-| action `replan-merge` with `target_tip` and `verified_tree` | the new plan of the next stack or closure merge; a repeated request returns the same plan | the failed check, record unchanged; `base-moving` under REQ-29 |
+| action `replan-merge` with `target_tip` and `verified_tree` | the new plan of the next stack or closure merge; a repeated request returns the same plan | the failed check, record unchanged; `base-moving` under REQ-29, which `begin-merge` gives as well |
 | action `rebuild-closure` with `target_tip` | the new closure delta | refused while a provider effect is pending |
 
 An `acquire-integration` request makes one attempt and returns. The caller repeats it after
 `wait_seconds`, which is at least 5. Each new wait has the full 1200 seconds, a release ends a
 wait, and an attempt after the limit still gets a free lock. Waiting for the lock does not use up
-the reconciliation budget for checks. `begin-publication` for a merge fails with
+the reconciliation budget for checks; a budget that began during the wait grows only by the rest of
+the wait. An open candidate check on a tip that the base left does not refuse the lock: it can no
+longer be finished, it approves no plan, and where the testing policy applies a merge needs a check
+on the new tip, whose start frees the lock. `begin-publication` for a merge fails with
 `integration-lock-required` without the lock. A retarget does not need it. The pending effect is
 stored before the lock can be released, so a process lost during a merge leaves the block of
 REQ-23.
@@ -365,7 +376,8 @@ REQ-23.
 The session frees the lock itself after a confirmed result, `schedule-poll`, a started candidate
 check, `report` and `base-moving`, and at its end, but never beside a pending effect while it
 lives. A refusal inside an open session carries `code` when it has one, and `holder` for a lock.
-A failed check of a merged tree is `merged-candidate-failed`; an incomplete run is not.
+A failed check of a merged tree is `merged-candidate-failed`: a complete report with a failure or
+an error and exit code 1 or 2. Another exit code or an incomplete run is not.
 
 `/spec-draft`, `/spec-run`, `/deliver-spec` and `/bugfix` accept `--in-place`. A bugfix task uses
 its task directory name as the spec stem and its task path as the spec identity. `/spec-sync`,
@@ -475,7 +487,8 @@ unresolved record, and stop only for overlapping ones.
    fetched base. Without that fetch the provider can merge on an advanced parent, and REQ-28
    settles the result. Checks are pending → release and return to step 1.
 5. Re-plan when the base moved. When the testing policy requires a new candidate check, release,
-   run it and return to step 3.
+   run it, finish it and return to step 3. The new plan has the whole reconciliation budget for its
+   checks; a repeated plan for the same tip and a merge that already landed get no further time.
 6. Persist the pending effect, send the merge with the expected head, and confirm the result.
 7. Release the lock. A merge onto a tip other than the planned one can enter `awaiting-candidate`:
    the integration intent stays open with the confirmed merge facts, and the candidate check runs on
@@ -746,10 +759,12 @@ processes.
   unresolved for any other tree.
 - [ ] **AC-47** (REQ-68, REQ-69) Given the case of AC-12 with an enabled testing policy, when the
   effect is settled, then other runs can merge into the base, the delivery accepts the merge only
-  after the candidate check passes on the actual tree, resume keeps the state, and a failed check
-  stops it with `merged-candidate-failed`.
+  after the candidate check passes on the actual tree, resume keeps the state, and a failed check,
+  whether by an assertion, another exception or a collection error, stops it with
+  `merged-candidate-failed`.
 - [ ] **AC-13** (REQ-29) Given a base that moves during each candidate check, when the third check
-  is invalidated, then the run stops with `base-moving` and holds no integration lock.
+  is invalidated, before or after the first plan, then the run stops with `base-moving` and holds no
+  integration lock.
 - [ ] **AC-14** (REQ-30, REQ-31) Given two specifications that both record entries for shared
   knowledge files, when both are delivered, then neither stack changes such a file and the final
   base contains the entries of both.

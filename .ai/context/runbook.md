@@ -445,12 +445,15 @@ principle set when invoked. Preserve task history, state and existing evidence r
 ### Continue a merge that stopped
 - `integration-lock-timeout` names the holder. Let that run finish or end its session, then resume.
   Do not delete the lock file; the kernel frees the lock when the holder exits.
-- `base-moving`: the base invalidated three candidate checks. Resume when it is quieter; the count
-  starts again.
+- `base-moving`: the base invalidated three candidate checks, before or after the first plan. Resume
+  when it is quieter; the count starts again.
+- `finish the candidate check … before the integration lock is acquired`: send `finish` for the open
+  check, with `complete` false if its run was dropped, then repeat `acquire-integration`.
 - `ledger-busy`: another session is storing its request. Repeat the request.
 - `awaiting-candidate` in the intent: the merge is on the base. Resume, run the candidate check with
   the recorded `target_tip`, then repeat `reconcile-publication` with the same observation.
-- `merged-candidate-failed`: repeat the check on the same tree after an environment failure, or
+- `merged-candidate-failed`: a complete run on the merged tree failed, also by an import error or
+  another exception. Repeat the check on the same tree after an environment failure, or
   abandon the record as described below and deliver a fix or revert as a new run.
 
 ### Recover or abandon a blocked delivery

@@ -704,11 +704,18 @@ when a result is confirmed, a check is waited for or started, or the run reports
 at its end. A pending provider effect keeps the lock while the session lives and afterwards
 protects the base through its record. `exclusive_publication` covers the overlap check and the
 stored effect or closure branch with one short lock. `replan_merge` binds the next merge, also
-that of a closure, to a tip that contains the planned one. `replace_plan` keeps the earlier intent
-in `superseded_plans`. When the provider merged on a later parent, the same write stores the
+that of a closure, to a tip that contains the planned one. `check_candidate` counts the tips whose
+check a moved base invalidated, for the first plan and for later ones, and stops with `base-moving`
+at the third. `replace_plan` keeps the earlier intent in `superseded_plans` and gives a plan on
+another tip a new polling window; attempts and retry delays carry over. `acquire-integration` is
+refused while a candidate check of this session is open on the fetched base tip or on the first
+parent of a confirmed merge. A check on a tip that the base left cannot be finished and approves no
+plan, so it does not refuse the lock. When the provider merged on a later parent, the same write stores the
 confirmed facts in `merged` and settles the effect, so a lost session continues with the same
 observation. If the testing policy applies, the intent waits as `awaiting-candidate` for the check
-of the merged tree. A base that changes closure paths is refused; the rebuild does not exist yet.
+of the merged tree. `unsuccessful` in `scripts/testing_candidate.py` decides whether that check
+failed, also by another exception or a collection error; `parse_native` still accepts only assertion
+failures as evidence. A base that changes closure paths is refused; the rebuild does not exist yet.
 The transport in `harness/claude/delivery` is not in use and may not send a merge until it takes
 the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests.
 

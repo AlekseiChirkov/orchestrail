@@ -269,7 +269,7 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
   pr: none
 
 T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK, first repair started
+  last_action: first repair implemented, awaiting validation
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
@@ -301,10 +301,21 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
          acceptance criteria — AC-04, 05, 06, 07, 09, 11, 12, 18, 39 met; AC-13 not met; AC-47 partial
          tdd audit — 36 frozen tests unchanged, red commit reproduced with 34 failures of 36, the handoff helper weakens no assertion
          verification: review T-05 check none — unavailable
+         tdd: repair 1 — 17 tests added to check-delivery-integration.py, 8 fail and 9 are pins; the bodies of the 49 earlier tests are unchanged; the CandidateTests helpers setUp and passes were split into develop and approve without a change of behaviour
+         tdd: repair 1 red digest — base-moving before the first plan → test_the_third_check_that_a_moving_base_invalidates_stops_a_run_without_a_plan, test_a_later_pull_request_of_a_stack_counts_moved_bases_anew; time for checks → test_a_candidate_check_does_not_use_up_the_time_for_checks_of_the_new_plan, test_the_time_before_a_new_plan_does_not_use_up_the_time_for_checks, test_a_wait_for_the_lock_extends_the_time_for_checks_only_by_their_common_part; failed check of a merged tree → test_every_complete_unsuccessful_check_of_a_merged_tree_names_its_merge; lock during an own check → test_a_run_cannot_take_the_lock_during_its_own_candidate_check, test_a_run_cannot_take_the_lock_while_it_checks_its_merged_tree
+         tdd: repair 1 pins — test_invalidated_checks_before_and_after_the_first_plan_count_together, test_only_checks_that_a_moved_base_invalidated_are_counted, test_a_repeated_plan_for_one_tip_gives_no_further_time_for_checks, test_a_new_plan_gives_no_further_merge_attempts, test_a_pending_merge_has_a_limited_time_for_its_result_while_the_lock_is_held, test_a_report_that_proves_no_failure_of_the_merged_tree_is_refused_as_before, test_an_unsuccessful_check_before_the_merge_is_refused_as_before, test_other_readers_of_a_report_still_accept_only_assertion_failures, test_a_candidate_check_that_is_over_does_not_block_the_lock pass before the change
+         tdd: repair 1 red — check-delivery-integration.py 66 run, 8 tests fail with 12 failures (subtests), no errors; output capture unavailable, ORCHESTRAIL_HOME is unset
+         tdd: repair 1 satisfiability — a throwaway prototype outside the repository passes 66 of 66; it is not product code
+         repair 1 rule for the time for checks — a new plan on another tip starts a new window of 900 seconds; attempts, retry delays and a demanded fresh poll carry over; a repeated plan for the same tip gives no time
+         repair 1 rule for the lock — acquire-integration is refused while a check begun by this session on the current tip, or on the recorded first parent of a confirmed merge, is open; a check on a tip that the base left does not count, as the earlier test of the third invalidated check takes the lock in that state
+         tdd: repair 1 tests added in GREEN, seen failing on the committed code — test_a_failure_with_a_further_error_at_teardown_fails_the_merged_tree, test_a_check_that_cannot_be_finished_after_the_base_changed_does_not_block_the_lock; test_a_merge_that_landed_elsewhere_gets_no_further_time_for_checks passed at once and fails when a landed merge opens a new window
+         repair 1 decided in GREEN — only an open check on exactly the fetched base tip blocks the lock; blocking for a tip ahead of it could last forever after a rewound base, because a check on another tip cannot be finished
+         repair 1 limit — a repeated case other than a failure followed by a teardown error, and an exit code other than 1 or 2, stay ordinary refusals
+         tdd: repair 1 green — check-delivery-integration.py 69 of 69, the 66 frozen tests are unchanged; neighbouring suites and the full validator pass; check-delivery-closure.py failed once while a temporary repository was removed and passed when repeated; output capture unavailable, ORCHESTRAIL_HOME is unset
   branch: feat/integration-lock
   base_branch: feat/spec-numbers
   base_commit: 1d271f5072ed5b133bbc1a5ea1e78f655365bccf
-  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be
+  commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
