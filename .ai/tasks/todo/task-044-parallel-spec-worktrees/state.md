@@ -515,13 +515,18 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8, 5386124ca2b30141f02cbe29175fa5a085ab53e9
   pr: none
 
-T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: branch created, tests are being written
-  target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py
+T-09 | Closure on a moving base | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
+  last_action: tests written and observed red, waiting for review before the implementation
+  target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
          from review: a closure commit on the home branch moves it beyond the pinned tip and later Finalization commands stop with checkout-diverged
          context-packet: implementer none — unavailable
+         tdd: level integration — scripts/check-delivery-rebuild.py, 28 tests with real repositories, a bare origin, linked worktrees, real sessions, the hook and a simulated host; one unit test in scripts/check-delivery-closure.py
+         tdd: red — 27 of 28 tests and the unit test fail; 25 stop at the first missing session action, one at an accepted foreign parent, one at blocked Finalization commands, the unit test at a refused link file
+         tdd: red limit — a test that stops at a missing session action did not reach its later assertions
+         tdd: pins — test_a_closure_of_an_earlier_version_is_finished
+         check of the tests — all pass on a prototype outside the repository
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20

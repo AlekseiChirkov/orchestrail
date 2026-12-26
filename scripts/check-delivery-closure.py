@@ -138,6 +138,23 @@ class ClosureTests(unittest.TestCase):
         with self.assertRaisesRegex(Blocked, "knowledge delta differs"):
             closure_delta(self.root, self.tip, accepted)
 
+    def test_every_relocated_link_file_belongs_to_the_closure(self) -> None:
+        paths = (".ai/README.md", ".ai/tasks/completed/ledger/state.md")
+        for path in paths:
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text("old link\n")
+        self.git("add", "--", *paths)
+        self.git("commit", "-qm", "Add link files")
+        self.tip = self.git("rev-parse", "HEAD")
+        self.old.rename(self.new)
+        for path in paths:
+            (self.root / path).write_text("new link\n")
+        self.report["archive_intent"] = {"current_links": [
+            {"path": path, "before_sha256": self.digest("old link\n"), "after_sha256": self.digest("new link\n")}
+            for path in paths]}
+        delta = closure_delta(self.root, self.tip, self.report)
+        self.assertLessEqual(set(paths), {change.path for change in delta})
+
     def test_foreign_tracked_edit_blocks(self) -> None:
         self.old.rename(self.new)
         (self.root / "foreign").write_text("foreign change\n")

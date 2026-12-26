@@ -994,6 +994,30 @@
         "home": "inherit"
       },
       "provisional": true
+    },
+    {
+      "id": "delivery-rebuild",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-rebuild.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-rebuild.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 360,
+      "timeout_seconds": 720,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [
