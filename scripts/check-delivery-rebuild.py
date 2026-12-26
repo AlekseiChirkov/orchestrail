@@ -1356,6 +1356,74 @@ class RebuiltSteps(OvertakenFixture):
         self.write(self.worktree, {FIRST.spec: "# A note of a person\n"})
         self.assert_kept(session, FIRST.spec)
 
+    def test_an_unchanged_file_that_returned_to_a_removed_path_is_named(self) -> None:
+        """No command of a step can process it, because neither index nor tree know its path."""
+        session, _ = self.written()
+        self.write(self.worktree, {FIRST.spec: self.git(self.worktree, "show", f"HEAD:{FIRST.spec}") + "\n"})
+        self.assert_kept(session, FIRST.spec)
+
+    def test_a_directory_at_a_created_path_is_named(self) -> None:
+        session, _ = self.created()
+        self.write(self.worktree, {f"{FIRST.archived_spec}/note": "A note of a person.\n"})
+        self.refused(session, "closure-step", FIRST.archived_spec)
+        self.assertTrue((self.worktree / FIRST.archived_spec / "note").exists())
+
+    def obstacles(self) -> list[tuple[str, Path]]:
+        """Return directories that the closure creates, each with what a person puts in its place."""
+        outside = self.work / "outside"
+        self.write(outside, {"plan.md": "A plan of a person.\n"})
+        return [(path, target) for path in (FIRST.archived_task, f"{FIRST.archived_task}/T-01-deliver")
+                for target in (outside / "plan.md", outside)]
+
+    def block(self, path: str, target: Path) -> None:
+        """Put a copy of a file, or a link to a directory, in the place of a directory."""
+        blocked = self.worktree / path
+        blocked.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_dir():
+            blocked.symlink_to(target)
+        else:
+            shutil.copyfile(target, blocked)
+
+    def assert_way_kept(self, session: Session, path: str, target: Path) -> None:
+        """The step refuses to go on. The file or the link and all that it leads to stay as they were."""
+        blocked, plan = self.worktree / path, self.work / "outside/plan.md"
+        self.refused(session, "closure-step", path)
+        self.assertEqual(target.is_dir(), blocked.is_symlink())
+        if target.is_dir():
+            self.assertEqual(str(target), os.readlink(blocked))
+        else:
+            self.assertEqual("A plan of a person.\n", blocked.read_text())
+        self.assertEqual([plan], list(plan.parent.iterdir()))
+        self.assertEqual("A plan of a person.\n", plan.read_text())
+
+    def test_a_file_or_link_in_place_of_a_directory_is_kept_by_the_write(self) -> None:
+        session, _ = self.created()
+        for path, target in self.obstacles():
+            with self.subTest(path=path, target=target.name):
+                self.block(path, target)
+                self.assert_way_kept(session, path, target)
+            (self.worktree / path).unlink()
+        self.named(session, "write")
+
+    def test_a_file_or_link_in_place_of_a_directory_is_kept_by_the_new_branch(self) -> None:
+        """The step that creates the branch may refuse too, but it must not touch what is in the way."""
+        for path, target in self.obstacles():
+            with self.subTest(path=path, target=target.name):
+                session = self.session()
+                branch = self.follow(session, before="create")["branch"]
+                self.git(self.worktree, "switch", "-q", FIRST.home)
+                self.block(path, target)
+                reply = session.send("closure-step")
+                if reply["ok"]:
+                    self.assertEqual("create", reply["result"]["step"])
+                    self.run_named(session, reply["result"])
+                self.assert_way_kept(session, path, target)
+            session.kill()
+            (self.worktree / path).unlink()
+            if self.git(self.worktree, "branch", "--list", branch):
+                self.git(self.worktree, "switch", "-q", FIRST.closure)
+                self.git(self.worktree, "branch", "-D", branch)
+
     def test_files_that_only_the_index_still_holds_are_cleared(self) -> None:
         session = self.replanned()
         self.git(self.worktree, "restore", "--source=HEAD", "--worktree", "--", PROGRESS)

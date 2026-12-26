@@ -1011,8 +1011,8 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 600,
-      "timeout_seconds": 1200,
+      "expected_seconds": 900,
+      "timeout_seconds": 1800,
       "shards": 1,
       "isolation": {
         "home": "inherit"

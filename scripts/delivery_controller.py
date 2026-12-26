@@ -17,7 +17,7 @@ from time import monotonic, time
 from typing import Any
 
 from delivery_closure import Change, FirstClosure, accepted_finish, check_review, closure_delta, leftover_paths
-from delivery_closure import recorded_changes, verify_staged
+from delivery_closure import open_paths, recorded_changes
 import testing_candidate
 from testing_policy import verify as verify_testing_policy
 from delivery_git import (
@@ -595,7 +595,8 @@ class Checkpoints:
         tip = git(root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
         if tip and tip != attempt["parent"] and git(
                 root, "log", "-1", "--format=%P %T", tip) != f"{attempt['parent']} {attempt['tree']}":
-            raise Blocked(f"the closure branch {branch} is at {tip}, which is not the expected commit")
+            raise Blocked(f"the closure branch {branch} is at {tip}, which is not the expected commit; "
+                          f"rename it with git branch -m {branch} <new name>")
         return tip
 
     def closure_moved(self, intent: dict[str, Any], tip: str) -> bool:
@@ -613,6 +614,10 @@ class Checkpoints:
                 name = f"pull request #{attempt['number']}" if attempt["number"] else f"branch {attempt['branch']}"
                 raise Blocked(f"the closure {name} with the commit {attempt['head']} is already merged; "
                               "the owner has to check the result on the base")
+        if attempts[0]["head"] and self.first_closure(attempts).archived_on(tip):
+            raise Blocked("the archived files are already on the base with equal contents, so somebody merged the "
+                          "closure as another commit; the owner has to check the shared files on the base, correct "
+                          "them with an ordinary change and abandon the record")
 
     def pushed_unrecorded(self, attempt: dict[str, Any]) -> bool:
         """Tell whether a closure was pushed, so that a pull request can exist which the record does not name."""
@@ -620,54 +625,102 @@ class Checkpoints:
             git(self.binding.root, "for-each-ref", f"refs/remotes/origin/{attempt['branch']}"))
 
     def closure_step(self) -> dict[str, Any]:
-        """Compare branch, index and base with the record and name the first unfinished step. Nothing is written."""
+        """Name the first unfinished step with its paths and its command. Only the lock can change.
+
+        The integration lock stays held only for a merge, because other steps can wait for a person.
+        """
+        step = None
+        try:
+            answer = self.unfinished_step()
+            step = answer["step"]
+            return answer
+        finally:
+            if step not in ("merge", "reconcile"):
+                self.leave_integration()
+
+    def unfinished_step(self) -> dict[str, Any]:
         intent, attempts = self.closure_intent(), self.closure_attempts()
         if not attempts:
             raise Blocked("reserve the closure branch first")
         current, unclosed = attempts[-1], self.unclosed_attempts()
-        step, paths = self.next_step(intent, attempts), [row["path"] for row in intent["delta"]]
-        if step == "create" and len(attempts) > 1:
-            leftover = leftover_paths(self.binding.root, {row["branch"]: row["tree"] for row in attempts})
-            step, paths = ("clear", leftover) if leftover else (step, paths)
-        return {"step": step, "branch": current["branch"], "parent": current["parent"], "tree": current["tree"],
-                "paths": paths, "number": unclosed[0]["number"] if step == "close" else current["number"]}
+        step, paths = self.next_step(intent, attempts)
+        answer = {"step": step, "branch": current["branch"], "parent": current["parent"], "tree": current["tree"],
+                  "paths": [row["path"] for row in intent["delta"]] if paths is None else paths,
+                  "number": unclosed[0]["number"] if step == "close" else current["number"]}
+        return {**answer, "command": self.step_command(answer, first=len(attempts) == 1)}
 
-    def next_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> str:
+    def step_command(self, step: dict[str, Any], *, first: bool) -> list[str] | None:
+        """Return the exact command of a step. The other steps are actions of this session."""
+        branch, paths = step["branch"], step["paths"]
+        restore = ["git", "restore", "--staged", "--worktree"]
+        write = ["git", "add", "--"] if first else [*restore, f"--source={step['tree']}", "--"]
+        return {
+            "clear": [*restore, "--source=HEAD", "--", *paths],
+            "create": ["git", "switch", "--no-track", "-c", branch, step["parent"]],
+            "switch": ["git", "switch", branch],
+            "write": [*write, *paths],
+            "commit": ["git", "commit", "-m", "docs: archive the delivered specification"],
+            "publish": ["git", "push", "origin", branch],
+            "close": ["gh", "pr", "close", str(step["number"]), "--repo", self.binding.origin],
+        }.get(step["step"])
+
+    def next_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> tuple[str, list[str] | None]:
+        """Return the step, and its paths when they are not all paths of the closure."""
         current, live_tip = attempts[-1], upstream_tip(self.binding.root, self.binding.base)
         if self.lease.read().get("pending_provider_effects") or "merged" in intent:
-            return "reconcile"
+            return "reconcile", None
         self.refuse_merged_closure(attempts, live_tip)
+        self.check_recorded_branch(current)
         if self.pushed_unrecorded(current):
-            return "publish" if current["head"] else self.commit_step(intent, attempts)
+            return ("publish", None) if current["head"] else self.commit_step(intent, attempts)
         if attempts[0]["head"] and self.closure_moved(intent, live_tip):
-            return "rebuild"
+            return "rebuild", None
         if current["state"] == "planned":
             return self.commit_step(intent, attempts)
         if "merge" not in intent:
-            return "publish"
-        return "close" if self.unclosed_attempts() else "merge"
+            return "publish", None
+        return "close" if self.unclosed_attempts() else "merge", None
 
-    def commit_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> str:
+    def commit_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> tuple[str, list[str] | None]:
         """Name the next step up to the recorded commit of the current closure."""
-        root, current = self.binding.root, attempts[-1]
+        root, current, rebuilt = self.binding.root, attempts[-1], len(attempts) > 1
         tip, unreviewed = self.branch_tip(current), self.needs_review(attempts)
+        if tip and tip != current["parent"]:
+            return "review" if unreviewed else "record", None
+        if not tip and rebuilt:
+            leftover = leftover_paths(root, {row["branch"]: row["tree"] for row in attempts})
+            return ("clear", leftover) if leftover else ("create", None)
+        unfinished = open_paths(root, recorded_changes(intent), rendered=rebuilt)
         if not tip:
-            return "create"
-        if tip != current["parent"]:
-            return "review" if unreviewed else "record"
+            return "create", None
         if git(root, "rev-parse", "--abbrev-ref", "HEAD") != current["branch"]:
-            return "write"
-        try:
-            verify_staged(root, current["parent"], recorded_changes(intent))
-        except Blocked:
-            return "write"
-        return "review" if unreviewed else "commit"
+            return "switch", None
+        if unfinished:
+            return "write", unfinished
+        return "review" if unreviewed else "commit", None
+
+    def check_recorded_branch(self, attempt: dict[str, Any]) -> None:
+        """Require the branch of a recorded commit, which the publication, the merge and the cleanup use."""
+        branch, head = attempt["branch"], attempt["head"]
+        tip = git(self.binding.root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+        if head is None or tip == head:
+            return
+        found = f"is at {tip}; rename it with git branch -m {branch} <new name>, and" if tip else "is gone;"
+        raise Blocked(f"the closure branch {branch} with the recorded commit {head} {found} "
+                      f"restore it with git branch {branch} {head}")
 
     def rebuild_closure(self, target_tip: str, replacements: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Plan the closure again on the live base, or with other replacements after its review failed.
 
-        Conflicts are returned with the files for the reviewer and store nothing.
+        Conflicts are returned with the files for the reviewer and store nothing. Every answer and every refusal
+        frees the integration lock, because a reviewer or a person comes next. A pending merge keeps it.
         """
+        try:
+            return self.plan_rebuild(target_tip, replacements)
+        finally:
+            self.leave_integration()
+
+    def plan_rebuild(self, target_tip: str, replacements: list[dict[str, Any]] | None) -> dict[str, Any]:
         intent, attempts = self.closure_intent(), self.closure_attempts()
         record = self.lease.read()
         if record.get("pending_provider_effects") or "merged" in intent:
@@ -697,7 +750,6 @@ class Checkpoints:
                                    [*attempts, self.attempt(publication, chosen)],
                                    superseded_plans=[*record.get("superseded_plans", []), intent])
             self.rebuilds += moved
-            self.leave_integration()  # The review of the new closure takes time.
         return {"status": "planned", **plan, "delta": delta}
 
     def check_rebuild(self, intent: dict[str, Any], attempts: list[dict[str, Any]],
@@ -714,7 +766,6 @@ class Checkpoints:
                 return False
             raise Blocked("the base changed none of the closure paths")
         if self.rebuilds >= REBUILDS:
-            self.leave_integration()
             raise WorkspaceRefused("base-moving", f"the base moved over the closure paths after {REBUILDS} rebuilds")
         return True
 
@@ -757,8 +808,9 @@ class Checkpoints:
         attempt = next((row for row in waiting if row["number"] == pull.number), waiting[0])
         if (pull.repository, pull.number, pull.branch, pull.head, pull.state) != (
                 self.binding.origin, attempt["number"], attempt["branch"], attempt["head"], "closed"):
-            raise Blocked(f"the superseded closure pull request #{attempt['number']} is not shown as closed; "
-                          f"observed #{pull.number} {pull.state}")
+            raise Blocked(f"the superseded closure pull request #{attempt['number']} is not shown as closed with the "
+                          f"recorded head {attempt['head']}; observed #{pull.number} {pull.state} with the head "
+                          f"{pull.head}")
         attempt.update(state="superseded", superseded_at=timestamp())
         self.store_closure(intent, attempts)
 

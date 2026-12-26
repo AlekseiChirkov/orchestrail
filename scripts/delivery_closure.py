@@ -317,10 +317,19 @@ class FirstClosure:
         if edited:
             raise Blocked(f"the first closure has changes that nobody recorded: {', '.join(edited)}")
 
+    def owned(self) -> list[tuple[str, FileIdentity | None]]:
+        """Return the changes of files that belong to this delivery alone."""
+        return [(path, after) for path, after in changes_between(self.before, self.after) if path not in self.shared]
+
+    def archived_on(self, target: str) -> bool:
+        """Tell whether a tip already holds the archived files, whoever put them there."""
+        live = commit_tree(self.root, target)
+        return all(live.get(path) == after for path, after in self.owned())
+
     def on(self, target: str, replacements: list[dict[str, Any]]) -> Rebuilt:
         """Plan the closure on another tip. This writes only Git objects."""
         live = commit_tree(self.root, target)
-        owned = [(path, after) for path, after in changes_between(self.before, self.after) if path not in self.shared]
+        owned = self.owned()
         changed = [path for path, _ in owned if live.get(path) != self.before.get(path)]
         if changed:
             raise Blocked(f"the base changed files that only this delivery may change: {', '.join(changed)}")
@@ -366,20 +375,77 @@ def check_review(review: Any, tree: str, authors: set[str]) -> None:
                       "the changes")
 
 
+def worktree_identity(root: Path, path: str) -> FileIdentity | None:
+    """Return the mode and the blob of a file in the worktree. Anything but a file or a link equals no blob.
+
+    The same holds for a path below a file or a link, which Git would replace with a directory.
+    """
+    file = root / path
+    if any(parent.is_symlink() or parent.is_file() for parent in file.parents[:len(Path(path).parts) - 1]):
+        return "", "not in a directory"
+    if file.is_symlink():
+        blob = git_bytes(root, "hash-object", "--stdin", data=os.fsencode(os.readlink(file)))
+        return "120000", blob.decode().strip()
+    if not file.exists():
+        return None
+    if not file.is_file():
+        return "", "not a file"
+    mode = "100755" if file.stat().st_mode & 0o100 else "100644"
+    return mode, git(root, "hash-object", "--no-filters", "--", path)
+
+
+def index_identities(root: Path) -> dict[str, FileIdentity]:
+    """Return mode and blob of all index entries. An entry of an unfinished merge equals no file."""
+    entries = {}
+    for row in filter(None, git(root, "ls-files", "--stage", "-z").split("\0")):
+        fields, path = row.split("\t", 1)
+        mode, blob, stage = fields.split()
+        entries[path] = (mode, blob if stage == "0" else "unmerged")
+    return entries
+
+
+def changed_paths(root: Path) -> set[str]:
+    """Return the tracked paths whose index entry or file differs from the checked out commit."""
+    options = ("--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", "HEAD")
+    listed = [git(root, "diff", *options), git(root, "diff", "--cached", *options)]
+    return set(filter(None, "\0".join(listed).split("\0")))
+
+
+def refuse_foreign(paths: list[str]) -> None:
+    if paths:
+        raise Blocked("changes that are not part of the closure are in the checkout; move them away first: "
+                      + ", ".join(paths))
+
+
+def open_paths(root: Path, delta: tuple[Change, ...], *, rendered: bool) -> list[str]:
+    """Return the closure paths that the checkout does not hold yet, and refuse every other change by name.
+
+    Finalization left the files of the first closure in the worktree. Those of a later one are rendered, so its
+    worktree may still hold the files of the checked out commit.
+    """
+    committed, index = commit_tree(root, git(root, "rev-parse", "HEAD")), index_identities(root)
+    expected = {change.path: change.after for change in delta}
+    foreign, unfinished = sorted(changed_paths(root) - expected.keys()), []
+    for path, after in expected.items():
+        staged, present, before = index.get(path), worktree_identity(root, path), committed.get(path)
+        written = present == after or rendered and present == before
+        returned = staged is None and after is None and present is not None
+        if staged not in (before, after) or not written or returned:
+            foreign.append(path)
+        elif (staged, present) != (after, after):
+            unfinished.append(path)
+    refuse_foreign(foreign)
+    return unfinished
+
+
 def leftover_paths(root: Path, trees: dict[str, str]) -> list[str]:
     """Return the changed files of an uncommitted closure, whose tree belongs to the current branch.
 
     A file with other contents is refused, because clearing the checkout would lose them.
     """
-    changed = list(filter(None, git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-                                    "--name-only", "-z", "HEAD").split("\0")))
     head, branch = git(root, "rev-parse", "HEAD"), git(root, "rev-parse", "--abbrev-ref", "HEAD")
     committed, expected = commit_tree(root, head), commit_tree(root, trees.get(branch, head))
-    foreign = []
-    for path in changed:
-        current = git(root, "hash-object", "--no-filters", "--", path) if (root / path).is_file() else None
-        if current not in [files[path][1] if path in files else None for files in (committed, expected)]:
-            foreign.append(path)
-    if foreign:
-        raise Blocked(f"changes that are not part of the closure are in the checkout: {', '.join(foreign)}")
+    changed, index = sorted(changed_paths(root)), index_identities(root)
+    refuse_foreign([path for path in changed if not {index.get(path), worktree_identity(root, path)}
+                    <= {committed.get(path), expected.get(path)}])
     return changed
