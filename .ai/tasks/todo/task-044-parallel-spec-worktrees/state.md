@@ -455,8 +455,8 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
   commits: 18deadfe809a2af0918c909e33752a07c7b3beff, 8f73a8c0bd8ef4bb35f5ee6d0366e1afed4f28aa, 280919a397a82d7f5240a3ea6cdd7686088d0bc6
   pr: none
 
-T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: first repair complete, second review started
+T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: second verification check NEEDS WORK, second repair started
   target_files: scripts/finalization_evidence.py, scripts/finalization_knowledge.py, scripts/finalization_archive.py, scripts/phase-finalize.py, hooks/git_rails.py, tests/git-rails.sh, scripts/check-phase-finalize.py, scripts/check-finalization-worktree.py
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -489,6 +489,10 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
          repair 1: limit — a record of another task that makes the archive step refuse (for example spec-phase-invalid) is not refused at the start
          repair 1: not run by owner decision — the complete suites named above, tests/git-rails.sh and the full validator
          context-packet: validator none — unavailable (second review)
+         second review finding (important) — scripts/phase-finalize.py check_start and scripts/delivery_knowledge.py unusable — a decision index without exactly one clear table passes the first prepare, but no permitted replacement fits, so Finalization stops for good after the deletions; the pin test of repair 1 uses such an index
+         second review (optional, open) — check_start discards refusals of spec_eligible, also for the own task; spec_path spelling and a repeated Delivery Contract section are not checked at the start; line-ending conversion stops record; knowledge_rendered_at is not in the response
+         second review evidence — 19 tests of the new file, 6 of check-phase-finalize.py and 2 of check-finalization-safety.py by name, source guard, lint-instructions, validate-task pass; 6 of 6 seeded defects caught
+         verification: review T-08 second check none — unavailable
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
