@@ -15,6 +15,8 @@ import re
 from typing import Protocol
 
 from finalization_support import Refusal, digest, encoded, pairs_unique, reject_constant, require
+from knowledge_markdown import UNCLEAR, Document, Mismatch, cell_ranges, cells, heading_level, heading_parts
+from knowledge_markdown import begins_entry, is_row, loose, trimmed, unclear
 
 
 STATE, PROGRESS, DECISIONS = ".ai/memory/state.md", ".ai/memory/progress.md", ".ai/adr/index.md"
@@ -32,14 +34,8 @@ CHANGE_FIELDS = {"id", "path", "operation", "anchor", "before", "after"}
 REVIEW_FIELDS = {"observed_at", "provenance", "subject", "result"}
 INVALID_DELTA, INVALID_REPLACEMENT = "knowledge-delta-invalid", "knowledge-replacement-invalid"
 
-HEADING = re.compile(r"(#{1,6})[ \t]+\S.*")
-# Backticks behind the marker make it code in a line of text.
-FENCE = re.compile(r"\s*(`{3,}(?!.*`)|~{3,})(.*)")
-TABLE_RULE = re.compile(r"\|[ \t:|-]*-[ \t:|-]*")
-CELL_BORDER = re.compile(r"(?<!\\)\|")
-SPECIFICATION_NUMBER = re.compile(r"\[?([0-9]{3,})(?![\w-])")
-# A line that begins another entry, and so ends the one above it.
-ENTRY_START = re.compile(r"[-*+] |(?:\[[^\]]+\]|\S+) \| ")
+SPECIFICATION_NUMBER = re.compile(r"[\[*_`~]*([0-9]{3,})(?![\w-])")
+DECISION_NUMBER = re.compile(r"[\[*_`~]*(?:ADR-)?([0-9]+)(?![\w-])")
 
 
 @dataclass(frozen=True)
@@ -96,141 +92,19 @@ class LinkRelocation(Protocol):
     def relocate(self, files: Mapping[str, bytes]) -> dict[str, bytes]: ...
 
 
-class Mismatch(Exception):
-    """A change does not fit the content of its file."""
-
-    def __init__(self, reason: str, detail: str) -> None:
-        super().__init__(detail)
-        self.reason = reason
-        self.detail = detail
-
-
-# Markdown
-
-
-class Document:
-    """The lines of one file. Lines of code blocks are hidden, because their text is no structure."""
-
-    def __init__(self, content: str) -> None:
-        self.lines = re.findall(r"[^\n]*\n|[^\n]+", content)
-        self.line_break = "\r\n" if self.lines and self.lines[0].endswith("\r\n") else "\n"
-        self.visible: list[str | None] = []
-        fence = ""
-        for raw in self.lines:
-            line = raw.rstrip("\r\n")
-            marker = FENCE.fullmatch(line)
-            self.visible.append(None if fence or marker else line)
-            if not fence:
-                fence = marker[1] if marker else ""
-            elif marker and marker[1].startswith(fence) and not marker[2].strip():
-                fence = ""
-        self.has_open_code = bool(fence)
-
-    def text(self, start: int, stop: int) -> str:
-        return trimmed("".join(self.lines[start:stop]))
-
-    def is_blank(self, index: int) -> bool:
-        return not self.lines[index].strip()
-
-    def last_text(self, start: int, stop: int) -> int:
-        """Return the end of a range without the blank lines at its end."""
-        while stop > start and self.is_blank(stop - 1):
-            stop -= 1
-        return stop
-
-    def section(self, heading: str) -> tuple[int, int] | None:
-        """Return the range below a heading, up to the next one of the same or a higher level."""
-        found = [index for index, line in enumerate(self.visible) if line == heading]
-        if len(found) > 1:
-            raise Mismatch("anchor-repeated", f"The heading occurs {len(found)} times: {heading}")
-        if not found:
-            return None
-        start = found[0] + 1
-        levels = range(1, heading_level(heading) + 1)
-        return start, next((index for index in range(start, len(self.lines))
-                            if heading_level(self.visible[index]) in levels), len(self.lines))
-
-    def tables(self, start: int, stop: int) -> list[tuple[int, int]]:
-        """Return the range of every table: its header, its rule and its rows."""
-        def is_row(index: int) -> bool:
-            return index < stop and (self.visible[index] or "").startswith("|")
-
-        found = []
-        while start < stop:
-            end = start
-            while is_row(end):
-                end += 1
-            if end - start > 1 and TABLE_RULE.fullmatch(self.visible[start + 1] or ""):
-                found.append((start, end))
-            start = end + 1
-        return found
-
-    def entry_end(self, start: int, stop: int) -> int:
-        """Return the end of an entry: further lines, code and indented paragraphs belong to it."""
-        index = start + 1
-        while index < stop:
-            line = self.visible[index]
-            if line is not None and not line.strip():
-                following = next((other for other in range(index, stop) if not self.is_blank(other)), stop)
-                if following == stop or self.lines[following][0] not in " \t":
-                    return index
-                index = following
-            elif line is not None and (heading_level(line) or ENTRY_START.match(line)):
-                return index
-            index += 1
-        return stop
-
-    def replaced(self, start: int, stop: int, text: str) -> str:
-        """Return the content with other text in a range, which keeps its last line break or lack of one."""
-        last = self.lines[stop - 1]
-        ending = last[len(last.rstrip("\r\n")):]
-        return "".join((*self.lines[:start], text.replace("\n", self.line_break), ending, *self.lines[stop:]))
-
-    def inserted(self, index: int, text: str, *, apart: bool = True) -> str:
-        """Return the content with new lines at an index, set apart by blank lines unless they are table rows."""
-        above, below = "".join(self.lines[:index]), "".join(self.lines[index:])
-        if above and not above.endswith("\n"):
-            above += self.line_break
-        if apart and index and not self.is_blank(index - 1):
-            above += self.line_break
-        if apart and below and not self.is_blank(index):
-            below = self.line_break + below
-        return above + text.replace("\n", self.line_break) + self.line_break + below
-
-
-def heading_level(line: str | None) -> int:
-    """Return the level of a heading, or 0 for every other line."""
-    match = HEADING.fullmatch(line or "")
-    return len(match[1]) if match else 0
-
-
-def trimmed(text: str) -> str:
-    """Return text with plain line breaks and without those around it."""
-    return text.replace("\r\n", "\n").strip("\n")
-
-
-def cell_ranges(row: str) -> list[tuple[int, int]]:
-    borders = [match.start() for match in CELL_BORDER.finditer(row)]
-    if row[borders[-1] + 1:].strip():
-        borders.append(len(row))
-    return [(start + 1, stop) for start, stop in zip(borders, borders[1:])]
-
-
-def cells(row: str) -> list[str]:
-    return [row[start:stop].strip() for start, stop in cell_ranges(row)]
-
-
 def row_key(path: str, row: str) -> str | None:
-    """Return the key of a table row: its first cell, or the number of its specification."""
+    """Return the key of a table row: its first cell, or the number of its decision or specification."""
+    first = next(iter(cells(row)), None)
+    if path == DECISIONS:
+        return decision_number(first or "")
     if path != SPECIFICATIONS:
-        return next(iter(cells(row)), None)
+        return first
     return next((match[1] for cell in cells(row) if (match := SPECIFICATION_NUMBER.match(cell))), None)
 
 
-def begins_entry(line: str, key: str) -> bool:
-    """Tell whether a line begins the entry of a key, with or without a list marker or brackets."""
-    name = re.escape(key)
-    return re.match(rf"(?:[-*+] )?(?:\[{name}\]|{name}(?![\w./-]))", line) is not None
+def decision_number(text: str) -> str | None:
+    match = DECISION_NUMBER.match(text)
+    return match[1] if match else None
 
 
 # Recorded input
@@ -265,7 +139,8 @@ def checked_change(value: object, further: set[str], check: str) -> tuple[Change
                 f"{identity}: the anchor of an entry needs a section and a key")
         anchor, key = anchor["section"], anchor["key"]
     ends_file = operation == INSERT and anchor == END
-    require(ends_file or is_line(anchor) and heading_level(anchor), check, f"{identity}: not a heading: {anchor!r}")
+    parts = None if ends_file or not is_line(anchor) else heading_parts(anchor)
+    require(ends_file or parts and parts[1], check, f"{identity}: not a heading: {anchor!r}")
     require(ends_file or operation != INSERT or path != DECISIONS, check,
             f"{identity}: a decision goes to the end of its table")
     for name in ("before", "after"):
@@ -286,29 +161,28 @@ def check_texts(change: Change, check: str) -> None:
     if change.after is None:
         return
     document = Document(change.after)
-    require(not document.has_open_code, check, f"{change.id}: a code block of the new text has no end")
+    require(not document.problem, check, f"{change.id}: the new text is unclear at {document.problem}")
     if change.operation == REPLACE:
         levels = range(1, heading_level(change.anchor) + 1)
         require(not any(heading_level(line) in levels for line in document.visible), check,
                 f"{change.id}: the new text begins another section")
     else:
+        require(change.after[:1] not in (" ", "\t"), check, f"{change.id}: the new text begins with an indented line")
         require(change.after.strip() and is_entry(change, document), check,
                 f"{change.id}: the new text is not one entry with the key of its anchor")
 
 
 def is_entry(change: Change, document: Document) -> bool:
     """Tell whether new text has the form of an entry of its file."""
-    first, is_row = document.visible[0] or "", False
-    if len(document.lines) == 1 and first.startswith("|"):
-        is_row = CELL_BORDER.search(first.rstrip(), 1) is not None and first.rstrip().endswith("|")
+    first, single = document.visible[0] or "", is_row(change.after or "")
     if change.path == DECISIONS:
-        return change.after in STATUSES if change.operation == UPSERT else is_row and bool(row_key(DECISIONS, first))
+        return change.after in STATUSES if change.operation == UPSERT else single and bool(row_key(DECISIONS, first))
     if change.operation == INSERT:
         return True
     if change.path == STATE:
         length = len(document.lines)
         return begins_entry(first, change.key or "") and document.entry_end(0, length) == length
-    return is_row and row_key(change.path, first) == change.key
+    return single and row_key(change.path, first) == change.key
 
 
 def checked_delta(value: object) -> Delta:
@@ -384,6 +258,16 @@ def parse_replacements(value: object, deltas: Sequence[Delta]) -> tuple[Replacem
 def applied(content: str, change: Change) -> str:
     """Return the content of a file after one change, or raise Mismatch."""
     document = Document(content)
+    if document.problem:
+        raise Mismatch(UNCLEAR, document.problem)
+    result = changed(document, change)
+    # Lines that were apart can touch now, such as a text and the underline of a heading.
+    if problem := Document(result).problem:
+        raise Mismatch(UNCLEAR, f"The change would make the file unclear at {problem}")
+    return result
+
+
+def changed(document: Document, change: Change) -> str:
     text = change.after or ""
     if change.operation == INSERT and change.path == DECISIONS:
         return with_decision(document, text)
@@ -425,13 +309,10 @@ def with_section(document: Document, section: tuple[int, int], change: Change) -
 
 def with_entry(document: Document, section: tuple[int, int], change: Change) -> str:
     start, stop = section
-    key, tables = change.key or "", document.tables(start, stop)
-    if change.path == STATE:
-        found = [(index, document.entry_end(index, stop)) for index in range(start, stop)
-                 if begins_entry(document.visible[index] or "", key)]
-    else:
-        found = [(index, index + 1) for header, end in tables for index in range(header + 2, end)
-                 if row_key(change.path, document.visible[index] or "") == key]
+    key = change.key or ""
+    tables = [] if change.path == STATE else document.tables(start, stop)
+    found = document.entries(start, stop, key) if change.path == STATE \
+        else keyed_rows(document, tables, change.path, key)
     if len(found) > 1:
         raise Mismatch("anchor-repeated", f"{change.anchor} has {len(found)} entries with the key {key}")
     if found and change.path == DECISIONS:
@@ -448,6 +329,18 @@ def with_entry(document: Document, section: tuple[int, int], change: Change) -> 
     if not tables:
         raise Mismatch("anchor-missing", f"{change.anchor} has no table")
     return document.inserted(tables[-1][1], change.after or "", apart=False)
+
+
+def keyed_rows(document: Document, tables: list[tuple[int, int]], path: str, key: str) -> list[tuple[int, int]]:
+    """Return the range of every row with a key. A first cell that only shows the same text is unclear."""
+    wanted, found = decision_number(key) if path == DECISIONS else key, []
+    for index in (index for header, end in tables for index in range(header + 2, end)):
+        current = row_key(path, document.visible[index] or "")
+        if current is not None and current == wanted:
+            found.append((index, index + 1))
+        elif loose(current or "") == loose(key):
+            raise unclear(index, f"another spelling of the entry {key}")
+    return found
 
 
 def with_status(document: Document, header: int, index: int, change: Change) -> str:
@@ -504,34 +397,39 @@ def preview(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: S
                      tuple(conflicts))
 
 
-def review_conflicts(candidate: Rendering, deltas: Sequence[Delta],
-                     replacements: Sequence[Replacement]) -> dict[str, Conflict]:
-    """Return a conflict for each replacement whose review does not approve the rendered file."""
+def refused_replacements(candidate: Rendering, deltas: Sequence[Delta],
+                         replacements: Sequence[Replacement]) -> dict[str, Conflict]:
+    """Return a conflict for each replacement of every file that has an unfit one or one without approval."""
     authors = {delta.id: delta.source_step for delta in deltas}
-    unfit = {conflict.id for conflict in candidate.conflicts}
-    reasons = {}
+    unfit = {conflict.id: conflict for conflict in candidate.conflicts}
+    found = {}
     for item in replacements:
         if item.id in unfit:
-            continue
-        if item.result != "pass":
-            reasons[item.id] = "review-failed", f"The review has the result {item.result!r}"
+            found[item.id] = unfit[item.id]
+        elif item.result != "pass":
+            found[item.id] = Conflict(item.id, item.path, "review-failed", f"The review has the result {item.result!r}")
         elif item.provenance.strip().casefold() == authors[item.id].casefold():
-            reasons[item.id] = "review-not-independent", "The review comes from the step that recorded the change"
+            found[item.id] = Conflict(item.id, item.path, "review-not-independent",
+                                      "The review comes from the step that recorded the change")
         elif item.subject != digest(candidate.files[item.path]):
-            reasons[item.id] = "review-stale", "The review covers another content of the file"
-    # Each review covers the whole file, so one that fails leaves the other ones without their subject.
-    refused = {item.path for item in replacements if item.id in reasons}
-    for item in replacements:
-        if item.path in refused and item.id not in unfit:
-            reasons.setdefault(item.id, ("review-stale", "Another replacement of the file is refused"))
-    return {item.id: Conflict(item.id, item.path, *reasons[item.id]) for item in replacements if item.id in reasons}
+            found[item.id] = Conflict(item.id, item.path, "review-stale",
+                                      "The review covers another content of the file")
+    # Each review covers the whole file, so the other replacements of that file lose their subject.
+    paths = {conflict.path for conflict in found.values()}
+    return {item.id: found.get(item.id) or Conflict(item.id, item.path, "review-stale",
+                                                    "Another replacement of the file is refused")
+            for item in replacements if item.path in paths}
 
 
 def render(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: Sequence[Replacement] = (), *,
            relocation: LinkRelocation | None = None) -> Rendering:
-    """Apply the changes in order, then relocate links. A review covers a file before that relocation."""
+    """Apply the changes in order, then relocate links. A review covers a file before that relocation.
+
+    Reviews are decided once, on the files with all replacements. A file with a refused one is rendered
+    again without its replacements and without the changes that they replace.
+    """
     result = preview(files, deltas, replacements)
-    refused = review_conflicts(result, deltas, replacements)
+    refused = refused_replacements(result, deltas, replacements)
     if refused:
         remaining = preview(files, [delta for delta in deltas if delta.id not in refused], replacements)
         found = refused | {conflict.id: conflict for conflict in remaining.conflicts}

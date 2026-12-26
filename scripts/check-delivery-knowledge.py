@@ -1106,6 +1106,13 @@ class StructureTests(KnowledgeCase):
             with self.subTest(line):
                 self.assert_conflict("structure-unclear", STATE, f"## Done\n\n{line}\n", self.CHANGE)
 
+    def test_a_longer_link_title_is_another_entry(self) -> None:
+        for longer in ("- [Search run](a.md) | open", "- **[Search run](a.md)** | open", "- [ ] [Search run] | open"):
+            content, old = f"## Done\n\n- [Search](b.md) | open\n{longer}\n", "- [Search](b.md) | open"
+            change = delta("a", STATE, UPSERT, entry("## Done", "Search"), old, "- [Search](b.md) | done")
+            with self.subTest(longer):
+                self.assertEqual(self.text(STATE, content, change), content.replace(old, "- [Search](b.md) | done"))
+
     def test_a_key_in_another_unicode_form_is_a_conflict(self) -> None:
         for form, other in (("NFC", "NFD"), ("NFD", "NFC")):
             shown, key = (unicodedata.normalize(name, "caf\u00e9") for name in (form, other))
@@ -1134,6 +1141,91 @@ class StructureTests(KnowledgeCase):
         for text in ("  more", "    - a", "\tcode"):
             with self.subTest(text):
                 self.assert_refused("knowledge-delta-invalid", self.module().parse_deltas, recorded(news(after=text)))
+
+    def test_the_conflict_names_the_line_and_the_construct_to_correct(self) -> None:
+        table = "## Scripts\n\n| Script | Role |\n|---|---|\n| `b.py` | Writes |\n"
+        part = delta("a", ARCHITECTURE, UPSERT, entry("## Scripts", "`a.py`"), after="| `a.py` | Reads |")
+        for path, change, content, line, construct in (
+            (STATE, self.CHANGE, "# State\n\n```\nx\n\n## Done\n", 3, "code block"),
+            (STATE, self.CHANGE, f"{self.DONE}\n<!-- note\n", 5, "comment"),
+            (STATE, self.CHANGE, "text\n\nDone\n----\n", 4, "underlined heading"),
+            (STATE, self.CHANGE, "---\nstatus: open\n---\n", 3, "front matter"),
+            (STATE, self.CHANGE, f"{self.DONE}\n ## More\n", 5, "indented heading"),
+            (STATE, self.CHANGE, "<div>\n## Done\n", 2, "HTML tag"),
+            (STATE, self.CHANGE, f"{self.DONE}a\rb\n", 4, "carriage return"),
+            (STATE, self.CHANGE, "\ufeff# State\n", 1, "byte order mark"),
+            (STATE, self.CHANGE, "text\n\n##Done\n", 3, "another spelling of the heading ## Done"),
+            (STATE, self.CHANGE, f"{self.DONE}- **T-1** | open\n", 4, "another spelling of the entry T-1"),
+            (ARCHITECTURE, part, f"{table}more\n", 6, "below a table"),
+            (ARCHITECTURE, part, f"{table}\n| x | y |\n", 7, "row outside a table"),
+            (PROGRESS, news(), "## Log\n\n    code\n", 3, "indented text"),
+        ):
+            with self.subTest(construct):
+                conflicts = self.render({path: content.encode()}, [change]).conflicts
+                self.assertEqual([item.reason for item in conflicts], ["structure-unclear"])
+                self.assertRegex(conflicts[0].detail, rf"^line {line}: .*{construct}")
+
+    def test_a_change_after_which_the_file_is_unclear_is_a_conflict(self) -> None:
+        with_mark = "## Done\n\n- [T-1] | open\n-\n- [T-2] | open\n"
+        below_text = "## Done\n\ntext\n- [T-1] | open\n-\n"
+        before = "- [T-1] | open"
+        for name, content, change in (
+            ("new text above an underline", with_mark, done("a", "T-1") | {"before": before, "after": "T-1 | done"}),
+            ("earlier text above an underline", below_text,
+             delta("a", STATE, REMOVE, entry("## Done", "T-1"), before)),
+            ("tag above the next entry", with_mark,
+             done("a", "T-1") | {"before": before, "after": "- [T-1] | done\n<div>"}),
+        ):
+            with self.subTest(name):
+                self.assert_conflict("structure-unclear", STATE, content, change)
+
+    def test_every_complete_raw_block_is_hidden(self) -> None:
+        for start, end in (("<pre>", "</pre>"), ("<SCRIPT>", "</script>"), ("<style a='b'>", "</style>"),
+                           ("<textarea>", "</textarea>"), ("<?x", "?>"), ("<!DOCTYPE", ">"), ("<![CDATA[", "]]>")):
+            block = f"{start}\n\n## Done\n- [T-1] | sample\n{end}\n"
+            with self.subTest(start):
+                self.assertEqual(self.text(STATE, f"{block}\n{self.DONE}", self.CHANGE), f"{block}\n{self.ADDED}")
+
+    def test_marks_that_only_style_a_heading_do_not_hide_it(self) -> None:
+        for heading in ("## **Done**", "## `Done`", "## [Done](done.md)", "## \\Done", "## Done\u00a0"):
+            with self.subTest(heading):
+                self.assert_conflict("structure-unclear", STATE, self.DONE.replace("## Done", heading), self.CHANGE)
+
+    def test_a_code_block_behind_a_marker_and_a_tab_is_unclear(self) -> None:
+        for prefix in ("-\t", "1.\t", "- *\t", "-\t- "):
+            with self.subTest(prefix):
+                self.assert_conflict("structure-unclear", STATE, f"{prefix}```\n    x\n    ```\n\n{self.DONE}",
+                                     self.CHANGE)
+
+    def test_common_lines_do_not_make_a_file_unclear(self) -> None:
+        for name, text in {
+            "blank line below a tag": "<details>\n<summary>More</summary>\n\n",
+            "tag in a text": "a <b> text\n<https://a.b>\n",
+            "divider below a divider": "***\n---\n", "divider below a quote": "> text\n---\n",
+            "divider below a list": "- text\n---\n", "divider below a heading": "# State\n---\n",
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.text(STATE, text + self.DONE, self.CHANGE), text + self.ADDED)
+
+    def test_an_entry_keeps_its_nested_entries_and_no_block_below_it(self) -> None:
+        nested = f"{self.DONE}  - [T-1] | part of it\n"
+        removal = delta("a", STATE, REMOVE, entry("## Done", "T-0"), "- [T-0] | open")
+
+        self.assertEqual(self.text(STATE, nested, self.CHANGE), f"{nested}\n{self.CHANGE['after']}\n")
+        for block in ("<!-- note -->\n", "```\ncode\n```\n"):
+            with self.subTest(block):
+                self.assertEqual(self.text(STATE, self.DONE + block, removal), f"## Done\n\n{block}")
+
+    def test_a_rule_with_another_number_of_cells_begins_no_table(self) -> None:
+        self.assert_conflict("anchor-missing", DECISIONS, "| Number | Title |\n|---|\n",
+                             delta("a", DECISIONS, INSERT, "end", after=NEW_ROW))
+
+    def test_the_key_of_a_decision_can_have_brackets_and_a_link(self) -> None:
+        content = DECISIONS_TEXT.replace(LAST_ROW, NEW_ROW)
+        for key in ("[0062]", "[0062](0062-exports.md)", "ADR-0062"):
+            with self.subTest(key):
+                self.assertEqual(self.text(DECISIONS, content, status(key)),
+                                 content.replace("| Provisional |", "| Accepted |"))
 
     def test_a_decision_number_is_compared_without_brackets_and_link(self) -> None:
         plain = NEW_ROW
