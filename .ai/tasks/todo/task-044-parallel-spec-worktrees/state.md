@@ -515,8 +515,8 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8, 5386124ca2b30141f02cbe29175fa5a085ab53e9
   pr: none
 
-T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK, first repair: failing tests written, implementation waits
+T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: first repair complete, second independent review started
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -545,12 +545,19 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          tdd: repair red limit — a failing test did not reach its later assertions; all 37 pass on a prototype outside the repository
          tdd: repair pins — test_a_pending_merge_keeps_the_integration_lock, test_the_merge_step_keeps_the_integration_lock, test_an_untracked_file_outside_the_closure_stops_nothing, test_a_recorded_commit_is_published_from_another_branch, test_a_shared_file_keeps_its_mode_on_the_base (catches the seeded mode defect)
          tdd: changed frozen helper — do_write no longer switches the branch silently but expects the closure branch, because the switch hid that no step names it
-         tdd: open contradiction — test_an_index_that_differs_from_the_expected_tree_is_not_committed expects the step write for a foreign staged line, which the repair has to refuse; it is the only committed test that fails on the prototype
+         tdd: corrected frozen test — test_an_index_that_differs_from_the_expected_tree_is_not_committed now expects a refusal that names the file, because the step write would destroy the foreign staged line; decided and committed by the coordinator
+         tdd: repair green — all 93 tests of scripts/check-delivery-rebuild.py pass in groups by class, 23 of scripts/check-delivery-closure.py, 4 handoff, 3 integration and 2 unit definition tests by name
+         tdd: added in repair green — test_an_unchanged_file_that_returned_to_a_removed_path_is_named (a seeded defect survived without it), test_a_directory_at_a_created_path_is_named
+         tdd: file or link in place of a directory, red — two tests of the steps create and write fail, because the named command replaced the file or the link; green after worktree_identity refuses a parent that is no directory; 2 more seeded defects caught, 95 tests in the file, the focused groups were repeated
+         seeded defects of the repair — 13 in a scratch copy, all caught, one only after a test was added
+         decision: repeat means to ask closure-step again and to run the command that it names then
+         limit: a superseded pull request with a changed head can only be abandoned
+         timing: unit delivery-rebuild raised to 900 and 1800 seconds; the groups took about 22 minutes under heavy host load
          verification: review T-09 check none — unavailable
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
-  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb
+  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f
   pr: none
 
 T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

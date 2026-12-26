@@ -467,13 +467,25 @@ principle set when invoked. Preserve task history, state and existing evidence r
   Do not delete the lock file; the kernel frees the lock when the holder exits.
 - `base-moving`: the base invalidated three candidate checks, before or after the first plan, or moved
   over the closure paths after three rebuilds. Resume when it is quieter; the count starts again.
-- A closure that stopped: send `{"action":"closure-step"}` and do the step that it names. `clear` is
-  `git restore --source=HEAD --staged --worktree -- <paths>`. `write` is `git add -- <paths>` for the first
-  closure and `git restore --source=<tree> --staged --worktree -- <paths>` for a rebuilt one.
+- A closure that stopped: send `{"action":"closure-step"}` and run the `command` of the answer exactly as
+  given. Then ask again. Do not repeat an old command, because the next answer contains only what is still
+  open. Without a `command`, do the session action of the step. After `publish`, find or open the pull
+  request and send `plan-closure`; after `close`, send `accept-superseded-closure`.
+- `changes that are not part of the closure are in the checkout`: somebody changed the named files. Save
+  these changes elsewhere, then restore or unstage the files and ask again. For the first closure, restore
+  the text that Finalization wrote.
+- `the closure branch … is not the expected commit`: keep the commit with `git branch -m <branch> <new name>`
+  and ask again; the step `create` follows. For a branch with a recorded commit, also run the
+  `git branch <branch> <commit>` of the message.
+- `the superseded closure pull request … is not shown as closed with the recorded head`: when it is still
+  open, close it and send its new state. When its head changed, somebody pushed to its branch and the record
+  cannot be completed. Check that commit, close the open closure pull requests and abandon the record as
+  described below.
 - The reviewer rejects a rebuilt closure: send `rebuild-closure` with the fetched tip and the complete list
   of `replacements`, each new one with 64 zeros as `subject`. Give the reviewer the text in `previews`, then
   repeat the request with its `sha256` as `subject` and continue with `closure-step`.
-- `the closure pull request … is already merged`: somebody merged it without the delivery, and the record
+- `the closure pull request … is already merged` or `the archived files are already on the base with equal
+  contents`: somebody merged it without the delivery, and the record
   cannot be completed. Check the shared knowledge files and the archived files on the base, correct them with
   an ordinary change, close a rebuilt closure pull request that is still open, and abandon the record as
   described below. The record then keeps the stage `closure` and blocks no other delivery. The worktree, its

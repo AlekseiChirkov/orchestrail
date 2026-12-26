@@ -363,8 +363,8 @@ No existing record is migrated or rewritten.
 | action `release-integration` | `{"released": true}`, also without the lock | refused while a provider effect is pending |
 | action `record-setup` with `command_sha256` and `exit_code`, in delivery sessions and in standalone sessions with `--spec` | result stored in the workspace record | refused without a workspace record; record unchanged |
 | action `replan-merge` with `target_tip` and `verified_tree` | the new plan of the next stack or closure merge; a repeated request returns the same plan | the failed check, record unchanged; `base-moving` under REQ-29, which `begin-merge` gives as well |
-| action `closure-step` | read-only: `{step, branch, parent, tree, paths, number}`, where `step` is the first unfinished one: `clear`, `create`, `write`, `review`, `commit`, `record`, `publish`, `close`, `merge`, `rebuild` or `reconcile`; `number` is the pull request to close for `close` | refused for a closure branch at an unexpected commit, a closure that is already merged, or foreign changes in the checkout |
-| action `rebuild-closure` with `target_tip` and optional `replacements`, the complete list | `{status: "planned", branch, parent, tree, delta}`, or `{status: "conflicts", conflicts, previews}` with nothing stored; without `replacements` those of the current attempt apply; a repeated request returns the same plan and is not counted; a new plan frees the integration lock | refused while a provider effect is pending, before the first closure is recorded, when the base changed no closure path and C-9 does not permit other replacements, when a pushed closure has no recorded pull request, and when a closure is already merged; `base-moving` under REQ-62; `knowledge-replacement-invalid` |
+| action `closure-step` | changes no record: `{step, branch, parent, tree, paths, number, command}`, where `step` is the first unfinished one: `clear`, `create`, `switch`, `write`, `review`, `commit`, `record`, `publish`, `close`, `merge`, `rebuild` or `reconcile`; `command` is the exact command as a list of arguments, or null when the step is an action of the session; `paths` are the open paths for `clear` and `write`, otherwise all closure paths; `number` is the pull request to close for `close`; every step except `merge` and `reconcile`, and every refusal, frees the integration lock unless a provider effect is pending | refused by name for a foreign change in worktree or index, a closure branch at an unexpected commit, a recorded closure branch that moved or is missing, and a closure that is already merged or whose archived files are already on the base |
+| action `rebuild-closure` with `target_tip` and optional `replacements`, the complete list | `{status: "planned", branch, parent, tree, delta}`, or `{status: "conflicts", conflicts, previews}` with nothing stored; without `replacements` those of the current attempt apply; a repeated request returns the same plan and is not counted; every answer and every refusal frees the integration lock unless a provider effect is pending | refused while a provider effect is pending, before the first closure is recorded, when the base changed no closure path and C-9 does not permit other replacements, when a pushed closure has no recorded pull request, and when a closure is already merged or its archived files are already on the base; `base-moving` under REQ-62; `knowledge-replacement-invalid` |
 | action `accept-closure-review` with `review` `{observed_at, provenance, subject, result}` | the review is stored in the attempt; `subject` is its expected tree | refused for another tree, a result other than `pass`, a future time or an author of a delta |
 | action `accept-superseded-closure` with `pull` | the attempt becomes `superseded` | refused unless the recorded pull request is observed as closed without a merge |
 
@@ -691,12 +691,19 @@ Changes to `.ai/principles/` are ordinary stack changes and conflict like produc
 5. Create its branch at that parent, restore spec-owned paths from the first closure commit, write
    the rendered files, stage literal paths and compare the index with the expected tree. An
    independent reviewer checks the rendered difference and the receipt is stored in `review`.
-   Files that an uncommitted earlier attempt left in the checkout are restored first; a change that
-   does not equal that attempt is refused by name.
+   Files that an uncommitted earlier attempt left in the checkout are restored first. Before every
+   step up to the commit, each index entry and each file must equal, in content and mode, the
+   checked out commit or the expected tree. For the first closure the file must equal the result
+   that Finalization recorded. Every other tracked or staged change, another file at a path that
+   the closure creates, and a file at a path that it removes are refused by name. Other untracked
+   files are ignored.
 6. Commit, store `committed`, publish, store `published`, then close the superseded pull request.
 7. On resume, compare branch, index and pull request with the stored state and continue at the
    first unfinished step. An uncommitted attempt is repeated from step 5, because all its input is
-   in the first closure commit and the record.
+   in the first closure commit and the record. Each step names its command, which contains only
+   paths that are still open. After an interruption the step is asked for again, and the command
+   that it names then is run. When another branch is checked out, `switch` comes first. The branch
+   of a recorded commit must exist at that commit.
 
 If the reviewer rejects a rebuilt closure, it is planned again from step 4 with other replacements
 under C-8, also for a recorded change without a conflict. This needs an attempt that is `planned` and
@@ -718,7 +725,8 @@ closure starts at the pinned tip; an in-place delivery may start it at a later t
 on closure paths. A shared file of the first closure with a change that no delta records refuses the
 rebuild and is named. An attempt that the base overtakes before it has a pull request becomes
 `superseded`, with the head of its commit if one exists. A closure that somebody else merged stops the
-delivery for the owner; it is neither recorded as closed nor published again.
+delivery for the owner; it is neither recorded as closed nor published again. This also holds when it
+was merged as another commit: the archived files are then on the base with equal contents.
 
 ### C-10 Finalization from a spec worktree
 
