@@ -10,7 +10,7 @@ import re
 from urllib.parse import quote, unquote, urlsplit
 
 from atomic_filesystem import rename_no_replace
-from finalization_evidence import ancestor, commit, git
+from finalization_evidence import ancestor, commit, git, git_blob
 from finalization_support import Refusal, atomic_write, digest, encoded, field, fsync_dir, manifest, normalized_state, read_json, require, safe_path, section, text
 from finalization_knowledge import integrity as knowledge_integrity
 from finalization_outputs import integrity as outputs_integrity
@@ -189,7 +189,42 @@ def move_no_replace(source: Path, destination: Path, root: Path) -> None:
     fsync_dir(destination.parent)
 
 
-def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bool, str]:
+class PinnedTree:
+    """The files of one commit, under the paths that they have in a checkout."""
+
+    def __init__(self, root: Path, revision: str) -> None:
+        self.root, self.revision = root, revision
+        rows = (row.split('\t', 1) for row in git(root, 'ls-tree', '-r', '-z', revision).split('\0') if row)
+        self.files = {name: tuple(metadata.split()) for metadata, name in rows}
+
+    def below(self, path: Path) -> dict[str, tuple[str, ...]]:
+        """The entries of a file or of a directory."""
+        name = path.relative_to(self.root).as_posix()
+        return {other: entry for other, entry in self.files.items() if other == name or other.startswith(name + '/')}
+
+    def read(self, name: str) -> bytes | None:
+        if name not in self.files:
+            return None
+        mode, _, identity = self.files[name]
+        require(mode in {'100644', '100755'}, 'unsafe-path', f'{name} is not a regular file at {self.revision}')
+        return git_blob(self.root, identity)
+
+    def text(self, path: Path) -> str:
+        return (self.read(path.relative_to(self.root).as_posix()) or b'').decode()
+
+    def states(self) -> Iterator[Path]:
+        for parent in ('todo', 'completed'):
+            yield from sorted(self.root / name for name in self.files
+                              if re.fullmatch(rf'\.ai/tasks/{parent}/[^/]+/state\.md', name))
+
+
+def recorded_states(root: Path) -> Iterator[Path]:
+    for parent in (root / '.ai/tasks/todo', root / '.ai/tasks/completed'):
+        yield from sorted(parent.glob('*/state.md'))
+
+
+def spec_eligible(root: Path, task: Path, spec: Path, journal: dict, tree: PinnedTree | None = None) -> tuple[bool, str]:
+    """Tell whether the specification is complete, from the tasks on disk or in a given tree."""
     phase_entries = [int(value) for value in re.findall(r'^#{2,3} Phase ([1-9][0-9]*)\b', text(spec), re.M)]
     phases = set(phase_entries)
     if len(phase_entries) != len(phases) or (phases and phases != set(range(1, max(phases) + 1))):
@@ -202,42 +237,43 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bo
     original_spec = Path(journal['spec_original'])
     handoff_spec = (original_spec.parent == root / '.ai/specs' and original_spec.suffix == '.md'
                     and re.fullmatch(r'[0-9]+-' + PHASE_HANDOFF_SLUG, original_spec.stem) is not None)
-    for parent in (root / '.ai/tasks/todo', root / '.ai/tasks/completed'):
-        for state_path in sorted(parent.glob('*/state.md')):
-            safe_path(state_path, root)
-            state = text(state_path)
-            pointer = field(state, 'spec_path', top=True)
-            if not pointer or safe_path(root / pointer, root) not in {spec, original_spec, root / '.ai/specs/completed' / original_spec.name}:
-                continue
-            active = field(state, 'active_phase', top=True)
-            if state_path.parent != task and state_path.parent.parent.name != 'completed':
-                return False, 'active-other-phases'
-            if active:
-                require(active.isdigit(), 'spec-phase-invalid', 'Invalid recorded active phase')
-            phases_section = section(state, '## Phases')
-            for marker in ('execution', 'validation'):
-                recorded = re.findall(r'^- ' + marker + r':\s*(.*?)\s*$', phases_section, re.M)
-                if recorded != ['complete']:
-                    return False, 'phase-completion-unverified'
-            if active:
-                number = int(active)
-                if number not in phases or number in completed_phases:
-                    return False, 'phase-manifest-ambiguous'
-                completed_phases.add(number)
-            if re.search(r'^- (?:execution|validation): (?!complete\s*$)', state, re.M):
-                return False, 'active-other-phases'
-            if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', text(state_path.parent / 'plan.md') if (state_path.parent / 'plan.md').exists() else '', re.M):
-                return False, 'unfinished-scope'
-            preserved_handoff = (
-                handoff_spec and phase_entries == [1, 2]
-                and state_path.parent == root / '.ai/tasks/completed' / ('task-' + original_spec.stem + '-p1')
-                and active == '1' and field(state, 'spec_phase_count', top=True) == '2'
-                and task in {root / '.ai/tasks' / directory / ('task-' + original_spec.stem + '-p2')
-                             for directory in ('todo', 'completed')}
-                and section(state, '## Deferred').strip() == PHASE_HANDOFF
-            )
-            if (not preserved_handoff and section_nonempty(state, '## Deferred')) or section_nonempty(state, '## Outstanding Scope'):
-                return False, 'unfinished-scope'
+    for state_path in tree.states() if tree else recorded_states(root):
+        safe_path(state_path, root)
+        state = tree.text(state_path) if tree else text(state_path)
+        pointer = field(state, 'spec_path', top=True)
+        if not pointer or safe_path(root / pointer, root) not in {spec, original_spec, root / '.ai/specs/completed' / original_spec.name}:
+            continue
+        active = field(state, 'active_phase', top=True)
+        if state_path.parent != task and state_path.parent.parent.name != 'completed':
+            return False, 'active-other-phases'
+        if active:
+            require(active.isdigit(), 'spec-phase-invalid', 'Invalid recorded active phase')
+        phases_section = section(state, '## Phases')
+        for marker in ('execution', 'validation'):
+            recorded = re.findall(r'^- ' + marker + r':\s*(.*?)\s*$', phases_section, re.M)
+            if recorded != ['complete']:
+                return False, 'phase-completion-unverified'
+        if active:
+            number = int(active)
+            if number not in phases or number in completed_phases:
+                return False, 'phase-manifest-ambiguous'
+            completed_phases.add(number)
+        if re.search(r'^- (?:execution|validation): (?!complete\s*$)', state, re.M):
+            return False, 'active-other-phases'
+        plan_path = state_path.parent / 'plan.md'
+        plan = tree.text(plan_path) if tree else text(plan_path) if plan_path.exists() else ''
+        if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', plan, re.M):
+            return False, 'unfinished-scope'
+        preserved_handoff = (
+            handoff_spec and phase_entries == [1, 2]
+            and state_path.parent == root / '.ai/tasks/completed' / ('task-' + original_spec.stem + '-p1')
+            and active == '1' and field(state, 'spec_phase_count', top=True) == '2'
+            and task in {root / '.ai/tasks' / directory / ('task-' + original_spec.stem + '-p2')
+                         for directory in ('todo', 'completed')}
+            and section(state, '## Deferred').strip() == PHASE_HANDOFF
+        )
+        if (not preserved_handoff and section_nonempty(state, '## Deferred')) or section_nonempty(state, '## Outstanding Scope'):
+            return False, 'unfinished-scope'
     if phases and not phases <= completed_phases:
         return False, 'active-other-phases'
     # Explicit outstanding requirements remain product scope, even with validation complete.
@@ -529,7 +565,8 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
 
 
 def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
-                      task_destination: Path, spec_destination: Path) -> list[dict]:
+                      task_destination: Path, spec_destination: Path,
+                      exists: Callable[[Path], bool] | None = None) -> list[dict]:
     result: list[dict] = []
     # Checkpoint evidence is digest-bound; snapshot and move it without rewriting links.
     sources = [(task / name, task_destination / name, 'task', name) for name in journal['manifest']['task_files']
@@ -537,7 +574,8 @@ def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
                and Path(name).parts[0] != 'checkpoints'
                and not any(part.casefold() in {'history', 'archive', 'snapshots'} for part in Path(name).parts)]
     state = task / 'state.md'
-    state_proposed = relocated_document(state, task_destination / 'state.md', text(state), root, task, task_destination, spec, spec_destination)
+    state_proposed = relocated_document(state, task_destination / 'state.md', text(state), root, task, task_destination, spec, spec_destination,
+                                        exists=exists)
     require(state_proposed == text(state), 'protected-state-link-relocation-required', 'A protected state Markdown link needs relocation; preserve the audit and resolve its current pointer explicitly before archival')
     sources.append((spec, spec_destination, 'spec', 'spec.md'))
     repository = source_repository(root, journal)
@@ -546,7 +584,8 @@ def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
         origin = Path(journal['task_original']) / name if kind == 'task' else Path(journal['spec_original'])
         after = relocated_document(origin, destination, before, root, Path(journal['task_original']), task_destination,
                                    Path(journal['spec_original']), spec_destination,
-                                   source_repository=repository if kind == 'spec' and origin != destination else None)
+                                   source_repository=repository if kind == 'spec' and origin != destination else None,
+                                   exists=exists)
         if after != before:
             result.append({'kind': kind, 'name': name, 'before_sha256': digest(before.encode()),
                            'after_sha256': digest(after.encode()), 'after_text': after})

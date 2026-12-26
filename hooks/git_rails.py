@@ -3827,6 +3827,16 @@ def linked_worktree(invocation: Invocation, context: Context) -> bool:
     return result.returncode == 0 and directory == os.path.join(common_directory(invocation), 'worktrees')
 
 
+def names_directory(path: object, own: str) -> bool:
+    """Whether a recorded path is a normalised absolute one and no other spelling of the command's directory."""
+    if not isinstance(path, str) or not os.path.isabs(path) or os.path.normpath(path) != path or path.startswith('//'):
+        return False
+    try:
+        return path == own or not os.path.samefile(path, own)
+    except (FileNotFoundError, NotADirectoryError):
+        return True  # the directory of another run may be gone
+
+
 def finalization_names(path: str, name: str, invocation: Invocation) -> bool:
     """Whether a well-formed receipt names this repository. The journal of another one may be gone."""
     receipt, _ = finalization_json(path)
@@ -3834,8 +3844,8 @@ def finalization_names(path: str, name: str, invocation: Invocation) -> bool:
     finalization_require(type(version) is int and version in (1, 2)
                          and set(receipt) == (CHECKOUT_RECEIPT_FIELDS if version == 2 else FINALIZATION_RECEIPT_FIELDS)
                          and receipt['kind'] == 'task-finalization' and receipt['id'] + '.json' == name
-                         and all(isinstance(receipt[key], str) and os.path.isabs(receipt[key])
-                                 for key in ('repository', 'common_dir')))
+                         and names_directory(receipt['repository'], str(invocation.repository))
+                         and names_directory(receipt['common_dir'], common_directory(invocation)))
     return receipt['repository'] == invocation.repository
 
 

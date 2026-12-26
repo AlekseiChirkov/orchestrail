@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Callable
 
-from finalization_support import dated, digest, require, safe_path
+from finalization_support import dated, digest, now, require, safe_path
 
 CURRENT = {'.ai/memory/architecture.md', '.ai/memory/state.md', '.ai/project_state.md',
            '.ai/principles/domain.md', '.ai/context/runbook.md', '.ai/context/environment.md',
@@ -22,8 +22,12 @@ def allowed(relative: str, kind: str) -> bool:
         re.fullmatch(r'\.ai/context/[A-Za-z0-9][A-Za-z0-9._-]*-delivery\.md', relative))
 
 
-def validate_inventory(root: Path, inventory: object, repositories: list[dict]) -> list[dict]:
-    """Verify the declared scope without taking snapshots or modifying the index."""
+def validate_inventory(root: Path, inventory: object, repositories: list[dict],
+                       pinned: Callable[[str], bytes | None] | None = None) -> list[dict]:
+    """Verify the declared scope without taking snapshots or modifying the index.
+
+    The files are the ones on disk, or those that `pinned` returns.
+    """
     require(isinstance(inventory, list) and len(inventory) <= 128, 'knowledge-change-invalid',
             'knowledge_inventory must be a bounded typed array')
     scopes = [root, *(Path(repo['path']) for repo in repositories)]
@@ -38,9 +42,9 @@ def validate_inventory(root: Path, inventory: object, repositories: list[dict]) 
                 f'knowledge_inventory path must be unique and canonical: {relative}')
         seen.add(path)
         require(any(path.is_relative_to(scope) and allowed(path.relative_to(scope).as_posix(), row['kind']) for scope in scopes)
-                and path.is_file(), 'knowledge-change-invalid', f'Unrecognized or missing {row["kind"]} path: {relative}')
+                and (pinned(relative) is not None if pinned else path.is_file()), 'knowledge-change-invalid', f'Unrecognized or missing {row["kind"]} path: {relative}')
         try:
-            path.read_bytes().decode('utf-8')
+            (pinned(relative) if pinned else path.read_bytes()).decode('utf-8')
         except UnicodeDecodeError as error:
             require(False, 'knowledge-change-invalid', f'knowledge_inventory path is not UTF-8: {relative}: {error}')
     return inventory
@@ -54,10 +58,9 @@ def capture(root: Path, directory: Path, inventory: object, repositories: list[d
     without a journal is then left from an interrupted start, perhaps on another base, and is replaced.
     """
     result: list[dict] = []
-    for row in validate_inventory(root, inventory, repositories):
+    for row in validate_inventory(root, inventory, repositories, pinned):
         relative = row['path']
         data = pinned(relative) if pinned else safe_path(root / relative, root).read_bytes()
-        require(data is not None, 'knowledge-change-invalid', f'The base has no file {relative}')
         data.decode('utf-8')
         snapshot = safe_path(directory / 'knowledge' / (digest(relative.encode()) + '.md'), root)
         snapshot.parent.mkdir(parents=True, exist_ok=True)
@@ -92,10 +95,18 @@ def record_rendering(journal: dict, files: list[dict], conflicts: list[dict]) ->
     if previous:
         journal.setdefault('knowledge_rendering_history', []).append(previous['files'])
     journal['knowledge_rendering'] = {'files': files, 'conflicts': conflicts}
+    journal['knowledge_rendered_at'] = now()
     journal['complete'] = False
     for kind in ('knowledge', 'audit'):
         journal.get('attestations', {}).pop(kind, None)
         journal['outcomes'][kind] = 'unverified'
+
+
+def precedes_rendering(journal: dict, row: dict) -> bool:
+    """Whether a review of the shared files is older than their rendered contents."""
+    rendered = journal.get('knowledge_rendered_at')
+    return bool(rendered and row.get('kind') in {'knowledge', 'audit'} and dated(row.get('observed_at'))
+                and datetime.fromisoformat(row['observed_at'].replace('Z', '+00:00')) < datetime.fromisoformat(rendered))
 
 
 def require_rendered(root: Path, journal: dict) -> None:

@@ -77,15 +77,6 @@ def git_blob(repo: Path, object_id: str) -> bytes:
     return result.stdout
 
 
-def committed_file(repo: Path, revision: str, name: str) -> bytes | None:
-    """The content of a regular file in a commit, or None when the commit has no such file."""
-    entry = git(repo, 'ls-tree', revision, '--', name).split()
-    if not entry:
-        return None
-    require(entry[0] in {'100644', '100755'}, 'knowledge-change-invalid', f'{name} is not a regular file at {revision}')
-    return git_blob(repo, entry[2])
-
-
 def commit(repo: Path, revision: str) -> str | None:
     value = git(repo, 'rev-parse', '--verify', '--quiet', revision + '^{commit}', codes=(0, 1))
     return value or None
@@ -1895,6 +1886,19 @@ def specification_checkout(repo: Path, common: Path, spec: str) -> dict | None:
     return None
 
 
+def recorded_checkout(root: Path, repositories: list[dict], spec: Path, journal: dict | None) -> dict | None:
+    """The branch that Finalization works on: from the journal, or at the start from a workspace record."""
+    if journal:
+        return next((repo['checkout'] for repo in journal['repositories'] if 'checkout' in repo), None)
+    # A linked worktree and a submodule have a file here.
+    if [repo['path'] for repo in repositories] != [str(root)] or not (root / '.git').is_file():
+        return None
+    common = safe_path(Path(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')))
+    if safe_path(Path(git(root, 'rev-parse', '--absolute-git-dir'))) == common:
+        return None  # a submodule
+    return specification_checkout(root, common, spec.relative_to(root).as_posix())
+
+
 def pinned_tip(repo: Path, base: str, live: str | None, pinned: str | None) -> str:
     """The base tip of a Finalization in a worktree: the live one at its start, and the same one after that."""
     require(live and commit(repo, live) == live, 'integration-object-unavailable',
@@ -2734,7 +2738,10 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
     retroactive_bindings = validation_info.pop('retroactive_bindings', [])
     composite_bindings = validation_info.pop('composite_bindings', [])
     specs, assigned = delivery_scope(root, task, state, evidence, validation_info['flow'], journal=journal)
-    inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs)
+    checkout = recorded_checkout(root, specs, Path(journal['spec_original']) if journal else spec, journal)
+    # In the worktree of a specification the pinned base has the files, which the start of the run checks.
+    inventory = validate_inventory(root, evidence.get('knowledge_inventory', []), specs,
+                                   (lambda name: b'') if checkout else None)
     if journal:
         bound = journal.get('delivery_heads', [])
         require(evidence.get('delivery_heads', bound) == bound, 'delivery-head-invalid',
@@ -2760,9 +2767,6 @@ def assess(root: Path, task: Path, spec: Path, evidence: dict, journal: dict | N
         base = valid_branch(repo, entry['base_branch'])
         integration_ref = 'refs/heads/' + base
         previous_repository = next((item for item in (journal or {}).get('repositories', []) if item['path'] == str(repo)), {})
-        checkout = previous_repository.get('checkout')
-        if not journal and len(specs) == 1 and repo == root and gitdir != common:
-            checkout = specification_checkout(repo, common, original_spec.relative_to(root).as_posix())
         # The worktree of a specification does not use the local base branch, which may be behind.
         integration_tip = None if checkout else commit(repo, integration_ref)
         local_integration_tip = integration_tip

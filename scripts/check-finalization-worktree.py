@@ -685,6 +685,13 @@ class DeletionDecisions(WorktreeFixture):
         self.foreign('gone')
         self.assert_allowed()
 
+    def test_a_receipt_path_through_a_missing_directory_is_refused(self) -> None:
+        # The file system cannot resolve this path, although it names the worktree.
+        self.record(self.delivery)
+        self.assert_allowed()
+        self.foreign('gone', repository=f'{self.worktree.parent}/missing/../{STEM}')
+        self.assert_refused()
+
     def second_phase(self) -> Delivery:
         """Deliver again from the same worktree, after the branches of the first phase are deleted."""
         self.git(self.worktree, 'branch', '-q', '-D', self.delivery.branch)
@@ -991,6 +998,12 @@ class PinnedContents(ChangedBase):
                 self.change({path: content})
                 self.refused(check, path)
 
+    def test_files_of_the_task_that_git_does_not_track_stay_with_it(self) -> None:
+        self.write(self.common, {'info/exclude': '/.worktrees/\n*.log\n'})
+        self.write(self.worktree, {f'{TASK}/notes.txt': 'untracked\n', f'{TASK}/run.log': 'ignored\n'})
+        self.execute(self.prepare())
+        self.assertEqual('ignored\n', (self.task / 'run.log').read_text())
+
     def test_a_task_that_changed_on_the_base_is_finalized_from_the_home_branch(self) -> None:
         plan = (self.author / TASK / 'plan.md').read_text()
         self.change({f'{TASK}/plan.md': plan + '\nSee [gone](gone.md).\n'})
@@ -1018,6 +1031,69 @@ class AddedSharedFile(ChangedBase):
         prepared = self.prepare(knowledge_inventory=[*INVENTORY, {'path': ARCHITECTURE, 'kind': 'current-record'}])
         self.succeed('rendered', self.checkpoint('render', self.execute(prepared)))
         self.assertIn('- Delivery.\n', (self.worktree / ARCHITECTURE).read_text())
+
+
+class RewrittenDelivery(ChangedBase):
+    """A pull request that the origin merged with new commits, so that only contents are equal."""
+
+    stage = 'rewritten'
+    pull = 'https://example.invalid/pull/1'
+
+    def state(self, branch: str, base: str, commit: str) -> str:
+        line = f'  commits: {commit} feat: deliver product\n'
+        return super().state(branch, base, commit).replace(line, f'{line}  pr: {self.pull}\n')
+
+    def test_equal_contents_with_another_history_are_accepted(self) -> None:
+        tip, branch = self.delivery.tip, self.delivery.branch
+        for name, command in {'squash': ['merge', '-q', '--squash', tip],
+                              'rebase': ['cherry-pick', *self.delivery.commits]}.items():
+            with self.subTest(name):
+                self.setUp()
+                self.git(self.author, 'reset', '-q', '--hard', 'HEAD^1')
+                self.git(self.author, *command)
+                if name == 'squash':
+                    self.git(self.author, 'commit', '-q', '-m', 'feat: integrate the delivery')
+                merged = self.git(self.author, 'rev-parse', 'HEAD')
+                self.git(self.author, 'push', '-q', '--force', 'origin', 'main')
+                self.git(self.project, 'fetch', '-q', '--force', 'origin')
+                self.evidence_file(pull_requests=[{
+                    'url': self.pull, 'repository': str(self.worktree), 'head_ref': branch, 'head_sha': tip,
+                    'base_ref': 'main', 'state': 'MERGED', 'merge_commit': merged, 'merged_at': moment()}])
+                planned = self.succeed('recovery-required', self.checkpoint('prepare'))
+                self.assertEqual('pr', planned['repositories'][0]['candidates'][0]['integration_method'])
+
+
+class DeliveredPhase(ChangedBase):
+    """One phase of a specification that has two of them and a link to a file that does not exist yet."""
+
+    phase = 1
+
+    def setUp(self) -> None:
+        self.stage = f'phase-{self.phase}'
+        super().setUp()
+        self.evidence_file()
+
+    def documents(self) -> dict[str, str]:
+        return {**super().documents(), SPEC: ('# Delivery\n\n## Requirements\n- Preserve [scope](../later.md).\n\n'
+                                              '## Phase 1\nFirst.\n\n## Phase 2\nSecond.\n')}
+
+    def state(self, branch: str, base: str, commit: str) -> str:
+        return super().state(branch, base, commit).replace(
+            'flow: full\n', f'flow: full\nactive_phase: {self.phase}\nspec_phase_count: 2\n')
+
+    def test_the_first_phase_keeps_the_specification_and_its_links(self) -> None:
+        self.succeed('recovery-required', self.checkpoint('prepare'))
+
+    def test_the_last_phase_moves_the_specification_beside_the_archived_first_one(self) -> None:
+        self.phase = 2
+        self.setUp()
+        # Only the base has the archived first phase, which completes the specification.
+        self.change({f'.ai/tasks/completed/task-{STEM}-p1/state.md': (
+            f'spec_path: {SPEC}\nactive_phase: 1\nspec_phase_count: 2\n## Phases\n- execution: complete\n'
+            '- validation: complete\n')})
+        self.refused('archive-link-broken', SPEC, 'later.md')
+        self.change({'.ai/later.md': 'exists\n'})
+        self.succeed('recovery-required', self.checkpoint('prepare'))
 
 
 class CompleteRun(HelperFixture):

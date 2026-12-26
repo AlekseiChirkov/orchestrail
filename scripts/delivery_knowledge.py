@@ -423,6 +423,16 @@ def preview(files: Mapping[str, bytes], deltas: Sequence[Delta], replacements: S
                      tuple(conflicts))
 
 
+def unusable(content: bytes | None) -> str:
+    """Tell why no change can be applied to a file as it is, or return an empty text."""
+    if content is None:
+        return "the file is absent"
+    try:
+        return Document(content.decode("utf-8")).problem
+    except UnicodeDecodeError as error:
+        return f"the file is not UTF-8: {error}"
+
+
 def refused_replacements(candidate: Rendering, deltas: Sequence[Delta],
                          replacements: Sequence[Replacement]) -> dict[str, Conflict]:
     """Return a conflict for each replacement of every file that has an unfit one or one without approval."""

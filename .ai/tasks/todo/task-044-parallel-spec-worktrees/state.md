@@ -483,6 +483,11 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
          repair 1: tdd red — 11 new tests in scripts/check-finalization-worktree.py, 10 fail because prepare accepts a pinned base that later steps refuse, the preview names no conflicts, render precedes the deletions, an older review counts and another spelling of the worktree is a non-match
          repair 1: tdd pin — test_a_conflict_that_a_replacement_resolves_does_not_stop_the_start
          repair 1: found besides the review — a task, specification, archive destination or link that differs at the pinned tip stops record or archive after the branches are deleted
+         repair 1: tdd green — the 11 tests pass unchanged; 5 tests were added for a squash and a rebase merge, the first and the last phase of a specification, untracked and ignored files of the task, and a receipt path through a missing directory
+         repair 1: decision — the start check reads the pinned tip and compares contents, not history; the archive planners take the files of that tip, so no link rule is copied
+         repair 1: seeded defects — 8 removed conditions; 7 caught, the normalisation of receipt paths only after the test with a missing directory was added
+         repair 1: limit — a record of another task that makes the archive step refuse (for example spec-phase-invalid) is not refused at the start
+         repair 1: not run by owner decision — the complete suites named above, tests/git-rails.sh and the full validator
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
