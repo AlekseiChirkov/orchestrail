@@ -269,7 +269,7 @@ T-04 | Number reservation | atomic-tests: green | atomic-execution: complete | a
   pr: none
 
 T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: first repair implemented, awaiting validation
+  last_action: second verification check NEEDS WORK, second repair started
   target_files: scripts/delivery_controller.py, scripts/delivery_git.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/testing_candidate.py, scripts/testing_evidence.py, scripts/check-delivery-git.py, scripts/check-delivery-integration.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_locks.py, scripts/check-delivery-handoffs.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: call the number collision check for each pull request with its merge base, its head and the live tip; the start of a whole stack reports false collisions after an earlier part was merged
@@ -312,6 +312,15 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
          repair 1 decided in GREEN — only an open check on exactly the fetched base tip blocks the lock; blocking for a tip ahead of it could last forever after a rewound base, because a check on another tip cannot be finished
          repair 1 limit — a repeated case other than a failure followed by a teardown error, and an exit code other than 1 or 2, stay ordinary refusals
          tdd: repair 1 green — check-delivery-integration.py 69 of 69, the 66 frozen tests are unchanged; neighbouring suites and the full validator pass; check-delivery-closure.py failed once while a temporary repository was removed and passed when repeated; output capture unavailable, ORCHESTRAIL_HOME is unset
+         context-packet: second validator none — unavailable
+         acceptance criteria (second review) — AC-04, 05, 06, 07, 09, 11, 12, 13, 18, 39 met; AC-47 partial
+         review (second) — base-moving before the first plan, the time for checks after a new plan, the window during a lock wait and the lock during an own open check are closed; the failed check of a merged tree is closed only in part
+         review finding (important) — scripts/testing_candidate.py:186 — AC-47 partial: a complete pytest run whose setup and teardown both fail, or a skipped case with a teardown error, writes two results in one case; the merged tree then gives "ambiguous result" without merged-candidate-failed and without the merge commit; the delivery stays awaiting-candidate, nothing is accepted and the base is not blocked; reproduced with pytest 9.2.0
+         review (optional, open) — an import error in conftest.py ends pytest with exit code 4 and no report, which C-1 excludes while REQ-69 and the runbook read as if it were named; a resumed session can take the lock and finish a check that a lost session left open; the lock can be taken between finish and review; schedule-poll during a lock wait restarts its limit; a base rewound to a checked tip leaves a held lock beside its open check
+         for T-13 — finish and review a candidate check before acquire-integration; request a plan after every invalidated check, because only a plan request reports base-moving; do not send schedule-poll inside the wait for the lock
+         tdd audit (second review) — the 49 and 66 earlier test bodies are unchanged; the repair RED was replayed with 66 run, 8 tests failing, 12 failures; parse_native gives the same results as before the change on 60000 generated reports
+         review evidence (second review) — check-delivery-integration.py 69 of 69, handoffs 70, state 66, locks 73 with 1 skipped, closure 21, testing-candidate 13, testing-evidence 17; full validator exit 0, 970 passed, 2 skipped
+         verification: second review T-05 check none — unavailable
   branch: feat/integration-lock
   base_branch: feat/spec-numbers
   base_commit: 1d271f5072ed5b133bbc1a5ea1e78f655365bccf
