@@ -516,7 +516,7 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   pr: none
 
 T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK, first repair started
+  last_action: verification check NEEDS WORK, first repair: failing tests written, implementation waits
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -540,6 +540,12 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          review finding (important) — scripts/delivery_controller.py commit_step — the step write overwrites an uncommitted foreign edit of a closure file without a refusal
          review (optional, open) — leftover_paths compares no index entries or modes; a branch that moved after its commit was recorded is not noticed; unclear refusals after a foreign squash merge and for a changed superseded head; no test of file modes; a new link in a file outside the closure causes no rebuild
          review evidence — 27 tests of the new file, 23 of check-delivery-closure.py, 7 handoff, 4 integration and 2 Finalization tests by name, source guard, lint-instructions, validate-task pass; 17 own scenarios; 7 of 8 seeded defects caught
+         tdd: repair level integration — 37 tests added in scripts/check-delivery-rebuild.py (LockedRebuild, RebuiltSteps, LostClosure, FirstSteps), 91 in the file
+         tdd: repair red — 32 of the 37 fail: the lock stays held, foreign or moved files, index entries, modes and branches are not refused, paths of the step write are not reduced, no step switch, no field command, refusals without a cause
+         tdd: repair red limit — a failing test did not reach its later assertions; all 37 pass on a prototype outside the repository
+         tdd: repair pins — test_a_pending_merge_keeps_the_integration_lock, test_the_merge_step_keeps_the_integration_lock, test_an_untracked_file_outside_the_closure_stops_nothing, test_a_recorded_commit_is_published_from_another_branch, test_a_shared_file_keeps_its_mode_on_the_base (catches the seeded mode defect)
+         tdd: changed frozen helper — do_write no longer switches the branch silently but expects the closure branch, because the switch hid that no step names it
+         tdd: open contradiction — test_an_index_that_differs_from_the_expected_tree_is_not_committed expects the step write for a foreign staged line, which the repair has to refuse; it is the only committed test that fails on the prototype
          verification: review T-09 check none — unavailable
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization

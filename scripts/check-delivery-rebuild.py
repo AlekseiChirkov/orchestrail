@@ -323,8 +323,7 @@ class ClosureFixture(WORK.HelperFixture):
         self.run_command("git", "restore", "--source=HEAD", "--staged", "--worktree", "--", *step["paths"])
 
     def do_write(self, session: Session, step: dict[str, Any]) -> None:
-        if self.git(self.worktree, "branch", "--show-current") != step["branch"]:
-            self.run_command("git", "switch", "-q", step["branch"])
+        self.assertEqual(step["branch"], self.git(self.worktree, "branch", "--show-current"))
         self.run_command("git", "restore", f"--source={step['tree']}", "--staged", "--worktree", "--", *step["paths"])
         session.ask("verify-staged-closure")
 
@@ -382,6 +381,57 @@ class ClosureFixture(WORK.HelperFixture):
             if step["step"] == after:
                 break
         return step
+
+    # The same caller, which knows no Git command itself and runs only what a step names
+
+    def named(self, session: Session, expected: str) -> dict[str, Any]:
+        step = session.ask("closure-step")
+        self.assertEqual(expected, step["step"], step)
+        return step
+
+    def run_named(self, session: Session, step: dict[str, Any]) -> None:
+        """Run the command of a step, and tell the session what the host answered."""
+        command = step.get("command")
+        self.assertIsInstance(command, list, f"the step {step['step']} names no command")
+        if command[0] == "git":
+            self.run_command(*command)
+        else:
+            self.assertIn(self.decision(shlex.join(command)), UNASKED, command)
+            self.assertEqual(["gh", "pr", "close", str(step["number"])], command[:4])
+            pull = self.host(replace(self.hosted()[step["number"]], state="closed"))
+            session.ask("accept-superseded-closure", pull=asdict(pull))
+        if step["step"] == "publish":
+            session.ask("plan-closure", pull=asdict(self.opened(step["branch"])), target_tip=self.live())
+
+    def drive(self, session: Session, *, before: str | None = None) -> list[str]:
+        """Complete the closure with the named commands. No step may be named twice in a row."""
+        done: list[str] = []
+        while self.record()["stage"] == "closure":
+            step = session.ask("closure-step")
+            self.assertNotEqual(done[-1:], [step["step"]], step)
+            if step["step"] == before:
+                break
+            if step["step"] in ("review", "record", "rebuild", "merge"):
+                self.assertIsNone(step.get("command"), step)
+                getattr(self, f"do_{step['step']}")(session, step)
+            else:
+                self.run_named(session, step)
+            done.append(step["step"])
+        return done
+
+    def assert_unlocked(self) -> None:
+        self.assertNotIn("integration", [row["type"] for row in held_locks(self.common)])
+
+    def assert_locked(self) -> None:
+        self.assertIn("integration", [row["type"] for row in held_locks(self.common)])
+
+    def stage_only(self, path: str, text: str) -> None:
+        """Put a text into the index and leave the file as it is."""
+        file = self.worktree / path
+        kept = file.read_bytes()
+        file.write_text(text)
+        self.git(self.worktree, "add", "--", path)
+        file.write_bytes(kept)
 
     # Results
 
@@ -799,7 +849,7 @@ class OvertakenClosure(OvertakenFixture):
         path.write_text(path.read_text() + "\n- An unreviewed line.\n")
         self.git(self.worktree, "add", "--", PROGRESS)
         self.refused(session, "verify-staged-closure", PROGRESS)
-        self.assertEqual("write", session.ask("closure-step")["step"])
+        self.refused(session, "closure-step", PROGRESS)
         self.do_review(session, step)
         self.do_commit(session, step)
         head = self.git(self.worktree, "rev-parse", "HEAD")
@@ -1092,6 +1142,372 @@ class RejectedClosure(OvertakenFixture):
         self.move_base({PROGRESS: self.live_text(PROGRESS) + "\n- **Round 3.** Done.\n"})
         for request in ({}, {"replacements": [self.other_log("Text 5")]}):
             self.refused(session, "rebuild-closure", code="base-moving", target_tip=self.live(), **request)
+
+
+class LockedRebuild(OvertakenFixture):
+    """The integration lock is free whenever the next action is a review or a decision of a person."""
+
+    def locked(self) -> Session:
+        session = self.session()
+        self.assertTrue(session.ask("acquire-integration")["acquired"])
+        self.assert_locked()
+        return session
+
+    def test_conflicts_free_the_integration_lock(self) -> None:
+        taken = "| 0002 | Taken | Accepted | 2026-12-26 | 0002-taken.md |"
+        self.move_base({DECISIONS: self.live_text(DECISIONS).replace(SECOND.row, f"{SECOND.row}\n{taken}")})
+        session = self.locked()
+        self.assertEqual("conflicts", session.ask("rebuild-closure", target_tip=self.live())["status"])
+        self.assert_unlocked()
+
+    def test_a_repeated_plan_frees_the_integration_lock(self) -> None:
+        session = self.session()
+        planned = session.ask("rebuild-closure", target_tip=self.live())
+        session.ask("acquire-integration")
+        self.assertEqual(planned, session.ask("rebuild-closure", target_tip=self.live()))
+        self.assert_unlocked()
+
+    def test_a_refused_rebuild_frees_the_integration_lock(self) -> None:
+        session = self.locked()
+        self.refused(session, "rebuild-closure", "fetched tip", target_tip=self.first)
+        self.assert_unlocked()
+        session.ask("acquire-integration")
+        self.refused(session, "rebuild-closure", code="knowledge-replacement-invalid", target_tip=self.live(),
+                     replacements=[{"id": "decision"}])
+        self.assert_unlocked()
+
+    def test_a_pending_merge_keeps_the_integration_lock(self) -> None:
+        session = self.session()
+        self.follow(session, before="merge")
+        session.ask("acquire-integration")
+        self.assertTrue(self.request(session, self.hosted()[11])["ok"])
+        self.refused(session, "rebuild-closure", "pending", target_tip=self.live())
+        self.assertEqual("reconcile", session.ask("closure-step")["step"])
+        self.assert_locked()
+
+    def test_a_step_for_a_reviewer_frees_the_integration_lock(self) -> None:
+        session = self.session()
+        self.follow(session, before="review")
+        session.ask("acquire-integration")
+        self.named(session, "review")
+        self.assert_unlocked()
+
+    def test_a_step_that_needs_a_person_frees_the_integration_lock(self) -> None:
+        session = self.session()
+        step = self.follow(session, before="create")
+        self.git(self.project, "branch", "--no-track", step["branch"], self.first)
+        session.ask("acquire-integration")
+        self.refused(session, "closure-step", step["branch"])
+        self.assert_unlocked()
+
+    def test_the_merge_step_keeps_the_integration_lock(self) -> None:
+        session = self.session()
+        self.follow(session, before="merge")
+        session.ask("acquire-integration")
+        self.named(session, "merge")
+        self.assert_locked()
+
+
+class RebuiltSteps(OvertakenFixture):
+    """The steps of a rebuilt closure that were done in part, twice, elsewhere or beside foreign changes."""
+
+    def created(self) -> tuple[Session, dict[str, Any]]:
+        session = self.session()
+        return session, self.follow(session, after="create")
+
+    def written(self) -> tuple[Session, dict[str, Any]]:
+        session = self.session()
+        self.follow(session, before="review")
+        return session, session.ask("closure-step")
+
+    def replanned(self) -> Session:
+        """Leave the files of an uncommitted closure behind and plan the next one."""
+        session, _ = self.written()
+        self.move_base({PROGRESS: self.live_text(PROGRESS) + "\n- **Another round.** Done.\n"})
+        session.ask("rebuild-closure", target_tip=self.live())
+        return session
+
+    def note(self, path: str = PROGRESS) -> str:
+        return (self.worktree / path).read_text() + "\n- A note of a person.\n"
+
+    def assert_kept(self, session: Session, path: str, *parts: str) -> None:
+        """A step refuses to go on, names the path, and leaves worktree and index as they were."""
+        file = self.worktree / path
+        before = (file.read_bytes(), file.stat().st_mode, self.git(self.worktree, "ls-files", "--stage"))
+        self.refused(session, "closure-step", path, *parts)
+        self.assertEqual(before, (file.read_bytes(), file.stat().st_mode,
+                                  self.git(self.worktree, "ls-files", "--stage")))
+
+    def assert_foreign(self, session: Session, step: str) -> None:
+        """Every kind of a foreign change of a shared file is refused, and the step returns without it."""
+        file = self.worktree / PROGRESS
+        text, mode, index = file.read_bytes(), file.stat().st_mode, self.git(self.worktree, "write-tree")
+        changes = {"worktree": lambda: file.write_text(self.note()),
+                   "index": lambda: self.stage_only(PROGRESS, self.note()),
+                   "mode": lambda: file.chmod(0o755)}
+        for place, change in changes.items():
+            with self.subTest(place=place):
+                change()
+                self.assert_kept(session, PROGRESS)
+            file.write_bytes(text)
+            file.chmod(mode)
+            self.git(self.worktree, "read-tree", index)
+        self.named(session, step)
+
+    def test_the_named_commands_complete_a_rebuilt_closure(self) -> None:
+        self.assertEqual(["rebuild", "create", "write", "review", "commit", "record", "publish", "close", "merge"],
+                         self.drive(self.session()))
+        self.assert_closed()
+
+    def test_a_partly_undone_write_names_only_the_open_paths(self) -> None:
+        session, _ = self.written()
+        undone = sorted([PROGRESS, FIRST.spec, FIRST.archived_spec])
+        self.git(self.worktree, "restore", "--source=HEAD", "--staged", "--worktree", "--", *undone)
+        step = self.named(session, "write")
+        self.assertEqual(undone, sorted(step["paths"]))
+        self.run_named(session, step)
+        self.named(session, "review")
+
+    def test_a_single_changed_file_is_written_again(self) -> None:
+        session, _ = self.written()
+        self.git(self.worktree, "restore", "--source=HEAD", "--staged", "--worktree", "--", PROGRESS)
+        step = self.named(session, "write")
+        self.assertEqual([PROGRESS], step["paths"])
+        self.run_named(session, step)
+        self.named(session, "review")
+
+    def test_a_write_that_ended_before_the_index_is_completed(self) -> None:
+        session, step = self.created()
+        paths = self.named(session, "write")["paths"]
+        self.git(self.worktree, "restore", f"--source={step['tree']}", "--worktree", "--", *paths)
+        self.run_named(session, self.named(session, "write"))
+        self.named(session, "review")
+
+    def test_a_foreign_staged_file_is_named(self) -> None:
+        session = self.session()
+        for step in ("create", "write", "review", "commit"):
+            self.follow(session, before=step)
+            with self.subTest(step=step):
+                self.write(self.worktree, {"note": "A note of a person.\n"})
+                self.git(self.worktree, "add", "--", "note")
+                self.assert_kept(session, "note")
+            self.git(self.worktree, "rm", "-q", "-f", "--", "note")
+
+    def test_a_changed_file_outside_the_closure_is_named(self) -> None:
+        session, _ = self.created()
+        path = f"product-{FIRST.name}"
+        (self.worktree / path).write_text(self.note(path))
+        self.assert_kept(session, path)
+
+    def test_an_untracked_file_outside_the_closure_stops_nothing(self) -> None:
+        session, _ = self.created()
+        self.write(self.worktree, {"note": "A note of a person.\n"})
+        self.named(session, "write")
+
+    def test_another_branch_is_left_before_the_files_are_written(self) -> None:
+        for other in ((FIRST.home,), ("--detach", "HEAD")):
+            with self.subTest(checkout=other):
+                session, step = self.created() if other[0] == FIRST.home else (session, step)
+                self.git(self.worktree, "switch", "-q", *other)
+                self.run_named(session, self.named(session, "switch"))
+                self.assertEqual(step["branch"], self.git(self.worktree, "branch", "--show-current"))
+                self.named(session, "write")
+
+    def test_written_files_stay_when_their_branch_is_checked_out_again(self) -> None:
+        session, _ = self.written()
+        self.git(self.worktree, "switch", "-q", "--detach", "HEAD")
+        self.run_named(session, self.named(session, "switch"))
+        self.named(session, "review")
+
+    def test_a_foreign_change_on_another_branch_is_named(self) -> None:
+        session, _ = self.created()
+        self.git(self.worktree, "switch", "-q", FIRST.home)
+        (self.worktree / PROGRESS).write_text(self.note())
+        self.assert_kept(session, PROGRESS)
+
+    def test_a_recorded_commit_is_published_from_another_branch(self) -> None:
+        session = self.session()
+        self.follow(session, before="publish")
+        self.git(self.worktree, "switch", "-q", FIRST.home)
+        self.write(self.worktree, {"note": "A note of a person.\n"})
+        self.git(self.worktree, "add", "--", "note")
+        self.named(session, "publish")
+
+    def test_a_foreign_change_before_the_write_is_kept(self) -> None:
+        self.assert_foreign(self.created()[0], "write")
+
+    def test_a_foreign_change_after_the_write_is_kept(self) -> None:
+        self.assert_foreign(self.written()[0], "review")
+
+    def test_a_foreign_change_before_the_checkout_is_cleared_is_kept(self) -> None:
+        self.assert_foreign(self.replanned(), "clear")
+
+    def test_a_foreign_file_at_a_created_path_is_kept(self) -> None:
+        session, step = self.created()
+        self.write(self.worktree, {FIRST.archived_spec: "# A note of a person\n"})
+        self.assert_kept(session, FIRST.archived_spec)
+        expected = self.git(self.project, "show", f"{step['tree']}:{FIRST.archived_spec}") + "\n"
+        self.write(self.worktree, {FIRST.archived_spec: expected})
+        self.run_named(session, self.named(session, "write"))
+        self.named(session, "review")
+
+    def test_a_file_that_returned_to_a_removed_path_is_named(self) -> None:
+        session, _ = self.written()
+        self.write(self.worktree, {FIRST.spec: "# A note of a person\n"})
+        self.assert_kept(session, FIRST.spec)
+
+    def test_files_that_only_the_index_still_holds_are_cleared(self) -> None:
+        session = self.replanned()
+        self.git(self.worktree, "restore", "--source=HEAD", "--worktree", "--", PROGRESS)
+        step = self.named(session, "clear")
+        self.assertIn(PROGRESS, step["paths"])
+        self.run_named(session, step)
+        self.run_named(session, self.named(session, "create"))
+        self.named(session, "write")
+
+    def test_the_files_of_the_last_closure_are_cleared_by_the_named_command(self) -> None:
+        self.assertEqual(["clear", "create", "write", "review", "commit", "record", "publish", "close", "merge"],
+                         self.drive(self.replanned()))
+        self.assertEqual("", self.git(self.worktree, "status", "--porcelain"))
+
+    def test_a_shared_file_keeps_its_mode_on_the_base(self) -> None:
+        self.git(self.author, "pull", "-q", "--ff-only", "origin", "main")
+        (self.author / PROGRESS).chmod(0o755)
+        self.move_base({"elsewhere": "changed\n"})
+        self.follow(self.session(), before="review")
+        base, rebuilt = self.entries(self.live()), self.entries(self.attempts()[-1]["tree"])
+        self.assertEqual("100755", rebuilt[PROGRESS].split()[0])
+        for path in (STATE, PROGRESS, DECISIONS, SPECS, GUIDE):
+            self.assertNotEqual(base[path], rebuilt[path], path)
+            self.assertEqual(base[path].split()[0], rebuilt[path].split()[0], path)
+
+
+class LostClosure(OvertakenFixture):
+    """Closures whose branch or pull request somebody else changed. Each refusal names the cause and a way out."""
+
+    def assert_branch_restored(self, step: str) -> None:
+        """A recorded closure needs its branch at the recorded commit, also before its merge."""
+        session = self.session()
+        branch = self.follow(session, before=step)["branch"]
+        head = self.attempts()[-1]["head"]
+        self.git(self.worktree, "commit", "-q", "--allow-empty", "-m", "chore: another commit")
+        moved = self.git(self.worktree, "rev-parse", "HEAD")
+        self.refused(session, "closure-step", branch, head, moved, "git branch -m")
+        self.git(self.worktree, "branch", "-m", branch, "kept")
+        self.refused(session, "closure-step", branch, head, f"git branch {branch} {head}")
+        self.run_command("git", "branch", branch, head)
+        self.named(session, step)
+        self.follow(session)
+        self.assert_closed()
+
+    def test_a_branch_that_moved_after_its_commit_was_recorded_is_named(self) -> None:
+        self.assert_branch_restored("publish")
+
+    def test_a_branch_that_moved_after_its_publication_is_named(self) -> None:
+        self.assert_branch_restored("close")
+
+    def test_a_changed_head_of_the_earlier_pull_request_is_named(self) -> None:
+        session = self.session()
+        self.follow(session, before="close")
+        changed = replace(self.hosted()[10], state="closed", head=self.live())
+        self.refused(session, "accept-superseded-closure", "#10", "head", self.first, self.live(),
+                     pull=asdict(changed))
+
+    def test_a_closure_that_somebody_squashed_into_the_base_is_named(self) -> None:
+        session = self.session()
+        self.git(self.author, "pull", "-q", "--ff-only", "origin", "main")
+        self.git(self.author, "fetch", "-q", str(self.project), FIRST.closure)
+        self.git(self.author, "merge", "-q", "--squash", "-X", "ours", "FETCH_HEAD")
+        self.git(self.author, "commit", "-q", "-m", "docs: archive the delivery (#10)")
+        self.git(self.author, "push", "-q", "origin", "main")
+        self.fetch()
+        cause = ("archived files", "already on the base", "equal contents", "abandon")
+        self.refused(session, "closure-step", *cause)
+        self.refused(session, "rebuild-closure", *cause, target_tip=self.live())
+
+    def test_a_wrong_commit_on_a_planned_branch_is_moved_away(self) -> None:
+        session = self.session()
+        branch = self.follow(session, after="create")["branch"]
+        self.write(self.worktree, {"note": "A note of a person.\n"})
+        self.git(self.worktree, "add", "--", "note")
+        self.git(self.worktree, "commit", "-q", "-m", "chore: a note")
+        wrong = self.git(self.worktree, "rev-parse", "HEAD")
+        self.refused(session, "closure-step", branch, wrong, f"git branch -m {branch}")
+        self.run_command("git", "branch", "-m", branch, "kept")
+        self.named(session, "create")
+        self.follow(session)
+        self.assert_closed()
+        self.assertEqual(wrong, self.git(self.worktree, "rev-parse", "kept"))
+
+
+class FirstSteps(ClosureFixture):
+    """The steps of the first closure, whose files the finished Finalization already left in the checkout."""
+
+    def reserved(self) -> tuple[Session, list[str]]:
+        session = self.session()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        paths = [row["path"] for row in session.ask("begin-closure", target_tip=pinned)]
+        session.ask("reserve-closure-branch", branch=FIRST.closure, target_tip=pinned)
+        return session, paths
+
+    def created(self) -> tuple[Session, list[str]]:
+        session, paths = self.reserved()
+        self.git(self.worktree, "switch", "-q", "-c", FIRST.closure)
+        return session, paths
+
+    def test_the_named_commands_complete_the_first_closure(self) -> None:
+        session, _ = self.reserved()
+        self.assertEqual(["create", "write", "commit", "record", "publish", "merge"], self.drive(session))
+        self.assert_attempts(("published", 10))
+        self.assert_archived(self.live(), FIRST)
+
+    def test_a_partly_staged_closure_names_only_the_open_paths(self) -> None:
+        session, paths = self.created()
+        staged = [PROGRESS, FIRST.spec, FIRST.archived_spec]
+        self.git(self.worktree, "add", "--", *staged)
+        step = self.named(session, "write")
+        self.assertEqual([path for path in paths if path not in staged], step["paths"])
+        self.run_named(session, step)
+        self.named(session, "commit")
+
+    def test_a_foreign_staged_file_is_named(self) -> None:
+        session, paths = self.created()
+        self.write(self.worktree, {"note": "A note of a person.\n"})
+        self.git(self.worktree, "add", "--", "note")
+        self.refused(session, "closure-step", "note")
+        self.git(self.worktree, "add", "--", *paths)
+        self.refused(session, "closure-step", "note")
+
+    def test_another_branch_is_left_before_the_files_are_staged(self) -> None:
+        session, _ = self.created()
+        self.git(self.worktree, "switch", "-q", FIRST.home)
+        self.run_named(session, self.named(session, "switch"))
+        self.assertEqual(FIRST.closure, self.git(self.worktree, "branch", "--show-current"))
+        self.named(session, "write")
+
+    def test_a_changed_file_is_named_before_the_branch_is_created(self) -> None:
+        session, _ = self.reserved()
+        file = self.worktree / PROGRESS
+        file.write_text(file.read_text() + "\nA note of a person.\n")
+        self.refused(session, "closure-step", PROGRESS)
+
+    def test_a_file_that_differs_from_the_finished_finalization_is_named(self) -> None:
+        session, _ = self.created()
+        plan = f"{FIRST.archived_task}/plan.md"
+        for path in (plan, PROGRESS):
+            file = self.worktree / path
+            finished = file.read_text()
+            changes = {"another text": lambda: file.write_text(finished + "\nA note of a person.\n"),
+                       "another mode": lambda: file.chmod(0o755), "a removed file": file.unlink,
+                       "another staged text": lambda: self.stage_only(path, "A note of a person.\n")}
+            for label, change in changes.items():
+                with self.subTest(path=path, change=label):
+                    change()
+                    self.refused(session, "closure-step", path)
+                file.write_text(finished)
+                file.chmod(0o644)
+                self.git(self.worktree, "read-tree", "HEAD")
+        self.named(session, "write")
 
 
 class TwoSpecifications(ClosureFixture):
