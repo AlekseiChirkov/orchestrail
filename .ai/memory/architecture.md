@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 137 Python files
+Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 146 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 20 shell scripts. Automated consistency and smoke checks cover the layers.
@@ -720,6 +720,18 @@ such reports; `parse_native` still accepts only assertion failures as evidence. 
 The transport in `harness/claude/delivery` is not in use and may not send a merge until it takes
 the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests;
 `tests/fixtures/native-reports.json` holds the recorded pytest reports that they use.
+
+### Knowledge deltas and rendering
+
+`scripts/delivery_knowledge.py` applies the recorded changes of a task to given contents of the shared
+knowledge files. `parse_deltas` and `parse_replacements` validate the input, `record_delta` adds or
+replaces one change, `render` returns all files with the conflicts by name, and `preview` shows a
+reviewer the files before the reviews are checked. The module reads and writes no file and uses no
+clock. A change that does not fit is skipped and reported; the other ones still apply. A review binds
+the SHA-256 of the file after all changes and before link relocation. `Relocation` in
+`scripts/finalization_archive.py` relocates links in given contents with the code of the archive step.
+The caller passes it to `render`, so `delivery_knowledge.py` imports only `finalization_support.py`.
+Finalization and closure do not call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
 
 ### Delivery recovery and abandonment
 

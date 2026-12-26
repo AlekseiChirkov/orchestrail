@@ -342,15 +342,33 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
   commits: e9251956f37c30c75888cd1e16205c9c3e191bf3, 0580d656e6cac6551a7c1c7480709eb49a90b1c3, 63dba62cdafc19e55524fff199b8baaa7fa3c6b2, d5f6e1be65661c4b7ed75b2a5d5891a4dc6953d6, b01a41cd51d04f0b091e624ce9fa5ce08aecfdf5, 72df70dd52072bbc89ec2098db65c4a0ee87cfbd, a5e80a76d2a6b2630876ede6a7712c703430fa73, 475bfc089a876b630b88348b891c9227b2546b94, e50f37b648361c2d7231ef56555038aad4a57229, 04d2b30f4ec160395351a0788bd671cb8b63b855, 1902d4fbb533fd5de2a7b2f886f97e934abed56c, c9526ea87f58bc79dda653e86e513bf5ea3cfc2c
   pr: none
 
-T-06 | Knowledge deltas and rendering | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: implementation started
-  target_files: scripts/delivery_knowledge.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py
+T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — recorded changes are applied to given file contents, conflicts and reviews are named, and links are relocated without disk access
+  target_files: scripts/delivery_knowledge.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py, scripts/test-set.json, scripts/check-run-tests.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: unit — 77 tests, AC coverage 2/2
+         tdd: red digest — AC-15 → test_a_missing_anchor_is_a_conflict, test_a_repeated_heading_is_a_conflict, test_a_key_that_occurs_twice_in_its_section_is_a_conflict, test_a_decision_number_is_not_inserted_twice, test_other_original_text_is_a_conflict, test_a_change_of_an_absent_file_is_a_conflict, test_a_shared_file_that_is_not_utf_8_is_refused, test_unrelated_changes_apply_beside_a_conflict, test_changes_that_build_on_each_other_apply_in_their_order, test_a_change_that_needs_a_conflicting_one_is_a_conflict_too, test_an_absent_section_is_created_once, test_two_runs_that_both_lack_a_section_create_it_once, all 9 of ReplacementTests; knowledge-rendering → both of PurityTests, test_every_earlier_row_stays_as_it_was, all 5 of RelocationTests, test_an_entry_below_the_heading_precedes_the_earlier_ones, test_an_entry_at_the_end_follows_the_earlier_ones; delta file → all 14 of DeltaFileTests, all 4 of RecordingTests; operations and edge → the other tests of InsertionTests and EntryTests, all 3 of SectionTests
+         tdd: red — check-delivery-knowledge.py 77 run, 77 tests fail with 248 failures (subtests), no errors: 243 the knowledge module is missing, 5 links of given contents cannot be relocated; output capture unavailable, ORCHESTRAIL_HOME is unset
+         tdd: no stub — a helper asserts that the module and the relocation type exist, so each test fails by an assertion and not by an import error
+         tdd: pins outside RED — none
+         tdd: satisfiability — a throwaway prototype in a temporary directory passed 77 of 77, and 22 seeded defects in it were each caught; it is not product code
+         tdd: registration — test_list_prints_the_initial_units_in_order of check-run-tests.py fails until check-delivery-knowledge.py is tracked by Git
+         tdd: tests added in GREEN, seen failing on the prototype or the first version — test_a_row_needs_an_existing_table_in_its_section, test_a_code_block_inside_an_entry_belongs_to_it, test_two_identity_ledgers_are_refused_as_in_the_archive_step, test_a_link_file_that_is_not_utf_8_is_refused, test_names_that_have_no_utf_8_form_are_refused, test_code_in_one_line_opens_no_code_block
+         tdd: tests added in GREEN that passed at once — test_a_status_with_a_remark_can_be_replaced, test_an_entry_that_begins_with_a_link_is_found_by_its_title; test_a_removed_last_entry_leaves_no_blank_line_at_the_end was added for a seeded defect that no test caught, and fails with it
+         decided by the coordinator — a review binds the file after all deltas and before link relocation; a key is the start of the entry as it shows, for a linked entry its title; an ADR status is bare cell text; an absent section is created only for entry lines, and a row without a table is a conflict
+         tdd: green — check-delivery-knowledge.py 86 of 86, the 77 frozen tests are unchanged; output capture unavailable, ORCHESTRAIL_HOME is unset
+         tdd: green evidence — phase-finalize 197, finalization-workflow 101, finalization-safety 28, closure 21, handoffs 70, inventory-amendment 4, lint-instructions 131, deploy-skills 88 with 1 skipped, oracle 27, delivered definition 5; full validator exit 0, 970 passed, 2 skipped
+         known failure — check-finalization-record.py 77 of 78: architecture.md records 137 Python files in scripts; it was out of date before this subtask and the correct number is returned as a delta
+         seeded defects — 39 on a scratch copy; 35 caught at once, 3 led to added test cases, and one changes no result (a code block marker shown as text)
+         architecture: knowledge deltas section and the file count returned as deltas
+         for T-08 — finalization_knowledge.py may not import finalization_archive.py; delivery_knowledge.py imports only finalization_support.py, and the caller passes the relocation
+         for T-08 and T-09 — the caller checks that a reviewer is independent and that observed_at is not in the future, and never finishes while conflicts remain
+         context-packet: validator none — unavailable
   branch: feat/knowledge-deltas
   base_branch: feat/integration-lock
   base_commit: b6e6c05aa60e944d94cc979b94330a900c1fbeb1
-  commits:
+  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89
   pr: none
 
 T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

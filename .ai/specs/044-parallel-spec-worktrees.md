@@ -122,7 +122,7 @@ review and recovery guarantee stays in force.
 | Shared knowledge file | `.ai/memory/state.md`, `.ai/memory/progress.md`, `.ai/memory/architecture.md`, `.ai/project_state.md`, `.ai/adr/index.md` or `.ai/specs/README.md`. |
 | Pinned integration tip | The base commit that contains the merged stack and on which one Finalization runs. |
 | Link file | A file whose task or specification links archival relocates: `.ai/memory/state.md`, `.ai/memory/architecture.md`, `.ai/specs/README.md`, `.ai/specs/00-remaining-scope-index.md`, `.ai/README.md` or the identity ledger. |
-| Rendering | Applying knowledge deltas to the shared knowledge files of a given commit and then the existing link relocation to its link files. The result depends only on that commit, the deltas and the recorded old and new task and specification paths. |
+| Rendering | Applying knowledge deltas to the shared knowledge files of a given commit and then the existing link relocation to its link files. A review of a replacement covers the file between these two steps. The result depends only on that commit, the deltas, their reviewed replacements and the recorded old and new task and specification paths. |
 | Spec-owned closure path | A closure path that is neither a shared knowledge file nor a link file, such as the archived task and specification. |
 | Knowledge delta | The recorded change to a shared knowledge file that a run applies at closure. |
 
@@ -582,37 +582,43 @@ reported with its deletion command under the existing approval rule. Standalone 
 
 | Field | Rule |
 |---|---|
-| `id` | Unique in the task. Writing the same id replaces the entry. |
+| `id` | Unique in the task. Writing the same id replaces the entry, which keeps its place in the order. |
 | `path` | A shared knowledge file. |
 | `operation` | `insert-entry`, `upsert-entry`, `remove-entry` or `replace-section`. |
-| `anchor` | `insert-entry`: `end`, or the exact heading line after which the entry goes. `upsert-entry` and `remove-entry`: section heading and entry key from the table below. `replace-section`: the exact heading line. |
-| `before` | The exact replaced text, or null when nothing is replaced. |
+| `anchor` | `insert-entry`: `end`, or the exact heading line after which the entry goes. `upsert-entry` and `remove-entry`: `{section, key}`, the exact heading line and the entry key from the table below. `replace-section`: the exact heading line. |
+| `before` | The exact replaced text, or null when nothing is replaced. Line breaks around `before` and `after` do not count. For `replace-section` it is the text below the heading up to the next heading of the same or a higher level. |
 | `after` | The new text. |
 | `source_step` | The workflow step that produced it. |
 
 | Shared knowledge file | Allowed operations and entry key |
 |---|---|
-| `.ai/memory/state.md` | `upsert-entry` and `remove-entry`; the task identifier at the start of an entry line, with or without a list marker (`rules/contract-project-state.md`) |
+| `.ai/memory/state.md` | `upsert-entry` and `remove-entry`; the task identifier at the start of an entry line, with or without a list marker or brackets (`rules/contract-project-state.md`). The author of a delta uses the key as the entry shows it: an entry that begins with a link has the link title as its key, so it is not added a second time |
 | `.ai/memory/progress.md` | `insert-entry` only |
-| `.ai/adr/index.md` | `insert-entry` at the end of the table; `upsert-entry` by ADR number for the status cell only |
+| `.ai/adr/index.md` | `insert-entry` with anchor `end`, at the end of the table; a number that the table already has is a conflict. `upsert-entry` by ADR number for the status cell only: `before` is the text of the cell and `after` is `Provisional`, `Accepted`, `Superseded` or `Deprecated` |
 | `.ai/specs/README.md` | `insert-entry`, `replace-section`; `upsert-entry` by the specification number in a table row |
 | `.ai/memory/architecture.md`, `.ai/project_state.md` | `insert-entry`, `replace-section`; `upsert-entry` by the first cell of a table row |
 
 An `upsert-entry` whose key is absent inserts the entry at the end of the section when `before` is
-null. A key that occurs twice is a conflict.
+null; a table row goes to the end of the last table of the section. A key that occurs twice in the
+section is a conflict.
 
 Deltas apply in order. `insert-entry` changes no existing byte, which keeps progress
 history and ADR rows intact whether a file is ordered newest first or last. Finalization accepts an
 insertion at a recorded anchor in addition to its current append check. A missing or repeated
-anchor, or a different `before`, is a conflict.
+anchor, or a different `before`, is a conflict. An absent file is a conflict too and is not created.
+A conflicting delta is skipped, the other ones still apply, and one that builds on it conflicts itself.
 
-An `upsert-entry` for an absent section with `before` null creates the section at the end of the file
-and inserts the entry. If the section exists by then, only the entry is inserted. A `replace-section`
-for an absent section is a conflict.
+In `.ai/memory/state.md`, an `upsert-entry` for an absent section with `before` null creates the
+section at the end of the file and inserts the entry. If the section exists by then, only the entry is
+inserted. In a file whose entries are table rows, an absent section or a section without a table is a
+conflict, because a row alone is no table. A `replace-section` for an absent section is a conflict.
 
 A replacement for a conflict has the `id` and `path` of the delta, its own `operation`, `anchor`,
 `before` and `after`, and `review` (`observed_at`, `provenance`,
-`subject` as the SHA-256 of the rendered file, `result`). The reviewer is independent of the author.
+`subject` as the SHA-256 of the file after all deltas and before link relocation, `result`). The
+reviewer is independent of the author. Rendering refuses a result other than `pass`, another subject
+and a `provenance` equal to the `source_step`; its caller verifies the independence and the date. If
+the review of one replacement is refused, no replacement of that file is applied.
 Before `finish` it is stored in the journal as `knowledge_delta_replacements`; after `finish`, in the
 closure attempt. The task file `knowledge-deltas.json` does not change after Finalization `prepare`.
 

@@ -40,6 +40,8 @@ Notes:
   `{"action":"acquire-integration"}`, repeat it after `wait_seconds` while `acquired` is false,
   fetch the base after it was acquired, and send `replan-merge` when the base moved. Run
   `python3 scripts/check-delivery-integration.py` for the focused tests.
+- Changes of shared knowledge files are recorded in `<task>/knowledge-deltas.json`; Finalization does
+  not apply them yet. Run `python3 scripts/check-delivery-knowledge.py` for the focused tests.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable
