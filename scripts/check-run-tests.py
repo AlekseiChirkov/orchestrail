@@ -187,6 +187,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-workspace", "unittest", ("{python}", "scripts/check-delivery-workspace.py"), ()),
     ("delivery-numbers", "unittest", ("{python}", "scripts/check-delivery-numbers.py"), ()),
     ("delivery-integration", "unittest", ("{python}", "scripts/check-delivery-integration.py"), ()),
+    ("delivery-knowledge", "unittest", ("{python}", "scripts/check-delivery-knowledge.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -726,7 +727,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
         starting_overrides = {unit_id: overrides for unit_id, _, _, _, overrides in STARTING_UNITS}
         for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety",
                         "codegraph-scope", "codegraph-cache", "codegraph-navigation", "codegraph-acceptance-tests",
-                        "delivery-locks", "delivery-workspace", "delivery-numbers", "delivery-integration"):
+                        "delivery-locks", "delivery-workspace", "delivery-numbers", "delivery-integration",
+                        "delivery-knowledge"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         for unit in definition["units"]:
             if not unit.get("provisional", False):
