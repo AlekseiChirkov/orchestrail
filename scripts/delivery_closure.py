@@ -7,12 +7,13 @@ import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from delivery_git import Tree, changes_between, commit_tree
 from delivery_knowledge import OPERATIONS, Rendering, parse_deltas, parse_replacements, preview, render
-from delivery_state import Blocked, dirty_paths, file_digest, git, git_bytes
+from delivery_state import OID, Blocked, dirty_paths, file_digest, git, git_bytes
 from delivery_workspace import WorkspaceRefused
 from finalization_archive import LINK_FILES, Relocation, validate_journal
 from finalization_knowledge import KINDS, allowed
@@ -351,6 +352,22 @@ class FirstClosure:
         return Rebuilt(delta, store_tree(self.root, target, delta))
 
 
+def store_files(root: Path, delta: tuple[Change, ...]) -> None:
+    """Store the files that Finalization wrote as Git objects, so that a command can restore each of them."""
+    for change in delta:
+        if change.after:
+            git(root, "hash-object", "-w", "--no-filters", "--", change.path)
+
+
+def store_first_tree(root: Path, base: str, delta: tuple[Change, ...]) -> str:
+    """Store the tree of the first closure, whose files are stored when the closure begins."""
+    missing = missing_objects(root, [change.after[1] for change in delta if change.after])
+    if missing:
+        paths = ", ".join(change.path for change in delta if change.after and change.after[1] in missing)
+        raise Blocked(f"the closure began without these files as Git objects: {paths}")
+    return store_tree(root, base, delta)
+
+
 def store_tree(root: Path, base: str, delta: tuple[Change, ...]) -> str:
     """Store the tree of a commit with these changes through a private index. No checkout changes."""
     absent = ("0", "0" * len(base))
@@ -417,7 +434,50 @@ def refuse_foreign(paths: list[str]) -> None:
                       + ", ".join(paths))
 
 
-def open_paths(root: Path, delta: tuple[Change, ...], *, rendered: bool) -> list[str]:
+def missing_objects(root: Path, objects: list[str]) -> list[str]:
+    """Return the objects that the repository does not hold."""
+    rows = git_bytes(root, "cat-file", "--batch-check", data="\n".join([*objects, ""]).encode()).decode()
+    return [row.split()[0] for row in rows.splitlines() if row.endswith(" missing")]
+
+
+def is_committed(root: Path, blob: str) -> bool:
+    """Tell whether a commit that a ref reaches holds a text. An unknown answer counts as no."""
+    if not OID.fullmatch(blob):
+        return False
+    try:
+        return bool(git(root, "log", "--glob=refs/*", "-1", "--no-show-signature", "--format=%H",
+                        f"--find-object={blob}"))
+    except Blocked:
+        return False
+
+
+def way_back(root: Path, paths: list[str], tree: str, expected: Tree, committed: Tree, index: Tree) -> str:
+    """Tell how foreign paths get their contents back. A command is named only where it can lose no text."""
+    groups: dict[tuple[str, ...], list[str]] = {}
+    unsaved, away = [], []
+    for path in paths:
+        # An added file only leaves the index. The other commands write the file too.
+        texts, command = [index.get(path)], ("restore", "--staged")
+        if path in expected or path in committed:
+            texts.append(worktree_identity(root, path))
+            command = ("restore", f"--source={tree if path in expected else 'HEAD'}", "--staged", "--worktree")
+        known = {identity[1] for identity in (expected.get(path), committed.get(path)) if identity}
+        if path in expected and not expected[path] and path not in index:
+            away.append(path)
+        elif all(text is None or text[1] in known or is_committed(root, text[1]) for text in texts):
+            groups.setdefault(command, []).append(path)
+        else:
+            unsaved.append(path)
+    advice = [f"run `{shlex.join(['git', *command, '--', *chosen])}`" for command, chosen in groups.items()]
+    if unsaved:
+        advice.append(f"no commit holds the text of {', '.join(unsaved)}, so save it elsewhere before you restore "
+                      f"the file; the tree of the closure is {tree}")
+    if away:
+        advice.append(f"move {', '.join(away)} away, because the closure removes the path")
+    return "; ".join(advice)
+
+
+def open_paths(root: Path, delta: tuple[Change, ...], tree: str, *, rendered: bool) -> list[str]:
     """Return the closure paths that the checkout does not hold yet, and refuse every other change by name.
 
     Finalization left the files of the first closure in the worktree. Those of a later one are rendered, so its
@@ -434,7 +494,11 @@ def open_paths(root: Path, delta: tuple[Change, ...], *, rendered: bool) -> list
             foreign.append(path)
         elif (staged, present) != (after, after):
             unfinished.append(path)
-    refuse_foreign(foreign)
+    if foreign:
+        advice = way_back(root, foreign, tree, expected, committed, index)
+        if missing_objects(root, [tree]):
+            advice = f"the tree {tree} of the closure is no Git object, so no command can restore them"
+        raise Blocked(f"changes that are not part of the closure are in the checkout: {', '.join(foreign)}; {advice}")
     return unfinished
 
 

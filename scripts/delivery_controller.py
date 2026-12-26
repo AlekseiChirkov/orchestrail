@@ -17,7 +17,7 @@ from time import monotonic, time
 from typing import Any
 
 from delivery_closure import Change, FirstClosure, accepted_finish, check_review, closure_delta, leftover_paths
-from delivery_closure import open_paths, recorded_changes
+from delivery_closure import open_paths, recorded_changes, store_files, store_first_tree
 import testing_candidate
 from testing_policy import verify as verify_testing_policy
 from delivery_git import (
@@ -32,7 +32,7 @@ from delivery_state import (
     refuse_overlap, reserved_branches, reviewed_draft, spec_selector, specification, unresolved_deliveries,
     upstream_tip,
 )
-from delivery_workspace import WorkspaceRefused, timestamp
+from delivery_workspace import WorkspaceRefused, load_workspace, timestamp
 
 
 OperationKey = tuple[str, str, int, str, str]
@@ -540,6 +540,7 @@ class Checkpoints:
         if not merges or not is_ancestor(self.binding.root, merges[-1]["merge_commit"], integrated_tip):
             raise Blocked("closure baseline does not contain the verified stack")
         delta = closure_delta(self.binding.root, integrated_tip, final[0])
+        store_files(self.binding.root, delta)
         self.lease.begin("closure", {"tip": integrated_tip, "delta": [asdict(change) for change in delta]})
         if not delta:
             self.lease.accept("closure", {"outcome": "verified-no-op", "tip": integrated_tip})
@@ -589,14 +590,20 @@ class Checkpoints:
         final, = self.stage_evidence("finalization")
         return FirstClosure(self.binding.root, final, attempts[0]["parent"], attempts[0]["head"])
 
+    def closure_tip(self, attempt: dict[str, Any]) -> str:
+        return git(self.binding.root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{attempt['branch']}")
+
+    def is_closure(self, attempt: dict[str, Any], commit: str) -> bool:
+        """Tell whether a commit holds exactly the expected tree on the expected parent."""
+        return bool(commit) and git(self.binding.root, "log", "-1", "--format=%P %T",
+                                    commit) == f"{attempt['parent']} {attempt['tree']}"
+
     def branch_tip(self, attempt: dict[str, Any]) -> str:
         """Return the tip of a planned closure branch, or nothing. Only its parent and its commit are expected."""
-        root, branch = self.binding.root, attempt["branch"]
-        tip = git(root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
-        if tip and tip != attempt["parent"] and git(
-                root, "log", "-1", "--format=%P %T", tip) != f"{attempt['parent']} {attempt['tree']}":
+        branch, tip = attempt["branch"], self.closure_tip(attempt)
+        if tip and tip != attempt["parent"] and not self.is_closure(attempt, tip):
             raise Blocked(f"the closure branch {branch} is at {tip}, which is not the expected commit; "
-                          f"rename it with git branch -m {branch} <new name>")
+                          f"rename it with `git branch -m {branch} <new name>`")
         return tip
 
     def closure_moved(self, intent: dict[str, Any], tip: str) -> bool:
@@ -656,8 +663,8 @@ class Checkpoints:
         write = ["git", "add", "--"] if first else [*restore, f"--source={step['tree']}", "--"]
         return {
             "clear": [*restore, "--source=HEAD", "--", *paths],
-            "create": ["git", "switch", "--no-track", "-c", branch, step["parent"]],
-            "switch": ["git", "switch", branch],
+            "create": ["git", "switch", "--no-overwrite-ignore", "--no-track", "-c", branch, step["parent"]],
+            "switch": ["git", "switch", "--no-overwrite-ignore", branch],
             "write": [*write, *paths],
             "commit": ["git", "commit", "-m", "docs: archive the delivered specification"],
             "publish": ["git", "push", "origin", branch],
@@ -684,13 +691,15 @@ class Checkpoints:
     def commit_step(self, intent: dict[str, Any], attempts: list[dict[str, Any]]) -> tuple[str, list[str] | None]:
         """Name the next step up to the recorded commit of the current closure."""
         root, current, rebuilt = self.binding.root, attempts[-1], len(attempts) > 1
+        if not rebuilt:
+            self.check_first_checkout(intent["tip"], current)
         tip, unreviewed = self.branch_tip(current), self.needs_review(attempts)
         if tip and tip != current["parent"]:
             return "review" if unreviewed else "record", None
         if not tip and rebuilt:
             leftover = leftover_paths(root, {row["branch"]: row["tree"] for row in attempts})
             return ("clear", leftover) if leftover else ("create", None)
-        unfinished = open_paths(root, recorded_changes(intent), rendered=rebuilt)
+        unfinished = open_paths(root, recorded_changes(intent), current["tree"], rendered=rebuilt)
         if not tip:
             return "create", None
         if git(root, "rev-parse", "--abbrev-ref", "HEAD") != current["branch"]:
@@ -699,15 +708,32 @@ class Checkpoints:
             return "write", unfinished
         return "review" if unreviewed else "commit", None
 
+    def check_first_checkout(self, accepted: str, attempt: dict[str, Any]) -> None:
+        """Require the checkout at the parent of the first closure, whose files no commit holds yet.
+
+        From any other commit Git would refuse the next branch or take the files away. The way back moves only a
+        branch of this delivery, and every commit keeps a name.
+        """
+        root, parent = self.binding.root, attempt["parent"]
+        head, branch = git(root, "rev-parse", "HEAD"), git(root, "rev-parse", "--abbrev-ref", "HEAD")
+        # Without a spec worktree the checkout may still be at the accepted tip, which has the same closure paths.
+        if head in (parent, accepted) or self.is_closure(attempt, self.closure_tip(attempt)):
+            return
+        workspace = load_workspace(self.binding.common_dir, self.lease.locks.spec)
+        own = {attempt["branch"], "HEAD", workspace["home_branch"] if workspace else None}
+        keep = f"git branch <new name> {head}" if branch in own else "git switch --detach"
+        raise Blocked(f"the checkout is at {head} and not at the parent {parent} of the first closure; keep that "
+                      f"commit and go back without a change of any file: run `{keep}`, then "
+                      f"`git reset --soft {parent}`")
+
     def check_recorded_branch(self, attempt: dict[str, Any]) -> None:
         """Require the branch of a recorded commit, which the publication, the merge and the cleanup use."""
-        branch, head = attempt["branch"], attempt["head"]
-        tip = git(self.binding.root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{branch}")
+        branch, head, tip = attempt["branch"], attempt["head"], self.closure_tip(attempt)
         if head is None or tip == head:
             return
-        found = f"is at {tip}; rename it with git branch -m {branch} <new name>, and" if tip else "is gone;"
+        found = f"is at {tip}; rename it with `git branch -m {branch} <new name>`, and" if tip else "is gone;"
         raise Blocked(f"the closure branch {branch} with the recorded commit {head} {found} "
-                      f"restore it with git branch {branch} {head}")
+                      f"restore it with `git branch {branch} {head}`")
 
     def rebuild_closure(self, target_tip: str, replacements: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Plan the closure again on the live base, or with other replacements after its review failed.
@@ -846,6 +872,7 @@ class Checkpoints:
         algorithm = git(root, "rev-parse", "--show-object-format")
         publication = {"branch": branch, "base": self.binding.base, "repository": self.binding.origin,
                        "parent": live_tip, "tree": encoded_tree_id(tree, algorithm)}
+        store_first_tree(root, live_tip, recorded_changes(intent))
         with self.exclusive_publication("publish", branch=branch):
             self.store_closure({**intent, "publication": publication},
                                [self.attempt(publication, self.finalized_replacements())])
