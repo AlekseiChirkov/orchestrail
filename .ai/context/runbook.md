@@ -32,7 +32,10 @@ Notes:
 - `python3 scripts/delivery-session.py --allocate <spec|adr|bugfix> --root <checkout> --slug <slug>`
   reserves the next number of one kind for all worktrees of the repository. An unused number
   leaves a gap. Keep a damaged reservation file and correct its content, because it can hold
-  numbers that no file shows. Run `python3 scripts/check-delivery-numbers.py` for the focused tests.
+  numbers that no file shows. When the main checkout cannot be located, reserve from it, or record
+  its path with `git --git-dir=<git-common-dir> config core.worktree <path>`. When the file is full
+  and no session of the repository is open, remove entries whose numbers are committed on the base.
+  Run `python3 scripts/check-delivery-numbers.py` for the focused tests.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable

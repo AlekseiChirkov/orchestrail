@@ -673,16 +673,22 @@ deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its
 tasks. `scripts/delivery-session.py --allocate <spec|adr|bugfix> --root --slug` reserves the next
 number of one kind and prints it padded. It holds the shared compatibility gate and the allocation
 lock, but no specification or worktree lock, because no checkout changes. All sources are read
-after the lock is held: the files of every registered worktree, the commits of worktrees, local
-branches and `refs/remotes/origin/*`, and the earlier reservations in
-`<git-common-dir>/orchestrail-allocations/<kind>.json`. The number of Git commands does not grow
-with the number of branches. The file is replaced durably before the reply, so a killed run leaves
-a gap and never a second owner. A damaged or non-private file, a directory that cannot be listed
-and an unreadable commit stop the reservation; the file is never overwritten then.
+after the lock is held: the files of the asking checkout, of every registered worktree and of the
+main checkout, the commits of worktrees, local branches and `refs/remotes/origin/*`, and the
+earlier reservations in `<git-common-dir>/orchestrail-allocations/<kind>.json`. `main_checkout`
+finds the main checkout of a submodule or a separate Git directory through `core.worktree`,
+because `git worktree list` names the Git directory there. It stops the reservation when the
+checkout cannot be located or belongs to another repository. The number of Git commands does not
+grow with the number of branches. The file is replaced durably before the reply, so a killed run
+leaves a gap and never a second owner. A damaged or non-private file, a file without room below
+`RESERVATION_LIMIT`, a directory that cannot be listed and an unreadable commit or directory
+object stop the reservation; the file is never overwritten then.
 
-`collisions(root, point, head, live_tip)` compares the entries that a stack adds with the live
-base and returns kind, number and both paths. `refuse_collisions` raises `number-collision` for
-them. Both only read local objects; a missing object of a partial clone is refused and not fetched.
+`collisions(root, merge_base, head, live_tip)` compares the entries that a pull request adds with
+the live base and returns kind, number and both paths. It refuses a first commit that is not a
+merge base of the other two, such as the start of a stack whose first part is merged.
+`refuse_collisions` raises `number-collision` for collisions. Both only read local objects; missing
+objects and history are refused and not fetched.
 Kinds are numbered independently: the task directory of a specification carries the number of that
 specification and collides with no bugfix. `scripts/check-delivery-numbers.py` holds the tests.
 

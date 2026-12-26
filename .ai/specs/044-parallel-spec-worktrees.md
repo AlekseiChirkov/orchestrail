@@ -485,15 +485,34 @@ by single hyphens, at most 100 characters, and may not turn its number into a da
 
 All sources are read while the allocation lock is held. A reservation takes no specification or
 worktree lock and fetches nothing. The commit of a missing registered worktree still counts; its
-untracked files cannot. A directory that cannot be listed or a commit that cannot be read stops
-the reservation.
+untracked files cannot. A directory that cannot be listed, or a commit or directory object that
+cannot be read, stops the reservation. A reservation that would make its file larger than the read
+limit is refused before the write.
+
+The asking checkout always counts, whatever path Git reports for it. The main checkout of a
+submodule or of a separate Git directory is the one that Git resolves from `core.worktree`. The
+reservation stops when that checkout belongs to another repository, or when Git records no path
+for it. It then succeeds from the main checkout, or after the owner records the path in
+`core.worktree`. A recorded path that no longer exists counts as a deleted checkout. A bare main
+repository has no checkout and stops nothing.
+
+Two cases are not recognized. For a linked worktree that was moved without Git, only the old path
+is recorded, so from another checkout it looks deleted: its commit counts and its untracked files
+do not. A separate Git directory that is itself named `.git` looks like an ordinary repository in
+its parent directory. Without `core.worktree`, a reservation from a linked worktree misses the
+untracked files of its real main checkout; a reservation from the main checkout counts them.
 
 The kinds are numbered independently, so a specification and a bugfix can have the same number. A
 task directory with the number and name of a specification in the same tree belongs to that
-specification and is no bugfix for the collision check. The check compares the entries that a stack
-adds with the live base, whenever the base gained the number. The same name in the other directory,
-another phase (`-p<N>`), an earlier `task-` or `fix-` prefix and a rename by the stack itself are
-the same entry. The check writes and fetches nothing.
+specification and is no bugfix for the collision check. A task directory whose name differs from
+its specification counts as a bugfix, so it can collide with a bugfix of the same number.
+
+The check compares the entries that a pull request adds since its merge base with the live base,
+whenever the base gained the number. It refuses any other starting commit: after the first part of
+a stack is merged, the start of the stack would report records that a later part renamed. The same
+name in the other directory, another phase (`-p<N>`), an earlier `task-` or `fix-` prefix and a
+rename by the pull request itself are the same entry. The check writes and fetches nothing. Missing
+directory objects and unreadable history stop it.
 
 ### C-7 Cleanup conditions
 
