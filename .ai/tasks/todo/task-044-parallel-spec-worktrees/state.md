@@ -430,8 +430,8 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
   commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063, 084c3d995c2392e9c01fb1e918cd2e4055bc8e8d, 835261e0947f440384f47c6bdb644cf6fe39cbdb, d662452b8f68095a08868d2fdaeb99303ffa4e7e, 67a79bd9a73bdb4bccbec084cec98b30ac285330, c37541e409abc00fc8dc9eb098df9031cc4e110c, c86cb3a32d4728359eeb5023eaeb5aaeab13a87b, 97e187172a3d592f65a07befdb26ae3ddd36f32b, f85bf5aac1cd62269e97f59464e22f16c0287906
   pr: none
 
-T-07 | Worktree-scoped restack and composite records | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: implementation complete, review pending
+T-07 | Worktree-scoped restack and composite records | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — all 3 criteria met, no critical or important finding; long suites deferred
   target_files: hooks/git_rails.py, scripts/composite_run.py, workflows/restack.md, tests/git-rails.sh, scripts/check-composite-run.py
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -444,6 +444,11 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
          known limit — the scope and the journal name use the exact spelling of the paths; a task path in another letter case names another journal
          deferred to the final run — tests/git-rails.sh and check-composite-run.py as a whole, finalization, integration and workspace suites, validate-contracts.sh
          context-packet: validator none — unavailable
+         acceptance criteria (review) — AC-19 for restack and composite records, AC-20 and AC-44 met; REQ-37, REQ-38, REQ-63, REQ-64 met; the Finalization part of AC-19 belongs to T-08
+         review (optional, open) — the recovery journal section of restack.md describes one directory; D and T are not explained in its command; a damaged workspace record of the same checkout gives the shared path; journal-path can miss a record when the task directory of another checkout or another letter case is given; subdirectories, dangling links and damaged foreign workspace records are not pinned by a test
+         review evidence — 14 hook tests and 11 composite tests by name, source guard, lint-instructions and validate-task pass; 78 command and journal pairs decide as before the change; 6 of 10 seeded defects caught by the selected tests
+         not run by owner decision — git-rails and composite suites as a whole, oracle suite, finalization, integration and workspace suites, full validator
+         verification: review T-07 check none — unavailable
   branch: feat/scoped-hook-records
   base_branch: feat/knowledge-deltas
   base_commit: fd41b6cc3a8557167d75a396d62dee148db89fcd
@@ -579,3 +584,15 @@ None
 - Ignore a heading tag inside complete inline code
 - Report a conflict when a later cell of a specification row begins with the wanted number
 - Map the minus sign to a hyphen when keys are compared
+
+## Improvement Proposals (T-07)
+
+### Do Now
+- Say in the recovery journal section of restack.md that a damaged shared journal stops every worktree and a scoped one only its own, and explain D and T of the command (T-13)
+
+### Do Later
+- Pin with one assertion each: a command from a subdirectory of a worktree, a dangling link as existing journal, a damaged workspace record of another specification (unit after the final run)
+- Refuse, or describe in the contract, a new journal when the workspace record of the same checkout is damaged (T-13)
+
+### Optional
+- Require that the task directory of journal-path lies in the given checkout
