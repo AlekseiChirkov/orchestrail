@@ -654,17 +654,23 @@ equal to the `source_step` of any delta, gives `knowledge-replacement-invalid`. 
 `knowledge_rendering` before the first file changes, so a repeated `render` completes an interrupted
 one. The status is `rendered` or `conflicts`. While a conflict is left, `knowledge`, `archive` and
 `finish` stop with `knowledge-delta-conflict`. Another content of a shared file, or a missing
-rendering, gives `knowledge-change-invalid`. After a changed rendering, only knowledge and audit
-attestations observed after `knowledge_rendered_at` count.
+rendering, gives `knowledge-change-invalid`. After a changed rendering, knowledge and audit
+attestations observed before `knowledge_rendered_at` do not count; one with the same time counts.
+The response contains `knowledge_rendered_at`.
 `render --dry-run` writes nothing and returns `knowledge_previews` (`path`, `sha256`, `text`) and
 `knowledge_conflicts` (in the form of the journal) for the reviewer.
 
 The first `prepare` in a spec worktree checks the live base tip before any write, because the pinned
 tip stays. A file that a delta changes and that is absent, not UTF-8 or unclear as it is gives
 `knowledge-file-unusable` with the file and the problem; for an unclear file this is the line and the
-construct. An inventoried file that is missing at that tip, or a changed file outside
-`knowledge_inventory`, gives `knowledge-change-invalid`. A conflict that a replacement can resolve
-does not stop `prepare`. An existing journal is not checked again.
+construct. The same code stops a recorded change that conflicts and for which no permitted replacement
+can apply. This concerns the decision index: a new row needs exactly one table with clear limits, and a
+status needs the row of its decision with one Status column below a heading, or an index that takes a
+new row for it. The detail names the line, the number of tables or the missing anchor. An inventoried
+file that is missing at that tip, or a changed file outside `knowledge_inventory`, gives
+`knowledge-change-invalid`. A conflict that a replacement can resolve does not stop `prepare`; for a
+decision number that is already used, this is a row with a free number. An existing journal is not
+checked again.
 
 Changes to `.ai/principles/` are ordinary stack changes and conflict like product files.
 
@@ -721,7 +727,15 @@ The Finalization journal stays complete and unchanged. A rebuild sends no forced
   broken link (`archive-link-broken`). Contents are compared, not history. After a correction on the
   base branch and a fetch, the next `prepare` pins the corrected tip. If the task or the specification
   was changed on the base on purpose, bring the home branch to the base tip and start from there.
-  A record of another task that makes the archive step refuse is not checked at the start.
+  A task record that makes the archive step refuse is refused with the same code; for a record of
+  another task the reason names its file. The same holds for the own `spec_path`, the phases, the
+  `## Delivery Contract` section and a stored finalization record that archive or `finish` would
+  refuse. A specification that is not complete yet is no refusal. Untracked files in the worktree count
+  for these checks, because they stay there.
+  Not checked at the start: if Git converts files of the task, the specification or the inventory for
+  the checkout, for example their line endings, a later step stops with `protected-content-changed`,
+  `requirements-changed` or `knowledge-content-changed`. The same limit holds for other tracked files
+  that Git wants to convert, and for an archive or record directory that is a link or a file on the base.
 - Structurally valid means that the receipt file is readable, has the exact field set of its version,
   its name matches its `id`, and its `repository` and `common_dir` are normalised absolute paths.
   Another spelling of this worktree or of its common directory is malformed. Its journal is

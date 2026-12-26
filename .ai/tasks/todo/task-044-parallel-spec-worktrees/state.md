@@ -455,8 +455,8 @@ T-07 | Worktree-scoped restack and composite records | atomic-tests: green | ato
   commits: 18deadfe809a2af0918c909e33752a07c7b3beff, 8f73a8c0bd8ef4bb35f5ee6d0366e1afed4f28aa, 280919a397a82d7f5240a3ea6cdd7686088d0bc6
   pr: none
 
-T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: second verification check NEEDS WORK, second repair started
+T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: second repair complete, third review started
   target_files: scripts/finalization_evidence.py, scripts/finalization_knowledge.py, scripts/finalization_archive.py, scripts/phase-finalize.py, hooks/git_rails.py, tests/git-rails.sh, scripts/check-phase-finalize.py, scripts/check-finalization-worktree.py
   blocker: none
   notes: context-packet: implementer none — unavailable
@@ -505,10 +505,11 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
          repair 2: seeded defects — 10 on a scratch copy, 9 caught at once and the tenth after the added test
          repair 2: limit — Git conversion of line endings stops a later step; tried in scratch: a rule `.ai/** -text` in info/attributes of the common Git directory and writing the files again, before the start and after the stop
          repair 2: not run by owner decision — the complete suites named above, tests/git-rails.sh and the full validator
+         context-packet: validator none — unavailable (third review)
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d
-  commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b
+  commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8
   pr: none
 
 T-09 | Closure on a moving base | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

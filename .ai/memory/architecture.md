@@ -745,7 +745,9 @@ base tip stays pinned, and the hook receipt has version 2 and is stored in
 `orchestrail-finalize/<sha256 of the worktree path>/`. Every other run keeps version 1.
 Because the tip stays pinned, the first `prepare` refuses a base on which a later step would stop. It
 reads the files of that tip through `PinnedTree` and calls the planners of the archive step in
-`scripts/finalization_archive.py`.
+`scripts/finalization_archive.py`, which also count untracked files (`PlannedCheckout`). `unresolvable`
+in `scripts/delivery_knowledge.py` names the recorded changes that conflict and that no permitted
+replacement can resolve.
 `scripts/check-finalization-worktree.py` holds the tests.
 
 ### Delivery recovery and abandonment

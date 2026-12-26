@@ -49,7 +49,14 @@ Notes:
   `knowledge-file-unusable`, `archive-collision` or `archive-link-broken`, correct the named file on the
   base branch, fetch, and run `prepare` again. For `protected-content-changed` or `requirements-changed`,
   restore the file on the base branch, or bring the home branch to the base tip and start from there.
-  After `prepare` succeeded, a correction on the base branch has no effect on this Finalization.
+  For a decision index, keep one table without blank lines between its rows and without text directly
+  above or below it. After `prepare` succeeded, a correction on the base branch has no effect on this
+  Finalization.
+- If Finalization in the worktree of a specification stops with `protected-content-changed`,
+  `requirements-changed` or `knowledge-content-changed` because Git converts line endings, add the rule
+  `.ai/** -text` to `info/attributes` in the common Git directory. It applies to every worktree of the
+  repository. Save any own changes below `.ai` first: Git must write the tracked files there again
+  before the step is repeated. It is better to add the rule before the first `prepare`.
 - The conflict `structure-unclear` names a line and a construct of a shared knowledge file. If the detail
   names a line that may show the heading, entry or row, or says that the change would make the file
   unclear, get a reviewed replacement for the change.
