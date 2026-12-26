@@ -585,7 +585,7 @@ reported with its deletion command under the existing approval rule. Standalone 
 | `id` | Unique in the task. Writing the same id replaces the entry, which keeps its place in the order. |
 | `path` | A shared knowledge file. |
 | `operation` | `insert-entry`, `upsert-entry`, `remove-entry` or `replace-section`. |
-| `anchor` | `insert-entry`: `end`, or the exact heading line after which the entry goes. `upsert-entry` and `remove-entry`: `{section, key}`, the exact heading line and the entry key from the table below. `replace-section`: the exact heading line. |
+| `anchor` | `insert-entry`: `end`, or the heading line after which the entry goes. `upsert-entry` and `remove-entry`: `{section, key}`, the heading line and the entry key from the table below. `replace-section`: the heading line. Closing `#` marks and the spaces around the text of a heading do not count. |
 | `before` | The exact replaced text, or null when nothing is replaced. Line breaks around `before` and `after` do not count. For `replace-section` it is the text below the heading up to the next heading of the same or a higher level. |
 | `after` | The new text. |
 | `source_step` | The workflow step that produced it. |
@@ -594,7 +594,7 @@ reported with its deletion command under the existing approval rule. Standalone 
 |---|---|
 | `.ai/memory/state.md` | `upsert-entry` and `remove-entry`; the task identifier at the start of an entry line, with or without a list marker or brackets (`rules/contract-project-state.md`). The author of a delta uses the key as the entry shows it: an entry that begins with a link has the link title as its key, so it is not added a second time |
 | `.ai/memory/progress.md` | `insert-entry` only |
-| `.ai/adr/index.md` | `insert-entry` with anchor `end`, at the end of the table; a number that the table already has is a conflict. `upsert-entry` by ADR number for the status cell only: `before` is the text of the cell and `after` is `Provisional`, `Accepted`, `Superseded` or `Deprecated` |
+| `.ai/adr/index.md` | `insert-entry` with anchor `end`, at the end of the table; a number that the table already has is a conflict. Numbers are compared without brackets, link, emphasis and the prefix `ADR-`. `upsert-entry` by ADR number for the status cell only: `before` is the text of the cell and `after` is `Provisional`, `Accepted`, `Superseded` or `Deprecated` |
 | `.ai/specs/README.md` | `insert-entry`, `replace-section`; `upsert-entry` by the specification number in a table row |
 | `.ai/memory/architecture.md`, `.ai/project_state.md` | `insert-entry`, `replace-section`; `upsert-entry` by the first cell of a table row |
 
@@ -608,6 +608,19 @@ insertion at a recorded anchor in addition to its current append check. A missin
 anchor, or a different `before`, is a conflict. An absent file is a conflict too and is not created.
 A conflicting delta is skipped, the other ones still apply, and one that builds on it conflicts itself.
 
+Headings, entries and rows count as Markdown shows them; text in complete code blocks, comments and raw
+HTML blocks is hidden. What cannot be decided is the conflict `structure-unclear`, never a creation or an
+insertion. Its detail names the line and the construct. These constructs make the whole file unclear, so
+every change of it conflicts: a code block, comment or raw HTML block without an end or with text left of
+its indentation; a code block behind a list marker and a tab, or on a later list number directly below
+text; an underlined or indented heading; front matter; structure directly below an HTML tag; a lone
+carriage return; and a byte order mark. A single change conflicts when its table has no clear limits, when
+indented text would continue its new text, when a heading, entry or row differs from its anchor only in
+its marks or Unicode form, or when the file would be unclear after it. New text with an unclear structure
+is refused. A replacement cannot resolve an unclear file: the file itself is corrected on the base branch
+first. Numbers that differ in leading zeros (`0061` and `00061`) and names that differ in letter case are
+different.
+
 In `.ai/memory/state.md`, an `upsert-entry` for an absent section with `before` null creates the
 section at the end of the file and inserts the entry. If the section exists by then, only the entry is
 inserted. In a file whose entries are table rows, an absent section or a section without a table is a
@@ -617,8 +630,9 @@ A replacement for a conflict has the `id` and `path` of the delta, its own `oper
 `before` and `after`, and `review` (`observed_at`, `provenance`,
 `subject` as the SHA-256 of the file after all deltas and before link relocation, `result`). The
 reviewer is independent of the author. Rendering refuses a result other than `pass`, another subject
-and a `provenance` equal to the `source_step`; its caller verifies the independence and the date. If
-the review of one replacement is refused, no replacement of that file is applied.
+and a `provenance` equal to the `source_step`; its caller verifies the independence and the date.
+The replacements of a file are decided once, on the file with all of them. If one does not fit or its
+review is refused, none of that file is applied and each is reported.
 Before `finish` it is stored in the journal as `knowledge_delta_replacements`; after `finish`, in the
 closure attempt. The task file `knowledge-deltas.json` does not change after Finalization `prepare`.
 

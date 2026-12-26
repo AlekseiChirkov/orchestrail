@@ -343,8 +343,8 @@ T-05 | Integration lock and moved base | atomic-tests: green | atomic-execution:
   pr: none
 
 T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: verification check NEEDS WORK, first repair started
-  target_files: scripts/delivery_knowledge.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py, scripts/test-set.json, scripts/check-run-tests.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
+  last_action: first repair implemented — replacements are decided once per file, and an unclear file structure is a conflict that names the line
+  target_files: scripts/delivery_knowledge.py, scripts/knowledge_markdown.py, scripts/finalization_archive.py, scripts/check-delivery-knowledge.py, scripts/test-set.json, scripts/check-run-tests.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: context-packet: implementer none — unavailable
          tdd: unit — 77 tests, AC coverage 2/2
@@ -370,10 +370,30 @@ T-06 | Knowledge deltas and rendering | atomic-tests: green | atomic-execution: 
          review (optional, open) — quadratic TABLE_RULE and FENCE; lone carriage return in a row; decision number compared as text; headings in HTML comments; Unicode forms of keys; a valid list code block refused in new text
          review evidence — knowledge 86, phase-finalize 197, finalization-workflow 101, finalization-record 78, closure 21, oracle 27; full validator 970 passed, 2 skipped; RED replayed with 77 tests and 248 failures, frozen tests unchanged; archive relocation identical before and after on 1500 generated trees
          verification: review T-06 check none — unavailable
+         context-packet: implementer none — unavailable (repair 1)
+         tdd: repair 1 — unit, 18 tests added to check-delivery-knowledge.py, 17 fail and 1 is a pin; the 86 earlier tests are unchanged and pass
+         tdd: repair 1 red digest — unreviewed text → test_a_replacement_that_fits_only_without_a_refused_one_is_not_written, test_a_fitting_replacement_is_not_written_beside_an_unfit_one, test_every_mix_of_replacements_is_written_completely_or_not_at_all; structure → test_a_complete_block_hides_only_its_own_lines, test_two_complete_blocks_do_not_change_the_result, test_an_insertion_does_not_land_in_a_code_example, test_a_heading_is_found_in_each_spelling_that_shows_the_same, test_a_file_with_an_unclear_structure_is_left_alone, test_an_unclear_file_does_not_stop_the_changes_of_another_one, test_an_entry_in_another_spelling_is_a_conflict, test_a_table_with_unclear_limits_is_left_alone, test_indented_text_does_not_change_its_entry, test_new_text_is_read_like_a_file; optional findings → test_a_key_in_another_unicode_form_is_a_conflict, test_a_decision_number_is_compared_without_brackets_and_link, test_another_line_separator_in_one_line_is_refused, test_long_lines_are_read_in_linear_time
+         tdd: repair 1 pin — test_a_review_of_the_file_without_a_refused_replacement_does_not_count passes before the repair; it guards against a repair that checks the reviews again after dropping a refused replacement
+         tdd: repair 1 red — check-delivery-knowledge.py 104 run, 17 tests fail with 229 failures (subtests), no errors; output capture unavailable, ORCHESTRAIL_HOME is unset
+         tdd: repair 1 satisfiability — a throwaway prototype outside the repository passes 104 of 104 and 23 of 24 seeded defects in it are caught; the open one drops the repeated structure check of the result, for which no failing input is known; it is not product code
+         repair 1 proposed rule for replacements — decide once per file on the first rendering; if one replacement is unfit or refused, report all of the file and render again without them and without the changes they replace
+         repair 1 proposed rule for structure — recognise complete blocks, and report the new conflict structure-unclear for what cannot be decided; new text with an unclear structure is refused
+         repair 1 module — the reading of Markdown moved to scripts/knowledge_markdown.py, which imports only the standard library; delivery_knowledge.py keeps input, application and reviews; finalization_archive.py is unchanged
+         tdd: repair 1 tests added in GREEN, seen failing on the committed code — test_the_conflict_names_the_line_and_the_construct_to_correct, test_a_change_after_which_the_file_is_unclear_is_a_conflict, test_every_complete_raw_block_is_hidden, test_marks_that_only_style_a_heading_do_not_hide_it, test_a_code_block_behind_a_marker_and_a_tab_is_unclear, test_an_entry_keeps_its_nested_entries_and_no_block_below_it, test_a_rule_with_another_number_of_cells_begins_no_table, test_the_key_of_a_decision_can_have_brackets_and_a_link
+         tdd: repair 1 tests added in GREEN that pass on the committed code — test_a_longer_link_title_is_another_entry failed on the first version of the repair, which refused a real entry of state.md; test_common_lines_do_not_make_a_file_unclear guards against refusing ordinary files
+         repair 1 decided — the result of a change is checked again, because a new text without a list marker above a single dash becomes an underlined heading, and a removed entry or a tag can do the same to the lines around it
+         tdd: repair 1 green — check-delivery-knowledge.py 114 of 114, the 104 frozen tests are unchanged; output capture unavailable, ORCHESTRAIL_HOME is unset
+         repair 1 green evidence — phase-finalize 197, finalization-workflow 101, closure 21, deploy-skills 88, lint-instructions 131 with 1 skipped, oracle 27; source guard and lint-instructions pass; full validator exit 0, 970 passed, 2 skipped
+         repair 1 known failure — check-finalization-record.py 77 of 78 until architecture.md records 147 Python files; the correction is returned as a delta
+         repair 1 parser comparison — 1.9 million generated files against markdown-it-py outside the repository: no different heading in a file that counts as clear; 101548 written results have one section with the visible entry; 5630 table cases agree
+         repair 1 seeded defects — 40 of 40 caught on a scratch copy; 10 of the first 44 were not, 4 of them pointed at code without effect that was removed and 6 led to added tests
+         repair 1 limits — numbers that differ in leading zeros and names that differ in letter case stay different; a linked entry is known only by its whole title; character references in a heading are not resolved
+         repair 1 delta for the specification, architecture and runbook returned to the coordinator
+         context-packet: validator none — unavailable (repair 1)
   branch: feat/knowledge-deltas
   base_branch: feat/integration-lock
   base_commit: b6e6c05aa60e944d94cc979b94330a900c1fbeb1
-  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063
+  commits: ac7d444f685fa7fa6678a35ee3914a224f279b0c, bcaeee300b2e458e9de7ddc3c824de88c06e9c36, 094acd1975934b9cf72c497a5f38bf18a7c1ba89, 381712f1bb1963673ee7384bad1df2869fc2d063, 084c3d995c2392e9c01fb1e918cd2e4055bc8e8d, 835261e0947f440384f47c6bdb644cf6fe39cbdb, d662452b8f68095a08868d2fdaeb99303ffa4e7e
   pr: none
 
 T-07 | Worktree-scoped restack and composite records | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
