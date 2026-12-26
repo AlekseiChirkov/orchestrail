@@ -1352,6 +1352,37 @@ class CandidateTests(IntegrationFixture):
         self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
         self.assertEqual(self.record(self.delivery)["stage"], "finalization")
 
+    def test_a_failure_with_a_further_error_at_teardown_fails_the_merged_tree(self) -> None:
+        parent, receipt = self.merged_elsewhere()
+        session = self.session(self.delivery)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        # The runner then writes the same case twice, first with the failure and then with the error.
+        reply = self.finish(session, self.begin(session, parent), native_report(RAISED, SETUP), 1)
+        self.refused(reply, receipt.merge_commit, "title/display", code="merged-candidate-failed")
+        for label, cases in {"the error first": (SETUP, RAISED), "a success beside it": ((OWNER, NAME, ""), RAISED),
+                             "a second error": (RAISED, SETUP, SETUP)}.items():
+            with self.subTest(report=label):
+                self.assert_ordinary_refusal(session, parent, native_report(*cases), 1)
+        for code in (3, 4, 5):  # The runner itself failed, or it found no case to run.
+            with self.subTest(exit_code=code):
+                self.assert_ordinary_refusal(session, parent, native_report(RAISED), code)
+        self.assert_awaiting(receipt)
+
+    def test_a_merge_that_landed_elsewhere_gets_no_further_time_for_checks(self) -> None:
+        session = self.session(self.delivery)
+        self.passes(session, self.tip)
+        self.assertTrue(self.plan(session, self.delivery, self.pull)["ok"])
+        session.ask("schedule-poll")
+        session.pass_time(20)
+        self.assertTrue(session.ask("poll-pending")["ready"])
+        self.requested(session, self.delivery, self.pull)
+        session.pass_time(1000)
+        self.advance({"elsewhere.txt": "other\n"})
+        receipt = self.land(self.pull)
+        self.assertTrue(self.settle(session, self.delivery, receipt)["ok"])
+        self.assert_awaiting(receipt)
+        self.refused(session.send("poll-pending"), "budget exhausted")
+
     def assert_ordinary_refusal(self, session: Session, tip: str, native: Any, code: Any, **changes: Any) -> None:
         reply = self.finish(session, self.begin(session, tip), native, code, **changes)
         self.refused(reply)
@@ -1424,6 +1455,19 @@ class CandidateTests(IntegrationFixture):
         self.refused(session.send("acquire-integration"), "title/display")
         self.refused(self.finish(session, run, FAILED, 1), code="merged-candidate-failed")
         self.assert_lock_free(session)
+
+    def test_a_check_that_cannot_be_finished_after_the_base_changed_does_not_block_the_lock(self) -> None:
+        session = self.session(self.delivery)
+        start = self.advance({"elsewhere.txt": "start\n"})
+        for label, move in {"advanced": lambda: self.advance({"elsewhere.txt": "other\n"}),
+                            "was rewound": lambda: self.publish(self.tip)}.items():
+            with self.subTest(base=label):
+                self.publish(start)
+                run = self.begin(session, start)
+                self.refused(session.send("acquire-integration"), "title/display")
+                move()
+                self.refused(self.finish(session, run, TESTING["PASS"], 0))
+                self.assert_lock_free(session)
 
     def test_a_candidate_check_that_is_over_does_not_block_the_lock(self) -> None:
         lost = self.session(self.delivery)

@@ -81,8 +81,8 @@ def snapshot(root: Path, request: dict, expected_tree: str | None = None) -> dic
     return dict(root=str(root), head=git(root, "rev-parse", "HEAD"), tree=tree, inputs=inputs)
 
 
-def parse_native(native: str, exit_code: int) -> dict:
-    """Read an entire pytest JUnit suite. Return the failing source assertion or empty text."""
+def native_suite(native: str) -> tuple[ET.Element, ET.Element]:
+    """Read the root and the only suite of a native report."""
     require(isinstance(native, str) and "<!" not in native and "<?xml-stylesheet" not in native,
             "invalid native report")
     try:
@@ -94,6 +94,17 @@ def parse_native(native: str, exit_code: int) -> dict:
     suite = root[0]
     require(not any((value or "").strip() for value in (root.text, suite.text, suite.tail)),
             "unexpected suite output")
+    return root, suite
+
+
+def counted(root: ET.Element, suite: ET.Element, **counts: int) -> bool:
+    """Compare the counts that the report declares with the counted cases."""
+    return all(suite.get(k) == str(v) and root.get(k, str(v)) == str(v) for k, v in counts.items())
+
+
+def parse_native(native: str, exit_code: int) -> dict:
+    """Read an entire pytest JUnit suite. Return the failing source assertion or empty text."""
+    root, suite = native_suite(native)
     results = {}
     for case in suite:
         require(case.tag == "testcase" and len(case) <= 1 and not (case.text or "").strip()
@@ -121,9 +132,7 @@ def parse_native(native: str, exit_code: int) -> dict:
                 assertion = message
         results[key] = assertion
     failures = sum(bool(v) for v in results.values())
-    counts = dict(tests=len(results), failures=failures, errors=0, skipped=0)
-    require(results and all(suite.get(k) == str(v) and root.get(k, str(v)) == str(v)
-                            for k, v in counts.items())
+    require(results and counted(root, suite, tests=len(results), failures=failures, errors=0, skipped=0)
             and type(exit_code) is int and exit_code == int(bool(failures)), "inconsistent native counts")
     return results
 

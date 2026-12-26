@@ -5665,7 +5665,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5682,8 +5682,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }
@@ -5701,7 +5701,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5718,8 +5718,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }
@@ -5737,7 +5737,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5754,8 +5754,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }
@@ -5783,7 +5783,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5800,8 +5800,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }
@@ -5819,7 +5819,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5836,8 +5836,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }
@@ -5855,7 +5855,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5872,8 +5872,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }
@@ -5931,7 +5931,7 @@
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "814d4cbbc694327d996e43823fcd999844de0f73503a8e0b62793d3ad81dc2bd",
       "scripts/delivery_closure.py": "43e2a833d688494402df6b12106540bf3db022a802dee6bbaa6bfac8f56e2c93",
-      "scripts/delivery_controller.py": "fedc36d5ea757561d64f4a8394bd22081158206f09547cc968ec6b1bddda0a57",
+      "scripts/delivery_controller.py": "aaa80d83c1d26a0d58fe31313da847eefa9b0a9239ec843afb543f161609dec5",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
       "scripts/delivery_numbers.py": "09de11f3331002c39873c70b2528fcae16b4c2e3ee92ebf727dc7ed7299b3b34",
@@ -5948,8 +5948,8 @@
       "scripts/model_selection.py": "57bdd1642c133d9ce913f4034b9f7d13568388795a57d9346c612619e1950917",
       "scripts/scoped_verification_engine.py": "89fbc91524e25826a69ce11ca3fd6eb0babb28042f4a772fbcecd611ce57ccf2",
       "scripts/selection_checkpoint.py": "e44feb0611c0fcf4189df3005cf04eac2dab3b8c9a30910b1ae748f8b07acae3",
-      "scripts/testing_candidate.py": "c924e8c76eee7dd5c94a0374472b75ce898dc7e79e6c0710ed62c27a1785b361",
-      "scripts/testing_evidence.py": "74524089a164836ad469f9e4d24cfae1ac9e9280ba8714f822fb57134f4fd831",
+      "scripts/testing_candidate.py": "7f3ad2b64b16566a0d425b2083734838e1adb8d1bf4f8ec19bf2c42a96ea8bd4",
+      "scripts/testing_evidence.py": "066caec7cd8b15017f2618f1d312ab317121bb8a733d833a709d51ad32973927",
       "scripts/testing_methods.py": "80296f4a3ea7b80765d74feaa3544a05a4ac1e2344f78eb618f1d3ad15972025",
       "scripts/testing_policy.py": "ccbe8126608df2803607aa1e62b7405507bb509b3f6539d3b47669cf0efad6fa"
     }

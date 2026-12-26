@@ -44,6 +44,7 @@ MERGING_STAGES = ("integration", "closure")
 
 @dataclass
 class PollWindow:
+    opened: float
     deadline: float
     earliest: float
     evidence_needed: bool = True
@@ -64,6 +65,8 @@ class Checkpoints:
         self.waiting_since: float | None = None
         # The target tips whose candidate check this invocation started for the next merge.
         self.candidate_tips: set[str] = set()
+        # The candidate checks that this invocation started; the record tells which of them are open.
+        self.candidate_runs: set[str] = set()
 
     def check_policy(self, policy: dict[str, Any], target_tip: str) -> None:
         self.draft_policy_tip = None
@@ -332,18 +335,42 @@ class Checkpoints:
     def begin_merge(self, plan: Merge, verified_tree: str) -> None:
         if plan.tree != verified_tree or self.next_merge(plan.target_tip) != plan:
             raise Blocked("independent candidate check does not match the next stack merge")
-        testing_candidate.check(self.lease, plan)
+        self.check_candidate(plan)
         self.lease.begin("integration", {
             "number": plan.entry.pull.number, "head": plan.entry.pull.head,
             "original_base": plan.entry.pull.base, "destination": plan.entry.target,
             "target_tip": plan.target_tip, "expected_tree": plan.tree,
         })
 
+    def check_candidate(self, plan: Merge) -> None:
+        """Require the candidate check of a plan, and stop when the base keeps moving during these checks."""
+        try:
+            testing_candidate.check(self.lease, plan)
+        except Blocked as error:
+            if len(self.candidate_tips - {plan.target_tip}) < MOVED_CHECKS:
+                raise
+            self.leave_integration()
+            raise WorkspaceRefused("base-moving", f"the base moved during {MOVED_CHECKS} candidate checks of "
+                                                  f"pull request #{plan.entry.pull.number}: {error}") from error
+
+    def refuse_open_candidate(self) -> None:
+        """Keep the integration lock free while a candidate check of this invocation can still count."""
+        if not self.candidate_runs:
+            return
+        record = self.lease.read()
+        intent = record["intent"] or {}
+        current = intent["target_tip"] if "merged" in intent else upstream_tip(self.binding.root, self.binding.base)
+        for tip, guarantee in testing_candidate.open_checks(record, self.candidate_runs):
+            # A check on a tip that the base left proves nothing for the next plan and cannot be finished.
+            if tip == current:
+                raise Blocked(f"finish the candidate check {guarantee} before the integration lock is acquired")
+
     def acquire_integration(self) -> dict[str, Any]:
         """Try once to own merges into the base; the caller repeats the request until the limit."""
         stage, now = self.lease.read()["stage"], self.clock()
         if stage not in MERGING_STAGES:
             raise Blocked(f"a delivery in stage {stage} has nothing to merge and takes no integration lock")
+        self.refuse_open_candidate()
         try:
             self.lease.locks.acquire_integration(self.binding.origin, self.binding.base)
         except LockRefused as error:
@@ -356,8 +383,9 @@ class Checkpoints:
                     "remaining_seconds": ceil(remaining)}
         if self.waiting_since is not None:
             # Waiting for another run does not use up the time that the provider has for its checks.
+            # A window that opened during the wait lost only the rest of it.
             for window in self.poll_windows.values():
-                window.deadline += now - self.waiting_since
+                window.deadline += now - max(self.waiting_since, window.opened)
             self.waiting_since = None
         return {"acquired": True}
 
@@ -390,14 +418,7 @@ class Checkpoints:
         if target_tip == planned:
             return plan
         if stage == "integration":
-            try:
-                testing_candidate.check(self.lease, plan)
-            except Blocked as error:
-                if len(self.candidate_tips - {target_tip}) < MOVED_CHECKS:
-                    raise
-                self.leave_integration()
-                raise WorkspaceRefused("base-moving", f"the base moved during {MOVED_CHECKS} candidate checks of "
-                                                      f"pull request #{plan.entry.pull.number}: {error}") from error
+            self.check_candidate(plan)
         self.replace_plan(plan)
         return plan
 
@@ -436,6 +457,12 @@ class Checkpoints:
         for table in (self.poll_windows, self.retry_times, self.publication_attempts):
             for key in [key for key in table if key[-1] == planned]:
                 table[(*key[:-1], plan.target_tip)] = table.pop(key)
+        if merged is None:
+            # The checks of the new plan took time, so its polls start anew; a landed merge gets no more time.
+            now = self.clock()
+            for key, window in self.poll_windows.items():
+                if key[-1] == plan.target_tip:
+                    window.opened, window.deadline = now, now + RECONCILIATION_SECONDS
 
     def accept_retarget(self, plan: Merge, authoritative: Pull, target_tip: str) -> None:
         original = plan.entry.pull
@@ -653,7 +680,7 @@ class Checkpoints:
         key = self.poll_key()
         self.leave_integration()
         now = self.clock()
-        window = self.poll_windows.setdefault(key, PollWindow(now + RECONCILIATION_SECONDS, now))
+        window = self.poll_windows.setdefault(key, PollWindow(now, now + RECONCILIATION_SECONDS, now))
         wait = max(POLL_SECONDS, min(retry_after, RECONCILIATION_SECONDS))
         window.earliest = max(window.earliest, now + wait)
         window.evidence_needed = True
