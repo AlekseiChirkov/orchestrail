@@ -594,8 +594,8 @@ reported with its deletion command under the existing approval rule. Standalone 
 |---|---|
 | `.ai/memory/state.md` | `upsert-entry` and `remove-entry`; the task identifier at the start of an entry line, with or without a list marker or brackets (`rules/contract-project-state.md`). The author of a delta uses the key as the entry shows it: an entry that begins with a link has the link title as its key, so it is not added a second time |
 | `.ai/memory/progress.md` | `insert-entry` only |
-| `.ai/adr/index.md` | `insert-entry` with anchor `end`, at the end of the table; a number that the table already has is a conflict. Numbers are compared without brackets, link, emphasis and the prefix `ADR-`. `upsert-entry` by ADR number for the status cell only: `before` is the text of the cell and `after` is `Provisional`, `Accepted`, `Superseded` or `Deprecated` |
-| `.ai/specs/README.md` | `insert-entry`, `replace-section`; `upsert-entry` by the specification number in a table row |
+| `.ai/adr/index.md` | `insert-entry` with anchor `end`, at the end of the table; a number that the table already has is a conflict. Numbers are compared without brackets, link, emphasis and the prefix `ADR-`; a first cell that contains the number in any other form is the conflict `structure-unclear`. `upsert-entry` by ADR number for the status cell only: `before` is the text of the cell and `after` is `Provisional`, `Accepted`, `Superseded` or `Deprecated` |
+| `.ai/specs/README.md` | `insert-entry`, `replace-section`; `upsert-entry` by the specification number in a table row: the first cell that begins with a number of three or more digits. A number in an unknown form in or before that cell is the conflict `structure-unclear` |
 | `.ai/memory/architecture.md`, `.ai/project_state.md` | `insert-entry`, `replace-section`; `upsert-entry` by the first cell of a table row |
 
 An `upsert-entry` whose key is absent inserts the entry at the end of the section when `before` is
@@ -609,17 +609,25 @@ anchor, or a different `before`, is a conflict. An absent file is a conflict too
 A conflicting delta is skipped, the other ones still apply, and one that builds on it conflicts itself.
 
 Headings, entries and rows count as Markdown shows them; text in complete code blocks, comments and raw
-HTML blocks is hidden. What cannot be decided is the conflict `structure-unclear`, never a creation or an
-insertion. Its detail names the line and the construct. These constructs make the whole file unclear, so
-every change of it conflicts: a code block, comment or raw HTML block without an end or with text left of
-its indentation; a code block behind a list marker and a tab, or on a later list number directly below
-text; an underlined or indented heading; front matter; structure directly below an HTML tag; a lone
-carriage return; and a byte order mark. A single change conflicts when its table has no clear limits, when
-indented text would continue its new text, when a heading, entry or row differs from its anchor only in
-its marks or Unicode form, or when the file would be unclear after it. New text with an unclear structure
-is refused. A replacement cannot resolve an unclear file: the file itself is corrected on the base branch
-first. Numbers that differ in leading zeros (`0061` and `00061`) and names that differ in letter case are
-different.
+HTML blocks is hidden. A file is clear only if every line that opens or ends a block, or that can be a
+heading, an underline, an entry or a row, has a known form. Anything else is the conflict
+`structure-unclear`, never a creation or an insertion. Its detail names the line and the construct, and
+says when the line belongs to the result. Comments and raw HTML blocks are known only from the first
+column and without text behind their end. An underline is harmless only below a blank line or a form that
+is no paragraph; a list number other than 1 directly below text is not such a form. Code marks whose limits
+depend on a list, underlined headings, HTML headings, front matter, a lone carriage return and a byte order
+mark make the whole file unclear, so every change of it conflicts. Front matter that holds only lines with
+`#` comments is not recognised: those lines count as headings, as Markdown reads them.
+
+Text is created only if its absence is certain. A line that can show the anchor or key in a form that is
+not known, for example with HTML, an image, a footnote, or a reference or titled link, is a conflict, even
+if a person sees that it is something else. This includes headings in lists and quotes. Marks for emphasis
+and code hide only themselves, and a simple link counts by its whole title, so `[T-1 — title](x)` is not
+the entry `T-1`. Text nested in an entry is content of that entry and is not compared. A single change also
+conflicts when its table has no clear limits, when indented text would continue its new text, or when the
+file would be unclear after it. New text with an unclear structure is refused. A replacement cannot resolve
+an unclear file: the file itself is corrected on the base branch first. Numbers that differ in leading zeros
+(`0061` and `00061`) and names that differ in letter case are different.
 
 In `.ai/memory/state.md`, an `upsert-entry` for an absent section with `before` null creates the
 section at the end of the file and inserts the entry. If the section exists by then, only the entry is

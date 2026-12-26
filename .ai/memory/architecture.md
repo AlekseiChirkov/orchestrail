@@ -733,8 +733,9 @@ the SHA-256 of the file after all changes and before link relocation. `Relocatio
 `scripts/finalization_archive.py` relocates links in given contents with the code of the archive step.
 The caller passes it to `render`, so `delivery_knowledge.py` imports only `finalization_support.py` and
 `knowledge_markdown.py`. `scripts/knowledge_markdown.py` reads headings, sections, entries and tables. It
-hides code, comments and raw blocks, and reports a structure it cannot decide with its line as
-`structure-unclear`. It imports only the standard library.
+hides code, comments and raw blocks. Its docstring lists the known forms; a line in any other form, or one
+that may show the wanted heading, entry or row, is reported as `structure-unclear`. It imports only the
+standard library.
 Finalization and closure do not call the module yet. `scripts/check-delivery-knowledge.py` holds the tests.
 
 ### Delivery recovery and abandonment

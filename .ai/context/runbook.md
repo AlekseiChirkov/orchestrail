@@ -44,7 +44,9 @@ Notes:
   not apply them yet. Run `python3 scripts/check-delivery-knowledge.py` for the focused tests.
 - The conflict `structure-unclear` names a line and a construct of a shared knowledge file. If the file
   itself is unclear, correct that line on the base branch and render again; a replacement cannot resolve
-  it. If the detail says that the change would make the file unclear, correct the change.
+  it. If the detail names a line that may show the heading, entry or row, write that line in a plain form
+  or correct the anchor of the change. If the detail says that the change would make the file unclear,
+  the line belongs to the result: correct the change.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable
