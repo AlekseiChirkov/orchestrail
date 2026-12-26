@@ -917,6 +917,134 @@ class ReplacementTests(KnowledgeCase):
                 self.assert_refused("knowledge-replacement-invalid", module.parse_replacements, value, deltas)
 
 
+class ResolvableConflictTests(KnowledgeCase):
+    """Which conflicts leave a permitted replacement, for a file that cannot change any more."""
+
+    TABLE = DECISIONS_TEXT.partition("## Records\n")[2].partition("\n\n")[0] + "\n"
+    ADDED = delta("added", DECISIONS, INSERT, "end", after=NEW_ROW)
+
+    def unresolvable(self, files: dict[str, bytes], *entries: dict[str, object]) -> list[tuple[str, str]]:
+        module = self.module()
+        return [(conflict.id, conflict.detail)
+                for conflict in module.unresolvable(files, module.parse_deltas(recorded(*entries)))]
+
+    def assert_named(self, identity: str, detail: str, path: str, content: str, *entries: dict[str, object]) -> None:
+        found = self.unresolvable({path: content.encode()}, *entries)
+        self.assertEqual([identity], [name for name, _ in found])
+        self.assertIn(detail, found[0][1])
+
+    def assert_resolvable(self, reason: str, path: str, content: str, change: dict[str, object],
+                          **fields: object) -> None:
+        """Show the conflict, a replacement that applies, and that the conflict is therefore not reported."""
+        module, files = self.module(), {path: content.encode()}
+        deltas = module.parse_deltas(recorded(change))
+        self.assertEqual([reason], [conflict.reason for conflict in module.preview(files, deltas, ()).conflicts])
+        chosen = module.parse_replacements([replacement({**change, **fields})], deltas)
+        self.assertEqual((), module.preview(files, deltas, chosen).conflicts)
+        self.assertEqual([], self.unresolvable(files, change))
+
+    def test_an_index_that_takes_no_row_is_named(self) -> None:
+        rows = f"{FIRST_ROW}\n{LAST_ROW}\n"
+        for content, detail in (
+                (DECISIONS_TEXT.replace(rows, f"{FIRST_ROW}\n\n{LAST_ROW}\n"), "line 8: a row outside a table"),
+                (DECISIONS_TEXT.replace(rows, f"{rows}Text.\n"), "line 8: text directly below a table"),
+                (DECISIONS_TEXT.replace("## Records\n", "## Records\nText.\n"), "line 4: text directly above a table"),
+                ("# index.md\n", "0 tables"),
+                (f"{DECISIONS_TEXT}\n## Old\n{self.TABLE}", "2 tables"),
+                (DECISIONS_TEXT.replace("# index.md\n", "index.md\n===\n"), "line 2")):
+            with self.subTest(detail=detail):
+                self.assert_named("added", detail, DECISIONS, content, self.ADDED)
+
+    def test_an_absent_file_is_named(self) -> None:
+        self.assertEqual([("news", f"The file is absent: {PROGRESS}")], self.unresolvable({}, news()))
+
+    def test_a_status_that_no_row_can_take_is_named(self) -> None:
+        for content, detail, change in (
+                (DECISIONS_TEXT.replace("| Status |", "| State |"), "no cell in one Status column", status()),
+                (self.TABLE, "The heading is absent", status()),
+                (DECISIONS_TEXT.replace(LAST_ROW, f"{LAST_ROW}\n{LAST_ROW}"), "2 entries", status()),
+                (DECISIONS_TEXT.replace(LAST_ROW, f"\n{LAST_ROW}"), "a row outside a table", status()),
+                (f"{DECISIONS_TEXT}\n## Old\n{self.TABLE}", "no entry with the key 0099", status("0099"))):
+            with self.subTest(detail=detail):
+                self.assert_named("status", detail, DECISIONS, content, {**change, "id": "status",
+                                                                         "anchor": {**change["anchor"], "section": "## Records"}})
+
+    def test_a_conflict_in_a_usable_index_has_a_replacement(self) -> None:
+        used = DECISIONS_TEXT.replace(LAST_ROW, f"{LAST_ROW}\n| 0062 | Other | Accepted | 2026-12-03 | other.md |")
+        unknown = DECISIONS_TEXT.replace(LAST_ROW, f"{LAST_ROW}\n| <b>0062</b> | Other | Accepted | 2026-12-03 | o.md |")
+        free = NEW_ROW.replace("| 0062 |", "| 0063 |")
+        self.assert_resolvable("anchor-repeated", DECISIONS, used, self.ADDED, after=free)
+        self.assert_resolvable("structure-unclear", DECISIONS, unknown, self.ADDED, after=free)
+
+        change = {**status(), "id": "status", "anchor": entry("## Records", "00061")}
+        self.assert_resolvable("before-differs", DECISIONS, DECISIONS_TEXT.replace("Provisional", "Deprecated"), change,
+                               before="Deprecated")
+        # Two tables take no new row, but each status can still change.
+        two = DECISIONS_TEXT.replace("Provisional", "Deprecated") + "\n## Old\n| Number | Status |\n|---|---|\n"
+        self.assert_resolvable("before-differs", DECISIONS, two, change, before="Deprecated")
+        self.assert_resolvable("anchor-missing", DECISIONS, DECISIONS_TEXT.replace("## Records", "## Decisions"), change,
+                               anchor=entry("## Decisions", "00061"))
+        self.assert_resolvable("anchor-repeated", DECISIONS, f"{DECISIONS_TEXT}\n## Records\n", change,
+                               anchor=entry("# index.md", "00061"))
+        absent = {**status("0062"), "id": "status", "anchor": entry("## Records", "0062")}
+        self.assert_resolvable("anchor-missing", DECISIONS, DECISIONS_TEXT, absent, operation=INSERT, anchor="end",
+                               before=None, after=NEW_ROW.replace("Provisional", "Accepted"))
+
+    def test_a_conflict_in_another_clear_file_has_a_replacement(self) -> None:
+        ends = {"operation": INSERT, "anchor": "end", "before": None}
+        for reason, content in (
+                ("anchor-missing", PROGRESS_TEXT.replace("## Log", "## History")),
+                ("anchor-repeated", f"{PROGRESS_TEXT}\n## Log\n"),
+                ("structure-unclear", PROGRESS_TEXT.replace("## Log", "## <b>Log</b>")),
+                ("structure-unclear", PROGRESS_TEXT.replace(OLD_NEWS, f"  {OLD_NEWS}"))):
+            with self.subTest(path=PROGRESS, content=content):
+                self.assert_resolvable(reason, PROGRESS, content, news(), **ends)
+
+        change = delta("listed", SPECS, UPSERT, entry("## Order", "061"), SEARCH_SPEC, SEARCH_SPEC)
+        for reason, content in (
+                ("before-differs", SPECS_TEXT.replace("Planned", "Ready")),
+                ("anchor-missing", SPECS_TEXT.replace(SEARCH_SPEC + "\n", "")),
+                ("anchor-missing", SPECS_TEXT.replace("## Order", "## Sequence")),
+                ("anchor-repeated", SPECS_TEXT.replace(SEARCH_SPEC, f"{SEARCH_SPEC}\n{SEARCH_SPEC}")),
+                ("anchor-repeated", f"{SPECS_TEXT}\n## Order\n"),
+                ("structure-unclear", SPECS_TEXT.replace(SEARCH_SPEC, f"\n{SEARCH_SPEC}"))):
+            with self.subTest(path=SPECS, content=content):
+                self.assert_resolvable(reason, SPECS, content, change, **ends, after="- 061 — search: planned.")
+        section = delta("flow", ARCHITECTURE, REPLACE, "## Flow", "One step.", "Two steps.")
+        self.assert_resolvable("before-differs", ARCHITECTURE, COMPONENTS_TEXT.replace("One", "Any"), section,
+                               before="Any step.")
+        self.assert_resolvable("anchor-missing", ARCHITECTURE, COMPONENTS_TEXT.replace("## Flow", "## Steps"), section,
+                               **ends)
+
+    def test_a_conflict_in_a_clear_state_has_a_replacement(self) -> None:
+        change = delta("done", STATE, UPSERT, entry("## Done", "task-060-login"), LOGIN, LOGIN)
+        elsewhere = {"anchor": entry("## Delivered", "task-060-login"), "before": None}
+        for reason, content in (
+                ("before-differs", STATE_TEXT.replace("Sign-in", "Login")),
+                ("anchor-missing", STATE_TEXT.replace(LOGIN + "\n", "")),
+                ("anchor-missing", STATE_TEXT.replace("## Done", "## Closed")),
+                ("anchor-repeated", STATE_TEXT.replace(LOGIN, f"{LOGIN}\n{LOGIN}")),
+                ("anchor-repeated", f"{STATE_TEXT}\n## Done\n"),
+                ("structure-unclear", STATE_TEXT.replace(LOGIN, f"- <b>task-060-login</b>\n{LOGIN}")),
+                ("structure-unclear", STATE_TEXT.replace("## Done", "## <b>Done</b>"))):
+            with self.subTest(content=content):
+                self.assert_resolvable(reason, STATE, content, change, **elsewhere)
+        removed = delta("removed", STATE, REMOVE, entry("## Active Tasks", "task-061-search"), SEARCH)
+        self.assert_resolvable("anchor-missing", STATE, STATE_TEXT.replace(SEARCH + "\n", ""), removed,
+                               operation=UPSERT, anchor=entry("## Done", "task-060-login"), before=LOGIN, after=LOGIN)
+
+    def test_changes_that_build_on_each_other_are_judged_together(self) -> None:
+        accepted = {**status("0062"), "id": "accepted", "anchor": entry("## Records", "0062")}
+        files = {DECISIONS: DECISIONS_TEXT.encode()}
+        self.assertEqual([], self.unresolvable(files, self.ADDED, accepted))
+        # In this order only the status fails, and a row that has the status already can take both places.
+        self.assertEqual([], self.unresolvable(files, accepted, self.ADDED))
+        two = f"{DECISIONS_TEXT}\n## Old\n{self.TABLE}".encode()
+        self.assertEqual(["added", "accepted"],
+                         [name for name, _ in self.unresolvable({DECISIONS: two, PROGRESS: PROGRESS_TEXT.encode()},
+                                                                self.ADDED, news(), accepted)])
+
+
 class ReviewCoverageTests(KnowledgeCase):
     """No replacement is written unless its own review passed for exactly the resulting file."""
 

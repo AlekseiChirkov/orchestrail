@@ -493,6 +493,11 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
          second review (optional, open) — check_start discards refusals of spec_eligible, also for the own task; spec_path spelling and a repeated Delivery Contract section are not checked at the start; line-ending conversion stops record; knowledge_rendered_at is not in the response
          second review evidence — 19 tests of the new file, 6 of check-phase-finalize.py and 2 of check-finalization-safety.py by name, source guard, lint-instructions, validate-task pass; 6 of 6 seeded defects caught
          verification: review T-08 second check none — unavailable
+         repair 2: tdd red — 6 new tests in scripts/check-finalization-worktree.py and 7 in scripts/check-delivery-knowledge.py fail; prepare accepts a base or an own record that render, record, archive or finish refuses, and the module has no check for conflicts without a permitted replacement
+         repair 2: tdd pin — test_another_unfinished_task_of_the_specification_does_not_stop_the_start passes before the change
+         repair 2: frozen test corrected — test_a_conflict_that_a_replacement_resolves_does_not_stop_the_start used a decision index without a table, which no permitted replacement can resolve; it now uses a decision number that is already taken and applies a fitting replacement for each listed conflict
+         repair 2: coordinator decision before the tests were frozen — no start check for line endings that Git converts; the two drafted tests were removed and the case is a named limit
+         repair 2: reproduced with the present code — each new refusal code occurs in render, record, archive or finish after the deletions; besides the review: an indented spec_path, a top-level heading behind the phases, a stored finalization record with other rows, and an untracked last phase
   branch: feat/worktree-finalization
   base_branch: feat/scoped-hook-records
   base_commit: 86bc7bbe6e799ea3e036fd8f1b2691aed0edc85d

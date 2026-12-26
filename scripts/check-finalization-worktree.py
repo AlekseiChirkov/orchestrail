@@ -971,11 +971,77 @@ class PinnedContents(ChangedBase):
 
     def test_a_conflict_that_a_replacement_resolves_does_not_stop_the_start(self) -> None:
         # Indented text is clear as it is, but would continue an entry that is inserted above it.
-        self.change({PROGRESS: FILES[PROGRESS].replace('- **', '  - **'), DECISIONS: '# Decisions\n',
+        row = '| 0002 | Other | Accepted | 2026-12-02 | 0002-other.md |\n'
+        self.change({PROGRESS: FILES[PROGRESS].replace('- **', '  - **'),
+                     DECISIONS: FILES[DECISIONS].replace('0001-first.md |\n', f'0001-first.md |\n{row}'),
                      SPECS: FILES[SPECS] + '\n## Active\n'})
-        self.assertEqual({'log': 'structure-unclear', 'decision': 'anchor-missing', 'listed': 'anchor-repeated'},
+        self.assertEqual({'log': 'structure-unclear', 'decision': 'anchor-repeated', 'listed': 'anchor-repeated'},
                          {conflict.id: conflict.reason for conflict in self.rendering().conflicts})
+        ends = {'operation': 'insert-entry', 'anchor': 'end'}
+        fields = {'log': ends, 'decision': {'after': DELTAS[2]['after'].replace('| 0002 |', '| 0003 |')},
+                  'listed': {**ends, 'after': f'- 044 — [Delivery]({STEM}.md)'}}
+        self.assertEqual((), self.rendering(self.reviewed(fields)).conflicts)
         self.evidence_file()
+        self.succeed('recovery-required', self.checkpoint('prepare'))
+
+    def reviewed(self, fields: dict[str, dict]) -> tuple[dict, ...]:
+        """Replacements of recorded changes, each with a review of its file after all of them."""
+        changes = [{key: value for key, value in change.items() if key != 'source_step'} | fields[change['id']]
+                   for change in self.deltas if change['id'] in fields]
+        deltas = delivery_knowledge.parse_deltas(self.delta_file().read_bytes())
+
+        def with_subjects(files: dict[str, bytes]) -> list[dict]:
+            return [{**change, 'review': {'observed_at': moment(), 'provenance': 'independent fixture reviewer',
+                                          'subject': digest(files[change['path']]), 'result': 'pass'}}
+                    for change in changes]
+
+        pinned = {row['path']: self.pinned(row['path']) for row in INVENTORY}
+        chosen = delivery_knowledge.parse_replacements(with_subjects(pinned), deltas)
+        return tuple(with_subjects(delivery_knowledge.preview(pinned, deltas, chosen).files))
+
+    def test_a_decision_index_that_takes_no_row_is_refused_until_it_is_corrected(self) -> None:
+        index, row = FILES[DECISIONS], '| 0001 | First | Accepted | 2026-12-01 | 0001-first.md |\n'
+        table = index.partition('\n\n')[2].partition('\n\n')[0] + '\n'
+        for content, detail in ((index.replace(row, f'{row}\n{row.replace("0001", "0000")}'), 'line 7'),
+                                (index.replace(row, f'{row}Text.\n'), 'line 6'),
+                                ('# Decisions\n', '0 tables'), (f'{index}\n{table}', '2 tables')):
+            with self.subTest(detail=detail):
+                self.setUp()
+                self.evidence_file()
+                self.change({DECISIONS: content})
+                self.refused('knowledge-file-unusable', DECISIONS, detail)
+        self.change({DECISIONS: index})
+        self.succeed('recovery-required', self.checkpoint('prepare'))
+
+    def test_a_task_record_that_the_archive_step_refuses_is_refused_at_the_start(self) -> None:
+        path = '.ai/tasks/completed/task-other/state.md'
+        own = f'spec_path: {SPEC}\n'
+        for check, content in (('spec-phase-invalid', f'{own}active_phase: first\n'),
+                               ('state-ambiguous', 'spec_path: a.md\nspec_path: b.md\n'),
+                               ('state-ambiguous', f'{own}## Phases\n## Phases\n'),
+                               ('unsafe-path', 'spec_path: ../outside.md\n'), ('input-unreadable', b'\xff\n')):
+            with self.subTest(content=content):
+                self.setUp()
+                self.evidence_file()
+                self.change({path: content})
+                self.refused(check, 'task-other')
+
+    def test_another_unfinished_task_of_the_specification_does_not_stop_the_start(self) -> None:
+        self.evidence_file()
+        self.change({'.ai/tasks/todo/task-other/state.md': f'spec_path: {SPEC}\n'})
+        self.succeed('recovery-required', self.checkpoint('prepare'))
+
+    def test_a_stored_record_with_other_rows_is_refused_at_the_start(self) -> None:
+        path = f'.ai/finalization-records/task-{STEM}.json'
+        record = {'schema_version': 1, 'task_name': f'task-{STEM}', 'origin': 'finish', 'journal_revision': '0' * 64,
+                  'recorded_at': '2026-12-26T00:00:00Z', 'composite_bindings': [], 'retroactive_bindings': []}
+        for content in ('{}', json.dumps({**record, 'composite_bindings': [{'composite': 'T-01'}]})):
+            with self.subTest(content=content):
+                self.setUp()
+                self.evidence_file()
+                self.change({path: content})
+                self.refused('record-refused', path)
+        self.change({path: json.dumps(record)})
         self.succeed('recovery-required', self.checkpoint('prepare'))
 
     def test_an_inventoried_file_that_the_base_lacks_is_refused_before_any_write(self) -> None:
@@ -1094,6 +1160,53 @@ class DeliveredPhase(ChangedBase):
         self.refused('archive-link-broken', SPEC, 'later.md')
         self.change({'.ai/later.md': 'exists\n'})
         self.succeed('recovery-required', self.checkpoint('prepare'))
+
+    def test_the_files_of_an_untracked_task_count_for_its_specification(self) -> None:
+        self.phase = 2
+        self.setUp()
+        kept = {path.relative_to(self.worktree).as_posix(): path.read_text()
+                for path in self.task.rglob('*') if path.is_file()}
+        self.change({**{name: None for name in kept}, f'.ai/tasks/completed/task-{STEM}-p1/state.md': (
+            f'spec_path: {SPEC}\nactive_phase: 1\nspec_phase_count: 2\n## Phases\n- execution: complete\n'
+            '- validation: complete\n')})
+        self.go_home(self.delivery)
+        self.write(self.worktree, kept)
+        self.refused('archive-link-broken', SPEC, 'later.md')
+
+
+class OwnRecord(ChangedBase):
+    """A task and a specification that pass validation and that a later step of Finalization refuses."""
+
+    records = {
+        'spelled': ('protected-content-changed', 'spec_path', {'state': (f'spec_path: {SPEC}', f'spec_path: ./{SPEC}')}),
+        'indented': ('spec-not-recorded', 'spec', {'state': (f'spec_path: {SPEC}', f' spec_path: {SPEC}')}),
+        'count': ('spec-phase-invalid', 'phase count', {'state': ('flow: full', 'flow: full\nspec_phase_count: two')}),
+        'marker': ('required-operation-incomplete', 'phase', {'state': ('## Subtask Progress', '# Part\n## Subtask Progress')}),
+        'contract': ('state-ambiguous', '## Delivery Contract',
+                     {'spec': ('## Requirements', '## Delivery Contract\n\n## Delivery Contract\n\n## Requirements')}),
+        'deployment': ('state-ambiguous', 'deployment', {'spec': (
+            '## Requirements', '## Delivery Contract\ndeployment: required\ndeployment: none\n\n## Requirements')}),
+    }
+    changes: dict[str, tuple[str, str]] = {}
+
+    def setUp(self) -> None:
+        self.stage = 'record-' + ''.join(name for name, row in self.records.items() if row[2] is self.changes)
+        super().setUp()
+
+    def documents(self) -> dict[str, str]:
+        documents = super().documents()
+        return {**documents, SPEC: documents[SPEC].replace(*self.changes.get('spec', ('', '')))}
+
+    def state(self, branch: str, base: str, commit: str) -> str:
+        return super().state(branch, base, commit).replace(*self.changes.get('state', ('', '')))
+
+    def test_a_record_that_a_later_step_refuses_is_refused_at_the_start(self) -> None:
+        for name, (check, named, changes) in self.records.items():
+            with self.subTest(name):
+                self.changes = changes
+                self.setUp()
+                self.evidence_file()
+                self.refused(check, named)
 
 
 class CompleteRun(HelperFixture):
@@ -1229,6 +1342,18 @@ class RenderedKnowledge(HelperFixture):
                         for row in evidence['attestations']]
                 self.evidence.write_text(json.dumps({**evidence, 'attestations': rows}))
                 self.blocked(self.checkpoint('knowledge', rendered), 'knowledge-unverified')
+        self.evidence.write_text(json.dumps(evidence))
+        self.succeed('recorded', self.checkpoint('knowledge', rendered))
+
+    def test_the_time_of_the_rendering_is_returned_and_a_review_at_that_time_counts(self) -> None:
+        self.evidence_file(knowledge_delta_replacements=[self.replacement()])
+        rendered = self.succeed('rendered', self.checkpoint('render', self.prior))
+        moment_of_rendering = json.loads(Path(rendered['journal_path']).read_bytes())['knowledge_rendered_at']
+        self.assertEqual(moment_of_rendering, rendered.get('knowledge_rendered_at'))
+        self.attest(self.changed())
+        evidence = json.loads(self.evidence.read_text())
+        for row in evidence['attestations']:
+            row['observed_at'] = moment_of_rendering
         self.evidence.write_text(json.dumps(evidence))
         self.succeed('recorded', self.checkpoint('knowledge', rendered))
 
