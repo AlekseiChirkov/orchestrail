@@ -180,19 +180,13 @@ def validate_cases(native: str, cases: dict) -> None:
 def unsuccessful(native: str, exit_code: int) -> bool:
     """Tell whether a consistent report shows that a finished run failed, for whatever reason."""
     root, suite = native_suite(native)
-    cases: dict[tuple, list] = {}
-    for case in suite:
-        kinds = [result.tag for result in case]
-        require(case.tag == "testcase" and len(kinds) <= 1 and text(case.get("name")), "ambiguous result")
-        cases.setdefault((case.get("classname"), case.get("name")), []).extend(kinds or ["passed"])
-    # A case that fails and then breaks its teardown is reported once for each.
-    require(all(len(kinds) == 1 or kinds == ["failure", "error"] for kinds in cases.values()),
-            "ambiguous collected case")
-    results = [kind for kinds in cases.values() for kind in kinds]
+    cases = suite.findall("testcase")
+    # The runner leaves a case without a name when it is interrupted.
+    require(all("name" in case.attrib for case in cases), "interrupted run")
+    # A case can hold several results or be listed again, and the total of tests includes results that are not shown.
+    results = [result.tag for case in cases for result in case]
     failures, errors, skipped = map(results.count, ("failure", "error", "skipped"))
-    require(len(results) == failures + errors + skipped + results.count("passed")
-            and counted(root, suite, tests=len(results), failures=failures, errors=errors, skipped=skipped),
-            "inconsistent native counts")
+    require(counted(root, suite, failures=failures, errors=errors, skipped=skipped), "inconsistent native counts")
     # The runner exits with 1 after failed cases and with 2 when it could not collect them.
     return failures + errors > 0 and type(exit_code) is int and exit_code in (1, 2)
 
