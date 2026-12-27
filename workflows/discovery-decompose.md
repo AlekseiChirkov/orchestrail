@@ -5,6 +5,7 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
@@ -171,6 +172,9 @@ Rerun model selection whenever a description or selection-relevant plan cell cha
    `/spec-run`, preserve strictly sequential stack order.
    `## Execution Strategy` states the ordering policy: Type 3 runs producer before consumer
    within each capability; composites execute their children in listed order.
+   For new full tasks apply `contract-parallel → ## Entry gate` and
+   `contract-parallel-plan → ## Plan evidence`. Write `parallel-plan.json`
+   beside the plan and preserve started work during boundary changes.
    Apply `contract-decomposition-topology → ## Sequential plan order`. Do not claim unsupported parallel execution.
 
    Derive the cross-repository summary solely from cross-repository `Depends On` edges.

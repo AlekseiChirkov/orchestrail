@@ -82,3 +82,5 @@ under `contract-delivery → ## Child handoffs`.
 Keep order in `plan.md`, `base_branch:` and each PR’s stack position.
 
 Explain that branch N contains all predecessors and cannot be merged into `<base>` before them. The owner chooses timing and strategy. Any deviation is recoverable with `/restack`.
+
+Only for qualified journaled stacks use `contract-parallel-integration → ## Integration` for original candidate history and repository-local materialization. The root alone owns private checkpoints, merges and ref CAS.

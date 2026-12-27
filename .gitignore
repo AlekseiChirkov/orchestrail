@@ -26,3 +26,10 @@ __pycache__/
 *.pyc
 .ai/tasks/*/*/checkpoints/
 .ai/context/finalization/*/snapshot/task/checkpoints/
+
+# Private task execution evidence
+/.parallel-coordinator.lock
+/.ai/tasks/*/*/.parallel-run.lock
+/.ai/tasks/*/*/.parallel-*
+/.ai/tasks/*/*/parallel-run.json
+/.ai/tasks/*/*/parallel-artifacts/

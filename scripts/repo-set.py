@@ -671,6 +671,8 @@ def main(argv: list[str]) -> int:
         if not root.is_dir():
             raise UsageError("invalid-root", f"{args.root} is not a directory")
         state_text = read_text(Path(args.state), "state-unreadable") if args.state else None
+        if state_text and re.search(r"^(?:branch_model:\s*(?:parallel-stack|checkout)-v1|parallel_delivery_digest:)", state_text, re.M):
+            raise UsageError("reconciliation-required", "Use the matching parallel manifest reader")
         COMMANDS[args.command](args, report, root, state_text)
     except UsageError as error:
         report.fail(error.check, error.reason)

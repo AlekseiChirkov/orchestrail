@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/contract-delivery-recovery.md
       sections: ["## Workspace ownership"]
     - path: rules/contract-repair.md
@@ -55,7 +56,7 @@ loads:
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run] [--repair-policy bounded-local]`
+Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run] [--repair-policy bounded-local] [--sequential] [--max-workers N]`
 
 - `--repair-policy bounded-local` opts into sequential repair for this run. With concurrent scheduling retain the scheduler NEEDS WORK stop with no repair classification or episode.
 
@@ -76,6 +77,10 @@ Use `contract-phases → ## Capabilities` for the declared mechanisms and their 
   applies as written. See `## Repository mode`.
 
 ## Guard
+
+Before writes apply `contract-parallel → ## Entry gate` to scheduling options.
+At task resolution check `contract-parallel → ## Release and resume` before
+any legacy reconciliation or progress mutation.
 
 Also accept `--in-place`. Follow the phase-control writer lease, including `--provision` after preflight for standalone writes. A dry run performs no allocation or setup.
 
@@ -504,6 +509,14 @@ receipt with caller provenance; successful spawning alone is insufficient.
 ---
 
 ## Step 3 — Resolve the stack
+
+After Discovery and owner gates apply `contract-parallel → ## Entry gate`.
+For a qualified new or resumed parallel stack use
+`procedure-parallel-execution` instead of sequential Steps 3 and 4.
+Preserve all model, evidence, question and publication gates. Use
+`contract-parallel-integration → ## History proof` for each exact-head
+comparison, including resume and promotion. Require completion before
+whole-task validation. Otherwise continue below with the selected fallback.
 
 Before branch creation resolve `scripts/composite_stack.py` function `resolve_stack(plan, state, multi_repo=...)` with the full plan and state texts. For an empty list or a child missing its plan row or leaf block, **stop**: "Composite <id> has no runnable children. Re-run /discovery-decompose."
 Require unique, non-nested membership from `children:` consistent with plan types. Stop on other invalid input with the offending field, composite and child. Reject unknown or duplicate models and recorded `per-composite` outside sequential single-repository mode.
@@ -1339,7 +1352,7 @@ Never starts a repair attempt without an active repair policy, or beyond the slo
 - Verified delivery: route class-B questions to the parent at the batch gate or
   when discovered during execution. Preserve accepted RED and resume at the
   affected checkpoint after the parent records a scoped decision.
-- Never runs subtasks in parallel.
+- Sequential route: Never runs subtasks in parallel.
 - Never names a branch of another repository as a git or pull request base, never creates a
   git repository in a multi-repository project root, and never moves its files.
 

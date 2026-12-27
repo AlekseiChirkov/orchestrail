@@ -5,6 +5,7 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/contract-delivery-recovery.md
       sections: ["## Workspace ownership"]
     - path: rules/contract-git-branches.md
@@ -28,6 +29,12 @@ repository's recorded base branch as the default target; the other repositories'
 untouched. Without `--repo` on such a task → **stop** and list the recorded repositories.
 
 ## Guard
+
+At task resolution apply `contract-parallel → ## Release and resume`.
+For `parallel-stack-v1` retain the repository, authority, owner integration
+and remote checks below. Replace every linear replay and forced push with
+`contract-parallel-integration → ## Additive restack`. Verify the manifest
+before mutation. Never enter the legacy rebase path for that model.
 
 Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
 
