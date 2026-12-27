@@ -515,8 +515,8 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8, 5386124ca2b30141f02cbe29175fa5a085ab53e9
   pr: none
 
-T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: third repair complete, waiting for independent validation
+T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: reviewed, DONE — four checks, three repairs
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -579,10 +579,12 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          tdd: third repair, amended frozen test (approved by the owner) — FirstSteps.test_a_closure_without_stored_files_names_the_cause demanded a refusal for an intact file and a manual git hash-object, which was the defect itself; now a changed and a missing file are refused by name and the intact file is reserved; its part about the lost tree is unchanged
          tdd: third repair green — the 10 tests of the repair, 11 nearest tests of the same file and 4 integration tests pass; a scratch probe shows that a text changed between comparison and write is refused; no complete suite was run
          decision (owner, 2026-12-27) — recommended options are carried out without a question; unlikely findings without data loss go to the unit after the final run; only the deployment needs a separate approval
+         fourth review evidence — DONE without important findings; the 6 tests for missing objects, 2 for detached commits, 3 nearest tests, 11 own scenarios, source guard and validate-task pass; 8 of 9 seeded defects caught, the comparison of the stored text has no test
+         fourth review (optional, open) — a stash counts as a ref that keeps a detached commit; a file that disappears during the reservation is refused without its name; the runbook names only one cause of a detached commit
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
-  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f, 905a1a4350d138d57bb0d611cf2975ca683cdf8f, 1ef8139a51093f006ed9d4f971f53b33c6b008d4, 028dbb3d087b4e3a107920ab53ab6eb5c38aab14, 1e4802f7da63e18958edddd03ea39cc388847d72, 20faf2430e5b737737c34aa78d26a73dd9d1d6d1, f9ab5c09d99570fa2577359cec1e3e0c41effaba, 0a75d021aec5926f7df352cfa481ad97a994fc87, e8cd984dbd45d3591685b8fe673e30c05625630e
+  commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f, 905a1a4350d138d57bb0d611cf2975ca683cdf8f, 1ef8139a51093f006ed9d4f971f53b33c6b008d4, 028dbb3d087b4e3a107920ab53ab6eb5c38aab14, 1e4802f7da63e18958edddd03ea39cc388847d72, 20faf2430e5b737737c34aa78d26a73dd9d1d6d1, f9ab5c09d99570fa2577359cec1e3e0c41effaba, 0a75d021aec5926f7df352cfa481ad97a994fc87, e8cd984dbd45d3591685b8fe673e30c05625630e, 5c78bb265754df45516b201f9dbbf19cd8fe47fe
   pr: none
 
 T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -731,3 +733,17 @@ None
 ### Optional
 - Use the current specification path for an adopted task whose specification stays
 - Split check_start and remove the double reading branches of spec_eligible
+
+## Improvement Proposals (T-09)
+
+### Do Now
+- Add a test for the comparison of the stored text, and name a file that disappears during the reservation (unit after the final run)
+- Count only branches, tags and remote-tracking branches as refs that keep a detached commit (unit after the final run)
+
+### Do Later
+- Name an unfinished merge before a soft reset is named, limit the total time of the search for a kept text, and test a failed search (unit after the final run)
+- Plan a closure again when the base adds a link in a file outside the closure, and keep the execute bit of a shared file in Finalization (unit after the final run)
+- Settle a current closure that somebody else merged instead of requiring abandonment (unit after the final run)
+
+### Optional
+- Quote branch names in messages, say whether text, mode or index differs, and use the tree that store_first_tree returns
