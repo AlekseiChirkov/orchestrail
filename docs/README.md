@@ -32,6 +32,8 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 ## Analysis (`analysis/`)
 
+- [Standalone suite corrections](analysis/2026-12-27-standalone-suite-corrections.md) records prior expectations and contract changes.
+- [Host limitations](analysis/2026-12-27-standalone-suite-skips.md) lists owner-approved conditional skips by test.
 - [Codex runtime qualification](analysis/2026-12-27-codex-runtime-qualification.md) records cold admission and reuse.
 
 - [InvestAI testing pilot](analysis/2026-12-20-testing-method-pilot.md) compares three testing approaches on two full-risk tasks and records the missed deadline check and recovery.

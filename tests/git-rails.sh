@@ -6524,6 +6524,14 @@ class ScopeFixture(OperationFixture):
 
     github_default = ('main', 'o/r')
 
+    def setUp(self) -> None:
+        super().setUp()
+        # Functional cases exercise real stub argv without charging process startup
+        # against the network budget. The two deadline tests use the original limit.
+        if self._testMethodName not in ('test_hanging_base_read_asks', 'test_slow_base_reads_share_one_deadline'):
+            self.addCleanup(setattr, CORE, 'GH_READ_SECONDS', CORE.GH_READ_SECONDS)
+            CORE.GH_READ_SECONDS = 60.0
+
     def location(self, key: str) -> str:
         return str(self.world / 'tree') if key == 'tree' else super().location(key)
 
@@ -6768,6 +6776,14 @@ class ScopeTable(ScopeFixture):
                         'https://github.com/widget.app', '/srv/git/widget.app.git', ''):
             with self.subTest(address=address):
                 self.assertEqual(self.merge_from(address, 'gh pr merge 5 --squash'), 'ask')
+
+    def test_slow_stub_still_returns_the_base_branch(self) -> None:
+        self.prepare('push-feature')
+        self.install_gh()
+        gh = self.probe / 'bin/gh'
+        gh.write_text(gh.read_text().replace('#!/bin/bash\n', '#!/bin/bash\nsleep 3.1\n'))
+        self.configure(('none',))
+        self.assertEqual(self.decide(self.event('gh pr merge 5', str(self.project)))[:2], ('allow', None))
 
     def test_hanging_base_read_asks(self) -> None:
         self.prepare('push-feature')

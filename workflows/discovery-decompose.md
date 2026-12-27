@@ -35,6 +35,11 @@ loads:
     - path: rules/protocol-autonomous-decision.md
     - path: rules/contract-subtask-decomposition.md
     - path: rules/contract-tdd-tests.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -53,6 +58,8 @@ use applies the `bootstrap-discovery` bootstrap.
    → list affected artifacts and **stop** for explicit overwrite confirmation
    unless the parent already obtained it for this exact rerun. Confirmation never
    authorizes resetting progress or deleting an obsolete directory silently.
+
+For `method.policy == v1` apply `contract-test-method → ## Planning`.
 
 ## Instructions
 
@@ -90,8 +97,6 @@ Rerun model selection whenever a description or selection-relevant plan cell cha
    T-XXa-<slug>, T-XXb-<slug>, … at task level. Children inherit its constraints,
    Off-limits, external dependencies and repository; each child has one component
    and one coherent Acceptance Criteria cluster.
-   For enabled deliveries, complete the bound guide's `testing-method`
-   selection and applicable omission review per block before scenarios. Bind each plan.
 
 4. Create exactly `description.md` inside each leaf/composite directory; no local
    `state.md` or `plan.md`. Use all six sections:

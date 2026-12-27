@@ -77,6 +77,11 @@ loads:
     - path: rules/contract-orchestration-roles.md
     - path: rules/contract-orchestration-state.md
     - path: rules/protocol-orchestration-escalation.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -249,6 +254,8 @@ publication to the verified `/restack --allow-pr` continuation. Never force-push
 Step 7. After publication use pre-review with the original task review and fresh receipt,
 skip the verified merged prefix and promote only returned OPEN candidates.
 
+For `method.policy == v1` apply `contract-test-method → ## Dispatch`.
+
 ## Step 0 — Preflight and resume
 
 Repair policy: resolve per `contract-repair → ## Repair loop` step 0; on resume scan task-wide repair checkpoints before choosing any leaf, then reconcile the pending leaf under the recovery fence after existing preflight and owner gates.
@@ -380,10 +387,10 @@ An absent journal uses existing reconciliation. Route changes follow
 
 ---
 
-For enabled delivery children only, have the parent recheck `testing-policy`
-before Discovery, each dispatch and resume. Apply its verified guide to
-planning, RED, continuation, fixes, composites and Validation. Give each
-worker the applicable guide and binding without hidden assessments. Hold on drift.
+At every leaf stop and close also emit `leaf-quality` per `procedure-run-log`.
+Keep synthetic measurements separate from work steps even with hooks.
+For v1 require the policy recheck and assigned reviewers on every dispatch
+and resume. After independent DONE gate every closure delta on acceptance.
 
 ## Step 1 — Discovery, with the batch gate
 
@@ -1202,7 +1209,8 @@ A composite reaches `reviewed` only when every child's latest attempt is `accept
 On NEEDS WORK preserve the verdict and stop before publication or successors unless a fix sibling is approved. Recompute the remaining stack and use the normal child cycle from the current composite tip.
 A fix sibling runs as the next child; composite validation then runs again on the new composite tip.
 
-For `per-leaf` only: When the closed subtask is the last child of a composite,
+For `per-leaf` with v1 honor `composite-ready` and apply Dispatch before validation.
+With policy off, for `per-leaf` only: When the closed subtask is the last child of a composite,
 `/atomic-validation-close` triggers `/composite-validation` automatically. It runs on the current
 branch — the tip already contains every child. Do not create a branch for the composite.
 In multi-repository mode that is the current branch of the composite's one repository.

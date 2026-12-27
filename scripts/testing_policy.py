@@ -1,5 +1,6 @@
 """Resolve testing obligations from a delivery's authoritative Git objects."""
 
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
@@ -76,6 +77,22 @@ def resolve(binding: Binding, tip: str, reviewed_digest: str, generation: int = 
     calibration = declaration(binding, tip)
     if calibration is None:
         return None
+    return {
+        **activation(calibration),
+        "origin": binding.origin, "repository_id": binding.repository_id, "generation": generation,
+        "base": binding.base, "base_commit": binding.starting_tip, "reviewed_digest": reviewed_digest,
+    }
+
+
+@dataclass(frozen=True)
+class AdvisoryBinding:
+    root: Path
+    common_dir: Path
+    identity: dict
+    starting_tip: str
+
+
+def activation(calibration: str) -> dict:
     source = Path(__file__).resolve().parent.parent / SOURCE
     try:
         if source.resolve(strict=True) != source or not source.is_file():
@@ -90,11 +107,7 @@ def resolve(binding: Binding, tip: str, reviewed_digest: str, generation: int = 
         "source": SOURCE, "source_digest": hashlib.sha256(content).hexdigest(),
     }
     encoded = json.dumps(activation, sort_keys=True, separators=(",", ":")).encode()
-    return {
-        **activation, "digest": hashlib.sha256(encoded).hexdigest(),
-        "origin": binding.origin, "repository_id": binding.repository_id, "generation": generation,
-        "base": binding.base, "base_commit": binding.starting_tip, "reviewed_digest": reviewed_digest,
-    }
+    return {**activation, "digest": hashlib.sha256(encoded).hexdigest()}
 
 
 def live_policy(binding: Binding, record: dict, target_tip: str | None) -> dict:
@@ -114,6 +127,8 @@ def verify(binding: Binding, record: dict, target_tip: str | None = None) -> dic
     policy = record.get("testing_policy")
     if policy is None or policy == "off":
         return None
+    if isinstance(binding, AdvisoryBinding) and record.get("mode") == "advisory":
+        return policy
     if live_policy(binding, record, target_tip) != policy:
         raise Blocked("testing policy changed or incomplete; restore it or obtain owner reconciliation")
     return policy

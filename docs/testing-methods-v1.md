@@ -1,7 +1,7 @@
 # Testing methods v1
 
-Use this version only when the delivery parent verifies the tracked project's enabled
-policy and the accepted draft. Recheck before each leaf and publication attempt.
+For delivery require a verified enabled policy and accepted draft. Outside delivery
+use the [standalone route](#standalone-records). Recheck before each leaf and publication attempt.
 A changed declaration or instruction digest holds work until restored. A renewed
 binding requires owner authorization and renewed independent reviews.
 
@@ -131,7 +131,7 @@ string map), and disjoint root-relative `tests` and `fixtures` path arrays.
 Account for all material configuration, dependencies and runner inputs.
 Use identical inputs throughout. Hold if anything remains unaccounted for.
 
-1. Send `designate` with baseline commit SHA, inputs and `cases` mapping
+1. Send `designate` with the acting `implementer`, baseline commit SHA, inputs and `cases` mapping
    each testable guarantee to a map from exact `classname::name` (including
    parameters) to predicted assertion source such as `assert total == 12`.
    Supply `collection_stubs` by path with authorization if needed. Inspect
@@ -148,7 +148,7 @@ Use identical inputs throughout. Hold if anything remains unaccounted for.
    independent actor, qualified true, verdict accept and `reasons` keyed by
    every guarantee. Require actual inspection of frozen bytes, baseline,
    cases, native results and failure causes. Before any product change send
-   `continue` with the frozen inputs and require approval of this exact run.
+   `continue` with the frozen inputs and any replacement `implementer`. Require approval of this exact run.
 4. Repeat begin, finish and review for phase `validation` on the implemented
    result. All cases must pass. For every critical guarantee repeat with
    `isolated: true` and `target` naming that guarantee, first phase `healthy`
@@ -163,9 +163,20 @@ Use identical inputs throughout. Hold if anything remains unaccounted for.
 
 Use complete pytest JUnit XML with one testsuite under testsuites, matching
 tests, failures, errors and skipped counts, unique testcase names within
-classname and no extra output nodes. A failure must identify AssertionError
-and the exact assertion from the pytest traceback or matching literal
-assertion message and body. Exit 1 requires assertion failures, otherwise
+classname and no extra output nodes. Compare the last marked source line to the prediction. Accept plain
+assertions, unittest assertions and pytest.raises text mismatches ending
+in AssertionError, or an expected exception missing with DID NOT RAISE
+and a Failed suffix. A literal matching assertion message and body also
+qualify. Reject unexpected exceptions.
+
+For Vitest use `report: vitest-junit` and tracked `lockfile` on every
+executable request. Match unique classname::name cases across every
+file suite. Compare the first frozen test location's trimmed expect or
+assert statement with the prediction. Require matching counts throughout.
+Install dependencies above the checkout. Record the lock blob outside
+frozen inputs and require it unchanged for candidate reuse. Use a permitted
+collection stub for dependencies absent from the baseline. Otherwise
+freeze the manifest and lockfile as fixtures and preclude later changes. Exit 1 requires assertion failures, otherwise
 require 0. No skipped, filtered required, ambiguous or unrelated failing cases.
 Timeouts, partial capture, unsupported reports and overlays hold the gate.
 Repeat begin and observe anew after an invalid finish. Never synthesize XML.
@@ -206,3 +217,62 @@ and deadlines. Never drop, replace or postpone a frozen guarantee.
   every actual effect with `reconcile-publication` before further writes.
   On uncertainty or a different integrated tree report the actual effect,
   withhold success and follow delivery recovery. Never replay a pending merge.
+
+## Standalone records
+
+Use the verified source's `scripts/testing-advisory.py --root <repository>
+--task <task-dir>` with Python 3.11 or later. Send one JSON object on standard
+input. Require exit 0 and `ok: true`. Use `{"action":"status"}` to get the
+record key, policy generation, digest and leaf positions. Supply the same
+`testing-method` and `testing-evidence` requests as above. The status omits
+private assessments. Keep reports in the protected Git common directory.
+
+After declaration or guide drift, send `{"action":"renew"}` to archive
+decisions and increment the generation. Without an enabled declaration,
+creation and renewal accept `--calibration yes|no`. Renewal keeps the old
+value by default. Neither operation touches the delivery lease. Use
+`--root <repository> --policy` alone to resolve a hook without creating state.
+
+For live edits, commit only relevant files in a separate detached worktree.
+Preserve the original baseline, then commit tests and product separately.
+Do not push those commits. Include `live_paths` in advisory acceptance,
+listing every changed path including deletions. Compare contents and
+executable bits. Remove only the worktree you created, without force.
+
+To adopt, start an ordinary owned delivery and use `testing-method` with
+`op: adopt` before sealing. Send the common fields without revision, plus
+`advisory` with record, leaf and digest, and `confirmation` with a fresh
+actor, qualified true, verdict accept and reason. Use an independent actor
+with no role in the source leaf. Require identical scope and guide, matching
+non-null canonical origin and Git common directory, sufficient assessments
+and an identical recomputed selection. The confirmer reviews the new
+evidence. No advisory result carries over.
+
+## Review and repair
+
+Use one fresh blind reviewer per challenged leaf, including a calibration
+leaf, a triggered assessment or a replacement after exposure. Keep that
+reviewer for RED and validation on this revision. Use a shared independent
+reviewer for unchallenged leaves. Authors and implementers cannot review
+their evidence. Assign inventory and candidate review outside every leaf
+role, including retired revisions. Stop if a required role is unavailable.
+
+Enabled delivery uses `--repair-policy bounded-local`. After a product
+change following validation or a manual observation, send `testing-evidence`
+with `op: reopen`, leaf, decision_digest, root, clean descendant head, reason
+and optional replacement implementer. Repeat post-implementation observations
+and reviews. Renew the candidate inventory in Integration. Before adding a
+test, amend, reseal with a fresh reviewer as required and observe all cases
+on the original baseline with authorized stubs. Keep the failed native
+report and any hold privately. Leave each unresolved guarantee open.
+
+## Comparative pilots
+
+Run `python3 scripts/testing-pilot.py <config> --ledger <path> <operation>`.
+Send one JSON object per invocation. Use `begin` with risk, arm and author,
+`seal` with risk, arm and base64 tests, then `finish` with risk, arm, reviewer
+and evidence. Use `recover` for missed guarantees under the matched protocol
+and `report` with an empty object to replay. Keep the configuration byte
+identical. Protect the private ledger. For a short panel add `panel: short`,
+at least two distinct kebab-case tasks with empty trigger lists, and only
+medium, low or minor faults. Comparable panels report per-arm totals.

@@ -35,6 +35,11 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-execution.md
     - path: rules/contract-state-files.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -65,6 +70,8 @@ any legacy reconciliation or progress mutation.
 Load the `bootstrap-execution` rule (`## Context Bootstrap`) before code reads or writes. When invoked
 standalone, perform the full bootstrap, set `execution: in-progress`, and resume recorded work.
 `flow: quick` → **stop**: "Quick tasks execute inline in `/execution`; there are no atomic subtasks."
+
+For `method.policy == v1` apply `contract-test-method → ## Dispatch`.
 
 ## Instructions
 

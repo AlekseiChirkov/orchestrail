@@ -65,6 +65,14 @@ pass them to composite validation, never atomic execution. Specification changes
 Discovery follow the authorized reconciliation/completion exceptions; implementation
 never rewrites requirements to hide a failure.
 
+The [testing skills](TESTING-METHODS.md) apply automatically only under v1.
+Use `/test-method-select` before test design, `/test-method-review` for
+independent challenges and verdicts, and `/test-method-evidence` before
+implementation and closure. An explicit standalone request creates advisory
+records without publication authority. Disabled hooks write no method records.
+The earlier unconditional recording proposal is superseded. Run comparisons
+separately with `/test-method-pilot`.
+
 ## Phase 1 — Discovery
 
 `/discovery <spec-path> [--step-by-step] [--phase N]`
@@ -74,6 +82,11 @@ Autonomous by default, with research-backed assumptions and scored design decisi
 questions for the batch gate. The phase resolves task state, then runs analysis →
 decomposition → design → finalization; quick tasks skip decomposition/design/archive.
 Outputs: contract and phase markers in state, plus plan and descriptions for full tasks.
+
+For `/spec-run`, `/execution` and `/execution-execute`, use `--sequential`
+to prevent overlap or `--max-workers N` to cap the number of workers.
+Both shipped profiles currently run sequentially. See the
+[qualification and recovery guide](PARALLEL-EXECUTION.md).
 
 ## Phase 2 — Execution
 

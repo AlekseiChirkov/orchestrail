@@ -2,7 +2,7 @@
 
 # Rule reference
 
-101 rules, 2 reference documents.
+103 rules, 2 reference documents.
 
 ## Rules
 
@@ -89,6 +89,8 @@
 | `contract-tdd-green` | contract | on-demand | `rule-contract-tdd-green` | Preserve the frozen test set through implementation and refactoring |
 | `contract-tdd-lifecycle` | contract | on-demand | `rule-contract-tdd-lifecycle` | Apply test-first order across flow tiers, promotion and blockers |
 | `contract-tdd-tests` | contract | on-demand | `rule-contract-tdd-tests` | Classify test levels and require observed RED evidence |
+| `contract-test-method` | contract | on-demand | `rule-contract-test-method` | Assign independent testing reviewers and enforce method checkpoints. |
+| `contract-test-policy` | contract | on-demand | `rule-contract-test-policy` | Resolve testing authority and admissibility from verified sources. |
 | `contract-verification` | contract | on-demand | `rule-contract-verification` | Scoped verification — coverage, checks, reuse, records and recheck |
 | `contract-workflow-context` | contract | on-demand | `rule-contract-workflow-context` | Resolve bootstrap sources with current, verified context. |
 | `protocol-atomic-execution-conduct` | protocol | on-demand | `rule-protocol-atomic-execution-conduct` | Apply the atomic execution obligations after loading context |

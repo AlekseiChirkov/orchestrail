@@ -31,6 +31,11 @@ loads:
     - path: rules/protocol-autonomous-decision.md
     - path: rules/procedure-run-log.md
     - path: rules/procedure-runtime-qualification.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -95,17 +100,19 @@ repeat independent review of those bytes before accepting the verdict. Apply
 `contract-delivery → ## Child handoffs`. Unattributed edits, a non-ready draft,
 or a mismatched receipt **stop** before any development branch.
 
+For `method.policy == v1` apply `contract-test-method → ## Delivery`.
+
 ## Stage 2 — Development
 
 After ownership and prior quick checks, send `begin-development` then `testing-policy`.
-On null keep the existing route. Only for an enabled result verify and apply
-`docs/testing-methods-v1.md` from the session source against `source_digest`
-through Integration. Pass the binding to the child. On resume reconcile pending
-effects first and repeat the lookup in active Development or Integration.
-Errors hold work.
+Resolve method.policy from this result before child dispatch. On null
+keep the existing route unchanged. Pass the verified binding to the child.
+On resume reconcile pending effects first and repeat the lookup in active
+Development or Integration. Errors hold work.
 
 Invoke `/spec-run --allow-pr` with the verified single-repository child binding
-and exact selected base and draft digest. Record sourced autonomous decisions
+and exact selected base and draft digest. Only for `v1` append `--repair-policy bounded-local`
+to this invocation. Record sourced autonomous decisions
 within the delegated task boundary. Send `record-decision` with the alternatives,
 source, rationale and accepted checkpoint evidence. If a RED commit already exists,
 bind it and preserve its bytes when resuming. Preserve TDD, independent review and PR

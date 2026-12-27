@@ -6,7 +6,7 @@ load: always
 # Run Log Contract
 
 Each orchestrator writes machine-readable evidence for every pipeline step to improve workflows.
-The log is telemetry about **the process**, never a copy of the work product.
+The log describes **the process**, never the work product.
 
 Consumed by `/retro`. Produced by `/spec-run`, `/discovery`,
 `/execution`, `/validation`, `/finalization`. Finalization dry-run emits no telemetry; ordinary invocation retains inherited run ownership and nonblocking logging.
@@ -37,7 +37,7 @@ have made.
 | `step.gate` | ["pass", "fail", "n-a", "needs-work", "ready"] |
 | `step.outcome` | ["ok", "blocked", "failed", "skipped", "deferred"] |
 | `step.promoted` | ["yes", "no"] |
-| `step.synthetic` | ["batch-gate", "subtask", "dry-run"] |
+| `step.synthetic` | ["batch-gate", "subtask", "dry-run", "leaf-quality"] |
 | `step.tests` | ["red", "green", "n-a", "failed", "not-run", "pinned"] |
 
 ### Legacy normalization
