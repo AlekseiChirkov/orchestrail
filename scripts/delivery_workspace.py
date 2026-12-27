@@ -103,7 +103,8 @@ def valid_setup(value: Any) -> bool:
 
 
 def valid_workspace(value: Any, name: str) -> bool:
-    if not isinstance(value, dict) or set(value) - {RECREATED, MOVED, "prior_deliveries"} != FIELDS or value["schema_version"] != 1:
+    optional = {RECREATED, MOVED, "prior_deliveries"}
+    if not isinstance(value, dict) or set(value) - optional != FIELDS or value["schema_version"] != 1:
         return False
     prior = value.get("prior_deliveries", [])
     if not isinstance(prior, list) or any(not isinstance(key, str) or not DIGEST.fullmatch(key) for key in prior):

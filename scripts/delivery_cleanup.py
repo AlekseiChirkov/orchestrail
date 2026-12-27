@@ -173,6 +173,9 @@ class Cleanup:
         return [*found, *self.file_reasons(), *self.commit_reasons()]
 
     def closure_reasons(self) -> list[str]:
+        if self.deliveries and "prior_deliveries" not in self.record:
+            if any(path.name <= self.created for path in self.archives.glob("*")):
+                return ["a previous archive exists and the workspace does not identify its prior deliveries"]
         if any(row["stage"] != "complete" for row in self.deliveries):
             return ["the closure of the delivery is not confirmed; finish or abandon the delivery first"]
         if not self.deliveries and not self.owner_request:
@@ -566,6 +569,13 @@ class Cleanup:
         if listed is None:
             return [f"the archive lost its manifest: {archive}"]
         found = self.reasons()
+        if os.path.lexists(archive / RECORDS):
+            for path in regular_files(archive / RECORDS):
+                name = path.relative_to(archive).as_posix()
+                if name not in listed:
+                    found.append(f"unlisted hook record in the archive: {name}")
+        for name in self.scoped_records():
+            found.append(f"new hook record after archival: {name}")
         for name, row in listed.items():
             target = archive / name
             if not os.path.lexists(target) or described(target, name) != row:
