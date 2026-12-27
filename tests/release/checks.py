@@ -60,6 +60,15 @@ class Snapshot(Repository):
         self.assertEqual(git(self.root, "config", "user.name"), "Offline verification")
         self.assertEqual(self.git("config", "--local", "--name-only", "--list").count("user."), 0)
 
+    def test_nested_git_has_an_offline_fallback_even_in_a_clean_environment(self):
+        from release_check import environment
+        from unittest.mock import patch
+        env = environment(self.base)
+        with patch.dict(os.environ, {"PATH": env["PATH"]}, clear=True):
+            self.assertIn("<offline@example.invalid>", self.git("-c", "user.name=Fixture", "var", "GIT_COMMITTER_IDENT"))
+            self.assertIn("<fixture@example.invalid>", self.git(
+                "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "var", "GIT_COMMITTER_IDENT"))
+
     def test_main_resolution(self):
         from contextlib import chdir
         from release_check import transfer, checkout

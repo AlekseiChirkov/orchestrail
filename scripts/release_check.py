@@ -1,6 +1,7 @@
 """Collect offline checks in disposable repositories with no inherited provider settings."""
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -30,8 +31,18 @@ def environment(scratch):
     tools.mkdir()
     for name in ("git", "bash", "jq", "flock", "python3"):
         command = sys.executable if name == "python3" else shutil.which(name)
-        if command:
-            (tools / name).symlink_to(Path(command).absolute())
+        if not command:
+            continue
+        target = tools / name
+        if name == "git":
+            # Some fixtures clear their environment. Git otherwise attempts a DNS
+            # lookup for the reflog address, even for a purely local checkout.
+            # EMAIL is a fallback only. Explicit fixture identities take priority.
+            target.write_text('#!/bin/sh\nexport EMAIL="${EMAIL:-offline@example.invalid}"\n'
+                              f'exec {shlex.quote(str(Path(command).absolute()))} "$@"\n')
+            target.chmod(0o700)
+        else:
+            target.symlink_to(Path(command).absolute())
     env = dict(PATH=f"{tools}:/usr/bin:/bin", TZ="UTC", LC_ALL="C", PYTHONDONTWRITEBYTECODE="1",
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0",
                GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file", GIT_NO_LAZY_FETCH="1",
