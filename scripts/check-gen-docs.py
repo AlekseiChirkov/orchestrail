@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Standalone generation and publication acceptance checks."""
+import ast
+import contextlib
 import fcntl
 import hashlib
+import io
+import runpy
+from unittest.mock import patch
 import time
 import json
 import os
@@ -85,6 +90,101 @@ Status values for finalization: `complete`.
         if code:
             self.assertIn(f"gen-docs: {code}:", result.stderr)
         return result
+
+    def embedded(self, *args):
+        script = str(self.root / GEN)
+        stream = io.BytesIO()
+        with io.TextIOWrapper(stream, encoding="utf-8") as stdout, contextlib.redirect_stdout(stdout), \
+                patch.object(sys, "argv", [script, "--root", str(self.root), *args]), \
+                patch.dict(os.environ, self.env, clear=True):
+            runpy.run_path(script, run_name="__main__")
+            stdout.flush()
+            return stream.getvalue()
+
+    def test_offline_generation_and_profile_isolation(self):
+        profiles = self.root / "profiles"
+        fragment = "profiles/p1/always-on-fragment.md"
+        self.put(fragment, "profile-only-marker\n\n")
+        self.put("harness/beta/capabilities.md", self.read(CAP) + "\nModel B costs $99.\n")
+        self.put(CAP, "\n".join(self.read(CAP).replace("name: git", "name: " + key) for key in
+                                ("git", "hooks", "sub-agents", "concurrent-sub-agents", "worktrees", "agent-messaging")))
+        accesses = []
+        def observe(method):
+            def recorded(path, *args, **kwargs):
+                if path.is_relative_to(profiles):
+                    accesses.append(path)
+                return method(path, *args, **kwargs)
+            return recorded
+        with patch("socket.socket", side_effect=AssertionError("network access")) as network, \
+                patch("subprocess.Popen", side_effect=AssertionError("process creation")) as process, \
+                patch.object(Path, "stat", observe(Path.stat)), patch.object(Path, "open", observe(Path.open)), \
+                patch.object(Path, "iterdir", observe(Path.iterdir)):
+            self.embedded("--write")
+            self.assertEqual(b"", self.embedded("--check"))
+            self.assertEqual([], accesses)
+            self.assertEqual(b"profile-only-marker\n", self.embedded("--profile", "p1"))
+            self.assertIn(self.root / fragment, accesses)
+            network.assert_not_called()
+            process.assert_not_called()
+        self.assertIn("| `hooks` | yes | unknown |", self.read("docs/harness-matrix.md"))
+        self.assertIn("Model B costs $99.", self.read("harness/beta/always-on.md"))
+        for item in json.loads(self.read(MANIFEST))["outputs"]:
+            content = self.read(item["path"])
+            self.assertNotIn("profile-only-marker", content)
+            if item["path"].startswith("docs/"):
+                self.assertNotIn("Model B costs $99.", content)
+        self.assertNotIn("profiles/", self.read(MANIFEST))
+        (self.root / fragment).unlink()
+        (self.root / fragment).symlink_to(self.root / CORE)
+        self.invoke("--profile", "p1", status=2, code="unsafe-input-path")
+
+    def test_runtime_guard_precedes_standard_library_imports(self):
+        module = ast.parse(self.read(GEN))
+        imports = []
+        for statement in module.body:
+            if isinstance(statement, ast.If):
+                self.assertEqual("runtime_guard(sys.version_info)", ast.unparse(statement.test))
+                break
+            if isinstance(statement, (ast.Import, ast.ImportFrom)):
+                imports.append(ast.unparse(statement))
+        self.assertEqual(["import sys"], imports)
+        for node in ast.walk(module):
+            if isinstance(node, ast.ImportFrom):
+                self.assertIn(node.module.partition(".")[0], sys.stdlib_module_names)
+            elif isinstance(node, ast.Import):
+                for name in node.names:
+                    self.assertIn(name.name.partition(".")[0], sys.stdlib_module_names)
+        guard = runpy.run_path(str(self.root / GEN))["runtime_guard"]
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(3, guard((3, 10)))
+            self.assertIsNone(guard((3, 11)))
+        self.assertIn("runtime-unavailable", errors.getvalue())
+
+    def test_step_order_and_directory_independence(self):
+        template = self.read(FLOW)
+        for name, step in zip("abcdef", ("5", "4b", "2.5", "4a", "2", "4")):
+            self.put(f"workflows/{name}.md", template.replace('step: "-"', f"step: {step}  "))
+        self.invoke("--write")
+        order = [row.split("|")[2].strip() for row in self.read(COMMANDS).splitlines() if row.startswith("| `/")]
+        self.assertEqual(["-", "2", "2.5", "4", "4a", "4b", "5"], order)
+        original = Path.iterdir
+        with patch.object(Path, "iterdir", lambda path: reversed(list(original(path)))):
+            self.assertEqual(b"", self.embedded("--check"))
+
+    def test_source_change_during_render(self):
+        resume = self.root / "resume"
+        self.env["ORCHESTRAIL_GEN_DOCS_TEST_RESUME"] = str(resume)
+        def edit(_):
+            self.put(CORE, "changed")
+            resume.touch()
+        with patch("time.sleep", edit), contextlib.redirect_stderr(io.StringIO()) as errors, \
+                self.assertRaises(SystemExit) as raised:
+            self.embedded("--write")
+        self.assertEqual(3, raised.exception.code)
+        self.assertIn("input-changed", errors.getvalue())
+        self.assertFalse((self.root / JOURNAL).exists())
+        self.assertFalse((self.root / MANIFEST).exists())
+        self.assertFalse((self.root / BODY).exists())
 
     def test_generation(self):
         self.invoke("--write")
@@ -201,7 +301,18 @@ Status values for finalization: `complete`.
         self.invoke("--write", "--force", status=3, code="temporary-conflict")
 
     def test_intervening_edit_stops_even_forced_publication(self):
+        self.check_intervening_edit(retire=False)
+
+    def test_intervening_edit_stops_orphan_deletion(self):
+        self.check_intervening_edit(retire=True)
+        self.assertFalse((self.root / BODY).exists())
+
+    def check_intervening_edit(self, retire):
         self.invoke("--write")
+        if retire:
+            (self.root / CAP).unlink()
+            (self.root / "harness/alpha/deploy.env").unlink()
+            (self.root / "harness/alpha/always-on-header.md").unlink()
         self.put(CORE, "change")
         resume = self.root / "resume"
         env = self.env | dict(ORCHESTRAIL_GEN_DOCS_TEST_RESUME=str(resume),
