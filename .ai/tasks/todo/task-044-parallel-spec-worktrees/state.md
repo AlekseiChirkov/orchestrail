@@ -628,11 +628,17 @@ T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | ato
   commits: 143c2b321f504f9a7781f5d74e5a62d0c564df4c, dc0ebc20216c9342a69653c5dd1b6e54268c0e62, f7835836872d988c2cba082e10b5e3904b137883, ca1c8e5a3430b75a333529bdb8589dabd03fe488, 683ade36478d5e12da6dedf8ceb47d500c190f63, d8ef5a0eb9806a6c69319e6e65c763df3c6f1032, f86287894a5c50ef15813603b5f9bbb10c969c6e, feac58ed3177a401ba25ee5011c646646414a103, 2c4ddba8d87b27132948ada6f76b373f96230472, 6b3a7a854ed98efcf407d180f85a335ba4cb9e76, 3aaf0d79c718d6e0d2938a271d34043ea061b8bf, 02f59c55eb3c56ecafd5ee5d8d9b3bc1422d6a3f, aa3708d7029625d3c6c506a2e8d7a73283ad439d
   pr: none
 
-T-11 | CodeGraph builds beside open sessions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+T-11 | CodeGraph builds beside open sessions | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: independent focused validation passed
   target_files: scripts/codegraph_cache.py, scripts/codegraph-navigation.py, scripts/check-codegraph-cache.py
   blocker: none
   notes:
+         red: two failing gate cases. Green: four focused checks. Independent review: three passed at 6a401da3. Session probes verified with owner permission.
+  branch: feat/shared-index-gate
+  base_branch: fix/worktree-lifecycle
+  base_commit: 8f219e6a1c17533b30cf27dad0e3862439fe8ee2
+  commits: d854f14bd9eba595fe7877d006d442eb89d3b850, 6a401da31f361094afaf34b0c901c951f0800773
+  pr: none
 
 T-12 | Deployment gate | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
