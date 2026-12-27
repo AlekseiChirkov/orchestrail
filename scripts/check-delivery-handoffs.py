@@ -36,6 +36,31 @@ WORKER = importlib.util.module_from_spec(WORKER_SPEC)
 WORKER_SPEC.loader.exec_module(WORKER)
 
 
+class GitIsolationTests(unittest.TestCase):
+    def test_handoff_repositories_ignore_global_hooks_and_disable_maintenance(self) -> None:
+        import os
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as directory:
+            hook = Path(directory) / "post-commit"
+            hook.write_text('#!/bin/sh\ntouch "$0.ran"\n')
+            hook.chmod(0o755)
+            config = hook.with_name("gitconfig")
+            config.write_text(f"[core]\n  hooksPath = {directory}\n[maintenance]\n  auto = true\n")
+            with patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(config)):
+                for case in (HandoffTests, RecoverySessionTests):
+                    with self.subTest(case=case.__name__):
+                        Path(str(hook) + ".ran").unlink(missing_ok=True)
+                        fixture = case()
+                        try:
+                            fixture.setUp()
+                            self.assertFalse(Path(str(hook) + ".ran").exists())
+                            self.assertEqual(fixture.git("config", "--get", "maintenance.auto"), "false")
+                            self.assertEqual(fixture.git("config", "--get", "gc.auto"), "0")
+                        finally:
+                            fixture.doCleanups()
+
+
 class HandoffTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()

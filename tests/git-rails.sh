@@ -6769,6 +6769,14 @@ class ScopeTable(ScopeFixture):
             with self.subTest(address=address):
                 self.assertEqual(self.merge_from(address, 'gh pr merge 5 --squash'), 'ask')
 
+    def test_slow_stub_still_returns_the_base_branch(self) -> None:
+        self.prepare('push-feature')
+        self.install_gh()
+        gh = self.probe / 'bin/gh'
+        gh.write_text(gh.read_text().replace('#!/bin/bash\n', '#!/bin/bash\nsleep 3.1\n'))
+        self.configure(('none',))
+        self.assertEqual(self.decide(self.event('gh pr merge 5', str(self.project)))[:2], ('allow', None))
+
     def test_hanging_base_read_asks(self) -> None:
         self.prepare('push-feature')
         self.install_gh()

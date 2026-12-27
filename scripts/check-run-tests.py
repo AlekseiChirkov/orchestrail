@@ -607,6 +607,95 @@ class DefinitionBoundaryTest(unittest.TestCase):
         self.assert_listed(fixture, "sample-suite unittest 5 1 1")
 
 
+class StandaloneCommandTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fixture = Fixture(self)
+        self.runner = self.fixture.root / "scripts/run-standalone-suites.sh"
+        if (SOURCE_ROOT / "scripts" / self.runner.name).exists():
+            shutil.copy2(SOURCE_ROOT / "scripts" / self.runner.name, self.runner)
+        self.definition = base_definition()
+
+    def invoke(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        self.fixture.write_definition(self.definition)
+        return subprocess.run([BASH, str(self.runner), *args], cwd=self.fixture.markers,
+                              env=scrubbed_environment(TMPDIR=str(self.fixture.root.parent), **env),
+                              text=True, capture_output=True, timeout=15)
+
+    def test_reports_results_and_continues_after_failures(self) -> None:
+        for name in ("hung", "missing", "failed"):
+            source = f"scripts/check-{name}.py"
+            self.definition["units"].insert(0, fixture_unit(name, "unittest", source,
+                                                           argv=["{python}", "-I", source]))
+        self.fixture.write("scripts/check-failed.py", """
+import sys
+import unittest
+
+class Example(unittest.TestCase):
+    def test_both(self):
+        self.assertTrue(sys.flags.isolated)
+        with self.subTest(i=1):
+            self.fail()
+        with self.subTest(i=2):
+            raise ValueError()
+    def test_optional(self):
+        raise unittest.SkipTest("fixture unavailable")
+
+unittest.main(verbosity=2)
+""")
+        self.fixture.write("scripts/check-hung.py", """
+import subprocess, time
+from pathlib import Path
+child = subprocess.Popen(["sleep", "30"])
+Path("../markers/pid").write_text(str(child.pid))
+time.sleep(30)
+""")
+        self.fixture.write("scripts/check-extra.sh", "")
+        result = self.invoke("--timeout", "1")
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn("check-failed.py failed failures=2 skipped=1", result.stdout)
+        self.assertIn("fixture unavailable", result.stdout)
+        self.assertIn("check-missing.py unavailable", result.stdout)
+        self.assertIn("check-hung.py timeout", result.stdout)
+        self.assertIn("check-extra.sh unregistered", result.stdout)
+        self.assertIn("check-sample.py passed failures=0 skipped=0", result.stdout)
+        self.assertEqual(self.fixture.started_units(), ["pid", "sample-suite.started"])
+        pid = int((self.fixture.markers / "pid").read_text())
+        await_stopped(self, {"child": pid}, time.monotonic() + 2, result.stdout)
+
+    def test_selected_suite_with_no_summary_and_unregistered_neighbor(self) -> None:
+        self.fixture.write("scripts/check-extra.py", "")
+        self.fixture.write("scripts/check-sample.py", "print('fixture output')\n")
+        before = checkout_status(self.fixture.root)
+        result = self.invoke("check-sample.py")
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("check-sample.py passed failures=unknown skipped=unknown", result.stdout)
+        self.assertNotIn("check-extra", result.stdout)
+        self.assertEqual(checkout_status(self.fixture.root), before)
+
+    def test_invalid_arguments_and_missing_python_start_nothing(self) -> None:
+        for bad in ("check-unknown.py", "--bad-option"):
+            result = self.invoke("check-sample.py", bad)
+            self.assertEqual(result.returncode, 2, result)
+            self.assertIn(bad, result.stderr)
+        result = self.invoke(PATH=str(self.fixture.markers))
+        self.assertEqual(result.returncode, 3, result)
+        self.assertIn("Python", result.stderr)
+        self.assertEqual(self.fixture.started_units(), [])
+
+
+class TeardownTest(unittest.TestCase):
+    def test_guard_stops_and_reports_processes_in_the_fixture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            with subprocess.Popen(["sleep", "30"], cwd=base) as process:
+                try:
+                    with self.assertRaisesRegex(AssertionError, str(process.pid)):
+                        stop_leftover_processes(self, base)
+                    self.assertEqual(process.wait(timeout=2), -signal.SIGKILL)
+                finally:
+                    process.kill()
+
+
 class CommandLineTest(unittest.TestCase):
     """The launcher, help and usage errors."""
 
