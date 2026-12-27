@@ -356,15 +356,27 @@ def store_files(root: Path, delta: tuple[Change, ...]) -> None:
     """Store the files that Finalization wrote as Git objects, so that a command can restore each of them."""
     for change in delta:
         if change.after:
-            git(root, "hash-object", "-w", "--no-filters", "--", change.path)
+            store_file(root, change.path)
+
+
+def store_file(root: Path, path: str) -> str:
+    """Store a file of the worktree as a Git object and return the identity of the stored text."""
+    return git(root, "hash-object", "-w", "--no-filters", "--", path)
 
 
 def store_first_tree(root: Path, base: str, delta: tuple[Change, ...]) -> str:
-    """Store the tree of the first closure, whose files are stored when the closure begins."""
+    """Store the tree of the first closure, and again each of its files whose Git object is missing.
+
+    The stored text is compared too, because a file can change after the comparison of the worktree.
+    """
     missing = missing_objects(root, [change.after[1] for change in delta if change.after])
-    if missing:
-        paths = ", ".join(change.path for change in delta if change.after and change.after[1] in missing)
-        raise Blocked(f"the closure began without these files as Git objects: {paths}")
+    lost = [change for change in delta if change.after and change.after[1] in missing]
+    changed = [change.path for change in lost if worktree_identity(root, change.path) != change.after]
+    if not changed:
+        changed = [change.path for change in lost if store_file(root, change.path) != change.after[1]]
+    if changed:
+        raise Blocked("these files of the closure have no Git object and are not as Finalization wrote them; "
+                      f"restore their text and mode: {', '.join(changed)}")
     return store_tree(root, base, delta)
 
 

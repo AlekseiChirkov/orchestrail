@@ -698,15 +698,29 @@ class Checkpoints:
             return "review" if unreviewed else "record", None
         if not tip and rebuilt:
             leftover = leftover_paths(root, {row["branch"]: row["tree"] for row in attempts})
-            return ("clear", leftover) if leftover else ("create", None)
+            if leftover:
+                return "clear", leftover
+            self.check_detached_commit()
+            return "create", None
         unfinished = open_paths(root, recorded_changes(intent), current["tree"], rendered=rebuilt)
         if not tip:
             return "create", None
         if git(root, "rev-parse", "--abbrev-ref", "HEAD") != current["branch"]:
+            self.check_detached_commit()
             return "switch", None
         if unfinished:
             return "write", unfinished
         return "review" if unreviewed else "commit", None
+
+    def check_detached_commit(self) -> None:
+        """Require a name for the commit of a detached checkout before `create` or `switch` leaves it."""
+        root = self.binding.root
+        if git(root, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD":
+            return
+        head = git(root, "rev-parse", "HEAD")
+        if not git(root, "for-each-ref", "--count=1", "--contains", head):
+            raise Blocked(f"no ref reaches the commit {head} of the detached checkout; keep it: run "
+                          f"`git branch <new name> {head}`")
 
     def check_first_checkout(self, accepted: str, attempt: dict[str, Any]) -> None:
         """Require the checkout at the parent of the first closure, whose files no commit holds yet.
