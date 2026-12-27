@@ -1259,6 +1259,10 @@ class InstructionMetadataTests(unittest.TestCase):
         "contract-effort-inputs", "contract-effort-records", "contract-effort-resolver", "contract-effort-recovery",
         "contract-decomposition-topology", "contract-decomposition-coverage",
         "protocol-decomposition-boundaries", "protocol-decomposition-verification",
+        "contract-dry-run", "contract-test-policy", "contract-test-method",
+        "contract-parallel", "contract-parallel-history", "contract-parallel-integration",
+        "contract-parallel-intents", "contract-parallel-plan", "contract-parallel-recovery",
+        "procedure-parallel-execution", "procedure-parallel-handoff", "procedure-runtime-qualification",
     )
     REPAIR_RULES = (
         "contract-repair", "contract-repair-loop", "contract-repair-classification",
@@ -1270,16 +1274,7 @@ class InstructionMetadataTests(unittest.TestCase):
         rules = {
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
-                *self.POST_MIGRATION_RULES, *self.REPAIR_RULES, "contract-dry-run",
-                "contract-parallel-history",
-                "contract-parallel-integration",
-                "contract-parallel-intents",
-                "contract-parallel-plan",
-                "contract-parallel-recovery",
-                "contract-parallel",
-                "procedure-parallel-execution",
-                "procedure-parallel-handoff",
-                "procedure-runtime-qualification", "contract-test-policy", "contract-test-method",
+                *self.POST_MIGRATION_RULES, *self.REPAIR_RULES,
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
