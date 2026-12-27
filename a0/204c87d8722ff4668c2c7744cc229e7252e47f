@@ -1,0 +1,19 @@
+scripts/check-gen-docs.py
+  s_f408a5d0ce1628::t_407aa9edbc3818 3-4,7-9,94-188,304-310,312-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a0204c87d8722ff4668c2c7744cc229e7252e47f",
+  "prompts": {},
+  "sessions": {
+    "s_f408a5d0ce1628": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b78d-21f8-7e43-9b8e-47d25bb52b79",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
