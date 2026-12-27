@@ -951,7 +951,8 @@ class InstructionMetadataTests(unittest.TestCase):
         for name in legacy_rules:
             self.write(f"rules/{name}.md", RULE)
         for name in (*ALWAYS_LOADED_RULES, "contract-phases", CODEGRAPH_RULE):
-            self.write(f"rules/{name}.md", RULE)
+            heading = "\n## Finalization Git ownership\n" if name == "contract-git-flow" else ""
+            self.write(f"rules/{name}.md", RULE + heading)
         self.write("rules/bootstrap-finalization.md", sized_bootstrap(100))
         for name in ("atomic-execution-tests", "atomic-execution-implement", "finalization", "phase-finalize"):
             self.write(f"workflows/{name}.md", workflow('"-"', name=name))
@@ -971,6 +972,14 @@ class InstructionMetadataTests(unittest.TestCase):
                     framed = heading + RECEIPT_HISTORY_FRAME.encode("utf-8")
                     self.assertEqual(declaration.count(framed), 1, relative)
                     original_declaration = declaration.replace(framed, heading, 1)
+                    # Verify the revised coverage statement before restoring the pinned wording.
+                    coverage = (b"This release supports native Stop and SubagentStop. Isolated payload, correlation,\n"
+                                b"ownership and recovery fixtures establish no live workflow coverage.\n")
+                    prior = (b"The native Stop and SubagentStop mechanism is supported by this release. Isolated\n"
+                             b"native payload, correlation, ownership lifecycle and recovery fixtures provide\n"
+                             b"verification evidence; they do not demonstrate every workflow step in a live session.\n")
+                    self.assertEqual(original_declaration.count(coverage), 1, relative)
+                    original_declaration = original_declaration.replace(coverage, prior, 1)
                     # The git-rails record gained one capture-wrapper line after the prefix was pinned.
                     wrapper = [line for line in original_declaration.splitlines(keepends=True)
                                if line.startswith(b"capture-wrapper: ")]
