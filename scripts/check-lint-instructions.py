@@ -2560,7 +2560,8 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             navigation_scripts = (
                 "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
                 "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
-                "scripts/delivery_state.py", "scripts/finalization_support.py",
+                "scripts/delivery_locks.py", "scripts/delivery_state.py", "scripts/delivery_workspace.py",
+                "scripts/finalization_support.py",
             )
             navigation_sources = (*navigation_scripts, f"rules/{CODEGRAPH_RULE}.md")
             for relative in ("scripts/deploy-skills.py", "scripts/retired-workflows.txt", *navigation_scripts):
@@ -2924,7 +2925,7 @@ class MigrationEvidenceContract(unittest.TestCase):
 
     def test_migrated_sections_name_current_readers_and_evidence(self) -> None:
         self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),
-                         "1bd28cb79501c71929193b200484bd267edc464a16a0c2ea11b398a73ff92489")
+                         "90f677a17e5c02fdbf06afe144c495c34ab92788754f139c962eb04cf51b8df8")
         rows = self.table("", 8)
         readers = self.table("## Rule consumers", 2)
         targets = {row[3] for row in rows}

@@ -6879,6 +6879,208 @@ class ScopeEntrypoint(EntrypointFixture):
 
 CLASSES = (*CLASSES, ScopeEntrypoint)
 
+
+# A worktree has its own directory of restack journals, named by the SHA-256 of its physical
+# path. The hook reads it only for commands in that worktree, together with the journals that
+# lie directly in the shared directory.
+ALLOWED = ('allow', None, None, None)
+
+
+def replay_asks(failure: str) -> tuple[str, str, str, str]:
+    return 'ask', OUTSIDE_RESTACK, 'R26', failure
+
+
+def lease_asks(failure: str) -> tuple[str, str, str, str]:
+    return 'ask', LEASE, 'R18', failure
+
+
+class WorktreeJournals(EntrypointChecks, RestackFixture):
+    """Decisions through the hook in the main and in two linked worktrees of one repository."""
+
+    def location(self, key: str) -> str:
+        extra = {'second': self.project / '.worktrees/second', 'alias': self.world / 'alias'}
+        return str(extra[key]) if key in extra else super().location(key)
+
+    def add_worktrees(self) -> None:
+        for key in ('wt', 'second'):
+            self.git(self.project, 'worktree', 'add', '-q', '-b', 'side-' + key, self.location(key), 'main')
+
+    def setup_worktree_journals(self) -> None:
+        self.prepare('restack')
+        self.add_worktrees()
+
+    def setup_worktree_journals_replayed(self) -> None:
+        self.prepare('restack-replayed')
+        self.add_worktrees()
+
+    def scope(self, key: str) -> Path:
+        return self.journal_root / hashlib.sha256(self.location(key).encode()).hexdigest()
+
+    def store(self, directory: Path, task: str = 'task one', **fields: Any) -> Path:
+        """Write the prepared journal for a task into one of the journal directories."""
+        data = {**self.journals[0][1], 'task_path': str(self.world / task), **fields}
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / journal_name(data['task_path'])
+        path.write_text(json.dumps(data))
+        return path
+
+    def expect(self, command: str, **places: object) -> None:
+        for key, expected in places.items():
+            with self.subTest(command=command, worktree=key):
+                self.assertEqual(self.outcome(command.format(**self.shas), key), expected)
+
+    def test_replay_with_a_scoped_journal_is_allowed_only_in_its_worktree(self) -> None:
+        for owner, others in (('wt', ('project', 'second')), ('project', ('wt', 'second'))):
+            with self.subTest(owner=owner):
+                self.prepare('worktree-journals')
+                self.store(self.scope(owner))
+                self.expect(ONTO_A, **{owner: ALLOWED})
+                self.expect(ONTO_A, **{key: replay_asks('journal-missing') for key in others})
+
+    def test_lease_push_with_a_scoped_journal_is_allowed_only_in_its_worktree(self) -> None:
+        self.prepare('worktree-journals-replayed')
+        self.store(self.scope('wt'))
+        self.expect(PUSH_A, wt=ALLOWED, project=lease_asks('journal-missing'), second=lease_asks('journal-missing'))
+
+    def test_continuing_a_rebase_needs_a_journal_of_the_worktree_that_runs_it(self) -> None:
+        self.prepare('worktree-journals')
+        self.git(self.project, 'switch', '-q', 'feat/a')
+        self.commit_file(self.project, 'm.txt', 'conflict\n')
+        self.git(self.project, 'switch', '-q', 'main')
+        subprocess.run([REAL_GIT, 'rebase', '--onto', self.shas['target'], self.shas['a_base'], 'feat/a'],
+                       cwd=self.location('wt'), env=self.git_environ, check=False, capture_output=True)
+        self.assertTrue((self.project / '.git/worktrees/wt/rebase-merge/head-name').is_file(),
+                        'fixture rebase must stop')
+        foreign = self.store(self.scope('second'))
+        self.expect('git rebase --continue', wt=replay_asks('journal-missing'))
+        foreign.unlink()
+        self.store(self.scope('wt'))
+        self.expect('git rebase --continue', wt=ALLOWED)
+
+    def test_scope_follows_the_directory_of_the_command(self) -> None:
+        self.prepare('worktree-journals')
+        self.store(self.scope('wt'))
+        self.expect('git -C wt rebase --onto {target} {a_base} feat/a', project=ALLOWED)
+        self.expect('git -C .. rebase --onto {target} {a_base} feat/a', wt=replay_asks('journal-missing'))
+
+    def test_scope_uses_the_physical_path_of_the_worktree(self) -> None:
+        self.prepare('worktree-journals')
+        Path(self.location('alias')).symlink_to(self.location('wt'), target_is_directory=True)
+        alias = self.store(self.scope('alias'))
+        self.expect(ONTO_A, wt=replay_asks('journal-missing'))
+        alias.unlink()
+        self.store(self.scope('wt'))
+        command = 'git -C ' + shlex.quote(self.location('alias')) + ONTO_A[len('git'):]
+        self.expect(command, project=ALLOWED)
+
+    def damage(self, kind: str, directory: Path) -> None:
+        """Leave one unusable journal, or an unusable directory, where journals are read."""
+        path = self.store(directory, 'task damaged')
+        if kind == 'invalid json':
+            path.write_text('{')
+        elif kind == 'over the size limit':
+            path.write_bytes(path.read_bytes().ljust(JOURNAL_LIMIT + 1))
+        elif kind == 'name of another task':
+            path.rename(directory / journal_name(str(self.world / 'task other')))
+        elif kind == 'directory entry':
+            path.unlink()
+            path.mkdir()
+        elif kind == 'symbolic link':
+            path.rename(self.world / 'moved')
+            path.symlink_to(self.world / 'moved')
+        else:
+            directory.rename(self.world / 'moved')
+            if kind == 'linked directory':
+                directory.symlink_to(self.world / 'moved', target_is_directory=True)
+            else:
+                directory.write_text('not a directory')
+
+    def test_damaged_scoped_journal_affects_only_its_worktree(self) -> None:
+        for kind, failure in (('invalid json', 'journal-invalid-json'), ('name of another task', 'journal-name'),
+                              ('over the size limit', 'journal-unreadable'),
+                              ('directory entry', 'journal-unreadable'), ('symbolic link', 'journal-unreadable'),
+                              ('linked directory', 'journal-unreadable'), ('file', 'journal-unreadable')):
+            with self.subTest(damage=kind):
+                self.prepare('worktree-journals')
+                self.damage(kind, self.scope('wt'))
+                self.expect(ONTO_A, project=replay_asks('journal-missing'), wt=replay_asks(failure))
+                self.store(self.journal_root)
+                self.expect(ONTO_A, project=ALLOWED, second=ALLOWED, wt=replay_asks(failure))
+
+    def test_damaged_shared_journal_still_stops_every_worktree(self) -> None:
+        self.prepare('worktree-journals')
+        self.store(self.scope('wt'))
+        self.damage('invalid json', self.journal_root)
+        stopped = replay_asks('journal-invalid-json')
+        self.expect(ONTO_A, project=stopped, second=stopped, wt=stopped)
+
+    def test_journals_of_both_locations_count_together(self) -> None:
+        for task in ('task one', 'task two'):
+            with self.subTest(scoped=task):
+                self.prepare('worktree-journals')
+                self.store(self.journal_root)
+                self.expect(ONTO_A, wt=ALLOWED)
+                self.store(self.scope('wt'), task)
+                self.expect(ONTO_A, project=ALLOWED, second=ALLOWED, wt=replay_asks('journal-ambiguous'))
+
+    def test_lease_push_counts_journals_of_both_locations(self) -> None:
+        self.prepare('worktree-journals-replayed')
+        self.store(self.journal_root)
+        self.store(self.scope('wt'), 'task two')
+        self.expect(PUSH_A, project=ALLOWED, wt=lease_asks('journal-ambiguous'))
+
+    def test_two_matching_journals_in_one_scope_are_ambiguous(self) -> None:
+        self.prepare('worktree-journals')
+        self.store(self.scope('wt'))
+        self.store(self.scope('wt'), 'task two')
+        self.expect(ONTO_A, wt=replay_asks('journal-ambiguous'))
+
+    def test_journals_that_do_not_match_leave_the_other_location_in_force(self) -> None:
+        foreign = {'repository_common_dir': str(self.outside / '.git')}
+        for valid, other in ((self.scope('wt'), self.journal_root), (self.journal_root, self.scope('wt'))):
+            with self.subTest(valid=valid.name):
+                self.prepare('worktree-journals')
+                self.store(valid)
+                self.store(other, 'task foreign', **foreign)
+                self.expect(ONTO_A, wt=ALLOWED)
+
+    def test_many_scoped_journals_do_not_hide_the_matching_one(self) -> None:
+        self.prepare('worktree-journals')
+        self.store(self.journal_root)
+        for key in ('wt', 'second'):
+            for number in range(70):
+                self.store(self.scope(key), f'task {number}', repository_common_dir=str(self.outside / '.git'))
+        self.expect(ONTO_A, project=ALLOWED, second=ALLOWED, wt=ALLOWED)
+        self.store(self.scope('wt'), 'task two')
+        self.expect(ONTO_A, project=ALLOWED, second=ALLOWED, wt=replay_asks('journal-ambiguous'))
+
+    def test_shared_journal_is_continued_from_a_linked_worktree(self) -> None:
+        self.prepare('worktree-journals')
+        path = self.store(self.journal_root)
+        self.expect(ONTO_A, wt=ALLOWED)
+        worktree = Path(self.location('wt'))
+        self.git(worktree, 'rebase', '-q', '--onto', self.shas['target'], self.shas['a_base'], 'feat/a')
+        data = json.loads(path.read_text())
+        data['branches']['feat/a']['replayed_tip'] = self.tip_in(worktree, 'feat/a')
+        data['publication_authorized'] = True
+        path.write_text(json.dumps(data))
+        self.expect(PUSH_A, wt=ALLOWED)
+        self.expect('git rebase --onto ' + data['branches']['feat/a']['replayed_tip'] + ' {b_base} feat/b', wt=ALLOWED)
+
+    def test_scoped_journal_of_a_removed_worktree_serves_only_the_same_path(self) -> None:
+        self.prepare('worktree-journals')
+        self.store(self.scope('wt'))
+        self.git(self.project, 'worktree', 'remove', 'wt')
+        missing = replay_asks('journal-missing')
+        self.expect(ONTO_A, project=missing, second=missing)
+        self.git(self.project, 'worktree', 'add', '-q', 'wt', 'side-wt')
+        self.expect(ONTO_A, project=missing, second=missing, wt=ALLOWED)
+        self.git(self.project, 'branch', '-f', 'feat/a', 'main')
+        self.expect(ONTO_A, wt=replay_asks('branch-tip'))
+
+
+CLASSES = (*CLASSES, WorktreeJournals)
+
 def selected_suite() -> unittest.TestSuite:
     suite = unittest.TestSuite()
     sample = hook_sample()

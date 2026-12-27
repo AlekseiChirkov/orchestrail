@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import json
 import os
@@ -15,10 +14,12 @@ import subprocess
 import tempfile
 from typing import Any, Iterable, Self
 
+from delivery_locks import GATE_DIRECTORY, Blocked, SessionLocks, exclusive_gate, same_specification
 from finalization_support import Refusal, field, safe_path, text
 
 
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
+STARTING_STAGES = ("draft", "development")
 RECORD_LIMIT = 4 * 1024 * 1024
 REASON_LIMIT = 1000
 RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -30,19 +31,18 @@ ORIGIN = re.compile(
 )
 
 
-class Blocked(Exception):
-    """A required identity, authority, or postcondition is unavailable."""
-
-
-def git_bytes(root: Path, *arguments: str) -> bytes:
-    """Read Git state without inherited Git overrides or a configured fsmonitor."""
+def git_bytes(root: Path, *arguments: str, timeout: float = 15, data: bytes | None = None,
+              index: Path | None = None) -> bytes:
+    """Read Git state without inherited Git overrides or a configured fsmonitor. A private index is optional."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment.update({"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    if index is not None:
+        environment["GIT_INDEX_FILE"] = str(index)
     try:
         result = subprocess.run(
             ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(root),
              "-c", "core.fsmonitor=false", *arguments],
-            env=environment, capture_output=True, check=False, timeout=15,
+            env=environment, input=data, capture_output=True, check=False, timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Blocked(f"Git read unavailable ({arguments[0]})") from error
@@ -81,6 +81,23 @@ def spec_selector(root: Path, value: str | Path) -> Path:
     raise Blocked("spec selector is outside the physical project")
 
 
+def check_spelling(root: Path, path: Path) -> None:
+    """Refuse a path that names an existing entry in other letters than its directory does.
+
+    Some volumes open a file under several spellings, and each spelling would get its own record.
+    Only new names are checked; a path that a record already holds stays valid. A missing entry
+    has no spelling to compare.
+    """
+    parent = root
+    for part in path.relative_to(root).parts:
+        entry = parent / part
+        if not os.path.lexists(entry):
+            return
+        if part not in os.listdir(parent):
+            raise Blocked(f"the spelling of {path.relative_to(root)} differs from the directory entry for {part}")
+        parent = entry
+
+
 def specification(root: Path, value: str | Path) -> tuple[Path, str]:
     path = spec_selector(root, value)
     try:
@@ -92,6 +109,20 @@ def specification(root: Path, value: str | Path) -> tuple[Path, str]:
             or path.suffix != ".md" or not path.is_file()):
         raise Blocked("spec must be a physical Markdown file under .ai/specs")
     return path, relative.as_posix()
+
+
+def session_spec(root: Path, value: str) -> str:
+    """Return the repository path that a writer names as its specification or task.
+
+    The file may not exist yet, so only its location and spelling are checked.
+    """
+    path = spec_selector(root, value)
+    relative = path.relative_to(root)
+    if (len(relative.parts) < 3 or relative.parts[:2] not in {(".ai", "specs"), (".ai", "tasks")}
+            or path.resolve() != path):
+        raise Blocked("--spec must name a physical path under .ai/specs or .ai/tasks")
+    check_spelling(root, path)
+    return relative.as_posix()
 
 
 def check_spec(path: Path) -> None:
@@ -225,19 +256,14 @@ def repository(work: Path, origin: str) -> tuple[Path, Path, str]:
 
 
 def upstream_tip(root: Path, base: str) -> str:
+    """Return the fetched tip of the target. The local branch of that name plays no part."""
     if not base or base.startswith("-") or git(root, "check-ref-format", "--branch", base) != base:
         raise Blocked("invalid target branch")
     remote_ref = f"refs/remotes/origin/{base}"
     try:
-        upstream = git(
-            root, "for-each-ref", "--format=%(upstream)", f"refs/heads/{base}",
-        )
-        tip = git(root, "show-ref", "--verify", "--hash", remote_ref)
+        return git(root, "show-ref", "--verify", "--hash", remote_ref)
     except Blocked as error:
         raise Blocked("target upstream is missing") from error
-    if upstream != remote_ref:
-        raise Blocked("target upstream must be the selected origin branch")
-    return tip
 
 
 def bind(
@@ -252,8 +278,7 @@ def bind(
     check_spec(path)
     check_fresh_task(root, path)
     tip = upstream_tip(root, base)
-    if (not OID.fullmatch(authoritative_tip) or tip != authoritative_tip
-            or git(root, "show-ref", "--verify", "--hash", f"refs/heads/{base}") != tip):
+    if not OID.fullmatch(authoritative_tip) or tip != authoritative_tip:
         raise Blocked("target tip does not match authoritative origin")
     try:
         git(root, "symbolic-ref", "--quiet", "HEAD")
@@ -272,7 +297,12 @@ def bind(
             raise Blocked("invalid starting spec index entry")
     if repository_id is not None and (type(repository_id) is not int or repository_id <= 0):
         raise Blocked("authoritative repository ID is invalid")
-    return Binding(root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id, run)
+    binding = Binding(
+        root, common_dir, configured_origin, relative, base, tip, file_digest(path), blob, repository_id, run)
+    # The lease repeats this check under its locks before it creates a record.
+    if not (common_dir / GATE_DIRECTORY / f"{binding.key}.json").exists():
+        check_spelling(root, path)
+    return binding
 
 
 def reviewed_draft(binding: Binding, digest: str) -> tuple[str, ...]:
@@ -348,6 +378,32 @@ def verify_child_write(
             raise Blocked(f"foreign tracked path during interruption: {name}")
 
 
+def sync_directory(path: Path) -> None:
+    """Store the names in a directory durably."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def replace_durably(path: Path, data: bytes, mode: int = 0o600) -> None:
+    """Replace a file atomically, so a reader finds the old or the new content."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+            stream.flush()
+            os.fchmod(stream.fileno(), mode)
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        sync_directory(path.parent)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def load_record(path: Path) -> dict[str, Any]:
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -411,36 +467,50 @@ def check_abandonment(record: dict[str, Any]) -> None:
     check_evidence(value["evidence"])
 
 
+def load_filed_record(path: Path) -> dict[str, Any]:
+    """Load a record and require the file name that its identity gives."""
+    record = load_record(path)
+    try:
+        key = hashlib.sha256(
+            json.dumps(record["identity"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    except (TypeError, ValueError) as error:
+        raise Blocked(f"invalid delivery record: {path.name}") from error
+    if path.name != f"{key}.json":
+        raise Blocked(f"delivery record identity differs from its filename: {path.name}")
+    return record
+
+
+def is_unresolved(record: dict[str, Any]) -> bool:
+    return "abandonment" not in record and (
+        record["intent"] is not None or bool(record.get("pending_provider_effects")))
+
+
+def blocker_entry(path: Path, record: dict[str, Any]) -> dict[str, Any]:
+    identity, intent = record["identity"], record["intent"]
+    effects = record.get("pending_provider_effects") or {}
+    return {
+        "identity": {name: identity.get(name) for name in ("spec", "base", "origin", "repository_id")},
+        "stage": record["stage"],
+        "intent": None if intent is None else {
+            "operation": intent.get("operation") if isinstance(intent, dict) else None},
+        "pending_provider_effects": sorted(effects) if isinstance(effects, dict) else [],
+        "digest": file_digest(path),
+        "record": path.name,
+    }
+
+
+def blocker_order(row: dict[str, Any]) -> tuple[str, ...]:
+    return (*(str(row["identity"][name]) for name in ("spec", "base", "origin")), row["record"])
+
+
 def unresolved_deliveries(common_dir: Path) -> list[dict[str, Any]]:
     """List every record with an intent or pending provider effect, without any write."""
-    directory = common_dir / "orchestrail-delivery"
     entries = []
-    for path in directory.glob("*.json") if directory.is_dir() else ():
-        record = load_record(path)
-        identity = record["identity"]
-        try:
-            key = hashlib.sha256(
-                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        except (TypeError, ValueError) as error:
-            raise Blocked(f"invalid delivery record: {path.name}") from error
-        if path.name != f"{key}.json":
-            raise Blocked(f"delivery record identity differs from its filename: {path.name}")
-        effects = record.get("pending_provider_effects") or {}
-        intent = record["intent"]
-        if "abandonment" in record or intent is None and not effects:
-            continue
-        entries.append({
-            "identity": {name: identity.get(name) for name in ("spec", "base", "origin", "repository_id")},
-            "stage": record["stage"],
-            "intent": None if intent is None else {
-                "operation": intent.get("operation") if isinstance(intent, dict) else None},
-            "pending_provider_effects": sorted(effects) if isinstance(effects, dict) else [],
-            "digest": file_digest(path),
-            "record": path.name,
-        })
-    return sorted(entries, key=lambda row: (
-        str(row["identity"]["spec"]), str(row["identity"]["base"]),
-        str(row["identity"]["origin"]), row["record"]))
+    for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
+        record = load_filed_record(path)
+        if is_unresolved(record):
+            entries.append(blocker_entry(path, record))
+    return sorted(entries, key=blocker_order)
 
 
 def describe_blocker(entry: dict[str, Any]) -> str:
@@ -450,9 +520,167 @@ def describe_blocker(entry: dict[str, Any]) -> str:
             f"pending provider effects {len(entry['pending_provider_effects'])})")
 
 
-def first_blocker(common_dir: Path, exclude: str | None = None) -> str:
-    rows = [row for row in unresolved_deliveries(common_dir) if row["record"] != exclude]
+def first_blocker(common_dir: Path) -> str:
+    rows = unresolved_deliveries(common_dir)
     return f": {describe_blocker(rows[0])}" if rows else ""
+
+
+@dataclass(frozen=True)
+class Work:
+    """What a session or a publication request is about to touch."""
+
+    operation: str
+    root: Path
+    spec: str | None = None
+    key: str | None = None
+    origin: str | None = None
+    base: str | None = None
+    number: int | None = None
+    branch: str | None = None
+
+
+# A writer has no record of its own, a start creates one, and a resume continues one.
+SESSION_OPERATIONS = ("write", "start", "resume")
+# A publication names a pull request or a branch, and a merge also changes its base.
+PUBLICATION_OPERATIONS = ("publish", "merge")
+
+
+def checkout_name(root: Path, common_dir: Path) -> str:
+    """Return the Git directory of a checkout below the common directory, which a move does not change."""
+    return Path(git(root, "rev-parse", "--absolute-git-dir")).resolve().relative_to(common_dir).as_posix()
+
+
+def same_checkout(root: Path, common_dir: Path, path: Path, record: dict[str, Any]) -> bool:
+    """Compare checkouts by directory, and follow one that provably moved to another path."""
+    recorded = record.get("root")
+    if not isinstance(recorded, str) or recorded == str(root):
+        return True
+    try:
+        if os.path.samefile(root, recorded):
+            return True
+        present = True
+    except OSError:
+        present = False
+    name, own, written = record.get("checkout"), checkout_name(root, common_dir), path.stat().st_mtime
+    if own == ".":
+        return name == own
+    entry = common_dir / own
+    try:
+        # Git writes this file once, and it can give the name of a removed worktree to a newer one.
+        if (entry / "commondir").stat().st_mtime > written:
+            return False
+        if isinstance(name, str):
+            return name == own
+        known = entry / os.fsdecode((entry / "gitdir").read_bytes()).strip()
+        moved = (entry / "gitdir").stat().st_mtime > written
+    except OSError:
+        return False
+    # An earlier record holds only a path. Git still knows it after a move by hand. After a move or repair
+    # by Git the worktree keeps the name of its first directory, and Git wrote its path after the record.
+    return not present and (Path(os.path.normpath(known)).parent == Path(recorded) or moved and re.fullmatch(
+        re.escape(re.sub(r"[^\w.]", "-", Path(recorded).name)) + r"\d*", entry.name) is not None)
+
+
+def touches_specification(work: Work, record: dict[str, Any]) -> bool:
+    recorded = record.get("root")
+    other_root = Path(recorded) if isinstance(recorded, str) else work.root
+    names = (record["identity"].get("spec"), record.get("spec_current"))
+    return work.spec is not None and any(
+        same_specification(work.root, work.spec, other_root, name) for name in names if isinstance(name, str))
+
+
+def closure_branches(record: dict[str, Any]) -> set[str]:
+    """Return the branches of all closures of an open delivery, also those that do not exist yet."""
+    intent, attempts = record.get("intent"), record.get("closure_attempts")
+    if not isinstance(intent, dict):
+        return set()
+    rows = [intent.get("publication"), *(attempts if isinstance(attempts, list) else [])]
+    return {row["branch"] for row in rows if isinstance(row, dict) and isinstance(row.get("branch"), str)}
+
+
+def reserved_branches(common_dir: Path, own_key: str) -> set[str]:
+    """Return the closure branches of the other open deliveries. An unreadable record names none."""
+    branches: set[str] = set()
+    for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
+        try:
+            record = load_filed_record(path)
+        except Blocked:
+            continue
+        if path.name != f"{own_key}.json" and "abandonment" not in record:
+            branches |= closure_branches(record)
+    return branches
+
+
+def touches_publication(work: Work, record: dict[str, Any]) -> bool:
+    """Compare a request with the pending effects and the closure branches of another delivery."""
+    effects = record.get("pending_provider_effects") or {}
+    identity = record["identity"]
+    if identity.get("origin") != work.origin:
+        return False
+    if work.branch in closure_branches(record):
+        return True
+    if not effects:
+        return False
+    if not isinstance(effects, dict) or not all(isinstance(effect, dict) for effect in effects.values()):
+        return True
+    return any(
+        work.number is not None and effect.get("number") == work.number
+        or work.branch is not None and effect.get("branch") == work.branch
+        or work.operation == "merge" and effect.get("action") != "retarget" and identity.get("base") == work.base
+        for effect in effects.values())
+
+
+def overlap(common_dir: Path, work: Work) -> str | None:
+    """Name the record of another delivery that stops this work, or return None.
+
+    An unresolved delivery stops sessions for its specification and in its checkout, requests for
+    the pull request or branch of its pending effect or for a branch of its closures, and
+    merges into the base of its pending merge. A specification belongs to one delivery, so any
+    other record of it stops a delivery.
+    An unreadable record can hide each of these, so it stops new deliveries and merges.
+    A recovery session does not ask: it only opens the record that it names.
+    """
+    if work.operation not in SESSION_OPERATIONS + PUBLICATION_OPERATIONS:
+        raise ValueError("unknown operation")
+    unreadable, blockers, claimed = [], [], False
+    for path in (common_dir / GATE_DIRECTORY).glob("*.json"):
+        try:
+            record = load_filed_record(path)
+        except Blocked as error:
+            unreadable.append(str(error))
+            continue
+        if path.name == f"{work.key}.json" or "abandonment" in record:
+            continue
+        if work.operation in PUBLICATION_OPERATIONS:
+            stops = touches_publication(work, record)
+        else:
+            same = touches_specification(work, record)
+            stops = is_unresolved(record) and (same or same_checkout(work.root, common_dir, path, record))
+            claimed = claimed or same and work.operation != "write"
+        if stops:
+            blockers.append(blocker_entry(path, record))
+    if unreadable and work.operation in ("start", "merge"):
+        return min(unreadable)
+    if blockers:
+        return f"another delivery has an unresolved operation: {describe_blocker(min(blockers, key=blocker_order))}"
+    return "spec already belongs to a delivery with a different target or origin" if claimed else None
+
+
+def refuse_overlap(common_dir: Path, work: Work) -> None:
+    reason = overlap(common_dir, work)
+    if reason is not None:
+        raise Blocked(reason)
+
+
+def check_starting_tip(binding: Binding, live_tip: str) -> None:
+    """Admit a target that advanced from the recorded starting tip and no other movement."""
+    if live_tip == binding.starting_tip:
+        return
+    try:
+        git(binding.root, "merge-base", "--is-ancestor", binding.starting_tip, live_tip)
+    except Blocked as error:
+        raise Blocked(f"live target {live_tip} is not a proven descendant of the starting target generation "
+                      f"{binding.starting_tip}") from error
 
 
 def interrupted_spec_archive(root: Path, value: dict[str, Any]) -> str | None:
@@ -494,8 +722,13 @@ def lookup_delivery(
         raise Blocked("target tip does not match authoritative origin")
     relative = spec_selector(root, selected).relative_to(root).as_posix()
     candidates = []
+    unreadable = []
     for path in (common_dir / "orchestrail-delivery").glob("*.json"):
-        value = load_record(path)
+        try:
+            value = load_record(path)
+        except Blocked as error:
+            unreadable.append(str(error))
+            continue
         identity = value.get("identity")
         if not isinstance(identity, dict):
             raise Blocked("invalid persisted delivery identity")
@@ -515,15 +748,18 @@ def lookup_delivery(
         raise Blocked("the delivery for this spec was abandoned and cannot be resumed")
     candidates = live
     if len(candidates) != 1:
-        raise Blocked("no unique delivery binding for the requested spec")
+        detail = f"; {min(unreadable)}" if unreadable else ""
+        raise Blocked(f"no unique delivery binding for the requested spec{detail}")
     path, value, current_path = candidates[0]
     identity = value["identity"]
     if identity.get("base") != base or identity.get("origin") != configured_origin:
         raise Blocked("delivery binding has a different target or origin")
     if identity.get("repository_id") != repository_id:
         raise Blocked("delivery binding has a different authoritative repository ID")
-    current, _ = specification(root, current_path)
-    check_spec(current)
+    if value["stage"] != "closure" or len(value.get("closure_attempts", [])) < 2:
+        current, _ = specification(root, current_path)
+        check_spec(current)
+    # Otherwise the files are in the first closure commit, and the branch of a later closure may lack them.
     binding = Binding(
         root, common_dir, configured_origin, identity["spec"], base,
         value["starting_tip"], value["original_digest"], value["original_blob"], repository_id,
@@ -539,7 +775,11 @@ def resume(
     *, repository_id: int | None = None,
 ) -> Binding:
     binding, value = lookup_delivery(work, selected, base, origin, authoritative_tip, repository_id=repository_id)
-    if value.get("testing_policy") is not None and not value.get("pending_provider_effects"):
+    if value["stage"] in STARTING_STAGES:
+        check_starting_tip(binding, authoritative_tip)
+    # A confirmed merge is checked under the policy that the delivery accepted, not that of a newer base.
+    if (value.get("testing_policy") is not None and not value.get("pending_provider_effects")
+            and "merged" not in (value["intent"] or {})):
         from testing_policy import verify
         verify(binding, value, authoritative_tip)
     return binding
@@ -642,31 +882,14 @@ def check_authorization(record: dict[str, Any], key: str, action: str, value: An
 
 
 class WriterLease:
-    """Hold the shared exclusion lock for workflow mutations."""
+    """Hold the compatibility gate exclusively, as earlier session versions do."""
 
     def __init__(self, common_dir: Path) -> None:
-        self.directory = common_dir / "orchestrail-delivery"
+        self.directory = common_dir / GATE_DIRECTORY
         self.descriptor: int | None = None
 
     def __enter__(self) -> Self:
-        self.directory.mkdir(mode=0o700, exist_ok=True)
-        directory_info = self.directory.lstat()
-        if (not stat.S_ISDIR(directory_info.st_mode) or directory_info.st_mode & 0o077
-                or directory_info.st_uid != os.getuid()):
-            raise Blocked("delivery record directory is not private")
-        descriptor = os.open(self.directory / "lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | os.O_NONBLOCK, 0o600)
-        try:
-            lock = os.fstat(descriptor)
-            if not stat.S_ISREG(lock.st_mode) or lock.st_mode & 0o077 or lock.st_uid != os.getuid():
-                raise Blocked("delivery lock is not a private regular file")
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise Blocked("delivery already active in the Git common directory") from error
-        except BaseException:
-            os.close(descriptor)
-            raise
-        self.descriptor = descriptor
+        self.descriptor = exclusive_gate(self.directory.parent)
         return self
 
     def __exit__(self, *unused: object) -> None:
@@ -676,19 +899,59 @@ class WriterLease:
 
     def require_resolved(self) -> None:
         for path in self.directory.glob("*.json"):
-            record = load_record(path)
-            if "abandonment" in record:
-                continue
-            if record['intent'] is not None or record.get('pending_provider_effects'):
+            if is_unresolved(load_record(path)):
                 raise Blocked("delivery has an unresolved operation in the Git common directory"
                               + first_blocker(self.directory.parent))
 
 
-class Lease(WriterLease):
-    """Persist exact stage intents while holding the shared writer lease."""
+class SessionLease(WriterLease):
+    """Hold the locks of one session: the shared gate, its worktree and its specification."""
+
+    def __init__(self, root: Path, common_dir: Path, spec: str | None = None) -> None:
+        super().__init__(common_dir)
+        self.root = root
+        self.spec = spec
+        self.locks = SessionLocks([(root, common_dir)], spec=spec)
+
+    def __enter__(self) -> Self:
+        self.locks.__enter__()
+        from delivery_workspace import refuse_unfinished
+        try:
+            for root, common_dir in self.locks.checkouts:
+                refuse_unfinished(common_dir, root)
+        except BaseException:
+            self.locks.release()
+            raise
+        self.descriptor = self.locks.gate
+        return self
+
+    def __exit__(self, *unused: object) -> None:
+        self.descriptor = None
+        self.locks.release()
+
+    def require_resolved(self) -> None:
+        refuse_overlap(self.directory.parent, Work("write", self.root, self.spec))
+
+
+class ProjectLease(SessionLease):
+    """Hold the session locks of every participating repository below a project root."""
+
+    def __init__(self, project: Path, checkouts: list[tuple[Path, Path]], spec: str | None = None) -> None:
+        self.locks = SessionLocks(checkouts, spec=spec, project=project)
+        WriterLease.__init__(self, self.locks.checkouts[0][1])
+        self.root = project
+        self.spec = spec
+
+    def require_resolved(self) -> None:
+        for root, common_dir in self.locks.checkouts:
+            refuse_overlap(common_dir, Work("write", root))
+
+
+class Lease(SessionLease):
+    """Persist exact stage intents while holding the locks of the delivery."""
 
     def __init__(self, binding: Binding, *, allow_abandoned: bool = False) -> None:
-        super().__init__(binding.common_dir)
+        super().__init__(binding.root, binding.common_dir, binding.spec)
         self.binding = binding
         self.allow_abandoned = allow_abandoned
         self.path = self.directory / f"{binding.key}.json"
@@ -696,21 +959,17 @@ class Lease(WriterLease):
     def __enter__(self) -> Self:
         super().__enter__()
         try:
-            for path in self.directory.glob("*.json"):
-                if path == self.path:
-                    continue
-                record = load_record(path)
-                if "abandonment" in record:
-                    continue
-                if self.binding.spec in {record["identity"].get("spec"), record.get("spec_current")}:
-                    raise Blocked("spec already belongs to a delivery with a different target or origin")
-                if record["intent"] is not None or record.get("pending_provider_effects"):
-                    raise Blocked("another delivery has an unresolved operation"
-                                  + first_blocker(self.directory.parent, self.path.name))
-            if self.path.exists():
+            operation = "resume" if self.path.exists() else "start"
+            refuse_overlap(self.directory.parent,
+                           Work(operation, self.binding.root, self.binding.spec, self.binding.key))
+            if operation == "resume":
                 if "abandonment" in self.read() and not self.allow_abandoned:
                     raise Blocked("this delivery was abandoned; a later run needs a distinct run identity")
+                self.check_workspace()
             else:
+                from delivery_workspace import workspace_for_delivery
+                workspace = workspace_for_delivery(self.directory.parent, self.locks.spec, self.root)
+                check_spelling(self.binding.root, self.binding.root / self.binding.spec)
                 self.write({
                     "schema_version": 1,
                     "identity": self.binding.identity,
@@ -723,11 +982,21 @@ class Lease(WriterLease):
                     "intent": None,
                     "receipts": [],
                     "pending_provider_effects": {},
+                    "checkout": checkout_name(self.binding.root, self.binding.common_dir),
+                    **({} if workspace is None else {"workspace": workspace}),
                 })
         except BaseException:
             super().__exit__()
             raise
         return self
+
+    def check_workspace(self) -> None:
+        """Stop when the workspace record that the delivery names does not lead to this checkout."""
+        name = self.read().get("workspace")
+        if name is not None:
+            from delivery_workspace import workspace_for_delivery
+            if workspace_for_delivery(self.directory.parent, self.locks.spec, self.root) != name:
+                raise Blocked(f"the delivery needs its workspace record {name}, which is missing or ended")
 
     def read(self) -> dict[str, Any]:
         if self.descriptor is None:
@@ -742,25 +1011,10 @@ class Lease(WriterLease):
             raise Blocked("delivery lease is not active")
         if self.path.exists() and "abandonment" in load_record(self.path):
             raise Blocked("an abandoned delivery is terminal and cannot be overwritten")
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile("w", dir=self.directory, delete=False) as stream:
-                temporary = Path(stream.name)
-                json.dump(value, stream, allow_nan=False, sort_keys=True)
-                stream.write("\n")
-                stream.flush()
-                if os.fstat(stream.fileno()).st_size > RECORD_LIMIT:
-                    raise Blocked("delivery record exceeds byte limit")
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-            directory = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        data = (json.dumps(value, allow_nan=False, sort_keys=True) + "\n").encode()
+        if len(data) > RECORD_LIMIT:
+            raise Blocked("delivery record exceeds byte limit")
+        replace_durably(self.path, data)
 
     def begin(self, stage: str, intent: dict[str, Any]) -> None:
         current = self.read()
@@ -873,20 +1127,20 @@ class Lease(WriterLease):
 
 
 class RecoveryLease(Lease):
-    """Hold the writer lease for one existing record; never create or overlap."""
+    """Hold the session locks for one existing record; never create or overlap."""
 
     def __init__(self, recovery: Recovery) -> None:
         super().__init__(recovery.binding)
         self.recovery = recovery
 
     def __enter__(self) -> Self:
-        WriterLease.__enter__(self)
+        SessionLease.__enter__(self)
         try:
             if not self.path.is_file():
                 raise Blocked("no delivery record for the recovery binding")
             if "abandonment" in self.read() and not self.recovery.replay:
                 raise Blocked("the delivery was abandoned and cannot be recovered")
         except BaseException:
-            WriterLease.__exit__(self)
+            SessionLease.__exit__(self)
             raise
         return self

@@ -24,6 +24,45 @@ Notes:
   manual export.
 - `test:` is the `smoke`-level validating tool for this repository. A new contract check
   that fails before a change and passes after it is the RED test (`rules/contract-tdd.md`).
+- `python3 scripts/delivery-session.py --provision --root <checkout> --spec <path> --base <branch>`
+  creates, adopts or returns the worktree of a specification. The optional key
+  `setup: <command>` in this section names the command that prepares a new worktree; this
+  repository configures none. Run `python3 scripts/check-delivery-workspace.py` for the focused
+  tests.
+- `python3 scripts/delivery-session.py --cleanup --root <main checkout> --spec <path>` archives the
+  evidence of a finished worktree and removes it. Fetch the base first. Run
+  `python3 scripts/check-delivery-cleanup.py` for the focused tests.
+- `python3 scripts/delivery-session.py --allocate <spec|adr|bugfix> --root <checkout> --slug <slug>`
+  reserves the next number of one kind for all worktrees of the repository. An unused number
+  leaves a gap. Keep a damaged reservation file and correct its content, because it can hold
+  numbers that no file shows. When the main checkout cannot be located, reserve from it, or record
+  its path with `git --git-dir=<git-common-dir> config core.worktree <path>`. When the file is full
+  and no session of the repository is open, remove entries whose numbers are committed on the base.
+  Run `python3 scripts/check-delivery-numbers.py` for the focused tests.
+- A delivery session merges only while it holds the integration lock of its base: send
+  `{"action":"acquire-integration"}`, repeat it after `wait_seconds` while `acquired` is false,
+  fetch the base after it was acquired, and send `replan-merge` when the base moved. Run
+  `python3 scripts/check-delivery-integration.py` for the focused tests.
+- Changes of shared knowledge files are recorded in `<task>/knowledge-deltas.json`. In the worktree of
+  a specification the Finalization command `render` applies them. For the status `conflicts`, get a reviewed
+  replacement for each named change, check it with `render --dry-run`, and render again with
+  `knowledge_delta_replacements` in the evidence. Run `python3 scripts/check-delivery-knowledge.py`
+  and `python3 scripts/check-finalization-worktree.py` for the focused tests.
+- If the first Finalization `prepare` in the worktree of a specification refuses with
+  `knowledge-file-unusable`, `archive-collision` or `archive-link-broken`, correct the named file on the
+  base branch, fetch, and run `prepare` again. For `protected-content-changed` or `requirements-changed`,
+  restore the file on the base branch, or bring the home branch to the base tip and start from there.
+  For a decision index, keep one table without blank lines between its rows and without text directly
+  above or below it. After `prepare` succeeded, a correction on the base branch has no effect on this
+  Finalization.
+- If Finalization in the worktree of a specification stops with `protected-content-changed`,
+  `requirements-changed` or `knowledge-content-changed` because Git converts line endings, add the rule
+  `.ai/** -text` to `info/attributes` in the common Git directory. It applies to every worktree of the
+  repository. Save any own changes below `.ai` first: Git must write the tracked files there again
+  before the step is repeated. It is better to add the rule before the first `prepare`.
+- The conflict `structure-unclear` names a line and a construct of a shared knowledge file. If the detail
+  names a line that may show the heading, entry or row, or says that the change would make the file
+  unclear, get a reviewed replacement for the change.
 - `bash scripts/run-tests.sh` runs all tests, the validator included, within a 900 s ceiling
   (`### Run all tests` below); `test:` stays the validator alone.
 - `build:` deploys to the current machine's harness directories. To produce reviewable
@@ -143,6 +182,19 @@ Keep private hygiene patterns outside the repository and set
 requires a configured file and fails closed.
 
 ## Procedures
+
+### Worktree rollout and rollback
+
+Before updating the source checkout, list registered projects, their direct repositories and
+running delivery-session processes. Inspect `python3 scripts/delivery-session.py --locks --root <checkout>`
+for each project. A shared gate alone is invisible to the listing. Wait for all sessions to
+finish. Never terminate holders or remove locks. With owner approval update the source and
+run `bash scripts/sync.sh`. Its `--deployment-gate` refuses busy projects with exit 4 even
+with `--force`. Exit 3 signals active tasks, including linked checkouts. Staging remains isolated.
+Check that a new session excludes deployment and a deployment excludes a new session in a
+disposable registry. To roll back, finish or reconcile open deliveries, repeat the gate and
+process checks, restore the previous source revision and sync again. Keep archived evidence.
+
 
 ### Manage derived context
 
@@ -428,6 +480,108 @@ principle set when invoked. Preserve task history, state and existing evidence r
 5. Compare staged workflows, prefixed rules, principles and capability-appended
    global instructions with their canonical source. Retain the source revision,
    actual results and optional-tool limitations in task evidence.
+
+### Continue a merge that stopped
+- `integration-lock-timeout` names the holder. Let that run finish or end its session, then resume.
+  Do not delete the lock file; the kernel frees the lock when the holder exits.
+- `base-moving`: the base invalidated three candidate checks, before or after the first plan, or moved
+  over the closure paths after three rebuilds. Resume when it is quieter; the count starts again.
+- A closure that stopped: send `{"action":"closure-step"}` and run the `command` of the answer exactly as
+  given. Then ask again. Do not repeat an old command, because the next answer contains only what is still
+  open. Without a `command`, do the session action of the step. After `publish`, find or open the pull
+  request and send `plan-closure`; after `close`, send `accept-superseded-closure`.
+- `changes that are not part of the closure are in the checkout`: somebody changed the named files. Run the
+  commands of the message; it names them only where no text is lost. Where it says that no commit holds a
+  text, save the file and its staged text (`git show :<path>`) elsewhere first. Then run
+  `git restore --source=<tree> --staged --worktree -- <path>` with the tree of the message for a path of the
+  closure, `git restore --source=HEAD --staged --worktree -- <path>` for another tracked file, or
+  `git restore --staged -- <path>` for an added file. Move a file away when the message says so, also a file
+  or a link that stands in place of a directory. Ask again.
+- `the checkout is at … and not at the parent … of the first closure`: somebody or a hook made another
+  commit. Run the commands of the message in their order and ask again. The commit keeps a name, and no file
+  changes. A file that a hook changed is named next, with the command that restores it. Correct the hook
+  before the next commit, or it changes the file again.
+- `the closure branch … is not the expected commit`: rename it with the command of the message and ask again;
+  the step `create` follows. For a branch with a recorded commit, also run the `git branch <branch> <commit>`
+  of the message.
+- `create` or `switch` fails because Git would overwrite an untracked file: the target commit tracks its
+  path. Move the file away and ask again.
+- `these files of the closure have no Git object and are not as Finalization wrote them`: an earlier version
+  began the closure, or Git removed the unreferenced objects, and the named files changed since then. Restore
+  their text and mode by hand to what Finalization wrote and repeat the request. It stores intact files again
+  by itself.
+- `the tree … of the closure is no Git object`: Git removed the unreferenced objects after the reservation.
+  Repeating the request does not store them. Restore the named files by hand to the text that Finalization
+  wrote.
+- `no ref reaches the commit … of the detached checkout`: somebody committed while no branch was checked out.
+  Run the `git branch <new name> <commit>` of the message and ask again. The step then continues.
+- `the superseded closure pull request … is not shown as closed with the recorded head`: when it is still
+  open, close it and send its new state. When its head changed, somebody pushed to its branch and the record
+  cannot be completed. Check that commit, close the open closure pull requests and abandon the record as
+  described below.
+- The reviewer rejects a rebuilt closure: send `rebuild-closure` with the fetched tip and the complete list
+  of `replacements`, each new one with 64 zeros as `subject`. Give the reviewer the text in `previews`, then
+  repeat the request with its `sha256` as `subject` and continue with `closure-step`.
+- `the closure pull request … is already merged` or `the archived files are already on the base with equal
+  contents`: somebody merged it without the delivery, and the record
+  cannot be completed. Check the shared knowledge files and the archived files on the base, correct them with
+  an ordinary change, close a rebuilt closure pull request that is still open, and abandon the record as
+  described below. The record then keeps the stage `closure` and blocks no other delivery. The worktree, its
+  workspace record in state `ready`, the home branch and the closure branches stay. Closure files that were
+  not committed are still staged there.
+- `finish the candidate check … before the integration lock is acquired`: send `finish` for the open
+  check, with `complete` false if its run was dropped, then repeat `acquire-integration`.
+- `ledger-busy`: another session is storing its request. Repeat the request.
+- `awaiting-candidate` in the intent: the merge is on the base. Resume, run the candidate check with
+  the recorded `target_tip`, then repeat `reconcile-publication` with the same observation.
+- `merged-candidate-failed`: a complete run on the merged tree failed, also by an import error or
+  another exception. Repeat the check on the same tree after an environment failure, or
+  abandon the record as described below and deliver a fix or revert as a new run.
+- A check of a merged tree that ends with exit code 4 and no report is only refused. Read the output
+  of the runner: correct a wrong command line and repeat the check. If `conftest.py` cannot be
+  imported, the merged tree is broken; treat it like `merged-candidate-failed`. Delete an older
+  report file before each run.
+
+### Remove a finished worktree
+Run the cleanup call. With `removed: true`, delete the home branch with `home_branch_command` when you
+no longer need it. Otherwise the worktree is complete and `reasons` says what to do:
+
+| Reason | What to do |
+|---|---|
+| `changed path`, `untracked path`, `index hides tracked path` | Commit and merge the file, move it away or restore it. After a removal that Git left half done, restore the deleted files. |
+| `unknown ignored path` | Move the file away, or add its directory name with `git config --add orchestrail.disposablePath <name>` when it can always be deleted. |
+| `evidence that is no regular file` | Replace the link by its content or remove it. |
+| `evidence changed after it was archived` | Something still writes in the worktree. End it and repeat; the next cleanup makes a new archive. |
+| `has commits that origin/<base>, as last fetched, lacks` | Fetch and repeat. If the commits are still named, merge them or keep the worktree. |
+| `only the HEAD log of the worktree names the commit` | Run the named `git branch <new name> <commit>` to keep the commit, then repeat. The branch stays after the removal. |
+| `a path that Git does not list` | Move the file or repository elsewhere, or delete it. |
+| `a directory that cannot be read`, `a path that cannot be read` | Correct its permissions and repeat. |
+| `the worktree uses a submodule`, `holds repositories of submodules` | Push or save the commits of the submodule, then remove the worktree yourself; Git does not remove it without force. |
+| `refs/… has commits that …`, `MERGE_AUTOSTASH has commits that …` | Keep the commit with `git branch <new name> <commit>`, then delete the reference in the worktree with `git update-ref -d <name>`. |
+| `only the reference <name> of the worktree names the …` | Save the object under a shared reference, then delete this one. |
+| `the HEAD log of the worktree cannot be read` | Correct the permissions of the log and repeat. |
+| `a file with text that its filter hides from Git`, `a file with a filter that cannot be compared` | Save the file elsewhere and restore it, or correct the filter. |
+| `the closure of the delivery is not confirmed` | Resume the delivery and finish it, or abandon it. |
+| `no delivery confirms a closure` | Repeat with `--without-delivery` when the work is merged or was never started. |
+| `the closure <commit> is not on origin/<base>` | Fetch and repeat. If it is still missing, the base was rewound; compare both tips. |
+| `was adopted` | The run did not create this worktree. Remove it yourself. |
+| `is registered at another path` | Move it back with `git worktree move`. |
+| `the path is no registered worktree` | Check the directory; it belongs to something else or its registration is lost. |
+| `the directory is missing and no archive holds its evidence` | Bring it back, or create it again with `--provision --recreate <path>` and repeat. |
+| `registration … is locked`, `unfinished Git operation` | Unlock it, or finish or abort the operation. |
+| `the scoped records stay in the archive` | The named archive was changed. Compare it with its `manifest.json`; until then the hook asks before planned deletions. |
+
+`worktree-busy` or `spec-busy`: end the named session and repeat. `is ahead of the clock`: correct the
+clock and repeat.
+
+When somebody else merged the closure with a squash:
+1. Abandon the delivery as described below.
+2. Compare the archived task and specification files of the closure branch with the fetched base.
+3. If they are equal, switch the worktree to its home branch.
+4. Delete the closure branches under the usual approval rule, because their commits never reach the base.
+5. Repeat the cleanup with `--without-delivery`.
+
+After a merge commit instead of a squash, steps 2 to 4 are not needed.
 
 ### Recover or abandon a blocked delivery
 A new delivery refused with an unresolved prior record names its first blocker.

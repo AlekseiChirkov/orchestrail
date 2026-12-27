@@ -5,6 +5,8 @@ step: 4
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/protocol-decomposition-verification.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
@@ -54,6 +56,8 @@ digest only; consistency failures stop in every mode. Reuse parent context;
 standalone use applies the `bootstrap-discovery` bootstrap.
 
 ## Guard
+
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
 
 1. Missing/unreadable `state.md` or `## Task Analysis` → **stop**: run `/discovery-analyze`.
 2. `discovery: complete` → **stop** for explicit overwrite confirmation unless

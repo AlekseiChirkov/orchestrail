@@ -13,6 +13,7 @@ test:      <command to run full test suite>     e.g. pytest tests/ -v
 lint:      <command to run linter>              e.g. ruff check src/
 typecheck: <command for type checking>          e.g. mypy src/ (optional)
 build:     <command to build>                   e.g. docker build -t app . (optional)
+setup:     <command to prepare a new worktree>  e.g. cd frontend && npm ci (optional)
 
 reusable:
 

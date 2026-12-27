@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-repair.md
     - path: rules/contract-repair-loop.md
     - path: rules/contract-repair-attempt.md
@@ -73,6 +75,8 @@ Use `contract-phases → ## Capabilities` for the declared mechanisms and their 
   applies as written. See `## Repository mode`.
 
 ## Guard
+
+Also accept `--in-place`. Follow the phase-control writer lease, including `--provision` after preflight for standalone writes. A dry run performs no allocation or setup.
 
 Before any write reject an unknown repair policy value with `repair-policy-unknown` from `contract-repair-stop-classes → ## Stop classes`.
 
@@ -551,18 +555,21 @@ PRs: draft on creation, promoted to ready after validation | not created (no --a
 ### Sequential composite journal
 
 Use this procedure only for `per-composite`. One root owns all journal, state and Git writes.
-Keep each Git mutation in its own shell call. Before the first composite branch, create
-`<git-common-dir>/orchestrail-composite/<sha256 of UTF-8 canonical task path>.json`.
+Keep each Git mutation in its own shell call. Before the first composite branch, create the
+journal at the path that `journal-path --kind composite --repo D --task T` returns:
+`<git-common-dir>/orchestrail-composite/<sha256 of UTF-8 canonical task path>.json`, or that
+name below `<sha256 of worktree path>/` there. Resume an existing journal in place.
 Write the journal stage that precedes a git operation before running that operation.
 Replace the complete document via same-directory `<journal>.tmp` and atomic rename.
 Ignore leftover temporary files. Never replace an invalid journal.
 
-Invoke `python3 "$ORCHESTRAIL_HOME/scripts/composite_run.py"` with
+Invoke `python3 "$ORCHESTRAIL_HOME/scripts/composite_run.py"` with that command,
 `validate --journal J`, `reconcile --journal J --repo D --task T [--owner-recovery E]`
 or `post-merge-commands --plan P --journal J --composite ID --child ID`. Read sorted JSON.
 Stop on any error except expected absence under Step 0. When the helper is missing or
 Python is older than 3.11, perform the same validation, observations and command selection
-manually. Stop if any evidence cannot be established.
+manually. Continue the journal found at either path. Stop when both exist, or when neither
+exists in a specification worktree; elsewhere create it at the first path. Stop if any evidence cannot be established.
 
 Require a canonical regular file at most 1 MiB, strict UTF-8 JSON, unique keys, finite
 numbers and only the fields below. Use full lowercase 40- or 64-hex object names,

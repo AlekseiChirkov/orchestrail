@@ -204,12 +204,22 @@ def validate(doc: dict) -> None:
         require(intent['paths'], 'empty intent')
 
 
-def load_journal(path: Path, common: Path | None = None, task: Path | None = None) -> dict:
+def journal_locations(common: Path, task: str, worktree: Path | None, kind: str = 'composite') -> list[Path]:
+    """Return the shared path of a task's journal, then its path in the scope of one worktree."""
+    directory = common / ('orchestrail-' + kind)
+    name = hashlib.sha256(task.encode()).hexdigest() + '.json'
+    if worktree is None:
+        return [directory / name]
+    return [directory / name, directory / hashlib.sha256(str(worktree).encode()).hexdigest() / name]
+
+
+def load_journal(path: Path, common: Path | None = None, task: Path | None = None,
+                 worktree: Path | None = None) -> dict:
     doc = document(path)
     validate(doc)
     if common is not None:
-        name = hashlib.sha256(doc['task_path'].encode()).hexdigest() + '.json'
-        require(str(common) == doc['repository_common_dir'] and path.absolute() == common / 'orchestrail-composite' / name
+        require(str(common) == doc['repository_common_dir']
+                and path.absolute() in journal_locations(common, doc['task_path'], worktree)
                 and path.resolve() == path.absolute(), 'journal location')
     if task is not None:
         require(str(task.resolve()) == doc['task_path'], 'task binding')
@@ -466,7 +476,7 @@ class Reader:
     def reconcile(self, path: Path, recovery: Path | None) -> dict:
         result = {'composites': [], 'attempts': []}
         try:
-            self.doc = load_journal(path, self.common, self.task)
+            self.doc = load_journal(path, self.common, self.task, self.repo)
         except JournalError as exc:
             if exc.code != 'journal-missing':
                 raise
@@ -516,6 +526,33 @@ class Reader:
         return result
 
 
+def specification_worktree(common: Path, checkout: Path) -> bool:
+    """Whether a workspace record names this checkout as the ready worktree of a specification."""
+    # The hook loads this file alone, so only this command imports the session modules.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from delivery_workspace import WORKSPACE_DIRECTORY, Blocked, read_workspace, same_path
+    for path in sorted((common / WORKSPACE_DIRECTORY).glob('*.json')):
+        try:
+            record = read_workspace(path)
+        except Blocked:
+            continue  # a damaged record of another specification must not stop this one
+        if record and record['state'] == 'ready' and same_path(record['path'], checkout):
+            return True
+    return False
+
+
+def journal_path(kind: str, reader: Reader) -> Path:
+    """Name the journal of a task: the existing one, or the place for a new one."""
+    require(reader.task.is_dir(), 'task directory')  # a mistyped path would hide an existing journal
+    shared, scoped = journal_locations(reader.common, str(reader.task), reader.repo, kind)
+    found = [path for path in (shared, scoped) if os.path.lexists(path)]
+    if len(found) > 1:
+        raise JournalError(f'{shared} and {scoped}', 'journal-ambiguous')
+    if found:
+        return found[0]
+    return scoped if specification_worktree(reader.common, reader.repo) else shared
+
+
 def commands(doc: dict, plan: Path, composite: str, child: str) -> dict:
     unit = next((u for u in doc['composites'] if u['id'] == composite), None)
     if not unit:
@@ -553,8 +590,14 @@ def main() -> int:
             for option in ['journal', *options]:
                 command.add_argument('--' + option, required=option != 'owner-recovery',
                                      type=str if option in ('composite', 'child') else Path)
+        command = sub.add_parser('journal-path', allow_abbrev=False)
+        command.add_argument('--kind', required=True, choices=('restack', 'composite'))
+        command.add_argument('--repo', required=True, type=Path)
+        command.add_argument('--task', required=True, type=Path)
         args = parser.parse_args()
-        if args.command == 'reconcile':
+        if args.command == 'journal-path':
+            result = dict(path=str(journal_path(args.kind, Reader(args.repo, args.task))))
+        elif args.command == 'reconcile':
             result = Reader(args.repo, args.task).reconcile(args.journal, args.owner_recovery)
         else:
             doc = load_journal(args.journal)

@@ -24,7 +24,7 @@ SPEC.loader.exec_module(ORACLE)
 FROZEN_INVENTORY_SHA256 = "57f7872d3525f608b57b29410792e2e02106542f28456f806319e2e7065557a1"
 
 
-AMENDMENT_SHA256 = "d64659ebbbafb13014ed690fb4db91d63d148779b86fe68bd2b0cd1afcd0818d"
+AMENDMENT_SHA256 = "56f5efd36a1b39bf4f6a90f3564f25e90a269f837eee6aad75205f7544088214"
 GIT_METADATA_SHA256 = "dc542ff14a522dcbe9af6aaade960beae29f81779562dfea2b9cfac52dcdccaa"
 RETIREMENT_AMENDMENT_NAME = "workflow-retirement-amendment.json"
 RETIREMENT_AMENDMENT_SHA256 = "a0933752623f73d9b460e9f3bfc4ce304e7f72e528efeeeac78293fceda319b0"
@@ -115,7 +115,9 @@ ADDED_RESOURCE_PATHS = {
         "scripts/check-codegraph-cache.py", "tests/codegraph-cache-regressions.py",
         "scripts/check-codegraph-navigation.py",
         "scripts/atomic_filesystem.py",
+        "scripts/delivery_locks.py",
         "scripts/delivery_state.py",
+        "scripts/delivery_workspace.py",
         "scripts/testing_policy.py",
         "scripts/finalization_archive.py",
         "scripts/finalization_attempts.py",

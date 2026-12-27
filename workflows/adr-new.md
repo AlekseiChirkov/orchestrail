@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-phases.md
     - path: rules/contract-state-files.md
     - path: rules/contract-state-layout.md
@@ -73,10 +75,10 @@ recorded; then retain the record with its reason and date.
 
 ## Step 4 — Write
 
-1. Allocate or retain the ADR number per the canonical schema. Write the record in English.
+1. Retain existing numbers. Reserve new numbers with `scripts/delivery-session.py --allocate adr --root <checkout> --slug <slug>`. Write the record in English.
 2. Fill `## Verification` from checks actually run. For a provisional record write:
    `Not yet verified — decision recorded before implementation completed.`
-3. Create or update `.ai/adr/index.md` in its canonical column order. Preserve unrelated
+3. In a spec worktree record the index update in `knowledge-deltas.json`. Otherwise create or update `.ai/adr/index.md` in its canonical column order. Preserve unrelated
    records and update matching rows rather than appending duplicates.
 4. For task input, retain existing task ADR links and add/update an `adr:` pointer to this
    record with its status. A later finalizer must be able to find every provisional record.

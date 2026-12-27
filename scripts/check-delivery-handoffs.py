@@ -363,10 +363,10 @@ class HandoffTests(unittest.TestCase):
                 process.stdin.flush()
                 self.assertFalse(json.loads(process.stdout.readline())["ok"])
                 tree = self.git("rev-parse", f"{self.start}^{{tree}}")
-                advanced = self.git("commit-tree", tree, "-p", self.start, "-m", "Advance fixture upstream")
-                self.git("update-ref", "refs/remotes/origin/dev", advanced)
-                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": advanced,
-                                                "policy": self.provider_policy(advanced)}) + "\n")
+                diverged = self.git("commit-tree", tree, "-m", "Replace fixture upstream")
+                self.git("update-ref", "refs/remotes/origin/dev", diverged)
+                process.stdin.write(json.dumps({"action": "check-policy", "target_tip": diverged,
+                                                "policy": self.provider_policy(diverged)}) + "\n")
                 process.stdin.flush()
                 self.assertIn("starting target generation", json.loads(process.stdout.readline())["error"])
                 self.git("update-ref", "refs/remotes/origin/dev", self.start)
@@ -429,6 +429,8 @@ class HandoffTests(unittest.TestCase):
                 self.begin_publication(controller, retargeted, first_merge)
 
     def begin_publication(self, controller: Checkpoints, pull: Pull, tip: str) -> dict:
+        if pull.base == controller.binding.base:  # A merge request needs the integration lock.
+            controller.acquire_integration()
         return controller.begin_publication(pull, tip, self.provider_policy(tip))
 
     def provider_policy(self, tip: str) -> dict:
@@ -1271,7 +1273,7 @@ class RecoverySessionTests(unittest.TestCase):
         with Lease(self.binding) as lease:
             Checkpoints(self.binding, lease).begin_draft()
 
-    def plant(self, name: str) -> tuple[str, Path]:
+    def plant(self, name: str, **changes: object) -> tuple[str, Path]:
         """Add a second unresolved record for another spec, the way an earlier crash would."""
         spec = f".ai/specs/{name}.md"
         identity = {"origin": self.binding.origin, "repository_id": 17, "spec": spec, "base": "dev"}
@@ -1281,7 +1283,7 @@ class RecoverySessionTests(unittest.TestCase):
             "schema_version": 1, "identity": identity, "root": str(self.root), "starting_tip": self.start,
             "original_digest": hashlib.sha256((self.root / spec).read_bytes()).hexdigest(),
             "original_blob": None, "stage": "draft", "intent": {"operation": "planted"},
-            "receipts": [], "pending_provider_effects": {},
+            "receipts": [], "pending_provider_effects": {}, **changes,
         }, sort_keys=True) + "\n")
         return key, path
 
@@ -1519,6 +1521,29 @@ class RecoverySessionTests(unittest.TestCase):
         self.assertEqual(remaining_path.read_bytes(), planted)
         self.assertIn("abandonment", self.stored())
 
+    def test_an_unresolved_record_of_another_checkout_is_listed_and_does_not_stop_the_continuation(self) -> None:
+        self.stuck()
+        elsewhere, path = self.plant("third", root=str(self.root.with_name(self.root.name + "-elsewhere")))
+        planted = path.read_bytes()
+        with self.session() as session:
+            continuation = session.send(self.abandon_request())["result"]["continuation"]
+            self.assertEqual(continuation["status"], "continue", continuation)
+            self.assertEqual(continuation["identity"]["spec"], self.REQUESTED)
+            self.assertEqual([row["record"] for row in continuation["blockers"]], [f"{elsewhere}.json"])
+        self.assertEqual(path.read_bytes(), planted)
+
+    def test_an_unreadable_record_blocks_the_continuation_and_is_named(self) -> None:
+        self.stuck()
+        broken = self.record_path("e" * 64)
+        broken.write_text("{not json")
+        with self.session() as session:
+            answer = session.send(self.abandon_request())
+            self.assertTrue(answer["ok"], answer)
+            self.assertEqual(answer["result"]["status"], "abandoned")
+            self.assertEqual(answer["result"]["continuation"]["status"], "blocked")
+            self.assertIn(broken.name, answer["result"]["continuation"]["reason"])
+        self.assertEqual(broken.read_text(), "{not json")
+
     def test_a_failed_original_preflight_prevents_continuation_until_it_passes(self) -> None:
         self.stuck()
         with self.session() as session:
@@ -1717,6 +1742,259 @@ class RecoverySessionTests(unittest.TestCase):
         self.assertIn("already active", json.loads(result.stdout.splitlines()[0])["error"])
         incomplete = [part for part in self.command() if part not in ("--spec", self.REQUESTED)]
         self.assertEqual(subprocess.run(incomplete, text=True, capture_output=True, timeout=10, input="").returncode, 2)
+
+
+class MovingBaseTests(unittest.TestCase):
+    """Draft and development sessions while the fetched base moves."""
+
+    setUp = HandoffTests.setUp
+    git = HandoffTests.git
+    write = HandoffTests.write
+    provider_policy = HandoffTests.provider_policy
+    record_path = HandoffTests.record_path
+
+    def command(self, tip: str, *extra: str) -> list[str]:
+        return [sys.executable, str(Path(__file__).with_name("delivery-session.py")), "--root", str(self.root),
+                "--spec", self.spec, "--origin", "https://github.com/example/repo.git",
+                "--target-tip", tip, "--repository-id", "17", *extra]
+
+    @contextmanager
+    def session(self, tip: str, *extra: str):
+        """Open a session process and give a function that sends one request to it."""
+        with subprocess.Popen(self.command(tip, *extra), text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
+            def send(action: str, **request: object) -> dict:
+                process.stdin.write(json.dumps({"action": action, **request}) + "\n")
+                process.stdin.flush()
+                return json.loads(process.stdout.readline())
+
+            try:
+                greeting = json.loads(process.stdout.readline())
+                self.assertTrue(greeting["ok"], greeting)
+                yield send
+                process.stdin.close()
+                self.assertEqual(process.wait(timeout=10), 0)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    def succeeds(self, answer: dict) -> None:
+        self.assertTrue(answer["ok"], answer)
+
+    def fetch(self, *parents: str) -> str:
+        """Move the remote-tracking base to a new commit with the given parents."""
+        tree = self.git("rev-parse", f"{self.start}^{{tree}}")
+        tip = self.git("commit-tree", tree, *(part for name in parents for part in ("-p", name)),
+                       "-m", "Integrate other work")
+        self.git("update-ref", "refs/remotes/origin/dev", tip)
+        return tip
+
+    def revise(self, send, line: str) -> str:
+        """Announce the next draft bytes and write them."""
+        draft = self.root / self.spec
+        planned = draft.read_bytes() + f"\n{line}\n".encode()
+        digest = hashlib.sha256(planned).hexdigest()
+        self.succeeds(send("begin-draft-write", digest=digest))
+        draft.write_bytes(planned)
+        return digest
+
+    def report(self, digest: str) -> dict:
+        return {"spec": self.spec, "verdict": "READY FOR DEVELOPMENT",
+                "original_digest": self.binding.original_digest, "reviewed_digest": digest,
+                "review_evidence": "controlled independent critique receipt"}
+
+    def test_a_draft_and_its_development_continue_after_the_base_advances(self) -> None:
+        with self.session(self.start) as send:
+            self.succeeds(send("check-policy", target_tip=self.start, policy=self.provider_policy(self.start)))
+            self.succeeds(send("begin-draft"))
+            self.revise(send, "First revision.")
+            self.fetch(self.start)
+            self.revise(send, "Second revision.")
+        advanced = self.fetch(self.start)
+        with self.session(advanced, "--resume") as send:
+            self.succeeds(send("check-policy", target_tip=advanced, policy=self.provider_policy(advanced)))
+            self.succeeds(send("begin-draft"))
+            digest = self.revise(send, "Third revision.")
+            self.succeeds(send("accept-draft", report=self.report(digest)))
+            advanced = self.fetch(advanced)
+            self.succeeds(send("begin-development"))
+        with self.session(advanced, "--resume") as send:
+            status = send("status")["result"]
+            self.assertEqual((status["stage"], status["starting_tip"]), ("development", self.start))
+            self.assertEqual(status["intent"]["reviewed_digest"], digest)
+
+    def stops(self, answer: dict, tip: str) -> None:
+        """A refusal names the recorded starting tip and the live one."""
+        self.assertFalse(answer["ok"], answer)
+        self.assertIn(self.start, answer["error"])
+        self.assertIn(tip, answer["error"])
+
+    def test_a_base_without_the_starting_tip_stops_an_open_draft_and_names_both_tips(self) -> None:
+        with self.session(self.start) as send:
+            self.succeeds(send("check-policy", target_tip=self.start, policy=self.provider_policy(self.start)))
+            self.succeeds(send("begin-draft"))
+            durable = self.record_path().read_bytes()
+            diverged = self.fetch()
+            self.stops(send("begin-draft-write", digest="0" * 64), diverged)
+            self.stops(send("check-policy", target_tip=diverged, policy=self.provider_policy(diverged)), diverged)
+            self.assertEqual(self.record_path().read_bytes(), durable)
+
+    def test_a_base_without_the_starting_tip_stops_the_start_of_development(self) -> None:
+        with self.session(self.start) as send:
+            self.succeeds(send("check-policy", target_tip=self.start, policy=self.provider_policy(self.start)))
+            self.succeeds(send("begin-draft"))
+            self.succeeds(send("accept-draft", report=self.report(self.binding.original_digest)))
+            diverged = self.fetch()
+            self.stops(send("begin-development"), diverged)
+            self.assertIsNone(send("status")["result"]["intent"])
+
+    def test_a_base_without_the_starting_tip_stops_a_resumed_draft_and_development(self) -> None:
+        for stage in ("draft", "development"):
+            with self.subTest(stage=stage):
+                self.git("update-ref", "refs/remotes/origin/dev", self.start)
+                with Lease(self.binding) as lease:
+                    controller = Checkpoints(self.binding, lease)
+                    if stage == "draft":
+                        controller.begin_draft()
+                    else:
+                        controller.draft_ready(self.report(self.binding.original_digest))
+                        controller.begin_development()
+                    self.assertEqual(lease.read()["stage"], stage)
+                durable = self.record_path().read_bytes()
+                diverged = self.fetch()
+                result = subprocess.run(self.command(diverged, "--resume"), input="", text=True,
+                                        capture_output=True, timeout=10)
+                self.stops(json.loads(result.stdout.splitlines()[0]), diverged)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(self.record_path().read_bytes(), durable)
+
+
+class PublicationOverlapTests(unittest.TestCase):
+    """What another delivery's pending or unreadable record stops when this one publishes."""
+
+    git = HandoffTests.git
+    write = HandoffTests.write
+    record_path = HandoffTests.record_path
+    begin_publication = HandoffTests.begin_publication
+    provider_policy = HandoffTests.provider_policy
+    prepare_integrated = HandoffTests.prepare_integrated
+    completed_finalization = HandoffTests.completed_finalization
+    develop = ExternalIntegrationTests.develop
+    ORIGIN_URL = HandoffTests.ORIGIN_URL
+    FOREIGN = ".ai/specs/other.md"
+
+    def setUp(self) -> None:
+        RecoverySessionTests.setUp(self)
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.elsewhere = Path(temporary.name).resolve() / "elsewhere"
+        self.git("worktree", "add", "-q", "-b", "fixture-elsewhere", str(self.elsewhere), self.start)
+        self.git("branch", "release", self.start)
+        self.git("update-ref", "refs/remotes/origin/release", self.start)
+        self.git("branch", "--set-upstream-to=origin/release", "release")
+
+    def foreign(self, *, base: str = "dev", **changes: object) -> tuple[Path, bytes]:
+        """Build the record of a delivery in another checkout that stopped with a pending effect."""
+        binding = bind(self.elsewhere, self.FOREIGN, base, self.ORIGIN_URL, self.start, repository_id=17)
+        effect = {"stage": "integration", "action": "merge", "repository": "example/repo", "number": 40,
+                  "branch": "feature/other", "head": self.start, "original_base": base, "target": base,
+                  "target_tip": self.start, "tree": self.start, **changes}
+        with Lease(binding) as lease:
+            for stage in ("draft", "development"):
+                lease.begin(stage, {"operation": stage})
+                lease.accept(stage, {"verified": stage})
+            lease.begin("integration", {"number": effect["number"]})
+            lease.provider_pending(effect, True)
+        path = self.record_path().with_name(f"{binding.key}.json")
+        content = path.read_bytes()
+        path.unlink()
+        return path, content
+
+    @contextmanager
+    def beside(self, path: Path, content: bytes):
+        """Show one record of another delivery for a while; nothing may change it."""
+        path.write_bytes(content)
+        try:
+            yield
+            self.assertEqual(path.read_bytes(), content)
+        finally:
+            path.unlink()
+
+    def ready(self, controller: Checkpoints) -> Pull:
+        """Develop one pull request and prepare its merge."""
+        pull, = self.develop(controller)
+        controller.begin_merge(controller.next_merge(self.start), self.git("rev-parse", f"{pull.head}^{{tree}}"))
+        return pull
+
+    def refuses(self, controller: Checkpoints, pull: Pull, reason: str) -> None:
+        path = self.record_path()
+        durable = path.read_bytes()
+        try:
+            with self.assertRaisesRegex(Blocked, reason):
+                self.begin_publication(Checkpoints(self.binding, controller.lease), pull, self.start)
+            self.assertEqual(path.read_bytes(), durable)
+        finally:
+            path.write_bytes(durable)
+
+    def publishes(self, controller: Checkpoints, pull: Pull) -> None:
+        """Prepare the merge request, then settle it as refused by the provider."""
+        prepared = self.begin_publication(controller, pull, self.start)
+        self.assertEqual(prepared["action"], "merge")
+        controller.confirm_unapplied(prepared["intent"], pull, self.start, "transient-no-effect")
+
+    def test_a_pending_merge_refuses_a_merge_into_the_same_base_until_it_is_settled(self) -> None:
+        path, pending = self.foreign()
+        release = self.foreign(base="release")
+        settled = json.dumps({**json.loads(pending), "pending_provider_effects": {}}).encode()
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            pull = self.ready(controller)
+            with self.beside(path, pending):
+                self.refuses(controller, pull, self.FOREIGN)
+            with self.beside(*release):
+                self.publishes(controller, pull)
+            with self.beside(path, settled):
+                self.publishes(controller, pull)
+
+    def test_a_pending_effect_refuses_publication_of_the_same_pull_request_or_branch(self) -> None:
+        same = {"pull request": self.foreign(action="retarget", number=1),
+                "branch": self.foreign(action="retarget", branch="feature/example"),
+                "pull request into another base": self.foreign(base="release", number=1)}
+        unrelated = self.foreign(action="retarget")
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            pull = self.ready(controller)
+            for label, record in same.items():
+                with self.subTest(same=label), self.beside(*record):
+                    self.refuses(controller, pull, self.FOREIGN)
+            with self.beside(*unrelated):
+                self.publishes(controller, pull)
+
+    def test_an_unreadable_record_refuses_a_merge_and_is_named(self) -> None:
+        broken = self.record_path().with_name("e" * 64 + ".json")
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            pull = self.ready(controller)
+            with self.beside(broken, b"{not json"):
+                self.refuses(controller, pull, broken.name)
+            self.publishes(controller, pull)
+
+    def test_a_pending_effect_refuses_a_closure_branch_of_the_same_name(self) -> None:
+        same = self.foreign(branch="docs/closure")
+        unrelated = self.foreign()
+        with Lease(self.binding) as lease:
+            controller = Checkpoints(self.binding, lease)
+            integrated = self.prepare_integrated(controller)
+            self.completed_finalization(controller, knowledge_edit=True)
+            controller.begin_closure(integrated)
+            durable = self.record_path().read_bytes()
+            with self.beside(*same):
+                with self.assertRaisesRegex(Blocked, self.FOREIGN):
+                    controller.reserve_closure_branch("docs/closure", integrated)
+                self.assertEqual(self.record_path().read_bytes(), durable)
+            with self.beside(*unrelated):
+                controller.reserve_closure_branch("docs/closure", integrated)
+            self.assertEqual(lease.read()["intent"]["publication"]["branch"], "docs/closure")
 
 
 class RecoveryAcceptanceTests(unittest.TestCase):

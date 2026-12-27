@@ -50,6 +50,12 @@ def dated(value: object) -> bool:
         return False
 
 
+def independent(observed_at: object, provenance: str, authors: set[str]) -> bool:
+    """Tell whether a review has a past time and a named reviewer who recorded none of the changes."""
+    name = provenance.strip().casefold()
+    return dated(observed_at) and bool(name) and name not in {author.strip().casefold() for author in authors}
+
+
 def pairs_unique(pairs: list[tuple[str, object]]) -> dict:
     result: dict = {}
     for key, value in pairs:

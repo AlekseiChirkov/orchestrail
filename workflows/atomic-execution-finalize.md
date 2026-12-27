@@ -5,6 +5,8 @@ step: 3
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
     - path: rules/contract-state-progress.md
@@ -80,7 +82,9 @@ composite, and compression changes as deltas under `contract-orchestration-state
 
 2. Check `AI_DIR/memory/architecture.md` for modules/interfaces in `target_files:`.
    Add a missing module's purpose, key exports, and layer; update a changed interface in
-   place. No interface change or missing architecture file → skip. Append the outcome
+   place only outside a spec worktree. In a spec worktree keep architecture.md unchanged.
+   Record the change in task-local `knowledge-deltas.json` when standalone or return the delta
+   to the orchestrator under `/spec-run`. No interface change or missing architecture file → skip. Append the outcome
    to `notes:`; in orchestrated mode distinguish a proposed delta from an applied update.
 
 3. Update parent `plan.md`: this leaf's `Status` becomes `done`.

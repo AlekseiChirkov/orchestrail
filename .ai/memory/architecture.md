@@ -21,7 +21,7 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 137 Python files
+Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 148 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
 audit runner gives 20 shell scripts. Automated consistency and smoke checks cover the layers.
@@ -119,7 +119,7 @@ their current bytes differ from the recorded digest.
 | `scripts/log-step.sh` | validates complete producer arguments and exact legacy aliases before append-only JSONL writes; optional-jq legacy fallback; sorted runtime `contract` export and read-only `lint` diagnostics/summary; executable integer `ts_ms` boundaries; optional correlated identities and spans use bounded per-run flock, private active-only deduplication and matching JSON acceptance receipts; jq is required for lint and correlated writes, with flock/truncate additionally required for correlated writes; exits 0 on every error |
 | `hooks/log-step-hook.sh` | Bash/jq/flock dispatch, status and serialized fallback; native Stop/SubagentStop adapter gates the most-specific registered project before private/transcript/log reads, validates canonical markers and native Skill evidence, freezes native/report-bound delivery for receipt-confirmed retries, and retains exclusive fallback ownership; private records under the XDG state directory contain no conversation text |
 | `scripts/install-hooks.sh`, `scripts/install-hooks.py` | Bash lifecycle entrypoint guards Python 3.11+ before a typed source-only standard-library engine loads; the engine takes the event set from the manifest and validates each event's single group against its own declared handler (exact field set, `bash` command, one `@ORCHESTRAIL_HOME@/hooks/<name>.sh` argument substituted to the resolved physical path of a readable non-symlink script (unreadable → `invalid-source`); each event's handler declares the one failure mode fixed per event (`PreToolUse` block, `Stop`/`SubagentStop` continue; any other event is `invalid-manifest`); a `PreToolUse` group needs a matcher), requires `hooks/git_rails.py` and `scripts/log-step.sh` in the source, reads `harness/claude/permissions.json` (exact deny-only `Bash(...)` rules with no `*` and no inner `)`) on install only and merges them into `permissions.deny`, keeping user rules and their order, with exact `owned_permissions` counts and `created_permissions` containers; receipt `schema_version` 2 when it holds permission state and version 1 form otherwise, so an earlier installer can still read the receipt after uninstall; version 1 receipts are read and migrated; accepts event-shaped receipt claims so removal never reads the manifest or the fragment; the engine preserves user settings numeric lexemes, tracks exact inserted handler/group multiset quotas, serializes installation and recovers prepared before/after settings replacements without overwriting external edits; Python is required for installation/removal, while jq/flock gate installation only |
-| `hooks/git_rails.py` | Typed single-file standard-library git-rails decision core: event validation, strict registry snapshot (writer predicate → registry-error), small shell grammar parser (recursion depth 3, 4096 tokens, quote-aware expansion skipping), a walker tracking a logical working directory with uncertain states for failed cd, stack rotation, CDPATH and shopt, plus anchors (every directory the command names) that decide when an unverifiable form matters; basename-matched wrappers; a DATA_PROGRAMS allowlist for programs given a git/gh word; stdin-fed shells opaque; sanitized read-only git layer (2 s per read, process-group kill); effective-repository and alias resolution; git parse-options helper with ambiguity candidates; the opaque-invocation rule (R31, including GIT_*, HOME, XDG_CONFIG_HOME and PATH prefixes, statements and exports) ahead of a per-subcommand rule table: staging rules (blanket flags, literal-file operands checked with `ls-files`, interactive forms, forced ignored paths checked with `check-ignore` → ask) and commit rules (commit-all, path operands, static message sources from -m, -F file up to 1 MiB, -F - heredoc or here-string on fd 0, the commit-message heredoc, --trailer, and --amend --no-edit; forbidden co-author trailer, task and decision-record identifier patterns; amend of a commit contained in refs/remotes → ask); ambiguous option prefixes are evaluated as every candidate; the parser records fd-0 input redirections so only the effective stdin heredoc counts; a sticky state-may-change mark: once any earlier command in the same Bash command may write (in any scope; directory changes, assignments, exports, data programs and read-only git without a file-writing redirection or option are exempt), rules consult a shared helper before reading repository or file state and deny that read (message file, HEAD message and trailer configuration → commit-message-unverifiable; operands, remote-tracking reachability, alias and work-tree lookups → unsupported-form); push rules: a push parse-options table, R11 dry-run allow unless the readable configuration runs a program; unsupported receive-pack/exec/on-demand submodule options and the target remote's configured receivepack, on-demand submodule recursion or submodule.recurse, the target remote from the operand, --repo or branch.<current>.pushRemote → remote.pushDefault → branch.<current>.remote → origin (configured remotes only; URL, path, unknown name or remote.<r>.push → push-target-unknown), destinations from refspecs split at the last colon (short names under heads/ or tags/ read as refs/<name>, failing closed) or push.default read from one config snapshot, the current branch and one for-each-ref; R13–R18 in matrix order over every destination; a shared protected-set API (DEFAULT_PROTECTED, protected_branches, local_protected_branches, is_protected); and a replaceable LEASE_VERIFIER(LeaseRequest, Invocation, Context) → LeaseVerdict interface (LeaseRequest carries each destination's source); a destination named by more than one lease is not explicit (git applies the first lease), so the push asks explicit-lease; destructive and merge rules: parse-options tables for reset, clean, branch, update-ref, checkout, switch, rebase, merge and pull, R20 reset --hard, R21 clean without -n (-i unsupported-form), R22/R23 branch and ref deletion (symbolic refs followed unless --no-deref; --stdin unsupported-form) through a replaceable DELETION_VERIFIER with a narrow accepted-child journal exception and separate Finalization proof, R24 protected-ref rewrites against the local protected set (forced creation and update-ref follow symbolic branch refs to their target; move and copy act on the literal names) (unknown origin default → default-branch-unknown), R25 rebase --abort/--show-current-patch allow, R26 every other rebase through a replaceable REPLAY_VERIFIER, R27/R28 merge and pull on a protected current branch; pull --upload-pack and the fetched remote's configured uploadpack → unsupported-form; a rebasing pull with rebase.updateRefs → ask protected-ref-rewrite (R28), R29 gh pr merge, R30 gh api merge endpoints and GraphQL merge and merge-queue mutations (mergePullRequest, enablePullRequestAutoMerge, mergeBranch, enqueuePullRequest) (file-sourced bodies unsupported-form); current-branch, protected-set, symbolic-ref and rebase-state reads deny after a same-command state change; git command runners (submodule foreach, bisect run, filter-branch --setup and command filters, difftool -x/--extcmd) are opaque → unsupported-form; restack journal verification: `<git-common-dir>/orchestrail-restack/<64-hex>.json` only (non-blocking, no symlinks, regular files ≤1 MiB, strict UTF-8 JSON without duplicate keys or NaN/Infinity constants, schema_version 1, file name = sha256(task_path)); any unusable journal asks; exactly one journal passing every check verifies; the replay verifier checks the exact `--onto <new> <old> <branch>` form (first order entry onto target.sha, later ones onto the previous replayed_tip) and one-word --continue/--skip on a stack branch (a configured rebase.updateRefs, read with `git config --type=bool`, invalid values counted as set, makes them ask with failure update-refs because git would also move other branches, as does stored rebase-merge/update-refs state at --continue/--skip), the lease verifier checks every destination (order, protection, publication authorization, replayed tip, source naming the branch, explicit lease = expected_remote_tip or empty for "absent", not forced); asks carry the failed check in Decision.failure (an R16 ask with an unverified lease names branch-protected; an R17 ask names forced when the lease fails on that ground; an allowlist shell-option scanner following bash's grammar (known -/+ letters, every o/O taking a word; the GNU long options only before the first short option, --rcfile/--init-file taking a word; -- ending options); a single-dash spelling of a long option, an unknown option word, or a script operand naming standard input (/dev/stdin, /dev/fd/N, /proc/<self|pid>/fd/N) is opaque; only `bash|sh -c '<literal>'` is parsed; the capture wrapper is recognised only as `bash <literal absolute path ending in /scripts/capture-output.sh>` with read, verify or limits (data unexamined) or run with the helper's options, `--` and a literal child free of git or gh words whose walk (a literal `bash -c` included) finds no invocation or opaque form; every other wrapper form, the wrapper as the program word and a relative or dynamic wrapper path are opaque (unsupported-form in a registered project); busybox is a wrapper whose next word is the program; repository redirects are anchored after a failed cd as well); environment variables, marker files and the word restack are never evidence; most-severe combination; never writes, never runs gh or network git; entry point and adapter: main reads stdin up to 1 MiB under a 5 s wall-clock budget, commands over 64 KiB of UTF-8 → limit-exceeded in a registered cwd, a test-only fault seam that can only deny, catch-all internal-error; respond(decision, event, environ) maps to the Claude Code protocol (deny exit 2 + stderr, ask exit 0 + the exact hookSpecificOutput JSON + stderr, allow/not_applicable exit 0 silently, never "allow"); an ask outside ASK_CAPABLE_MODES (default, auto; drift-checked against the capability record) becomes deny owner-approval-unavailable keeping its rule id; four-line diagnostics of at most 1 KiB from RULE_PATH, Decision.summary, the failed check and the NEXT_STEPS table of all 29 reason codes, with control characters replaced and UTF-8-safe truncation; the registry is opened non-blocking and must be a regular file; a killed read drains for at most 0.5 s; main catches the budget signal around run, so a signal inside the failure handlers still denies limit-exceeded |
+| `hooks/git_rails.py` | Typed single-file standard-library git-rails decision core: event validation, strict registry snapshot (writer predicate → registry-error), small shell grammar parser (recursion depth 3, 4096 tokens, quote-aware expansion skipping), a walker tracking a logical working directory with uncertain states for failed cd, stack rotation, CDPATH and shopt, plus anchors (every directory the command names) that decide when an unverifiable form matters; basename-matched wrappers; a DATA_PROGRAMS allowlist for programs given a git/gh word; stdin-fed shells opaque; sanitized read-only git layer (2 s per read, process-group kill); effective-repository and alias resolution; git parse-options helper with ambiguity candidates; the opaque-invocation rule (R31, including GIT_*, HOME, XDG_CONFIG_HOME and PATH prefixes, statements and exports) ahead of a per-subcommand rule table: staging rules (blanket flags, literal-file operands checked with `ls-files`, interactive forms, forced ignored paths checked with `check-ignore` → ask) and commit rules (commit-all, path operands, static message sources from -m, -F file up to 1 MiB, -F - heredoc or here-string on fd 0, the commit-message heredoc, --trailer, and --amend --no-edit; forbidden co-author trailer, task and decision-record identifier patterns; amend of a commit contained in refs/remotes → ask); ambiguous option prefixes are evaluated as every candidate; the parser records fd-0 input redirections so only the effective stdin heredoc counts; a sticky state-may-change mark: once any earlier command in the same Bash command may write (in any scope; directory changes, assignments, exports, data programs and read-only git without a file-writing redirection or option are exempt), rules consult a shared helper before reading repository or file state and deny that read (message file, HEAD message and trailer configuration → commit-message-unverifiable; operands, remote-tracking reachability, alias and work-tree lookups → unsupported-form); push rules: a push parse-options table, R11 dry-run allow unless the readable configuration runs a program; unsupported receive-pack/exec/on-demand submodule options and the target remote's configured receivepack, on-demand submodule recursion or submodule.recurse, the target remote from the operand, --repo or branch.<current>.pushRemote → remote.pushDefault → branch.<current>.remote → origin (configured remotes only; URL, path, unknown name or remote.<r>.push → push-target-unknown), destinations from refspecs split at the last colon (short names under heads/ or tags/ read as refs/<name>, failing closed) or push.default read from one config snapshot, the current branch and one for-each-ref; R13–R18 in matrix order over every destination; a shared protected-set API (DEFAULT_PROTECTED, protected_branches, local_protected_branches, is_protected); and a replaceable LEASE_VERIFIER(LeaseRequest, Invocation, Context) → LeaseVerdict interface (LeaseRequest carries each destination's source); a destination named by more than one lease is not explicit (git applies the first lease), so the push asks explicit-lease; destructive and merge rules: parse-options tables for reset, clean, branch, update-ref, checkout, switch, rebase, merge and pull, R20 reset --hard, R21 clean without -n (-i unsupported-form), R22/R23 branch and ref deletion (symbolic refs followed unless --no-deref; --stdin unsupported-form) through a replaceable DELETION_VERIFIER with a narrow accepted-child journal exception and separate Finalization proof, R24 protected-ref rewrites against the local protected set (forced creation and update-ref follow symbolic branch refs to their target; move and copy act on the literal names) (unknown origin default → default-branch-unknown), R25 rebase --abort/--show-current-patch allow, R26 every other rebase through a replaceable REPLAY_VERIFIER, R27/R28 merge and pull on a protected current branch; pull --upload-pack and the fetched remote's configured uploadpack → unsupported-form; a rebasing pull with rebase.updateRefs → ask protected-ref-rewrite (R28), R29 gh pr merge, R30 gh api merge endpoints and GraphQL merge and merge-queue mutations (mergePullRequest, enablePullRequestAutoMerge, mergeBranch, enqueuePullRequest) (file-sourced bodies unsupported-form); current-branch, protected-set, symbolic-ref and rebase-state reads deny after a same-command state change; git command runners (submodule foreach, bisect run, filter-branch --setup and command filters, difftool -x/--extcmd) are opaque → unsupported-form; restack journal verification: `<git-common-dir>/orchestrail-restack/<64-hex>.json` and the same names below `<sha256 of the physical path of the command's worktree>/`, counted together, only (non-blocking, no symlinks, regular files ≤1 MiB, strict UTF-8 JSON without duplicate keys or NaN/Infinity constants, schema_version 1, file name = sha256(task_path)); any unusable journal asks; exactly one journal passing every check verifies; the replay verifier checks the exact `--onto <new> <old> <branch>` form (first order entry onto target.sha, later ones onto the previous replayed_tip) and one-word --continue/--skip on a stack branch (a configured rebase.updateRefs, read with `git config --type=bool`, invalid values counted as set, makes them ask with failure update-refs because git would also move other branches, as does stored rebase-merge/update-refs state at --continue/--skip), the lease verifier checks every destination (order, protection, publication authorization, replayed tip, source naming the branch, explicit lease = expected_remote_tip or empty for "absent", not forced); asks carry the failed check in Decision.failure (an R16 ask with an unverified lease names branch-protected; an R17 ask names forced when the lease fails on that ground; an allowlist shell-option scanner following bash's grammar (known -/+ letters, every o/O taking a word; the GNU long options only before the first short option, --rcfile/--init-file taking a word; -- ending options); a single-dash spelling of a long option, an unknown option word, or a script operand naming standard input (/dev/stdin, /dev/fd/N, /proc/<self|pid>/fd/N) is opaque; only `bash|sh -c '<literal>'` is parsed; the capture wrapper is recognised only as `bash <literal absolute path ending in /scripts/capture-output.sh>` with read, verify or limits (data unexamined) or run with the helper's options, `--` and a literal child free of git or gh words whose walk (a literal `bash -c` included) finds no invocation or opaque form; every other wrapper form, the wrapper as the program word and a relative or dynamic wrapper path are opaque (unsupported-form in a registered project); busybox is a wrapper whose next word is the program; repository redirects are anchored after a failed cd as well); environment variables, marker files and the word restack are never evidence; most-severe combination; never writes, never runs gh or network git; entry point and adapter: main reads stdin up to 1 MiB under a 5 s wall-clock budget, commands over 64 KiB of UTF-8 → limit-exceeded in a registered cwd, a test-only fault seam that can only deny, catch-all internal-error; respond(decision, event, environ) maps to the Claude Code protocol (deny exit 2 + stderr, ask exit 0 + the exact hookSpecificOutput JSON + stderr, allow/not_applicable exit 0 silently, never "allow"); an ask outside ASK_CAPABLE_MODES (default, auto; drift-checked against the capability record) becomes deny owner-approval-unavailable keeping its rule id; four-line diagnostics of at most 1 KiB from RULE_PATH, Decision.summary, the failed check and the NEXT_STEPS table of all 29 reason codes, with control characters replaced and UTF-8-safe truncation; the registry is opened non-blocking and must be a regular file; a killed read drains for at most 0.5 s; main catches the budget signal around run, so a signal inside the failure handlers still denies limit-exceeded |
 | `hooks/git-rails.sh` | Bash PreToolUse entrypoint for the Bash tool: resolves its own directory CDPATH-safe; with head and tr available it reads at most 1 MiB + 1 byte of the event and exits 0 without Python when the registry file is absent or the raw event has neither a git/gh word (the relevance pattern, with a JSON escape also counted as a boundary) nor the literal capture wrapper name `capture-output.sh`; without head or tr it skips the read and the prefilter and hands the unchanged stdin to the core; a registry behind an existing directory without search permission counts as present, so the core answers registry-error; a missing or older python3 denies runtime-unavailable with the rule line and next step read from the core, or a fixed wording without sed; otherwise execs `python3 -I` on the core; writes no file |
 | `scripts/run-log-timing.sh`, `scripts/run-log-timing.py` | Explicit-file offline Bash launcher and typed Python 3.11+ standard-library engine; private unchanged snapshots and complete canonical producer lint gate exact integer interval/graph analysis, decimal-string totals and exact ratios; jq is required for eligibility, unavailable inputs/dependencies never become measured zeros |
 | `scripts/repo-set.py` | Read-only repository-set facts for a multi-repository `/spec-run`: `mode`, per-repository `preflight`, plan `route` (shared order, one stack per repository, cross-repository dependencies, next leaf) and checkpoint `reconcile`; one JSON result per call; git with `GIT_OPTIONAL_LOCKS=0`, `gh auth status` only with `--allow-pr`; exit 0/1/2; acceptance suite `scripts/check-repo-set.py` (standalone, outside the validator inventory) |
@@ -576,21 +576,218 @@ runbook and run its commands from the umbrella root (`bootstrap-atomic-execution
 ## Autonomous specification delivery
 
 `/deliver-spec` authorizes one specification and one integration target for the
-scope of the direct invocation. It keeps a live common-directory lease, hands an
+scope of the direct invocation. It keeps its session locks, hands an
 exact reviewed draft to the existing development workflow and integrates the
 distinct validated PRs in order using the active GitHub account. The session
 checks current provider rules, retains unresolved operations and scoped decisions,
 and verifies the results before advancing. Ordinary Finalization prepares the
 archive; a separate verified PR publishes the eligible tracked closure files.
 
+### Session locks
+
+`scripts/delivery_locks.py` is the only owner of kernel locks for sessions. `SessionLocks`
+takes the compatibility gate (`<git-common-dir>/orchestrail-delivery/lock`) in shared mode,
+then the exclusive specification lock, then the exclusive worktree locks, each group in
+sorted order, and releases all of them when one is refused. The specification lock uses the
+name that the directory holds for the original file, or for the archived file when the original
+is gone, so a record that names the file in another letter case or Unicode form shares one lock
+with every other session. A standalone `--spec` and a binding without a record are refused under
+another spelling. Lock files are private, stay in
+`<git-common-dir>/orchestrail-locks/` and hold a diagnostic holder description; the kernel
+lock alone decides ownership. `LockRefused` carries `spec-busy`, `worktree-busy` or
+`legacy-session-active` and the holder fields. `held_locks` backs the read-only
+`scripts/delivery-session.py --locks`. Earlier session code holds the gate exclusively, so
+both versions exclude each other. `WriterLease` keeps that exclusive mode for CodeGraph
+index builds. `SessionLease`, `Lease` and `RecoveryLease` in `scripts/delivery_state.py`
+hold the session locks. `SessionLocks.ledger` adds a short exclusive lock around one
+request that reads and replaces a dispatch ledger or checks and stores a provider effect or a
+closure branch; when it stays busy for one second, the request is refused without a change.
+
+The lock identity also covers tasks: `.ai/tasks/todo/<name>` and `.ai/tasks/completed/<name>`
+are one specification, named by the todo path. A start that has yet to choose its worktree
+opens `SessionLocks` with `own_checkouts=False` and names the worktree later with
+`own_worktree`. `SessionLocks.allocation` holds `allocation.lock` for one short step and waits
+at most 30 seconds (`allocation-busy`). A multi-repository run opens a standalone session at
+the project root with one `--repo <directory>` per participating repository. `ProjectLease`
+then holds the gate and worktree lock of each repository, and one specification lock under
+`${XDG_STATE_HOME:-$HOME/.local/state}/orchestrail/locks/`, keyed by the project root and the
+specification. The local branch of the base plays no part in a start; only the fetched origin
+reference and the live tip are compared.
+
+### Specification worktrees
+
+`scripts/delivery_workspace.py` owns the worktree of a specification.
+`scripts/delivery-session.py --provision --root --spec --base [--recreate PATH]` returns the
+recorded worktree, adopts a suitable linked worktree, or creates
+`<main checkout>/.worktrees/<stem>` on the branch `spec/<stem>` from the fetched base. The
+record `<git-common-dir>/orchestrail-worktrees/<sha256 of the specification>.json` is the only
+authority; its writer holds the specification lock. It is `intended` before Git creates the
+worktree and `ready` after a check of path, branch, tip, lock and clean files. Every session in
+a worktree with an `intended` record is refused. A repeated start completes a killed one when
+the worktree is whole. An incomplete directory can hold somebody's files, so the refusal asks
+the owner to check and delete it and to repeat the command. It prints the delete command only
+while Git's own creation lock is there; for any other directory it names the cause and asks the
+owner to restore it or move it away. Once it is gone, the repeated
+command removes the stale registration and creates the worktree. It unlocks only its own
+registration, and only when the lock reason is `initializing`, which Git sets during creation;
+any other lock stops it. If the base has advanced, it first moves the home branch forward with
+a compare-and-swap update; the optional field `moved_from` holds the earlier tip until the
+worktree is ready.
+
+`Provisioning.obstacle` alone decides whether an existing linked worktree is suitable. It runs
+before the first write, under the worktree lock and after the wait for the allocation lock. A
+lock, an unfinished Git operation or a leftover Git lock file makes a worktree unsuitable. An
+adoption that stopped is finished only while its worktree still matches exactly. Otherwise the
+run creates its own worktree and reuses the home branch only at the recorded tip and only when
+no worktree holds it. If the adopted worktree or its stale registration holds the branch, the
+refusal names the owner step. The run never unlocks, removes or switches such a worktree.
+
+The main checkout keeps its branch, HEAD, index and
+files; the shared writes are Git's worktree and reference data, the record, lock files and the
+line `/.worktrees/` in `info/exclude`. No Git operation is forced. A sparse main checkout is
+refused before any write, because Git copies its patterns to a new worktree. Paths are compared
+by directory, because Git and the file system can spell one Unicode name differently.
+
+The reply names ignored environment files that the worktree lacks, without reading them, and
+the `setup:` command of the runbook in that worktree. `record-setup` stores its result, and
+`begin-development` is refused while the last result is a failure and the runbook still
+configures a setup command. A new delivery in a worktree
+that waits with a drafted specification first fast-forwards its home branch to the live base,
+or stops with `workspace-diverged`. When an interrupted fast-forward can have left the changed
+paths, the refusal names them, asks the owner to check them and prints restore commands only
+for files whose text one of both tips holds; every other file is named and has to be saved first. `--recreate` adds a missing worktree again only at the
+recorded path that the owner names, and refuses a detached or locked registration. Before its
+first Git write it sets the record to `intended` with the optional field `recreate`, the branch
+to check out. Only a repeated `--recreate` finishes it, and then the record has its earlier
+content with `setup` null, so the setup command is required again. Delivery
+records name the workspace record in an optional `workspace` field and copy nothing from it; a
+start or resume stops when that record is missing, damaged, ended or names another checkout.
+Recovery and abandonment do not need it, because `root` in the delivery record names the
+checkout. `--provision` rebuilds a missing record from the delivery that names it when `root`
+is a registered linked worktree, with `created_by_run` false. It never overwrites a damaged one.
+`scripts/delivery_state.py` loads the module only when a delivery opens, and it is one of the
+deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its tests.
+
+`scripts/delivery_cleanup.py` removes the worktree of a specification. The caller holds the
+specification lock and the worktree lock. It checks every condition before the first write, copies
+the ignored evidence to `<common-dir>/orchestrail-archive/<sha256 of spec>/<UTC timestamp>/`, writes
+`manifest.json`, moves the scoped hook records to `hook-records/<kind>/`, repeats every check and
+runs `git worktree remove` without force and sets the workspace record to `removed`. A repeated call
+continues from the files alone. Records return to their place when the removal fails or a condition
+fails after an interruption. It never fetches, forces or deletes a branch.
+It compares the worktree with the lists of Git by its own walk and reads the state that belongs only
+to the worktree: its HEAD log, its own references and repositories of submodules.
+`scripts/check-delivery-cleanup.py` holds the tests.
+
+### Number reservation
+
+`scripts/delivery_numbers.py` owns the numbers of specifications, decision records and bugfix
+tasks. `scripts/delivery-session.py --allocate <spec|adr|bugfix> --root --slug` reserves the next
+number of one kind and prints it padded. It holds the shared compatibility gate and the allocation
+lock, but no specification or worktree lock, because no checkout changes. All sources are read
+after the lock is held: the files of the asking checkout, of every registered worktree and of the
+main checkout, the commits of worktrees, local branches and `refs/remotes/origin/*`, and the
+earlier reservations in `<git-common-dir>/orchestrail-allocations/<kind>.json`. `main_checkout`
+finds the main checkout of a submodule or a separate Git directory through `core.worktree`,
+because `git worktree list` names the Git directory there. It stops the reservation when the
+checkout cannot be located or belongs to another repository. The number of Git commands does not
+grow with the number of branches. The file is replaced durably before the reply, so a killed run
+leaves a gap and never a second owner. A damaged or non-private file, a file without room below
+`RESERVATION_LIMIT`, a directory that cannot be listed and an unreadable commit or directory
+object stop the reservation; the file is never overwritten then.
+
+`collisions(root, merge_base, head, live_tip)` compares the entries that a pull request adds with
+the live base and returns kind, number and both paths. It refuses a first commit that is not a
+merge base of the other two, such as the start of a stack whose first part is merged.
+`refuse_collisions` raises `number-collision` for collisions. Both only read local objects; missing
+objects and history are refused and not fetched.
+Kinds are numbered independently: the task directory of a specification carries the number of that
+specification and collides with no bugfix. `scripts/check-delivery-numbers.py` holds the tests.
+
+### Integration lock and moved base
+
+`Checkpoints` in `scripts/delivery_controller.py` serializes merges into one base of one origin.
+`acquire-integration` makes one attempt on the integration lock of `SessionLocks`; the caller
+repeats it, and a lock that is still held after 1200 seconds gives `integration-lock-timeout`.
+`begin_publication` refuses a merge without the lock, on a fetched base that the plan does not
+contain, or with a number collision; a retarget needs no lock. The session frees the lock itself
+when a result is confirmed, a check is waited for or started, or the run reports a blocker, and
+at its end. A pending provider effect keeps the lock while the session lives and afterwards
+protects the base through its record. `exclusive_publication` covers the overlap check and the
+stored effect or closure branch with one short lock. `replan_merge` binds the next merge, also
+that of a closure, to a tip that contains the planned one. `check_candidate` counts the tips whose
+check a moved base invalidated, for the first plan and for later ones, and stops with `base-moving`
+at the third. `replace_plan` keeps the earlier intent in `superseded_plans` and gives a plan on
+another tip a new polling window; attempts and retry delays carry over. `acquire-integration` is
+refused while a candidate check of this session is open on the fetched base tip or on the first
+parent of a confirmed merge. A check on a tip that the base left cannot be finished and approves no
+plan, so it does not refuse the lock. When the provider merged on a later parent, the same write stores the
+confirmed facts in `merged` and settles the effect, so a lost session continues with the same
+observation. If the testing policy applies, the intent waits as `awaiting-candidate` for the check
+of the merged tree. `unsuccessful` in `scripts/testing_candidate.py` decides whether that check
+failed, also by another exception or a collection error. It compares the totals of errors, failures
+and skipped cases, but not the total of tests, and accepts repeated cases, because the runner writes
+such reports; `parse_native` still accepts only assertion failures as evidence. When the base changed closure paths, `rebuild_closure` plans the closure again on the live tip. It also plans a rebuilt closure again with other replacements while no review is accepted; `check_rebuild` counts only a moved base. `FirstClosure` in `scripts/delivery_closure.py` takes the recorded changes and files only from the first closure commit and renders the shared files with `delivery_knowledge.py` and `Relocation`. `closure_step` compares record, branch, index, worktree and base and names the next step with its exact command, so a lost session continues there; `step_command` is the only place that holds these commands. `open_paths` and `leftover_paths` compare content and mode and refuse foreign changes by name. `way_back` names a restore command only where it can lose no text; `is_committed` asks whether a commit that a ref reaches holds a text, and an unknown answer counts as no. `check_first_checkout` keeps the files of the first closure in the checkout until they are committed, and `begin_closure` stores them as Git objects; `store_first_tree` stores a missing one again while its file is intact. `check_detached_commit` asks for a name for a commit that no ref reaches before `create` or `switch` leaves it. `closure_step` keeps the integration lock only for a merge, and `rebuild_closure` always frees it; a pending provider effect keeps it in both cases. `closure_attempts` keeps every closure with its review. `scripts/check-delivery-rebuild.py` holds the tests.
+The transport in `harness/claude/delivery` is not in use and may not send a merge until it takes
+the integration lock through the session. `scripts/check-delivery-integration.py` holds the tests;
+`tests/fixtures/native-reports.json` holds the recorded pytest reports that they use.
+
+### Knowledge deltas and rendering
+
+`scripts/delivery_knowledge.py` applies the recorded changes of a task to given contents of the shared
+knowledge files. `parse_deltas` and `parse_replacements` validate the input, `record_delta` adds or
+replaces one change, `render` returns all files with the conflicts by name, and `preview` shows a
+reviewer the files before the reviews are checked. The module reads and writes no file and uses no
+clock. A change that does not fit is skipped and reported; the other ones still apply. The replacements of a
+file are written all together or not at all. A review binds
+the SHA-256 of the file after all changes and before link relocation. `Relocation` in
+`scripts/finalization_archive.py` relocates links in given contents with the code of the archive step.
+The caller passes it to `render`, so `delivery_knowledge.py` imports only `finalization_support.py` and
+`knowledge_markdown.py`. `scripts/knowledge_markdown.py` reads headings, sections, entries and tables. It
+hides code, comments and raw blocks. Its docstring lists the known forms; a line in any other form, or one
+that may show the wanted heading, entry or row, is reported as `structure-unclear`. It imports only the
+standard library.
+In the worktree of a specification, the Finalization command `render` applies the changes to the files at the
+pinned base tip and stores the digests and conflicts in the journal before it writes. A closure rebuild
+calls the module for the live base. `scripts/check-delivery-knowledge.py` holds the tests.
+
+Finalization in such a worktree works on the home branch. The journal repository has `checkout`, the
+base tip stays pinned, and the hook receipt has version 2 and is stored in
+`orchestrail-finalize/<sha256 of the worktree path>/`. Every other run keeps version 1.
+Because the tip stays pinned, the first `prepare` refuses a base on which a later step would stop. It
+reads the files of that tip through `PinnedTree` and calls the planners of the archive step in
+`scripts/finalization_archive.py`, which also count untracked files (`PlannedCheckout`). `unresolvable`
+in `scripts/delivery_knowledge.py` names the recorded changes that conflict and that no permitted
+replacement can resolve.
+`scripts/check-finalization-worktree.py` holds the tests.
+
 ### Delivery recovery and abandonment
 
-A record left with an intent or a pending provider effect blocks later deliveries
-until it is recovered or abandoned. `scripts/delivery-session.py --inspect` (only
+A record left with an intent or a pending provider effect blocks only the work it overlaps
+until it is resumed, recovered or abandoned. `overlap` in `scripts/delivery_state.py` is the
+one rule. `SessionLease`, `Lease`, the publication requests and `continuation` ask it with a
+`Work` value (`write`, `start`, `resume`, `publish` or `merge`). An unresolved record stops
+sessions for its specification or in its checkout. A pending effect stops requests for the
+same pull request or branch and, unless it is a retarget, merges into the same base. A closure
+branch that an open delivery reserved is refused to others as well. Any other
+record of a specification that is not abandoned stops a second delivery of it.
+`same_specification` in `scripts/delivery_locks.py` compares directory entries; when a
+checkout or file is gone, spellings that some volumes treat as equal count as one
+specification. A new record holds an optional `checkout` field, the checkout's Git directory
+below the common directory, so a moved checkout still matches its record. A record stops
+another checkout only with positive evidence that it belongs there. A linked worktree created
+after the record is another one, even when Git gave it the same name. For an earlier record
+whose path is gone, a linked worktree matches when Git still knows it at that path, or when it
+has the name of that directory and Git rewrote its path after the record. A main checkout that
+moved with an unresolved earlier record is not recognized, so it admits other specifications.
+An unreadable record stops new deliveries, merges and `continuation`, and is
+named; other sessions continue. Draft and development continue when the live base
+descends from the recorded starting tip. `WriterLease` still refuses on every unresolved
+record. `scripts/delivery-session.py --inspect` (only
 `--root`) lists every unresolved record read-only, without the lease. `--recover KEY`
 (with the requested `--spec`, `--origin`, `--target-tip`, `--repository-id`, optional
 `--base` and `--run`) opens a session for that one record through `RecoveryLease`,
-which takes the same single writer lock; only `blockers`, `status`, `recover`,
+which takes the same session locks; only `blockers`, `status`, `recover`,
 `abandon` and `recheck` run there. `recover` and `abandon` need a live authorization
 naming the key and the current record digest, `{action, record, record_digest[, reason]}`; abandonment also needs a confirmation
 `{action: abandon, record_digest, reason}` and evidence `{references, gaps}`. Stored
@@ -598,8 +795,9 @@ records and receipts are never authority. Recovery accepts authoritative
 observations plus reachable Git objects and binds a moved spec only when the whole
 stack is proven. Abandonment is an additive versioned `abandonment` disposition in
 the same record: terminal, never complete, refused while a provider effect is
-unresolved, replayed without a write. `recheck` re-lists blockers and repeats the
-requested delivery's preflight. Decision: ADR-0050.
+unresolved, replayed without a write. `recheck` lists every unresolved record, stops only on
+one that overlaps the requested delivery or on an unreadable one, and repeats that delivery's
+preflight. Decision: ADR-0050.
 
 ## CodeGraph project navigation
 
@@ -682,7 +880,10 @@ Fresh single-repository tasks project dependencies into permanent delivery units
 Existing branched tasks keep leaf delivery. The root integrates one reviewed child at a time
 and runs every applicable post-merge command on the combined tree.
 
-`scripts/composite_run.py` validates journals and reconciles Git facts without mutation.
+`scripts/composite_run.py` validates journals and reconciles Git facts without mutation. Its
+`journal-path` command names the restack or composite journal of a task: the existing one, or a new
+one scoped to a specification worktree. The hook reads shared journals and those of the command's
+own worktree as one set; a damaged journal of another worktree has no effect.
 `scripts/composite_review.py` projects record changes and checks review inputs and recovery boundaries.
 The hook resolves the journal reader relative to its own trusted path and independently
 checks Git history, local protection and worktrees. Textual enforcement requires owner approval.

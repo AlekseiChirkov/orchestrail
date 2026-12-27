@@ -237,15 +237,19 @@ The `phase-finalize.py` header is authoritative for CLI, journal and evidence sc
 
 | Helper | Responsibility |
 |---|---|
-| `phase-finalize.py` | `inspect`, `prepare`, `attempt`, `record`, `knowledge`, `archive`, `finish`; versioned JSON, locked revision-checked journals, independent outcomes |
+| `phase-finalize.py` | `inspect`, `prepare`, `attempt`, `record`, `render`, `knowledge`, `archive`, `finish`; versioned JSON, locked revision-checked journals, independent outcomes |
 | `finalization_evidence.py` | Original full SHAs, independent validation, live origin/integration and repository-bound PR reads; configured/effective transport identity |
 | `finalization_attempts.py`, `finalization_outputs.py` | Immutable execution observations/checkpoints, failed-pass invalidation and digest-bound exact outputs; no Git/network reads |
-| `finalization_knowledge.py` | Predeclared current-record snapshots, independent exact before/after changes and unchanged-index enforcement |
+| `finalization_knowledge.py` | Predeclared current-record snapshots, independent exact before/after changes and unchanged-index enforcement; in the worktree of a specification only the rendered content of shared files |
 | `finalization_recovery.py` | Self-contained original-object recovery packs, isolated closure verification and immutable digests |
 | `finalization_archive.py`, `finalization_support.py` | Stable old-path resolution, snapshots/manifests, no-overwrite archival, mechanical link/pointer relocation, atomic writes |
 | `finalization_relocation.py` | Read-only verification of the pinned archival relocation and its original journal identity |
 | `finalization_history.py` | Read-only verification of archived earlier phases after the shared specification is completed or archived |
 | `check-phase-finalize.py` | Isolated evidence, safety, recovery and archive behavior |
+| `check-finalization-worktree.py` | Finalization in the worktree of a specification: plan, version 2 receipts, hook decisions and rendered knowledge |
+| `check-delivery-rebuild.py` | Closures of parallel deliveries on a moving base: rebuild, review and rejection, interruption, limit and reserved branches |
+| `check-delivery-cleanup.py` | Removal of finished specification worktrees: conditions, evidence archive, scoped records, interruption, owner request and a later phase |
+| `delivery_cleanup.py` | Conditions, evidence archive, scoped records and removal of a finished specification worktree |
 | `check-finalization-safety.py` | Hook receipts/rails and isolated staged provider parity |
 | `check-finalization-workflow.py` | Standalone workflow contracts, failed/recovered commands and checks, SSH aliases, interruption checkpoints and task validation |
 
@@ -274,6 +278,7 @@ python3 SOURCE/scripts/phase-finalize.py prepare TARGET --root ROOT --authorize 
 python3 SOURCE/scripts/phase-finalize.py prepare TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256
 python3 SOURCE/scripts/phase-finalize.py attempt TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256 --evidence ATTEMPT_JSON
 python3 SOURCE/scripts/phase-finalize.py record TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256 --evidence EVIDENCE_JSON
+python3 SOURCE/scripts/phase-finalize.py render TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256 --evidence EVIDENCE_JSON
 python3 SOURCE/scripts/phase-finalize.py knowledge TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256 --evidence EVIDENCE_JSON
 python3 SOURCE/scripts/phase-finalize.py archive TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256 --evidence EVIDENCE_JSON
 python3 SOURCE/scripts/phase-finalize.py finish TARGET --root ROOT --authorize --expected-revision ACTUAL_SHA256 --evidence EVIDENCE_JSON
@@ -431,8 +436,7 @@ Start `python3 -B scripts/delivery-session.py --root <project> --spec <path>
 with persistent stdin. Provide `--resume` when continuing an existing binding.
 The first response identifies the bound stage. Each following input line is a
 JSON object with an `action` and the named evidence fields below. The response
-has `ok` and either `result` or `error`. The process holds its Git common directory
-lease until stdin closes or the process exits.
+has `ok` and either `result` or `error`. The process shares the compatibility gate and holds its checkout and specification locks until stdin closes or the process exits.
 
 | Action | Evidence fields |
 |---|---|
@@ -460,6 +464,7 @@ and the journal, repository, task and plan paths selected by the root. Substitut
 the actual composite and child identifiers for the final two arguments.
 
 ```sh
+python3 scripts/composite_run.py journal-path --kind composite --repo D --task T
 python3 scripts/composite_run.py validate --journal J
 python3 scripts/composite_run.py reconcile --journal J --repo D --task T
 python3 scripts/composite_run.py post-merge-commands --plan P --journal J --composite ID --child ID

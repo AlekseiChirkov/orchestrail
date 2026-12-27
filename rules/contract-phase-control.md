@@ -17,7 +17,9 @@ load: always
 
 ### Writer lease
 
-Before Git-project mutations, start verified `scripts/delivery-session.py --standalone --root <repository>` with persistent stdin per Git common directory. Hold successful sessions through the last write. Close stdin on release or partial acquisition failure. Scoped children share their live parent's lease.
+Before Git-project mutations resolve workspace ownership. Include `--spec` for task writers.
+Start verified `scripts/delivery-session.py --standalone --root <repository>` with persistent stdin.
+Hold through the last write. Close stdin on release or partial failure. Scoped children share their live parent's lease.
 
 ### Decisions
 

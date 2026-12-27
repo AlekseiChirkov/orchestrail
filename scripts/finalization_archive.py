@@ -1,7 +1,9 @@
 """Lossless, no-overwrite archival and exact task/journal location resolution."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 import errno
 import os
 from pathlib import Path
@@ -9,13 +11,16 @@ import re
 from urllib.parse import quote, unquote, urlsplit
 
 from atomic_filesystem import rename_no_replace
-from finalization_evidence import ancestor, commit, git
+from finalization_evidence import ancestor, commit, git, git_blob
 from finalization_support import Refusal, atomic_write, digest, encoded, field, fsync_dir, manifest, normalized_state, read_json, require, safe_path, section, text
 from finalization_knowledge import integrity as knowledge_integrity
 from finalization_outputs import integrity as outputs_integrity
 
 
 IDENTITY_LEDGER_HEADING = '### Exact Identity' + ' Match Ledger'
+# Current files whose links follow an archived task or specification.
+LINK_FILES = ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md',
+              '.ai/specs/00-remaining-scope-index.md', '.ai/README.md')
 PHASE_HANDOFF_SLUG = 'model-only-harnesses-and-rule-naming'
 PHASE_HANDOFF = (
     '- Phase 2 names, content splits, final semantics records, finalization-journal relocation and '
@@ -185,7 +190,71 @@ def move_no_replace(source: Path, destination: Path, root: Path) -> None:
     fsync_dir(destination.parent)
 
 
-def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bool, str]:
+class PinnedTree:
+    """The files of one commit, under the paths that they have in a checkout."""
+
+    def __init__(self, root: Path, revision: str) -> None:
+        self.root, self.revision = root, revision
+        rows = (row.split('\t', 1) for row in git(root, 'ls-tree', '-r', '-z', revision).split('\0') if row)
+        self.files = {name: tuple(metadata.split()) for metadata, name in rows}
+
+    def below(self, path: Path) -> dict[str, tuple[str, ...]]:
+        """The entries of a file or of a directory."""
+        name = path.relative_to(self.root).as_posix()
+        return {other: entry for other, entry in self.files.items() if other == name or other.startswith(name + '/')}
+
+    def read(self, name: str) -> bytes | None:
+        if name not in self.files:
+            return None
+        mode, _, identity = self.files[name]
+        require(mode in {'100644', '100755'}, 'unsafe-path', f'{name} is not a regular file at {self.revision}')
+        return git_blob(self.root, identity)
+
+    def states(self) -> Iterator[Path]:
+        for parent in ('todo', 'completed'):
+            yield from sorted(self.root / name for name in self.files
+                              if re.fullmatch(rf'\.ai/tasks/{parent}/[^/]+/state\.md', name))
+
+
+class PlannedCheckout:
+    """What the archive step finds on disk: the files of the pinned tip and those that Git does not track."""
+
+    def __init__(self, tip: PinnedTree, here: PinnedTree) -> None:
+        self.root, self.tip, self.here = tip.root, tip, here
+
+    def exists(self, path: Path) -> bool:
+        safe_path(path, self.root)
+        return bool(self.tip.below(path)) or path.exists() and not self.here.below(path)
+
+    def text(self, path: Path) -> str:
+        content = self.tip.read(path.relative_to(self.root).as_posix())
+        try:
+            return text(path) if content is None else content.decode()
+        except UnicodeDecodeError as error:
+            raise Refusal('input-unreadable', f'Cannot read {path}: {error}') from error
+
+    def states(self) -> Iterator[Path]:
+        found = {*self.tip.states(), *(path for path in recorded_states(self.root) if not self.here.below(path))}
+        yield from sorted(found, key=lambda path: (path.parent.parent.name == 'completed', path))
+
+
+def recorded_states(root: Path) -> Iterator[Path]:
+    for parent in (root / '.ai/tasks/todo', root / '.ai/tasks/completed'):
+        yield from sorted(parent.glob('*/state.md'))
+
+
+@contextmanager
+def naming(subject: object) -> Iterator[None]:
+    """Begin the reason of a refusal with what it is about, such as a file."""
+    try:
+        yield
+    except Refusal as error:
+        raise Refusal(error.check, f'{subject}: {error.reason}') from error
+
+
+def spec_eligible(root: Path, task: Path, spec: Path, journal: dict,
+                  planned: PlannedCheckout | None = None) -> tuple[bool, str]:
+    """Tell whether the specification is complete, from the tasks on disk or in a planned checkout."""
     phase_entries = [int(value) for value in re.findall(r'^#{2,3} Phase ([1-9][0-9]*)\b', text(spec), re.M)]
     phases = set(phase_entries)
     if len(phase_entries) != len(phases) or (phases and phases != set(range(1, max(phases) + 1))):
@@ -198,10 +267,10 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bo
     original_spec = Path(journal['spec_original'])
     handoff_spec = (original_spec.parent == root / '.ai/specs' and original_spec.suffix == '.md'
                     and re.fullmatch(r'[0-9]+-' + PHASE_HANDOFF_SLUG, original_spec.stem) is not None)
-    for parent in (root / '.ai/tasks/todo', root / '.ai/tasks/completed'):
-        for state_path in sorted(parent.glob('*/state.md')):
+    for state_path in planned.states() if planned else recorded_states(root):
+        with naming(state_path) if planned else nullcontext():
             safe_path(state_path, root)
-            state = text(state_path)
+            state = planned.text(state_path) if planned else text(state_path)
             pointer = field(state, 'spec_path', top=True)
             if not pointer or safe_path(root / pointer, root) not in {spec, original_spec, root / '.ai/specs/completed' / original_spec.name}:
                 continue
@@ -222,7 +291,11 @@ def spec_eligible(root: Path, task: Path, spec: Path, journal: dict) -> tuple[bo
                 completed_phases.add(number)
             if re.search(r'^- (?:execution|validation): (?!complete\s*$)', state, re.M):
                 return False, 'active-other-phases'
-            if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', text(state_path.parent / 'plan.md') if (state_path.parent / 'plan.md').exists() else '', re.M):
+            plan_path = state_path.parent / 'plan.md'
+            plan = ''
+            if planned.exists(plan_path) if planned else plan_path.exists():
+                plan = planned.text(plan_path) if planned else text(plan_path)
+            if re.search(r'^\s*\|.*\|\s*(?:deferred|blocked|not-reached)\s*\|', plan, re.M):
                 return False, 'unfinished-scope'
             preserved_handoff = (
                 handoff_spec and phase_entries == [1, 2]
@@ -255,9 +328,13 @@ def section_nonempty(value: str, heading: str) -> bool:
 
 def identity_ledger_path(root: Path) -> str | None:
     directory = safe_path(root / '.ai/tasks/completed', root)
+    return identity_ledger((path.relative_to(root).as_posix(), safe_path(path, root).read_bytes())
+                           for path in sorted(directory.glob('*/state.md')))
+
+
+def identity_ledger(states: Iterable[tuple[str, bytes]]) -> str | None:
     heading = IDENTITY_LEDGER_HEADING.encode()
-    matches = [path.relative_to(root).as_posix() for path in sorted(directory.glob('*/state.md'))
-               if heading in safe_path(path, root).read_bytes().splitlines()]
+    matches = [relative for relative, content in states if heading in content.splitlines()]
     require(len(matches) <= 1, 'identity-ledger-invalid', 'Several completed tasks contain the identity ledger')
     return matches[0] if matches else None
 
@@ -289,14 +366,54 @@ def relocate_identity_ledger(content: str, source: str, destination: str) -> str
     return ''.join(lines)
 
 
+@dataclass(frozen=True)
+class Relocation:
+    """The recorded move of a task and its specification, for files that are given as contents.
+
+    Paths are relative to the repository. The specification stays in place when both of its paths
+    are equal. `existing` names the files that links may lead to, at their old or new location.
+    """
+
+    task_source: str
+    task_destination: str
+    spec_source: str
+    spec_destination: str
+    existing: frozenset[str]
+
+    def relocate(self, files: Mapping[str, bytes]) -> dict[str, bytes]:
+        """Return the files with the links that the archive step writes. This reads nothing from disk."""
+        root = Path('/repository')
+        moves = [root / path for path in (self.task_source, self.task_destination,
+                                          self.spec_source, self.spec_destination)]
+        known = {root / path for path in self.existing}
+        known |= {parent for path in known for parent in path.parents}
+        ledger = None
+        if self.spec_source != self.spec_destination:
+            ledger = identity_ledger((path, content) for path, content in files.items()
+                                     if re.fullmatch(r'\.ai/tasks/completed/[^/]+/state\.md', path))
+        result = dict(files)
+        for relative in files:
+            if relative not in LINK_FILES and relative != ledger:
+                continue
+            try:
+                value = files[relative].decode()
+            except UnicodeDecodeError as error:
+                raise Refusal('input-unreadable', f'{relative} is not UTF-8: {error}') from error
+            if relative == ledger:
+                value = relocate_identity_ledger(value, self.spec_source, self.spec_destination)
+            else:
+                value = relocated_document(root / relative, root / relative, value, root, *moves,
+                                           current_index=True, exists=known.__contains__)
+            result[relative] = value.encode()
+        return result
+
+
 def pointer_plans(root: Path, journal: dict, task_destination: Path, spec_destination: Path, move_spec: bool) -> list[dict]:
     result: list[dict] = []
     original_task = Path(journal['task_original'])
     original_spec = Path(journal['spec_original'])
-    indexes = ('.ai/memory/state.md', '.ai/memory/architecture.md', '.ai/specs/README.md',
-               '.ai/specs/00-remaining-scope-index.md', '.ai/README.md')
     ledger = identity_ledger_path(root) if move_spec else None
-    for relative in (*indexes, ledger) if ledger else indexes:
+    for relative in (*LINK_FILES, ledger) if ledger else LINK_FILES:
         path = safe_path(root / relative, root)
         if not path.exists():
             continue
@@ -403,8 +520,12 @@ def historical_source_url(repository: dict, root: Path, target: Path, revision: 
 def relocated_document(source: Path, destination: Path, value: str, root: Path,
                        task_source: Path, task_destination: Path, spec_source: Path,
                        spec_destination: Path, *, current_index: bool = False,
-                       source_repository: dict | None = None) -> str:
-    """Relocate Markdown destinations while preserving prose and protected history."""
+                       source_repository: dict | None = None,
+                       exists: Callable[[Path], bool] | None = None) -> str:
+    """Relocate Markdown destinations while preserving prose and protected history.
+
+    Link targets are looked up on disk, or only with `exists` when it is given.
+    """
     fence: str | None = None
     historical = False
     implementation_review = False
@@ -454,8 +575,10 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
             # A document kept in place is affected only by links whose target moves.
             if (current_index or source == destination) and not affected:
                 return match.group(0)
-            safe_path(old_target, root)
-            if old_target.exists() or mapped.exists():
+            if exists is None:
+                safe_path(old_target, root)
+            is_present = exists or Path.exists
+            if is_present(old_target) or is_present(mapped):
                 replacement = quote(os.path.relpath(mapped, destination.parent), safe='/._-~')
             else:
                 replacement = None
@@ -475,7 +598,8 @@ def relocated_document(source: Path, destination: Path, value: str, root: Path,
 
 
 def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
-                      task_destination: Path, spec_destination: Path) -> list[dict]:
+                      task_destination: Path, spec_destination: Path,
+                      exists: Callable[[Path], bool] | None = None) -> list[dict]:
     result: list[dict] = []
     # Checkpoint evidence is digest-bound; snapshot and move it without rewriting links.
     sources = [(task / name, task_destination / name, 'task', name) for name in journal['manifest']['task_files']
@@ -483,7 +607,8 @@ def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
                and Path(name).parts[0] != 'checkpoints'
                and not any(part.casefold() in {'history', 'archive', 'snapshots'} for part in Path(name).parts)]
     state = task / 'state.md'
-    state_proposed = relocated_document(state, task_destination / 'state.md', text(state), root, task, task_destination, spec, spec_destination)
+    state_proposed = relocated_document(state, task_destination / 'state.md', text(state), root, task, task_destination, spec, spec_destination,
+                                        exists=exists)
     require(state_proposed == text(state), 'protected-state-link-relocation-required', 'A protected state Markdown link needs relocation; preserve the audit and resolve its current pointer explicitly before archival')
     sources.append((spec, spec_destination, 'spec', 'spec.md'))
     repository = source_repository(root, journal)
@@ -492,7 +617,8 @@ def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
         origin = Path(journal['task_original']) / name if kind == 'task' else Path(journal['spec_original'])
         after = relocated_document(origin, destination, before, root, Path(journal['task_original']), task_destination,
                                    Path(journal['spec_original']), spec_destination,
-                                   source_repository=repository if kind == 'spec' and origin != destination else None)
+                                   source_repository=repository if kind == 'spec' and origin != destination else None,
+                                   exists=exists)
         if after != before:
             result.append({'kind': kind, 'name': name, 'before_sha256': digest(before.encode()),
                            'after_sha256': digest(after.encode()), 'after_text': after})

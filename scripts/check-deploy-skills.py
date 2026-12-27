@@ -2311,7 +2311,10 @@ class DeploymentLeftoverTests(unittest.TestCase):
         ])
 
 
-class DeploymentEntrypointTests(unittest.TestCase):
+GATE_FIXTURE = runpy.run_path(str(SOURCE / "scripts/check-delivery-deployment.py"))
+
+
+class DeploymentEntrypointTests(GATE_FIXTURE["DeploymentGateCases"], unittest.TestCase):
     preflights = (
         "check-phase-finalize.py", "check-finalization-safety.py", "check-finalization-workflow.py",
     )
@@ -2353,7 +2356,8 @@ class DeploymentEntrypointTests(unittest.TestCase):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
         for name in ("codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
                      "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
-                     "delivery_state.py", "finalization_support.py"):
+                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py",
+                     *GATE_FIXTURE["SESSION_MODULES"]):
             shutil.copyfile(SOURCE / "scripts" / name, self.source / "scripts" / name)
         self.write(self.source / "scripts/validate-contracts.sh",
                    b'#!/bin/bash\nprintf "%s\\n" validator >> "$FIXTURE_CALLS"\n')

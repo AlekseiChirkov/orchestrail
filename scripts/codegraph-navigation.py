@@ -117,15 +117,6 @@ def confirmed_generation(projection: Path, snapshot: scope.Snapshot, release: st
         raise ProviderError(reason)
 
 
-def inherited_lease() -> int | None:
-    raw = os.environ.get("ORCHESTRAIL_CODEGRAPH_PARENT_LEASE_FD")
-    if raw is None:
-        return None
-    if not re.fullmatch(r"[0-9]{1,9}", raw) or int(raw) < 3:
-        raise ProviderError("busy")
-    return int(raw)
-
-
 def run(argv: list[str]) -> bytes:
     _, request, question, deadline = arguments(argv)
     root = None
@@ -164,7 +155,7 @@ def run(argv: list[str]) -> bytes:
             verify_current(request, declaration, snapshot, deadline)
 
         projection = cache.ensure_index(root, declaration, store, release.sha256, build,
-                                        deadline=deadline, parent_lease_fd=inherited_lease())
+                                        deadline=deadline)
         if prepared is not None:
             # ensure_index ran the query and verified the final snapshot under
             # its writer lease before publishing the generation atomically.

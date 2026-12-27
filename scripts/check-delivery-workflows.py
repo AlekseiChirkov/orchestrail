@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Check that delivery mode and its stops are wired into the shipped workflows."""
 
+import ast
 from pathlib import Path
+import re
 import unittest
 
 
@@ -9,6 +11,70 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 RECOVERY_RULE = "rules/contract-delivery-recovery.md"
+
+
+def unsafe_git(words):
+    if "stash" in words:
+        return True
+    if "config" not in words:
+        return False
+    tail = words[words.index("config") + 1:]
+    if any(x.startswith(("--unset", "--remove-section", "--rename-section", "--edit")) for x in tail):
+        return True
+    if not tail or any(x.startswith(("--get", "--list", "--show-origin")) or x in ("-l", "get", "list") for x in tail):
+        return False
+    keys = [x for x in tail if not x.startswith("-")]
+    return len(keys) > 1 and not re.fullmatch(r"branch\..+\.(remote|merge)", keys[0])
+
+
+class WorkspaceContracts(unittest.TestCase):
+    def test_workspace_entry_and_handoffs(self):
+        for name in ("spec-run", "spec-draft", "bugfix", "deliver-spec"):
+            text = (ROOT / f"workflows/{name}.md").read_text()
+            for flag in ("--in-place", "--provision"):
+                self.assertIn(flag, text, name)
+        for name in ("atomic-execution-finalize", "discovery-finalize", "execution-finalize", "validation-finalize", "bugfix", "finalization"):
+            text = (ROOT / f"workflows/{name}.md").read_text()
+            self.assertIn("knowledge-deltas.json", text, name)
+        text = (ROOT / "workflows/deliver-spec.md").read_text()
+        self.assertIn("first closure on the pinned tip", text)
+        self.assertIn("publish the replacement before closing", text)
+        for action in ("acquire-integration", "release-integration", "replan-merge", "rebuild-closure",
+                       "closure-step", "accept-closure-review", "accept-superseded-closure", "--cleanup"):
+            self.assertIn(action, text)
+
+    def test_workspace_refusal_identifies_unsupported_layout(self):
+        text = (ROOT / "scripts/delivery_workspace.py").read_text()
+        self.assertIn("submodule or separate Git directory", text)
+
+    def test_number_reservations_have_one_authority(self):
+        for name, kind in (("adr-new", "adr"), ("validation-finalize", "adr"),
+                           ("spec-draft", "spec"), ("bugfix", "bugfix")):
+            with self.subTest(name=name):
+                text = (ROOT / f"workflows/{name}.md").read_text()
+                self.assertIn(f"--allocate {kind}", text)
+                self.assertNotRegex(text, r"highest filename|next number across todo|next unused numeric prefix")
+
+    def test_git_mutations(self):
+        for bad in ("git stash push", "git config --local user.name someone", "git config --unset remote.origin.url"):
+            self.assertTrue(unsafe_git(bad.split()))
+        for path in [*ROOT.glob("workflows/*.md"), *ROOT.glob("scripts/*.sh"), *ROOT.glob("scripts/*.py")]:
+            if path.name.startswith(("check-", "test-", "validate-contracts.")):
+                continue
+            text = path.read_text()
+            if path.suffix == ".py":
+                for node in ast.walk(ast.parse(text)):
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id.startswith("git"):
+                        args = node.args[1:]
+                    elif isinstance(node, (ast.Tuple, ast.List)) and node.elts and getattr(node.elts[0], "value", None) == "git":
+                        args = node.elts[1:]
+                    else:
+                        continue
+                    words = [a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else "?" for a in args]
+                    self.assertFalse(unsafe_git(words), (path, node.lineno, words))
+            else:
+                for command in re.findall(r"\bgit\s+(?:-[^\s]+[ \t]+\S+[ \t]+)*(?:stash|config)\b[^\n|;&\x60]*", text):
+                    self.assertFalse(unsafe_git(command.split()), (path, command))
 
 
 class DeliveryWorkflowTests(unittest.TestCase):
@@ -55,7 +121,7 @@ class DeliveryWorkflowTests(unittest.TestCase):
         phase = self.source("rules/contract-phase-control.md")
         policy = self.source("rules/contract-git-publication.md")
         self.assertIn("| `/deliver-spec` | direct owner invocation", phase)
-        self.assertIn("**The orchestrator never merges.**", policy)
+        self.assertIn("**The orchestrator never merges a PR.**", policy)
         self.assertIn("The direct user invocation authorizes", rule)
         self.assertIn("without additional workflow confirmations", rule)
         self.assertIn("Use the session's existing Git and GitHub access", delivery)

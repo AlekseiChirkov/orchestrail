@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-delivery.md
     - path: rules/contract-phases.md
     - path: rules/contract-task-description.md
@@ -47,6 +49,8 @@ Guard confirmations and `## Blocker escalation`.
 
 ## Guard
 
+Also accept `--in-place`. Follow the phase-control writer lease, including `--provision` after preflight for standalone writes. Reserve new numbers through `--allocate spec --root <checkout> --slug <slug>`. Leave the draft uncommitted.
+
 For a verified delivery parent, apply `contract-delivery → ## Child handoffs`
 before editing. A child without its authenticated binding uses the guards below.
 
@@ -54,8 +58,7 @@ before editing. A child without its authenticated binding uses the guards below.
    refined in place unless `--output` chooses another destination. Other files are source
    material, not overwrite targets.
 2. For a new spec without `--output`, use `.ai/specs/NNN-<slug>.md`, creating the directory
-   when needed. Choose the next unused numeric prefix (`001` when empty), considering both
-   active and `completed/` specifications, and a title-derived
+   when needed. Use the reserved prefix and a title-derived
    kebab-case slug of at most five words. Honor an established project spec destination.
 3. If the output exists, show the proposed edit scope and obtain confirmation before
    replacement unless that exact edit was already authorized. This applies in auto mode.

@@ -74,18 +74,23 @@ fi
 
 echo "=== Contract validation ==="
 RECORD="$ROOT/scripts/validation-record.py"
+save_fingerprint=""
 fingerprint="$(python3 -I "$RECORD" fingerprint --from "$ROOT" 2>/dev/null)" || fingerprint=""
 if [ "$REUSE_VALIDATION" = true ] && [ -n "$fingerprint" ] && \
     passed="$(python3 -I "$RECORD" check --fingerprint "$fingerprint" 2>/dev/null)"; then
   echo "Reusing the validation passed $passed for the same source and tools."
 else
   bash "$ROOT/scripts/validate-contracts.sh" || {
-    python3 -I "$RECORD" drop 2>/dev/null || true
+    if [ -z "$STAGE_ROOT" ]; then
+      withdrawal=0
+      python3 -EBs "$ROOT/scripts/delivery-session.py" --deployment-gate -- python3 -I "$RECORD" drop || withdrawal=$?
+      [ "$withdrawal" -ne 4 ] || exit 4
+    fi
     echo "ERROR: Contract validation failed. Fix errors before syncing."
     exit 1
   }
   if [ -z "$STAGE_ROOT" ] && [ -n "$fingerprint" ]; then
-    python3 -I "$RECORD" save --from "$ROOT" --fingerprint "$fingerprint" || true
+    save_fingerprint="$fingerprint"
   fi
 fi
 for acceptance in check-phase-finalize.py check-finalization-safety.py check-finalization-workflow.py; do
@@ -99,8 +104,23 @@ bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT" || {
   exit 1
 }
 
-HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 python3 -I "$ENGINE" check-source --from "$ROOT" || exit 1
+runner=("$BASH" -s -- "$ROOT" "$STAGE_ROOT" "$FORCE" "$save_fingerprint")
+if [ -z "$STAGE_ROOT" ]; then
+  runner=(python3 -EBs "$ROOT/scripts/delivery-session.py" --deployment-gate -- "${runner[@]}")
+fi
+exec "${runner[@]}" <<'DEPLOY'
+set -euo pipefail
+ROOT="$1"
+STAGE_ROOT="$2"
+FORCE="$3"
+save_fingerprint="$4"
+shift 4
+if [ -n "$save_fingerprint" ]; then
+  python3 -I "$ROOT/scripts/validation-record.py" save --from "$ROOT" --fingerprint "$save_fingerprint" || true
+fi
+ENGINE="$ROOT/scripts/deploy-skills.py"
+HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 if [ -n "$STAGE_ROOT" ]; then
   # Recheck the destination after preflight, before deployment can create anything.
   python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT" >/dev/null || exit 1
@@ -139,3 +159,4 @@ else
   echo "=== Sync complete ==="
 fi
 python3 -I "$ENGINE" targets --from "$ROOT" || exit 1
+DEPLOY

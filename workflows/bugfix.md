@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-flow-tiers.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
@@ -60,6 +62,10 @@ contract, validation stops, or confirmations for overwriting completed work.
 
 ## Guard
 
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
+
+Also accept `--in-place`. Follow the phase-control writer lease, including `--provision` after preflight for standalone writes. Reserve new numbers through `--allocate bugfix --root <checkout> --slug <slug>`. Use the task path as identity and its directory name as stem.
+
 1. Load the project principles, architecture and current-state memory, ADR index and
    runbook; load integrations only when relevant. Use umbrella before local context.
 2. Resolve input through `spec-draft → ## Step 0 — Resolve the input` without running
@@ -71,9 +77,8 @@ contract, validation stops, or confirmations for overwriting completed work.
    fix is reported; do not redo it without an explicit request.
 4. For a new report, apply the owning project's task naming convention under
    `## Task directory naming` in `.ai/README.md`. The default is
-   `.ai/tasks/todo/NNN-<slug>/` with the next number across todo and completed
-   (including legacy numbered task and fix directories), padded to at least three
-   digits, starting at 001. Require one unused, non-traversing filename component. Record the defect source and expected behavior in `state.md`, in English.
+   `.ai/tasks/todo/NNN-<slug>/` with the number returned by `--allocate bugfix`.
+   Require one unused, non-traversing filename component. Record the defect source and expected behavior in `state.md`, in English.
 
 ## Run logging
 

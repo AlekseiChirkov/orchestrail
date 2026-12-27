@@ -5,6 +5,8 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-project-state.md
@@ -41,6 +43,8 @@ Task directory = provided argument (trailing slash optional).
 ---
 
 ## Guard
+
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
 
 1. Read `state.md` in the task directory.
 2. Check `## Phases → execution`. If `complete` → **stop**: "Execution phase is already complete. Re-running will overwrite existing artifacts. Confirm to proceed? (yes/no)" Wait for explicit confirmation.

@@ -18,7 +18,8 @@ import re
 import tempfile
 from typing import Any
 
-from delivery_state import Blocked, WriterLease, refuse_credentials
+from delivery_locks import LockRefused
+from delivery_state import Blocked, SessionLease, WriterLease, refuse_credentials
 from finalization_support import Refusal, safe_path
 import model_plan as plan
 
@@ -307,8 +308,11 @@ def _reconcile(path: Path, entries: Record, row: str, receipt: Record,
                 outcome=receipt.get("outcome", "observed"))
 
 
-def _dispatch(root: Path, lease: WriterLease, request: Record) -> Record:
+def _dispatch(root: Path, lease: SessionLease, request: Record) -> Record:
     """Reserve once per task leaf, even across provider changes and selection rewrites.
+
+    Sessions of several worktrees share the ledger. Its lock covers the read, the
+    decision and the replacement; a busy ledger stops the request without a change.
 
     Both actions take task, provider, row, validated catalog (or null) and current
     automatic selection inputs. Reconciliation adds a dated execution_id/reference
@@ -317,10 +321,20 @@ def _dispatch(root: Path, lease: WriterLease, request: Record) -> Record:
     reconcile = request["action"] == "selection-reconcile"
     fields = {"action", "task", "provider", "row", "catalog", "selection"}
     plan._object(request, fields | ({"receipt"} if reconcile else set()), "dispatch")
+    journal, _ = _files(root, lease, request["task"], request["provider"])
+    path = safe_path(lease.directory / ("dispatch-" + _digest(request["task"]) + ".ledger"))
+    try:
+        with lease.locks.ledger(path.name):
+            return _decide(root, lease, request, journal, path)
+    except LockRefused as error:
+        return _stopped(f"dispatch ledger is busy: {error}")
+
+
+def _decide(root: Path, lease: WriterLease, request: Record, journal: Path, path: Path) -> Record:
+    """Answer one dispatch or reconciliation while the caller holds the ledger lock."""
+    reconcile = request["action"] == "selection-reconcile"
     today = datetime.now(timezone.utc).date()
     task, provider, row = request["task"], request["provider"], request["row"]
-    journal, _ = _files(root, lease, task, provider)
-    path = safe_path(lease.directory / ("dispatch-" + _digest(task) + ".ledger"))
     entries = _history(path)
     entry = entries.get(row)
     for key, previous in entries.items():
@@ -357,7 +371,7 @@ def _dispatch(root: Path, lease: WriterLease, request: Record) -> Record:
     return _reconcile(path, entries, row, receipt, today, report)
 
 
-def handle(root: Path, lease: WriterLease, request: Record) -> Record:
+def handle(root: Path, lease: SessionLease, request: Record) -> Record:
     try:
         action = request["action"]
         if action in ("selection-dispatch", "selection-reconcile"):

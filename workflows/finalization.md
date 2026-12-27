@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-delivery.md
     - path: rules/contract-finalization-state.md
     - path: rules/contract-git-branches.md
@@ -47,6 +49,16 @@ This is the narrow required-helper exception; optional logging, jq, model guidan
 unrelated build tools remain optional unless the project's verification contract needs them.
 
 ## Guard
+
+In a spec worktree pin the live base at first prepare. Keep that pin on descendant advances.
+Use the planned home branch fast-forward and scoped version 2 receipt. After checkout and cleanup,
+before knowledge and archival, preview `phase-finalize.py render` with `--dry-run`, review conflicts
+against the pinned files, then render frozen `knowledge-deltas.json`. Submit reviewed
+knowledge_delta_replacements when needed. Repeat interrupted rendering from the journal.
+Require current rendered digests and fresh attestations. Standalone cleanup requires explicit
+`--cleanup` after owner integration.
+
+Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
 
 For a verified delivery parent apply `contract-delivery → ## Child handoffs`.
 Require the same ordinary evidence and cleanup authority for the exact task.

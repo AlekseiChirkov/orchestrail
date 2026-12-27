@@ -3034,17 +3034,30 @@ def journal_names(directory: str) -> list[str] | None:
         return None
 
 
-def scan_journals(common_dir: str) -> JournalScan:
-    """Every journal under the common directory; any unusable journal file makes the set unusable."""
-    directory = os.path.join(common_dir, JOURNAL_DIRECTORY)
-    names = journal_names(directory)
-    if names is None:
-        return JournalScan((), JOURNAL_UNREADABLE)
-    try:
-        journals = tuple(load_journal(directory, name) for name in names)
-    except JournalError as error:
-        return JournalScan((), str(error))
-    return JournalScan(journals, None if journals else JOURNAL_MISSING)
+def command_worktree(invocation: Invocation) -> str:
+    return os.path.realpath(invocation.repository or invocation.directory)
+
+
+def record_scope(directory: str, invocation: Invocation) -> str:
+    """The subdirectory with the records of the worktree the command runs in."""
+    path = command_worktree(invocation).encode('utf-8', 'surrogateescape')
+    return os.path.join(directory, hashlib.sha256(path).hexdigest())
+
+
+def scan_journals(common_dir: str, invocation: Invocation) -> JournalScan:
+    """Every shared journal and every journal of the command's worktree as one set; any unusable
+    journal file makes the set unusable. Journals of other worktrees are not read."""
+    shared = os.path.join(common_dir, JOURNAL_DIRECTORY)
+    journals: list[Journal] = []
+    for directory in (shared, record_scope(shared, invocation)):
+        names = journal_names(directory)
+        if names is None:
+            return JournalScan((), JOURNAL_UNREADABLE)
+        try:
+            journals.extend(load_journal(directory, name) for name in names)
+        except JournalError as error:
+            return JournalScan((), str(error))
+    return JournalScan(tuple(journals), None if journals else JOURNAL_MISSING)
 
 
 def first_failure(journal: Journal, checks: Sequence[JournalCheck]) -> int:
@@ -3180,7 +3193,7 @@ def lease_checks(request: LeaseRequest, invocation: Invocation, context: Context
 
 def journal_lease_verifier(request: LeaseRequest, invocation: Invocation, context: Context) -> LeaseVerdict:
     """A lease is proven safe when exactly one restack journal passes every publication check."""
-    scan = scan_journals(common_directory(invocation))
+    scan = scan_journals(common_directory(invocation), invocation)
     if scan.failure == JOURNAL_MISSING:
         return no_journal_verifier(request, invocation, context)
     checks = lease_checks(request, invocation, context)
@@ -3570,10 +3583,13 @@ def no_exception_verifier(request: DeletionRequest, invocation: Invocation, cont
     return DeletionVerdict(False, 'no branch-deletion exception is implemented')
 
 
-def composite_attempt(common: Path, branch: str) -> tuple[str, dict] | None:
-    """Every journal must be usable, including those without a matching child."""
-    directory = common / 'orchestrail-composite'
-    if not common.is_absolute() or directory.resolve(strict=True) != directory:
+def composite_attempt(common: Path, branch: str, invocation: Invocation) -> tuple[str, dict] | None:
+    """Every shared journal and every journal of the command's worktree must be usable, including
+    those without a matching child."""
+    shared = common / 'orchestrail-composite'
+    scope = Path(record_scope(str(shared), invocation))
+    directories = [shared, scope] if os.path.lexists(scope) else [shared]
+    if not common.is_absolute() or any(path.resolve(strict=True) != path for path in directories):
         raise ValueError('journal directory')
     # Load the deployed reader by absolute path, without importing from the event checkout.
     reader = Path(__file__).resolve().parents[1] / 'scripts/composite_run.py'
@@ -3581,10 +3597,10 @@ def composite_attempt(common: Path, branch: str) -> tuple[str, dict] | None:
         raise ValueError('journal reader')
     load_journal = runpy.run_path(str(reader))['load_journal']
     matches = []
-    for path in directory.iterdir():
+    for path in (entry for directory in directories for entry in directory.iterdir()):
         if not re.fullmatch(r'[0-9a-f]{64}\.json', path.name):
             continue
-        for unit in load_journal(path, common)['composites']:
+        for unit in load_journal(path, common, worktree=Path(command_worktree(invocation)))['composites']:
             for child in unit['children']:
                 for attempt in child['attempts']:
                     if attempt['branch'] == branch:
@@ -3637,7 +3653,7 @@ def composite_deletion(request: DeletionRequest, invocation: Invocation, context
     try:
         if not invocation.common_dir:
             raise ValueError('missing common directory')
-        match = composite_attempt(Path(invocation.common_dir), branch)
+        match = composite_attempt(Path(invocation.common_dir), branch, invocation)
     except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError, SyntaxError):
         return DeletionVerdict(False, 'composite-journal-unusable')
     if match is None:
@@ -3670,6 +3686,8 @@ def excepted(request: DeletionRequest, invocation: Invocation, context: Context)
 FINALIZATION_RECEIPT_FIELDS = frozenset({
     'schema_version', 'kind', 'id', 'task_path', 'project_root', 'repository', 'common_dir',
     'journal_path', 'journal_revision', 'plan_digest', 'authorization', 'integration', 'candidates', 'recovery'})
+# Version 2 also binds the home branch of a specification's worktree. It is valid only there.
+CHECKOUT_RECEIPT_FIELDS = FINALIZATION_RECEIPT_FIELDS | {'checkout'}
 
 
 def finalization_json(path: str) -> tuple[dict, bytes]:
@@ -3802,18 +3820,69 @@ def finalization_pr(candidate: dict, integration: dict, invocation: Invocation, 
                 and finalization_ancestor(receipt['merge_commit'], integration['tip'], invocation, context))
 
 
-def finalization_bound(path: str, name: str, kind: str, invocation: Invocation, context: Context) -> bool:
+def linked_worktree(invocation: Invocation, context: Context) -> bool:
+    """Whether the command runs in a linked worktree of its common directory, not in the main checkout."""
+    result = finalization_git(['rev-parse', '--absolute-git-dir'], invocation, context)
+    directory = os.path.dirname(os.path.realpath(result.stdout.strip()))
+    return result.returncode == 0 and directory == os.path.join(common_directory(invocation), 'worktrees')
+
+
+def names_directory(path: object, own: str) -> bool:
+    """Whether a recorded path is a normalised absolute one and no other spelling of the command's directory."""
+    if not isinstance(path, str) or not os.path.isabs(path) or os.path.normpath(path) != path or path.startswith('//'):
+        return False
+    try:
+        return path == own or not os.path.samefile(path, own)
+    except (FileNotFoundError, NotADirectoryError):
+        return True  # the directory of another run may be gone
+
+
+def finalization_names(path: str, name: str, invocation: Invocation) -> bool:
+    """Whether a well-formed receipt names this repository. The journal of another one may be gone."""
     receipt, _ = finalization_json(path)
-    finalization_require(set(receipt) == FINALIZATION_RECEIPT_FIELDS
-                         and type(receipt['schema_version']) is int and receipt['schema_version'] == 1
+    version = receipt.get('schema_version')
+    finalization_require(type(version) is int and version in (1, 2)
+                         and set(receipt) == (CHECKOUT_RECEIPT_FIELDS if version == 2 else FINALIZATION_RECEIPT_FIELDS)
+                         and receipt['kind'] == 'task-finalization' and receipt['id'] + '.json' == name
+                         and names_directory(receipt['repository'], str(invocation.repository))
+                         and names_directory(receipt['common_dir'], common_directory(invocation)))
+    return receipt['repository'] == invocation.repository
+
+
+def finalization_checkout(receipt: dict, invocation: Invocation, context: Context) -> dict:
+    """The home branch that a version 2 receipt binds, after the checks of the place it is used in."""
+    checkout, base = receipt['checkout'], receipt['integration']['branch']
+    finalization_require(set(checkout) == {'branch', 'ref'} and valid_branch_name(checkout['branch'])
+                         and checkout['ref'] == BRANCH_PREFIX + checkout['branch'] and checkout['branch'] != base
+                         and checkout['branch'] not in [row['branch'] for row in receipt['candidates']])
+    finalization_require(receipt['project_root'] == invocation.repository and linked_worktree(invocation, context)
+                         and project_for(str(invocation.repository), context.roots) is not None)
+    return checkout
+
+
+def home_is_current(checkout: dict, integration: dict, invocation: Invocation, context: Context) -> bool:
+    """The conditions of the home branch that a later command can change."""
+    patterns = local_protected_branches(invocation, context)
+    finalization_require(patterns is not None)
+    return (not is_protected(checkout['ref'], (*patterns, integration['branch']))
+            and finalization_ancestor(integration['tip'], 'refs/remotes/origin/' + integration['branch'],
+                                      invocation, context))
+
+
+def finalization_bound(path: str, name: str, kind: str, scoped: bool, invocation: Invocation, context: Context) -> bool:
+    receipt, _ = finalization_json(path)
+    version = 2 if scoped and 'checkout' in receipt else 1
+    finalization_require(set(receipt) == (CHECKOUT_RECEIPT_FIELDS if version == 2 else FINALIZATION_RECEIPT_FIELDS)
+                         and type(receipt['schema_version']) is int and receipt['schema_version'] == version
                          and receipt['kind'] == 'task-finalization' and receipt['id'] + '.json' == name
                          and receipt['repository'] == invocation.repository
                          and receipt['common_dir'] == common_directory(invocation))
+    checkout = finalization_checkout(receipt, invocation, context) if version == 2 else None
     root, task = receipt['project_root'], receipt['task_path']
     finalization_require(isinstance(root, str) and isinstance(task, str) and os.path.isabs(root)
                          and os.path.realpath(root) == root and os.path.realpath(task) == task
                          and os.path.commonpath([root, task]) == root and task != root
-                         and (root == invocation.project or root == os.path.dirname(invocation.repository or '')))
+                         and (checkout or root == invocation.project or root == os.path.dirname(invocation.repository or '')))
     identifier = hashlib.sha256((root + '\0' + os.path.relpath(task, root)).encode()).hexdigest()
     finalization_require(identifier == receipt['id'])
     journal_path = os.path.join(root, '.ai', 'context', 'finalization', identifier, 'journal.json')
@@ -3833,7 +3902,8 @@ def finalization_bound(path: str, name: str, kind: str, invocation: Invocation, 
     finalization_require(len(repositories) == 1)
     repository = repositories[0]
     finalization_require(repository['common_dir'] == receipt['common_dir'] and repository['integration'] == receipt['integration']
-                         and repository['candidates'] == receipt['candidates'] and repository['candidates'])
+                         and repository['candidates'] == receipt['candidates'] and repository['candidates']
+                         and repository.get('checkout') == checkout)
     transport = repository.get('remote_identity')
     transport_fields = {'name', 'configured_fetch_urls', 'configured_push_urls', 'effective_fetch_urls', 'effective_push_urls'}
     finalization_require(isinstance(transport, dict) and set(transport) == transport_fields and transport['name'] == 'origin')
@@ -3868,9 +3938,11 @@ def finalization_bound(path: str, name: str, kind: str, invocation: Invocation, 
     # Every loaded binding and recovery pack is validated above. A valid older
     # generation is a contextual nonmatch, not a malformed journal that vetoes
     # another task. Never suppress binding/schema/hash/recovery errors here.
+    home = checkout or integration
     if (repository.get('remote_identity') != finalization_transport(invocation, context)
-            or branch_tip(integration['branch'], invocation, context) != integration['tip']
-            or current_branch(invocation, context) != integration['ref']):
+            or branch_tip(home['branch'], invocation, context) != integration['tip']
+            or current_branch(invocation, context) != home['ref']
+            or checkout and not home_is_current(checkout, integration, invocation, context)):
         return False
     patterns = local_protected_branches(invocation, context)
     finalization_require(patterns is not None)
@@ -3954,15 +4026,23 @@ def finalization_exception(kind: str, invocation: Invocation, context: Context) 
     """Never trust a marker or receipt alone; exactly one fully bound journal must match."""
     if state_changed(invocation):
         return False
-    directory = os.path.join(common_directory(invocation), 'orchestrail-finalize')
-    if os.path.realpath(directory) != directory:
-        return False
-    names = journal_names(directory)
-    if names is None or not names or len(names) > 64:
-        return False
+    shared = os.path.join(common_directory(invocation), 'orchestrail-finalize')
+    scope = record_scope(shared, invocation)
+    # Only a linked worktree with its own directory of receipts tolerates those of other repositories.
+    scoped = os.path.lexists(scope) and linked_worktree(invocation, context)
+    matches = 0
     try:
-        return sum(finalization_bound(os.path.join(directory, name), name, kind, invocation, context)
-                   for name in names) == 1
+        for directory in (shared, scope) if scoped else (shared,):
+            if os.path.realpath(directory) != directory:
+                return False
+            names = journal_names(directory)
+            if names is None or len(names) > 64:
+                return False
+            for name in names:
+                path = os.path.join(directory, name)
+                if not scoped or finalization_names(path, name, invocation):
+                    matches += finalization_bound(path, name, kind, scoped, invocation, context)
+        return matches == 1
     except (JournalError, OSError, ValueError, TypeError, KeyError, RecursionError):
         return False
 
@@ -4075,7 +4155,7 @@ def replay_checks(request: ReplayRequest, invocation: Invocation, context: Conte
 
 def journal_replay_verifier(request: ReplayRequest, invocation: Invocation, context: Context) -> ReplayVerdict:
     """A rebase is a verified replay when exactly one restack journal passes every replay check."""
-    scan = scan_journals(request.common_dir)
+    scan = scan_journals(request.common_dir, invocation)
     if scan.failure == JOURNAL_MISSING:
         return no_journal_replay_verifier(request, invocation, context)
     checks = replay_checks(request, invocation, context)

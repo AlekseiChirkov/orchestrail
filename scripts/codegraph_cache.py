@@ -35,7 +35,8 @@ if __name__ == "__main__":
 from atomic_filesystem import rename_no_replace
 from codegraph_release import ReleaseError, cache_directory
 from codegraph_scope import ScopeError, build_snapshot, directory, inspect, physical_root, verified_directory_path
-from delivery_state import Blocked, WriterLease
+from delivery_locks import GATE_DIRECTORY, _open_gate
+from delivery_state import Blocked
 
 
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -108,73 +109,36 @@ def same_path(path, fd):
         require(os.path.samestat(os.fstat(fd), os.fstat(observed)), "stale")
 
 
-def acquire(fd, deadline):
+def acquire(fd, deadline, operation=fcntl.LOCK_EX):
     while True:
         remaining(deadline, "busy")
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, operation | fcntl.LOCK_NB)
             return
         except BlockingIOError:
             time.sleep(min(0.025, remaining(deadline, "busy")))
 
 
-def validate_lease(lease, fd):
-    with directory(lease.directory) as parent:
+def validate_lease(common, fd):
+    with directory(common / GATE_DIRECTORY) as parent:
         private(os.fstat(parent), stat.S_ISDIR)
         info = os.stat("lock", dir_fd=parent, follow_symlinks=False)
         private(info, stat.S_ISREG)
         require(os.path.samestat(info, os.fstat(fd)), "busy")
-    try:
-        lease.require_resolved()
-    except Blocked:
-        raise CacheError("busy") from None
-
-
-def verify_borrowed(lease, fd):
-    validate_lease(lease, fd)
-    # A distinct open description must conflict even with a shared flock.
-    # Reasserting exclusivity on the supplied description must then succeed.
-    with descriptor(os.open(lease.directory / "lock", READ_FILE)) as probe:
-        require(os.path.samestat(os.fstat(fd), os.fstat(probe)), "busy")
-        try:
-            fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            pass
-        else:
-            raise CacheError("busy")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise CacheError("busy") from None
-    validate_lease(lease, fd)
 
 
 @contextmanager
-def git_lease(common, inherited, deadline):
+def git_lease(common, deadline):
     if common is None:
-        require(inherited is None, "busy")
         yield None
         return
-    lease = WriterLease(common)
-    with ExitStack() as stack:
-        if inherited is not None:
-            try:
-                fd = stack.enter_context(descriptor(os.dup(inherited)))
-                verify_borrowed(lease, fd)
-            except (OSError, ValueError):
-                raise CacheError("busy") from None
-        else:
-            while True:
-                remaining(deadline, "busy")
-                try:
-                    stack.enter_context(lease)
-                    break
-                except Blocked as error:
-                    if not isinstance(error.__cause__, BlockingIOError):
-                        raise CacheError("index-unavailable") from None
-                    time.sleep(min(0.025, remaining(deadline, "busy")))
-            fd = lease.descriptor
-            validate_lease(lease, fd)
+    try:
+        gate = _open_gate(common)
+    except Blocked:
+        raise CacheError("index-unavailable") from None
+    with descriptor(gate) as fd:
+        acquire(fd, deadline, fcntl.LOCK_SH)
+        validate_lease(common, fd)
         yield fd
 
 
@@ -504,12 +468,12 @@ def cache_location(root, requested):
 
 
 def ensure_index(root, scope, cache, release, build, *, deadline, parent_lease_fd=None):
-    """Return the stable private projection of a verified complete current generation."""
+    """Return a verified projection. The legacy parent descriptor is ignored."""
     try:
         require(valid_hash(release))
         remaining(deadline)
         return _ensure_index(physical_root(root), scope, Path(cache), release, build,
-                             deadline, parent_lease_fd)
+                             deadline)
     except (ScopeError, ReleaseError) as error:
         raise CacheError(error.reason) from None
     except PermissionError:
@@ -519,7 +483,7 @@ def ensure_index(root, scope, cache, release, build, *, deadline, parent_lease_f
         raise CacheError(reason) from None
 
 
-def _ensure_index(root, scope, cache, release, build, deadline, inherited):
+def _ensure_index(root, scope, cache, release, build, deadline):
     with ExitStack() as stack:
         root_fd = stack.enter_context(directory(root))
         snapshot = build_snapshot(root, scope, deadline=deadline)
@@ -555,7 +519,7 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
                 check_snapshot(snapshot, root_fd, common_fd, scope, None, deadline)
                 remaining(deadline)
                 return ready
-        lease = stack.enter_context(git_lease(snapshot.common_dir, inherited, deadline))
+        lease = stack.enter_context(git_lease(snapshot.common_dir, deadline))
         # Refresh after waiting before any mutation or publication.
         check_snapshot(snapshot, root_fd, common_fd, scope, None, deadline)
         require(cache_location(root, cache) == cache, "stale")
@@ -604,7 +568,7 @@ def _ensure_index(root, scope, cache, release, build, deadline, inherited):
         same_path(entry_path, entry)
         require(read_record(entry, root) == record)
         if lease is not None:
-            validate_lease(WriterLease(snapshot.common_dir), lease)
+            validate_lease(snapshot.common_dir, lease)
         remaining(deadline)
         record["current"] = {"generation": generation, "binding": binding, "database": database}
         record["pending"] = None

@@ -190,17 +190,20 @@ def plan_merge(
     for (_, head), merge in zip(entry.predecessors, predecessor_merges, strict=True):
         parents = git(root, "rev-list", "--parents", "-n", "1", merge).split() if OID.fullmatch(merge) else []
         if len(parents) != 3 or parents[2] != head or not is_ancestor(root, merge, live_tip):
-            raise Blocked("predecessor merge is not reachable with its reviewed head")
-    if not is_ancestor(root, accepted_tip, live_tip):
-        raise Blocked("target advance is not a proven descendant")
+            raise Blocked("predecessor merge is not reachable with its reviewed head; "
+                          "after a squash or rebase merge repair the stack with /restack")
+    if not reaches(root, accepted_tip, live_tip):
+        raise Blocked(f"target advance is not a proven descendant: {live_tip} does not contain {accepted_tip}")
     if git(root, "merge-base", "--all", live_tip, entry.pull.head) != entry.point:
         raise Blocked("unexpected merge base for validated PR")
     original = commit_tree(root, entry.point)
     live = commit_tree(root, live_tip)
     accepted = commit_tree(root, accepted_tip)
     changed_since_acceptance = tuple(path for path, _ in changes_between(accepted, live))
-    if paths_overlap(changed_since_acceptance, {path for path, _ in entry.changes} | set(remaining_paths)):
-        raise Blocked("target advance overlaps the reviewed changes")
+    reviewed = {path for path, _ in entry.changes} | set(remaining_paths)
+    if paths_overlap(changed_since_acceptance, reviewed):
+        names = ", ".join(path for path in changed_since_acceptance if paths_overlap((path,), reviewed))
+        raise Blocked(f"target advance overlaps the reviewed changes: {names}")
     for path, after in entry.changes:
         if original.get(path) != live.get(path):
             raise Blocked(f"target has overlap at {path}")

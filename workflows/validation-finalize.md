@@ -5,6 +5,8 @@ step: 6
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-project-state.md
@@ -26,6 +28,8 @@ Task directory = provided argument (trailing slash optional).
 ---
 
 ## Guard
+
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
 
 Before accepting earlier decisions or completion, read the first non-blank body line of
 `## Contract Check`, `## Code Review` and `## Issue List`. A line beginning `blocked: verification check ` or
@@ -130,8 +134,9 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    **3.1. Location:** use the resolved project's `.ai/adr/`; create it/index only when writing
    a qualifying ADR. Under `/spec-run`, shared files remain the orchestrator's responsibility.
 
-   **3.2. Number:** highest filename matching `NNNN-*.md` plus one, four digits;
-   no records → `0001`. Recheck before writing to avoid collisions.
+   **3.2. Number:** retain existing ADR numbers. For each new decision use
+   `scripts/delivery-session.py --allocate adr --root <checkout> --slug <slug>`.
+   Use the returned padded number and stop on a filename collision.
 
    **3.3. Filename:** `NNNN-task-<ID>-<short-title>.md`, using the recorded task ID or
    `unknown`, and a 2–5 word ASCII kebab-case title. Keep internal paths and ADR references in the

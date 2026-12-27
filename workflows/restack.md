@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-git-branches.md
     - path: rules/contract-git-commits.md
     - path: rules/contract-git-enforcement.md
@@ -27,11 +29,18 @@ untouched. Without `--repo` on such a task → **stop** and list the recorded re
 
 ## Guard
 
+Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
+
 1. Read task `state.md` and `plan.md`. If either is missing → **stop**: name it.
 2. Resolve the absolute git common directory with
-   `git rev-parse --path-format=absolute --git-common-dir`. Use the recovery journal
-   `<common-dir>/orchestrail-restack/<sha256-of-canonical-task-path>.json`, keyed by
-   canonical repository and task paths (schema: `## Recovery journal`). Inspect it before
+   `git rev-parse --path-format=absolute --git-common-dir`. Take the recovery journal path from
+   `python3 "$ORCHESTRAIL_HOME/scripts/composite_run.py" journal-path --kind restack --repo D --task T`
+   (schema: `## Recovery journal`). It names the task's existing journal, or the place for a new one:
+   shared `<common-dir>/orchestrail-restack/<sha256-of-canonical-task-path>.json`, or in a
+   specification worktree `<common-dir>/orchestrail-restack/<sha256-of-worktree-path>/` with
+   the same file name. On an error → **stop**. Without the helper inspect both paths and continue
+   the one journal that exists. **Stop** when both exist, or when neither exists in a specification
+   worktree; elsewhere a new journal takes the shared path. Inspect the journal before
    clean-tree/replay checks.
 3. Apply `contract-git-branches → ## Preflight (mandatory, before any branch is created)` as relevant
    to replay: require a clean tracked tree, no unresolved git operation, and a resolvable

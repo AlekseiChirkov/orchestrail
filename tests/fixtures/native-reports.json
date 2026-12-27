@@ -1,0 +1,814 @@
+{
+ "runner": "pytest 9.2.0",
+ "command": "python -B -m pytest -q -p no:cacheprovider --junitxml=r.xml <arguments>",
+ "normalized": "host name, times and absolute paths",
+ "runs": [
+  {
+   "name": "pass",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "assertion",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    assert 1 == 2\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 1 == 2\">def test_title():\n&gt;       assert 1 == 2\nE       assert 1 == 2\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "exception",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    int(None)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">def test_title():\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:14: TypeError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "pytest.fail",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pytest.fail('no')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"Failed: no\">def test_title():\n&gt;       pytest.fail('no')\nE       Failed: no\n\ntest_a.py:14: Failed</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "skip",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pytest.skip('no')\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:14: no</skipped></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xfail",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail\ndef test_title():\n    assert 0\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.xfail\" message=\"\" /></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xpass not strict",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail\ndef test_title():\n    pass\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "xpass strict",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail(strict=True)\ndef test_title():\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"[XPASS(strict)] \">[XPASS(strict)] </failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xfail other exception",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail(raises=ValueError)\ndef test_title():\n    int(None)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">@pytest.mark.xfail(raises=ValueError)\n    def test_title():\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:15: TypeError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "setup error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(broken):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "setup and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky, broken):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "failure and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky):\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">leaky = None\n\n    def test_title(leaky):\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "skip and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky):\n    pytest.skip('no')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:14: no</skipped><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xfail and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail(raises=AssertionError)\ndef test_title(leaky):\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.xfail\" message=\"\" /><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xfail covers teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail\ndef test_title(leaky):\n    assert 0\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"2\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.xfail\" message=\"\" /><skipped type=\"pytest.xfail\" message=\"\" /></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xfail covers setup and teardown",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail\ndef test_title(leaky, broken):\n    pass\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"2\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.xfail\" message=\"\" /><skipped type=\"pytest.xfail\" message=\"\" /></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xpass strict and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.xfail(strict=True, raises=ValueError)\ndef test_title(leaky):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"[XPASS(strict)] \">[XPASS(strict)] </failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "skip in setup and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.fixture\ndef skipping(leaky):\n    pytest.skip('no')\ndef test_title(skipping):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:16: no</skipped><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "module teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one(shared):\n    pass\ndef test_two(shared):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\" /><testcase classname=\"test_a\" name=\"test_two\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: shared teardown&quot;\">@pytest.fixture(scope='module')\n    def shared():\n        yield\n&gt;       raise RuntimeError('shared teardown')\nE       RuntimeError: shared teardown\n\ntest_a.py:12: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "module teardown error after a failure",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one(shared):\n    pass\ndef test_two(shared):\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\" /><testcase classname=\"test_a\" name=\"test_two\" time=\"0.001\"><failure message=\"assert 0\">shared = None\n\n    def test_two(shared):\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:16: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_two\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: shared teardown&quot;\">@pytest.fixture(scope='module')\n    def shared():\n        yield\n&gt;       raise RuntimeError('shared teardown')\nE       RuntimeError: shared teardown\n\ntest_a.py:12: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "module teardown error after a skip",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one(shared):\n    pass\ndef test_two(shared):\n    pytest.skip('no')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"1\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\" /><testcase classname=\"test_a\" name=\"test_two\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:16: no</skipped><error message=\"failed on teardown with &quot;RuntimeError: shared teardown&quot;\">@pytest.fixture(scope='module')\n    def shared():\n        yield\n&gt;       raise RuntimeError('shared teardown')\nE       RuntimeError: shared teardown\n\ntest_a.py:12: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "module setup error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.fixture(scope='module')\ndef all():\n    raise RuntimeError('all')\ndef test_one(all):\n    pass\ndef test_two(all):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"0\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: all&quot;\">@pytest.fixture(scope='module')\n    def all():\n&gt;       raise RuntimeError('all')\nE       RuntimeError: all\n\ntest_a.py:15: RuntimeError</error></testcase><testcase classname=\"test_a\" name=\"test_two\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: all&quot;\">@pytest.fixture(scope='module')\n    def all():\n&gt;       raise RuntimeError('all')\nE       RuntimeError: all\n\ntest_a.py:15: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "class teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\nclass TestView:\n    @classmethod\n    def teardown_class(cls):\n        raise RuntimeError('class')\n    def test_one(self):\n        pass\n    def test_two(self):\n        pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TestView\" name=\"test_one\" time=\"0.001\" /><testcase classname=\"test_a.TestView\" name=\"test_two\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: class&quot;\">cls = &lt;class 'test_a.TestView'&gt;\n\n    @classmethod\n    def teardown_class(cls):\n&gt;       raise RuntimeError('class')\nE       RuntimeError: class\n\ntest_a.py:16: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "two fixtures break at teardown",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.fixture\ndef other():\n    yield\n    raise ValueError('other')\ndef test_title(leaky, other):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;ExceptionGroup: errors while tearing down &lt;Function test_title&gt; (2 sub-exceptions)&quot;\">+ Exception Group Traceback (most recent call last):\n  |   File \"/env/lib/python3.12/site-packages/_pytest/runner.py\", line 361, in from_call\n  |     result: TResult | None = func()\n  |                              ^^^^^^\n  |   File \"/env/lib/python3.12/site-packages/_pytest/runner.py\", line 250, in &lt;lambda&gt;\n  |     lambda: runtest_hook(item=item, **kwds),\n  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |   File \"/env/lib/python3.12/site-packages/pluggy/_caller.py\", line 197, in __call__\n  |     return self._hookexec(\n  |            ^^^^^^^^^^^^^^^\n  |   File \"/env/lib/python3.12/site-packages/pluggy/_manager.py\", line 183, in _hookexec\n  |     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)\n  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |   File \"/env/lib/python3.12/site-packages/_pytest/logging.py\", line 886, in pytest_runtest_teardown\n  |     yield\n  |   File \"/env/lib/python3.12/site-packages/_pytest/capture.py\", line 911, in pytest_runtest_teardown\n  |     return (yield)\n  |             ^^^^^\n  |   File \"/env/lib/python3.12/site-packages/_pytest/runner.py\", line 199, in pytest_runtest_teardown\n  |     item.session._setupstate.teardown_exact(nextitem)\n  |   File \"/env/lib/python3.12/site-packages/_pytest/runner.py\", line 579, in teardown_exact\n  |     raise exceptions[0]\n  | ExceptionGroup: errors while tearing down &lt;Function test_title&gt; (2 sub-exceptions)\n  +-+---------------- 1 ----------------\n    | Traceback (most recent call last):\n    |   File \"/work/test_a.py\", line 8, in leaky\n    |     raise RuntimeError('teardown')\n    | RuntimeError: teardown\n    +---------------- 2 ----------------\n    | Traceback (most recent call last):\n    |   File \"/work/test_a.py\", line 16, in other\n    |     raise ValueError('other')\n    | ValueError: other\n    +------------------------------------</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "parametrized",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.parametrize('n', [1, 2, 3])\ndef test_title(n):\n    assert n == 2\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title[1]\" time=\"0.001\"><failure message=\"assert 1 == 2\">n = 1\n\n    @pytest.mark.parametrize('n', [1, 2, 3])\n    def test_title(n):\n&gt;       assert n == 2\nE       assert 1 == 2\n\ntest_a.py:15: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title[2]\" time=\"0.001\" /><testcase classname=\"test_a\" name=\"test_title[3]\" time=\"0.001\"><failure message=\"assert 3 == 2\">n = 3\n\n    @pytest.mark.parametrize('n', [1, 2, 3])\n    def test_title(n):\n&gt;       assert n == 2\nE       assert 3 == 2\n\ntest_a.py:15: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "parametrized equal",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.parametrize('n', [1, 1])\ndef test_title(n):\n    assert n == 2\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title[1_0]\" time=\"0.001\"><failure message=\"assert 1 == 2\">n = 1\n\n    @pytest.mark.parametrize('n', [1, 1])\n    def test_title(n):\n&gt;       assert n == 2\nE       assert 1 == 2\n\ntest_a.py:15: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title[1_1]\" time=\"0.001\"><failure message=\"assert 1 == 2\">n = 1\n\n    @pytest.mark.parametrize('n', [1, 1])\n    def test_title(n):\n&gt;       assert n == 2\nE       assert 1 == 2\n\ntest_a.py:15: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "collection error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "from nowhere_x import title\ndef test_title():\n    pass\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><error message=\"collection failure\">ImportError while importing test module '/work/test_a.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntest_a.py:1: in &lt;module&gt;\n    from nowhere_x import title\nE   ModuleNotFoundError: No module named 'nowhere_x'</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "collection syntax error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "def test_title(:\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><error message=\"collection failure\">/env/lib/python3.12/site-packages/_pytest/python.py:528: in importtestmodule\n    mod = import_path(\n/env/lib/python3.12/site-packages/_pytest/pathlib.py:640: in import_path\n    importlib.import_module(module_name)\n/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n&lt;frozen importlib._bootstrap&gt;:1387: in _gcd_import\n    ???\n&lt;frozen importlib._bootstrap&gt;:1360: in _find_and_load\n    ???\n&lt;frozen importlib._bootstrap&gt;:1331: in _find_and_load_unlocked\n    ???\n&lt;frozen importlib._bootstrap&gt;:935: in _load_unlocked\n    ???\n/env/lib/python3.12/site-packages/_pytest/assertion/rewrite.py:176: in exec_module\n    source_hash, co = _rewrite_test(fn, self.config)\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/env/lib/python3.12/site-packages/_pytest/assertion/rewrite.py:339: in _rewrite_test\n    tree = ast.parse(source, filename=strfn)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/python/lib/python3.12/ast.py:52: in parse\n    return compile(source, filename, mode, flags,\nE     File \"/work/test_a.py\", line 1\nE       def test_title(:\nE                      ^\nE   SyntaxError: invalid syntax</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "collection error continued",
+   "arguments": [
+    "--continue-on-collection-errors"
+   ],
+   "files": {
+    "test_a.py": "from nowhere_x import title\n",
+    "test_b.py": "def test_b():\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><error message=\"collection failure\">ImportError while importing test module '/work/test_a.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntest_a.py:1: in &lt;module&gt;\n    from nowhere_x import title\nE   ModuleNotFoundError: No module named 'nowhere_x'</error></testcase><testcase classname=\"test_b\" name=\"test_b\" time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "collection error and other module",
+   "arguments": [],
+   "files": {
+    "test_a.py": "from nowhere_x import title\n",
+    "test_b.py": "def test_b():\n    assert 0\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><error message=\"collection failure\">ImportError while importing test module '/work/test_a.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntest_a.py:1: in &lt;module&gt;\n    from nowhere_x import title\nE   ModuleNotFoundError: No module named 'nowhere_x'</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "collection error in a package",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n",
+    "pkg/__init__.py": "import nowhere_x\n",
+    "pkg/test_c.py": "def test_c():\n    pass\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"pkg.test_c\" time=\"0.001\"><error message=\"collection failure\">ImportError while importing test module '/work/pkg/test_c.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\npkg/__init__.py:1: in &lt;module&gt;\n    import nowhere_x\nE   ModuleNotFoundError: No module named 'nowhere_x'</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "collection skip",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\npytest.skip('no', allow_module_level=True)\n"
+   },
+   "exit_code": 5,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><skipped message=\"collection skipped\">('/work/test_a.py', 2, 'Skipped: no')</skipped></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "collection skip and failure",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\npytest.skip('no', allow_module_level=True)\n",
+    "test_b.py": "def test_b():\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"1\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><skipped message=\"collection skipped\">('/work/test_a.py', 2, 'Skipped: no')</skipped></testcase><testcase classname=\"test_b\" name=\"test_b\" time=\"0.001\"><failure message=\"assert 0\">def test_b():\n&gt;       assert 0\nE       assert 0\n\ntest_b.py:2: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "conftest error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n",
+    "conftest.py": "import nowhere_x\n"
+   },
+   "exit_code": 4,
+   "native": null
+  },
+  {
+   "name": "conftest error in a directory",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n",
+    "sub/conftest.py": "import nowhere_x\n",
+    "sub/test_c.py": "def test_c():\n    pass\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"sub\" time=\"0.001\"><error message=\"collection failure\">/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n&lt;frozen importlib._bootstrap&gt;:1387: in _gcd_import\n    ???\n&lt;frozen importlib._bootstrap&gt;:1360: in _find_and_load\n    ???\n&lt;frozen importlib._bootstrap&gt;:1331: in _find_and_load_unlocked\n    ???\n&lt;frozen importlib._bootstrap&gt;:935: in _load_unlocked\n    ???\n/env/lib/python3.12/site-packages/_pytest/assertion/rewrite.py:185: in exec_module\n    exec(co, module.__dict__)\nsub/conftest.py:1: in &lt;module&gt;\n    import nowhere_x\nE   ModuleNotFoundError: No module named 'nowhere_x'</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "wrong option",
+   "arguments": [
+    "--nowhere-x"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n"
+   },
+   "exit_code": 4,
+   "native": null
+  },
+  {
+   "name": "missing file",
+   "arguments": [
+    "missing.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n"
+   },
+   "exit_code": 4,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"0\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\" /></testsuites>"
+  },
+  {
+   "name": "no cases",
+   "arguments": [],
+   "files": {
+    "test_a.py": ""
+   },
+   "exit_code": 5,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"0\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\" /></testsuites>"
+  },
+  {
+   "name": "subtests pass",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests):\n    for n in range(3):\n        with subtests.test(n=n):\n            pass\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"4\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests two fail",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests):\n    for n in range(3):\n        with subtests.test(n=n):\n            assert n == 1\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"3\" skipped=\"0\" tests=\"4\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0 == 1\">subtests = &lt;_pytest.subtests.Subtests object at 0x10b31f230&gt;\n\n    def test_title(subtests):\n        for n in range(3):\n            with subtests.test(n=n):\n&gt;               assert n == 1\nE               assert 0 == 1\n\ntest_a.py:16: AssertionError</failure><failure message=\"assert 2 == 1\">subtests = &lt;_pytest.subtests.Subtests object at 0x10b31f230&gt;\n\n    def test_title(subtests):\n        for n in range(3):\n            with subtests.test(n=n):\n&gt;               assert n == 1\nE               assert 2 == 1\n\ntest_a.py:16: AssertionError</failure><failure message=\"contains 2 failed subtests\">contains 2 failed subtests</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests pass and body fails",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests):\n    with subtests.test(n=1):\n        pass\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">subtests = &lt;_pytest.subtests.Subtests object at 0x108d8ef30&gt;\n\n    def test_title(subtests):\n        with subtests.test(n=1):\n            pass\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:16: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests one fails and body fails",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests):\n    with subtests.test(n=1):\n        assert 0\n    int(None)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">subtests = &lt;_pytest.subtests.Subtests object at 0x1073930e0&gt;\n\n    def test_title(subtests):\n        with subtests.test(n=1):\n&gt;           assert 0\nE           assert 0\n\ntest_a.py:15: AssertionError</failure><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">subtests = &lt;_pytest.subtests.Subtests object at 0x1073930e0&gt;\n\n    def test_title(subtests):\n        with subtests.test(n=1):\n            assert 0\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:16: TypeError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests skip and fail",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests):\n    with subtests.test(n=1):\n        pytest.skip('no')\n    with subtests.test(n=2):\n        assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"1\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:15: no</skipped><failure message=\"assert 0\">subtests = &lt;_pytest.subtests.Subtests object at 0x108767200&gt;\n\n    def test_title(subtests):\n        with subtests.test(n=1):\n            pytest.skip('no')\n        with subtests.test(n=2):\n&gt;           assert 0\nE           assert 0\n\ntest_a.py:17: AssertionError</failure><failure message=\"contains 1 failed subtest\">contains 1 failed subtest</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests fail and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests, leaky):\n    for n in range(2):\n        with subtests.test(n=n):\n            assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"3\" skipped=\"0\" tests=\"4\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">subtests = &lt;_pytest.subtests.Subtests object at 0x10883f0e0&gt;, leaky = None\n\n    def test_title(subtests, leaky):\n        for n in range(2):\n            with subtests.test(n=n):\n&gt;               assert 0\nE               assert 0\n\ntest_a.py:16: AssertionError</failure><failure message=\"assert 0\">subtests = &lt;_pytest.subtests.Subtests object at 0x10883f0e0&gt;, leaky = None\n\n    def test_title(subtests, leaky):\n        for n in range(2):\n            with subtests.test(n=n):\n&gt;               assert 0\nE               assert 0\n\ntest_a.py:16: AssertionError</failure><failure message=\"contains 2 failed subtests\">contains 2 failed subtests</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests pass and teardown error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests, leaky):\n    for n in range(2):\n        with subtests.test(n=n):\n            pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "subtests skip, body skips",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(subtests):\n    with subtests.test(n=1):\n        pytest.skip('no')\n    pytest.skip('no')\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"2\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:15: no</skipped><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:16: no</skipped></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest subtests",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    def test_title(self):\n        for n in range(3):\n            with self.subTest(n=n):\n                self.assertEqual(n, 1)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"4\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><failure message=\"AssertionError: 0 != 1\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n        for n in range(3):\n            with self.subTest(n=n):\n&gt;               self.assertEqual(n, 1)\nE               AssertionError: 0 != 1\n\ntest_a.py:6: AssertionError</failure><failure message=\"AssertionError: 2 != 1\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n        for n in range(3):\n            with self.subTest(n=n):\n&gt;               self.assertEqual(n, 1)\nE               AssertionError: 2 != 1\n\ntest_a.py:6: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest one subtest and body",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    def test_title(self):\n        with self.subTest(n=1):\n            pass\n        with self.subTest(n=2):\n            self.fail('sub')\n        self.fail('body')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><failure message=\"AssertionError: sub\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n        with self.subTest(n=1):\n            pass\n        with self.subTest(n=2):\n&gt;           self.fail('sub')\nE           AssertionError: sub\n\ntest_a.py:7: AssertionError</failure><failure message=\"AssertionError: body\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n        with self.subTest(n=1):\n            pass\n        with self.subTest(n=2):\n            self.fail('sub')\n&gt;       self.fail('body')\nE       AssertionError: body\n\ntest_a.py:8: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest teardown",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    def tearDown(self):\n        raise RuntimeError('t')\n    def test_title(self):\n        self.fail('x')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><failure message=\"AssertionError: x\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n&gt;       self.fail('x')\nE       AssertionError: x\n\ntest_a.py:6: AssertionError</failure></testcase><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: t&quot;\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def tearDown(self):\n&gt;       raise RuntimeError('t')\nE       RuntimeError: t\n\ntest_a.py:4: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest class teardown",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    @classmethod\n    def tearDownClass(cls):\n        raise RuntimeError('t')\n    def test_title(self):\n        self.fail('x')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><failure message=\"AssertionError: x\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n&gt;       self.fail('x')\nE       AssertionError: x\n\ntest_a.py:7: AssertionError</failure></testcase><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: t&quot;\">cls = &lt;class 'test_a.TitleTest'&gt;\n\n    @classmethod\n    def tearDownClass(cls):\n&gt;       raise RuntimeError('t')\nE       RuntimeError: t\n\ntest_a.py:5: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest cleanup",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    def test_title(self):\n        self.addCleanup(int, None)\n        self.fail('x')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><failure message=\"AssertionError: x\">self = &lt;test_a.TitleTest testMethod=test_title&gt;\n\n    def test_title(self):\n        self.addCleanup(int, None)\n&gt;       self.fail('x')\nE       AssertionError: x\n\ntest_a.py:5: AssertionError</failure></testcase><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'&quot;\">self = &lt;unittest.case._Outcome object at 0x106a7efc0&gt;\ntest_case = &lt;test_a.TitleTest testMethod=test_title&gt;, subTest = False\n\n    @contextlib.contextmanager\n    def testPartExecutor(self, test_case, subTest=False):\n        old_success = self.success\n        self.success = True\n        try:\n&gt;           yield\n\n/python/lib/python3.12/unittest/case.py:58: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n/python/lib/python3.12/unittest/case.py:671: in doCleanups\n    self._callCleanup(function, *args, **kwargs)\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nself = &lt;test_a.TitleTest testMethod=test_title&gt;, function = &lt;class 'int'&gt;\nargs = (None,), kwargs = {}\n\n    def _callCleanup(self, function, /, *args, **kwargs):\n&gt;       function(*args, **kwargs)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\n/python/lib/python3.12/unittest/case.py:597: TypeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest unexpected success",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    @unittest.expectedFailure\n    def test_title(self):\n        pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><failure message=\"Failed: Unexpected success\">Unexpected success</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "unittest expected failure and class teardown",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import unittest\nclass TitleTest(unittest.TestCase):\n    @classmethod\n    def tearDownClass(cls):\n        raise RuntimeError('t')\n    @unittest.expectedFailure\n    def test_title(self):\n        self.fail('x')\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a.TitleTest\" name=\"test_title\" time=\"0.001\"><skipped type=\"pytest.xfail\" message=\"\" /><error message=\"failed on teardown with &quot;RuntimeError: t&quot;\">cls = &lt;class 'test_a.TitleTest'&gt;\n\n    @classmethod\n    def tearDownClass(cls):\n&gt;       raise RuntimeError('t')\nE       RuntimeError: t\n\ntest_a.py:5: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated failure",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">def test_title():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">def test_title():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated exception",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    int(None)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"2\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">def test_title():\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:14: TypeError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">def test_title():\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:14: TypeError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated setup error",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(broken):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"0\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated pass then failure",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\nimport pathlib\nmark = pathlib.Path(__file__).with_name('ran')\ndef test_title():\n    again = mark.exists()\n    mark.touch()\n    assert not again\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\" /><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert not True\">def test_title():\n        again = mark.exists()\n        mark.touch()\n&gt;       assert not again\nE       assert not True\n\ntest_a.py:18: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated failure then pass",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\nimport pathlib\nmark = pathlib.Path(__file__).with_name('ran')\ndef test_title():\n    again = mark.exists()\n    mark.touch()\n    assert again\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert False\">def test_title():\n        again = mark.exists()\n        mark.touch()\n&gt;       assert again\nE       assert False\n\ntest_a.py:18: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated error then failure",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\nimport pathlib\nmark = pathlib.Path(__file__).with_name('ran')\n@pytest.fixture\ndef once():\n    again = mark.exists()\n    mark.touch()\n    assert again\ndef test_title(once):\n    int(None)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;assert False&quot;\">@pytest.fixture\n    def once():\n        again = mark.exists()\n        mark.touch()\n&gt;       assert again\nE       assert False\n\ntest_a.py:19: AssertionError</error></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">once = None\n\n    def test_title(once):\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:21: TypeError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "repeated failure with teardown error then setup error",
+   "arguments": [
+    "--keep-duplicates",
+    "test_a.py",
+    "test_a.py"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\nimport pathlib\nmark = pathlib.Path(__file__).with_name('ran')\n@pytest.fixture\ndef twice():\n    assert not mark.exists()\n    mark.touch()\n    yield\n    raise RuntimeError('teardown')\ndef test_title(twice):\n    int(None)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"1\" skipped=\"0\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\">twice = None\n\n    def test_title(twice):\n&gt;       int(None)\nE       TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'\n\ntest_a.py:22: TypeError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def twice():\n        assert not mark.exists()\n        mark.touch()\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:20: RuntimeError</error></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;AssertionError: assert not True&#10; +  where True = exists()&#10; +    where exists = PosixPath('/work/ran').exists&quot;\">@pytest.fixture\n    def twice():\n&gt;       assert not mark.exists()\nE       AssertionError: assert not True\nE        +  where True = exists()\nE        +    where exists = PosixPath('/work/ran').exists\n\ntest_a.py:17: AssertionError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "same dotted name",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    assert 0\n",
+    "pkg/view.py": "class TestIt:\n    def test_x(self):\n        assert 0\n",
+    "pkg/view/TestIt.py": "def test_x():\n    assert 0\n",
+    "pytest.ini": "[pytest]\npython_files = *.py\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"3\" skipped=\"0\" tests=\"3\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"pkg.view.TestIt\" name=\"test_x\" time=\"0.001\"><failure message=\"assert 0\">def test_x():\n&gt;       assert 0\nE       assert 0\n\npkg/view/TestIt.py:2: AssertionError</failure></testcase><testcase classname=\"pkg.view.TestIt\" name=\"test_x\" time=\"0.001\"><failure message=\"assert 0\">self = &lt;view.TestIt object at 0x10ab9a240&gt;\n\n    def test_x(self):\n&gt;       assert 0\nE       assert 0\n\npkg/view.py:3: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">def test_title():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "properties",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(record_property):\n    record_property('a', 1); assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><properties><property name=\"a\" value=\"1\" /></properties><failure message=\"assert 0\">record_property = &lt;function record_property.&lt;locals&gt;.append_property at 0x1066d2660&gt;\n\n    def test_title(record_property):\n&gt;       record_property('a', 1); assert 0\n                                 ^^^^^^^^\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "properties of a pass",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(record_property):\n    record_property('a', 1)\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><properties><property name=\"a\" value=\"1\" /></properties></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "suite properties",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(record_testsuite_property):\n    record_testsuite_property('a', 1); assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><properties><property name=\"a\" value=\"1\" /></properties><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">record_testsuite_property = &lt;bound method LogXML.add_global_property of &lt;_pytest.junitxml.LogXML object at 0x101d2f200&gt;&gt;\n\n    def test_title(record_testsuite_property):\n&gt;       record_testsuite_property('a', 1); assert 0\n                                           ^^^^^^^^\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "captured output",
+   "arguments": [
+    "-o",
+    "junit_logging=all"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    print('hello'); assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">def test_title():\n&gt;       print('hello'); assert 0\n                        ^^^^^^^^\nE       assert 0\n\ntest_a.py:14: AssertionError</failure><system-out>--------------------------------- Captured Log ---------------------------------\n\n--------------------------------- Captured Out ---------------------------------\nhello\n\n</system-out><system-err>--------------------------------- Captured Err ---------------------------------\n\n</system-err></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "captured output of an error",
+   "arguments": [
+    "-o",
+    "junit_logging=all"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky, broken):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error><system-out>--------------------------------- Captured Log ---------------------------------\n\n--------------------------------- Captured Out ---------------------------------\n\n</system-out><system-err>--------------------------------- Captured Err ---------------------------------\n\n</system-err></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xunit1",
+   "arguments": [
+    "-o",
+    "junit_family=xunit1"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky):\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"1\" skipped=\"0\" tests=\"2\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" file=\"test_a.py\" line=\"12\" time=\"0.001\"><failure message=\"assert 0\">leaky = None\n\n    def test_title(leaky):\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase><testcase classname=\"test_a\" name=\"test_title\" file=\"test_a.py\" line=\"12\" time=\"0.001\"><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "legacy",
+   "arguments": [
+    "-o",
+    "junit_family=legacy"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(leaky, broken):\n    pass\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" file=\"test_a.py\" line=\"12\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "xunit1 attributes",
+   "arguments": [
+    "-o",
+    "junit_family=xunit1"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title(record_xml_attribute):\n    record_xml_attribute('status', 'x'); assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" file=\"test_a.py\" line=\"12\" status=\"x\" time=\"0.001\"><failure message=\"assert 0\">record_xml_attribute = &lt;bound method _NodeReporter.add_attribute of &lt;_pytest.junitxml._NodeReporter object at 0x106817320&gt;&gt;\n\n    def test_title(record_xml_attribute):\n&gt;       record_xml_attribute('status', 'x'); assert 0\n                                             ^^^^^^^^\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "suite name and prefix",
+   "arguments": [
+    "-o",
+    "junit_suite_name=unit",
+    "--junitprefix=p"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"unit\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"p.test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"assert 0\">def test_title():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "stop at the first failure",
+   "arguments": [
+    "-x"
+   ],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one():\n    assert 0\ndef test_two():\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\"><failure message=\"assert 0\">def test_one():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "stop at the first collection error",
+   "arguments": [
+    "-x"
+   ],
+   "files": {
+    "test_a.py": "import nowhere_x\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"\" name=\"test_a\" time=\"0.001\"><error message=\"collection failure\">ImportError while importing test module '/work/test_a.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/python/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntest_a.py:1: in &lt;module&gt;\n    import nowhere_x\nE   ModuleNotFoundError: No module named 'nowhere_x'</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "interrupted",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one():\n    assert 0\ndef test_two():\n    raise KeyboardInterrupt\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\"><failure message=\"assert 0\">def test_one():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase><testcase time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "interrupted without a failure",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one():\n    pass\ndef test_two():\n    raise KeyboardInterrupt\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\" /><testcase time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "pytest.exit",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_one():\n    assert 0\ndef test_two():\n    pytest.exit('stop')\n"
+   },
+   "exit_code": 2,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_one\" time=\"0.001\"><failure message=\"assert 0\">def test_one():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:14: AssertionError</failure></testcase><testcase time=\"0.001\" /></testsuite></testsuites>"
+  },
+  {
+   "name": "sys.exit in a test",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    raise SystemExit(3)\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"SystemExit: 3\">def test_title():\n&gt;       raise SystemExit(3)\nE       SystemExit: 3\n\ntest_a.py:14: SystemExit</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "internal error",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    pass\n",
+    "conftest.py": "def pytest_runtest_call(item):\n    pass\ndef pytest_collection_modifyitems(items):\n    raise RuntimeError('hook')\n"
+   },
+   "exit_code": 3,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"1\" failures=\"0\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"pytest\" name=\"internal\" time=\"0.001\"><error message=\"internal error\">Traceback (most recent call last):\n  File \"/env/lib/python3.12/site-packages/_pytest/main.py\", line 333, in wrap_session\n    session.exitstatus = doit(config, session) or 0\n                         ^^^^^^^^^^^^^^^^^^^^^\n  File \"/env/lib/python3.12/site-packages/_pytest/main.py\", line 386, in _main\n    config.hook.pytest_collection(session=session)\n  File \"/env/lib/python3.12/site-packages/pluggy/_caller.py\", line 197, in __call__\n    return self._hookexec(\n           ^^^^^^^^^^^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_manager.py\", line 183, in _hookexec\n    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 195, in _multicall\n    raise exception\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 167, in _multicall\n    teardown.throw(exception)\n  File \"/env/lib/python3.12/site-packages/_pytest/logging.py\", line 816, in pytest_collection\n    return (yield)\n            ^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 167, in _multicall\n    teardown.throw(exception)\n  File \"/env/lib/python3.12/site-packages/_pytest/warnings.py\", line 84, in pytest_collection\n    return (yield)\n            ^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 167, in _multicall\n    teardown.throw(exception)\n  File \"/env/lib/python3.12/site-packages/_pytest/config/__init__.py\", line 1617, in pytest_collection\n    return (yield)\n            ^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 147, in _multicall\n    res = hook_impl.function(*args)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/env/lib/python3.12/site-packages/_pytest/main.py\", line 397, in pytest_collection\n    session.perform_collect()\n  File \"/env/lib/python3.12/site-packages/_pytest/main.py\", line 875, in perform_collect\n    hook.pytest_collection_modifyitems(\n  File \"/env/lib/python3.12/site-packages/pluggy/_caller.py\", line 197, in __call__\n    return self._hookexec(\n           ^^^^^^^^^^^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_manager.py\", line 183, in _hookexec\n    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 195, in _multicall\n    raise exception\n  File \"/env/lib/python3.12/site-packages/pluggy/_execution.py\", line 147, in _multicall\n    res = hook_impl.function(*args)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/work/conftest.py\", line 4, in pytest_collection_modifyitems\n    raise RuntimeError('hook')\nRuntimeError: hook</error></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "control characters",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_title():\n    assert '\\x00]]>\\x1b<!DOCTYPE' == ''\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><failure message=\"AssertionError: assert '\\x00]]&gt;\\x1b&lt;!DOCTYPE' == ''&#10;  &#10;  + #x00]]&gt;#x1B&lt;!DOCTYPE\">def test_title():\n&gt;       assert '\\x00]]&gt;\\x1b&lt;!DOCTYPE' == ''\nE       AssertionError: assert '\\x00]]&gt;\\x1b&lt;!DOCTYPE' == ''\nE         \nE         + #x00]]&gt;#x1B&lt;!DOCTYPE\n\ntest_a.py:14: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "empty parameters",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.parametrize('n', [])\ndef test_title(n):\n    pass\n"
+   },
+   "exit_code": 0,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"0\" skipped=\"1\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title[NOTSET]\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"got empty parameter set for (n)\">/work/test_a.py:13: got empty parameter set for (n)</skipped></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "blank parameter name",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\n@pytest.mark.parametrize('n', [' '])\ndef test_title(n):\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"0\" failures=\"1\" skipped=\"0\" tests=\"1\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_title[ ]\" time=\"0.001\"><failure message=\"assert 0\">n = ' '\n\n    @pytest.mark.parametrize('n', [' '])\n    def test_title(n):\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:15: AssertionError</failure></testcase></testsuite></testsuites>"
+  },
+  {
+   "name": "mixed",
+   "arguments": [],
+   "files": {
+    "test_a.py": "import pytest\n@pytest.fixture\ndef broken():\n    raise RuntimeError('setup')\n@pytest.fixture\ndef leaky():\n    yield\n    raise RuntimeError('teardown')\n@pytest.fixture(scope='module')\ndef shared():\n    yield\n    raise RuntimeError('shared teardown')\ndef test_pass():\n    pass\ndef test_skip():\n    pytest.skip('no')\ndef test_title(leaky, broken):\n    pass\ndef test_fail():\n    assert 0\n"
+   },
+   "exit_code": 1,
+   "native": "<?xml version=\"1.0\" encoding=\"utf-8\"?><testsuites name=\"pytest tests\"><testsuite name=\"pytest\" errors=\"2\" failures=\"1\" skipped=\"1\" tests=\"4\" time=\"0.001\" timestamp=\"2026-12-26T00:00:00+00:00\" hostname=\"host\"><testcase classname=\"test_a\" name=\"test_pass\" time=\"0.001\" /><testcase classname=\"test_a\" name=\"test_skip\" time=\"0.001\"><skipped type=\"pytest.skip\" message=\"no\">/work/test_a.py:16: no</skipped></testcase><testcase classname=\"test_a\" name=\"test_title\" time=\"0.001\"><error message=\"failed on setup with &quot;RuntimeError: setup&quot;\">@pytest.fixture\n    def broken():\n&gt;       raise RuntimeError('setup')\nE       RuntimeError: setup\n\ntest_a.py:4: RuntimeError</error><error message=\"failed on teardown with &quot;RuntimeError: teardown&quot;\">@pytest.fixture\n    def leaky():\n        yield\n&gt;       raise RuntimeError('teardown')\nE       RuntimeError: teardown\n\ntest_a.py:8: RuntimeError</error></testcase><testcase classname=\"test_a\" name=\"test_fail\" time=\"0.001\"><failure message=\"assert 0\">def test_fail():\n&gt;       assert 0\nE       assert 0\n\ntest_a.py:20: AssertionError</failure></testcase></testsuite></testsuites>"
+  }
+ ]
+}

@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-phases.md
     - path: rules/contract-state-files.md
     - path: rules/contract-state-layout.md
@@ -23,6 +25,8 @@ applies source-backed reconciliation treatments without a prompt; it never suppl
 missing authorization or turns a failed criterion into success.
 
 ## Guard
+
+Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
 
 1. Read task `state.md`. If absent → **stop**: "No task state at `<path>`."
 2. Read `spec_path:` and the referenced spec. If absent → **stop**: "Legacy task has no

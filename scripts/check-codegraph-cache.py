@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from delivery_locks import SessionLocks
 from delivery_state import Blocked, WriterLease
 
 cache = (importlib.import_module("codegraph_cache")
@@ -178,9 +179,8 @@ class PrivateCacheTests(unittest.TestCase):
             with WriterLease(other) as unrelated:
                 self.refused("busy", seconds=0.4, fd=unrelated.descriptor)
             self.assertEqual(contents(self.store), before)
-            child = self.start("child", "normal", parent.descriptor)
-            published = self.result(child, "child")
-            self.assertEqual((published / INDEX).read_text(), SOURCE)
+            # Even a descriptor of the legacy exclusive holder cannot grant access.
+            self.refused("busy", seconds=0.4, fd=parent.descriptor)
             with self.assertRaises(Blocked), WriterLease(common):
                 self.fail("the scoped child released its parent's git lease")
         with WriterLease(common):
@@ -189,6 +189,22 @@ class PrivateCacheTests(unittest.TestCase):
         self.assertEqual({path.relative_to(common) for path in common.rglob("*")} - original_git,
                          {Path("orchestrail-delivery"), Path("orchestrail-delivery/lock")})
         self.assertEqual({p.name for p in (common / "orchestrail-delivery").iterdir()}, {"lock"})
+
+    def test_linked_builds_share_the_gate_with_sessions(self):
+        common = self.init_git()
+        linked = self.base / "linked"
+        git = ["git", "-C", str(self.root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+        subprocess.run([*git, "add", "source.py"], check=True, timeout=5)
+        subprocess.run([*git, "commit", "-qm", "fixture"], check=True, timeout=5)
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(linked)], check=True, timeout=5)
+        with SessionLocks([(self.root, common)]), SessionLocks([(linked, common)]):
+            first = self.start("first", "pause")
+            wait_for(self.base / "writer-started", 3)
+            self.refused("busy", seconds=0.4)
+            other = self.ensure(root=linked, policy=scope("git", external_controls=[str(common)]), fd=-1)
+            self.assertEqual((other / INDEX).read_text(), SOURCE)
+            (self.base / "release-writer").touch()
+            self.assertNotEqual(self.result(first, "first"), other)
 
     def test_root_replacement_with_identical_sources_gets_new_projection(self):
         initial = self.ensure()

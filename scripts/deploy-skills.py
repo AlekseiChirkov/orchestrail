@@ -49,7 +49,8 @@ _NAVIGATION_DECLARATION = b"codegraph-helper: {{selected-source}}"
 _NAVIGATION_FILES = (
     "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
     "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
-    "scripts/delivery_state.py", "scripts/finalization_support.py", "rules/contract-codegraph-navigation.md",
+    "scripts/delivery_locks.py", "scripts/delivery_state.py", "scripts/delivery_workspace.py",
+    "scripts/finalization_support.py", "rules/contract-codegraph-navigation.md",
 )
 _OWNERSHIP_RESOLUTION = (
     "changed since the last deployment; save your changes elsewhere, then delete the "
@@ -1200,6 +1201,28 @@ def _list_projects() -> None:
             sys.stdout.buffer.write(os.fsencode(project) + b"\0")
 
 
+def _project_repositories(project: Path) -> Iterator[Path]:
+    """A registered checkout owns its gate. An umbrella contributes its immediate checkouts."""
+    if not project.is_dir():
+        return
+    if os.path.lexists(project / ".git"):
+        yield project
+        return
+    for child in sorted(project.iterdir()):
+        if child.is_dir() and not child.is_symlink() and os.path.lexists(child / ".git"):
+            yield child
+
+
+def _list_repositories() -> None:
+    _, config = _deployment_home()
+    for project in _read_project_registry(config / _REGISTRY_PATH) or ():
+        if not project.is_dir():
+            print(f"missing registered project: {project}", file=sys.stderr)
+            continue
+        for checkout in _project_repositories(project):
+            print(json.dumps([str(project), str(checkout)]))
+
+
 def _task_state_is_active(path: Path) -> bool:
     """Read only regular task states, treating unreadable contents as active."""
     try:
@@ -1231,9 +1254,25 @@ def _task_state_is_active(path: Path) -> bool:
 def _active_project_task(project: Path) -> Path | None:
     if not project.is_dir():
         return None
-    for task in sorted((project / ".ai/tasks/todo").glob("*")):
-        if _task_state_is_active(task / "state.md"):
-            return task
+    roots = {project: None}
+    for checkout in _project_repositories(project):
+        marker = checkout / ".git"
+        if marker.is_dir() and not (marker / "HEAD").exists():
+            continue
+        result = subprocess.run(
+            ["git", "-C", str(checkout), "worktree", "list", "--porcelain", "-z"],
+            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            capture_output=True,
+        )
+        if result.returncode or not result.stdout.startswith(b"worktree "):
+            raise _DeploymentError("worktree-list-failed", f"cannot list worktrees for {checkout}")
+        for row in result.stdout.split(b"\0"):
+            if row.startswith(b"worktree "):
+                roots[Path(os.fsdecode(row.removeprefix(b"worktree ")))] = None
+    for root in roots:
+        for task in sorted((root / ".ai/tasks/todo").glob("*")):
+            if _task_state_is_active(task / "state.md"):
+                return task
     return None
 
 
@@ -1534,6 +1573,7 @@ def main() -> int:
     deploy.add_argument("--hook-result", required=True)
     deploy.add_argument("--force", action="store_true")
     commands.add_parser("list-projects", allow_abbrev=False)
+    commands.add_parser("list-repositories", allow_abbrev=False)
     link = commands.add_parser("link-project", allow_abbrev=False)
     link.add_argument("--from", dest="source", type=Path, required=True)
     link.add_argument("--project", type=Path, required=True)
@@ -1556,6 +1596,8 @@ def main() -> int:
             return _check_consumers(Path(os.path.realpath(args.source)))
         elif args.command == "list-projects":
             _list_projects()
+        elif args.command == "list-repositories":
+            _list_repositories()
         elif args.command == "link-project":
             _link_project(Path(os.path.realpath(args.source)), Path(os.path.abspath(args.project)))
         elif args.command == "stage-target":
