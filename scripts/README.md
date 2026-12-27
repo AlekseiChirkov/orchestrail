@@ -247,6 +247,8 @@ The `phase-finalize.py` header is authoritative for CLI, journal and evidence sc
 | `check-phase-finalize.py` | Isolated evidence, safety, recovery and archive behavior |
 | `check-finalization-worktree.py` | Finalization in the worktree of a specification: plan, version 2 receipts, hook decisions and rendered knowledge |
 | `check-delivery-rebuild.py` | Closures of parallel deliveries on a moving base: rebuild, review and rejection, interruption, limit and reserved branches |
+| `check-delivery-cleanup.py` | Removal of finished specification worktrees: conditions, evidence archive, scoped records, interruption, owner request and a later phase |
+| `delivery_cleanup.py` | Conditions, evidence archive, scoped records and removal of a finished specification worktree |
 | `check-finalization-safety.py` | Hook receipts/rails and isolated staged provider parity |
 | `check-finalization-workflow.py` | Standalone workflow contracts, failed/recovered commands and checks, SSH aliases, interruption checkpoints and task validation |
 

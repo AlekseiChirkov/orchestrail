@@ -29,6 +29,9 @@ Notes:
   `setup: <command>` in this section names the command that prepares a new worktree; this
   repository configures none. Run `python3 scripts/check-delivery-workspace.py` for the focused
   tests.
+- `python3 scripts/delivery-session.py --cleanup --root <main checkout> --spec <path>` archives the
+  evidence of a finished worktree and removes it. Fetch the base first. Run
+  `python3 scripts/check-delivery-cleanup.py` for the focused tests.
 - `python3 scripts/delivery-session.py --allocate <spec|adr|bugfix> --root <checkout> --slug <slug>`
   reserves the next number of one kind for all worktrees of the repository. An unused number
   leaves a gap. Keep a damaged reservation file and correct its content, because it can hold
@@ -522,6 +525,39 @@ principle set when invoked. Preserve task history, state and existing evidence r
   of the runner: correct a wrong command line and repeat the check. If `conftest.py` cannot be
   imported, the merged tree is broken; treat it like `merged-candidate-failed`. Delete an older
   report file before each run.
+
+### Remove a finished worktree
+Run the cleanup call. With `removed: true`, delete the home branch with `home_branch_command` when you
+no longer need it. Otherwise the worktree is complete and `reasons` says what to do:
+
+| Reason | What to do |
+|---|---|
+| `changed path`, `untracked path`, `index hides tracked path` | Commit and merge the file, move it away or restore it. After a removal that Git left half done, restore the deleted files. |
+| `unknown ignored path` | Move the file away, or add its directory name with `git config --add orchestrail.disposablePath <name>` when it can always be deleted. |
+| `evidence that is no regular file` | Replace the link by its content or remove it. |
+| `evidence changed after it was archived` | Something still writes in the worktree. End it and repeat; the next cleanup makes a new archive. |
+| `has commits that origin/<base>, as last fetched, lacks` | Fetch and repeat. If the commits are still named, merge them or keep the worktree. |
+| `only the HEAD log of the worktree names the commit` | Run the named `git branch <new name> <commit>` to keep the commit, then repeat. The branch stays after the removal. |
+| `the closure of the delivery is not confirmed` | Resume the delivery and finish it, or abandon it. |
+| `no delivery confirms a closure` | Repeat with `--without-delivery` when the work is merged or was never started. |
+| `the closure <commit> is not on origin/<base>` | Fetch and repeat. If it is still missing, the base was rewound; compare both tips. |
+| `was adopted` | The run did not create this worktree. Remove it yourself. |
+| `is registered at another path` | Move it back with `git worktree move`. |
+| `the path is no registered worktree` | Check the directory; it belongs to something else or its registration is lost. |
+| `the directory is missing and no archive holds its evidence` | Bring it back, or create it again with `--provision --recreate <path>` and repeat. |
+| `registration … is locked`, `unfinished Git operation` | Unlock it, or finish or abort the operation. |
+| `the scoped records stay in the archive` | The named archive was changed. Compare it with its `manifest.json`; until then the hook asks before planned deletions. |
+
+`worktree-busy` or `spec-busy`: end the named session and repeat.
+
+When somebody else merged the closure with a squash:
+1. Abandon the delivery as described below.
+2. Compare the archived task and specification files of the closure branch with the fetched base.
+3. If they are equal, switch the worktree to its home branch.
+4. Delete the closure branches under the usual approval rule, because their commits never reach the base.
+5. Repeat the cleanup with `--without-delivery`.
+
+After a merge commit instead of a squash, steps 2 to 4 are not needed.
 
 ### Recover or abandon a blocked delivery
 A new delivery refused with an unresolved prior record names its first blocker.

@@ -654,8 +654,8 @@ the `setup:` command of the runbook in that worktree. `record-setup` stores its 
 configures a setup command. A new delivery in a worktree
 that waits with a drafted specification first fast-forwards its home branch to the live base,
 or stops with `workspace-diverged`. When an interrupted fast-forward can have left the changed
-paths, the refusal names them, asks the owner to check them and prints commands that restore
-only these paths. `--recreate` adds a missing worktree again only at the
+paths, the refusal names them, asks the owner to check them and prints restore commands only
+for files whose text one of both tips holds; every other file is named and has to be saved first. `--recreate` adds a missing worktree again only at the
 recorded path that the owner names, and refuses a detached or locked registration. Before its
 first Git write it sets the record to `intended` with the optional field `recreate`, the branch
 to check out. Only a repeated `--recreate` finishes it, and then the record has its earlier
@@ -667,6 +667,15 @@ checkout. `--provision` rebuilds a missing record from the delivery that names i
 is a registered linked worktree, with `created_by_run` false. It never overwrites a damaged one.
 `scripts/delivery_state.py` loads the module only when a delivery opens, and it is one of the
 deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its tests.
+
+`scripts/delivery_cleanup.py` removes the worktree of a specification. The caller holds the
+specification lock and the worktree lock. It checks every condition before the first write, copies
+the ignored evidence to `<common-dir>/orchestrail-archive/<sha256 of spec>/<UTC timestamp>/`, writes
+`manifest.json`, moves the scoped hook records to `hook-records/<kind>/`, checks the files again,
+runs `git worktree remove` without force and sets the workspace record to `removed`. A repeated call
+continues from the files alone. Records return to their place when the removal fails or a condition
+fails after an interruption. It never fetches, forces or deletes a branch.
+`scripts/check-delivery-cleanup.py` holds the tests.
 
 ### Number reservation
 

@@ -587,8 +587,8 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
   commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f, 905a1a4350d138d57bb0d611cf2975ca683cdf8f, 1ef8139a51093f006ed9d4f971f53b33c6b008d4, 028dbb3d087b4e3a107920ab53ab6eb5c38aab14, 1e4802f7da63e18958edddd03ea39cc388847d72, 20faf2430e5b737737c34aa78d26a73dd9d1d6d1, f9ab5c09d99570fa2577359cec1e3e0c41effaba, 0a75d021aec5926f7df352cfa481ad97a994fc87, e8cd984dbd45d3591685b8fe673e30c05625630e, 5c78bb265754df45516b201f9dbbf19cd8fe47fe
   pr: none
 
-T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: branch created
+T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: implementation complete, waiting for independent validation
   target_files: scripts/delivery_cleanup.py, scripts/delivery-session.py, scripts/check-delivery-cleanup.py
   blocker: none
   notes: from review: a workspace record without a delivery needs an owner step that ends it; a start that always fails or that names a mistaken base otherwise also refuses the in-place delivery and the right base, and the conditions in C-7 would not end such a record
@@ -597,10 +597,16 @@ T-10 | Worktree cleanup | atomic-tests: not-started | atomic-execution: not-star
          from the closure rebuild: a closure that somebody else merged ends only by abandonment and leaves no closure receipt, so the cleanup needs an answer for this worktree
          decision (allowed by the owner, 2026-12-27) — C-7 lets an explicit owner request end a worktree without a delivery, or with an abandoned one, only when every commit is reachable from the base; this also covers a closure that somebody else merged without a squash; a squash merge keeps the worktree and names its commits
          context-packet: implementer none — unavailable
+         tdd: level integration — scripts/check-delivery-cleanup.py, 32 tests with real sessions, worktrees and killed processes
+         tdd: red — the 26 tests failed before the implementation, 25 with an unrecognized argument, one because restore commands covered files with their own text
+         tdd: green — 32 of 32 pass, run in groups by class; the 26 frozen tests are unchanged
+         tdd: added in green — test_a_condition_that_fails_after_an_interruption_moves_the_scoped_records_back, test_a_file_that_changes_before_the_removal_keeps_the_worktree, test_a_commit_that_only_the_head_log_knows_keeps_the_worktree (each red first); test_a_state_of_git_that_a_removal_would_lose_keeps_the_worktree, test_an_environment_file_in_the_evidence_keeps_the_worktree, test_a_logged_commit_without_an_object_does_not_stop_the_cleanup (passed at once)
+         limits: no fetch; branches without a checkout or HEAD log are not seen; a half-done Git removal stays and is reported; a file written between the second check and the removal by Git is lost; commits are checked once
+         for the final run — check-inventory-amendment.py has a limit of 30 seconds per case and fails under heavy load; run it alone
   branch: feat/worktree-cleanup
   base_branch: feat/closure-rebuild
   base_commit: e31fe0d778e63c3114acc82a469121e244f26f95
-  commits: none
+  commits: 143c2b321f504f9a7781f5d74e5a62d0c564df4c, dc0ebc20216c9342a69653c5dd1b6e54268c0e62, f7835836872d988c2cba082e10b5e3904b137883
   pr: none
 
 T-11 | CodeGraph builds beside open sessions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

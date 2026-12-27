@@ -358,7 +358,7 @@ No existing record is migrated or rewritten.
 | `--allocate <spec\|adr\|bugfix> --root <checkout> --slug <slug>` | `{"ok": true, "number": "<padded>"}` | as above, nothing reserved |
 | `--deployment-gate -- <command>` | exit status of the command, see C-12 | exit 4 and the list of busy projects, command not started; exit 3 keeps its current meaning in `scripts/sync.sh` |
 | `--locks --root <checkout>` | read-only list of held locks and their holders; each lock is probed once in shared mode and released at once | `{"ok": false, "error"}` |
-| `--cleanup --root <main checkout> --spec <path>` | `{"ok": true, "removed": bool, "path", "reasons": [...]}` | as above |
+| `--cleanup --root <main checkout> --spec <path> [--without-delivery]` | `{"ok": true, "removed": bool, "path", "reasons": [...], "home_branch_command"}`; `home_branch_command` is the deletion command of the home branch as a list of arguments, or null when the worktree stays or the branch is gone; a repeated call after a removal changes nothing. `--without-delivery` is the explicit owner request of C-7 | as above for a busy lock, a missing or unfinished workspace record, an archive that differs from its manifest and a failed removal |
 | action `acquire-integration` | `{"acquired": true}` or `{"acquired": false, "holder", "wait_seconds", "remaining_seconds"}` | `integration-lock-timeout` after the limit while the lock is still held; refused before the integration stage and during an own open candidate check |
 | action `release-integration` | `{"released": true}`, also without the lock | refused while a provider effect is pending |
 | action `record-setup` with `command_sha256` and `exit_code`, in delivery sessions and in standalone sessions with `--spec` | result stored in the workspace record | refused without a workspace record; record unchanged |
@@ -572,7 +572,20 @@ directory objects and unreadable history stop it.
   `.ai/context/finalization/`, and `checkpoints/`, `repairs/` and `verification/` below a task.
   Disposable names are `node_modules`, `.venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
   `.ruff_cache`, `.DS_Store` and values of `git config orchestrail.disposablePath`.
+  A `.env*` file inside a disposable directory is disposable. A `.env*` file or a link inside the
+  evidence keeps the worktree.
+- The registration of the worktree is not locked and no Git operation is unfinished in it.
+- No commit is known only to the HEAD log of the worktree. This covers commits on a detached HEAD
+  that a later checkout left and that no ref, `origin/<base>` or accepted head reaches; the reason
+  names `git branch <new name> <commit>`. Commits that an amend, a reset or a rebase replaced do not
+  count, and a commit without an object is ignored.
 - The session holds the worktree lock and spec lock.
+
+`origin/<base>` is used as last fetched; cleanup does not fetch. A stale reference can keep a
+worktree, and the reason says so. Branches created by the run are the home branch, the branches of
+the delivered stack, those of the closure attempts, and every branch that the HEAD log of the
+worktree shows as checked out. A branch that was never checked out there, was renamed, or was made
+with reflogs disabled is not seen.
 
 Cleanup checks all conditions first. It then copies and verifies evidence, moves the scoped record
 directories, runs `git worktree remove`, and sets the workspace record to `removed`. After an
@@ -581,6 +594,18 @@ result is absent. When the worktree is already gone and unregistered and the arc
 only sets the workspace record to `removed`. If removal fails after the records were moved, they are moved back. A later phase
 of the same specification can create the worktree again at the same path; its workspace record then
 starts a new lifecycle.
+
+The manifest is written after the evidence and lists the scoped records before they are moved. Only
+an archive that is younger than the workspace record counts, so an earlier worktree of the
+specification proves nothing. Directly before `git worktree remove`, changed paths, ignored paths
+and the evidence are checked again. If a file is new or differs from the archive, or if a condition
+fails after an interrupted cleanup, the records are moved back and the worktree stays with its
+reasons; the archive may stay. An existing file is never replaced; the archived one then stays in
+the archive. An archive that differs from its manifest is left alone and named. A missing directory
+whose registration remains is completed when its archive is verified. A removal that Git left half
+done shows as deleted tracked files, so the worktree stays and is reported. A new ignored file or a
+changed evidence file between the second check and Git's own removal is lost, and commits are checked
+only once, before the first write.
 
 Cleanup never uses `--force`, `git clean` or a branch deletion. The home branch remains and is
 reported with its deletion command under the existing approval rule. Standalone `/spec-run` and
