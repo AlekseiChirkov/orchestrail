@@ -2303,7 +2303,10 @@ class DeploymentLeftoverTests(unittest.TestCase):
         ])
 
 
-class DeploymentEntrypointTests(unittest.TestCase):
+DeploymentGateCases = runpy.run_path(str(SOURCE / "scripts/check-delivery-deployment.py"))["DeploymentGateCases"]
+
+
+class DeploymentEntrypointTests(DeploymentGateCases, unittest.TestCase):
     preflights = (
         "check-phase-finalize.py", "check-finalization-safety.py", "check-finalization-workflow.py",
     )
@@ -2345,7 +2348,12 @@ class DeploymentEntrypointTests(unittest.TestCase):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
         for name in ("codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
                      "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
-                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py"):
+                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py",
+                     "delivery-session.py", "delivery_cleanup.py", "delivery_closure.py", "delivery_controller.py",
+                     "delivery_git.py", "delivery_knowledge.py", "delivery_numbers.py", "knowledge_markdown.py",
+                     "finalization_archive.py", "finalization_attempts.py", "finalization_evidence.py",
+                     "finalization_knowledge.py", "finalization_outputs.py", "testing_candidate.py",
+                     "testing_evidence.py", "testing_methods.py", "testing_policy.py"):
             shutil.copyfile(SOURCE / "scripts" / name, self.source / "scripts" / name)
         self.write(self.source / "scripts/validate-contracts.sh",
                    b'#!/bin/bash\nprintf "%s\\n" validator >> "$FIXTURE_CALLS"\n')
