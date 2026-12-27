@@ -1053,8 +1053,8 @@ class Filters(PreparedFixture):
         self.assert_kept("a.book", extra=(OWNER_REQUEST,))
 
     def test_a_filter_that_changes_every_file_is_no_obstacle(self) -> None:
-        self.filtered("tr a-z A-Z", "tr A-Z a-z")
-        self.assertEqual("code\n", (self.root / "a.book").read_text())
+        self.filtered("tr A-Z a-z", "tr a-z A-Z")
+        self.assertEqual("CODE\n", (self.root / "a.book").read_text())
         self.assert_removed(OWNER_REQUEST)
 
 

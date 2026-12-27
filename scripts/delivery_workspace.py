@@ -889,7 +889,10 @@ def difference(root: Path, record: dict[str, Any], tip: str) -> str | None:
 
 
 def holds_only(root: Path, name: str, tip: str) -> bool:
-    """Tell whether file and index entry are missing or equal to the checked out commit or to a tip."""
+    """Tell whether file and index entry are missing or equal to the checked out commit or to a tip.
+
+    The comparison uses no filter, because a filter can hide text that only the file has.
+    """
     known = {tuple(row.split("\t")[0].split()[::2]) for commit in ("HEAD", tip)
              for row in git(root, "ls-tree", "-z", commit, "--", name).split("\0") if row}
     rows = git(root, "ls-files", "--stage", "-z", "--", name).split("\0")
@@ -902,7 +905,8 @@ def holds_only(root: Path, name: str, tip: str) -> bool:
         return True
     if not stat.S_ISREG(mode):
         return False
-    return ("100755" if mode & stat.S_IXUSR else "100644", git(root, "hash-object", "--", name)) in known
+    blob = git(root, "hash-object", "--no-filters", "--", name)
+    return ("100755" if mode & stat.S_IXUSR else "100644", blob) in known
 
 
 def restoring(root: Path, changed: list[tuple[str, str]]) -> Iterator[str]:

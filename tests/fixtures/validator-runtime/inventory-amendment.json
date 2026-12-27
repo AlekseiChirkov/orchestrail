@@ -1785,7 +1785,7 @@
             },
             {
               "path": "scripts/delivery_workspace.py",
-              "sha256": "0f026e04a57452998aed4a24f592f1250bf0538c11aefd8a050cf3d83e547591",
+              "sha256": "26aa2c5aaf09ff3963f9879796c27796cc87054bf7fd951301d2d7bcfba97b43",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2629,7 +2629,7 @@
               },
               {
                 "path": "scripts/delivery_workspace.py",
-                "line": 925,
+                "line": 929,
                 "line_sha256": "219db299d37358f38ddd58f8a2b8760c1c6b334628e34524b4f903d1d6ac4b5c"
               },
               {
@@ -3450,12 +3450,12 @@
               },
               {
                 "path": "scripts/delivery_workspace.py",
-                "line": 914,
+                "line": 918,
                 "line_sha256": "24c1721dfa0562cc7e8fd452ddca823e6bccc92296dd0b0dadbbfeaf822d83d0"
               },
               {
                 "path": "scripts/delivery_workspace.py",
-                "line": 916,
+                "line": 920,
                 "line_sha256": "bab2859150c128be536e38f4685a680eebfe40b9429158bcb4a988b56bdcd51a"
               },
               {
