@@ -2,6 +2,21 @@
 description: Discovery Step 2.5 — Recommend models from an optional local catalog using current capabilities and independent quality evidence
 phase: discovery
 step: 2.5
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+called_by:
+  - "discovery"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

@@ -2,6 +2,18 @@
 description: Discovery Step 1 — Analyze task and codebase; resolve ambiguities autonomously by default, ask clarifying questions with --step-by-step
 phase: discovery
 step: 1
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "discovery"
 loads:
   schema_version: 1
   mandatory:

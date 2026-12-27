@@ -2,6 +2,15 @@
 description: Write an architectural decision record at the moment the decision is made, from a task directory or an explicit decision
 phase: utility
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - ".ai/memory/state.md"
+  - ".ai/adr/index.md"
+writes:
+  - ".ai/adr/*.md"
+  - ".ai/memory/state.md"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

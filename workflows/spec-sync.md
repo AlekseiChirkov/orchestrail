@@ -2,6 +2,16 @@
 description: Reconcile implementation against its spec — record verified delivery and approved divergences without weakening requirements
 phase: entry
 step: "-"
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+writes:
+  - "<spec>"
+called_by:
+  - "validation-finalize"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

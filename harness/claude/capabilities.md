@@ -5,9 +5,8 @@ profile: claude-stop-v1
 verified: 2026-10-25
 runtime: Claude Code 2.1.309
 
-The native Stop and SubagentStop mechanism is supported by this release. Isolated
-native payload, correlation, ownership lifecycle and recovery fixtures provide
-verification evidence; they do not demonstrate every workflow step in a live session.
+This release supports native Stop and SubagentStop. Isolated payload, correlation,
+ownership and recovery fixtures establish no live workflow coverage.
 
 Mechanism support, the current installation result, and accepted checkpoint coverage
 are separate facts. A hook alone does not prove step coverage. Named workflow coverage

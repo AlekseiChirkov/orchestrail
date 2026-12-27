@@ -1,0 +1,809 @@
+{
+  "generator": {
+    "path": "scripts/gen-docs.py",
+    "sha256": "bdf129867cae3946f750ac0d6338ea130dab34194b53b2935f2a6705315a3181"
+  },
+  "inputs": [
+    {
+      "hash_scope": "file",
+      "path": "harness/claude/always-on-header.md",
+      "sha256": "872d2b2eeba79daf6b3d88a0cae8ac2bb28785365a748704aacd7f0cb4823df1"
+    },
+    {
+      "hash_scope": "file",
+      "path": "harness/claude/capabilities.md",
+      "sha256": "1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "harness/claude/deploy.env",
+      "sha256": "cbbd86fa5acb7938662441233eafd3d9a90f964d8b7494d20b41a8016240d11b"
+    },
+    {
+      "hash_scope": "file",
+      "path": "harness/codex/always-on-header.md",
+      "sha256": "442a30b9c28a6ee0261a62efa6dd959750800cd26b8c2f5676bcc93025b39a4e"
+    },
+    {
+      "hash_scope": "file",
+      "path": "harness/codex/capabilities.md",
+      "sha256": "5800379c8f1b5307b8c5aa55305df6041644632e41c9c65894a85348c16e2a6f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "harness/codex/deploy.env",
+      "sha256": "cbbd86fa5acb7938662441233eafd3d9a90f964d8b7494d20b41a8016240d11b"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/bootstrap-atomic-execution.md",
+      "sha256": "82ffad5cfb1476c408ae20ce104e487be2e8ea7b84d1c3bfcb99ff18ebbf3db7"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/bootstrap-atomic-validation.md",
+      "sha256": "f5a0357aba99ba79784f606ca5844d74962362271c4c1096c7821414022cb8cc"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/bootstrap-discovery.md",
+      "sha256": "be1a20ece74c2792e463b204afd456b5d879b315421f1c2413d2fd2b4abd4d32"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/bootstrap-execution.md",
+      "sha256": "bfda844f9e4310445af3b828639fa4e6a503d23299aa2c93e2ca22580d993d52"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/bootstrap-finalization.md",
+      "sha256": "677f44488acc1fb451953838c1dcf643716b530f5a7e1014242477e36c0ca57d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/bootstrap-validation.md",
+      "sha256": "f4fc0cbd4e947d7fea62364329b7b2cae99bab84361b1a24afd540a24a5500d9"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-checkpoint-manual.md",
+      "sha256": "5e49d0a2e84688d53eee433cb7a21442eb910941c8fc7d8414b84f1d48427743"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-checkpoint-stops.md",
+      "sha256": "da1265429f3117df0e1bd3cabc1fa5514adb519ac69b74e16d241e4fc954774f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-checkpoints.md",
+      "sha256": "eb90046d609bd5e11931867ea8bfd2788ccd9cf51e54c7fb9a4a43615af4c0b0"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-codegraph-navigation.md",
+      "sha256": "194fc1435ca616c43774c672e8a5ede7566205735a7b814a6eae47b1b674be0c"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-context.md",
+      "sha256": "96b26d01899600d27e3e059715aa030e2cdce8a167efa732a22a68e542d35936"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-decomposition-coverage.md",
+      "sha256": "5bca3d7110a486b23a1805d7a1282227ecfe2b616ee1e6de3e6f15c635637c88"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-decomposition-topology.md",
+      "sha256": "2b758e7ba5a6e0ab5be2038134b1affd6b4f2f34f6b6315bb53ed1a8e1c4ef4e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-delivery-recovery.md",
+      "sha256": "9c433a6717b9886d2d5464757a0dcbe958c89bf5bd89ed3740b6f78111696fd6"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-delivery.md",
+      "sha256": "fb18466a1b79fdbfeef302917b12626a8dbbfe0f0f1ec9a6f1e3038671c9da56"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-delta-operations.md",
+      "sha256": "ab29c6b5f8ec8426454181e0d8d124d5ce8b17e146b92e0247f259d5397825bf"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-delta-policy.md",
+      "sha256": "cf969592e2c72f8fd6e19bb315f0e8b15044c948c9124dc7672e3d7bc22e182c"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-effort-inputs.md",
+      "sha256": "78482e1950b1e888479383206bafd41e5d47a0729a048b4f1adb15929dcd9ecf"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-effort-records.md",
+      "sha256": "9c641dd0c26c84821ca947528ae436c24571cb95a6337b34f8e220c35a9fa026"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-effort-recovery.md",
+      "sha256": "10bc234e6cb2400af09db3973f90a1fc81c0aa0ff02682fbb158757d62bdda96"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-effort-resolver.md",
+      "sha256": "23d4eb9c18d2bcaed2f5a60939fb8bbbed17376d541be2418f59340e182efb2c"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-execution-control.md",
+      "sha256": "5363ba6ae3e2eb2265de5f6acfd601bf80af7050d1193995af8898198aed872b"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-finalization-state.md",
+      "sha256": "80663425466193be1b02433ab67f41c4cd45491adaddc91ff36ec4817fe91701"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-flow-tiers.md",
+      "sha256": "643d639eedd92e378d840f65f4762e9e0a6f31d892cf39349d0d60bd234e2db3"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-branches.md",
+      "sha256": "11cc50dd417b4d2e0c676a14017dd6994d4cb46fc7ba5e7fc322748591fdec53"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-commits.md",
+      "sha256": "43eb1f966435d30ad7fd623a89a8d308933869fdfb84b290477b5e49e0745469"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-enforcement.md",
+      "sha256": "ace315a6451aa0befce27432f6718d4ed94b35c746c3c16dce69eaa76f4eeefa"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-finalization-evidence.md",
+      "sha256": "59baa030cc8b0c5f830f45771d0afc61fa99b3cbd0abc23b551a1dda109c0b4a"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-finalization.md",
+      "sha256": "22ebc0db306343a6baae1b0d846fc02c7c2049fb03ce801dc5fdaaa3ca8e4b07"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-flow.md",
+      "sha256": "bafbcb9a3d1afcbddf63dba0d06ebcdcc968f0e01a4b677d625813261efa1b5f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-publication.md",
+      "sha256": "b5e78b3739a49d61bafd992985183540816c07eeb0be372d2b108bcd40daedeb"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-git-repositories.md",
+      "sha256": "8514eb971673c36039087f2c6e72a43c2e74ba3697732d8aff613eb639b58685"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-hook-evidence.md",
+      "sha256": "79d398e115d1e44ca0cee0c31bd589f23dafd4a51ffb53b7d72010e344943f56"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-hook-ownership.md",
+      "sha256": "6b36997149e616424fbaa59823cccdfff9aed9bf4a03b1cd6af35e8c852ed7dc"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-language.md",
+      "sha256": "83e9b53441be55b31df539c102333e465e0d0819762aa5a2191a3e76e2436e3f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-loads.md",
+      "sha256": "49b6025b356d7ca171dc9ec88ddf227bb78c73c4f98dc70f7844327a0cd29d80"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-model-guidance.md",
+      "sha256": "83febc7cf163f016be88274b622835de0222bf524c0aa20e87b343256ab611e2"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-model-reasoning.md",
+      "sha256": "edaa26bfd6af6d1394b2bd5a6ad3d7e921c87cc241b5f30381762506f7802c49"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-model-selection.md",
+      "sha256": "98f3fb0e5c6875f21ce017a6fba2b37f1086d5b3bac8f8717cda243c98d3b5cb"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-orchestration-roles.md",
+      "sha256": "04c815e36988d819883da03023c92aaa8f38f0b97a6526efcbc97a8f3fcb10e6"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-orchestration-state.md",
+      "sha256": "092ff6238ce48ac3f5dba31df917201a5fdbfc3285d331903d7dae4447aee349"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-orchestration.md",
+      "sha256": "da0be383572c054d36ed222904bab4c7b5e89e2f518d71d6b2bb22e4c525489d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-output.md",
+      "sha256": "fcd9d017cbe5f155d0420f6dee9537535d63aebe882194ab88d57933d2069bba"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-phase-control.md",
+      "sha256": "eea01f51f02c2936bcc38bff7b7a737c79e134e1cfd5b63d8eed94e9d7cda5d4"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-phases.md",
+      "sha256": "1b37ea6c770a62ac01d00e41497a10b6bf775cef35d7facd6cd0b85a0db54449"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-project-files.md",
+      "sha256": "9d13fdf3b0a5b86e32d17fe092b0bf7140ffddc6fc2632944e45810a12a62e0a"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-project-state.md",
+      "sha256": "56ec6003de0fafd60ab15fa43033fb067abc390b8ea8a4c577fe0f86da338b3e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-quick-execution.md",
+      "sha256": "a8f942b7ccb01b1e1bc00cb1d7c1ab627b2892a7cff13fa4161cffa1825488cb"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-quick-flow.md",
+      "sha256": "b8e0ac1bbc058765ebfc1f7ec2f60a47ee2309b1fd1c32a0b0cfd8d9035d1c87"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-repair-attempt.md",
+      "sha256": "244ebc980488c0cd403d117605eccac6429ee54326738c32966f312ac18ced25"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-repair-classification.md",
+      "sha256": "a93b2554e1b5f59a367e5cecf8558faff838a584b0c3395be6f9b4b4b02d48f7"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-repair-ledger.md",
+      "sha256": "b1171da632821f8f2d8e28672d4260ea37aefd6a4795d404254f3beee42a2df3"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-repair-loop.md",
+      "sha256": "4059eb9f7db190adc20f680eccc994f1823824ac45c0f9879af95c2776baa322"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-repair-stop-classes.md",
+      "sha256": "251d0fe047d30f0e0b55ee105701f5b8fa2eecdf03150a415d6d77dc05535018"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-repair.md",
+      "sha256": "b209747179ea352b8c8f71143bec15631477d1a1059c4dd6d02ffa17e4786b0a"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-reports.md",
+      "sha256": "0b5a04ef6e492f7fbc8d3d229886720571a0af7f10078cfcc0026376761b6064"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-run-log-intervals.md",
+      "sha256": "b9567ca536c94a3c8fbbca718fba07925b14ff0c3cedbd6c1fcbe09a94ba373e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-run-log-routing.md",
+      "sha256": "3055a7c830a5d84c254644d7384feca08800e40ea6184f1e934b4cdd48548842"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-run-log-values.md",
+      "sha256": "ecb6766eef745e5618214c7f774ff7a32c833e90ac91e27b189dd4e2d200b091"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-run-log-writes.md",
+      "sha256": "c65e40868e0c872f4d51b0933948338ad0f0c60b3fa9c3cd2ba43154777d5f1f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-run-log.md",
+      "sha256": "64522a711e9ff2fa2946e6e22661641e30ce29e424f71d8cb6643ee6f528f4c0"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-spec-phases.md",
+      "sha256": "964f2a32938800d3108a53ff60e822f01bf9eace09d24c3439346182803a73e2"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-state-files.md",
+      "sha256": "6081133acf808c6ca70d0f7b6fe7e9e11d3b7fd0498665ab81811366ab457dfa"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-state-fixes.md",
+      "sha256": "50689a67f7e943009db6fc0c37c359daaf97f41de891a26fc90a3d0485bf903d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-state-layout.md",
+      "sha256": "f8408abb3ef76dc14f7ad091952021e306f74f7d3a426d5e357587ad97af8bab"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-state-progress.md",
+      "sha256": "f9f15df197987b08676cd2e6eabe7c06522cb16c488049b41101faaab0c27691"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-state-receipts.md",
+      "sha256": "a242d9709d2c436626ec507d4f8927b7252cacc6500c9b144a0c15a229e9759f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-subtask-decomposition.md",
+      "sha256": "c808c2f510777a0e365b3ffb525eb63d3d26119f85da4ccd7b0bbd1ce935b630"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-task-description.md",
+      "sha256": "6a4472a6fd84ee6c4a1782e8666ec9b27b56f2103455dbdd7fc6a5aa300d35b5"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-task-plan.md",
+      "sha256": "166476e61870822714beb1f08a8658e36a47ac8d71e9efb41d448f495a9ffffb"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-tdd-characterization.md",
+      "sha256": "8ef72767173a79f79acb8168ded76b49b34fedc97ee7bba40f025be6797f1dee"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-tdd-green.md",
+      "sha256": "1059001e3f69fc737c8de30e1b65fcf3f65a18f931e8c70a0af4d1bba5d063a0"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-tdd-lifecycle.md",
+      "sha256": "a287933bbbcf3f5bacd3c3285cb116bd31ccf1c7659c31b31f236f91e0d048cb"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-tdd-tests.md",
+      "sha256": "1ae2c18af6438e3814befe58035762a47a07d8a5a4abc316d835dcf3f7cf9ca3"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-tdd.md",
+      "sha256": "97ac8bc5d999456a468d7107fafc72130fcd3f3b54ca3cb9c3970851dfb24116"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-test-method.md",
+      "sha256": "23bc75fbb8deecc6366589ed910fea1c84edaec341436b35176d51bac7cc044d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-test-policy.md",
+      "sha256": "c2a25f8add7290b045c81e3dfc83db4cd18f45eba536037e69584c451354f2e2"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-verification.md",
+      "sha256": "7049380ad4f073a75a92b2f62e1c27c100638dea0749d753ec0190be8798b2cf"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-workflow-context.md",
+      "sha256": "2ceab5ce04d53731eea4b898b1d512cbe19400f7f71bfe0cadf737b031de31ad"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-blocker-reconciliation.md",
+      "sha256": "4b568f76ec59e569e173aefc738177100ddda791711859940894c25eebe6459e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-quick-flow.md",
+      "sha256": "95910f37d1f4c8a88818b0722256164698fbc210adf6ae31ad519b8c8de03a66"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-run-log-lint.md",
+      "sha256": "b92e7e9cbb0f67bdc946e936ac60ff1bdb02e506e605e3ded1535367becf2f12"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-run-log.md",
+      "sha256": "7ce594c8f992b723f2d13a56bcbb57de36dc0dc90fe5233d792b2dd3a3c9d87e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-runtime-qualification.md",
+      "sha256": "d358f5bfd5f28b236a45768c903db9d4826f0294d6637aab19751410ee4d17e8"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-subtask-promotion.md",
+      "sha256": "644e2d7f916ce0e03511d6e322fc2d89c5558d5374430b27bf176cedc0330c69"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-atomic-execution-conduct.md",
+      "sha256": "9906388dda292550643ad2d1dd696032e53d91fe0e482468f79ad65826ea4744"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-atomic-validation-conduct.md",
+      "sha256": "b2fdf754726615e7aebb0381652f40a362b049a944297d09dac464815f479807"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-autonomous-decision.md",
+      "sha256": "af4a8700107e4ff301301aa9fc94306a6154ef020ddd4f7768d7406818ee8928"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-decomposition-boundaries.md",
+      "sha256": "31e504fe99a41513c8c4d19e5644ef2b0b22520bee87c736a6009193986fd3fc"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-decomposition-verification.md",
+      "sha256": "9b4010e1a92a50f29220bb426139dfaea691c8be126d06835d0bd0ada6325cac"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-discovery-conduct.md",
+      "sha256": "4e27141a068b4314aafe66230b8dc32a5d6defd3b1e2dbf85b4d006bf3dd354b"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-finalization-conduct.md",
+      "sha256": "20d649480c3493a8f8c95ae58fcf86fb1b10831cf775f67ad4a02e6096912f1e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-orchestration-escalation.md",
+      "sha256": "38604dad8f172ee4070a75c5dd7dea5ed7315f6f8bd90a1005ffb2dbdb64f4a8"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-quick-flow-gate.md",
+      "sha256": "a8426c78ef4e960833e0bffdc909961632b69000d6d5e94c1ad63330aa2702e5"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/protocol-subtask-classifier.md",
+      "sha256": "df2586528ac12adbaf9d0eb1ef78a55ca8cd964eb31738a91917c34a96ada59f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/reference/quick-flow-rationale.md",
+      "sha256": "1ce48b18eec825d9b76de5b7ba8e5eee61081581af844d704069655002a74f01"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/reference/test-first-rationale.md",
+      "sha256": "c76ea33cb605f6c3864ce3e9effe601cdcac05f3db23191dae8552b0a91c3af8"
+    },
+    {
+      "hash_scope": "file",
+      "path": "templates/always-on-core.md",
+      "sha256": "697425cf3967b1923671392fad5b5d7ffd215b8ff6c2ef6e6f6a2701e580c9bb"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/adr-new.md",
+      "sha256": "eaedd964587da11ef45f80adf28253bb4ebccaca0e34837ee0763154c1534932"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-execution-finalize.md",
+      "sha256": "81928de1163d5b6e3e491621a0f718333a09b6610538364694d074b3da45b491"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-execution-implement.md",
+      "sha256": "8a2f099dfe471765e98d7d4fae517d61333fd3c6705ec3a6015a78ee27d97593"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-execution-repair.md",
+      "sha256": "8dbe51245b3406ac1d23a06411796e7d41043a7d6f235fe4a81fc818ad299530"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-execution-tests.md",
+      "sha256": "378f235a1439b4993137bd589ab97f8a511ccb037ce3ae560261399e757be4ce"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-execution.md",
+      "sha256": "c72a532feb821eb30eaaa5407ac1a1156b68b86b72ab3e15ecf3dfb098144948"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-validation-check.md",
+      "sha256": "50c09b82066fa86342e53cd8adcfea8e9de3bb3647be3fe9ef6d43bc0f5d7c64"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-validation-close.md",
+      "sha256": "ab954ab69697a76882a59d2a824ae297a5fbe8e95b85f3bcfc45287ea4cb7f56"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-validation-propose.md",
+      "sha256": "bbdbe03057fa98fe53186913d1137ae46ae0e54b7f94839ffa15d94d8af52064"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/atomic-validation.md",
+      "sha256": "bacf9d424e61ce56bb6bbc41cf80895290e62842c1f5f2a9702f4116f8e690d3"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/bugfix.md",
+      "sha256": "50ca9a053a234bebf67182122c5593da9cd40c1a335782a1548a38c0e6be1e84"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/composite-validation.md",
+      "sha256": "c4bd103008fd456a9022ed3ddb34d3a2f3fa80831b284259fa4b395251f0e27d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/compress-state.md",
+      "sha256": "5d4beaacd807a6c8dc9f0bb75c1f7d271456def59ca34337571106147f2c4148"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/context-pack.md",
+      "sha256": "ccfb55e8179f73f1edfabaf70f91cae808b962dac15f78883d640a97eaadbdb7"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/deliver-spec.md",
+      "sha256": "f35d2d95d24daec2620c4dd7f239f229b8ea7d17bed7ac6d468f3168698492ac"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery-analyze.md",
+      "sha256": "d30c1ab349d6783933d2b8bdc908e939119d0e2040fdbb6d7754121c0533b788"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery-archive.md",
+      "sha256": "9177084c280b5e793953d389802da654f6a214d590b9dcdc305f7b70152478a2"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery-decompose.md",
+      "sha256": "2281110ba8116f5f79a073326ac1d606661681c09d1f39bacdfbdadeb9b358ff"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery-design.md",
+      "sha256": "af626e41327c0f0fe5c87e80efc53ffd83898a7dc934f95e5bfb6a0db0bc3e0a"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery-finalize.md",
+      "sha256": "0439c5b02c8e17d7d0f1c50f0de08bff27fa345b898618f487b80511a1705ed4"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery-select-model.md",
+      "sha256": "f5b28a9429ead647aa017b88ade0c8159de59aeb5f88434fcf2b72885b9a7edd"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/discovery.md",
+      "sha256": "acb27fee1b2cbf261d35c326e71103ad771179f0f378fdd41069f2cbc7a1615b"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/execution-execute.md",
+      "sha256": "6a4078c71db0442b15be950fc3a1635334426f23f2ea951b02f528d86465151d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/execution-finalize.md",
+      "sha256": "24a8962f71cbf1d07eef222bc335b9b3077543c41b6466f971bec8238d20d5f1"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/execution.md",
+      "sha256": "4de6965542493d5da6f51975dc2d165d40f14a1c954abc1004b08a28d947b0c9"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/finalization.md",
+      "sha256": "c045bcb7d2a28e76b11fbd289814f1c3ef4767ef32a23355c711f28e584818ba"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/onboard-legacy-project.md",
+      "sha256": "9a03b63c3660e0a55b8377e442b480055c5c0509fd5bcb7a767725d67c7ea8a3"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/restack.md",
+      "sha256": "d01ca35ba928c9f44c61d53747e967dcec5dd14c2d3dcad12702465ac6b7e0a9"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/retro.md",
+      "sha256": "088201de7a391660201123bc6e341b748d971acea2be0f9db93fc89fa2ea79b2"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/spec-draft.md",
+      "sha256": "1fe47aeed18b96e95a8b00e19a7e49fcf69a43ef2d4242ec8aab42db47f531f1"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/spec-run.md",
+      "sha256": "46f1a258b7e8809790d0e24cdf9f9601a42d1f0867e3c5cac0dabff0388024b2"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/spec-sync.md",
+      "sha256": "3dd9d75857b86a94df8346e5addd728b12b8b358f466806a08e61b056d364360"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/suggest-commit-message.md",
+      "sha256": "ab151ba8433d60bbf095309d7beb43c3711f13d0f61755f25657ebf4bb67d039"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/suggest-commit-pr.md",
+      "sha256": "6da859044068acb92271b91b8fd2257fa1a4fe5c0530e150e66eefb1e3d2c647"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/suggest-pr-description.md",
+      "sha256": "8627097bf3132259adf3810570c37ec760a2f425b8a3a7c98746dc04bca879a8"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-evidence.md",
+      "sha256": "eed0f8907287b5d7fecf459beaa9b4360fb50322eab3b09b08beffe686a5c7aa"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-pilot.md",
+      "sha256": "e95d0701b0d8addfbe9f340d8688357e29bafcbfc6065cee94f94bcd3cb0f454"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-review.md",
+      "sha256": "17333f26eba5eb9ba2f424522b398c21a1ad17e20a8dbc18443005acc9011daf"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-select.md",
+      "sha256": "c5614dca902d1e5f5629bd5121d09163ec1ccdbe8a2a03fc2e362c3d400fd211"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-classify-fixes.md",
+      "sha256": "87b41bc4cd4612665190981795f5f1c81175999b5886cdd9c51280d277ea5229"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-contract.md",
+      "sha256": "3782fc1c554fdacaeabd15e935a2c908859bdd220eadb9794d09f595e4643dde"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-create-fixes.md",
+      "sha256": "6f134518f670ec5500c405d443c56ea0d5b262a3a8d9fb570e8cb3158c1c0760"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-execute-fixes.md",
+      "sha256": "0cafdfbbee4ddffafae7d215f7d14fa5801c43860157831c98c4e53ab93370b3"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-finalize.md",
+      "sha256": "f3236212959bc7944be55c1f7dd886fada6509de71a88d0b4bd6f7e0a3c76c1b"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-issues.md",
+      "sha256": "be91aa19c9943ccf790044bdacc566b090f3bdc2fb9dcebedcca7e317bc14882"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation-review.md",
+      "sha256": "b9493cec40c5998f9c801c0a80fd0a711df88cfbb43a360055a841a199d93cd4"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/validation.md",
+      "sha256": "9419b54a61ad93537b150e9cea2522d25f319ff9e514f55b64f60b416b5751ff"
+    }
+  ],
+  "metadata_schema": {
+    "loads_schema_versions": [
+      1
+    ],
+    "rule_fields": [
+      "description",
+      "load",
+      "loads"
+    ],
+    "workflow_fields": [
+      "called_by",
+      "description",
+      "loads",
+      "phase",
+      "reads",
+      "step",
+      "writes"
+    ]
+  },
+  "outputs": [
+    {
+      "path": "docs/harness-matrix.md",
+      "sha256": "ffa1b1ce38694453de11ed7cb14bf4db278f1efa1100c4b73084cee5f0332f39"
+    },
+    {
+      "path": "docs/reference/commands.md",
+      "sha256": "5db69df6c47b26ae360c5eebc6cbb1febb50250cab06a37b75476fef6f9d5980"
+    },
+    {
+      "path": "docs/reference/rules.md",
+      "sha256": "901125011621d111b8f8e8757dee0738da0356cd7f437711f27778a8b80674fd"
+    },
+    {
+      "path": "docs/reference/statuses.md",
+      "sha256": "c4117b8cdb387f38a8db443adb8443801f2dc625d001496dc3391fd2fc31fb4c"
+    },
+    {
+      "path": "harness/claude/always-on.md",
+      "sha256": "018767504f5d2e9e124816a8c56d7b901bef0a0471c118b776ffe58d1333bae6"
+    },
+    {
+      "path": "harness/codex/always-on.md",
+      "sha256": "b817decfc8d836dc6097023e7e2755f2eba4acc1949bb286f73a85eee17bd13c"
+    }
+  ],
+  "schema_version": 1
+}

@@ -17,6 +17,8 @@ flow: quick | full
 - finalization: not-started | in-progress | complete
 ```
 
+Status values for `## Phases` entries: `not-started` | `in-progress` | `complete`.
+
 **Leaf:**
 ```
 T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-validation: <status>
@@ -57,7 +59,7 @@ continue without retroactive RED and record `pre-TDD task, TDD step skipped`.
 
 ## Context Bootstrap
 
-Every invocation must load phase-specific `.ai/` context before reading any codebase file or modifying any project file.
+Load phase-specific `.ai/` context before project reads or edits.
 
 | Phase | Skill | Loaded by |
 | --- | --- | --- |

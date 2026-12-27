@@ -28,6 +28,8 @@ fix-task progress lives in `## Subtask Progress` like any other leaf.
 
 **Subtask statuses in `plan.md`:**
 
+Status values for `plan.md` Status column: `not-started` | `in-progress` | `done` | `reviewed` | `deferred` | `blocked` | `not-reached`.
+
 | Status | Meaning |
 |---|---|
 | `not-started` | Not started |

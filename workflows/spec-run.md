@@ -2,6 +2,25 @@
 description: Orchestrator — carry one spec from Discovery to review-ready pull requests, one stacked branch per subtask, using context-bounded sub-agents
 phase: orchestrated
 step: "-"
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "deliver-spec"
+  - "user"
 loads:
   schema_version: 1
   mandatory:
@@ -41,6 +60,7 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
+    - path: rules/procedure-runtime-qualification.md
     - path: rules/contract-reports.md
       sections: ["## Consuming reports"]
     - path: rules/contract-git-flow.md
@@ -97,7 +117,10 @@ repository mode, Step 0, and any write, branch, commit, spawn or run-log record.
 For the first unavailable key, report its exact declaration, using `absent` when
 the record is missing. Report the session tool as `available` if present and permitted,
 `unavailable` if absent, or `unpermitted` if present without established permission.
-A scoped positive record that does not match this session cannot satisfy the guard.
+Only with `runtime-requalification: supported` in the deployed declaration,
+apply `procedure-runtime-qualification` here before project side effects.
+Allow only its probe writes and worker during this check. Otherwise skip
+the helper. A scoped mismatch without applicable evidence fails the guard.
 Keep its declaration verbatim and explain the scope mismatch in the recovery guidance.
 **stop**: "spec-run requires capability <key> (declared: <yes|no|unknown|absent>; session tool: <available|unavailable|unpermitted>). <next-step>"
 For `<next-step>`, explain how to restore the failed capability. For a standalone
