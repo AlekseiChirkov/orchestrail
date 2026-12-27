@@ -1643,6 +1643,8 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         directory.mkdir()
         scripts = SOURCE / 'scripts'
         for source in [FIXTURE.HELPER, scripts / 'atomic_filesystem.py',
+                       scripts / 'delivery_knowledge.py', scripts / 'knowledge_markdown.py',
+                       scripts / 'delivery_workspace.py', scripts / 'delivery_locks.py', scripts / 'delivery_state.py',
                        *scripts.glob('finalization_*.py')]:
             shutil.copyfile(source, directory / source.name)
         before = project_bytes(directory)
@@ -1651,6 +1653,7 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
         result = subprocess.run([sys.executable, str(directory / FIXTURE.HELPER.name), 'inspect',
                                  str(self.task), '--root', str(self.root), '--evidence', str(self.evidence),
                                  '--dry-run'], text=True, capture_output=True, env=env)
+        self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual('ready', json.loads(result.stdout)['status'], result.stderr)
         self.assertEqual(before, project_bytes(directory), 'Dry-run must not emit import caches beside the helper')
 
@@ -1874,8 +1877,12 @@ class InstructionContracts(unittest.TestCase):
                        'Finalization Git ownership', 'expected-revision', 'command_attempt', 'operations',
                        'source_tips', 'run-end', 'PHASE_OWNS_RUN', '--note approximate'):
             self.assertIn(needed, workflow)
-        for forbidden in ('/pf-', '--cleanup', '--resume', '--phase ', '--force-with-lease'):
-            self.assertNotIn(forbidden, workflow)
+        # Only the separate workspace helper accepts a cleanup switch.
+        helper = '`python3 -B "$SOURCE_ROOT/scripts/delivery-session.py" --cleanup --root <main checkout> --spec <path> --without-delivery`'
+        self.assertEqual(1, workflow.count(helper))
+        public = workflow.replace(helper, '')
+        for forbidden in ('/pf-', '--cleanup', '--without-delivery', '--resume', '--phase ', '--force-with-lease'):
+            self.assertNotIn(forbidden, public)
 
     def test_finalization_is_registered_in_canonical_contracts_and_bootstrap(self) -> None:
         expected = {'rules/contract-phases.md': ('rule-bootstrap-finalization', '- finalization: not-started'),

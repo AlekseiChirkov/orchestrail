@@ -79,8 +79,11 @@ Use the planned home branch fast-forward and scoped version 2 receipt. After che
 before knowledge and archival, preview the helper’s `render` command with `--dry-run`, review conflicts
 against the pinned files, then render frozen `knowledge-deltas.json`. Submit reviewed
 knowledge_delta_replacements when needed. Repeat interrupted rendering from the journal.
-Require current rendered digests and fresh attestations. Standalone cleanup requires explicit
-`--cleanup` after owner integration.
+Require current rendered digests and fresh attestations. Standalone Finalization leaves the spec worktree
+in place. Only after owner integration, session release and an explicit owner request to
+remove a workspace without delivery, use the separate helper
+`python3 -B "$SOURCE_ROOT/scripts/delivery-session.py" --cleanup --root <main checkout> --spec <path> --without-delivery`.
+Report retained paths and reasons. Home branch deletion needs separate approval.
 
 Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
 

@@ -38,6 +38,7 @@ Versions below 1.0.0 are unstable and may change without compatibility guarantee
 
 - [Operating manual](docs/USAGE.md) covers updates, backups and removal.
 - [Spec-run quickstart](docs/SPEC-RUN-QUICKSTART.md) covers end-to-end delivery.
+  After the owner merges the changes, run `/finalization <task-directory>` separately.
 - [Command reference](docs/reference/commands.md) lists workflow entry points.
 - [Worked example](docs/examples/flat-task/README.md) shows the artifacts of a completed task.
 - [Optional features](docs/OPTIONAL-FEATURES.md) and [harness matrix](docs/harness-matrix.md) explain prerequisites and limits.
