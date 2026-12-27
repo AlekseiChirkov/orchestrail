@@ -1262,6 +1262,15 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
                 *self.POST_MIGRATION_RULES, *self.REPAIR_RULES, "contract-dry-run",
+                "contract-parallel-history",
+                "contract-parallel-integration",
+                "contract-parallel-intents",
+                "contract-parallel-plan",
+                "contract-parallel-recovery",
+                "contract-parallel",
+                "procedure-parallel-execution",
+                "procedure-parallel-handoff",
+                "procedure-runtime-qualification", "contract-test-policy", "contract-test-method",
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
@@ -2401,7 +2410,8 @@ COMMANDS = tuple(tuple(line.split(maxsplit=4)) for line in COMMAND_MOVES.splitli
 UNCHANGED_WORKFLOWS = {
     "orchestrated": ("spec-run", "deliver-spec"),
     "entry": ("spec-draft", "spec-sync", "bugfix", "onboard-legacy-project"),
-    "utility": ("adr-new", "context-pack", "retro", "restack", "compress-state",
+    "utility": ("test-method-select", "test-method-review", "test-method-evidence", "test-method-pilot",
+                "adr-new", "context-pack", "retro", "restack", "compress-state",
                 "suggest-commit-message", "suggest-commit-pr", "suggest-pr-description"),
 }
 

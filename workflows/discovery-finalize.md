@@ -7,6 +7,7 @@ reads:
   - ".ai/memory/state.md"
   - "<task-dir>/state.md"
   - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
   - "<subtask-dir>/description.md"
   - "code"
   - "git"
@@ -20,6 +21,7 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/contract-delivery-recovery.md
       sections: ["## Workspace ownership"]
     - path: rules/protocol-decomposition-verification.md
@@ -142,6 +144,9 @@ where later steps refer to Solution Design. Full flow runs all steps.
    Unresolvable failures **stop** finalization. Missing configuration/helper →
    report once and continue with manual checks.
 
+   For new full plans follow `contract-parallel → ## Entry gate`. Recompute
+   `parallel-plan.json` revisions, claims, criterion and invariant coverage
+   using `contract-parallel-plan`. Reject stale or missing evidence before closure.
    For full flow require `protocol-decomposition-verification → ## Verify a decomposition`
    before compression or completion. On failure return to the consistency checks above
    after correcting the responsible step under its Guard.

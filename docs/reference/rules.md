@@ -2,7 +2,7 @@
 
 # Rule reference
 
-93 rules, 2 reference documents.
+104 rules, 2 reference documents.
 
 ## Rules
 
@@ -25,6 +25,7 @@
 | `contract-delivery-recovery` | contract | on-demand | `rule-contract-delivery-recovery` | Recover or abandon an interrupted delivery only with live owner authorization. |
 | `contract-delta-operations` | contract | on-demand | `rule-contract-delta-operations` | Encode bounded shared-file changes without losing legacy deltas |
 | `contract-delta-policy` | contract | on-demand | `rule-contract-delta-policy` | Limit checkpoint deltas to their role and declared composite ownership |
+| `contract-dry-run` | contract | on-demand | `rule-contract-dry-run` | Preview local changes without starting the ordinary workflow. |
 | `contract-effort-inputs` | contract | on-demand | `rule-contract-effort-inputs` | Bind effort evidence to the current provider and invocation. |
 | `contract-effort-records` | contract | on-demand | `rule-contract-effort-records` | Serialize effort decisions and bind automatic launch grants. |
 | `contract-effort-recovery` | contract | on-demand | `rule-contract-effort-recovery` | Recover drift and explicit refusal without spending authority twice. |
@@ -51,6 +52,12 @@
 | `contract-orchestration-roles` | contract | on-demand | `rule-contract-orchestration-roles` | Keep orchestration roles and independent worker context boundaries |
 | `contract-orchestration-state` | contract | on-demand | `rule-contract-orchestration-state` | Keep one writer for shared orchestration and finalization artifacts |
 | `contract-output` | contract | on-demand | `rule-contract-output` | Bounded tool output — capture, reading, search sufficiency, evidence and trust |
+| `contract-parallel` | contract | on-demand | `rule-contract-parallel` | Gate task concurrency, preserve legacy runs and select the journal reader. |
+| `contract-parallel-history` | contract | on-demand | `rule-contract-parallel-history` | Verify assembly history and additive restack anchors. |
+| `contract-parallel-integration` | contract | on-demand | `rule-contract-parallel-integration` | Verify integrated trees, parent gates and additive delivery history. |
+| `contract-parallel-intents` | contract | on-demand | `rule-contract-parallel-intents` | Reconcile task operation effects and report observed lifetimes. |
+| `contract-parallel-plan` | contract | on-demand | `rule-contract-parallel-plan` | Bind full Discovery coverage to repository claims and stable task graphs. |
+| `contract-parallel-recovery` | contract | on-demand | `rule-contract-parallel-recovery` | Preserve attempt transitions, durable intents and replay after interruption. |
 | `contract-phase-control` | contract | always | `rule-contract-phase-control` | Preserve phase stops, resume semantics and explicit mode overrides. |
 | `contract-phases` | contract | on-demand | `rule-contract-phases` | Preserve the canonical workflow status vocabulary and progress formats. |
 | `contract-project-files` | contract | on-demand | `rule-contract-project-files` | Define project knowledge sources and their locations. |
@@ -83,6 +90,8 @@
 | `contract-tdd-green` | contract | on-demand | `rule-contract-tdd-green` | Preserve the frozen test set through implementation and refactoring |
 | `contract-tdd-lifecycle` | contract | on-demand | `rule-contract-tdd-lifecycle` | Apply test-first order across flow tiers, promotion and blockers |
 | `contract-tdd-tests` | contract | on-demand | `rule-contract-tdd-tests` | Classify test levels and require observed RED evidence |
+| `contract-test-method` | contract | on-demand | `rule-contract-test-method` | Assign independent testing reviewers and enforce method checkpoints. |
+| `contract-test-policy` | contract | on-demand | `rule-contract-test-policy` | Resolve testing authority and admissibility from verified sources. |
 | `contract-verification` | contract | on-demand | `rule-contract-verification` | Scoped verification — coverage, checks, reuse, records and recheck |
 | `contract-workflow-context` | contract | on-demand | `rule-contract-workflow-context` | Resolve bootstrap sources with current, verified context. |
 | `protocol-atomic-execution-conduct` | protocol | on-demand | `rule-protocol-atomic-execution-conduct` | Apply the atomic execution obligations after loading context |
@@ -96,6 +105,8 @@
 | `protocol-quick-flow-gate` | protocol | on-demand | `rule-protocol-quick-flow-gate` | Classify quick-flow eligibility using the four unchanged conditions |
 | `protocol-subtask-classifier` | protocol | on-demand | `rule-protocol-subtask-classifier` | Classify subtasks and record coherent decomposition decisions |
 | `procedure-blocker-reconciliation` | procedure | on-demand | `rule-procedure-blocker-reconciliation` | Reconcile atomic execution blockers on entry |
+| `procedure-parallel-execution` | procedure | on-demand | `rule-procedure-parallel-execution` | Coordinate qualified isolated attempts at a shared task boundary. |
+| `procedure-parallel-handoff` | procedure | on-demand | `rule-procedure-parallel-handoff` | Verify isolation and bind frozen candidate evidence. |
 | `procedure-quick-flow` | procedure | on-demand | `rule-procedure-quick-flow` | Record the flow gate and promote quick work when a condition fails |
 | `procedure-run-log` | procedure | on-demand | `rule-procedure-run-log` | Write nonblocking lifecycle telemetry through the shared helper. |
 | `procedure-run-log-lint` | procedure | on-demand | `rule-procedure-run-log-lint` | Inspect historical telemetry without changing its contents. |

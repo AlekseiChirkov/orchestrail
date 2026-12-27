@@ -5,11 +5,16 @@ step: 1
 reads:
   - "<task-dir>/state.md"
   - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
   - "<subtask-dir>/description.md"
   - "code"
   - "tests"
   - "git"
 writes:
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
   - "<task-dir>/state.md"
   - "<task-dir>/plan.md"
   - "code"
@@ -21,6 +26,7 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-model-selection.md
     - path: rules/contract-phases.md
@@ -29,10 +35,15 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-execution.md
     - path: rules/contract-state-files.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/execution-execute <task-directory>`
+Invocation: `/execution-execute <task-directory> [--sequential] [--max-workers N]`
 Called by: `/execution` as Step 1.
 
 Use `contract-phases → ## Capabilities` for the declared mechanisms and their fallback paths.
@@ -42,6 +53,10 @@ Task directory = provided argument (trailing slash optional).
 ---
 
 ## Guard
+
+Before writes apply `contract-parallel → ## Entry gate` to scheduling options.
+At task resolution check `contract-parallel → ## Release and resume` before
+any legacy reconciliation or progress mutation.
 
 1. Read `state.md` in the task directory. If `state.md` is not found → **stop**: "state.md not found. Run `/discovery` first."
 2. Check `## Phases → discovery`. If not `complete` → **stop**: "Discovery not complete. Run `/discovery` first."
@@ -56,7 +71,16 @@ Load the `bootstrap-execution` rule (`## Context Bootstrap`) before code reads o
 standalone, perform the full bootstrap, set `execution: in-progress`, and resume recorded work.
 `flow: quick` → **stop**: "Quick tasks execute inline in `/execution`; there are no atomic subtasks."
 
+For `method.policy == v1` apply `contract-test-method → ## Dispatch`.
+
 ## Instructions
+
+First apply `contract-parallel → ## Entry gate` to the full plan. For a new
+qualified or resumed checkout journal use `procedure-parallel-execution`
+instead of the sequential loop. Retain Step 2 model and atomic controls.
+Return to the caller after the completion check. A stopped cycle prevents
+Execution finalization. Never start task Validation here. Otherwise continue
+the sequential loop.
 
 1. Read `plan.md → ## Subtasks`, its `Depends On` column, `## Execution Strategy`,
    and parent `state.md → ## Subtask Progress`. Missing `Type` means leaf.

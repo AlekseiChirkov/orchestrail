@@ -6,6 +6,9 @@ reads:
   - "<spec>"
   - "<task-dir>/state.md"
   - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
   - "git"
   - ".ai/memory/state.md"
 writes:
@@ -20,6 +23,7 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/contract-delivery-recovery.md
       sections: ["## Workspace ownership"]
     - path: rules/contract-delivery.md
@@ -65,9 +69,14 @@ unrelated build tools remain optional unless the project's verification contract
 
 ## Guard
 
+At task resolution apply `contract-parallel → ## Release and resume`.
+Require `contract-parallel-history → ## History proof` for journaled
+delivery on every entry and resume. Without a compatible cleanup reader
+**stop**: "reconciliation-required". Keep the journal and all refs intact.
+
 In a spec worktree pin the live base at first prepare. Keep that pin on descendant advances.
 Use the planned home branch fast-forward and scoped version 2 receipt. After checkout and cleanup,
-before knowledge and archival, preview `$SOURCE_ROOT/scripts/phase-finalize.py render` with `--dry-run`, review conflicts
+before knowledge and archival, preview the helper’s `render` command with `--dry-run`, review conflicts
 against the pinned files, then render frozen `knowledge-deltas.json`. Submit reviewed
 knowledge_delta_replacements when needed. Repeat interrupted rendering from the journal.
 Require current rendered digests and fresh attestations. Standalone cleanup requires explicit

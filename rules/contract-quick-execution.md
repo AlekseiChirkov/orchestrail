@@ -7,6 +7,11 @@ loads:
     - path: rules/contract-tdd-tests.md
     - path: rules/contract-tdd-green.md
     - path: rules/contract-tdd-lifecycle.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 
 ## The quick path — what changes
@@ -18,6 +23,8 @@ loads:
 - Subtask directories and `T-XX/description.md` — there are no subtasks.
 - `validation-create-fixes` / `validation-execute-fixes` as separate atomic cycles — review findings are
   fixed inline (see Validation below).
+
+For `method.policy == v1` apply `contract-test-method → ## Quick`.
 
 **MANDATORY on the quick path (non-negotiable):**
 - **An inline contract in `state.md`, written before any code is touched.** Under a

@@ -54,3 +54,5 @@ apply-without-asking.
 the same evidence. It never adds or removes a review gate, skips RED or applies proposals.
 
 Direct `/deliver-spec` invocation authorizes its scoped handoffs under `contract-delivery`. Resolve and record evidenced decisions autonomously. Preserve independent gates and out-of-scope escalation.
+
+For full task scheduling apply `contract-parallel → ## Release and resume` without changing phase boundaries.

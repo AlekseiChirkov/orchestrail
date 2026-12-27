@@ -81,6 +81,9 @@ class Installer(Transaction):
                     digest(value)
             self.retired = retired['targets']
         self.legacy_dir = self.config / 'deploy'
+        for path in (self.legacy_dir, self.state):
+            if path.resolve() != path or (path.exists() and not path.is_dir()):
+                raise Failure('deploy-config-invalid', path)
         if os.path.lexists(self.legacy_dir / 'journal.json'):
             raise Failure('legacy-journal-present', self.legacy_dir / 'journal.json')
         for lock in self.locks:
@@ -126,6 +129,7 @@ class Installer(Transaction):
         require(re.fullmatch('[0-9a-f]{32}', manifest['installation_id']))
         require(type(manifest['revision']) is int and manifest['revision'] > 0)
         self.validate_roots(manifest['roots'])
+        require(isinstance(manifest['entries'], list) and isinstance(manifest['delegated'], list))
         require(sorted(manifest['roots']) == manifest['harnesses'])
         source = manifest['source']
         exact(source, 'root version commit sha256')
@@ -663,6 +667,8 @@ class Installer(Transaction):
         self.validate_roots(journal['roots'])
         if journal['manifest_sha256'] is not None:
             digest(journal['manifest_sha256'])
+        require(all(isinstance(journal[key], list) for key in
+                    ('steps', 'backups', 'legacy_manifests', 'post_commit_directories')))
         self.validate_steps(journal['steps'])
         for blob in journal['backups']:
             exact(blob, 'path sha256 mode')
@@ -791,6 +797,9 @@ def run(args, fs):
     if args.operation == 'profile-check':
         return 0
     pending = os.path.lexists(first.journal_path)
+    if pending and not args.dry_run:
+        # Schema errors must not bootstrap locks or private directories.
+        load_record(fs, first.journal_path, 'journal-invalid', first.validate_journal)
     if not pending or args.dry_run:
         try:
             if pending:
@@ -813,6 +822,12 @@ def run(args, fs):
             current.prepare()
             current.recover(False)
             current.build()
+            if not pending and not current.plan['recovery'] and not current.blocked:
+                if first.inputs != current.inputs:
+                    raise Failure('source-changed', args.source, status=4)
+                if (first.plan['entries'] != current.plan['entries'] or
+                        first.plan['delegated'] != current.plan['delegated']):
+                    raise Failure('target-changed', current.path, status=4)
             if not current.blocked and current.changed:
                 current.apply()
             return current.report()

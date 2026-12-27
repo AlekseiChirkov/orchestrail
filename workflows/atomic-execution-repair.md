@@ -28,7 +28,11 @@ loads:
     - path: rules/contract-output.md
     - path: rules/contract-tdd-tests.md
     - path: rules/protocol-orchestration-escalation.md
-  conditional: []
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 
 Invocation: `/atomic-execution-repair <path-to-atomic-description> --contract <path>`
@@ -40,6 +44,8 @@ Load the sources in `loads:` per `contract-loads → ## Runtime resolution` and 
 
 Require atomic-execution: complete and atomic-validation: failed in the leaf block. A status mismatch, missing contract, contract for another leaf or description.sha256 differing from the current description SHA-256 means contract-mismatch. Change nothing.
 If `tdd: repair green — <attempt_id>` already exists, **stop**: "Repair attempt <attempt_id> already completed."
+
+For `method.policy == v1` apply `contract-test-method → ## Repairs`.
 
 ## Reproduce
 

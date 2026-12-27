@@ -392,8 +392,15 @@ Groups: architecture (REQ-A), context/token (REQ-C), quality (REQ-Q), testing-me
 
 ### Quality architecture
 
-- REQ-Q1. WHEN a leaf is decomposed, THE SYSTEM SHALL record its testing method (and, when the
-  policy is active, its selection basis) before the leaf's test plan is written.
+The [testing skills](docs/TESTING-METHODS.md) apply automatically only under v1.
+Use `/test-method-select` before test design, `/test-method-review` for
+independent challenges and verdicts, and `/test-method-evidence` before
+implementation and closure. An explicit standalone request creates advisory
+records without publication authority. Disabled hooks write no method records.
+The earlier unconditional recording proposal is superseded. Run comparisons
+separately with `/test-method-pilot`.
+
+- REQ-Q1. WHEN the policy is active and a leaf is decomposed, THE SYSTEM SHALL record its testing method and selection basis before the leaf's test plan is written.
 - REQ-Q2. WHEN full testing is selected, THE SYSTEM SHALL obtain an independent omission
   assessment from the spec, contracts and boundaries before the author's risk list or tests
   are exposed to that reviewer, and reconcile it before RED review.
@@ -827,7 +834,7 @@ work; only the delivery-bound integration gate needs a parent. The methods are n
   obligations` reports no `obligation-removed` or `obligation-in-reference` finding (no obligation or
   capability record was relocated); `validate-contracts.sh` passes on **both** harness packages; and
   a parity fixture shows an agent reasoning about git-rails enforcement scope resolves the reference.
-- AC-Q1 (REQ-Q1, REQ-T4). Given a decomposed leaf, when its test plan is written, then the
+- AC-Q1 (REQ-Q1, REQ-T4). Given an enabled policy and a decomposed leaf, when its test plan is written, then the
   recorded method precedes the plan; with policy active, selection basis, policy version and
   rationale are recorded first.
 - AC-Q2 (REQ-Q2, REQ-T7). Given a full leaf with a critical calculation and an omitted

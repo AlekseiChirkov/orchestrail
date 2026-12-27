@@ -107,7 +107,7 @@
     {
       "hash_scope": "extract",
       "path": "rules/contract-delivery.md",
-      "sha256": "8b9bb3c473240cc7c04c543102190af337c70e066274f1535fc27c4897b10f83"
+      "sha256": "fb18466a1b79fdbfeef302917b12626a8dbbfe0f0f1ec9a6f1e3038671c9da56"
     },
     {
       "hash_scope": "extract",
@@ -118,6 +118,11 @@
       "hash_scope": "extract",
       "path": "rules/contract-delta-policy.md",
       "sha256": "cf969592e2c72f8fd6e19bb315f0e8b15044c948c9124dc7672e3d7bc22e182c"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-dry-run.md",
+      "sha256": "322f6c4013902a88a66b5e5fbfbb0c9db2f82c271469a901e88689c79163f4a8"
     },
     {
       "hash_scope": "extract",
@@ -251,6 +256,36 @@
     },
     {
       "hash_scope": "extract",
+      "path": "rules/contract-parallel-history.md",
+      "sha256": "3b8b6e96ce76d3f2f8d145525185b7fa5e01f9fb2d00fe6533da1cbb868c7729"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-integration.md",
+      "sha256": "eed834f7445775ae83883189f2928b25a314b4370b6cd43d7779d266e6f41251"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-intents.md",
+      "sha256": "340502029a11e8b746643f815c458b8764d2486024daa0bce6c8b6f62fbac886"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-plan.md",
+      "sha256": "afdddc2783eeb1fb65010c4397a1abd50dec2ef494d1991d98c81eab0f722d23"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-recovery.md",
+      "sha256": "d7caed1521f5fb5ff4b50b88b259b5fde4ceb141ad901ccf0a3b6a860a107a1f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel.md",
+      "sha256": "1d8a6b0fd6120c6256739d9a66fbc0f6a91785a134112bd163e37f1144f4da3a"
+    },
+    {
+      "hash_scope": "extract",
       "path": "rules/contract-phase-control.md",
       "sha256": "eea01f51f02c2936bcc38bff7b7a737c79e134e1cfd5b63d8eed94e9d7cda5d4"
     },
@@ -272,7 +307,7 @@
     {
       "hash_scope": "extract",
       "path": "rules/contract-quick-execution.md",
-      "sha256": "06f03a303b755226023b1d49a67574f67a3fea8a5844786f0a2fb676b57fcf92"
+      "sha256": "a8f942b7ccb01b1e1bc00cb1d7c1ab627b2892a7cff13fa4161cffa1825488cb"
     },
     {
       "hash_scope": "extract",
@@ -297,7 +332,7 @@
     {
       "hash_scope": "extract",
       "path": "rules/contract-repair-loop.md",
-      "sha256": "2f5ce3c0192111728b788ca25b2f2de483601c26d48d46109e5fd6646481bb4b"
+      "sha256": "4059eb9f7db190adc20f680eccc994f1823824ac45c0f9879af95c2776baa322"
     },
     {
       "hash_scope": "extract",
@@ -411,6 +446,16 @@
     },
     {
       "hash_scope": "extract",
+      "path": "rules/contract-test-method.md",
+      "sha256": "23bc75fbb8deecc6366589ed910fea1c84edaec341436b35176d51bac7cc044d"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-test-policy.md",
+      "sha256": "c2a25f8add7290b045c81e3dfc83db4cd18f45eba536037e69584c451354f2e2"
+    },
+    {
+      "hash_scope": "extract",
       "path": "rules/contract-verification.md",
       "sha256": "7049380ad4f073a75a92b2f62e1c27c100638dea0749d753ec0190be8798b2cf"
     },
@@ -423,6 +468,16 @@
       "hash_scope": "extract",
       "path": "rules/procedure-blocker-reconciliation.md",
       "sha256": "4b568f76ec59e569e173aefc738177100ddda791711859940894c25eebe6459e"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-parallel-execution.md",
+      "sha256": "a5f50cddd4d601a84cbfda878c75e82ca9128996c2b4d164969495d6d11e7474"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-parallel-handoff.md",
+      "sha256": "776a9f53e34404fbd5676a3c86c6249bc38bd13360976c815a70e71b0a4d5644"
     },
     {
       "hash_scope": "extract",
@@ -527,17 +582,17 @@
     {
       "hash_scope": "extract",
       "path": "workflows/atomic-execution-implement.md",
-      "sha256": "b4b7bbc0c9e1f2725c7a1e6462e42d02383e0a9cd0540376b3ea1278b725769a"
+      "sha256": "8a2f099dfe471765e98d7d4fae517d61333fd3c6705ec3a6015a78ee27d97593"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/atomic-execution-repair.md",
-      "sha256": "22f1b812332181fa9d6011a7a5a97a5c79702434765a650c91210d997aef5e1e"
+      "sha256": "8dbe51245b3406ac1d23a06411796e7d41043a7d6f235fe4a81fc818ad299530"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/atomic-execution-tests.md",
-      "sha256": "bab0c641948d65dfcd1cee662e946398218db72575d3119b0fd5d4815e0ff73e"
+      "sha256": "378f235a1439b4993137bd589ab97f8a511ccb037ce3ae560261399e757be4ce"
     },
     {
       "hash_scope": "extract",
@@ -552,7 +607,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/atomic-validation-close.md",
-      "sha256": "938a957fd1ac9333e3ddb91c1ae1b70135f9f02dc823bea73c1d193262d89edd"
+      "sha256": "ab954ab69697a76882a59d2a824ae297a5fbe8e95b85f3bcfc45287ea4cb7f56"
     },
     {
       "hash_scope": "extract",
@@ -567,12 +622,12 @@
     {
       "hash_scope": "extract",
       "path": "workflows/bugfix.md",
-      "sha256": "50ca9a053a234bebf67182122c5593da9cd40c1a335782a1548a38c0e6be1e84"
+      "sha256": "c5646f4bfd76133c0ceedaa61584b1c44a16c9362820cfe49b5a214254b3d7aa"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/composite-validation.md",
-      "sha256": "f039d4d1abd0e83c8f607ad56100684bee15d442e76ccac6cca00074244a8f71"
+      "sha256": "c4bd103008fd456a9022ed3ddb34d3a2f3fa80831b284259fa4b395251f0e27d"
     },
     {
       "hash_scope": "extract",
@@ -587,7 +642,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/deliver-spec.md",
-      "sha256": "1ceb3740b623d864c7dbf998db7639ecadd529d11afedba85c20cfedf25d10fd"
+      "sha256": "f35d2d95d24daec2620c4dd7f239f229b8ea7d17bed7ac6d468f3168698492ac"
     },
     {
       "hash_scope": "extract",
@@ -602,7 +657,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/discovery-decompose.md",
-      "sha256": "cc452131ad11431e9f843c9410feec3269ad70f80327222c4bef262771f379df"
+      "sha256": "8aece6ff5a96d1ece82c6ddb9472bdadb23b8ea4e0cda132de91a56b641a7d28"
     },
     {
       "hash_scope": "extract",
@@ -612,7 +667,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/discovery-finalize.md",
-      "sha256": "0439c5b02c8e17d7d0f1c50f0de08bff27fa345b898618f487b80511a1705ed4"
+      "sha256": "235f75be3366aec2530313ab3e3681ed77104cfdde9c66435608ed52990142af"
     },
     {
       "hash_scope": "extract",
@@ -622,12 +677,12 @@
     {
       "hash_scope": "extract",
       "path": "workflows/discovery.md",
-      "sha256": "acb27fee1b2cbf261d35c326e71103ad771179f0f378fdd41069f2cbc7a1615b"
+      "sha256": "1b68bd901ad81692cc3005d57395f4bc1cb8d065b195bf9dc3eb32c6204fd9d7"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/execution-execute.md",
-      "sha256": "18706813196433083126a36aedf282c277cf1e51faf1c525efc69aea113c97ad"
+      "sha256": "349a0816f29767425f98f094da3752db34ce0bbd74f78185eba88140c830e751"
     },
     {
       "hash_scope": "extract",
@@ -637,12 +692,12 @@
     {
       "hash_scope": "extract",
       "path": "workflows/execution.md",
-      "sha256": "4de6965542493d5da6f51975dc2d165d40f14a1c954abc1004b08a28d947b0c9"
+      "sha256": "f4e10530fab4db095378ed1d177980413f9caf517a53da3ac64d8acb36341064"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/finalization.md",
-      "sha256": "c045bcb7d2a28e76b11fbd289814f1c3ef4767ef32a23355c711f28e584818ba"
+      "sha256": "45a1e61ac718a6dfe3f414d47f3c8e3a12fefb32ac2eefc66c7a06f563109b8e"
     },
     {
       "hash_scope": "extract",
@@ -652,7 +707,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/restack.md",
-      "sha256": "d01ca35ba928c9f44c61d53747e967dcec5dd14c2d3dcad12702465ac6b7e0a9"
+      "sha256": "bce1e48628785d02e1995f9900f1bf0984b028a4bb6268a4c936cff231a41128"
     },
     {
       "hash_scope": "extract",
@@ -667,7 +722,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/spec-run.md",
-      "sha256": "0ce3cbdbad0ff44518967fe68321e4be12dcf21c95d62e1e57390493b12e0830"
+      "sha256": "2c6df20c8813baf408721871c3f8d0101a279eee3c6ee0d43f9f74e4c7bb78df"
     },
     {
       "hash_scope": "extract",
@@ -691,23 +746,43 @@
     },
     {
       "hash_scope": "extract",
+      "path": "workflows/test-method-evidence.md",
+      "sha256": "eed0f8907287b5d7fecf459beaa9b4360fb50322eab3b09b08beffe686a5c7aa"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-pilot.md",
+      "sha256": "e95d0701b0d8addfbe9f340d8688357e29bafcbfc6065cee94f94bcd3cb0f454"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-review.md",
+      "sha256": "17333f26eba5eb9ba2f424522b398c21a1ad17e20a8dbc18443005acc9011daf"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "workflows/test-method-select.md",
+      "sha256": "c5614dca902d1e5f5629bd5121d09163ec1ccdbe8a2a03fc2e362c3d400fd211"
+    },
+    {
+      "hash_scope": "extract",
       "path": "workflows/validation-classify-fixes.md",
       "sha256": "87b41bc4cd4612665190981795f5f1c81175999b5886cdd9c51280d277ea5229"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/validation-contract.md",
-      "sha256": "4e9b633ed00631039571ad18584074d380cf3471de21c43cbab848528812bc18"
+      "sha256": "3782fc1c554fdacaeabd15e935a2c908859bdd220eadb9794d09f595e4643dde"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/validation-create-fixes.md",
-      "sha256": "1453bed2133007d412c0cf5f290b2f9b022fd918d9f0336bd0983d8b3c88ab35"
+      "sha256": "6f134518f670ec5500c405d443c56ea0d5b262a3a8d9fb570e8cb3158c1c0760"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/validation-execute-fixes.md",
-      "sha256": "84c623f187ca80c97cbc7ef85a771ef49529ad478bd29e3347b9504111f810b2"
+      "sha256": "0cafdfbbee4ddffafae7d215f7d14fa5801c43860157831c98c4e53ab93370b3"
     },
     {
       "hash_scope": "extract",
@@ -756,11 +831,11 @@
     },
     {
       "path": "docs/reference/commands.md",
-      "sha256": "1eb8b89b42d2dab67b611c9ac0050f11cb71e0c0e537b7d36909ef9d68e2e980"
+      "sha256": "88d0705df302cdc3d9aee32be3660c2f27bc34eb4919c59568a2c7c8166d9d16"
     },
     {
       "path": "docs/reference/rules.md",
-      "sha256": "fdd119a50bd28279e2c96b3ccca9ea8901c29c23937724186ca971e104fa7e25"
+      "sha256": "ac2d2709ac5870387d8e1ed5375c9c19778b8f9e83d938a1f8e8b83a76bb2572"
     },
     {
       "path": "docs/reference/statuses.md",

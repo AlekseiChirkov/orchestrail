@@ -45,6 +45,10 @@ loads:
       condition: "run.orchestrator == spec-run"
       path: rules/protocol-orchestration-escalation.md
       on_unknown: load
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -56,6 +60,7 @@ Parent task directory = one level above.
 
 ---
 
+A separate v1 Validator returns closure deltas only. The Orchestrator gates them on acceptance.
 Only on the active repair finalization handoff, return existing canonical results first and supply all state, proposal, plan and composite effects as deltas to the Orchestrator. Make no shared writes. Preserve standalone behavior. For an accepted close triggering composite validation, use the projected closed leaf with unchanged sibling blocks. Verify membership and all other siblings normally. Return the canonical composite result once with the close delta.
 
 ## Guard
@@ -103,6 +108,8 @@ Return every other shared-file change, including rewrites of existing proposal l
 new fix-sibling artifacts, in a free-text `delta` block. Outside `/spec-run`, keep the
 existing direct-write behavior below.
 
+For `method.policy == v1` apply `contract-test-method → ## Leaf closure`.
+
 ## Instructions
 
 Before updating plan.md in step 2, load `contract-state-progress → ## Status Translation Table`.
@@ -141,7 +148,7 @@ Before updating plan.md in step 2, load `contract-state-progress → ## Status T
       - Verify the composite's `description.md` exists (`T-04-<slug>/description.md`) and contains `## Acceptance Criteria`.
       - Preserve a completed result only when its verified evidence matches the current
         combined tree and derived active children; stale or missing evidence requires integration.
-      - In a `per-composite` task, return `composite-ready: <composite id>` instead of invoking `/composite-validation`. Include the child close deltas.
+      - In a `per-composite` task, return `composite-ready: <composite id>` instead of invoking `/composite-validation`. Include the child close deltas. Apply this same return for v1 `per-leaf` pending the composite test commit.
       - Otherwise, if yes and current integration is needed → call `/composite-validation <path-to-composite-description.md>`.
         Under `/spec-run`, return shared updates and any new sibling creation as deltas.
       - If no → **stop**: "Composite T-04 has no description.md or missing ## Acceptance Criteria. Re-run `/discovery-decompose` to regenerate."

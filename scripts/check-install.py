@@ -82,7 +82,11 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(preview, self.invoke(*flags, '--dry-run').stdout)
         self.assertFalse(any(self.home.iterdir()))
         self.assertFalse(self.config.exists())
-        self.invoke(*flags, fault='after-hooks', status=4)
+        hook = json.loads(preview)['delegated'][0]
+        fault = 'after-hooks' if hook['token'] else 'after-manifest'
+        self.invoke(*flags, fault=fault, status=4)
+        self.assertTrue(json.loads(self.invoke(*flags, '--dry-run').stdout)['recovery'])
+        self.assertTrue(self.journal.exists())
         self.invoke(*flags)
         self.assertTrue(self.manifest.exists())
         self.invoke('--uninstall', fault='before-mark:1', status=4)
@@ -261,6 +265,89 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual((project / metadata['files'][0]['target']).read_text(), 'other standard')
         self.assertEqual(json.loads((project / '.ai/profile').read_bytes())['name'], 'other')
         self.assertFalse(any((self.state / 'profile-transactions').iterdir()))
+
+
+    def test_active_consumer_defers_after_recovery(self):
+        self.invoke('--harness', 'codex')
+        source = self.source / 'workflows/a.md'
+        source.write_text('v2')
+        self.invoke(fault='before-mark:1', status=4)
+        project = self.base / 'project'
+        state = project / '.ai/tasks/todo/test/state.md'
+        state.parent.mkdir(parents=True)
+        state.write_text('## Phases\n- execution: in-progress\n')
+        (self.config / 'projects').write_text(str(project) + '\n')
+        source.write_text('v3')
+        result = self.invoke('--dry-run', status=1)
+        plan = json.loads(result.stdout)
+        self.assertEqual(plan['blocking'][0]['code'], 'active-task')
+        self.assertEqual(plan['recovery']['steps'][0]['action'], 'restore')
+        self.assertEqual(self.skill.read_text(), 'v2')
+        self.invoke(status=1)
+        self.assertFalse(self.journal.exists())
+        self.assertEqual(self.skill.read_text(), 'v1')
+        self.invoke('--force')
+        self.assertEqual(self.skill.read_text(), 'v3')
+
+    def test_symlink_and_owner_checks_precede_writes(self):
+        self.target.parent.mkdir()
+        unrelated = self.base / 'other'
+        unrelated.mkdir()
+        self.skill.parents[1].symlink_to(unrelated, target_is_directory=True)
+        preview = self.invoke('--dry-run', '--adopt', status=1)
+        self.assertIn('symlink-in-path', preview.stderr)
+        self.assertTrue(json.loads(preview.stdout)['blocking'])
+        self.assertFalse(any(unrelated.iterdir()))
+        self.assertFalse(self.config.exists())
+        self.skill.parents[1].unlink()
+        self.target.write_text('mine')
+        self.env['ORCHESTRAIL_INSTALL_TEST_FOREIGN_UID'] = str(self.target)
+        self.assertIn('foreign-owner', self.invoke('--adopt', status=1).stderr)
+        self.assertEqual(self.target.read_text(), 'mine')
+        self.assertFalse(self.config.exists())
+
+    def test_reject_redirected_profile_step(self):
+        project = self.base / 'project'
+        project.mkdir()
+        def setup(**kwargs):
+            return self.invoke('--profile', 'python-fastapi', script='setup-new-project.sh', cwd=project, **kwargs)
+        setup(fault='before-profile-record', status=4)
+        journal = next(self.state.glob('profile-transactions/*/journal.json'))
+        record = json.loads(journal.read_bytes())
+        step = next(step for step in record['steps'] if step['path'].endswith('stack-python-fastapi.md'))
+        new = project / '.ai/context/other.md'
+        step['path'] = str(new)
+        step['temporary']['path'] = str(new.with_name('.other.md.tmp-0123456789abcdef'))
+        journal.write_text(json.dumps(record))
+        self.assertIn('journal-invalid', setup(status=2).stderr)
+        self.assertFalse(new.exists())
+        self.assertTrue(journal.exists())
+
+    def test_preexisting_and_edited_profile(self):
+        project = self.base / 'project'
+        project.mkdir()
+        def setup(*args, **kwargs):
+            return self.invoke('--profile', 'python-fastapi', *args, script='setup-new-project.sh', cwd=project, **kwargs)
+        target = project / '.ai/principles/python-standards.md'
+        target.parent.mkdir(parents=True)
+        source = self.source / 'profiles/python-fastapi/principles/python-standards.md'
+        shutil.copy(source, target)
+        setup()
+        source.write_text('updated')
+        self.assertIn('foreign-target', setup(status=1).stderr)
+        setup('--adopt')
+        self.assertEqual(target.read_text(), 'updated')
+        target.write_text('edit')
+        source.write_text('later')
+        self.assertIn('user-modified', setup(status=1).stderr)
+        self.assertEqual(target.read_text(), 'edit')
+        target.unlink()
+        self.assertIn('kept-deleted', setup().stderr)
+        self.assertFalse(target.exists())
+        instructions = project / 'AGENTS.md'
+        instructions.write_bytes(b'<!-- END MANAGED PROFILE -->\n' + instructions.read_bytes())
+        self.assertIn('fragment-markers-invalid', setup('--adopt', status=1).stderr)
+        self.assertFalse(target.exists())
 
 
 if __name__ == '__main__':
