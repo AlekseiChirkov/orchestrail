@@ -1,0 +1,21 @@
+scripts/release_check.py
+  s_65cbc7822b0ec3::t_561780df12aea0 89-95
+tests/release/checks.py
+  s_65cbc7822b0ec3::t_1f5543f0da2e85 54-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "32fd9192a47dd05c618194a0a0bd969ee86b91e0",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
