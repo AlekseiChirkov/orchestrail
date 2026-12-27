@@ -559,6 +559,10 @@ directory objects and unreadable history stop it.
 
 - The record states that this run created the worktree, and its path matches the registered one.
 - Closure is confirmed on the live base, or Finalization completed with a verified empty closure.
+  An explicit owner request can also end a worktree without a confirmed closure when no delivery of
+  the specification exists or its last one was abandoned. Then every commit on `HEAD` and on each
+  branch created by the run has to be reachable from `origin/<base>`, and the other two cases of the
+  commit condition below do not count. Otherwise the worktree stays and the commits are named.
 - `git status --porcelain` lists no tracked or untracked path.
 - Every commit on `HEAD` and on each branch created by the run is reachable from `origin/<base>`,
   belongs to a pull request that Finalization verified as merged, or is the recorded head of a
