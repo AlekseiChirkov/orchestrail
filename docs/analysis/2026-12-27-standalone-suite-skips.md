@@ -1,6 +1,6 @@
-# Proposed standalone suite skips
+# Approved conditional standalone suite skips
 
-These tests must still run wherever the corresponding probe succeeds.
+The owner approved exactly these 92 cases on 2026-12-27 only after a demonstrated host limitation. These tests must still run wherever the corresponding probe succeeds.
 
 | Test | Reason |
 |---|---|

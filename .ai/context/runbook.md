@@ -646,5 +646,4 @@ does not prevent the remaining suites from running.
 Review [host limitations by case](../../docs/analysis/2026-12-27-standalone-suite-skips.md).
 Probes cover rejection of non-UTF-8 names, excessive path length, absent CPU
 affinity support and the Linux-only runner's explicit exit 3. Usage and
-platform-refusal tests still apply. Pending approval, affected cases may
-fail on macOS. Treat a new Linux skip as a coverage regression.
+platform-refusal tests still apply. Each approved skip requires the listed failure on the current host. Treat a new Linux skip as a coverage regression.

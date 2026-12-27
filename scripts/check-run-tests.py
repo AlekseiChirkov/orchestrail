@@ -77,6 +77,7 @@ import builtins
 import contextlib
 import errno
 import fcntl
+import functools
 import hashlib
 import importlib.util
 import io
@@ -2390,10 +2391,27 @@ class PytestEnvironmentTestCase(unittest.TestCase):
         cls.pytest_python = make_pytest_environment(Path(directory.name) / "venv")
 
 
+@functools.cache
+def runner_refuses_host() -> bool:
+    """Run a single disposable counter once per suite to observe the real preflight."""
+    probe = unittest.TestCase()
+    try:
+        fixture = RunFixture(probe)
+        fixture.validator()
+        fixture.counter("probe", 0)
+        fixture.commit()
+        result = fixture.run()
+        return result.returncode == 3 and result.stderr.splitlines() == ["ERROR: Linux is required"]
+    finally:
+        probe.doCleanups()
+
+
 class SequentialRunTest(unittest.TestCase):
     """Units run once each, one at a time in test-set order, with their output kept apart."""
 
     def test_each_unit_runs_exactly_once_when_one_unit_fails(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         for unit_id, status in (("first", 0), ("second", 1), ("third", 0)):
@@ -2405,6 +2423,8 @@ class SequentialRunTest(unittest.TestCase):
                          {VALIDATOR_ID: 1, "first": 1, "second": 1, "third": 1})
 
     def test_units_run_one_at_a_time_in_test_set_order(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         for arguments in ((), ("--sequential",)):
             with self.subTest(arguments=arguments):
                 fixture = RunFixture(self)
@@ -2429,6 +2449,8 @@ class SequentialRunTest(unittest.TestCase):
                 self.assertEqual({unit["effective_slots"] for unit in report["units"]}, {1})
 
     def test_the_validator_receives_one_job_its_results_file_and_timings(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         dump = "".join(
@@ -2448,6 +2470,8 @@ class SequentialRunTest(unittest.TestCase):
         self.assertEqual(fixture.lines("other.env"), [f"{name}=<unset>" for name in VALIDATOR_VARIABLES])
 
     def test_stdout_holds_only_the_summary_block_and_stderr_the_progress(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("passing", 0)
@@ -2470,6 +2494,8 @@ class SequentialRunTest(unittest.TestCase):
         ])
 
     def test_unit_output_stays_in_its_own_log_files(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("chatty", "printf 'chatty-stdout-line\\n'\nprintf 'chatty-stderr-line\\n' >&2\n")
@@ -2495,6 +2521,8 @@ class SequentialRunTest(unittest.TestCase):
         self.assertIn("Ran 1 test", suite_logs["suite.err"].read_text(encoding="utf-8"))
 
     def test_a_unit_runs_from_the_repository_root_with_its_source_as_written(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         observation = fixture.markers / "where.json"
@@ -2517,6 +2545,8 @@ class SequentialRunTest(unittest.TestCase):
         self.assertEqual(observed["resolved"], os.path.realpath(fixture.root / source))
 
     def test_a_sharded_unit_runs_once_without_shards(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         counter = fixture.markers / "sharded.count"
@@ -2537,6 +2567,8 @@ class SequentialRunTest(unittest.TestCase):
                          [f"{source}::Many.test_{name}" for name in ("a", "b", "c", "d")])
 
     def test_only_runs_the_named_units_in_test_set_order(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         for unit_id in ("first", "second", "third"):
@@ -2566,6 +2598,8 @@ class SequentialRunTest(unittest.TestCase):
         self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
 
     def test_a_unit_that_prints_nothing_passes_on_its_exit_code(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("silent", "exit 0\n")
@@ -2592,6 +2626,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
         self.assertEqual(set(fixture.counts(VALIDATOR_ID, *unit_ids).values()), {0}, "no unit may start")
 
     def test_a_missing_unit_source_stops_the_run_before_any_unit(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         cases = {"one source": ("gone",), "two sources": ("gone", "lost")}
         for name, missing in cases.items():
             with self.subTest(case=name):
@@ -2607,6 +2643,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
                 self.assert_nothing_ran(fixture, "present")
 
     def test_an_interpreter_older_than_3_11_stops_the_run(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.fixture_with_counters("present")
         stub = interpreter_stub(fixture.base / "interpreters", "python3.10", PYTHON_3_10_PRELUDE)
         result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(stub)))
@@ -2615,6 +2653,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
         self.assert_nothing_ran(fixture, "present")
 
     def test_a_missing_pytest_stops_the_run_with_the_provisioning_line(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.fixture_with_counters("golden", requires_pytest=True)
         stub = interpreter_stub(fixture.base / "interpreters", "python-without-pytest", NO_PYTEST_PRELUDE)
         result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(stub)))
@@ -2628,6 +2668,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
         self.assert_nothing_ran(fixture, "golden")
 
     def test_pytest_is_not_required_when_no_unit_lists_it(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.fixture_with_counters("plain")
         stub = interpreter_stub(fixture.base / "interpreters", "python-without-pytest", NO_PYTEST_PRELUDE)
         result = fixture.run(environment=fixture.environment(ORCHESTRAIL_TEST_PYTHON=str(stub)))
@@ -2635,6 +2677,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
         self.assertEqual(fixture.counts("plain"), {"plain": 1})
 
     def test_a_missing_or_non_executable_interpreter_stops_the_run(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.fixture_with_counters("present")
         not_executable = fixture.base / "not-executable-python"
         not_executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -2657,6 +2701,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
                 self.assert_nothing_ran(fixture, "present")
 
     def test_units_see_the_virtual_environment_of_the_run_interpreter(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("prefix-shell", "python3 -c 'import pytest, sys; print(sys.prefix)'\n")
@@ -2680,6 +2726,8 @@ class PreconditionTest(PytestEnvironmentTestCase):
         self.assertTrue(wrapper.is_file() and os.access(wrapper, os.X_OK))
 
     def test_without_the_variable_the_interpreter_is_python3_on_the_path(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.fixture_with_counters("present")
         environment = fixture.environment()
         expected = subprocess.run(
@@ -2715,6 +2763,8 @@ class UnitStatusTest(PytestEnvironmentTestCase):
     """Each unit ends with exactly one status derived from its exit, records and logs."""
 
     def test_each_unit_outcome_maps_to_its_status(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("passes", 0)
@@ -2736,6 +2786,8 @@ class UnitStatusTest(PytestEnvironmentTestCase):
         ])
 
     def test_a_unit_that_cannot_be_launched_is_an_error(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.python_validator()
         fixture.counter("shell")
@@ -2758,6 +2810,8 @@ class UnitStatusTest(PytestEnvironmentTestCase):
         self.assertIn(("shell", "error", "none"), result.output().results)
 
     def test_a_record_file_ending_mid_line_is_an_error_that_keeps_complete_records(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         source = fixture.python("partial", (
@@ -2779,6 +2833,8 @@ class UnitStatusTest(PytestEnvironmentTestCase):
                          [("partial", f"{source}::Partial.test_kept", "pass")])
 
     def test_a_log_that_cannot_be_written_is_an_error(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("full", "printf 'output\\n'\n")
@@ -2815,6 +2871,8 @@ class ReportTest(unittest.TestCase):
     """The report follows its schema, excerpts show failures and the run directory is kept or removed as specified."""
 
     def test_the_report_validates_and_its_path_is_the_summary_report_value(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         source = fixture.python("suite", MIXED_SUITE.replace("raise RuntimeError(\"an error\")", "pass")
@@ -2842,6 +2900,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn(f"{source}::Mixed.test_pass", [identity for _, identity, _ in coverage_of(report)])
 
     def test_a_failing_unit_shows_its_last_60_lines_and_keeps_the_run_directory(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("noisy", "for number in $(seq 1 100); do printf '%s\\n' \"$number\"; done\nexit 1\n")
@@ -2857,6 +2917,8 @@ class ReportTest(unittest.TestCase):
         result.report()
 
     def test_a_passing_run_removes_its_temporary_run_directory_unless_kept(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -2872,6 +2934,8 @@ class ReportTest(unittest.TestCase):
         kept.report()
 
     def test_an_empty_existing_report_directory_is_used(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -2949,6 +3013,8 @@ class ExitCodeTest(unittest.TestCase):
                 self.assertEqual(exit_code(**case), expected_exit_code(case))
 
     def test_a_run_exits_0_when_every_unit_passes_and_1_otherwise(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         for failing, expected in ((False, 0), (True, 1)):
             with self.subTest(failing=failing):
                 fixture = RunFixture(self)
@@ -2965,6 +3031,8 @@ class LockTest(unittest.TestCase):
     """One test run per checkout holds the lock; other worktrees and read-only commands run."""
 
     def test_a_second_run_of_the_same_checkout_exits_5_naming_the_holder(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         held, release = fixture.markers / "held", fixture.markers / "release"
@@ -3021,6 +3089,8 @@ class CoverageRecordTest(unittest.TestCase):
     """Coverage records come from bootstrap records, results records and check units."""
 
     def test_coverage_holds_unittest_check_and_validator_records(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator(validator_program(
             fixture.markers,
@@ -3054,6 +3124,8 @@ class CoverageRecordTest(unittest.TestCase):
         self.assertEqual(mixed["counts"], {"ran": 4, "skipped": 1, "failures": 1, "errors": 1})
 
     def test_validator_identities_number_repeated_descriptions_and_keep_colons(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator(validator_program(
             fixture.markers,
@@ -3073,6 +3145,8 @@ class CoverageRecordTest(unittest.TestCase):
         ])
 
     def test_a_truncated_results_file_is_an_error_that_keeps_complete_records(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator(validator_program(fixture.markers, records=r"PASS\tkept\0FAIL\tcut"))
         fixture.commit()
@@ -3083,6 +3157,8 @@ class CoverageRecordTest(unittest.TestCase):
         self.assertEqual(coverage_of(report), [(VALIDATOR_ID, "kept#1", "pass")])
 
     def test_a_validator_that_exits_zero_without_its_results_file_is_an_error(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator("#!/bin/bash\nprintf '%s\\n' '[PASS] stub result'\n")
         fixture.commit()
@@ -3093,6 +3169,8 @@ class CoverageRecordTest(unittest.TestCase):
         self.assertEqual(coverage_of(report), [])
 
     def test_validator_groups_take_names_from_the_index_and_times_from_the_validator_log(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator(validator_program(
             fixture.markers,
@@ -3435,6 +3513,8 @@ class IsolationTest(unittest.TestCase):
     """Each unit gets private temporary directories and, when declared, a private home."""
 
     def test_each_unit_gets_its_own_temporary_directory_removed_at_its_end(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         unit_ids = ("one", "two")
@@ -3461,6 +3541,8 @@ class IsolationTest(unittest.TestCase):
         self.assertEqual(len(set(seen)), len(unit_ids), "each unit has its own directory")
 
     def test_a_private_home_unit_gets_private_directories_and_the_callers_hygiene_path(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         for unit_id, home_mode in (("private", "private"), ("inherit", "inherit")):
@@ -3495,6 +3577,8 @@ class IsolationTest(unittest.TestCase):
             self.assertEqual(inherit[name], "<unset>", f"{name} of the caller is passed unchanged")
 
     def test_the_hygiene_pattern_path_is_resolved_from_the_caller(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("private", fixture.script(ENVIRONMENT_DUMP.replace(
@@ -3569,6 +3653,8 @@ class ProcessOwnershipTest(unittest.TestCase):
         return RunResult(self, int(read("exit")), read("out"), read("err")), sentinel_lines
 
     def test_each_unit_runs_as_a_session_leader_with_its_marker(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         unit_ids = ("leader", "second")
@@ -3590,6 +3676,8 @@ class ProcessOwnershipTest(unittest.TestCase):
                          result.describe())
 
     def test_leaked_processes_are_stopped_counted_and_reported(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("alpha", fixture.script(
@@ -3623,6 +3711,8 @@ class ProcessOwnershipTest(unittest.TestCase):
         self.assertEqual(sentinel, ["survived"], "the caller's process group receives no signal")
 
     def test_a_leaked_child_that_ignores_term_is_killed_before_the_next_unit(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("leaky", fixture.script(
@@ -3640,6 +3730,8 @@ class ProcessOwnershipTest(unittest.TestCase):
         self.assertIn("WARNING: 1 leaked processes stopped", result.stderr.splitlines(), result.describe())
 
     def test_a_descendant_that_exits_before_the_scan_is_not_counted(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("tidy", fixture.script(
@@ -3661,6 +3753,8 @@ class ProcessOwnershipTest(unittest.TestCase):
         self.assertIn("WARNING: 1 leaked processes stopped", result.stderr.splitlines(), result.describe())
 
     def test_a_foreign_process_with_another_runs_marker_is_never_signalled(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("leaky", fixture.script(
@@ -3693,6 +3787,10 @@ class ProcessIdentityTest(unittest.TestCase):
     """Stopping signals a process only while its recorded identity still matches."""
 
     def test_stopping_signals_only_processes_whose_identity_still_matches(self) -> None:
+        try:
+            Path("/proc/self/stat").read_bytes()
+        except FileNotFoundError:
+            self.skipTest("Process identity needs /proc/self/stat")
         engine = load_engine(self)
         for name in ("process_identity", "stop_processes"):
             if not callable(getattr(engine, name, None)):
@@ -3742,6 +3840,8 @@ class InterruptAndTimeoutTest(unittest.TestCase):
     """Signals stop the run with its report written; a unit over its watchdog is a timeout."""
 
     def test_sigint_and_sigterm_stop_owned_processes_and_write_the_report(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         for number, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
             with self.subTest(signal=number.name):
                 fixture = RunFixture(self)
@@ -3792,6 +3892,8 @@ class InterruptAndTimeoutTest(unittest.TestCase):
                 self.assertEqual(fixture.counts("first", "later"), {"first": 1, "later": 0})
 
     def test_a_unit_over_its_timeout_is_stopped_and_the_next_unit_runs(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("hang", fixture.script("@PY@ -I @SLEEPER@ @MARK@/hang.ready 60\n"),
@@ -3808,6 +3910,8 @@ class InterruptAndTimeoutTest(unittest.TestCase):
         self.assertIn(process_state(fixture.pid("hang.ready")), STOPPED_STATES, "the unit's processes are stopped")
 
     def test_a_signal_while_the_report_is_written_still_completes_it(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -3851,6 +3955,8 @@ class TreeMemoryTest(unittest.TestCase):
     """The report holds the peak memory of a unit's whole process tree."""
 
     def test_the_peak_tree_memory_sums_the_units_processes(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("hog", fixture.script(
@@ -3874,6 +3980,8 @@ class RunnerFootprintTest(unittest.TestCase):
     """The runner writes nothing into the checkout and reports unusable lock or report paths."""
 
     def test_a_run_writes_nothing_into_the_checkout(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.python("suite", PASSING_SUITE)
@@ -3890,6 +3998,8 @@ class RunnerFootprintTest(unittest.TestCase):
         self.assertEqual(status, "", "the checkout is unchanged")
 
     def test_an_unusable_lock_location_is_an_error_line_before_any_unit(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -3903,6 +4013,8 @@ class RunnerFootprintTest(unittest.TestCase):
         self.assertEqual(fixture.counts(VALIDATOR_ID, "only"), {VALIDATOR_ID: 0, "only": 0})
 
     def test_an_unwritable_report_file_is_an_error_line_not_a_traceback(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         report_dir = fixture.base / "report"
@@ -3960,6 +4072,8 @@ class OwnedProcessStopTest(unittest.TestCase):
     """A stop signal reaches every owned process at once; a unit's processes include the children of its marked processes."""
 
     def test_a_stop_signal_stops_the_unit_and_every_other_owned_process_in_one_wave(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         witness = shlex.quote(str(fixture.program("witness.py", WITNESS_PROGRAM)))
@@ -4015,6 +4129,8 @@ class OwnedProcessStopTest(unittest.TestCase):
                          {VALIDATOR_ID: "pass", "orphaning": "pass", "stubborn": "interrupted", "later": "not-run"})
 
     def test_an_unmarked_child_of_a_marked_process_is_stopped_when_its_unit_ends(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("nesting", fixture.script(
@@ -4037,6 +4153,8 @@ class HygienePathTest(unittest.TestCase):
     """The hygiene pattern path reaches a private unit as an absolute path."""
 
     def test_a_relative_hygiene_variable_is_passed_as_an_absolute_path(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("private", fixture.script(ENVIRONMENT_DUMP.replace(
@@ -4394,6 +4512,8 @@ class WallClockTest(unittest.TestCase):
     """Wall and boot times are taken over one interval and recorded with three decimals."""
 
     def test_wall_and_boottime_are_measured_over_one_interval_with_three_decimals(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -4417,6 +4537,8 @@ class BootTimeRoundingTest(unittest.TestCase):
         # The two clocks are read one after the other, so the boot-time interval can come out a
         # fraction of a millisecond shorter; rounded separately, 1.0006 s and 1.0004 s would
         # record a boot time 0.001 s below the wall time.
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -4436,6 +4558,8 @@ class CeilingRunTest(unittest.TestCase):
     """A full parallel run at default jobs on a reference host gets its verdict, stderr line and exit code."""
 
     def test_the_wall_time_decides_the_verdict_line_and_exit_code_on_quiet_and_busy_hosts(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         gate_unit(fixture)
@@ -4475,6 +4599,8 @@ class CeilingReasonTest(unittest.TestCase):
     """Runs that cannot be held to the ceiling name the first matching reason; units and coverage decide the exit."""
 
     def test_each_reason_leaves_the_exit_code_to_the_units(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         gate_unit(fixture)
@@ -4503,6 +4629,8 @@ class CeilingReasonTest(unittest.TestCase):
                               result.stdout.splitlines())
 
     def test_an_interrupted_run_is_not_applicable_and_exits_130(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         for context, jobs in (("parallel", PARALLEL_DEFAULT_JOBS), ("sequential", None)):
             with self.subTest(context=context):
                 fixture = RunFixture(self)
@@ -4533,6 +4661,8 @@ class CeilingReasonTest(unittest.TestCase):
                                  result.describe())
 
     def test_the_sequential_fallback_banner_precedes_the_first_unit_and_follows_the_summary(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("first")
@@ -4572,6 +4702,8 @@ class ForeignSuiteProcessTest(unittest.TestCase):
     """Suite processes of the run never make the host busy; another suite appearing mid-run does."""
 
     def test_suite_processes_started_by_units_leave_the_host_quiet(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         suites = fixture.base / "suites"
@@ -4595,6 +4727,8 @@ class ForeignSuiteProcessTest(unittest.TestCase):
         self.assertEqual(result.report()["ceiling"]["verdict"], "within")
 
     def test_a_foreign_suite_appearing_mid_run_makes_the_host_busy(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("waiting", fixture.script(": > @MARK@/waiting.ready\nwait_file @MARK@/foreign.ready\nsleep 2\n"))
@@ -4682,6 +4816,8 @@ class ConditionTest(unittest.TestCase):
     """Test conditions are read, validated and evaluated at start in the unit environment."""
 
     def test_conditions_are_evaluated_at_start_in_the_unit_environment(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         journal = fixture.markers / "journal"
@@ -4736,6 +4872,8 @@ class ConditionTest(unittest.TestCase):
         result.report()
 
     def test_a_condition_running_longer_than_ten_seconds_is_unknown_and_stopped(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("only")
@@ -5924,6 +6062,8 @@ class WriteBaselineTest(CoverageAssertions):
         return fixture, source
 
     def test_a_passing_report_of_the_clean_head_becomes_a_valid_baseline(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture, source = self.make_fixture()
         report_path = kept_report(self, fixture, "report")
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -5961,6 +6101,8 @@ class WriteBaselineTest(CoverageAssertions):
         self.assertEqual(checkout_status(fixture.root), before, "writing a baseline changed the checkout")
 
     def test_each_refusal_exits_2_and_writes_nothing(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture, _source = self.make_fixture()
         report_path = kept_report(self, fixture, "report")
         report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -6055,6 +6197,8 @@ class AutomaticComparisonTest(unittest.TestCase):
         return revision
 
     def test_a_full_run_compares_with_the_committed_baseline_and_a_partial_run_does_not(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture, source = self.make_fixture(["bash", "-c", "exit 0"])
         revision = self.commit_baseline(fixture)
 
@@ -6089,6 +6233,8 @@ class AutomaticComparisonTest(unittest.TestCase):
         self.assertEqual(partial.output().coverage, [])
 
     def test_a_differing_condition_is_listed_in_the_reports_relaxed_conditions(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         patterns = Path(tempfile.mkdtemp(prefix="run-tests-patterns-")) / "patterns.txt"
         self.addCleanup(shutil.rmtree, patterns.parent, True)
         patterns.write_text("pattern\n", encoding="utf-8")
@@ -6155,6 +6301,8 @@ class PreviousBaselineTest(unittest.TestCase):
     """`--write-baseline --previous` refuses a baseline that silently loses a test or a pass."""
 
     def test_a_regenerated_baseline_keeps_every_test_and_pass_unless_a_change_approves_it(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         source = fixture.python(HISTORY_UNIT, HISTORY_SUITE)
@@ -6416,6 +6564,8 @@ class SequentialBaselineReportTest(CoverageAssertions):
     """A baseline is written only from the report of a sequential run."""
 
     def test_a_report_of_a_parallel_run_is_refused(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.counter("check")
@@ -6437,6 +6587,8 @@ class PreviousUnitRemovalTest(unittest.TestCase):
     """`--previous` accepts an owner-approved unit removal for every identity of that unit."""
 
     def test_an_owner_approved_unit_removal_covers_the_units_runtime_and_static_identities(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         source = fixture.python(HISTORY_UNIT, HISTORY_SUITE)
@@ -7079,6 +7231,8 @@ class JobsResolutionTest(unittest.TestCase):
                     self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
 
     def test_a_jobs_value_above_64_runs_with_64_jobs(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.counters_fixture()
         cases = {"option": (["--jobs", "1000"], fixture.environment()),
                  "environment": ([], fixture.environment(**{JOBS_VARIABLE: "1000"}))}
@@ -7095,6 +7249,8 @@ class JobsResolutionTest(unittest.TestCase):
     def test_a_jobs_value_longer_than_the_integer_conversion_limit_runs_with_64_jobs(self) -> None:
         # Python refuses to convert a decimal string of more than 4300 digits to an integer,
         # so a valid but over-long value must clamp without that conversion.
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.counters_fixture()
         value = "9" * OVERLONG_JOBS_DIGITS
         cases = {"option": (["--jobs", value], fixture.environment()),
@@ -7120,6 +7276,8 @@ class JobsResolutionTest(unittest.TestCase):
         self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
 
     def test_the_default_jobs_are_the_usable_cpus_and_one_selects_the_sequential_fallback(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = self.counters_fixture()
         cases = {
             "affinity 6 with a two-CPU quota": ({"cpus": 6, "cpu_max": "200000 100000\n"}, 2, "parallel"),
@@ -7157,6 +7315,8 @@ class SlotAdmissionTest(unittest.TestCase):
     """Running units never hold more than `jobs` slots; the validator learns its effective slots."""
 
     def test_running_slots_never_exceed_the_jobs_and_the_validator_receives_its_slots(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled_validator(fixture, waits=["one"], slots=3, expected_seconds=30)
         add_journaled(fixture, "two", slots=2, expected_seconds=20)
@@ -7175,6 +7335,8 @@ class SlotAdmissionTest(unittest.TestCase):
         self.assertEqual({unit["id"]: unit["effective_slots"] for unit in report["units"]}, slots)
 
     def test_a_unit_with_more_slots_than_jobs_runs_with_jobs_slots(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled_validator(fixture, slots=3, expected_seconds=30)
         add_journaled(fixture, "single", expected_seconds=10)
@@ -7191,6 +7353,8 @@ class ExclusionTest(unittest.TestCase):
     """An exclusive unit runs alone; units sharing a resource token never overlap."""
 
     def test_an_exclusive_unit_runs_alone_and_port_units_never_overlap(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         for placement, solo_expected in (("first", 100), ("last", 1)):
             with self.subTest(exclusive=placement):
                 fixture = RunFixture(self)
@@ -7214,6 +7378,8 @@ class MemoryAdmissionTest(unittest.TestCase):
     """Running units stay within 80 % of MemAvailable unless a unit runs alone."""
 
     def test_memory_admission_bounds_overlaps_and_a_large_unit_runs_alone(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled_validator(fixture, expected_seconds=1)
         add_journaled(fixture, "big", memory_mib=2000, expected_seconds=40)
@@ -7232,6 +7398,8 @@ class MemoryAdmissionTest(unittest.TestCase):
                          "the unit above the memory budget runs alone")
 
     def test_units_each_above_the_budget_run_one_at_a_time(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled_validator(fixture, memory_mib=300, expected_seconds=1)
         for unit_id in ("n1", "n2", "n3"):
@@ -7249,6 +7417,8 @@ class StartOrderTest(unittest.TestCase):
     """A free slot starts the admissible unit with the largest expected seconds at once."""
 
     def test_free_slots_start_the_longest_admissible_unit_without_waiting(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled(fixture, "e1", expected_seconds=1)
         add_journaled(fixture, "e5", waits=["e1"], expected_seconds=5)
@@ -7269,6 +7439,8 @@ class ShardTest(unittest.TestCase):
     """A sharded unittest unit runs one bootstrap process per shard; its records are their union."""
 
     def test_each_test_runs_in_the_shard_its_digest_selects_and_the_union_equals_an_unsharded_run(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         sources = {
@@ -7311,6 +7483,8 @@ class ShardTest(unittest.TestCase):
                          ["pass", "pass", "pass"], "the nested-runner test passes in its shard")
 
     def test_shards_respect_the_jobs_start_in_index_order_and_sum_their_cpu_times(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled_validator(fixture, expected_seconds=1)
         shard_journal = fixture.markers / "shards"
@@ -7336,6 +7510,8 @@ class ShardTest(unittest.TestCase):
             self.assertGreaterEqual(paired["peak_tree_rss_mib"], max(peaks), paired)
 
     def test_a_crashing_shard_fails_and_a_hanging_shard_times_out_while_the_others_pass(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fragile = fixture.python("fragile", CRASHING_SHARD_SUITE, shards=3)
@@ -7363,6 +7539,8 @@ class ConcurrentLogTest(unittest.TestCase):
     """Concurrent units keep their output in their own log files, as sequential ones do."""
 
     def test_each_log_holds_only_its_units_lines_with_two_jobs_and_one(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         for unit_id in ("alpha", "beta"):
@@ -7395,6 +7573,8 @@ class ConcurrentOwnershipTest(unittest.TestCase):
     """Leaked processes of a unit stop when it ends while other units still run."""
 
     def test_a_units_leaked_child_stops_when_it_ends_while_another_unit_runs(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         fixture.shell("alpha", fixture.script(
@@ -7440,6 +7620,8 @@ class ConcurrentInterruptTest(unittest.TestCase):
     """A stop signal stops every running unit and every other owned process in one wave."""
 
     def test_a_stop_signal_interrupts_every_running_unit_in_one_wave(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         for number, expected in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
             with self.subTest(signal=number.name):
                 fixture = RunFixture(self)
@@ -7512,6 +7694,8 @@ class SequentialOptionTest(unittest.TestCase):
     """--sequential runs one unit at a time in order, a sharded unit as one process, whatever the CPUs."""
 
     def test_sequential_runs_in_order_without_shards_although_the_default_jobs_are_eight(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         add_journaled_validator(fixture, slots=4, expected_seconds=1)
         add_journaled(fixture, "first", expected_seconds=1)
@@ -7553,6 +7737,8 @@ class JobsCeilingReasonTest(unittest.TestCase):
     """A jobs override or a host below the reference leaves the exit code to the units."""
 
     def test_a_jobs_override_is_not_applicable_and_units_decide_the_exit(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator()
         gate_unit(fixture)
@@ -7585,6 +7771,8 @@ class JobsCoverageEquivalenceTest(unittest.TestCase):
     """Reports of the same tests run with one job and with three compare equal to one baseline."""
 
     def test_reports_with_one_and_three_jobs_both_compare_without_violation(self) -> None:
+        if runner_refuses_host():
+            self.skipTest("All-tests runner refuses execution (exit 3, Linux is required)")
         fixture = RunFixture(self)
         fixture.validator(baseline_validator(fixture.markers))
         fixture.python("suite", SHARD_TEN_FORM, shards=3)
@@ -8179,6 +8367,14 @@ class ValidatorJobCountTest(unittest.TestCase):
         self.assertEqual(max(len(state) for state in states), 2, states)
 
     def test_the_default_job_count_follows_the_usable_cpus_up_to_four(self) -> None:
+        try:
+            os.sched_getaffinity(0)
+        except (AttributeError, NotImplementedError):
+            self.skipTest("CPU affinity unavailable (sched_getaffinity)")
+        except OSError as error:
+            if error.errno != errno.ENOSYS:
+                raise
+            self.skipTest("CPU affinity unavailable (sched_getaffinity)")
         cpus = sorted(os.sched_getaffinity(0))
         if len(cpus) < 2:
             self.skipTest("two usable CPUs are needed")
@@ -8197,6 +8393,14 @@ class ValidatorJobCountTest(unittest.TestCase):
                 self.assertEqual(max(len(state) for state in states), expected, states)
 
     def test_the_default_job_count_follows_the_cgroup_cpu_quota(self) -> None:
+        try:
+            os.sched_getaffinity(0)
+        except (AttributeError, NotImplementedError):
+            self.skipTest("CPU affinity unavailable (sched_getaffinity)")
+        except OSError as error:
+            if error.errno != errno.ENOSYS:
+                raise
+            self.skipTest("CPU affinity unavailable (sched_getaffinity)")
         cpus = sorted(os.sched_getaffinity(0))
         if len(cpus) < 3:
             self.skipTest("three usable CPUs are needed")
@@ -8224,6 +8428,14 @@ class ValidatorJobCountTest(unittest.TestCase):
                 self.assertEqual(max(len(state) for state in states), expected, states)
 
     def test_the_default_job_count_follows_a_live_cgroup_cpu_quota(self) -> None:
+        try:
+            os.sched_getaffinity(0)
+        except (AttributeError, NotImplementedError):
+            self.skipTest("CPU affinity unavailable (sched_getaffinity)")
+        except OSError as error:
+            if error.errno != errno.ENOSYS:
+                raise
+            self.skipTest("CPU affinity unavailable (sched_getaffinity)")
         cpus = sorted(os.sched_getaffinity(0))
         if len(cpus) < 3:
             self.skipTest("three usable CPUs are needed")

@@ -23,6 +23,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import errno
 import os
 import re
 import shutil
@@ -845,11 +846,16 @@ class UnreadableRootTests(ToolCase):
     def test_file_name_that_is_not_utf8_is_refused_without_writing(self) -> None:
         self.fx.minimal()
         for directory in ("rules", "docs"):
-            with self.subTest(directory=directory):
-                (self.fx.root / directory).mkdir(exist_ok=True)
-                name = os.fsencode(self.fx.root / directory) + b"/bad-\xff.md"
+            (self.fx.root / directory).mkdir(exist_ok=True)
+            name = os.fsencode(self.fx.root / directory) + b"/bad-\xff.md"
+            try:
                 with open(name, "wb") as handle:
                     handle.write(b"# Bad name\n")
+            except OSError as error:
+                if error.errno != errno.EILSEQ:
+                    raise
+                self.skipTest("File system rejects non-UTF-8 names (EILSEQ)")
+            with self.subTest(directory=directory):
                 out = self.base / f"{directory}-inventory.json"
                 try:
                     result = self.run_extract(out=out)
@@ -3104,7 +3110,11 @@ def deep_directory(root: Path, top: str, levels: int) -> str:
     relative = top
     for _ in range(levels):
         relative += "/d"
-        os.mkdir(root / relative)
+        try:
+            os.mkdir(root / relative)
+        except OSError:
+            remove_deep_directory(root, relative.rsplit("/", 1)[0])
+            raise
     return relative
 
 
@@ -3154,7 +3164,12 @@ class VerifyDeepTreeTests(VerifyAssertions):
     def test_file_below_a_deep_directory_chain_is_inventory_stale_without_a_traceback(
             self) -> None:
         fixture, _ = self.build("deep")
-        directory = deep_directory(fixture.root, "rules", 1200)
+        try:
+            directory = deep_directory(fixture.root, "rules", 1200)
+        except OSError as error:
+            if error.errno != errno.ENAMETOOLONG:
+                raise
+            self.skipTest("File system rejects the deep fixture path (ENAMETOOLONG)")
         try:
             fixture.write(f"{directory}/x.md", "# X\n")
             result = self.verify(fixture)
@@ -6161,7 +6176,12 @@ class ReaderWalkTests(ToolCase):
             self) -> None:
         self.fx.minimal()
         (self.fx.root / "docs").mkdir()
-        directory = deep_directory(self.fx.root, "docs", DEEP_READER_LEVELS)
+        try:
+            directory = deep_directory(self.fx.root, "docs", DEEP_READER_LEVELS)
+        except OSError as error:
+            if error.errno != errno.ENAMETOOLONG:
+                raise
+            self.skipTest("File system rejects the deep fixture path (ENAMETOOLONG)")
         out = self.base / "inventory.json"
         try:
             self.fx.write(f"{directory}/x.md", "# X\n")
@@ -7078,8 +7098,13 @@ class OutputBoundaryPinToolTests(ToolCase):
     def test_root_unreadable_line_for_a_name_with_a_line_break_stays_one_line(self) -> None:
         self.fx.minimal()
         name = os.fsencode(self.fx.root / "rules") + b"/bad\n\xff.md"
-        with open(name, "wb") as handle:
-            handle.write(b"# Bad name\n")
+        try:
+            with open(name, "wb") as handle:
+                handle.write(b"# Bad name\n")
+        except OSError as error:
+            if error.errno != errno.EILSEQ:
+                raise
+            self.skipTest("File system rejects non-UTF-8 names (EILSEQ)")
         out = self.base / "inventory.json"
         result = self.run_extract(out=out)
         self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
