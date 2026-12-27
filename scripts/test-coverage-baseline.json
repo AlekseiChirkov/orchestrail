@@ -41228,6 +41228,21 @@
       "approved_by": "owner",
       "approved_on": "2026-12-27",
       "approval_reference": "docs/analysis/2026-12-27-standalone-suite-skips.md"
+    },
+    {
+      "unit": "contract-validator",
+      "identity": "tests/git-rails.sh#PY.1::DeletionVerifierInterface.test_default_verifier_is_the_no_exception_implementation",
+      "kind": "renamed",
+      "replacements": [
+        "tests/git-rails.sh#PY.1::DeletionVerifierInterface.test_default_verifier_checks_composite_evidence",
+        "scripts/check-finalization-safety.py::SafetyChecks.test_generic_verifier_interfaces_are_preserved",
+        "scripts/check-composite-run.py::Journal.test_verified_child_cleanup"
+      ],
+      "reason": "The default changed to composite deletion. The replacement set verifies identity, refusal and narrow acceptance.",
+      "evidence": "docs/analysis/2026-12-27-deletion-verifier-coverage.md",
+      "approved_by": "independent-review",
+      "approved_on": "2026-12-27",
+      "approval_reference": "docs/analysis/2026-12-27-deletion-verifier-coverage.md"
     }
   ]
 }
