@@ -193,6 +193,20 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("finalization-worktree", "unittest", ("{python}", "scripts/check-finalization-worktree.py"), ()),
     ("delivery-rebuild", "unittest", ("{python}", "scripts/check-delivery-rebuild.py"), ()),
     ("delivery-cleanup", "unittest", ("{python}", "scripts/check-delivery-cleanup.py"), ()),
+    ("composite-branch-model", "check", ("bash", "scripts/check-composite-branch-model.sh"), ()),
+    ("composite-run", "unittest", ("{python}", "scripts/check-composite-run.py"), ()),
+    ("decomposition", "unittest", ("{python}", "scripts/check-decomposition.py"), ()),
+    ("delivery-deployment", "unittest", ("{python}", "scripts/check-delivery-deployment.py"), ()),
+    ("effort-policy", "unittest", ("{python}", "scripts/check-effort-policy.py"), ()),
+    ("repair-episode", "unittest", ("{python}", "scripts/check-repair-episode.py"), ()),
+    ("testing-candidate", "unittest", ("{python}", "scripts/check-testing-candidate.py"), ()),
+    ("testing-evidence", "unittest", ("{python}", "scripts/check-testing-evidence.py"), ()),
+    ("testing-methods", "unittest", ("{python}", "scripts/check-testing-methods.py"), ()),
+    ("testing-pilot", "unittest", ("{python}", "scripts/check-testing-pilot.py"), ()),
+    ("testing-policy", "unittest", ("{python}", "scripts/check-testing-policy.py"), ()),
+    ("testing-report", "unittest", ("{python}", "scripts/check-testing-report.py"), ()),
+    ("testing-validation", "unittest", ("{python}", "scripts/check-testing-validation.py"), ()),
+    ("testing-workflows", "unittest", ("{python}", "scripts/check-testing-workflows.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -833,6 +847,20 @@ class DeliveredDefinitionTest(unittest.TestCase):
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
         starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}
+        starting_overrides["composite-branch-model"] = {}
+        starting_overrides["composite-run"] = {}
+        starting_overrides["decomposition"] = {}
+        starting_overrides["delivery-deployment"] = {}
+        starting_overrides["effort-policy"] = {}
+        starting_overrides["repair-episode"] = {}
+        starting_overrides["testing-candidate"] = {}
+        starting_overrides["testing-evidence"] = {}
+        starting_overrides["testing-methods"] = {}
+        starting_overrides["testing-pilot"] = {}
+        starting_overrides["testing-policy"] = {}
+        starting_overrides["testing-report"] = {}
+        starting_overrides["testing-validation"] = {}
+        starting_overrides["testing-workflows"] = {}
         for unit in definition["units"]:
             if not unit.get("provisional", False):
                 continue

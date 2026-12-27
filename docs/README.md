@@ -28,6 +28,9 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 ## Analysis (`analysis/`)
 
+- [Standalone suite corrections](analysis/2026-12-27-standalone-suite-corrections.md) records prior expectations and contract changes.
+- [Host limitations](analysis/2026-12-27-standalone-suite-skips.md) lists proposed conditional skips by test.
+
 - [InvestAI testing pilot](analysis/2026-12-20-testing-method-pilot.md) compares three testing approaches on two full-risk tasks and records the missed deadline check and recovery.
 - [Legacy workflow retirement verification](analysis/2026-12-11-legacy-workflow-retirement.md) records the owner-approved validator changes and the independent evidence.
 - [Claude Code capability probe](analysis/2026-12-08-claude-capability-probe.md) — live worker, concurrent, worktree, messaging and local Git probes on Claude Code 2.1.339 that back the Claude capability records

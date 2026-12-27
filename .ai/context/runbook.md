@@ -622,3 +622,17 @@ versioned journal resumes unfinished work, including an original path after
 archival. Finalization never merges PRs, commits knowledge or authorizes deployment.
 Keep untracked umbrella knowledge local; never stage it in a participating child
 repository. Missing required deployment evidence leaves task closure incomplete.
+
+## Sequential standalone checks
+
+Run `bash scripts/run-standalone-suites.sh` with Python 3.11+, Bash 5.1+, Git,
+jq and flock. Supply file names such as `check-testing-report.py` to select
+suites. Use `--timeout SECONDS` to replace each default limit of four times
+its registered timeout. Each result links to its private log. A failure
+does not prevent the remaining suites from running.
+
+Review [host limitations by case](../../docs/analysis/2026-12-27-standalone-suite-skips.md).
+Probes cover rejection of non-UTF-8 names, excessive path length, absent CPU
+affinity support and the Linux-only runner's explicit exit 3. Usage and
+platform-refusal tests still apply. Pending approval, affected cases may
+fail on macOS. Treat a new Linux skip as a coverage regression.
