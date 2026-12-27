@@ -33,6 +33,8 @@ RECOVERY_ACTIONS = {"blockers", "status", "recover", "abandon", "recheck"}
 def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if not isinstance(request, dict) or any(
         name in request and not isinstance(request[name], dict)
+        and not (name == "report" and request.get("action") in ("testing-evidence", "testing-candidate")
+                 and request[name] == "vitest-junit")
         for name in ("report", "readiness", "pull", "intent", "decision", "policy", "evidence", "confirmation")
     ):
         raise ValueError("delivery session expects structured evidence")

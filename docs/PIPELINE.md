@@ -65,6 +65,14 @@ pass them to composite validation, never atomic execution. Specification changes
 Discovery follow the authorized reconciliation/completion exceptions; implementation
 never rewrites requirements to hide a failure.
 
+The [testing skills](TESTING-METHODS.md) apply automatically only under v1.
+Use `/test-method-select` before test design, `/test-method-review` for
+independent challenges and verdicts, and `/test-method-evidence` before
+implementation and closure. An explicit standalone request creates advisory
+records without publication authority. Disabled hooks write no method records.
+The earlier unconditional recording proposal is superseded. Run comparisons
+separately with `/test-method-pilot`.
+
 ## Phase 1 — Discovery
 
 `/discovery <spec-path> [--step-by-step] [--phase N]`

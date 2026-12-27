@@ -49,6 +49,10 @@ loads:
       condition: "run.orchestrator == spec-run"
       path: rules/protocol-orchestration-escalation.md
       on_unknown: load
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -157,6 +161,8 @@ external tooling/dependency blocker; never downgrade the gate to `none` to bypas
 
 ---
 
+For `method.policy == v1` apply `contract-test-method → ## Test authoring`.
+
 ## Step 2 — Derive the test plan
 
 **If `T-XX/description.md` contains `## Test Plan`** (written by `/discovery-decompose`): use it as
@@ -183,10 +189,6 @@ decomposition defect — report it and stop.
 
 ---
 
-Enabled delivery requires the bound plan before authoring, including
-the blind challenge when full testing or calibration applies.
-Have the parent obtain independent `testing-evidence` review of frozen RED
-or pins before GREEN. Keep passing preservation witnesses outside RED.
 
 ## Step 3 — Write the tests
 

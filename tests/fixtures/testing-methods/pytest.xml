@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="4" time="0.031" timestamp="2026-12-27T18:39:22.175010+06:00" hostname="fixture"><testcase classname="test_examples" name="test_absent" time="0.000"><failure message="Failed: DID NOT RAISE ValueError">def test_absent():
+&gt;       with pytest.raises(ValueError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+test_examples.py:4: Failed</failure></testcase><testcase classname="test_examples" name="test_match" time="0.000"><failure message="AssertionError: Regex pattern did not match.&#10;  Expected regex: 'bad'&#10;  Actual message: 'ok'">def test_match():
+&gt;       with pytest.raises(ValueError,match='bad'):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'bad'
+E         Actual message: 'ok'
+
+test_examples.py:7: AssertionError</failure></testcase><testcase classname="test_examples" name="test_plain" time="0.000"><failure message="assert False">def test_plain():
+&gt;       assert False
+E       assert False
+
+test_examples.py:10: AssertionError</failure></testcase><testcase classname="test_examples.TestEvidence" name="test_equal" time="0.000"><failure message="AssertionError: 1 != 2">self = &lt;test_examples.TestEvidence testMethod=test_equal&gt;
+
+    def test_equal(self):
+&gt;       self.assertEqual(1,2)
+E       AssertionError: 1 != 2
+
+test_examples.py:13: AssertionError</failure></testcase></testsuite></testsuites>

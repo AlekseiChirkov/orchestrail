@@ -708,6 +708,8 @@ def approximate(run: Run, contract: Contract) -> bool:
         if not row.eligible or row.record is None or row.record.values.get('event') != 'step':
             continue
         values = row.record.values
+        if values.get('step') == 'leaf-quality':
+            continue
         note = values.get('note')
         if isinstance(note, str) and (note == 'approximate' or note.startswith('approximate; ')):
             return True
@@ -718,6 +720,7 @@ def approximate(run: Run, contract: Contract) -> bool:
 
 def has_legacy_steps(run: Run, contract: Contract) -> bool:
     return any(row.eligible and row.record is not None and row.record.values.get('event') == 'step'
+               and row.record.values.get('step') != 'leaf-quality'
                and not contract.correlation_fields.intersection(row.record.values) for row in run.rows)
 
 

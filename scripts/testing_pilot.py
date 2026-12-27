@@ -5,6 +5,7 @@ isolates authors and records native observations against the sealed bytes in eve
 order. Keep report snapshots private. Only publish sanitized aggregates.
 """
 
+import re
 from copy import deepcopy
 from hashlib import sha256
 from math import isfinite
@@ -41,19 +42,27 @@ def validate(plan):
         require(pair is None or (isinstance(pair, (list, tuple)) and len(pair) == 2
                                  and all(x is None or text(x) for x in pair)), "invalid settings")
     tasks = plan.get("tasks")
-    require(isinstance(tasks, dict) and set(tasks) in ({"financial", "operational"},
+    short = plan.get("panel") == "short"
+    require("panel" not in plan or short, "invalid panel")
+    require(isinstance(tasks, dict) and len(tasks) >= 2, "missing tasks")
+    if short:
+        require(all(re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", key) for key in tasks), "invalid task key")
+    require(short or set(tasks) in ({"financial", "operational"},
                                                        {"access", "operational"}), "unmatched risks")
     for task in tasks.values():
         required(task, "task requirements interface healthy")
+        if short:
+            require(task.get("triggers") == [], "short task has triggers")
         faults = task.get("faults")
         require(isinstance(faults, dict) and faults, "missing panel")
         for name, fault in faults.items():
             required(fault, "severity assertion behavior consequence")
             require(text(name) and isinstance(fault.get("mandatory"), bool), "invalid fault")
+            require(not short or fault["severity"] not in SERIOUS, "material short fault")
             require(fault["severity"] in SEVERITIES, "invalid fault severity")
             require(fault["severity"] not in SERIOUS or fault["mandatory"],
                     "material faults require a mandatory guarantee")
-    require(len({task["task"] for task in tasks.values()}) == 2, "duplicate task")
+    require(len({task["task"] for task in tasks.values()}) == len(tasks), "duplicate task")
 
 
 def classify(fault, observation):
@@ -218,6 +227,10 @@ class Pilot:
                         or row["guarantees"] is None or any(row[k] is None for k in METRICS)):
                     comparable = False
         summary = {arm: totals([group[arm] for group in attempts.values()]) for arm in ARMS}
+        comparable = comparable and all(t["accepted"] for t in summary.values())
+        short = None
+        if comparable and self._plan.get("panel") == "short":
+            short = dict(tasks=list(attempts), totals=summary)
         return dict(protocol=deepcopy(self._plan), attempts=attempts, totals=summary,
-                    suspended=sorted(set(self._holds.values())), short=None, rollout=False, gains=gains,
-                    comparable=comparable and all(t["accepted"] for t in summary.values()))
+                    suspended=sorted(set(self._holds.values())), short=short, rollout=False, gains=gains,
+                    comparable=comparable)

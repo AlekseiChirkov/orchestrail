@@ -16,9 +16,9 @@ from uuid import uuid4
 from xml.etree import ElementTree as ET
 
 from delivery_git import changes_between, commit_tree, encoded_tree_id, is_ancestor
-from delivery_state import Blocked, Lease, file_digest, git, record_digest, refuse_credentials
-from testing_methods import current_plan, fields, require, text, unique
-from testing_policy import verify
+from delivery_state import Blocked, Lease, file_digest, git, git_bytes, record_digest, refuse_credentials
+from testing_methods import current_plan, participants, fields, require, text, unique
+from testing_policy import AdvisoryBinding, verify
 
 
 def checked_tree(root: Path) -> tuple[str, dict]:
@@ -78,7 +78,15 @@ def snapshot(root: Path, request: dict, expected_tree: str | None = None) -> dic
             "tests or material fixtures unavailable")
     inputs = dict(argv=argv, cwd=request["cwd"], environment=environment, runner=file_digest(runner),
                   tests=tests, fixtures=fixtures, files={p: list(index[p]) for p in tests + fixtures})
-    return dict(root=str(root), head=git(root, "rev-parse", "HEAD"), tree=tree, inputs=inputs)
+    result = dict(root=str(root), head=git(root, "rev-parse", "HEAD"), tree=tree, inputs=inputs)
+    if "report" in request:
+        require(request["report"] == "vitest-junit", "invalid report kind")
+        fields(request, "lockfile")
+        path = request["lockfile"]
+        require(path in index, "untracked lockfile")
+        inputs["report"] = request["report"]
+        result["lockfile"] = dict(path=path, blob=index[path][1])
+    return result
 
 
 def native_suite(native: str) -> tuple[ET.Element, ET.Element]:
@@ -102,7 +110,70 @@ def counted(root: ET.Element, suite: ET.Element, **counts: int) -> bool:
     return all(suite.get(k) == str(v) and root.get(k, str(v)) == str(v) for k, v in counts.items())
 
 
-def parse_native(native: str, exit_code: int) -> dict:
+def frozen_sources(lease: Lease, run: dict) -> dict | None:
+    inputs = run["inputs"]
+    if "report" not in inputs:
+        return None
+    sources = {}
+    for test in inputs["tests"]:
+        blob = inputs["files"][test][1]
+        data = git_bytes(lease.binding.root, "cat-file", "blob", blob).decode("utf-8")
+        path = Path(run["root"]) / test
+        sources[str(path)] = sources[os.path.relpath(path, Path(run["root"]) / inputs["cwd"])] = data
+    return sources
+
+
+def vitest_results(native: str, exit_code: int, sources: dict) -> dict:
+    require(isinstance(native, str) and "<!" not in native and "<?xml-stylesheet" not in native,
+            "invalid native report")
+    try:
+        root = ET.fromstring(native)
+    except (ET.ParseError, ValueError, LookupError) as error:
+        raise Blocked("invalid native XML") from error
+    require(root.tag == "testsuites" and len(root) and not (root.text or "").strip(), "missing Vitest suites")
+    results = {}
+    for suite in root:
+        require(suite.tag == "testsuite" and not (suite.text or "").strip() and not (suite.tail or "").strip(),
+                "unexpected suite")
+        failures = 0
+        for case in suite:
+            fields(case.attrib, "classname", "name")
+            key = case.attrib["classname"] + "::" + case.attrib["name"]
+            require(case.tag == "testcase" and len(case) <= 1 and key not in results
+                    and not (case.text or "").strip() and not (case.tail or "").strip()
+                    and not {"status", "result"}.intersection(case.attrib), "ambiguous Vitest result")
+            assertion = ""
+            if len(case):
+                failure = case[0]
+                require(failure.tag == "failure" and failure.get("type") == "AssertionError"
+                        and not len(failure) and not (failure.tail or "").strip(), "unexpected Vitest failure")
+                for line in (failure.text or "").splitlines():
+                    match = re.search(r"(?:^|\s|\()([^()\n]+?):(\d+):\d+\)?\s*$", line.strip().removeprefix("❯ "))
+                    if not match:
+                        continue
+                    path = match[1].strip().removeprefix("at ").removeprefix("file://")
+                    if path not in sources:
+                        continue
+                    lines = sources[path].splitlines()
+                    require(0 < int(match[2]) <= len(lines), "invalid failure location")
+                    assertion = lines[int(match[2]) - 1].strip()
+                    break
+                require(any(token in assertion for token in ("expect(", "expect.", "assert")),
+                        "no assertion in frozen tests")
+                failures += 1
+            results[key] = assertion
+        require(counted(suite, suite, tests=len(suite), failures=failures, errors=0, skipped=0),
+                "inconsistent file counts")
+    failed = sum(map(bool, results.values()))
+    require(results and root.get("tests") == str(len(results)) and root.get("failures") == str(failed)
+            and root.get("errors") == "0" and root.get("skipped", "0") == "0"
+            and type(exit_code) is int and exit_code == int(bool(failed)), "inconsistent Vitest counts")
+    return results
+
+
+def parse_native(native: str, exit_code: int, sources: dict | None = None) -> dict:
+    if sources is not None:
+        return vitest_results(native, exit_code, sources)
     """Read an entire pytest JUnit suite. Return the failing source assertion or empty text."""
     root, suite = native_suite(native)
     results = {}
@@ -123,10 +194,14 @@ def parse_native(native: str, exit_code: int) -> dict:
             body = (failure.text or "").strip()
             lines = re.findall(r"^>[ \t]+(.*)$", body, re.MULTILINE)
             if lines:
-                require(lines[-1].strip().startswith("assert ") and
-                        message.startswith(("AssertionError", "assert ")) and
-                        re.search(r": AssertionError$", body), "unexpected failure type")
                 assertion = lines[-1].strip()
+                raises = assertion.startswith(("with pytest.raises(", "pytest.raises("))
+                ordinary = assertion.startswith("assert ") and message.startswith(("AssertionError", "assert "))
+                unit = assertion.startswith(("self.assert", "with self.assert"))
+                require(((ordinary or (unit or raises) and message.startswith("AssertionError"))
+                         and body.endswith(": AssertionError"))
+                        or (raises and message.startswith("Failed: DID NOT RAISE") and body.endswith(": Failed")),
+                        "unexpected failure type")
             else:
                 require(body == message and message.startswith("assert "), "missing assertion")
                 assertion = message
@@ -286,7 +361,7 @@ def finish(lease: Lease, plan: dict, entry: dict, request: dict, run: dict) -> d
     require(request.get("complete") is True, "partial invocation")
     require(all(run[k] == v for k, v in observe_inputs(lease, entry, request).items()),
             "inputs changed during execution")
-    native = parse_native(request.get("native"), request.get("exit_code"))
+    native = parse_native(request.get("native"), request.get("exit_code"), frozen_sources(lease, run))
     covered = set()
     for name, cases in entry["cases"].items():
         changed = plan["guarantees"][name]["behavior"] == "changed"
@@ -311,7 +386,7 @@ def reviewed(lease: Lease, entry: dict, slot: str) -> dict:
     require(review["digest"] == digest and review["verdict"] == "accept"
             and entry["designation"] == designation_digest(entry), "review binding changed")
     if "artifact" in run:
-        require(parse_native(artifact(lease, run["artifact"]), run["exit_code"]) == run["results"],
+        require(parse_native(artifact(lease, run["artifact"]), run["exit_code"], frozen_sources(lease, run)) == run["results"],
                 "native results changed")
     return run
 
@@ -353,9 +428,10 @@ def accepted(lease: Lease, record: dict, leaf: str) -> dict:
 def handle(lease: Lease, request: dict) -> dict:
     record = lease.read()
     policy = verify(lease.binding, record)
-    require(policy and record["stage"] in ("development", "integration")
+    advisory = isinstance(lease.binding, AdvisoryBinding)
+    require(policy and (advisory or record["stage"] in ("development", "integration")
             and (record["stage"] != "development" or record.get("intent"))
-            and not record.get("pending_provider_effects"), "inactive or pending delivery")
+            and not record.get("pending_provider_effects")), "inactive or pending delivery")
     fields(request, "leaf", "decision_digest", "op")
     refuse_credentials(request)
     leaf, op = request["leaf"], request["op"]
@@ -365,12 +441,63 @@ def handle(lease: Lease, request: dict) -> dict:
     entry = evidence.get(leaf)
     if op == "designate":
         require(not entry, "amend the plan before replacing designated cases")
+        fields(request, "implementer")
+        for previous in record.get("testing_superseded", []):
+            if previous.get("entry", {}).get("leaf") == leaf and "testing_evidence" in previous:
+                prior = previous["testing_evidence"]
+                require(request.get("baseline") == prior["baseline"], "original baseline required")
+                require(all(old.keys() <= request["cases"].get(key, {}).keys()
+                            for key, old in prior["cases"].items()), "keep prior designated cases")
         entry = evidence[leaf] = designate(lease, plan, request)
+        entry["implementers"] = [request["implementer"]]
         result = dict(designation=entry["designation"])
     else:
         require(entry and entry["decision_digest"] == plan["digest"]
                 and entry["designation"] == designation_digest(entry), "missing or changed designation")
-        if op == "finish":
+        if op == "review":
+            fields(request, "actor")
+            actor = request["actor"]
+            require(actor not in plan["exposed"] and actor not in participants(record, leaf), "reviewer was an author or implementer")
+            assigned = plan.get("confirmation") or plan["assessments"].get("reviewer")
+            if assigned:
+                require(actor == assigned["actor"], "assigned reviewer required")
+            else:
+                shared = {row["actor"] for key, item in evidence.items()
+                          if not record["testing_methods"][key].get("confirmation")
+                          and "reviewer" not in record["testing_methods"][key]["assessments"]
+                          for row in item["reviews"].values()}
+                require(not shared or shared == {actor}, "shared reviewer required")
+        if op in ("continue", "reopen") and "implementer" in request:
+            fields(request, "implementer")
+            require(all(row["actor"] != request["implementer"] for row in entry["reviews"].values()),
+                    "reviewer cannot implement")
+            if request["implementer"] not in entry.setdefault("implementers", []):
+                entry["implementers"].append(request["implementer"])
+        if op == "reopen":
+            fields(request, "head", "reason", "root")
+            root = checkout(lease, request)
+            head = git(root, "rev-parse", "HEAD")
+            tree, _ = checked_tree(root)
+            require(head == request["head"] and tree == git(root, "rev-parse", "HEAD^{tree}")
+                    and is_ancestor(root, entry["baseline"], head) and "pending" not in entry, "invalid repair head")
+            reference = entry.get("accepted", {}).get("tree")
+            if not reference:
+                reference = entry.get("last_observation_tree")
+            if not reference:
+                reference = next((item["tree"] for item in reversed(list(entry["runs"].values()))
+                                  if item["slot"] in ("manual", "validation")
+                                  and record_digest(item) in entry["latest"].values()), None)
+            require(reference, "no post-implementation evidence")
+            require(reference != tree, "no change since the last observation")
+            entry.setdefault("reopened", []).append(dict(head=head, reason=request["reason"],
+                                                        latest=entry["latest"], accepted=entry.pop("accepted", None)))
+            entry.pop("last_observation_tree", None)
+            entry["latest"] = {k: v for k, v in entry["latest"].items() if k in ("red", "pinned")}
+            retired = record.pop("testing_candidate", None)
+            if retired:
+                record.setdefault("testing_superseded", []).append(dict(testing_candidate=retired))
+            result = dict(reopened=leaf)
+        elif op == "finish":
             # Consume even an invalid report. Retrying requires a new observed invocation.
             run = entry.pop("pending", None)
             require(run and request.get("invocation") == run["invocation"], "stale invocation")
@@ -384,6 +511,8 @@ def handle(lease: Lease, request: dict) -> dict:
 
 def store_run(entry: dict, run: dict) -> dict:
     digest = record_digest(run)
+    if run["slot"] in ("manual", "validation"):
+        entry["last_observation_tree"] = run["tree"]
     entry["runs"][digest] = run
     entry["latest"][run["slot"]] = digest
     return dict(digest=digest, observation=run)
@@ -427,5 +556,8 @@ def advance(lease: Lease, plan: dict, entry: dict, request: dict) -> dict:
     if op == "accept":
         require("pending" not in entry, "incomplete observation")
         entry["accepted"] = acceptance(lease, plan, entry)
+        if isinstance(lease.binding, AdvisoryBinding):
+            from testing_advisory import compare_live
+            compare_live(lease.binding.root, entry, request.get("live_paths"))
         return entry["accepted"]
     raise Blocked("unknown testing evidence operation")
