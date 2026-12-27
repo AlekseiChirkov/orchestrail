@@ -7,11 +7,13 @@ from functools import partial
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from delivery_closure import verify_staged
 from delivery_controller import Checkpoints
@@ -38,9 +40,6 @@ WORKER_SPEC.loader.exec_module(WORKER)
 
 class GitIsolationTests(unittest.TestCase):
     def test_handoff_repositories_ignore_global_hooks_and_disable_maintenance(self) -> None:
-        import os
-        from unittest.mock import patch
-
         with TemporaryDirectory() as directory:
             hook = Path(directory) / "post-commit"
             hook.write_text('#!/bin/sh\ntouch "$0.ran"\n')
@@ -67,7 +66,10 @@ class HandoffTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.spec = ".ai/specs/change.md"
+        self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "dev")
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         self.write(self.spec, "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
@@ -1264,7 +1266,10 @@ class RecoverySessionTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.spec = ".ai/specs/change.md"
+        self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "dev")
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         for name in ("change", "other", "third"):

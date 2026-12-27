@@ -3530,7 +3530,7 @@ class ReviewRefreshGateTests(unittest.TestCase):
             publish = self.workflow("spec-run").split("**4.5 Pull request**", 1)[1].split("**4.6", 1)[0]
             recovery = self.paragraph(publish, "stopped composite resume", "before any push",
                                       "authoritative", "without pushing")
-            self.ordered(publish, recovery, "Push the branch")
+            self.ordered(publish, recovery, "For a new publication, push the branch, then open a **draft** PR against the verified base.")
         with self.subTest(boundary="resume interrupted local bookkeeping without a draft"):
             preflight = self.section(self.workflow("spec-run"), "## Step 0 — Preflight and resume")
             self.paragraph(preflight, "stopped composite resume", "unfinished",

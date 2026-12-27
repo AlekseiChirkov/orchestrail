@@ -8,6 +8,7 @@ import unittest
 
 
 SOURCE = Path(__file__).resolve().parents[1]
+TOOLS = runpy.run_path(str(SOURCE / "scripts/fixture_interpreters.py"))
 ENGINE = SOURCE / "scripts/measure-context.py"
 CITATION = "Load the sources in `loads:` per `contract-loads → ## Runtime resolution`."
 RUNTIME_LINES = (
@@ -408,7 +409,7 @@ class LauncherFixture(unittest.TestCase):
     def cli(self, *args: str, expected: int = 0, root: bool = True,
             environment: dict | None = None) -> subprocess.CompletedProcess:
         env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update(PATH="/usr/bin:/bin", LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1",
+        env.update(PATH=TOOLS["RESTRICTED_PATH"], LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1",
                    HOME=str(self.directory / "home"), XDG_CONFIG_HOME=str(self.directory / "config"),
                    XDG_STATE_HOME=str(self.directory / "state"))
         if environment:
@@ -1042,7 +1043,7 @@ class LauncherInvocationTests(LauncherFixture):
         (scripts / LAUNCHER.name).write_bytes(LAUNCHER.read_bytes())
         (scripts / ENGINE.name).write_bytes(ENGINE.read_bytes())
         result = subprocess.run(["bash", str(scripts / LAUNCHER.name), "check", "--format", "json"],
-            cwd=self.directory, env={"PATH": "/usr/bin:/bin", "ORCHESTRAIL_HOME": str(SOURCE),
+            cwd=self.directory, env={"PATH": TOOLS["RESTRICTED_PATH"], "ORCHESTRAIL_HOME": str(SOURCE),
                 "HOME": str(self.directory / "home"), "XDG_CONFIG_HOME": str(self.directory / "config"),
                 "XDG_STATE_HOME": str(self.directory / "state")},
             capture_output=True, text=True, timeout=10, check=False)
@@ -1053,8 +1054,8 @@ class LauncherInvocationTests(LauncherFixture):
     def test_unavailable_python_returns_three_with_one_line_diagnostic(self) -> None:
         binaries = self.directory / "bin"
         binaries.mkdir()
-        for name in ("bash", "dirname"):
-            (binaries / name).symlink_to(Path("/usr/bin") / name)
+        (binaries / "bash").symlink_to(TOOLS["BASH"])
+        (binaries / "dirname").symlink_to("/usr/bin/dirname")
         result = self.cli("check", expected=3, environment={"PATH": str(binaries)})
         self.assertEqual(len(result.stderr.splitlines()), 1)
         self.assertIn("python", result.stderr.lower())
@@ -1065,6 +1066,7 @@ class LauncherInvocationTests(LauncherFixture):
     def test_unsupported_python_returns_three_with_one_line_diagnostic(self) -> None:
         binaries = self.directory / "bin"
         binaries.mkdir()
+        (binaries / "bash").symlink_to(TOOLS["BASH"])
         python = binaries / "python3"
         python.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         python.chmod(0o755)
@@ -1442,7 +1444,7 @@ class ProvenanceRepairTests(LauncherFixture):
                      "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "fixture.inherited", "GIT_CONFIG_VALUE_0": "inherited-value",
                      "GIT_DIR": "inherited-git-dir", "GIT_COMMON_DIR": "inherited-common-dir",
                      "GIT_WORK_TREE": "inherited-work-tree", "GIT_NAMESPACE": "inherited-namespace"}
-        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+        environment = {"PATH": TOOLS["RESTRICTED_PATH"], "HOME": str(self.directory / "home"),
                        "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state"),
                        **inherited}
         with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(engine["subprocess"], "run", side_effect=inert_run):
@@ -1488,7 +1490,7 @@ class ProvenanceRepairTests(LauncherFixture):
         if command == "measure":
             arguments.extend(("--workflow", "w"))
         output = io.StringIO()
-        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+        environment = {"PATH": TOOLS["RESTRICTED_PATH"], "HOME": str(self.directory / "home"),
                        "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state")}
         with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(engine["subprocess"], "run", side_effect=inert_run), contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
             status = engine["main"](arguments)
@@ -1561,7 +1563,7 @@ class SourceBoundaryRepairTests(LauncherFixture):
             return subprocess.CompletedProcess(arguments, 0, "", "")
 
         output = io.StringIO()
-        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+        environment = {"PATH": TOOLS["RESTRICTED_PATH"], "HOME": str(self.directory / "home"),
                        "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state")}
         with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(engine["subprocess"], "run", side_effect=inert_run), contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
             status = engine["main"](["measure", "--workflow", "spec-run", "--root", str(self.root), "--format", "json"])
@@ -2225,7 +2227,7 @@ class ReadOnlyCommandTests(EvidenceFixture):
         before, after = self.directory / "before.json", self.directory / "after.json"
         before.write_text(json.dumps(comparable_record()), encoding="utf-8")
         after.write_text(json.dumps(comparable_record(500)), encoding="utf-8")
-        environment = {"PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+        environment = {"PATH": TOOLS["RESTRICTED_PATH"], "HOME": str(self.directory / "home"),
                        "XDG_CONFIG_HOME": str(self.directory / "config"), "XDG_STATE_HOME": str(self.directory / "state"),
                        "LC_ALL": "C.UTF-8"}
         environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM="/dev/null", GIT_CONFIG_GLOBAL="/dev/null")
@@ -2378,8 +2380,8 @@ class EvidenceFailureAuditTests(EvidenceFixture):
         reference = self.make().stdout.rstrip("\n")
         binaries = self.directory / "restricted-bin"
         binaries.mkdir()
-        for name in ("bash", "dirname"):
-            (binaries / name).symlink_to(Path("/usr/bin") / name)
+        (binaries / "bash").symlink_to(TOOLS["BASH"])
+        (binaries / "dirname").symlink_to("/usr/bin/dirname")
         result = self.cli("evidence", "verify", reference, "--work", str(self.work), root=False,
                           expected=3, environment={"PATH": str(binaries)})
         self.assertEqual(result.stdout, "")
@@ -2540,7 +2542,7 @@ class DeliveredInstructionLoadingTests(unittest.TestCase):
 
     def source_document(self, *arguments: str) -> tuple[int, dict]:
         environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        environment.update(PATH="/usr/bin:/bin", LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
+        environment.update(PATH=TOOLS["RESTRICTED_PATH"], LC_ALL="C.UTF-8", PYTHONDONTWRITEBYTECODE="1")
         result = subprocess.run(
             ["bash", str(LAUNCHER), *arguments, "--root", str(SOURCE), "--format", "json"],
             cwd=SOURCE, env=environment, capture_output=True, text=True, timeout=30, check=False,
@@ -3215,7 +3217,7 @@ class ReferenceDeploymentFixture(LauncherFixture):
         self.state = self.directory / "state"
         self.stage = self.directory / "stage"
         self.environment = {
-            "PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
+            "PATH": TOOLS["RESTRICTED_PATH"], "LC_ALL": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
             "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.config),
             "XDG_STATE_HOME": str(self.state), "ORCHESTRAIL_HOME": str(self.directory / "unused"),
         }
@@ -3456,7 +3458,7 @@ class LegacyReferenceSourceTests(LauncherFixture):
         self.cli("check")
         self.assertFalse((self.root / "rules/reference").exists())
         environment = {
-            "PATH": "/usr/bin:/bin", "HOME": str(self.directory / "home"),
+            "PATH": TOOLS["RESTRICTED_PATH"], "HOME": str(self.directory / "home"),
             "XDG_CONFIG_HOME": str(self.directory / "config"),
             "XDG_STATE_HOME": str(self.directory / "state"),
         }

@@ -85,6 +85,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import shutil
 import signal
@@ -108,7 +109,8 @@ BOOTSTRAP_REL = "scripts/run_tests_unit.py"
 # The entry points resolve TMPDIR through this helper before anything else runs.
 TMPDIR_HELPER_REL = "scripts/physical-tmpdir.sh"
 RUNNER_FILES = (LAUNCHER_REL, ENGINE_REL, BOOTSTRAP_REL, TMPDIR_HELPER_REL)
-BASH = shutil.which("bash") or "/bin/bash"
+INTERPRETERS_REL = "scripts/fixture_interpreters.py"
+BASH = runpy.run_path(str(SOURCE_ROOT / INTERPRETERS_REL))["BASH"]
 GIT = shutil.which("git") or "git"
 TEST_VARIABLE_PREFIX = "ORCHESTRAIL_TEST_"
 WATCHDOG_SECONDS = 120
@@ -687,13 +689,19 @@ class TeardownTest(unittest.TestCase):
     def test_guard_stops_and_reports_processes_in_the_fixture(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
-            with subprocess.Popen(["sleep", "30"], cwd=base) as process:
-                try:
-                    with self.assertRaisesRegex(AssertionError, str(process.pid)):
-                        stop_leftover_processes(self, base)
-                    self.assertEqual(process.wait(timeout=2), -signal.SIGKILL)
-                finally:
-                    process.kill()
+            sleeper = [sys.executable, "-I", "-c", "import time; time.sleep(30)"]
+            for source, arguments, options in (
+                ("cwd", sleeper, {"cwd": base}),
+                ("command", [*sleeper, str(base / "marker")], {}),
+                ("environment", sleeper, {"env": {**os.environ, "TMPDIR": str(base / "tmp")}}),
+            ):
+                with self.subTest(source=source), subprocess.Popen(arguments, **options) as process:
+                    try:
+                        with self.assertRaisesRegex(AssertionError, str(process.pid)):
+                            stop_leftover_processes(self, base)
+                        self.assertEqual(process.wait(timeout=2), -signal.SIGKILL)
+                    finally:
+                        process.kill()
 
 
 class CommandLineTest(unittest.TestCase):
@@ -3241,6 +3249,12 @@ INTERRUPT_SECONDS = 5.0
 
 def process_state(pid: int) -> str:
     """Return the state letter of a process, or `absent` when it no longer exists."""
+    if not Path("/proc/self/stat").exists():
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True)
+        if result.returncode == 1 and not result.stderr:
+            return "absent"
+        result.check_returncode()
+        return result.stdout.strip()[0]
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -3249,8 +3263,40 @@ def process_state(pid: int) -> str:
     return fields[0] if fields else "absent"
 
 
+def fixture_processes_without_proc(base: Path) -> list[tuple[int, str]]:
+    """Find references in cwd, arguments and environment, never printing environment data."""
+    marker = os.fsencode(base.resolve()) + b"/"
+    directories = subprocess.check_output(
+        ["/usr/sbin/lsof", "-nP", "-a", "-u", str(os.getuid()), "-d", "cwd", "-F0pn"],
+        timeout=30,
+    )
+    in_directory = set()
+    pid = None
+    for field in directories.split(b"\0"):
+        field = field.lstrip(b"\n")
+        if field.startswith(b"p"):
+            pid = int(field[1:])
+        elif field.startswith(b"n") and (field[1:] + b"/").startswith(marker):
+            in_directory.add(pid)
+    listing = subprocess.check_output(
+        ["ps", "-ww", "-E", "-U", str(os.getuid()), "-o", "pid=,stat=,command="], timeout=30,
+    )
+    found = []
+    for line in listing.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) != 3 or not fields[0].isdigit():
+            continue
+        pid = int(fields[0])
+        if pid != os.getpid() and not fields[1].startswith(b"Z") and (
+                pid in in_directory or marker in fields[2]):
+            found.append((pid, "fixture process"))
+    return found
+
+
 def fixture_processes(base: Path) -> list[tuple[int, str]]:
     """Return the live processes of this user that refer to the fixture directory."""
+    if not Path("/proc/self/stat").exists():
+        return fixture_processes_without_proc(base)
     marker = os.fsencode(str(base) + os.sep)
     found: list[tuple[int, str]] = []
     for entry in os.listdir("/proc"):
@@ -6166,6 +6212,7 @@ class HistoryFixture(Fixture):
         self.test = test
         self.base = self.root.parent
         shutil.copy2(SOURCE_ROOT / SUITE_REL, self.root / SUITE_REL)
+        shutil.copy2(SOURCE_ROOT / INTERPRETERS_REL, self.root / INTERPRETERS_REL)
         self.write(HISTORY_REL, HISTORY_SUITE)
         self.write(EVIDENCE_REL, "Fixture review record.\n")
         commit_all(self, "history fixture")
@@ -7579,7 +7626,12 @@ stub_note() {
 
 stub_process_state() {
   local state=gone
-  { read -r _ _ state _ < "/proc/$1/stat"; } 2>/dev/null || state=gone
+  if [ -r /proc/self/stat ]; then
+    { read -r _ _ state _ < "/proc/$1/stat"; } 2>/dev/null || state=gone
+  else
+    state=$(ps -p "$1" -o stat=) || state=
+    state=${state:0:1}
+  fi
   case "$state" in Z|X|'') state=gone ;; esac
   printf '%s\n' "$state"
 }
@@ -7647,13 +7699,30 @@ stub_publish_pid() {
 EARLIER_CHECK = 'check "stub earlier check" "$(stub_note start earlier; stub_note end earlier; echo pass)"\n'
 LATER_CHECK = 'check "stub later check" "pass"\n'
 
-# Groups that leave descendants in new sessions: a plain `sleep 60` and one that ignores TERM.
+# Two detached sleepers. The host must expose their worker marker to the validator
+# through ps, which can hide the environment of system executables on macOS.
 LEAKING_DEFINITIONS = r'''
 stub_leave_sleepers() {
-  setsid sleep 60 >/dev/null 2>&1 </dev/null &
+  if [ -r /proc/self/stat ] && command -v setsid >/dev/null; then
+    setsid sleep 60 >/dev/null 2>&1 </dev/null &
+    printf '%s\n' "$!" > @MARK@/sleep.pid
+    setsid bash -c 'trap "" TERM; exec sleep 60' >/dev/null 2>&1 </dev/null &
+    printf '%s\n' "$!" > @MARK@/stubborn.pid
+    return
+  fi
+  local program='
+import os, signal, sys, time
+os.setsid()
+if sys.argv[1] == "stubborn":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+open(sys.argv[2], "wb").close()
+time.sleep(60)
+'
+  @PYTHON@ -I -c "$program" sleep @MARK@/sleep.ready >/dev/null 2>&1 </dev/null &
   printf '%s\n' "$!" > @MARK@/sleep.pid
-  setsid bash -c 'trap "" TERM; exec sleep 60' >/dev/null 2>&1 </dev/null &
+  @PYTHON@ -I -c "$program" stubborn @MARK@/stubborn.ready >/dev/null 2>&1 </dev/null &
   printf '%s\n' "$!" > @MARK@/stubborn.pid
+  stub_wait @MARK@/sleep.ready && stub_wait @MARK@/stubborn.ready
 }
 
 stub_leaky_acceptance() {
@@ -7897,10 +7966,9 @@ def ancestry(test: unittest.TestCase, pid: int, top: int) -> list[int]:
     chain = [pid]
     while chain[-1] != top:
         try:
-            stat = Path(f"/proc/{chain[-1]}/stat").read_text(encoding="utf-8", errors="replace")
-        except OSError:
+            parent = int(subprocess.check_output(["ps", "-p", str(chain[-1]), "-o", "ppid="]))
+        except (OSError, subprocess.CalledProcessError):
             test.fail(f"process {chain[-1]} ended while its ancestry was read: {chain}")
-        parent = int(stat.rpartition(")")[2].split()[1])
         if parent == 0:
             test.fail(f"process {pid} does not descend from the validator {top}: {chain}")
         chain.append(parent)
@@ -7917,7 +7985,8 @@ class SchedulerFixture(ValidatorFixture):
         test.addCleanup(stop_leftover_processes, test, self.base)
 
     def text(self, body: str) -> str:
-        return (STUB_SUPPORT + body).replace("@MARK@", shlex.quote(str(self.marks)))
+        return (STUB_SUPPORT + body).replace("@PYTHON@", shlex.quote(sys.executable)).replace(
+            "@MARK@", shlex.quote(str(self.marks)))
 
     def assemble_scheduler(self, body: str, replacements: dict[str, str] | None = None) -> None:
         assemble_scheduler_validator(self.test, self.root, self.text(body), replacements)
@@ -8643,12 +8712,17 @@ printf '%s\t%s\t%s\t%s\n' "$program" "$records" "$place" "$supervised" >> @MARK@
 if [ -n "${STUB_ANCESTRY-}" ]; then
   pid=$$
   while [ "$pid" -gt 1 ]; do
-    { IFS= read -r stat < "/proc/$pid/stat"; } 2>/dev/null || break
-    rest="${stat##*[)]}"
-    read -r -a fields <<< "$rest"
-    mapfile -d '' -t arguments < "/proc/$pid/cmdline"
-    printf '%s\t%s\t%s\t%s\n' "$pid" "${fields[1]}" "${fields[2]}" "${arguments[*]}" >> @MARK@/ancestry/"$program"
-    pid="${fields[1]}"
+    if [ -r /proc/self/stat ]; then
+      { IFS= read -r stat < "/proc/$pid/stat"; } 2>/dev/null || break
+      rest="${stat##*[)]}"
+      read -r -a fields <<< "$rest"
+      mapfile -d '' -t arguments < "/proc/$pid/cmdline"
+      parent="${fields[1]}" group="${fields[2]}" command="${arguments[*]}"
+    else
+      read -r parent group command < <(ps -ww -p "$pid" -o ppid=,pgid=,command=) || break
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$pid" "$parent" "$group" "$command" >> @MARK@/ancestry/"$program"
+    pid="$parent"
   done
 fi
 printf 'start %s\n' "$program" >> @MARK@/journal
@@ -8862,8 +8936,7 @@ def region_map(test: unittest.TestCase) -> RegionMap:
         records = results.read_bytes().split(b"\0")
         test.assertEqual(records[-1], b"", "every results record ends with NUL")
         names = [record.split(b"\t", 1)[1].decode("utf-8") for record in records[:-1]]
-        test.assertEqual(names, [*baseline_group_names(), "test_codegraph_navigation_acceptance"],
-                         "the region runs the baseline groups followed by the approved addition")
+        test.assertEqual(names, baseline_group_names(), "the region runs the exact baseline group sequence")
         programs: list[list[str]] = [[] for _ in names]
         for program, before, _, _ in fixture.runs():
             programs[int(before)].append(program)

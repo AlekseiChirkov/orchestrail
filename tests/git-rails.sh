@@ -6524,6 +6524,14 @@ class ScopeFixture(OperationFixture):
 
     github_default = ('main', 'o/r')
 
+    def setUp(self) -> None:
+        super().setUp()
+        # Functional cases exercise real stub argv without charging process startup
+        # against the network budget. The two deadline tests use the original limit.
+        if self._testMethodName not in ('test_hanging_base_read_asks', 'test_slow_base_reads_share_one_deadline'):
+            self.addCleanup(setattr, CORE, 'GH_READ_SECONDS', CORE.GH_READ_SECONDS)
+            CORE.GH_READ_SECONDS = 60.0
+
     def location(self, key: str) -> str:
         return str(self.world / 'tree') if key == 'tree' else super().location(key)
 
