@@ -1,0 +1,19 @@
+scripts/check-lint-instructions.py
+  s_af98a09e44f490::t_98fae63863753e 1262-1265,1277
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae23d6ff22e0a0db5b2f92d59dd40ec96a954b52",
+  "prompts": {},
+  "sessions": {
+    "s_af98a09e44f490": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b7aa-dab2-7e30-a5e3-a56e8eeb357d",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
