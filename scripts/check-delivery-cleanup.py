@@ -883,6 +883,29 @@ class OwnerFixture(WORKSPACE.WorkspaceFixture, Cleaning):
 class OwnerRequest(OwnerFixture):
     """The end of a worktree that has no confirmed closure."""
 
+    def test_late_hook_file_keeps_the_source(self) -> None:
+        self.leave_files()
+        original = delivery_cleanup.Cleanup.move_records
+        scope = self.scoped(SCOPES[0])
+
+        def add_record(cleanup, archive):
+            write(scope, "late.json", "later")
+            original(cleanup, archive)
+
+        with patch.object(delivery_cleanup.Cleanup, "move_records", add_record):
+            reply = delivery_cleanup.cleanup(self.main, self.spec, True)
+        self.assertFalse(reply["removed"], reply)
+        self.assertIn("late.json", " ".join(reply["reasons"]))
+        self.assertEqual((scope / "late.json").read_text(), "later")
+
+    def test_legacy_reuse_has_no_automatic_permission(self) -> None:
+        prior = self.common / ARCHIVE / digest(self.spec) / "20200101T000000Z"
+        prior.mkdir(parents=True)
+        record = {"identity": {}, "stage": "complete", "receipts": [{"evidence": {}}]}
+        with patch.object(delivery_cleanup, "deliveries_of", return_value=[record]):
+            check = delivery_cleanup.Cleanup(self.main, self.common, self.spec, self.lifecycle(), False)
+            self.assertTrue(check.closure_reasons())
+
     def test_archive_damage_before_removal_keeps_the_source(self) -> None:
         self.leave_files()
         original = delivery_cleanup.Cleanup.move_records
