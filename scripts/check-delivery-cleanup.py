@@ -74,6 +74,36 @@ fi
 exec "$REAL_GIT" "$@"
 """
 
+# Stands in for git and runs one command, once, as soon as the scoped hook records were moved.
+LATE_COMMAND = """#!/bin/bash
+if [ ! -e "$LATE_SCOPE" ] && [ ! -e "$LATE_MARK" ]; then
+  touch "$LATE_MARK"
+  PATH="$REAL_PATH" bash -c "$LATE_COMMAND" > "$LATE_MARK" || exit 1
+fi
+exec "$REAL_GIT" "$@"
+"""
+
+# Runs a session and adds text to a file in the moment when its copy is created.
+MEDDLED = """
+import os, runpy, sys
+name, script = sys.argv[1], sys.argv[2]
+sys.argv = sys.argv[2:]
+sys.path.insert(0, os.path.dirname(script))
+done = False
+
+def watch(event, arguments):
+    global done
+    if event == "open" and not done and isinstance(arguments[0], (str, os.PathLike)):
+        path = os.fspath(arguments[0])
+        if "orchestrail-archive" in str(path) and str(path).endswith("/accepted.json"):
+            done = True
+            with open(name, "a") as stream:
+                stream.write("written during the copy")
+
+sys.addaudithook(watch)
+runpy.run_path(script, run_name="__main__")
+"""
+
 # Runs a session that kills itself before it renames or removes something, after a number of such changes.
 KILLED = """
 import os, runpy, signal, sys
@@ -406,6 +436,49 @@ class FinishedWorktree(ClosedFixture):
         (self.common / "objects" / commit[:2] / commit[2:]).unlink()
         self.assert_removed()
 
+    def test_a_closure_that_the_base_does_not_hold_keeps_the_worktree(self) -> None:
+        commit = self.commit_on(self.live(), "Another closure")
+        self.change_delivery(lambda record: record["receipts"][-1]["evidence"].update(merge_commit=commit))
+        self.assert_kept(commit)
+
+    def test_the_lock_file_of_the_state_tool_is_no_obstacle(self) -> None:
+        exclude = self.common / "info/exclude"
+        exclude.write_text(exclude.read_text() + ".state-tool.lock\n.state.md.*.tmp\n")
+        write(self.root, f"{FIRST.archived_task}/.state-tool.lock", "{}\n")
+        write(self.root, f"{FIRST.task}/.state-tool.lock", "{}\n")
+        unfinished = write(self.root, f"{FIRST.archived_task}/.state.md.1.tmp", "unfinished\n")
+        self.assert_kept(".state.md.1.tmp")
+        unfinished.unlink()
+        self.assert_removed()
+
+    def test_content_that_git_does_not_list_keeps_the_worktree(self) -> None:
+        def nest_repository() -> None:
+            self.git(self.root / ".ai/memory", "init", "-q", "--template=")
+
+        def hide_directory() -> None:
+            write(self.root, "web/generated-by-hand/page.txt", "own\n")
+            (self.root / "web/generated-by-hand").chmod(0)
+
+        exclude = self.common / "info/exclude"
+        for named, change in {".ai/memory/.git": nest_repository, "web/generated-by-hand": hide_directory}.items():
+            with self.subTest(named):
+                self.setUp()
+                exclude.write_text(exclude.read_text() + "generated-by-hand/\n")
+                change()
+                try:
+                    self.assert_kept(named)
+                finally:
+                    if (self.root / named).is_dir():
+                        (self.root / named).chmod(0o700)
+
+    def test_a_commit_of_a_reference_of_the_worktree_keeps_it(self) -> None:
+        for name in ("refs/worktree/kept", "refs/bisect/kept", "refs/rewritten/kept"):
+            with self.subTest(name):
+                self.setUp()
+                commit = self.commit_on(self.live())
+                self.git(self.root, "update-ref", name, commit)
+                self.assert_kept(commit)
+
     def test_all_reasons_are_reported_together(self) -> None:
         write(self.root, "notes", "edited\n")
         write(self.root, "draft.txt", "own\n")
@@ -547,6 +620,59 @@ class InterruptedCleanup(ClosedFixture):
                     (self.root / name).unlink()
                 self.assert_removed()
 
+    def test_work_that_appears_before_the_removal_keeps_the_worktree(self) -> None:
+        directory, mark = self.work / "late", self.work / "late-mark"
+        root = shlex.quote(str(self.root))
+        cases = {"a commit": f"git -C {root} commit -q --allow-empty -m late && git -C {root} rev-parse HEAD",
+                 "a repository": f"git init -q --template= {root}/.ai/memory && echo .ai/memory/.git",
+                 "a lock": f"git -C {root} worktree lock {root} && echo locked"}
+        for label, command in cases.items():
+            with self.subTest(label):
+                self.setUp()
+                self.git(self.root, "switch", "-q", "--detach")
+                records, before = self.hook_records(), self.lifecycle()
+                write(directory, "git", LATE_COMMAND).chmod(0o755)
+                path = self.variables()["PATH"]
+                reply = self.answer(self.run_script(
+                    *self.arguments(), PATH=f"{directory}{os.pathsep}{path}", REAL_PATH=path, LATE_COMMAND=command,
+                    REAL_GIT=str(shutil.which("git")), LATE_SCOPE=str(self.scoped(SCOPES[2])), LATE_MARK=str(mark)))
+                self.assertEqual((True, False, 1), (reply["ok"], reply["removed"], len(reply["reasons"])), reply)
+                self.assertTrue(mark.read_text().strip())
+                self.assertIn(mark.read_text().strip(), reply["reasons"][0])
+                self.assertEqual((records, before), (self.hook_records(), self.lifecycle()))
+
+    def test_a_copy_that_differs_from_its_source_ends_no_archive(self) -> None:
+        script = write(self.work, "meddled.py", MEDDLED)
+        name = f"{TASK}/checkpoints/accepted.json"
+        reply = self.answer(self.run_script(str(script), str(self.root / name), *self.arguments()))
+        self.assertTrue((self.root / name).read_text().endswith("written during the copy"))
+        self.assertIsNot(reply.get("removed"), True, reply)
+        self.assertEqual([], [path for path in self.archives() if (path / "manifest.json").exists()])
+        self.assert_removed()
+
+    def test_the_commits_of_a_missing_directory_keep_its_registration(self) -> None:
+        self.with_removal("before")
+        branch = self.git(self.root, "branch", "--show-current")
+        self.git(self.root, "switch", "-q", "--detach")
+        self.git(self.root, "commit", "-q", "--allow-empty", "-m", "Detached work")
+        detached = self.git(self.root, "rev-parse", "HEAD")
+        self.git(self.root, "switch", "-q", branch)
+        delivered = self.commit_on(self.delivery.tip)
+        self.git(self.project, "branch", self.delivery.branch, delivered)
+        shutil.rmtree(self.root)
+        self.assert_kept(delivered, f"`git branch <new name> {detached}`")
+
+    def test_the_archive_proves_merged_branches_of_a_missing_directory(self) -> None:
+        def removal_without_directory() -> None:
+            self.with_removal("before")
+            shutil.rmtree(self.root)
+            reply = self.cleanup()
+            self.assertEqual((True, True, []), tuple(reply.get(key) for key in ("ok", "removed", "reasons")), reply)
+            self.assert_gone()
+
+        self.assert_removed = removal_without_directory
+        FinishedWorktree.test_a_branch_whose_pull_request_was_verified_as_merged_is_no_obstacle(self)
+
     def test_a_directory_that_disappeared_needs_its_archive(self) -> None:
         for label, kind in {"an interrupted removal": "before", "a lost directory": None}.items():
             with self.subTest(label):
@@ -634,6 +760,13 @@ class SupersededClosure(SupersededFixture):
         self.assertEqual(("superseded", 10, "published", 11),
                          (first["state"], first["number"], merged["state"], merged["number"]))
         self.assert_removed()
+
+    def test_an_interrupted_removal_of_a_missing_directory_is_completed(self) -> None:
+        self.with_removal("before")
+        shutil.rmtree(self.root)
+        reply = self.cleanup()
+        self.assertEqual((True, True), (reply["ok"], reply.get("removed")), reply)
+        self.assert_gone()
 
     def test_a_superseded_closure_with_content_that_the_merged_one_lacks_prevents_it(self) -> None:
         plan = f"{FIRST.archived_task}/plan.md"
@@ -797,6 +930,134 @@ class OwnerRequest(OwnerFixture):
         self.assert_kept(str(self.root), extra=(OWNER_REQUEST,))
 
 
+    def test_a_removal_without_evidence_is_completed_after_a_kill(self) -> None:
+        self.with_removal("after", OWNER_REQUEST)
+        reply = self.cleanup(OWNER_REQUEST)
+        self.assertEqual((True, True), (reply["ok"], reply.get("removed")), reply)
+        self.assert_gone()
+
+    def test_an_automatic_stash_that_was_not_applied_keeps_the_worktree(self) -> None:
+        write(self.root, "product.txt", "stashed\n")
+        stash = git(self.root, "stash", "create")
+        git(self.root, "restore", "product.txt")
+        git(self.root, "update-ref", "MERGE_AUTOSTASH", stash)
+        self.assert_kept(stash, extra=(OWNER_REQUEST,))
+
+    def test_a_record_from_the_future_stops_the_cleanup(self) -> None:
+        self.leave_files()
+        self.change_lifecycle(created_at="2999-01-01T00:00:00Z")
+        before = self.everything()
+        self.assert_not_removed("2999-01-01T00:00:00Z", "clock", extra=(OWNER_REQUEST,))
+        self.assertEqual(before, self.everything())
+
+
+class PreparedFixture(OwnerFixture):
+    """A repository that a test prepares before it starts the worktree."""
+
+    def setUp(self) -> None:
+        WORKSPACE.WorkspaceFixture.setUp(self)
+
+
+class HeadLog(PreparedFixture):
+    """The HEAD log of the worktree in its different places and forms."""
+
+    def detached_commit(self, subject: bytes = b"Detached work") -> str:
+        git(self.root, "switch", "-q", "--detach")
+        message = self.base / "message"
+        message.write_bytes(subject + b"\n")
+        git(self.root, "commit", "-q", "--allow-empty", "-F", str(message))
+        commit = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "switch", "-q", "spec/change")
+        return commit
+
+    def test_a_commit_that_only_the_head_log_knows_is_found_everywhere(self) -> None:
+        cases: dict[str, tuple[tuple[str, ...], bytes]] = {
+            "a relative registration": (("config", "worktree.useRelativePaths", "true"), b"Detached work"),
+            "a subject that is not UTF-8": (("config", "i18n.commitEncoding", "ISO-8859-1"), b"caf\xe9"),
+            "a table of references": (("refs", "migrate", "--ref-format=reftable"), b"Detached work"),
+        }
+        for label, (preparation, subject) in cases.items():
+            with self.subTest(label):
+                self.setUp()
+                git(self.main, *preparation)
+                self.start(WORKSPACE.SPEC)
+                commit = self.detached_commit(subject)
+                self.assert_kept(f"`git branch <new name> {commit}`", extra=(OWNER_REQUEST,))
+                git(self.main, "branch", "kept", commit)
+                self.assert_removed(OWNER_REQUEST)
+
+    def test_a_log_that_cannot_be_read_keeps_the_worktree(self) -> None:
+        self.start(WORKSPACE.SPEC)
+        log = Path(git(self.root, "rev-parse", "--absolute-git-dir")) / "logs/HEAD"
+        log.chmod(0)
+        self.assert_kept("HEAD log", extra=(OWNER_REQUEST,))
+        log.chmod(0o600)
+        self.assert_removed(OWNER_REQUEST)
+
+    def test_a_repository_without_logs_is_no_obstacle(self) -> None:
+        git(self.main, "config", "core.logAllRefUpdates", "false")
+        self.start(WORKSPACE.SPEC)
+        self.assert_removed(OWNER_REQUEST)
+
+
+class Submodules(PreparedFixture):
+    """A base with a submodule, which a new worktree does not initialise."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        library = self.base / "library"
+        library.mkdir()
+        git(library, "init", "-q")
+        for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.invalid")):
+            git(library, "config", key, value)
+        git(library, "commit", "-q", "--allow-empty", "-m", "Library")
+        git(self.author, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(library), "library")
+        self.live = self.advance({"product.txt": "with a library\n"})
+        self.fetch()
+        self.start(WORKSPACE.SPEC)
+
+    def test_an_unused_submodule_is_no_obstacle(self) -> None:
+        self.assert_removed(OWNER_REQUEST)
+
+    def test_a_file_in_an_unused_submodule_keeps_the_worktree(self) -> None:
+        write(self.root, "library/work.txt", "own\n")
+        self.assert_kept("library/work.txt", extra=(OWNER_REQUEST,))
+
+    def test_the_repository_of_a_submodule_keeps_the_worktree(self) -> None:
+        git(self.root, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+        self.assert_kept("submodule: library", extra=(OWNER_REQUEST,))
+        git(self.root, "submodule", "deinit", "-q", "library")
+        self.assert_kept("modules", extra=(OWNER_REQUEST,))
+
+
+class Filters(PreparedFixture):
+    """Tracked files that Git compares only after a filter."""
+
+    def filtered(self, clean: str, smudge: str) -> None:
+        self.live = self.advance({".gitattributes": "*.book filter=book\n", "a.book": "code\n"})
+        self.fetch()
+        git(self.main, "config", "filter.book.clean", clean)
+        git(self.main, "config", "filter.book.smudge", smudge)
+        git(self.main, "config", "filter.book.required", "true")
+        self.start(WORKSPACE.SPEC)
+
+    def test_text_that_a_filter_hides_keeps_the_worktree(self) -> None:
+        self.filtered("grep -v ^output", "cat")
+        write(self.root, "a.book", "code\noutput of many hours\n")
+        git(self.root, "add", "--", "a.book")
+        self.assert_kept("a.book", extra=(OWNER_REQUEST,))
+
+    def test_a_file_that_cannot_be_compared_keeps_the_worktree(self) -> None:
+        self.filtered("cat", "cat")
+        git(self.main, "config", "filter.book.smudge", "false")
+        self.assert_kept("a.book", extra=(OWNER_REQUEST,))
+
+    def test_a_filter_that_changes_every_file_is_no_obstacle(self) -> None:
+        self.filtered("tr a-z A-Z", "tr A-Z a-z")
+        self.assertEqual("code\n", (self.root / "a.book").read_text())
+        self.assert_removed(OWNER_REQUEST)
+
+
 class DivergedStart(OwnerFixture):
     """The refusal of a delivery whose worktree differs from its base."""
 
@@ -817,6 +1078,18 @@ class DivergedStart(OwnerFixture):
         named = {Path(word).name for command in commands for word in shlex.split(command)}
         self.assertLessEqual({"product.txt", "added.txt"}, named, reply)
         self.assertEqual(set(), named & own.keys(), "a command would discard a text that no tip holds")
+
+    def test_no_restore_command_covers_text_that_a_filter_hides(self) -> None:
+        attributes = "*.txt filter=strip\n"
+        self.live = self.advance({".gitattributes": attributes, "product.txt": "third\n"})
+        self.fetch()
+        git(self.main, "config", "filter.strip.clean", "grep -v ^output")
+        write(self.root, ".gitattributes", attributes)
+        write(self.root, "product.txt", "third\noutput of many hours\n")
+        reply = self.assert_refused(self.delivery(self.root, self.spec), "product.txt", code="workspace-diverged")
+        commands = " ".join(re.findall(r"`([^`]+)`", reply["error"]))
+        self.assertIn(".gitattributes", commands)
+        self.assertNotIn("product.txt", commands)
 
 
 if __name__ == "__main__":
