@@ -1,0 +1,19 @@
+scripts/check-delivery-cleanup.py
+  s_d8a1df346a11d2::t_2ffadc5e33b99c 77-106,439-481,623-675,764-770,933-1060,1082-1093
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8ef5a0eb9806a6c69319e6e65c763df3c6f1032",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
