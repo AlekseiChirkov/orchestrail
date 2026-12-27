@@ -8,6 +8,11 @@ records without publication authority. Disabled hooks write no method records.
 The earlier unconditional recording proposal is superseded. Run comparisons
 separately with `/test-method-pilot`.
 
+For `/spec-run`, `/execution` and `/execution-execute`, use `--sequential`
+to prevent overlap or `--max-workers N` to cap the number of workers.
+Both shipped profiles currently run sequentially. See the
+[qualification and recovery guide](PARALLEL-EXECUTION.md).
+
 ## Independent specification worktrees
 
 A new single-repository specification uses a dedicated checkout under `.worktrees/` or an

@@ -5,11 +5,16 @@ step: "-"
 reads:
   - "<task-dir>/state.md"
   - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
   - "<subtask-dir>/description.md"
   - "code"
   - "tests"
   - "git"
 writes:
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
   - "<task-dir>/state.md"
   - "<task-dir>/plan.md"
   - "code"
@@ -23,6 +28,7 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-parallel.md
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-run-log-routing.md
@@ -62,7 +68,7 @@ loads:
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/execution <task-directory>`
+Invocation: `/execution <task-directory> [--sequential] [--max-workers N]`
 Example: `/execution .ai/tasks/todo/task-01-add-oauth/`
 
 Use `contract-phases → ## Capabilities` for the declared mechanisms and their fallback paths.
@@ -120,6 +126,10 @@ the load order, umbrella precedence, conditional sources, and reporting.
 
 ## Guard
 
+Before writes apply `contract-parallel → ## Entry gate` to scheduling options.
+At task resolution check `contract-parallel → ## Release and resume` before
+any legacy reconciliation or progress mutation.
+
 Step 0 — State Check
 
 Resolve the task directory to an absolute path. Read its `state.md` before writing anything.
@@ -144,7 +154,7 @@ Open the run only after resolving the flow and prerequisites. Set `execution: in
 ## Execution
 
 **Full tier:**
-1. Call `/execution-execute <task-directory>`.
+1. Call `/execution-execute <task-directory>`. Forward both supplied scheduling flags unchanged.
 2. Call `/execution-finalize <task-directory>` only after the execution loop returns successfully.
 
 **Quick tier:** Run the inline TDD step first; follow `contract-quick-execution → ## The quick path — what changes` and the `contract-tdd` rule.

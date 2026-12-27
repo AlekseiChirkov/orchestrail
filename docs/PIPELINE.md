@@ -83,6 +83,11 @@ questions for the batch gate. The phase resolves task state, then runs analysis 
 decomposition → design → finalization; quick tasks skip decomposition/design/archive.
 Outputs: contract and phase markers in state, plus plan and descriptions for full tasks.
 
+For `/spec-run`, `/execution` and `/execution-execute`, use `--sequential`
+to prevent overlap or `--max-workers N` to cap the number of workers.
+Both shipped profiles currently run sequentially. See the
+[qualification and recovery guide](PARALLEL-EXECUTION.md).
+
 ## Phase 2 — Execution
 
 `/execution <task-directory>`
