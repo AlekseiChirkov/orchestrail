@@ -45,6 +45,10 @@ loads:
       condition: "run.orchestrator == spec-run"
       path: rules/protocol-orchestration-escalation.md
       on_unknown: load
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -131,8 +135,8 @@ Output scope summary before making any changes:
 
 ---
 
-For enabled delivery, require current parent `testing-evidence` continuation
-for RED or pins before implementation. Hold on changed inputs.
+
+For `method.policy == v1` apply `contract-test-method → ## Implementation`.
 
 ## Execute Steps
 

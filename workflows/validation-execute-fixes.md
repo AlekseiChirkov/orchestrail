@@ -14,6 +14,11 @@ loads:
     - path: rules/contract-workflow-context.md
     - path: rules/bootstrap-validation.md
     - path: rules/contract-verification.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -49,6 +54,8 @@ sections continue through the existing guards below; presence alone does not cle
 
 Load the `bootstrap-validation` rule (`## Context Bootstrap`) before code reads or writes; perform the
 full bootstrap when standalone. Quick tasks execute approved fixes inline in `/validation`.
+
+For `method.policy == v1` apply `contract-test-method → ## Fix evidence`.
 
 ## Instructions
 

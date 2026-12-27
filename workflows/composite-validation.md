@@ -34,6 +34,10 @@ loads:
       condition: "run.orchestrator == spec-run"
       path: rules/protocol-orchestration-escalation.md
       on_unknown: load
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -161,6 +165,8 @@ record absent at its stated revision leaves that criterion reported unmet. Invar
 criteria are checked against the combined current tree as in step 1.
 
 ---
+
+For `method.policy == v1` apply `contract-test-method → ## Combined guarantees`.
 
 ## Step 1 — Integration check
 

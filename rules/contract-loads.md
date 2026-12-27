@@ -7,25 +7,23 @@ load: always
 
 ## Schema
 
-Declare `loads:` in workflow front matter; rules may also declare it. Reference files
-and principles cannot. Use schema_version 1, a required mandatory list and an optional
-conditional list. Write empty lists as `[]`; leave the `loads:` value empty.
+Workflows require front-matter `loads:`. Rules may declare it. References and
+principles cannot. Leave its value empty. Require schema_version 1 and mandatory
+list. Optional conditional list. Write empty lists as `[]`.
 
-Each entry requires a source-root-relative path: rules/<stem>.md,
-rules/reference/<stem>.md or principles/<stem>.md. Stems use lowercase letters,
-digits and single hyphens. An optional sections field is a non-empty JSON array of
-exact heading paths joined with ` → `.
+Each path starts at source root: rules/<stem>.md, rules/reference/<stem>.md
+or principles/<stem>.md. Use lowercase alphanumeric stems with single hyphens.
+Optional sections: nonempty JSON array of exact heading paths joined by ` → `.
 
-Conditional entries also require a unique condition_id, a JSON-string condition and
-on_unknown: load. Use comparisons with `==` or `!=`, joined by ` and ` with single
-spaces. A conjunction is false if any comparison is false, otherwise unknown if any
-feature is unavailable, otherwise true. Only registry features and values are valid.
+Conditional entries require unique condition_id, JSON-string condition and
+on_unknown: load. Compare registry features and values with ` == ` or ` != `,
+joining by ` and `. Any false comparison wins, otherwise missing means unknown,
+otherwise true.
 
-Indent declaration fields by two spaces, list items by four and their continuation
-fields by six. Use plain scalars matching `[A-Za-z0-9_./-]+` except JSON conditions
-and section arrays. Reject unknown or duplicate fields, tabs, comments, single quotes,
-anchors, aliases, tags, flow mappings and multiline scalars. Other front-matter fields
-retain their own contracts.
+Indent fields/items/continuations 2/4/6 spaces. Except JSON conditions and
+section arrays use plain `[A-Za-z0-9_./-]+` scalars. Reject unknown or duplicate
+fields, tabs, comments, single quotes, anchors, aliases, tags, flow mappings and
+multiline scalars. Other metadata contracts remain unchanged.
 
 ## Condition features
 
@@ -36,12 +34,18 @@ Condition feature leaf.atomic-execution: status values for atomic-execution / at
 Condition feature invocation.mode: `standalone` | `child`
 Condition feature run.orchestrator: `none` | `spec-run`
 Condition feature flag.characterize: `yes` | `no`
+Condition feature method.policy: `off` | `v1`
 
-Read task.flow from the task's flow field (absent means full); leaf.type from the leaf's
-Context type (absent means leaf); leaf statuses from the parent leaf block. Resolve
-status values from the unique Canonical Status Formats section. A fresh worker is
-standalone; child means invoked by a parent in the same session. Derive run.orchestrator
-from the running orchestrator, and flag.characterize from the invocation flag.
+Resolve method.policy from verified delivery `testing-policy` (null means off).
+Otherwise use `python3 <source>/scripts/testing-advisory.py --root <checkout> --policy`
+at HEAD. Absent, untracked, unborn and non-Git mean off. Stop at the first
+hook naming any invalid declaration. Off skips all method loads, reviews
+and records outside direct skill use.
+
+Read task.flow from flow (default full), leaf.type from Context type (default
+leaf), leaf statuses from the parent leaf block using unique Canonical Status
+Formats. Fresh workers are standalone. Only same-session invocations by a parent
+are children. Use the active orchestrator and invocation's characterize flag.
 
 ## Runtime resolution
 

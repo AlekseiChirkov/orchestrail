@@ -38,6 +38,10 @@ loads:
       condition: "task.flow == quick"
       path: rules/contract-tdd-lifecycle.md
       on_unknown: load
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -83,10 +87,10 @@ the load order, umbrella precedence, conditional sources, and reporting.
 
 ---
 
+For `method.policy == v1` apply `contract-test-method → ## Contract acceptance`.
+
 ## Instructions
 
-Enabled delivery requires independent `testing-evidence` acceptance for every
-leaf, fix and combined result before passing. Report unresolved guarantees.
 
 If a required check cannot complete, upsert `## Contract Check` holding only
 `blocked: verification check <name> could not complete — <detail>` followed by the
