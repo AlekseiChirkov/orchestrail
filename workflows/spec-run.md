@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-repair.md
     - path: rules/contract-repair-loop.md
     - path: rules/contract-repair-attempt.md
@@ -887,6 +889,8 @@ the context packet path when available,
 and the instruction to run `/atomic-execution-tests <path> --batch` → **report RED and wait** → `/atomic-execution-implement` →
 `/atomic-execution-finalize`. It loads `.ai/` context itself from the packet when one is supplied. Do **not** pass it the transcript of any
 previous subtask.
+
+Worker state ownership: every Implementer and Validator assignment says that the worker writes its own `## Subtask Progress` block before it reports, and returns deltas only for shared files; never ask a worker to return its own block.
 
 The Implementer reports before implementation so the Orchestrator can create the
 required test-only commit. Workers never run git:

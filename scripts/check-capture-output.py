@@ -1706,7 +1706,7 @@ class EngineContractTests(CaptureCase):
 
 
 def open_descriptors() -> list[str]:
-    return sorted(os.listdir("/proc/self/fd"))
+    return sorted(os.listdir("/dev/fd"))
 
 
 class EngineHelperTests(CaptureCase):
@@ -1719,7 +1719,7 @@ class EngineHelperTests(CaptureCase):
         self.addCleanup(os.close, fd)
         return path, fd
 
-    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "open descriptors are listed from /proc/self/fd")
+    @unittest.skipUnless(os.path.isdir("/dev/fd"), "open descriptors are listed from /dev/fd")
     def test_staging_failure_after_opening_the_directory_closes_it(self) -> None:
         engine = load_engine()
         path, store = self.private_store()

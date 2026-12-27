@@ -27,3 +27,26 @@ For mixed exit-1 reasons choose the most severe class: stop, then fallback (run)
 For `delta-truncated`, first request a complete report under
 `contract-reports → ## Consuming reports`; stop only if that procedure cannot obtain it.
 Existing Guards, invariants, git rails, TDD failures and review stops still apply.
+
+### Worker correction
+
+Correctable codes: checkpoint-mismatch | report-form-unexpected | report-form-missing | report-contains-marker | report-not-canonical | delta-truncated | delta-invalid | test-paths-unreported | unlisted-changes
+
+Before using the table, correct a `compose` exit 1 whose codes are all correctable. This is
+neither a stop nor an owner question, standalone or in verified delivery. Use the table
+directly when the report or block names a blocker, holds `atomic-tests: failed`, or is
+past the expected boundary, such as implementation work at `red`.
+
+1. Keep the rejected report and journal unchanged. Record the digests of the worker's files.
+2. Save a new `attempt`; it supersedes the rejected one.
+3. Send the same worker every code and detail, the canonical form and its block ownership.
+   It writes its own block from evidence it holds, repeats a check only when evidence is
+   missing, leaves code and tests unchanged and returns the complete report. If it is
+   unreachable, give a fresh worker of that role the original inputs and this message.
+   For a marker or line-ending code alone, normalize and save the same response instead.
+4. Compare the digests. Changed code or test bytes use the stop class. For
+   `unlisted-changes` the worker lists only paths it changed itself.
+5. Save the report under the new event and run `compose` again.
+
+Allow two corrections per leaf, role and checkpoint kind in one invocation, then use the
+table. The Orchestrator never edits the worker's block, report or evidence.

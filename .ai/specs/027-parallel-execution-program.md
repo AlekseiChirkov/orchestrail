@@ -1,5 +1,10 @@
 # 027. Parallel execution across the task graph
 
+> **Status on 2026-12-27.** Ready for development. Q-01 through Q-03 are resolved.
+> The decomposition and composite delivery contracts have shipped. This specification
+> covers parallel work within one task graph. Separate worktrees for independent
+> specifications belong to [044](044-parallel-spec-worktrees.md).
+
 ## Source
 
 - Owner request, 2026-11-25, translated from Russian: make `spec-run` and
@@ -10,7 +15,7 @@
   children of different composites; select parallel execution automatically when
   the environment and task permit; preserve the stacked PR model by implementing
   work in temporary branches in parallel and assembling the stack sequentially.
-- This specification covers parallel tasks within a run. Preserve the cross-specification locks and worktree ownership of 044. It supersedes
+- This specification owns parallel execution within one task graph. It supersedes
   conflicting future-scope restrictions in the former spec 23 as an owner direction;
   it does not claim that existing runtime rules or accepted ADRs have already changed.
 
@@ -42,7 +47,7 @@ requirements. The migration record identifies current rule owners and workflow
 names (`docs/audits/2026-11-25-rule-migration-map.md:22`,
 `docs/audits/2026-11-25-rule-migration-map.md:31`,
 `docs/audits/2026-11-25-rule-migration-map.md:347`). Specs 020 and 024 describe
-planned general decomposition and sequential composite delivery respectively
+delivered general decomposition and sequential composite delivery respectively
 ([spec 020 scope](completed/020-cost-aware-decomposition.md#scope),
 [spec 024 scope](completed/024-composite-branch-model.md#scope)).
 

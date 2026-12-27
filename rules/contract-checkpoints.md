@@ -56,7 +56,7 @@ Otherwise use `inspect --leaf`: `pinned` → `pinned`; `red`, `failed`, `not-sta
 Each numbered item is a separate Bash call; never combine a git command with another
 step's write:
 
-1. After the context packet and `context-packet:` entry, before each spawn/recreation,
+1. After the context packet and `context-packet:` entry, before each spawn/recreation/correction,
    run `attempt`; save `attempts/<attempt_id>.json`. Pass an issued adapter checkpoint id
    as `--telemetry-ref`; create no new run-log record.
 2. On the final response, choose its kind, save `reports/<event_id>.md`, then run `compose`

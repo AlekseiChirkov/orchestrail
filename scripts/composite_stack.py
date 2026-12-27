@@ -114,6 +114,19 @@ def _fields(records: list[str]) -> dict[str, dict[str, str]]:
     return result
 
 
+def _revisions(value: str) -> list[str]:
+    """Read the revision of each entry; a summary after it can hold commas."""
+    revisions, titled = [], False
+    for piece in filter(None, map(str.strip, value.split(','))):
+        revision, _, summary = piece.partition(' ')
+        # After a summary, only a full revision or a typed abbreviation starts an entry.
+        if (not titled or re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', revision)
+                or re.match(r'[0-9a-f]{7,64} [a-z]+(?:\([^)]*\))?!?: ', piece)):
+            revisions.append(revision)
+            titled = bool(summary)
+    return revisions
+
+
 def _member_links(unit: str, keys: list[str], fields: dict[str, dict[str, str]],
                   composite: bool) -> dict[str, set[str]]:
     """Use parent merge positions or historical base links after replay."""
@@ -126,8 +139,7 @@ def _member_links(unit: str, keys: list[str], fields: dict[str, dict[str, str]],
         if composite:
             tip = fields[key].get('merge_commit')
         else:
-            commits = fields[key].get('commits', '').split(',')
-            tip = commits[-1].strip().partition(' ')[0]
+            tip = next(reversed(_revisions(fields[key].get('commits', ''))), None)
         if not tip or tip == 'none':
             pending.append(key)
         elif tip in tips:
@@ -139,8 +151,7 @@ def _member_links(unit: str, keys: list[str], fields: dict[str, dict[str, str]],
             raise ValueError(f'Ambiguous pending children: {pending}')
         if pending:
             links[pending[0]].update(tips.values())
-        history = fields[unit].get('commits', '').split(',')
-        ordered = [tips[sha] for entry in history if (sha := entry.strip().partition(' ')[0]) in tips]
+        ordered = [tips[sha] for sha in _revisions(fields[unit].get('commits', '')) if sha in tips]
         for previous, current in zip(ordered, ordered[1:]):
             links[current].add(previous)
     for key in keys:

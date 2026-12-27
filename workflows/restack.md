@@ -5,6 +5,8 @@ step: "-"
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-git-branches.md
     - path: rules/contract-git-commits.md
     - path: rules/contract-git-enforcement.md

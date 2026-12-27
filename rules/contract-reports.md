@@ -55,6 +55,9 @@ Verify with: bash "$ORCHESTRAIL_HOME/scripts/measure-context.sh" evidence verify
 Unavailable verifier: if the command cannot run or exits with any status other than 0, the evidence is unavailable.
 
 Render every field in canonical order as `<Field>: <value>`; use indented `- ` list items.
+List fields: Acceptance criteria | Tests | Findings | Blockers | Decisions needed | Evidence
+Put list entries on indented lines, never on the field line. Start Tests items with a
+plain `WORK_DIR`-relative path followed by a space.
 Never limit length or item count. Set Boundary to the form name. Precede the form with
 the step-complete line; follow it with deltas; keep any run-log marker last, outside fences.
 Reference specification, plan, state and logs by path instead of restating them.

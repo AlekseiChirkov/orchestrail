@@ -448,19 +448,30 @@ def mode(block: dict) -> str:
     return "characterize" if any(n.startswith("tdd: characterize — ") for n in notes(block)) else "ordinary"
 
 
+COMMIT_ENTRY = r"([a-f0-9]{7,64}) ([a-z]+)(?:\([^)]*\))?!?: .+"
+
+
+def commit_entries(value: str) -> list[str]:
+    """Split `commits:` without cutting a summary at its own commas."""
+    entries = []
+    for piece in value.split(", "):
+        if entries and not matches(r"[0-9a-f]{40}|[0-9a-f]{64}", piece) and not re.match(COMMIT_ENTRY, piece):
+            entries[-1] += ", " + piece
+        else:
+            entries.append(piece)
+    return entries
+
+
 def history(work: Path, value: str, length: int) -> list:
     code = "commits-invalid"
     entries = []
     if value in ("", "none", "—"):
         return []
-    for piece in value.split(", "):
-        legacy = re.match(r"^([a-f0-9]{7,40}) ([a-z]+)(?:\([^)]*\))?: .+", piece)
-        if matches(r"[0-9a-f]{%d}" % length, piece):
-            entries.append((piece, None))
-        elif legacy:
-            entries.append(legacy.groups())
-        else:
-            require(piece.strip() and entries and entries[-1][1], code)
+    require(all(piece.strip() for piece in value.split(", ")), code)
+    for entry in commit_entries(value):
+        titled = re.match(COMMIT_ENTRY, entry)
+        require(titled or matches(r"[0-9a-f]{%d}" % length, entry), code)
+        entries.append(titled.groups() if titled else (entry, None))
     result = []
     for oid, label in entries:
         sha = git(work, "rev-parse", "--verify", "--quiet", oid + "^{commit}", code=code).decode().strip()
@@ -1680,7 +1691,7 @@ def dispatch_preflight(task, work, leaf, state, entry, current, action):
             and action in ("prepare-check", "continue-red", "spawn-check"), BAD)
     original, verified = prior_dispatch_state(work, task, leaf, current, journal,
                                              git(work, "cat-file", "blob", current["head"] + ":" + rel))
-    suffix = blocks(state)[leaf]["commits"].split(", ")[-1]
+    suffix = commit_entries(blocks(state)[leaf]["commits"])[-1]
     expected = checked_commit(work, task, leaf, original.decode(), current, suffix, verified)
     # A coverage-only test commit can introduce the previously untracked task.
     # Its single acknowledged continuation may add the exact no-fix GREEN note.
@@ -2515,7 +2526,7 @@ def restored_plan(text, state, item, task, work, current):
         require(source["commit"] is None and entry["last"] == "reserved" and contract["start"] == current, TREE)
     else:
         require(source["phase"] == "recheck" and entry["last"] == "dispatched"
-                and source["commit"] == block["commits"].split(", ")[-1]
+                and source["commit"] == commit_entries(block["commits"])[-1]
                 and source["commit"].split(" ")[0] == current["head"]
                 and dispatched_status(work, task, block, entry) == "recheck", TREE)
     return plan_transition(text, leaf, "blocked", "done")
@@ -2618,7 +2629,7 @@ def report_base(task, work, leaf, current, journal):
     committed = git(work, "cat-file", "blob", current["head"] + ":" + rel)
     before, verified = prior_dispatch_state(work, task, leaf, current, journal, committed)
     live = read(path, TREE).decode()
-    suffix = blocks(live)[leaf]["commits"].split(", ")[-1]
+    suffix = commit_entries(blocks(live)[leaf]["commits"])[-1]
     require(checked_commit(work, task, leaf, before.decode(), current, suffix, verified) == live, TREE)
     entry = ledger(task, live)[journal[-1][1]["episode_id"]]
     action = dispatched_status(work, task, blocks(live)[leaf], entry)

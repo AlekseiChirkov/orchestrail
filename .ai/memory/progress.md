@@ -7,6 +7,11 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-25 — Two specifications added, not implemented.** [Codex runtime requalification](../specs/045-codex-runtime-requalification.md)
+  lets a run check a new Codex CLI version itself instead of stopping. [Standalone suite
+  reliability](../specs/046-standalone-suite-reliability.md) records ten check suites that fail on
+  macOS at `4ef1c6ba`, with causes, and 13 check scripts missing from the test-set definition.
+
 - **2026-12-20 — Decomposition coverage passed validation.** All 25 active criteria passed. Mandatory execution control now routes both initial entry points through the same checks while retaining the frozen workflow fingerprints. The complete suite passed 932 checks with two private-pattern skips. All 55 focused tests passed. See the [decision](../adr/0053-decomposition-contract.md).
 
 - **2026-12-20 — Risk-based testing passed validation.** All 17 criteria matched after one fixture repair. The full suite on f17dccd4 passed 920 checks with two private-pattern skips. All 63 focused checks passed. The [isolated comparison](../../docs/analysis/2026-12-20-testing-method-pilot.md) found no additional detection over ordinary review. See the [decision](../adr/0052-task-038-testing-methods.md).
@@ -524,7 +529,7 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-16 — Test suite optimization finalized.** The five branchless composites were closed with revision-pinned retroactive bindings at the merge of the last delivery pull request, by owner decision of 2026-12-15; the snapshot and measurement criteria of those composites are recorded as pinned or measured divergences instead of being re-run. The final stack branch was deleted from the remote with a verified recovery pack. Archival of the task and specification records follows in the closing change.
 
-- **2026-12-16 — Persisted composite bindings in finalization.** Closing two tasks with retroactive composite binding showed that branchless composite digests hash the current checkout, so archival and knowledge updates made them stale after `prepare`, and that re-inspecting a completed task without evidence refused its retroactive binding. `prepare` now persists each verified binding in the journal list `composite_bindings`; later phases and re-inspection of an archived task accept a composite whose last note equals the persisted binding and read retroactive decisions from the `retroactive_bindings` rows, refusing any mismatch with `composite-incomplete`. Behavior before `prepare` and without a journal is unchanged; the review-marker eligibility rule is unchanged. The validator-runtime inventory amendment and source guard were re-pinned to the changed evidence script. Specification [037](../specs/037-persisted-composite-bindings.md).
+- **2026-12-16 — Persisted composite bindings in finalization.** Closing two tasks with retroactive composite binding showed that branchless composite digests hash the current checkout, so archival and knowledge updates made them stale after `prepare`, and that re-inspecting a completed task without evidence refused its retroactive binding. `prepare` now persists each verified binding in the journal list `composite_bindings`; later phases and re-inspection of an archived task accept a composite whose last note equals the persisted binding and read retroactive decisions from the `retroactive_bindings` rows, refusing any mismatch with `composite-incomplete`. Behavior before `prepare` and without a journal is unchanged; the review-marker eligibility rule is unchanged. The validator-runtime inventory amendment and source guard were re-pinned to the changed evidence script. Specification [037](../specs/completed/037-persisted-composite-bindings.md).
 
 - **2026-12-16 — Risk-based testing integration specified.** Recorded project opt-in, method selection, independent review, integration-candidate evidence, and the InvestAI comparison protocol in the [specification](../specs/038-testing-method-integration.md).
 
@@ -574,4 +579,38 @@ Verified one permanent branch per composite, journal recovery, scoped temporary 
 
 - **2026-12-25 — Explicit items instead of shell loops.** Agents name every item in one command, or run one plain command per item, instead of using loops, `xargs` or `find -exec`. The rule is loaded in every session for both harnesses, the hook gives the same advice, and the validator keeps it. See [ADR-0059](../adr/0059-explicit-items-instead-of-loops.md).
 
+- **2026-12-25 — Correctable worker reports.** A delivery stopped because a worker returned two list fields on one line and left its progress block unwritten after an incorrect assignment. Such a report now returns to its worker as a new attempt, at most twice per boundary. The report rule names the list fields, assignments state block ownership, and rejection details name what to fix. Blockers and safety gates still stop. See [ADR-0060](../adr/0060-worker-report-correction.md).
+
 - **2026-12-25 — Faster full check.** The git hook tests run every table case in the decision core and a sample through the hook, fixtures are built once, and the run-log contract checks share runs. Task validation reads a Git revision in batches, and the logging hook reads long transcripts in blocks. No distinct check was removed. See [ADR-0061](../adr/0061-bounded-check-duration.md).
+
+- **2026-12-25 — Faster deployment checks.** The finalization suites run their tests in up to four worker processes, and the finalization helper starts fewer Git reads. See [ADR-0061](../adr/0061-bounded-check-duration.md).
+
+- **2026-12-25 — Commit entries in checkpoint records.** The checkpoint helper used a whole `commits:` entry, summary included, as the parent revision, so a composed GREEN message could not be rendered or recovered. One reader now serves every consumer in the helper, composition refuses a message that its readers would refuse, and messages saved by earlier releases resume without being rewritten. The stack resolver and the repair helper no longer cut a summary at its commas, and the repair helper reads titled SHA-256 entries. Two tests no longer need the Linux descriptor directory. See [ADR-0063](../adr/0063-checkpoint-commit-entries.md).
+
+- **2026-12-25 — Faster repeated deployment.** Sync looks for active consumers before its checks and again before writing. With `--reuse-validation` it skips the contract validator when that passed for the same inputs within 24 hours. See [ADR-0064](../adr/0064-reuse-of-a-passed-validation.md).
+
+## 2026-12-27 — Specification and task archive review
+
+Reviewed the main checkout at `a02bb4d7`. All 38 task directories were already in
+`completed`. Twenty-six recorded complete finalization. No task was moved.
+For [037](../specs/completed/037-persisted-composite-bindings.md), PR #363 was merged
+and the seven binding tests introduced by `c19506ae` passed. No task records this
+specification. Used Orchestrail's no-overwrite archive operation for the specification
+alone. No task finalization, cleanup or deployment is implied.
+
+- The completed journals for 029, 031 and 032 retain `unfinished-scope`.
+  The archive eligibility check independently confirmed all three deferrals.
+  Fresh inspection of 029 and 032 also reported `knowledge-content-changed`.
+  The local journals for 039 and 040 still reference their earlier specification paths.
+  Phase one of 011 preserves the original path to the shared specification
+  now archived by phase two. A read-only history check lacked the required
+  phase-one journal (`completed-phase-history-invalid`).
+  No journal, original decision or protected task history was changed.
+- Finalization inspection of 001–007, 009 and 025 stopped at
+  `adoption-evidence-missing`. Their historical paths predate the current naming
+  scheme. For example, `32a608fc` moved `todo/task-24-task-finalization` to
+  `completed/task-025-task-finalization`. The original and archived basenames
+  differ. The quick fix `fix-01` has no recorded specification (`spec-not-recorded`).
+- The owner closed 008 and transferred the stacked-merge defect from `fix-02`
+  without completed validation of those original tasks. Neither qualifies for
+  ordinary finalization. The deferred phase of 026 remains outside delivered scope.

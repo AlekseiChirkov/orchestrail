@@ -8,6 +8,7 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | Script | Purpose |
 |---|---|
 | `sync.sh` | Validate and deploy workflows, rules, and principles to supported coding assistants. |
+| `validation-record.py` | Record a passed validation for `sync.sh --reuse-validation` and check that the inputs are unchanged. |
 | `setup-new-project.sh` | Initialize one consumer project. |
 | `setup-umbrella.sh` | Initialize shared context for a multi-repository project. |
 | `setup-all-repos.sh` | Initialize service repositories under an umbrella. |

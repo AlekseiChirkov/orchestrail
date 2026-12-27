@@ -5,6 +5,8 @@ step: 3
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-delta-operations.md
     - path: rules/contract-delta-policy.md
     - path: rules/contract-state-progress.md

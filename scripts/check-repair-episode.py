@@ -96,7 +96,7 @@ class RepairCase(unittest.TestCase):
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_AUTHOR_NAME="Fixture", GIT_COMMITTER_NAME="Fixture",
                         GIT_AUTHOR_EMAIL="fixture@example.invalid", GIT_COMMITTER_EMAIL="fixture@example.invalid")
-        self.git("init", "--initial-branch=feat/alpha")
+        self.git("init", "--initial-branch=feat/alpha", "--object-format=" + getattr(self, "object_format", "sha1"))
         write(self.repo / "src/a.py", "def f():\n    return 1\n")
         write(self.repo / "src/b.py", "B = 1\n")
         write(self.repo / ".gitignore", "/.ai/tasks/*/*/repairs/\n/.ai/tasks/*/*/verification/\n")
@@ -949,6 +949,25 @@ class ReservationRegressionTests(ReservationCase):
                     dict(check="test", receipt_id=rid, mode=None, stdout_sha256=None, stderr_sha256=None,
                          reference=None, artifact_id=None, manifest_sha256=None)])
 
+
+    def test_history_titles_in_every_object_format(self) -> None:
+        for self.object_format in ("sha1", "sha256"):
+            with self.subTest(object_format=self.object_format):
+                self.fixture()
+                self.opening()
+                self.save(self.classify())
+                current = self.commits
+                for value, valid in ((f"{self.c1} test: f returns two, three, {self.c2} feat: f, g", True),
+                                     (f"{self.c1} test(f)!: f returns two, {self.c2} feat!: f, g", True),
+                                     (f"{self.c1} test: f, {self.c2}", True),
+                                     (f"{self.c1} test: f, , {self.c2}", False),
+                                     (f"{self.c1}, loose words, {self.c2}", False)):
+                    self.replace(current, value)
+                    current = value
+                    if valid:
+                        self.assertEqual(self.invoke("reserve", *self.reserve_args)["record"]["frozen_tests"][0]["path"], TEST)
+                    else:
+                        self.invoke("reserve", *self.reserve_args, status=1, reason="commits-invalid")
 
 class OutcomeCase(ReservationCase):
     def start(self, policy: str = "") -> None:
@@ -2520,12 +2539,15 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
     def worker_commit(self, stage, paths):
         self.git("add", "--", *paths, str(self.state))
         title = "test: verify callable" if stage == "red" else "fix: accept the optional input"
+        suffix = getattr(self, "title_suffix", None)
+        title += suffix or ""
         self.git("commit", "-qm", title)
         self.candidate = self.git("rev-parse", "HEAD")
         self.assertEqual(self.git("diff-tree", "-r", "--no-commit-id", "--name-only", "HEAD").splitlines(),
                          sorted([str(self.state.relative_to(self.repo)), *paths]))
-        self.replace(self.commits, self.commits + ", " + self.candidate)
-        self.commits += ", " + self.candidate
+        entry = self.candidate if suffix is None else f"{self.candidate} {title}"
+        self.replace(self.commits, self.commits + ", " + entry)
+        self.commits += ", " + entry
         if stage == "red":
             self.test_sha = self.candidate
             self.status("red-checkpoint")
@@ -2620,6 +2642,24 @@ T-03a | peer | atomic-tests: green | atomic-execution: complete | atomic-validat
 
     def test_worker_new_test_then_fix(self):
         self.worker_route("new-test")
+
+    def test_worker_missing_report_with_commas_in_the_title(self):
+        for self.object_format in ("sha1", "sha256"):
+            for self.title_suffix in ("", ", its default, and its result"):
+                with self.subTest(object_format=self.object_format, suffix=self.title_suffix):
+                    self.calls = []
+                    self.worker_fixture("failing-check")
+                    write(self.repo / "src/a.py", "def f(value=None): return 2\n")
+                    self.worker_commit("green", ["src/a.py"])
+                    self.gate("prepare-check", owner="ended")
+                    self.phase("check", "#1 " + digest(self.review.read_bytes()))
+                    after = self.state.read_text().replace("atomic-validation: failed", "atomic-validation: in-progress")
+                    after = after.replace("verification check NEEDS WORK", "verification check pending")
+                    entry = self.commits[self.commits.index(self.candidate):]
+                    self.journal("check-init", after, commit=entry)
+                    self.resume()
+                    self.gate("spawn-check")
+                    self.assertEqual(self.calls.count(("spawn-check", None)), 1)
 
     def test_worker_mode(self):
         self.worker_fixture("coverage")

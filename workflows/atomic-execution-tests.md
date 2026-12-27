@@ -274,6 +274,7 @@ read the digest to verify frozen test identities and AC coverage.
 
 ## Report
 
+Write the leaf block to `state.md` before reporting; never return it as a delta.
 Report the exact command that observed the `red` or `pinned` result.
 
 Report: "Step 1 (Tests) complete. Mode: <mode>. Outcome: <observed result>."

@@ -1,5 +1,9 @@
 # 022. Public installer with ownership records, and technology-neutral profiles
 
+> **Status on 2026-12-27.** Planned. The Git and harness prerequisites (002 and 011)
+> are complete. Installation still depends on the generator check, profile renderer and
+> generated instructions from [021](021-generated-reference-docs.md).
+
 ## Source
 
 - **Split from:** `.ai/specs/023-open-source-readiness.md` at commit

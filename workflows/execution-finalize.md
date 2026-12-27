@@ -5,6 +5,8 @@ step: 2
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-delivery-recovery.md
+      sections: ["## Workspace ownership"]
     - path: rules/contract-execution-control.md
     - path: rules/contract-phases.md
     - path: rules/contract-project-state.md
