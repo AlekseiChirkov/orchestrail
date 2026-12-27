@@ -276,10 +276,12 @@ def scenario_unset_stage(root: Path) -> list[str]:
     deploy = [record for record in records if record[0] == "deploy"]
     if validator != [resolved]:
         problems.append(f"sync preflight saw TMPDIR {validator!r}, expected {[resolved]!r}")
-    if len(deploy) != 1 or deploy[0][1] != resolved:
+    # The installer discovers adapters before locking and again under the lock.
+    if not deploy or any(record[1] != resolved for record in deploy):
         problems.append(f"sync deployment saw TMPDIR {[record[1] for record in deploy]!r}, expected {resolved!r}")
-    if len(deploy) == 1 and not deploy[0][2].startswith(f"{resolved}/"):
-        problems.append(f"staged XDG_CONFIG_HOME {deploy[0][2]!r} does not begin with {resolved}/")
+    for _, _, config in deploy:
+        if not config.startswith(f"{resolved}/"):
+            problems.append(f"staged XDG_CONFIG_HOME {config!r} does not begin with {resolved}/")
     run, seen = run_tests_entry(root, "", "empty")
     if seen != [resolved]:
         problems.append(f"scripts/run-tests.sh with empty TMPDIR: child saw {seen!r}, expected {[resolved]!r}")
