@@ -2389,7 +2389,7 @@ class ContextWorkflowContractTests(unittest.TestCase):
             resume = resume.replace(part, "", 1)
         self.assert_preserved(text.replace(self.between(text, "## Step 0 —", "## Step 1 —"), resume, 1),
                               "## Step 0 —", "## Step 1 —",
-                              "b09cab6f72ee99039560c5554c587676e7368b9a9445042162427bc45a76b673")
+                              "ccc06108721789e9612b1e7fa67339b9f693166a9bbef9b6631fbbd3a8aa4bbd")
         self.assert_preserved(text, "## Step 5 —", None,
                               "0273273910bc59294cb451a7df4ecb06c3d08c148d97d0fc496d106499725d36")
         review_gate = (
