@@ -1,5 +1,9 @@
 # Standalone suite reliability
 
+> **Status on 2026-12-27.** Planned. The required macOS support from
+> [031](031-macos-native-host-support.md) and the [042 fixes](completed/042-macos-host-test-failures.md)
+> have shipped. Closing this work requires evidence from a Linux reference host (A-05).
+
 ## Source
 
 Owner request of 2026-12-25 (language: Russian, translated): specify, without implementing, the
@@ -158,7 +162,7 @@ No schema changes. The implementer writes two kinds of records:
 
 - **Test-set units** in `scripts/test-set.json`. Each script named under C6 becomes a unit with
   the provisional starting values of specification 029
-  (`.ai/specs/029-test-suite-optimization.md:887`) and `provisional: true`; it is added to
+  ([initial units and starting values](https://github.com/AlekseiChirkov/orchestrail/blob/a02bb4d73adba57c6f5a32ffda676aff1b62d84d/.ai/specs/029-test-suite-optimization.md#L887)) and `provisional: true`; it is added to
   `ADDED_UNITS` (`scripts/check-run-tests.py:170`) and to the starting-value list at `:719`.
   Final values and the coverage baseline need a quiet Linux reference host and are regenerated there by the
   documented procedure; until then the units stay provisional.

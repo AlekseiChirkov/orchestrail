@@ -1,5 +1,8 @@
 # Codex runtime requalification
 
+> **Status on 2026-12-27.** Planned. [Autonomous delivery](completed/030-autonomous-spec-delivery.md)
+> has shipped. OQ-01 still calls for checking where Codex exposes `CODEX_VERSION`.
+
 ## Source
 
 Owner request of 2026-12-25 (language: Russian, translated). The owner first asked that
