@@ -1,0 +1,23 @@
+scripts/check-testing-advisory.py
+  s_65cbc7822b0ec3::t_c228fd36094c53 33,87-125
+scripts/check-testing-evidence.py
+  s_65cbc7822b0ec3::t_5c2d477503d586 227-241
+scripts/testing_advisory.py
+  s_65cbc7822b0ec3::t_c80cab57c39f5b 113-114,118,121,124,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ba21f43b9c44f660c8d41e4c4a086e7ae33d428",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
