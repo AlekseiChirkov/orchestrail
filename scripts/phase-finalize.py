@@ -554,7 +554,7 @@ def check_start(root: Path, task: Path, spec: Path, evidence: dict, current: dic
             existing.append(name)
         elif not existing and destination.is_dir():
             # Tracked files can disappear on checkout while local and ignored siblings remain.
-            local = git(root, 'ls-files', '--others', '-z', '--', name)
+            local = git(root, 'ls-files', '--others', '--directory', '-z', '--', name)
             existing.extend(entry for entry in local.split('\0') if entry)
         require(not existing, 'archive-collision',
                 'The archive destination is occupied: ' + ', '.join(existing))

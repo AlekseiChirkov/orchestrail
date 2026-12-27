@@ -753,7 +753,9 @@ Changes to `.ai/principles/` are ordinary stack changes and conflict like produc
    missing is stored again if the file in the checkout still has the recorded content and mode. A
    missing or different file is refused by name, and nothing is reserved. Before `create` or `switch`
    is named, in the first closure and in a rebuild, a detached checkout at a commit that no ref
-   reaches is refused with the command `git branch <new name> <commit>`. In a rebuild the step
+   reaches is refused with the command `git branch <new name> <commit>`. For this detached
+   checkout check, a ref means a branch, tag or remote-tracking branch. A temporary ref such
+   as `refs/stash` alone does not preserve the commit. In a rebuild the step
    continues after that command. The first closure also needs the named soft reset to its parent,
    because its files have to stay in the checkout. A detached checkout at a commit that a ref reaches
    is not refused for this reason. A refusal names a restore command only for a path where it can lose

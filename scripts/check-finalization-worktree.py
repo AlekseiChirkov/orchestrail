@@ -1088,6 +1088,22 @@ class PinnedContents(ChangedBase):
         self.succeed('recovery-required', self.checkpoint('prepare'))
 
 
+class LocalArchiveDirectory(ChangedBase):
+    stage = 'local-archive'
+    destination = f'.ai/tasks/completed/task-{STEM}'
+
+    def documents(self) -> dict[str, str]:
+        return {**super().documents(), f'{self.destination}/old': 'tracked'}
+
+    def test_empty_local_directory_survives_a_tracked_sibling_removal(self) -> None:
+        self.change({f'{self.destination}/old': None})
+        self.evidence_file()
+        empty = self.worktree / self.destination / 'empty'
+        empty.mkdir()
+        self.refused('archive-collision', self.destination)
+        self.assertTrue(empty.is_dir())
+
+
 class AddedSharedFile(ChangedBase):
     """The delivery changes a shared file that another run added to the base after the branch started."""
 
