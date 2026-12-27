@@ -107,7 +107,7 @@ def intent(doc, op):
 
 
 def finish(doc, op, result):
-    record = dict(digest=digest(op), result=result)
+    record = dict(intent=deepcopy(op), digest=digest(op), result=result)
     if op["id"] in doc["operations"]:
         require(doc["operations"][op["id"]] == record, STOP)
         return doc
@@ -166,7 +166,19 @@ def attempts(doc, prior, key, table):
                 STOP,
             )
             if state in {"implementing", "submitted", "candidate", "integrating", "accepted"}:
-                require(row["red_gate"] and row["red_gate"]["operation"] in doc["operations"], STOP)
+                gate = row["red_gate"]
+                require(gate and gate["operation"] in doc["operations"], STOP)
+                authorization = doc["operations"][gate["operation"]]
+                op = authorization["intent"]
+                require(
+                    op["kind"] == "green-authorize"
+                    and op["subject"] == token
+                    and authorization["result"] == gate["operation"]
+                    and sha(gate["handoff"])
+                    and gate["checkpoint"] == row["checkpoint"]
+                    and op["new"] == dict(checkpoint=gate["checkpoint"], handoff=gate["handoff"]),
+                    STOP,
+                )
             if state == "accepted":
                 receipt = doc["receipts"][row["accepted_receipt"]]
                 require(
@@ -275,9 +287,26 @@ def validate(doc, prior=None):
             and {"subject", "attempt", "inputs", "commit", "tree", "role", "profile"} <= row.keys(),
             STOP,
         )
+        checks = row["checks"]
+        require(
+            isinstance(checks, list)
+            and [check["id"] for check in checks] == row["inputs"]["checks"]
+            and all(
+                sha(check["id"]) and sha(check["artifact"]) and check["status"] in {"pass", "fail"}
+                for check in checks
+            )
+            and (row["verdict"] == "fail" or all(check["status"] == "pass" for check in checks)),
+            STOP,
+        )
     for key, row in doc["operations"].items():
         identity(key)
-        require(sha(row["digest"]) and row["result"] is not None, STOP)
+        operation(row["intent"])
+        require(
+            row["intent"]["id"] == key
+            and row["digest"] == digest(row["intent"])
+            and row["result"] is not None,
+            STOP,
+        )
     if doc["pending"] is not None:
         operation(doc["pending"])
         require(doc["pending"]["id"] not in doc["operations"], STOP)

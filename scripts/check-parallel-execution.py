@@ -291,6 +291,18 @@ class Contract(TestCase):
             with self.assertRaises(ValueError):
                 p.verify_receipt(receipt | change, "candidate", "a", inputs, "b" * 40)
 
+    def test_unprojected_journal_blocks_legacy_reader(self):
+        with TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state.md"
+            state.write_text("# Task\n")
+            state.with_name("parallel-run.json").write_text("{")
+            result = subprocess.run(
+                [sys.executable, "-I", ROOT / "scripts/repo-set.py", "mode", "--root", tmp, "--state", state],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("reconciliation-required", result.stdout)
+
     def test_journal(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -351,6 +363,41 @@ class Contract(TestCase):
                     store.cas(2, completed | dict(revision=3, schema_version=2))
                 with self.assertRaises(ValueError):
                     store.cas(2, completed | dict(revision=3, branch_model="parallel-stack-v1"))
+
+                check = dict(id=p.digest(CHECK), status="pass", artifact=art)
+                receipt = dict(
+                    kind="candidate", subject="a", attempt=RUN, inputs=dict(checks=[check["id"]]),
+                    commit="a" * 40, tree="b" * 40, role="validator", profile="sandbox",
+                    verdict="pass", checks=[check],
+                )
+                j.validate(completed | dict(receipts={p.digest(receipt): receipt}))
+                for bad in [dict(status="fail"), dict(status="unknown"), dict(artifact="missing")]:
+                    invalid = receipt | dict(checks=[check | bad])
+                    with self.subTest(bad=bad), self.assertRaises(ValueError):
+                        j.validate(completed | dict(receipts={p.digest(invalid): invalid}))
+
+                attempt = dict(
+                    id=RUN, leaf="a", number=1, repository=".", workspace="isolated", dispatch=None,
+                    worker="worker", validator=None, deadline_at=20, started_at=10, ended_at=None,
+                    inputs={}, claims={}, description_digest=art, reservation="held",
+                    base_commit="a" * 40, base_tree="b" * 40, candidate_ref=None, failure=None,
+                    state="implementing", commit=None, tree=None, checkpoint="c" * 40,
+                    accepted_receipt=None, handoff=art,
+                    red_gate=dict(operation=OP, checkpoint="c" * 40, handoff=art, mode="red"),
+                )
+                green = pending | dict(
+                    kind="green-authorize", subject=RUN, target="worker",
+                    new=dict(checkpoint="c" * 40, handoff=art),
+                )
+                for bad in [dict(kind="dispatch"), dict(subject=OP), dict(new=dict(checkpoint=None, handoff=art)), {}]:
+                    op = green | bad
+                    record = j.finish(j.intent(doc | dict(pending=None), op), op, OP)
+                    record["attempts"] = {RUN: attempt}
+                    if bad:
+                        with self.subTest(bad=bad), self.assertRaises(ValueError):
+                            j.validate(record)
+                    else:
+                        j.validate(record)
 
                 changed = deepcopy(completed)
                 changed["revision"] = 3
