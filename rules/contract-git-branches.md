@@ -82,3 +82,5 @@ under `contract-delivery → ## Child handoffs`.
 Keep order in `plan.md`, `base_branch:` and each PR’s stack position.
 
 Explain that branch N contains all predecessors and cannot be merged into `<base>` before them. The owner chooses timing and strategy. Any deviation is recoverable with `/restack`.
+
+For qualified stacks follow `contract-parallel-integration → ## Integration` and `contract-parallel-history → ## History proof`. Root owns checkpoints, merges and ref CAS. Manifests never authorize rewrites or cleanup.

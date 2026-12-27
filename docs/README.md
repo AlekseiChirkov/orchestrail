@@ -11,6 +11,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 - [Pipeline reference](PIPELINE.md) — phase order, command map and status glossary
 - [USAGE.md](USAGE.md) — operating manual: setup, project initialisation, daily workflow, command reference, status formats, post-merge finalization, hook coverage and exact retrospective timing
 - [Repository scripts](../scripts/README.md#exact-run-timing) — finalization helpers, recovery, staged sync, explicit-file timing and dependencies
+- [PARALLEL-EXECUTION.md](PARALLEL-EXECUTION.md) — scheduling controls, release qualification and offline recovery
 - [SPEC-RUN-QUICKSTART.md](SPEC-RUN-QUICKSTART.md) — operating procedure for `/spec-run`
 - [Golden-run operating manual](GOLDEN-RUNS.md) — offline checks, approved experiments, evaluation and reports
 - [CodeGraph navigation](CODEGRAPH.md) — project setup, direct search fallback and acceptance evidence

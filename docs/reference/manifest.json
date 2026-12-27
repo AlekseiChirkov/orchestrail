@@ -251,6 +251,36 @@
     },
     {
       "hash_scope": "extract",
+      "path": "rules/contract-parallel-history.md",
+      "sha256": "3b8b6e96ce76d3f2f8d145525185b7fa5e01f9fb2d00fe6533da1cbb868c7729"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-integration.md",
+      "sha256": "eed834f7445775ae83883189f2928b25a314b4370b6cd43d7779d266e6f41251"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-intents.md",
+      "sha256": "340502029a11e8b746643f815c458b8764d2486024daa0bce6c8b6f62fbac886"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-plan.md",
+      "sha256": "afdddc2783eeb1fb65010c4397a1abd50dec2ef494d1991d98c81eab0f722d23"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel-recovery.md",
+      "sha256": "d7caed1521f5fb5ff4b50b88b259b5fde4ceb141ad901ccf0a3b6a860a107a1f"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/contract-parallel.md",
+      "sha256": "1d8a6b0fd6120c6256739d9a66fbc0f6a91785a134112bd163e37f1144f4da3a"
+    },
+    {
+      "hash_scope": "extract",
       "path": "rules/contract-phase-control.md",
       "sha256": "eea01f51f02c2936bcc38bff7b7a737c79e134e1cfd5b63d8eed94e9d7cda5d4"
     },
@@ -436,6 +466,16 @@
     },
     {
       "hash_scope": "extract",
+      "path": "rules/procedure-parallel-execution.md",
+      "sha256": "a5f50cddd4d601a84cbfda878c75e82ca9128996c2b4d164969495d6d11e7474"
+    },
+    {
+      "hash_scope": "extract",
+      "path": "rules/procedure-parallel-handoff.md",
+      "sha256": "776a9f53e34404fbd5676a3c86c6249bc38bd13360976c815a70e71b0a4d5644"
+    },
+    {
+      "hash_scope": "extract",
       "path": "rules/procedure-quick-flow.md",
       "sha256": "95910f37d1f4c8a88818b0722256164698fbc210adf6ae31ad519b8c8de03a66"
     },
@@ -612,7 +652,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/discovery-decompose.md",
-      "sha256": "2281110ba8116f5f79a073326ac1d606661681c09d1f39bacdfbdadeb9b358ff"
+      "sha256": "8aece6ff5a96d1ece82c6ddb9472bdadb23b8ea4e0cda132de91a56b641a7d28"
     },
     {
       "hash_scope": "extract",
@@ -622,7 +662,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/discovery-finalize.md",
-      "sha256": "0439c5b02c8e17d7d0f1c50f0de08bff27fa345b898618f487b80511a1705ed4"
+      "sha256": "235f75be3366aec2530313ab3e3681ed77104cfdde9c66435608ed52990142af"
     },
     {
       "hash_scope": "extract",
@@ -637,7 +677,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/execution-execute.md",
-      "sha256": "6a4078c71db0442b15be950fc3a1635334426f23f2ea951b02f528d86465151d"
+      "sha256": "349a0816f29767425f98f094da3752db34ce0bbd74f78185eba88140c830e751"
     },
     {
       "hash_scope": "extract",
@@ -647,12 +687,12 @@
     {
       "hash_scope": "extract",
       "path": "workflows/execution.md",
-      "sha256": "4de6965542493d5da6f51975dc2d165d40f14a1c954abc1004b08a28d947b0c9"
+      "sha256": "f4e10530fab4db095378ed1d177980413f9caf517a53da3ac64d8acb36341064"
     },
     {
       "hash_scope": "extract",
       "path": "workflows/finalization.md",
-      "sha256": "c045bcb7d2a28e76b11fbd289814f1c3ef4767ef32a23355c711f28e584818ba"
+      "sha256": "45a1e61ac718a6dfe3f414d47f3c8e3a12fefb32ac2eefc66c7a06f563109b8e"
     },
     {
       "hash_scope": "extract",
@@ -662,7 +702,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/restack.md",
-      "sha256": "d01ca35ba928c9f44c61d53747e967dcec5dd14c2d3dcad12702465ac6b7e0a9"
+      "sha256": "bce1e48628785d02e1995f9900f1bf0984b028a4bb6268a4c936cff231a41128"
     },
     {
       "hash_scope": "extract",
@@ -677,7 +717,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/spec-run.md",
-      "sha256": "46f1a258b7e8809790d0e24cdf9f9601a42d1f0867e3c5cac0dabff0388024b2"
+      "sha256": "83f61f4177efd66d1f493491745093f4484d67a98d6a80b8c60417b28687aa86"
     },
     {
       "hash_scope": "extract",
@@ -786,11 +826,11 @@
     },
     {
       "path": "docs/reference/commands.md",
-      "sha256": "5db69df6c47b26ae360c5eebc6cbb1febb50250cab06a37b75476fef6f9d5980"
+      "sha256": "3680246fceb9ca37a30151cc454871d134b3bc78c629344ab12772986756fff7"
     },
     {
       "path": "docs/reference/rules.md",
-      "sha256": "901125011621d111b8f8e8757dee0738da0356cd7f437711f27778a8b80674fd"
+      "sha256": "9b5af9c7be52c656f77bebd8ead4f898c7ef20d207910b87be6ce65e4d067692"
     },
     {
       "path": "docs/reference/statuses.md",

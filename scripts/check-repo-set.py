@@ -632,7 +632,7 @@ class InstructionContractTests(unittest.TestCase):
     def test_spec_run_accepts_a_repository_set_and_keeps_single_repository_rules(self) -> None:
         text = self.read("workflows/spec-run.md")
         self.contains("Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] "
-                      "[--allow-pr] [--dry-run] [--repair-policy bounded-local]`", text)
+                      "[--allow-pr] [--dry-run] [--repair-policy bounded-local] [--sequential] [--max-workers N]`", text)
         self.lacks("One repository per invocation", text)
         for command in ("repo-set.py mode", "repo-set.py preflight", "repo-set.py route",
                         "repo-set.py reconcile"):
