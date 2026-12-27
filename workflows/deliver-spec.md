@@ -2,6 +2,21 @@
 description: Refine, validate, integrate and close one specification from a single owner invocation.
 phase: orchestrated
 step: "-"
+reads:
+  - "<spec>"
+  - "git"
+  - ".ai/memory/state.md"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<spec>"
+  - "code"
+  - "tests"
+  - "git"
+  - ".ai/memory/state.md"
+  - "run-log"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

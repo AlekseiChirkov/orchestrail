@@ -2,6 +2,18 @@
 description: Atomic Execution Step 1 (TDD RED) — classify test level, write failing tests from Acceptance Criteria, observe them fail; --characterize pins existing behaviour for behaviour-preserving work
 phase: atomic-execution
 step: 1
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "tests"
+called_by:
+  - "atomic-execution"
 loads:
   schema_version: 1
   mandatory:

@@ -2,6 +2,18 @@
 description: Discovery Step 3 — Generate 2-3 architectural variants, decide autonomously by default (--step-by-step to choose yourself), record decision
 phase: discovery
 step: 3
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "discovery"
 loads:
   schema_version: 1
   mandatory:

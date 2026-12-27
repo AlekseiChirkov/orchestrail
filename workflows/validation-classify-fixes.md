@@ -2,6 +2,18 @@
 description: Validation Step 4a — Classify approved fix-tasks into shared or dedicated branches using the quick-flow gate
 phase: validation
 step: 4a
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "validation-create-fixes"
 loads:
   schema_version: 1
   mandatory:

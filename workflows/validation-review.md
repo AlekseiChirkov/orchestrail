@@ -2,6 +2,18 @@
 description: Validation Step 2 — Code review: readability, architecture consistency, security, edge cases
 phase: validation
 step: 2
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "validation"
 loads:
   schema_version: 1
   mandatory:

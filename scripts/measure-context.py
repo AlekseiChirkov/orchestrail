@@ -910,7 +910,7 @@ class InstructionGraph:
 
     def always_origins(self, harness: str) -> set[str]:
         return {path for path, mode in self.modes.items() if mode == "always"} | {
-            f"harness/{harness}/always-on.md", f"harness/{harness}/capabilities.md"}
+            f"harness/{harness}/always-on.md"}
 
     def always(self, harness: str) -> set[str]:
         return self.reach(self.always_origins(harness), "mandatory")

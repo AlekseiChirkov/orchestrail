@@ -2,6 +2,25 @@
 description: Atomic Execution orchestrator — Execute a single T-XX subtask step by step using its description.md
 phase: atomic-execution
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "execution-execute"
+  - "validation-execute-fixes"
+  - "spec-run"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

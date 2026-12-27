@@ -2,6 +2,22 @@
 description: Atomic Execution Step 4 (Repair) — apply one bounded repair attempt from a repair contract, test-first
 phase: atomic-execution
 step: 4
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "spec-run"
 loads:
   schema_version: 1
   mandatory:
@@ -15,7 +31,7 @@ loads:
   conditional: []
 ---
 
-Invocation: /atomic-execution-repair <path-to-atomic-description> --contract <path>
+Invocation: `/atomic-execution-repair <path-to-atomic-description> --contract <path>`
 Called by: `/spec-run` (repair loop)
 
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution` and follow `contract-repair-attempt → ## Repair attempt`. Work only in the supplied WORK_DIR on the supplied branch. Never run git.

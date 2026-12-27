@@ -163,6 +163,18 @@ class InstructionMetadataTests(unittest.TestCase):
         scoped = ("metadata-", "trigger-present ", "invocation-")
         self.assertFalse(any(line.startswith(scoped) for line in result.stdout.splitlines()), result.stdout)
 
+    def test_workflow_reference_extensions_validate_complete_blocks(self) -> None:
+        valid = 'reads:\n  - "code"\nwrites: []\ncalled_by:\n  - "user"'
+        self.write("workflows/demo.md", workflow("1").replace("step: 1", "step: 1\n" + valid))
+        self.assertNotIn("metadata-", self.run_checker().stdout)
+        for old, new, code in (('"code"', '"../file"', "metadata-invalid-value"),
+                               ('"user"', 'user', "metadata-syntax"),
+                               ('writes: []', 'writes: "file"', "metadata-invalid-value"),
+                               ('reads:', 'foo:', "metadata-unknown-field")):
+            with self.subTest(old=old):
+                self.write("workflows/demo.md", workflow("1").replace("step: 1", "step: 1\n" + valid.replace(old, new)))
+                self.assert_finding(self.run_checker(), code, "workflows/demo.md")
+
     def test_loads_extension_accepts_multiline_rule_metadata(self) -> None:
         self.write("rules/contract-demo.md", (
             "---\nload: on-demand\nloads:\n  schema_version: 1\n  mandatory: []\n"
@@ -2599,8 +2611,8 @@ class CanonicalWorkflowMigration(unittest.TestCase):
                     helper_address = json.dumps(str(package.resolve() / "scripts/codegraph-navigation.py")).encode("ascii")
                     instructions = instructions.replace(placeholder, b"codegraph-helper: " + helper_address, 1)
                     declaration = (adapter.parent / "capabilities.md").read_bytes()
-                    self.assertEqual(installed.read_bytes(), instructions + b"\n<!-- Logging capabilities -->\n"
-                                     + declaration + b"\n## Current hook installation\n\ninstallation-result: "
+                    self.assertEqual(instructions.count(declaration), 1)
+                    self.assertEqual(installed.read_bytes(), instructions + b"\n## Current hook installation\n\ninstallation-result: "
                                      + hook_result.encode() + b"\n")
 
     def test_strict_checker_accepts_the_complete_migration(self) -> None:

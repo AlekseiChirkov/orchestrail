@@ -2,6 +2,17 @@
 description: Atomic Validation Step 2 — Propose improvements, categorize; interactive or batch mode
 phase: atomic-validation
 step: 2
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "atomic-validation"
 loads:
   schema_version: 1
   mandatory:

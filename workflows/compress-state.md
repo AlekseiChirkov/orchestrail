@@ -2,6 +2,17 @@
 description: Clean and compress state files — remove stale content, keep only what is current and accurate
 phase: utility
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - ".ai/memory/state.md"
+writes:
+  - "<task-dir>/state.md"
+  - ".ai/memory/state.md"
+called_by:
+  - "discovery-finalize"
+  - "execution-finalize"
+  - "validation-finalize"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

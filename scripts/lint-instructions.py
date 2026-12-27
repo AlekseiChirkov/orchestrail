@@ -142,10 +142,10 @@ class NameRow:
 
 
 @cache
-def load_contract_module() -> ModuleType:
+def load_contract_module(filename: str = "measure-context.py") -> ModuleType:
     """Load the shared grammar by path, including under Python isolated mode."""
-    path = Path(__file__).with_name("measure-context.py")
-    module = ModuleType("instruction_load_contract")
+    path = Path(__file__).with_name(filename)
+    module = ModuleType("instruction_contract_" + path.stem)
     module.__file__ = str(path)
     sys.modules[module.__name__] = module
     # Compile source directly: import loaders may write bytecode even in isolated mode.
@@ -668,6 +668,9 @@ def retained_names(lines: list[str]) -> set[tuple[str, str]]:
             continue
         path, line = (unquote_record_cell(cell) for cell in entry[:2])
         retained.add((path, line))
+        if path.startswith("harness/") and path.endswith("/capabilities.md"):
+            # The generated instructions include the historical receipt verbatim.
+            retained.add((path.removesuffix("capabilities.md") + "always-on.md", line))
     return retained
 
 
@@ -858,7 +861,12 @@ def check_metadata(lint: InstructionLint, path: Path, lines: list[str], fields: 
             lint.report("metadata-duplicate-key", path, number, f"Repeated field {key}.")
             continue
         seen.add(key)
-        if key == "trigger":
+        if fields == WORKFLOW_FIELDS and key in ("reads", "writes", "called_by"):
+            block_until = load_contract_module().block_extent(lines, number - 1, end) + 1
+            block = [(i + 1, lines[i]) for i in range(number, block_until - 1) if lines[i]]
+            load_contract_module("gen-docs.py").parse_list(
+                key, raw, block, number, lambda code, n, message: lint.report(code, path, n, message))
+        elif key == "trigger":
             lint.report("trigger-present", path, number, "The trigger field is obsolete.")
         elif key not in fields:
             lint.report("metadata-unknown-field", path, number, f"Unregistered field {key}.")

@@ -2,6 +2,14 @@
 description: Analyse the run log across projects and report what to change in the workflows themselves — the only reader of the log store
 phase: utility
 step: "-"
+reads:
+  - "run-log"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+writes:
+  - "docs/analysis/*.md"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

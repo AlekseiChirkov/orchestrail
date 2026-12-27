@@ -2,6 +2,21 @@
 description: Finalization — close one validated task after integration with evidence, safe cleanup and lossless archival
 phase: finalization
 step: "-"
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "git"
+  - ".ai/memory/state.md"
+writes:
+  - ".ai/context/finalization/*"
+  - "<task-dir>/state.md"
+  - "git"
+  - ".ai/memory/state.md"
+  - ".ai/memory/progress.md"
+  - "run-log"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

@@ -2,6 +2,21 @@
 description: Validation Step 6 — Finalize validation, update state files, compress context
 phase: validation
 step: 6
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - ".ai/memory/state.md"
+  - "run-log"
+called_by:
+  - "validation"
 loads:
   schema_version: 1
   mandatory:

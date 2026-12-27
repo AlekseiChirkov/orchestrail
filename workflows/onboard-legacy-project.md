@@ -2,6 +2,15 @@
 description: One-time knowledge-base initialization for legacy projects — inspect code and fill missing project context without overwriting established knowledge
 phase: entry
 step: "-"
+reads:
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - ".ai/*"
+  - "CLAUDE.md"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

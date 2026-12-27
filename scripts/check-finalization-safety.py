@@ -454,6 +454,12 @@ class StagingChecks(unittest.TestCase):
         for name in ('scripts', 'hooks', 'workflows', 'rules', 'principles', 'templates', 'harness'):
             shutil.copytree(SOURCE / name, self.source / name, ignore=shutil.ignore_patterns('__pycache__'))
         self.home = self.root / 'home'
+        docs = self.source / 'docs'
+        if not docs.exists():
+            shutil.copytree(SOURCE / 'docs/reference', docs / 'reference',
+                            ignore=shutil.ignore_patterns('.gen-docs.*', '*.gen-docs.tmp'))
+            shutil.copyfile(SOURCE / 'docs/harness-matrix.md', docs / 'harness-matrix.md')
+            shutil.copyfile(SOURCE / 'docs/USAGE.md', docs / 'USAGE.md')
         project = self.home / 'projects/product'
         (project / '.devin/rules').mkdir(parents=True)
         (project / '.devin/rules/sentinel').write_text('preserve live project\n')

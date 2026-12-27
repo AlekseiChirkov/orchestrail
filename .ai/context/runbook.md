@@ -340,6 +340,18 @@ Set `ORCHESTRAIL_REPAIR_POLICY=off` to pause repair. Keep the ledger and private
 
 Run `bash scripts/validate-contracts.sh --model-workflow-only` for offline checks across both providers. Use `--workflow-lookup` on the catalog CLI to inspect the snapshot and the previous refresh outcome. Network refresh requires explicit permission. For an interrupted write, recover through the original delivery session or the standalone writer, then read both artifacts. A pending dispatch requires independent execution evidence before reconciliation. See [the catalog guide](../../docs/MODEL-CATALOG.md).
 
+### Refresh generated references
+
+Run `python3 -I scripts/gen-docs.py --write` after changing workflow metadata, rule
+vocabularies, adapter headers, the shared core or capability declarations. Check the
+diff and run `python3 -I scripts/gen-docs.py --check`. Sync requires this check before
+the context meter. Keep the selected source stable throughout sync.
+
+After interruption, retry `--write`. An active lock is released by its writer. For an
+ownership conflict, save local edits and move intended changes to canonical sources
+before using `--write --force`. Inspect unexpected temporary files separately.
+Run `python3 -I scripts/check-gen-docs.py` for the standalone fixture suite.
+
 ### Deploy a change
 
 After successful deployment, sync attempts offline catalog initialization. For a warning, check directory permissions and run `python3 -IB scripts/model-catalog.py --initialize`. Existing files are preserved. Inspect invalid files before deciding how to recover them.

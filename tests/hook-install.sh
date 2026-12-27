@@ -158,6 +158,12 @@ class HookInstallation(unittest.TestCase):
 
     def sync(self) -> subprocess.CompletedProcess[str]:
         self.complete_checkout()
+        docs = self.checkout / 'docs'
+        if not docs.exists():
+            shutil.copytree(SOURCE / 'docs/reference', docs / 'reference',
+                            ignore=shutil.ignore_patterns('.gen-docs.*', '*.gen-docs.tmp'))
+            shutil.copyfile(SOURCE / 'docs/harness-matrix.md', docs / 'harness-matrix.md')
+            shutil.copyfile(SOURCE / 'docs/USAGE.md', docs / 'USAGE.md')
         # Isolate acceptance preflights only in this private source copy; the real
         # deployment script still exercises installation and every provider target.
         (self.checkout / 'scripts' / 'validate-contracts.sh').write_text('#!/bin/bash\nexit 0\n')

@@ -95,8 +95,10 @@ root), `AGENTS.md` (Codex, per project), `subtask-description.md` and `spec.md`
 
 Each model harness declares its targets in `harness/<name>/deploy.env`.
 `harness/claude/always-on.md` supplies `~/.claude/CLAUDE.md` and
-`harness/codex/always-on.md` supplies `~/.codex/AGENTS.md`. Sync appends each adapter's
-`capabilities.md` declaration and its current hook installation result exactly once.
+`harness/codex/always-on.md` supplies `~/.codex/AGENTS.md`. `scripts/gen-docs.py` combines each header, the shared core and
+`capabilities.md`. It renders command, rule, status and capability references with a
+manifest of consumed values. Sync checks freshness before the context meter, binds
+the CodeGraph address and adds one current hook installation result.
 Workflows read the declared capability records and verify actual tool access and permission
 at dispatch. Hook support, current installation and checkpoint coverage are separate facts.
 Sync manages both deployed global instruction files and reports an ownership conflict when

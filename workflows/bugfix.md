@@ -2,6 +2,22 @@
 description: Governed entry point for a defect — reproduce, freeze the reproduction as a failing test, fix, verify, record
 phase: entry
 step: "-"
+reads:
+  - "code"
+  - "tests"
+  - "git"
+  - ".ai/memory/state.md"
+writes:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:
