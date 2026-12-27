@@ -6,8 +6,19 @@ adr: .ai/adr/0062-task-unknown-parallel-spec-worktrees.md (Provisional)
 
 ## Phases
 - discovery: complete
-- execution: in-progress
-- validation: not-started
+- execution: complete
+- validation: in-progress
+
+## Integration checks
+
+The owner authorized integration into main and scoped runtime evidence for this session
+on 2026-12-27. Defer heavy tests and live deployment until all portfolio implementations exist.
+The independent recovery checkout preserves the original stack and its starting tip.
+The integration candidate f46bb541 incorporates main at 8863e4f8. The combined context
+budget initially failed. Moving workspace instructions into an on-demand section restored
+the budget. Focused checks passed for context, deployment (3), early deferral and validation
+reuse (2), workflow contracts (21), the source guard and task structure (19 passed, 2 skipped).
+Full coverage, deployment, integration and archival are pending.
 
 ## Task Analysis
 
