@@ -37,6 +37,8 @@ class WorkspaceContracts(unittest.TestCase):
             text = (ROOT / f"workflows/{name}.md").read_text()
             self.assertIn("knowledge-deltas.json", text, name)
         text = (ROOT / "workflows/deliver-spec.md").read_text()
+        self.assertIn("first closure on the pinned tip", text)
+        self.assertIn("publish the replacement before closing", text)
         for action in ("acquire-integration", "release-integration", "replan-merge", "rebuild-closure",
                        "closure-step", "accept-closure-review", "accept-superseded-closure", "--cleanup"):
             self.assertIn(action, text)
