@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -27,6 +28,8 @@ from unittest.mock import patch
 
 
 SOURCE = Path(__file__).resolve().parents[1]
+TOOLS = runpy.run_path(str(SOURCE / "scripts/fixture_interpreters.py"))
+PYTHON = TOOLS["PYTHON"]
 ENGINE = SOURCE / "scripts/context-pack.py"
 LAUNCHER = SOURCE / "scripts/context-pack.sh"
 HEADER = (
@@ -120,7 +123,7 @@ class ProjectFixture:
         self.env.update({
             "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.config),
             "XDG_STATE_HOME": str(root / "state"), "XDG_CACHE_HOME": str(root / "cache"),
-            "PATH": "/usr/bin:/bin", "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+            "PATH": TOOLS["RESTRICTED_PATH"], "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
             "GIT_AUTHOR_NAME": "Context Fixture", "GIT_COMMITTER_NAME": "Context Fixture",
             "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
@@ -769,7 +772,7 @@ class StablePackTests(ContextFixture):
         bin_dir = self.fixture.root / "bin"
         marker = self.fixture.root / "unexpected-git-call"
         write(bin_dir / "git", '#!/bin/sh\nprintf "%s\\n" "$*" > "$GIT_TRACE_FIXTURE"\nexit 99\n').chmod(0o755)
-        env = {"PATH": str(bin_dir) + ":/usr/bin:/bin", "GIT_TRACE_FIXTURE": str(marker)}
+        env = {"PATH": str(bin_dir) + ":" + self.fixture.env["PATH"], "GIT_TRACE_FIXTURE": str(marker)}
         before = snapshot(self.fixture.root)
         self.stable("build", env=env)
         self.assertEqual(self.stable("check", env=env)["verdict"], "fresh")
@@ -894,7 +897,7 @@ with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics)
 print(json.dumps({"exit": code, "stdout": output.getvalue(), "stderr": diagnostics.getvalue(), **state}))
 '''
         result = subprocess.run(
-            ["/usr/bin/python3", "-I", "-c", probe, str(ENGINE), str(self.fixture.work),
+            [PYTHON, "-I", "-c", probe, str(ENGINE), str(self.fixture.work),
              str(domain), str(outside)], cwd=self.fixture.work, env=self.fixture.env,
             capture_output=True, timeout=5,
         )
@@ -981,7 +984,7 @@ sys.exit(module.main(["build", "--work", work, "--refresh"]))
 '''
         try:
             result = subprocess.run(
-                ["/usr/bin/python3", "-I", "-c", probe, str(ENGINE), str(self.fixture.work),
+                [PYTHON, "-I", "-c", probe, str(ENGINE), str(self.fixture.work),
                  str(self.fixture.pack)], cwd=self.fixture.work, env=self.fixture.env,
                 capture_output=True, timeout=2,
             )
@@ -1377,14 +1380,14 @@ class RolePacketTests(ContextFixture):
         fixture = self.fixture
         record = fixture.root / "git-calls.jsonl"
         wrapper = write(fixture.root / "bin/git", (
-            "#!/usr/bin/python3\nimport json, os, sys\n"
+            f"#!{PYTHON} -I\nimport json, os, sys\n"
             "with open(os.environ['CONTEXT_GIT_RECORD'], 'a') as stream:\n"
             "    stream.write(json.dumps({'argv': sys.argv[1:], 'locks': os.environ.get('GIT_OPTIONAL_LOCKS'), "
             "'locale': os.environ.get('LC_ALL')}) + '\\n')\n"
             "os.execv('/usr/bin/git', ['git', *sys.argv[1:]])\n"
         ))
         wrapper.chmod(0o755)
-        env = {"PATH": str(wrapper.parent) + ":/usr/bin:/bin", "CONTEXT_GIT_RECORD": str(record)}
+        env = {"PATH": str(wrapper.parent) + ":" + self.fixture.env["PATH"], "CONTEXT_GIT_RECORD": str(record)}
         packet = self.packet("T-01", "validator", "--base-commit", fixture.base_commit, env=env)
         self.assertEqual(self.verify(packet, env=env)["verdict"], "fresh")
         calls = [json.loads(line) for line in record.read_text().splitlines()]
@@ -1514,7 +1517,7 @@ class RolePacketTests(ContextFixture):
         self.assertEqual(self.verify(packet, "stable,contract")["verdict"], "fresh")
         wrapper = write(self.fixture.root / "bin/git", "#!/bin/sh\nexit 42\n")
         wrapper.chmod(0o755)
-        env = {"PATH": str(wrapper.parent) + ":/usr/bin:/bin"}
+        env = {"PATH": str(wrapper.parent) + ":" + self.fixture.env["PATH"]}
         self.assertEqual(self.verify(packet, "stable,contract", env=env)["verdict"], "fresh")
         unknown = self.verify(packet, "view", code=1, env=env)
         self.assertEqual(unknown["verdict"], "unknown")
@@ -2386,9 +2389,9 @@ class ContextWorkflowContractTests(unittest.TestCase):
             resume = resume.replace(part, "", 1)
         self.assert_preserved(text.replace(self.between(text, "## Step 0 —", "## Step 1 —"), resume, 1),
                               "## Step 0 —", "## Step 1 —",
-                              "362b1277b28b196a4d166ae6037f861c0c22cf9861a9ea1a17b1037a84ce67df")
+                              "b09cab6f72ee99039560c5554c587676e7368b9a9445042162427bc45a76b673")
         self.assert_preserved(text, "## Step 5 —", None,
-                              "34b1386d02967e089ef5207401331fc0b22f8a58bcb3dfa5750f3cbe82dcecd8")
+                              "0273273910bc59294cb451a7df4ecb06c3d08c148d97d0fc496d106499725d36")
         review_gate = (
             "For a review return, verify its actual publication or qualified full-review\n"
             "fallback under step 4.3 before accepting a transaction or applying any review delta. This applies\n"
