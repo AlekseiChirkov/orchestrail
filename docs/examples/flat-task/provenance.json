@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "source_kind": "reference workspace",
+  "case": "flat",
+  "workflow": "spec-run",
+  "source_commit": "2d80e02de871a5660fc8f3e0322e95c36b014e64",
+  "date_base": "2001-01-01T00:00:00.000Z",
+  "files": [
+    {
+      "path": "README.md",
+      "built_path": null,
+      "authored": true,
+      "sha256": "828e84bbc28b4f70a24c05f014e90ecd3ec45dd4fb3d6ccef62342e1fea89d0f"
+    },
+    {
+      "path": "discovery/T-01-tokenize-words/description.md",
+      "built_path": "workspace/.ai/tasks/todo/task-01-word-statistics/T-01-tokenize-words/description.md",
+      "authored": false,
+      "sha256": "871f7b7998ee5cde469471172218efdd1520a95fef75a529aded7b7e17d30e52"
+    },
+    {
+      "path": "discovery/T-02-count-words/description.md",
+      "built_path": "workspace/.ai/tasks/todo/task-01-word-statistics/T-02-count-words/description.md",
+      "authored": false,
+      "sha256": "34073f1d0c92457f8cba72808b3947d60347597eecbfd32b6d1d9937366d1976"
+    },
+    {
+      "path": "discovery/T-03-rank-words/description.md",
+      "built_path": "workspace/.ai/tasks/todo/task-01-word-statistics/T-03-rank-words/description.md",
+      "authored": false,
+      "sha256": "2ca69410d741a1ff286f775e35fbdfca26b50c12beeef74ce0960510c3f53f86"
+    },
+    {
+      "path": "discovery/plan.md",
+      "built_path": "workspace/.ai/tasks/todo/task-01-word-statistics/plan.md",
+      "authored": false,
+      "sha256": "2bd3266d1d813bd7355797e0547e80a575f022d3e31005ba5479e91238b297b1"
+    },
+    {
+      "path": "pull-request.md",
+      "built_path": null,
+      "authored": true,
+      "sha256": "2371015f969d488ef1b180d1f05ebda46c81595356fdde839473733f0ee4f3b1"
+    },
+    {
+      "path": "run-log-summary.md",
+      "built_path": null,
+      "authored": true,
+      "sha256": "273d9bdc07d6916c8969aa0f847d3a4dd2a6e218429045efb3ddbe3c316b8f2d"
+    },
+    {
+      "path": "spec.md",
+      "built_path": "workspace/.ai/specs/01-word-statistics.md",
+      "authored": false,
+      "sha256": "e3d03ea777ae563da968b90bc7848f346dc0b940e4547b1aab04d17589ad632b"
+    },
+    {
+      "path": "state-after-execution.md",
+      "built_path": "workspace/.ai/tasks/todo/task-01-word-statistics/state.md",
+      "authored": false,
+      "sha256": "b934702fcbe6a8e3b5495cd031ec262a6f559d248bbe8e5ae072ab0eec478b8b"
+    }
+  ],
+  "version": "0.9.0"
+}

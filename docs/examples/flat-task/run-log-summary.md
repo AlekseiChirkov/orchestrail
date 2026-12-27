@@ -1,0 +1,17 @@
+| Step | Subtask | Outcome | Tests | Duration | Tokens | Cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| discovery-finalize | — | ok | — | unknown | unknown | unknown |
+| atomic-execution-tests | T-01 | ok | red | unknown | unknown | unknown |
+| atomic-execution-implement | T-01 | ok | green | unknown | unknown | unknown |
+| atomic-validation-check | T-01 | ok | — | unknown | unknown | unknown |
+| execution-execute | T-01 | ok | green | unknown | unknown | unknown |
+| atomic-execution-tests | T-02 | ok | red | unknown | unknown | unknown |
+| atomic-execution-implement | T-02 | ok | green | unknown | unknown | unknown |
+| atomic-validation-check | T-02 | ok | — | unknown | unknown | unknown |
+| execution-execute | T-02 | ok | green | unknown | unknown | unknown |
+| atomic-execution-tests | T-03 | ok | red | unknown | unknown | unknown |
+| atomic-execution-implement | T-03 | ok | green | unknown | unknown | unknown |
+| atomic-validation-check | T-03 | ok | — | unknown | unknown | unknown |
+| execution-execute | T-03 | ok | green | unknown | unknown | unknown |
+| validation-contract | — | ok | — | unknown | unknown | unknown |
+| validation-finalize | — | ok | — | unknown | unknown | unknown |
