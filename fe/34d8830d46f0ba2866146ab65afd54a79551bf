@@ -1,0 +1,33 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_d338420ae1ac2e 625-630
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_00e839e3b110ad 9
+docs/reference/manifest.json
+  s_65cbc7822b0ec3::t_e908af9731c8a1 4
+scripts/gen-docs.py
+  s_f408a5d0ce1628::t_9b93d73e4e9748 313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe34d8830d46f0ba2866146ab65afd54a79551bf",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_f408a5d0ce1628": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b78d-21f8-7e43-9b8e-47d25bb52b79",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
