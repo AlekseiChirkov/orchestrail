@@ -487,9 +487,15 @@ principle set when invoked. Preserve task history, state and existing evidence r
   of the message.
 - `create` or `switch` fails because Git would overwrite an untracked file: the target commit tracks its
   path. Move the file away and ask again.
-- `the closure began without these files as Git objects` or `the tree … of the closure is no Git object`: an
-  earlier version began the closure, or Git removed the unreferenced objects. Repeating the request does not
-  store them. Restore the named files by hand to the text that Finalization wrote.
+- `these files of the closure have no Git object and are not as Finalization wrote them`: an earlier version
+  began the closure, or Git removed the unreferenced objects, and the named files changed since then. Restore
+  their text and mode by hand to what Finalization wrote and repeat the request. It stores intact files again
+  by itself.
+- `the tree … of the closure is no Git object`: Git removed the unreferenced objects after the reservation.
+  Repeating the request does not store them. Restore the named files by hand to the text that Finalization
+  wrote.
+- `no ref reaches the commit … of the detached checkout`: somebody committed while no branch was checked out.
+  Run the `git branch <new name> <commit>` of the message and ask again. The step then continues.
 - `the superseded closure pull request … is not shown as closed with the recorded head`: when it is still
   open, close it and send its new state. When its head changed, somebody pushed to its branch and the record
   cannot be completed. Check that commit, close the open closure pull requests and abandon the record as

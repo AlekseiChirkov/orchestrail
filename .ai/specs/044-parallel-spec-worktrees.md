@@ -708,7 +708,14 @@ Changes to `.ai/principles/` are ordinary stack changes and conflict like produc
    `begin-closure`, in Git objects without a ref. Its steps are therefore named only while the
    checkout is at the recorded parent, or at the accepted tip without a spec worktree. Any other
    commit is refused with commands that keep the commit under a name, change no file and move only
-   a branch of this delivery. A refusal names a restore command only for a path where it can lose
+   a branch of this delivery. When the first closure is reserved, a recorded file whose Git object is
+   missing is stored again if the file in the checkout still has the recorded content and mode. A
+   missing or different file is refused by name, and nothing is reserved. Before `create` or `switch`
+   is named, in the first closure and in a rebuild, a detached checkout at a commit that no ref
+   reaches is refused with the command `git branch <new name> <commit>`. In a rebuild the step
+   continues after that command. The first closure also needs the named soft reset to its parent,
+   because its files have to stay in the checkout. A detached checkout at a commit that a ref reaches
+   is not refused for this reason. A refusal names a restore command only for a path where it can lose
    no text: the file and the index entry are each missing, equal to the checked out commit or the
    expected tree, or in a commit that a ref reaches. Every other text has to be saved first.
 
