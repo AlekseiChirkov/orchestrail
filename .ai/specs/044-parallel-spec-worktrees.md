@@ -571,7 +571,8 @@ directory objects and unreadable history stop it.
 - Ignored paths are only archived evidence or disposable directories. Evidence is
   `.ai/context/finalization/`, and `checkpoints/`, `repairs/` and `verification/` below a task.
   Disposable names are `node_modules`, `.venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
-  `.ruff_cache`, `.DS_Store` and values of `git config orchestrail.disposablePath`.
+  `.ruff_cache`, `.DS_Store`, `.state-tool.lock` and values of
+  `git config orchestrail.disposablePath`. Disposable directories are not examined.
   A `.env*` file inside a disposable directory is disposable. A `.env*` file or a link inside the
   evidence keeps the worktree.
 - The registration of the worktree is not locked and no Git operation is unfinished in it.
@@ -579,6 +580,14 @@ directory objects and unreadable history stop it.
   that a later checkout left and that no ref, `origin/<base>` or accepted head reaches; the reason
   names `git branch <new name> <commit>`. Commits that an amend, a reset or a rebase replaced do not
   count, and a commit without an object is ignored.
+- The HEAD log of the worktree can be read. Without any log there is nothing to check.
+- The worktree holds no entry that Git does not list, such as a nested repository, a file in an unused
+  submodule, an unreadable directory, a pipe or a socket.
+- It uses no submodule, and its Git directory holds no repository of one.
+- `refs/worktree`, `refs/bisect`, `refs/rewritten` and `MERGE_AUTOSTASH` of the worktree hold no other
+  commits; they count as tips under the commit condition.
+- No filter of a tracked file hides text that only the file holds, and every filtered file can be
+  compared with its commit.
 - The session holds the worktree lock and spec lock.
 
 `origin/<base>` is used as last fetched; cleanup does not fetch. A stale reference can keep a
@@ -597,15 +606,15 @@ starts a new lifecycle.
 
 The manifest is written after the evidence and lists the scoped records before they are moved. Only
 an archive that is younger than the workspace record counts, so an earlier worktree of the
-specification proves nothing. Directly before `git worktree remove`, changed paths, ignored paths
-and the evidence are checked again. If a file is new or differs from the archive, or if a condition
-fails after an interrupted cleanup, the records are moved back and the worktree stays with its
+specification proves nothing. Every archive has a manifest, also an empty one. Directly before
+`git worktree remove`, all conditions and the evidence are checked again. If a condition fails, also
+after an interrupted cleanup, or a file is new or differs from the archive, the records are moved back and the worktree stays with its
 reasons; the archive may stay. An existing file is never replaced; the archived one then stays in
 the archive. An archive that differs from its manifest is left alone and named. A missing directory
 whose registration remains is completed when its archive is verified. A removal that Git left half
-done shows as deleted tracked files, so the worktree stays and is reported. A new ignored file or a
-changed evidence file between the second check and Git's own removal is lost, and commits are checked
-only once, before the first write.
+done shows as deleted tracked files, so the worktree stays and is reported. For a missing directory, the evidence is
+read from the archive and the main checkout. A creation time ahead of the clock stops the cleanup
+before any write. Work that appears between the second check and Git's own removal is lost.
 
 Cleanup never uses `--force`, `git clean` or a branch deletion. The home branch remains and is
 reported with its deletion command under the existing approval rule. Standalone `/spec-run` and

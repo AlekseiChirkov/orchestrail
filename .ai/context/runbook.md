@@ -538,6 +538,13 @@ no longer need it. Otherwise the worktree is complete and `reasons` says what to
 | `evidence changed after it was archived` | Something still writes in the worktree. End it and repeat; the next cleanup makes a new archive. |
 | `has commits that origin/<base>, as last fetched, lacks` | Fetch and repeat. If the commits are still named, merge them or keep the worktree. |
 | `only the HEAD log of the worktree names the commit` | Run the named `git branch <new name> <commit>` to keep the commit, then repeat. The branch stays after the removal. |
+| `a path that Git does not list` | Move the file or repository elsewhere, or delete it. |
+| `a directory that cannot be read`, `a path that cannot be read` | Correct its permissions and repeat. |
+| `the worktree uses a submodule`, `holds repositories of submodules` | Push or save the commits of the submodule, then remove the worktree yourself; Git does not remove it without force. |
+| `refs/… has commits that …`, `MERGE_AUTOSTASH has commits that …` | Keep the commit with `git branch <new name> <commit>`, then delete the reference in the worktree with `git update-ref -d <name>`. |
+| `only the reference <name> of the worktree names the …` | Save the object under a shared reference, then delete this one. |
+| `the HEAD log of the worktree cannot be read` | Correct the permissions of the log and repeat. |
+| `a file with text that its filter hides from Git`, `a file with a filter that cannot be compared` | Save the file elsewhere and restore it, or correct the filter. |
 | `the closure of the delivery is not confirmed` | Resume the delivery and finish it, or abandon it. |
 | `no delivery confirms a closure` | Repeat with `--without-delivery` when the work is merged or was never started. |
 | `the closure <commit> is not on origin/<base>` | Fetch and repeat. If it is still missing, the base was rewound; compare both tips. |
@@ -548,7 +555,8 @@ no longer need it. Otherwise the worktree is complete and `reasons` says what to
 | `registration … is locked`, `unfinished Git operation` | Unlock it, or finish or abort the operation. |
 | `the scoped records stay in the archive` | The named archive was changed. Compare it with its `manifest.json`; until then the hook asks before planned deletions. |
 
-`worktree-busy` or `spec-busy`: end the named session and repeat.
+`worktree-busy` or `spec-busy`: end the named session and repeat. `is ahead of the clock`: correct the
+clock and repeat.
 
 When somebody else merged the closure with a squash:
 1. Abandon the delivery as described below.

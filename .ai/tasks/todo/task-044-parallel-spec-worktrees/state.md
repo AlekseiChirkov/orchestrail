@@ -587,8 +587,8 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
   commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f, 905a1a4350d138d57bb0d611cf2975ca683cdf8f, 1ef8139a51093f006ed9d4f971f53b33c6b008d4, 028dbb3d087b4e3a107920ab53ab6eb5c38aab14, 1e4802f7da63e18958edddd03ea39cc388847d72, 20faf2430e5b737737c34aa78d26a73dd9d1d6d1, f9ab5c09d99570fa2577359cec1e3e0c41effaba, 0a75d021aec5926f7df352cfa481ad97a994fc87, e8cd984dbd45d3591685b8fe673e30c05625630e, 5c78bb265754df45516b201f9dbbf19cd8fe47fe
   pr: none
 
-T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
-  last_action: first verification check NEEDS WORK, repair started
+T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: first repair complete, waiting for independent validation
   target_files: scripts/delivery_cleanup.py, scripts/delivery-session.py, scripts/check-delivery-cleanup.py
   blocker: none
   notes: from review: a workspace record without a delivery needs an owner step that ends it; a start that always fails or that names a mistaken base otherwise also refuses the in-place delivery and the right base, and the conditions in C-7 would not end such a record
@@ -612,10 +612,16 @@ T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | ato
          review finding (important) — scripts/delivery_cleanup.py and C-7 — the lock file of the state tool keeps every normal worktree
          review (optional, open) — a failed removal can lose the registration; a kill after the removal without evidence never completes; a missing registered directory after a rebuilt closure is refused without a cause; a creation time ahead of the clock waits without end; an initialised submodule is refused without a cause; new archive directories are not synchronised; three checks have no test
          review evidence — 8 cleanup tests, source guard, validate-task pass; 6 of 9 seeded defects caught; the procedure for a closure merged with a squash works
+         tdd: repair level integration — 22 tests added, 54 in the file; red — 17 fail, 5 characterise checks that had no test or cases without an obstacle
+         tdd: repair, corrected frozen test — Filters.test_a_filter_that_changes_every_file_is_no_obstacle had its clean and smudge commands reversed and failed in its own setup; the pair is swapped
+         tdd: repair green — 54 of 54 pass in groups by class; the reproductions of the review are now kept with a reason
+         added by the author — MERGE_AUTOSTASH of the worktree counts as a tip
+         limits: disposable directories are not examined; without a HEAD log, abandoned detached commits are not seen; a filter comparison runs the configured command; line endings without a filter are not compared; work between the last check and the removal by Git is lost
+         for the final run — check-inventory-amendment.py also exceeds 30 seconds alone at a load of about 36, on the earlier commit too; repeat it on a quiet host
   branch: feat/worktree-cleanup
   base_branch: feat/closure-rebuild
   base_commit: e31fe0d778e63c3114acc82a469121e244f26f95
-  commits: 143c2b321f504f9a7781f5d74e5a62d0c564df4c, dc0ebc20216c9342a69653c5dd1b6e54268c0e62, f7835836872d988c2cba082e10b5e3904b137883, ca1c8e5a3430b75a333529bdb8589dabd03fe488
+  commits: 143c2b321f504f9a7781f5d74e5a62d0c564df4c, dc0ebc20216c9342a69653c5dd1b6e54268c0e62, f7835836872d988c2cba082e10b5e3904b137883, ca1c8e5a3430b75a333529bdb8589dabd03fe488, 683ade36478d5e12da6dedf8ceb47d500c190f63, d8ef5a0eb9806a6c69319e6e65c763df3c6f1032, f86287894a5c50ef15813603b5f9bbb10c969c6e
   pr: none
 
 T-11 | CodeGraph builds beside open sessions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started

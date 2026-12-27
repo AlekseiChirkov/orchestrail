@@ -671,10 +671,12 @@ deployed CodeGraph helper files. `scripts/check-delivery-workspace.py` holds its
 `scripts/delivery_cleanup.py` removes the worktree of a specification. The caller holds the
 specification lock and the worktree lock. It checks every condition before the first write, copies
 the ignored evidence to `<common-dir>/orchestrail-archive/<sha256 of spec>/<UTC timestamp>/`, writes
-`manifest.json`, moves the scoped hook records to `hook-records/<kind>/`, checks the files again,
+`manifest.json`, moves the scoped hook records to `hook-records/<kind>/`, repeats every check and
 runs `git worktree remove` without force and sets the workspace record to `removed`. A repeated call
 continues from the files alone. Records return to their place when the removal fails or a condition
 fails after an interruption. It never fetches, forces or deletes a branch.
+It compares the worktree with the lists of Git by its own walk and reads the state that belongs only
+to the worktree: its HEAD log, its own references and repositories of submodules.
 `scripts/check-delivery-cleanup.py` holds the tests.
 
 ### Number reservation
