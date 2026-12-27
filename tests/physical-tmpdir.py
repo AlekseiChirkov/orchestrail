@@ -6,8 +6,8 @@ prints one line per broken expectation and exits 1, or exits 0 when all hold.
 The validator and scripts/run-tests.sh are started from this checkout; their first
 child is observed through a recording program placed first on PATH, and the run is
 stopped there, so no nested full run happens. scripts/sync.sh is copied into a
-disposable source tree whose preflight and deployment programs only record what
-they see, so nothing is deployed.
+disposable source tree whose preflight and staged export record their environments.
+No live harness is installed.
 """
 from __future__ import annotations
 
@@ -160,10 +160,15 @@ def recording_python(directory: Path, log: Path) -> None:
 
 
 def sync_tree(root: Path, log: Path) -> Path:
-    """Copy scripts/sync.sh with its scripts into a tree whose programs only record."""
+    """Record preflight and adapter discovery in a disposable source package."""
     tree = root / "source tree"
-    for name in ("workflows", "rules", "principles", "templates", "harness"):
+    for name in ("workflows", "rules", "principles", "docs"):
         (tree / name).mkdir(parents=True)
+    for name in ("harness", "templates", "hooks"):
+        shutil.copytree(ROOT / name, tree / name)
+    shutil.copyfile(ROOT / "docs/name-map.json", tree / "docs/name-map.json")
+    navigation = "rules/contract-codegraph-navigation.md"
+    shutil.copyfile(ROOT / navigation, tree / navigation)
     shutil.copytree(ROOT / "scripts", tree / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
     quoted = shlex.quote(str(log))
     write_program(tree / "scripts/validate-contracts.sh", "#!/bin/bash\n"
@@ -173,26 +178,31 @@ def sync_tree(root: Path, log: Path) -> Path:
     for name in ("check-phase-finalize.py", "check-finalization-safety.py",
                  "check-finalization-workflow.py"):
         write_program(tree / "scripts" / name, "raise SystemExit(0)\n")
-    write_program(tree / "scripts/deploy-skills.py", "\n".join([
-        "import os, sys",
-        "command, arguments = sys.argv[1], sys.argv[2:]",
-        "if command == 'stage-target':",
-        "    print(os.path.realpath(arguments[arguments.index('--stage') + 1]))",
-        "elif command == 'deploy':",
-        f"    with open({str(log)!r}, 'a') as log:",
-        "        log.write('deploy\\t%s\\t%s\\n' % (os.environ.get('TMPDIR', '<unset>'),",
-        "                                          os.environ.get('XDG_CONFIG_HOME', '<unset>')))",
-        ""]))
+    write_program(tree / "scripts/gen-docs.py", "raise SystemExit(0)\n")
+    # Instrument only the imported deployment API inside the staging environment.
+    with (tree / "scripts/deploy-skills.py").open("a") as module:
+        module.write("\n".join([
+            "", "_discover = deployment_set",
+            "def deployment_set(*args, **kwargs):",
+            "    if kwargs.get('stage'):",
+            f"        with open({str(log)!r}, 'a') as log:",
+            "            log.write('deploy\\t%s\\t%s\\n' % (os.environ.get('TMPDIR', '<unset>'),",
+            "                                              os.environ.get('XDG_CONFIG_HOME', '<unset>')))",
+            "    return _discover(*args, **kwargs)", "",
+        ]))
     return tree
 
 
 def run_sync(root: Path, tmpdir: str | None, label: str) -> tuple[EntryRun, list[list[str]]]:
+    root = root.resolve()
     log = root / f"sync {label}.log"
     tree = sync_tree(root / f"sync {label}", log)
     stage = root / f"sync {label}" / "stage"
     stage.mkdir()
     env = base_env(tmpdir)
-    env.update(HOME=str(root / f"sync {label}"), XDG_CONFIG_HOME=str(root / f"sync {label}" / "config"),
+    home = stage.parent / "home"
+    home.mkdir()
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(root / f"sync {label}" / "config"),
                XDG_STATE_HOME=str(root / f"sync {label}" / "state"))
     # The recording tree is bounded, so its preflight result line does not stop the run.
     run = run_entry(["bash", str(tree / "scripts/sync.sh"), "--stage", str(stage)], env, tree,

@@ -32,8 +32,8 @@ class WorkflowTests(unittest.TestCase):
                 if line.startswith(("skills_dir=", "always_on_path="))
             ):
                 raise ValueError("qualification requires isolated home adapters")
-        subprocess.run([sys.executable, "-I", str(ROOT / "scripts/deploy-skills.py"),
-                        "deploy", "--from", str(ROOT), "--hook-result", "{}"],
+        subprocess.run(["bash", str(ROOT / "scripts/install.sh"), "--from", str(ROOT),
+                        "--harness", "claude", "--harness", "codex"],
                        cwd=home, env=cls.env, check=True, stdout=subprocess.PIPE)
         for package, entry in packages.items():
             root = home / f".{package}"

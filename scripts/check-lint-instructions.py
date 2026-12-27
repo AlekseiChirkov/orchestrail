@@ -2268,10 +2268,11 @@ class RuleSourceMigration(unittest.TestCase):
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rule-source-installation-") as directory:
-            fixture = Path(directory)
+            fixture = Path(directory).resolve()
+            (fixture / "home").mkdir()
             result = subprocess.run(
-                [sys.executable, "-I", str(SOURCE / "scripts/deploy-skills.py"), "deploy",
-                 "--from", str(SOURCE), "--hook-result", '{"status":"unavailable","reason":"fixture"}'],
+                ["bash", str(SOURCE / "scripts/install.sh"), "--from", str(SOURCE),
+                 "--harness", "claude", "--harness", "codex"],
                 cwd=fixture, env={**os.environ, "HOME": str(fixture / "home"),
                                   "XDG_CONFIG_HOME": str(fixture / "config"), "XDG_STATE_HOME": str(fixture / "state")},
                 capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT,
@@ -2562,13 +2563,15 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             paths.update({prefix + path.stem: path.relative_to(SOURCE)
                           for path in (SOURCE / directory).glob("*.md")})
         with tempfile.TemporaryDirectory(prefix="command-installation-") as directory:
-            fixture = Path(directory)
+            fixture = Path(directory).resolve()
             package = fixture / "source export"
             for relative in ("workflows", "rules", "principles", "harness"):
                 shutil.copytree(SOURCE / relative, package / relative)
             (package / "docs").mkdir()
             shutil.copyfile(SOURCE / "docs/name-map.json", package / "docs/name-map.json")
-            (package / "scripts").mkdir()
+            shutil.copytree(SOURCE / "scripts", package / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+            # Only the generated outputs are under test in this reduced source export.
+            (package / "scripts/gen-docs.py").write_text("raise SystemExit(0)\n")
             navigation_scripts = (
                 "scripts/codegraph-navigation.py", "scripts/codegraph_cache.py", "scripts/codegraph_provider.py",
                 "scripts/codegraph_release.py", "scripts/codegraph_scope.py", "scripts/atomic_filesystem.py",
@@ -2576,8 +2579,6 @@ class CanonicalWorkflowMigration(unittest.TestCase):
                 "scripts/finalization_support.py",
             )
             navigation_sources = (*navigation_scripts, f"rules/{CODEGRAPH_RULE}.md")
-            for relative in ("scripts/deploy-skills.py", "scripts/retired-workflows.txt", *navigation_scripts):
-                shutil.copyfile(SOURCE / relative, package / relative)
             missing = [relative for relative in navigation_sources if not (package / relative).is_file()]
             self.assertEqual(missing, [], "The isolated export must contain every CodeGraph source")
             for relative in navigation_sources:
@@ -2585,23 +2586,28 @@ class CanonicalWorkflowMigration(unittest.TestCase):
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
             environment.update(HOME=str(fixture / "home"), XDG_CONFIG_HOME=str(fixture / "config"),
                                XDG_STATE_HOME=str(fixture / "state"), GIT_CEILING_DIRECTORIES=str(fixture))
-            hook = '{"reason":"fixture","status":"unavailable"}'
+            (fixture / "home").mkdir()
+            stage = fixture / "stage"
+            hook = '{"reason":"installer-unavailable","status":"unavailable"}'
             result = subprocess.run(
-                [sys.executable, "-I", str(package / "scripts/deploy-skills.py"), "deploy",
-                 "--from", str(package), "--hook-result", hook],
+                [sys.executable, "-I", str(package / "scripts/install.py"), "stage-export",
+                 "--source", str(package), "--stage", str(stage)],
                 cwd=package, env=environment, capture_output=True, text=True, check=False, timeout=CHECKER_TIMEOUT,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(list((fixture / "home").iterdir()))
+            self.assertFalse((fixture / "config").exists())
+            self.assertFalse((fixture / "state").exists())
             for adapter in sorted((package / "harness").glob("*/deploy.env")):
                 with self.subTest(harness=adapter.parent.name):
                     settings = dict(line.split("=", 1) for line in adapter.read_text().splitlines()
                                     if line.startswith(("skills_dir=", "always_on_path=")))
-                    skills = fixture / "home" / settings["skills_dir"].removeprefix("$HOME/")
+                    skills = stage / settings["skills_dir"].removeprefix("$HOME/")
                     self.assertEqual({entry.name for entry in skills.iterdir()}, set(paths))
                     for name, relative in paths.items():
                         self.assertEqual({p.name for p in (skills / name).iterdir()}, {"SKILL.md"}, name)
                         self.assertEqual((skills / name / "SKILL.md").read_bytes(), (package / relative).read_bytes(), name)
-                    installed = fixture / "home" / settings["always_on_path"].removeprefix("$HOME/")
+                    installed = stage / settings["always_on_path"].removeprefix("$HOME/")
                     hook_result = hook if (adapter.parent / "hooks.json").is_file() else (
                         '{"reason":"no-native-adapter","status":"unavailable"}'
                     )
