@@ -27,7 +27,7 @@ import unittest
 SOURCE = Path(__file__).resolve().parents[1]
 ENGINE = SOURCE / "scripts/controller-step.py"
 ARCHIVE = SOURCE / ".ai/tasks/completed/task-007-harness-git-rails"
-PYTHON = sys.executable
+PYTHON = str(Path(sys.executable).resolve(strict=True))
 GIT = shutil.which("git", path="/usr/bin:/bin")
 LIMIT = 1_048_576
 LEAF = "T-01"
@@ -917,7 +917,7 @@ class ControllerCompositionTests(unittest.TestCase):
 
     def test_attempt_large_git_observation_reports_record_too_large(self) -> None:
         bindir = self.root / "large-git"
-        stub = write(bindir / "git", "#!/usr/bin/python3\nimport os,sys\n"
+        stub = write(bindir / "git", f"#!{PYTHON} -I\nimport os,sys\n"
                      "if 'status' in sys.argv:\n sys.stdout.buffer.write(b'?' * (17 * 1048576))\n"
                      f"else:\n os.execv({GIT!r}, [{GIT!r}] + sys.argv[1:])\n")
         stub.chmod(0o755)
@@ -3040,7 +3040,7 @@ class ControllerRecoveryTests(unittest.TestCase):
         recorder = self.root / "recording-bin"
         recorder.mkdir()
         calls = self.root / "git-calls.jsonl"
-        wrapper = write(recorder / "git", "#!/usr/bin/python3\nimport json,os,sys\n"
+        wrapper = write(recorder / "git", f"#!{PYTHON} -I\nimport json,os,sys\n"
                         f"with open({str(calls)!r}, 'a') as stream: stream.write(json.dumps(sys.argv[1:]) + '\\n')\n"
                         f"os.execv({str(GIT)!r}, ['git', *sys.argv[1:]])\n")
         wrapper.chmod(0o755)
@@ -3333,7 +3333,8 @@ class ControllerWorkflowTests(unittest.TestCase):
         stops = self.rule("protocol-orchestration-escalation").split(
             "### Conditions that always stop the run, regardless of class\n", 1)[1]
         self.assertIn("- A checkpoint outcome classified stop by `contract-checkpoint-stops → ## Stop classes`.", stops)
-        self.assertEqual(len(re.findall(r"^- ", stops, re.M)), 7)
+        self.assertIn("- A repair outcome classified stop by `contract-repair → ## Stop classes`.", stops)
+        self.assertEqual(len(re.findall(r"^- ", stops, re.M)), 8)
 
     def test_helper_transaction_orders_attempt_report_commit_manual_patch_and_receipt(self) -> None:
         text = self.rule("contract-checkpoints")
