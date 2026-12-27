@@ -1,0 +1,29 @@
+docs/audits/2026-11-25-rule-migration-map.md
+  s_65cbc7822b0ec3::t_c1902945ddec1a 259-265
+scripts/check-delivery-deployment.py
+  s_65cbc7822b0ec3::t_2025d7b8cb401c 78
+scripts/check-gen-docs.py
+  s_65cbc7822b0ec3::t_310d8c734c65ce 337,349-353
+scripts/validate-contracts.sh
+  s_65cbc7822b0ec3::t_75ff4208d109e5 1680,1683,1690-1698,1731,1966,1990,2107,2114,2117,2850
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_65cbc7822b0ec3::t_0c86187c4435bb 21336-21338,21352-21354,21360-21362,21376-21378,21384-21386,21392-21394,21408-21410
+tests/validator-runtime-oracle.py
+  s_65cbc7822b0ec3::t_ab5ef95d247d10 27,136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31ccb24e120fcb98b85df2dd5fb0916c59546725",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
