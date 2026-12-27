@@ -1,0 +1,31 @@
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_bb3436fedab656 625-638
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_e838fe47f6cb38 24,27
+docs/README.md
+  s_65cbc7822b0ec3::t_2587ebcb20b7ad 31-33
+docs/analysis/2026-12-27-standalone-suite-corrections.md
+  s_65cbc7822b0ec3::t_dcc62f5a4949f3 17-18
+scripts/check-context-pack.py
+  s_65cbc7822b0ec3::t_63f3523c746944 2392,2394
+scripts/check-run-tests.py
+  s_65cbc7822b0ec3::t_b11ff2b813dd07 196-209,850-863
+scripts/test-set.json
+  s_65cbc7822b0ec3::t_d11153e32790c3 1045-1380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad675bc06818f8a331388dd427765545670e2583",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
