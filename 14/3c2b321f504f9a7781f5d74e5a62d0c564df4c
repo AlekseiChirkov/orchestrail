@@ -1,0 +1,23 @@
+.ai/specs/044-parallel-spec-worktrees.md
+  s_d8a1df346a11d2::t_c24c7f8428d5b7 562-565
+.ai/tasks/todo/task-044-parallel-spec-worktrees/plan.md
+  s_d8a1df346a11d2::t_5f527bd11d1095 15
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_d8a1df346a11d2::t_0390bebf5eb07f 591,598-604,626
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "143c2b321f504f9a7781f5d74e5a62d0c564df4c",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
