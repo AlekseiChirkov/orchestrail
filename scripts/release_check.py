@@ -86,11 +86,13 @@ def clean(candidate):
 
 
 def transfer(scratch, candidate):
-    refs = {}
-    for name in ("refs/remotes/origin/main", "refs/heads/main", "refs/tags/v1.0.0"):
-        tip = git(".", "for-each-ref", "--format=%(objectname)", name)
-        if tip:
-            refs[name] = tip
+    remote, local = "refs/remotes/origin/main", "refs/heads/main"
+    names = (remote, local, "refs/tags/v1.0.0")
+    listing = git(".", "for-each-ref", "--format=%(refname) %(objectname)", *names)
+    # Git also lists descendants of a matching prefix. Accept only exact refs.
+    refs = {name: tip for name, tip in (line.split() for line in listing.splitlines()) if name in names}
+    if remote in refs:
+        refs.setdefault(local, refs[remote])
     pack = scratch / "history.pack"
     with pack.open("wb") as stream:
         subprocess.run([*GIT, "pack-objects", "--stdout", "--revs", "--no-reuse-delta"],

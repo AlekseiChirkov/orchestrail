@@ -53,6 +53,35 @@ def snapshot(root):
     return result
 
 
+class Snapshot(Repository):
+    def test_main_resolution(self):
+        from contextlib import chdir
+        from release_check import transfer, checkout
+
+        self.git("checkout", "-qb", "candidate")
+        self.put("version", "base")
+        base = self.commit("version")
+        self.put("version", "candidate")
+        candidate = self.commit("version")
+        remote, local = "refs/remotes/origin/main", "refs/heads/main"
+        for name, expected in (("absent", {}), ("remote", {remote: base, local: base}),
+                               ("both", {remote: base, local: candidate})):
+            with self.subTest(name=name):
+                if name == "remote":
+                    self.git("update-ref", remote, base)
+                if name == "both":
+                    self.git("branch", "main", candidate)
+                before = self.git("for-each-ref")
+                with chdir(self.root):
+                    pack, refs = transfer(self.base, candidate)
+                copy = self.base / name
+                checkout(copy, candidate, pack, refs)
+                actual = self.git("-C", str(copy), "for-each-ref", "--format=%(refname) %(objectname)")
+                self.assertEqual(dict(line.split() for line in actual.splitlines()), expected)
+                self.assertEqual(self.git("-C", str(copy), "rev-parse", "HEAD"), candidate)
+                self.assertEqual(self.git("for-each-ref"), before)
+
+
 class Release(Repository):
     def setUp(self):
         super().setUp()
