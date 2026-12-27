@@ -21,12 +21,14 @@ import sys
 from types import ModuleType
 from typing import Any
 import unittest
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import delivery_cleanup
 from delivery_workspace import save_workspace
 
 
@@ -333,6 +335,13 @@ class ClosedFixture(REBUILD.ClosureFixture, Cleaning):
 
 class FinishedWorktree(ClosedFixture):
     """A cleanup without a request of the owner."""
+
+    def test_a_previous_closure_cannot_end_a_new_worktree(self) -> None:
+        self.assert_removed()
+        started = self.answer(self.run_script(str(SESSION), "--provision", "--root", str(self.main),
+                                              "--spec", self.spec, "--base", "main"))
+        self.assertTrue(started["created"], started)
+        self.assert_kept("--without-delivery")
 
     def test_a_clean_worktree_is_removed_and_its_evidence_is_archived(self) -> None:
         journal, = (self.root / ".ai/context/finalization").glob("*/journal.json")
@@ -873,6 +882,24 @@ class OwnerFixture(WORKSPACE.WorkspaceFixture, Cleaning):
 
 class OwnerRequest(OwnerFixture):
     """The end of a worktree that has no confirmed closure."""
+
+    def test_archive_damage_before_removal_keeps_the_source(self) -> None:
+        self.leave_files()
+        original = delivery_cleanup.Cleanup.move_records
+        name = ".ai/context/finalization/notes/result.json"
+        before = (self.root / name).read_bytes()
+        hooks = self.hook_records()
+
+        def damage(cleanup, archive):
+            original(cleanup, archive)
+            (archive / name).write_text("changed")
+
+        with patch.object(delivery_cleanup.Cleanup, "move_records", damage):
+            reply = delivery_cleanup.cleanup(self.main, self.spec, True)
+        self.assertFalse(reply["removed"], reply)
+        self.assertIn(name, " ".join(reply["reasons"]))
+        self.assertEqual(before, (self.root / name).read_bytes())
+        self.assertEqual(hooks, self.hook_records())
 
     def test_only_an_explicit_request_ends_a_worktree_without_a_delivery(self) -> None:
         self.leave_files()
