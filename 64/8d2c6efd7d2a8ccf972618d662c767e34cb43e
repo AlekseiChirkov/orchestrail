@@ -1,0 +1,41 @@
+docs/examples/flat-task/README.md
+  s_65cbc7822b0ec3::t_d5d6c18205b275 1-24
+docs/examples/flat-task/discovery/T-01-tokenize-words/description.md
+  s_65cbc7822b0ec3::t_5978985229cda3 1-36
+docs/examples/flat-task/discovery/T-02-count-words/description.md
+  s_65cbc7822b0ec3::t_499b26f6cdd2b0 1-36
+docs/examples/flat-task/discovery/T-03-rank-words/description.md
+  s_65cbc7822b0ec3::t_f9ce54823bd32a 1-37
+docs/examples/flat-task/discovery/plan.md
+  s_65cbc7822b0ec3::t_33af46918974a0 1-19
+docs/examples/flat-task/provenance.json
+  s_65cbc7822b0ec3::t_3c6a081fb310c3 1-65
+docs/examples/flat-task/pull-request.md
+  s_65cbc7822b0ec3::t_93aa6d22b08903 1-42
+docs/examples/flat-task/run-log-summary.md
+  s_65cbc7822b0ec3::t_443f270158c058 1-17
+docs/examples/flat-task/spec.md
+  s_65cbc7822b0ec3::t_51e93fe2b7ac1a 1-19
+docs/examples/flat-task/state-after-execution.md
+  s_65cbc7822b0ec3::t_5aee4598c3e777 1-116
+scripts/check-example.py
+  s_65cbc7822b0ec3::t_45f170bfbbb6d8 1-71
+scripts/example_reference.py
+  s_65cbc7822b0ec3::t_2dda2f10eda362 1-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "648d2c6efd7d2a8ccf972618d662c767e34cb43e",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
