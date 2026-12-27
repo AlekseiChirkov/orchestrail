@@ -1,0 +1,51 @@
+docs/analysis/2026-12-27-standalone-suite-corrections.md
+  s_65cbc7822b0ec3::t_3f76e7c3a034a9 1-16
+docs/analysis/2026-12-27-standalone-suite-skips.md
+  s_65cbc7822b0ec3::t_f8045dae021b4c 1-98
+scripts/check-audit-instructions.py
+  s_65cbc7822b0ec3::t_ab6edd11a4a593 7422
+scripts/check-capture-output.py
+  s_65cbc7822b0ec3::t_3025529b5ac463 65-66,1561,3944
+scripts/check-context-pack.py
+  s_65cbc7822b0ec3::t_367010d638c729 20,31-32,126,775,900,987,1383,1390,1520
+scripts/check-context-tiering.py
+  s_65cbc7822b0ec3::t_a7bbd667e19994 11,412,1046,1057-1058,1069,1447,1493,1566,2230,2383-2384,2545,3220,3461
+scripts/check-controller-step.py
+  s_65cbc7822b0ec3::t_d622ff0eb47249 30,920,3043,3336-3337
+scripts/check-delivery-handoffs.py
+  s_65cbc7822b0ec3::t_022ddff074b83e 10,16,69,71-72,1269,1271-1272
+scripts/check-delivery-locks.py
+  s_65cbc7822b0ec3::t_95bffd401c86ab 1007
+scripts/check-delivery-numbers.py
+  s_65cbc7822b0ec3::t_596ae84064d0c6 986
+scripts/check-delivery-state.py
+  s_65cbc7822b0ec3::t_843e024db501f1 1217
+scripts/check-repo-set.py
+  s_65cbc7822b0ec3::t_b02fc1c3c4422b 635,708
+scripts/check-run-tests.py
+  s_65cbc7822b0ec3::t_1f316f06577fb5 88,112-113,692-704,3252-3257,3266-3295,3298-3299,6215,7629-7634,7702-7703,7706-7721,7723,7725,7969-7970,7988-7989,8715-8725,8939
+scripts/check-scoped-verification.py
+  s_65cbc7822b0ec3::t_dc2150762368ac 3533
+scripts/fixture_interpreters.py
+  s_65cbc7822b0ec3::t_f938f91f388555 1-26
+scripts/run-standalone-suites.sh
+  s_65cbc7822b0ec3::t_f674f26d964fce 1-112
+tests/git-rails.sh
+  s_65cbc7822b0ec3::t_7419188296b59d 6527-6534
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa995eec8d22b7f04652dc84f25c32bdc8573e4e",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
