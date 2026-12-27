@@ -1,0 +1,23 @@
+README.md
+  s_65cbc7822b0ec3::t_d4d7b4eb526e65 41
+scripts/check-finalization-workflow.py
+  s_65cbc7822b0ec3::t_39729e439bdb95 1646-1647,1656,1880-1885
+workflows/finalization.md
+  s_65cbc7822b0ec3::t_a8b60ebd75b32d 82-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fc87709948ceadc944be058912e643df09f3868",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
