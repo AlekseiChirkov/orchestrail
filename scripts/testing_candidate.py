@@ -173,6 +173,11 @@ def materialized(lease: Lease, plan: Merge, request: dict, entry: dict, manual: 
         raise Blocked("candidate inputs unavailable") from error
 
 
+def same_inputs(current: dict, approved: dict) -> bool:
+    """A replacement checkout must use the original runner inputs and dependency snapshot."""
+    return all(current.get(key) == approved.get(key) for key in ("inputs", "lockfile"))
+
+
 def validate_cases(native: str, cases: dict, entry: dict) -> None:
     vitest = entry.get("frozen", {}).get("inputs", {}).get("report") == "vitest-junit"
     results = parse_native(native, 0, {} if vitest else None)
@@ -234,7 +239,7 @@ def check(lease: Lease, plan: Merge, *, observed: bool = False) -> str | None:
         if not observed:
             binding = proof.get("restored", approved)
             current = materialized(lease, plan, binding["request"], entry, rule["behavior"] == "n-a")
-            require(current == binding["snapshot"] and current.get("inputs") == approved["snapshot"].get("inputs"),
+            require(current == binding["snapshot"] and same_inputs(current, approved["snapshot"]),
                     "candidate checkout or inputs changed")
     return record_digest(dict(identity=candidate["identity"], proofs=candidate["proofs"]))
 
@@ -309,7 +314,7 @@ def handle(controller, request: dict) -> dict:
                                                      "report", "lockfile") if k in request})
         if op == "restore":
             proof = candidate["proofs"].get(key)
-            require(proof and current.get("inputs") == proof["approved"]["snapshot"].get("inputs"),
+            require(proof and same_inputs(current, proof["approved"]["snapshot"]),
                     "no equivalent candidate proof")
             proof["restored"] = dict(request=inputs, snapshot=current)
             lease.write(record)
