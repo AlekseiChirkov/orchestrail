@@ -16,7 +16,7 @@ from finalization_support import Refusal, field
 from testing_evidence import (
     accepted, artifact, checked_tree, checkout, counted, native_suite, parse_native, retain, snapshot,
 )
-from testing_methods import current_plan, fields, require, text, unique
+from testing_methods import current_plan, participants, fields, require, text, unique
 from testing_policy import verify
 
 
@@ -84,6 +84,7 @@ def freeze(lease: Lease, task: Path, readiness: dict, stack: tuple[Entry, ...], 
         require(block in positions and block not in covered, "unknown or duplicate task assignment")
         covered.add(block)
         plan = current_plan(record, leaf)
+        require(request.get("actor") not in participants(record), "inventory reviewer participated in a leaf")
         review = independent(plan, request)
         proof = accepted(lease, record, leaf)
         require(proof["digest"] == row["evidence"], "stale evidence for " + leaf)
@@ -172,8 +173,9 @@ def materialized(lease: Lease, plan: Merge, request: dict, entry: dict, manual: 
         raise Blocked("candidate inputs unavailable") from error
 
 
-def validate_cases(native: str, cases: dict) -> None:
-    results = parse_native(native, 0)
+def validate_cases(native: str, cases: dict, entry: dict) -> None:
+    vitest = entry.get("frozen", {}).get("inputs", {}).get("report") == "vitest-junit"
+    results = parse_native(native, 0, {} if vitest else None)
     require(cases and cases.keys() <= results.keys(), "required candidate case missing")
 
 
@@ -228,7 +230,7 @@ def check(lease: Lease, plan: Merge, *, observed: bool = False) -> str | None:
                 "candidate approval mismatch")
         entry = record["testing_evidence"][leaf]
         if "artifact" in approved:
-            validate_cases(artifact(lease, approved["artifact"]), entry["cases"][name])
+            validate_cases(artifact(lease, approved["artifact"]), entry["cases"][name], entry)
         if not observed:
             binding = proof.get("restored", approved)
             current = materialized(lease, plan, binding["request"], entry, rule["behavior"] == "n-a")
@@ -295,7 +297,7 @@ def handle(controller, request: dict) -> dict:
                     type(request.get("exit_code")) is int and request["exit_code"] == 0,
                     "partial or changed candidate run")
             native = request.get("native")
-            validate_cases(native, entry["cases"][name])
+            validate_cases(native, entry["cases"][name], entry)
             run.update(artifact=retain(lease, native), complete=True)
             observations[key] = run
             lease.write(record)
@@ -303,7 +305,8 @@ def handle(controller, request: dict) -> dict:
         current = materialized(lease, plan, request, entry, manual)
         inputs = dict(root=current["root"])
         if not manual:
-            inputs.update({k: request[k] for k in ("argv", "cwd", "environment", "tests", "fixtures")})
+            inputs.update({k: request[k] for k in ("argv", "cwd", "environment", "tests", "fixtures",
+                                                     "report", "lockfile") if k in request})
         if op == "restore":
             proof = candidate["proofs"].get(key)
             require(proof and current.get("inputs") == proof["approved"]["snapshot"].get("inputs"),
@@ -334,6 +337,9 @@ def handle(controller, request: dict) -> dict:
                 and request.get("impact", "unaffected") == "unaffected",
                 "independent eligible input equivalence required")
         source = entry["accepted"]
+        if "lockfile" in current:
+            previous = entry["runs"][entry["latest"]["validation"]]["lockfile"]
+            require(previous == current["lockfile"], "dependency lockfile changed")
         require(source["tree"] == plan.tree or request.get("impact") == "unaffected",
                 "different tree requires unaffected impact or new proof")
         run.update(reused=source["digest"], equivalent=True, eligible=True)
@@ -341,6 +347,7 @@ def handle(controller, request: dict) -> dict:
     if required[key]["first"] < len(candidate["identity"]["predecessors"]):
         require(impact in ("affected", "uncertain", "unaffected") and
                 (op != "reuse" or impact == "unaffected"), "prior guarantee needs reviewed impact")
+    require(request.get("actor") not in participants(record), "candidate reviewer participated in a leaf")
     approved = dict(run, review=independent(current_plan(record, leaf), request), impact=impact)
     if op == "review":
         require(rechecks.get(recheck) == identity, "review must cover the latest candidate attempt")

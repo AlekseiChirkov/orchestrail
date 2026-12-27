@@ -225,3 +225,25 @@ def handle(lease: Lease, request: dict) -> dict:
     refuse_credentials(result, request)
     lease.write(record)
     return result
+
+
+def participants(record: dict, leaf: str | None = None) -> set[str]:
+    """Track disqualifying roles across policy generations and plan revisions."""
+    names = set()
+    for generation in [record, *record.get("testing_history", [])]:
+        entries = [(plan, generation.get("testing_evidence", {}).get(key, {}))
+                   for key, plan in generation.get("testing_methods", {}).items()]
+        entries.extend((past["entry"], past.get("testing_evidence", {}))
+                       for past in generation.get("testing_superseded", []) if "entry" in past)
+        for plan, evidence in entries:
+            if leaf is not None and plan["leaf"] != leaf:
+                continue
+            names.update(evidence.get("implementers", []))
+            names.update(row["actor"] for role, row in plan["assessments"].items()
+                         if leaf is None or role == "author")
+            if leaf is None:
+                names.update(plan.get("exposed", []))
+                names.update(review["actor"] for review in evidence.get("reviews", {}).values())
+                if "confirmation" in plan:
+                    names.add(plan["confirmation"]["actor"])
+    return names
