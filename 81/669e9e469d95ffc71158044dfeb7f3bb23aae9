@@ -1,0 +1,23 @@
+scripts/check-parallel-execution.py
+  s_65cbc7822b0ec3::t_c757f9b3de885c 294-305,367-401
+scripts/parallel_journal.py
+  s_65cbc7822b0ec3::t_ca0799b2de309e 110,169-181,290-300,303-309
+scripts/repo-set.py
+  s_65cbc7822b0ec3::t_9dc61726c9d533 673-675
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81669e9e469d95ffc71158044dfeb7f3bb23aae9",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
