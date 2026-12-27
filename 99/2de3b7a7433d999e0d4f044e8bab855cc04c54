@@ -1,0 +1,63 @@
+rules/contract-delivery.md
+  s_65cbc7822b0ec3::t_eaf7a2e553d537 4-11,24-26,41-42,81-82
+rules/contract-loads.md
+  s_65cbc7822b0ec3::t_548868e7ae1b11 10-26,37-48
+rules/contract-quick-execution.md
+  s_65cbc7822b0ec3::t_b94a864c525180 10-14,27-28
+rules/contract-repair-loop.md
+  s_65cbc7822b0ec3::t_4108f79efb348f 4-11,16,18-21,27,30
+rules/contract-test-method.md
+  s_65cbc7822b0ec3::t_b4f3e9cbd9c447 1-103
+rules/contract-test-policy.md
+  s_65cbc7822b0ec3::t_36490d40b87aef 1-61
+workflows/atomic-execution-implement.md
+  s_65cbc7822b0ec3::t_e0bcb74708a7ad 48-51,138-139
+workflows/atomic-execution-repair.md
+  s_65cbc7822b0ec3::t_85ccbe6a12dedb 15-19,32-33
+workflows/atomic-execution-tests.md
+  s_65cbc7822b0ec3::t_32fa745f24d560 40-43,152-153
+workflows/atomic-validation-close.md
+  s_65cbc7822b0ec3::t_b15b3d200858ed 35-38,50,98-99,138
+workflows/bugfix.md
+  s_65cbc7822b0ec3::t_e6147a68b8459c 165-168
+workflows/composite-validation.md
+  s_65cbc7822b0ec3::t_b93e644dcbf233 37-40,169-170
+workflows/deliver-spec.md
+  s_65cbc7822b0ec3::t_695f615b9766af 18-22,82-83,87-90,93-94
+workflows/discovery-decompose.md
+  s_65cbc7822b0ec3::t_56c52844937061 21-25,45-46
+workflows/execution-execute.md
+  s_65cbc7822b0ec3::t_39e5521f7553f9 16-20,48-49
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_3d7cb8a544d54d 54-58,224-225,357-360,1171-1172
+workflows/test-method-evidence.md
+  s_65cbc7822b0ec3::t_ce637a8f8a7d7d 1-60
+workflows/test-method-pilot.md
+  s_65cbc7822b0ec3::t_575ff15334e268 1-40
+workflows/test-method-review.md
+  s_65cbc7822b0ec3::t_f8fbcf07a7966d 1-51
+workflows/test-method-select.md
+  s_65cbc7822b0ec3::t_1d405529a9400c 1-52
+workflows/validation-contract.md
+  s_65cbc7822b0ec3::t_3b4275c520a7c3 41-44,90-91
+workflows/validation-create-fixes.md
+  s_65cbc7822b0ec3::t_23cfa6ae4b5d65 22-26,67-68
+workflows/validation-execute-fixes.md
+  s_65cbc7822b0ec3::t_9d5fde24dbe701 17-21,58-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "992de3b7a7433d999e0d4f044e8bab855cc04c54",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
