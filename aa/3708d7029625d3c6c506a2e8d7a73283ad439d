@@ -1,0 +1,23 @@
+.ai/specs/044-parallel-spec-worktrees.md
+  s_65cbc7822b0ec3::t_4d20a4257113ad 316
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_65cbc7822b0ec3::t_a5fb27dcf55c29 591-595
+scripts/delivery_workspace.py
+  s_65cbc7822b0ec3::t_0b773d9db6bfc9 545-547,549
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa3708d7029625d3c6c506a2e8d7a73283ad439d",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
