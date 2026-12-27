@@ -41,6 +41,7 @@ loads:
     - path: rules/contract-task-description.md
     - path: rules/contract-workflow-context.md
     - path: rules/procedure-run-log.md
+    - path: rules/procedure-runtime-qualification.md
     - path: rules/contract-reports.md
       sections: ["## Consuming reports"]
     - path: rules/contract-git-flow.md

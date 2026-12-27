@@ -15,6 +15,7 @@ loads:
     - path: rules/contract-git-finalization-evidence.md
     - path: rules/protocol-autonomous-decision.md
     - path: rules/procedure-run-log.md
+    - path: rules/procedure-runtime-qualification.md
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
