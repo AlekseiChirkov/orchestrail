@@ -1,0 +1,19 @@
+scripts/check-delivery-rebuild.py
+  s_d8a1df346a11d2::t_05fe632c7959d8 9,1554-1601,1952-2009,2019-2023,2025
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a75d021aec5926f7df352cfa481ad97a994fc87",
+  "prompts": {},
+  "sessions": {
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
