@@ -1,0 +1,19 @@
+scripts/check-deploy-skills.py
+  s_65cbc7822b0ec3::t_85a3c1da4ba2ee 214-230,668,1257,1737,2056,2154,2344,2372-2373,2434-2439,2441-2446,2482-2483,2962,2975,2993,2995,3139-3140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd35ab077aea1db1e0f0cf536d131ef8398f9095",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
