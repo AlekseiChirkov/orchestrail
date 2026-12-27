@@ -898,6 +898,11 @@ class OwnerRequest(OwnerFixture):
         self.assertIn("late.json", " ".join(reply["reasons"]))
         self.assertEqual((scope / "late.json").read_text(), "later")
 
+    def test_a_fresh_lifecycle_can_have_an_empty_history(self) -> None:
+        self.assert_removed(OWNER_REQUEST)
+        self.start(self.spec)
+        self.assertEqual(self.lifecycle().get("prior_deliveries"), [])
+
     def test_legacy_reuse_has_no_automatic_permission(self) -> None:
         prior = self.common / ARCHIVE / digest(self.spec) / "20200101T000000Z"
         prior.mkdir(parents=True)
