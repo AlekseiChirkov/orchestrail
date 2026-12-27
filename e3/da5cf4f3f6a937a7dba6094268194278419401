@@ -1,0 +1,41 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_eea891f289d27f 10-17
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_23e7218ea09252 9,11-15
+.ai/specs/021-generated-reference-docs.md
+  s_65cbc7822b0ec3::t_68f6e50205a9ab 3-4
+.ai/specs/022-public-installer-and-profiles.md
+  s_65cbc7822b0ec3::t_06beeda138f3db 3-4
+.ai/specs/023-open-source-readiness.md
+  s_65cbc7822b0ec3::t_86e881ecbdf269 3-4
+.ai/specs/027-parallel-execution-program.md
+  s_65cbc7822b0ec3::t_ab4c69822650b0 3-4
+.ai/specs/043-reusable-testing-method-skills.md
+  s_65cbc7822b0ec3::t_f1d34c00a87948 3-4
+.ai/specs/044-parallel-spec-worktrees.md
+  s_65cbc7822b0ec3::t_6fa8e87c84bf44 3-5
+.ai/specs/045-codex-runtime-requalification.md
+  s_65cbc7822b0ec3::t_d5d78024503ff4 3-4
+.ai/specs/046-standalone-suite-reliability.md
+  s_65cbc7822b0ec3::t_34dedbe08eb4b1 3-4
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_de880976852a50 15-19,126-128,132,144-147
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_65cbc7822b0ec3::t_381e016420324a 21-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e3da5cf4f3f6a937a7dba6094268194278419401",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
