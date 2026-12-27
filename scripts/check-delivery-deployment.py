@@ -19,7 +19,7 @@ SESSION_MODULES = (
 )
 
 
-class DeploymentGateCases:
+class DeploymentGateCases(unittest.TestCase):
     def registered_checkout(self):
         (self.bin / "git").unlink()
         (self.bin / "git").symlink_to(shutil.which("git"))

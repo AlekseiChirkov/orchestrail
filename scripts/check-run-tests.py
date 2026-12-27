@@ -198,7 +198,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("composite-run", "unittest", ("{python}", "scripts/check-composite-run.py"), ()),
     ("decomposition", "unittest", ("{python}", "scripts/check-decomposition.py"), ()),
     ("delivery-deployment", "unittest", ("{python}", "scripts/check-delivery-deployment.py"), ()),
-    ("effort-policy", "unittest", ("{python}", "scripts/check-effort-policy.py"), ()),
+    ("effort-policy", "check", ("{python}", "scripts/check-effort-policy.py"), ()),
     ("repair-episode", "unittest", ("{python}", "scripts/check-repair-episode.py"), ()),
     ("testing-candidate", "unittest", ("{python}", "scripts/check-testing-candidate.py"), ()),
     ("testing-evidence", "unittest", ("{python}", "scripts/check-testing-evidence.py"), ()),

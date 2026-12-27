@@ -1141,7 +1141,7 @@
     },
     {
       "id": "effort-policy",
-      "kind": "unittest",
+      "kind": "check",
       "source": "scripts/check-effort-policy.py",
       "argv": [
         "{python}",

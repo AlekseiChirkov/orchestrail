@@ -2563,7 +2563,7 @@ class ContextDeliveryContractTests(unittest.TestCase):
 
     def test_usage_cache_row_describes_content_hash_verification(self) -> None:
         location = "docs/USAGE.md"
-        row = self.row(self.document(location), "context-pack.md", location)
+        row = self.row(self.document(location), ".ai/context-pack.md", location)
         self.require(row, "content-hash", location)
         self.assertNotIn("sources 1–7", row)
         self.assertNotIn("seven files", row)

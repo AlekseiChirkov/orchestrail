@@ -630,16 +630,26 @@ repositories. The workflow handles decisions and recoverable failures within
 that scope. Platform permission decisions and repository rules still apply.
 The Claude Bash hook can still request approval for GitHub merge commands.
 
-Model selection normally reads the optional local catalog. Use `--refresh` only when
-research and replacement are intended; a rejected refresh retains the prior catalog.
-An absent or unusable catalog uses an owner-configured fallback as a preliminary recommendation; missing or prohibited fallback leaves full discovery incomplete. Plan readers
-accept legacy `Model`, missing columns and explicit active-provider defaults, and
-verify current invocation support before a model request. Requested and resolved
-identities do not establish actual execution: actual remains unknown without a
-separate matching current receipt. Refresh, rollback, dependency checks, trait
+Model selection normally reads the optional local catalog. Use `--refresh` only
+when you intend to research and replace it. A rejected refresh retains the prior
+catalog. If the catalog is unavailable, full discovery requires a permitted
+owner-configured fallback for the preliminary recommendation.
+
+Plan readers use `Model (Claude)` for Anthropic and `Model (Codex)` for OpenAI.
+A legacy `Model` cell applies only when the active provider column is absent.
+An empty provider cell or a plan without model columns uses the session default.
+Verify invocation support before making a request. Actual execution remains
+unknown without a matching current receipt. Refresh, rollback, dependency checks, trait
 migration and complete offline helper examples are in [MODEL-CATALOG.md](MODEL-CATALOG.md).
 
 ### Context packs and role packets
+
+Use `/context-pack [--refresh] [--check] [--task <task-directory>]` to build or
+verify a local cache.
+
+| Cache | Reuse condition |
+|---|---|
+| `.ai/context-pack.md` | Require content-hash verification of every source and the rendered pack before reuse. |
 
 A stable pack contains six sources from each present knowledge layer, with labelled
 verbatim text and a SHA-256 manifest. The source list is maintained in
