@@ -1,0 +1,23 @@
+scripts/check-delivery-state.py
+  s_65cbc7822b0ec3::t_ad12a446a642da 8,38,298,541
+scripts/check-run-tests.py
+  s_65cbc7822b0ec3::t_1e5a8c04c656c9 649-658
+scripts/run-standalone-suites.sh
+  s_65cbc7822b0ec3::t_dbbd01941d425f 59-61,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca29f68db35d6b36e5d24316f0793655eb5bf911",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
