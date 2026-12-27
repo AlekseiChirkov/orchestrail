@@ -1,0 +1,57 @@
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_0981dbdf28c9c4 186-198
+.ai/specs/027-parallel-execution-program.md
+  s_65cbc7822b0ec3::t_15e1b201040009 13
+docs/USAGE.md
+  s_65cbc7822b0ec3::t_cecf79e739b4fd 3-20
+rules/contract-delivery-recovery.md
+  s_65cbc7822b0ec3::t_9ba19e0f290d15 10-14
+rules/contract-delivery.md
+  s_65cbc7822b0ec3::t_a31c5ac2f1c252 22,30
+rules/contract-phase-control.md
+  s_65cbc7822b0ec3::t_cb471032e33ba3 20-39
+scripts/README.md
+  s_65cbc7822b0ec3::t_520f39d16a38d6 438
+scripts/check-delivery-workflows.py
+  s_65cbc7822b0ec3::t_c98a243475376a 114
+scripts/delivery_workspace.py
+  s_65cbc7822b0ec3::t_d3ca560619ce10 544,547,568,836
+workflows/adr-new.md
+  s_65cbc7822b0ec3::t_c53fcb655fbd50 76,79
+workflows/bugfix.md
+  s_65cbc7822b0ec3::t_3326a92307f3ce 63-66
+workflows/deliver-spec.md
+  s_65cbc7822b0ec3::t_6dbb01a0df94db 25-30,44,96-106,139-144,164-167
+workflows/discovery-finalize.md
+  s_65cbc7822b0ec3::t_8a890a411dc896 58-59
+workflows/execution-finalize.md
+  s_65cbc7822b0ec3::t_12b3a4f633969a 45-46
+workflows/finalization.md
+  s_65cbc7822b0ec3::t_9361e9dbba8c02 51-60
+workflows/restack.md
+  s_65cbc7822b0ec3::t_075ed83791ada4 30-31
+workflows/spec-draft.md
+  s_65cbc7822b0ec3::t_ca4e872f80ad59 50-51,59
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_a1cd411de41977 77-78
+workflows/spec-sync.md
+  s_65cbc7822b0ec3::t_e476c8c29d6b4b 27-28
+workflows/validation-finalize.md
+  s_65cbc7822b0ec3::t_4e45dc1d893d0b 30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e04b867faa5e4e459fa6d5b15c2f3b2aa5e4af95",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
