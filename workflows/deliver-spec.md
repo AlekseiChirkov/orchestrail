@@ -136,17 +136,19 @@ after interruptions. Require helper `complete: true` and re-read the persisted
 
 ## Stage 5 — Closure publication
 
-Resume at `closure-step`. For moved closure inputs use `rebuild-closure` on the new target_tip,
+Resume at `closure-step`. In a spec worktree commit the first closure on the pinned tip
+before checking for base movement. For changed closure paths use `rebuild-closure` on the new target_tip,
 resolve reported conflicts with reviewed replacements and repeat on the same inputs.
 Independently review the planned tree and submit `accept-closure-review` for that tree.
-Close superseded PRs without merging, verify the live closed result with
-`accept-superseded-closure` and preserve prior branches and evidence. Stop after three rebuilds.
+Restore spec-owned files from the first commit, verify staged bytes and modes against the plan,
+then commit and publish the replacement before closing the old PR without merging. Verify with
+`accept-superseded-closure` and preserve prior branches and evidence. Stop on further movement after three rebuilds.
 
 Resolve the accepted exact closure delta under
 `contract-delivery → ## Protected publication`. Record a verified no-op for
 an empty eligible delta. Otherwise independently check the candidate archive
 and links. Reserve the closure branch and expected tree in the delivery record
-before creating the branch from the verified integration tip. Stage literal
+before creating the branch from its recorded parent. Stage literal
 eligible paths and verify the complete staged delta. Record the verified closure
 commit before opening its bound PR. Use the same protected integration and
 reconciliation process. On resume restore the persisted pre-merge plan before
