@@ -10,6 +10,15 @@ import sys
 import unittest
 
 
+SESSION_MODULES = (
+    "delivery-session.py", "delivery_cleanup.py", "delivery_closure.py", "delivery_controller.py",
+    "delivery_git.py", "delivery_knowledge.py", "delivery_numbers.py", "knowledge_markdown.py",
+    "finalization_archive.py", "finalization_attempts.py", "finalization_evidence.py",
+    "finalization_knowledge.py", "finalization_outputs.py", "testing_candidate.py",
+    "testing_evidence.py", "testing_methods.py", "testing_policy.py",
+)
+
+
 class DeploymentGateCases:
     def registered_checkout(self):
         (self.bin / "git").unlink()

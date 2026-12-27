@@ -77,8 +77,19 @@ bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT" || {
   exit 1
 }
 
-HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 python3 -I "$ENGINE" check-source --from "$ROOT" || exit 1
+runner=("$BASH" -s -- "$ROOT" "$STAGE_ROOT" "$FORCE")
+if [ -z "$STAGE_ROOT" ]; then
+  runner=(python3 -EBs "$ROOT/scripts/delivery-session.py" --deployment-gate -- "${runner[@]}")
+fi
+exec "${runner[@]}" <<'DEPLOY'
+set -euo pipefail
+ROOT="$1"
+STAGE_ROOT="$2"
+FORCE="$3"
+shift 3
+ENGINE="$ROOT/scripts/deploy-skills.py"
+HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 if [ -n "$STAGE_ROOT" ]; then
   # Recheck the destination after preflight, before deployment can create anything.
   python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT" >/dev/null || exit 1
@@ -117,3 +128,4 @@ else
   echo "=== Sync complete ==="
 fi
 python3 -I "$ENGINE" targets --from "$ROOT" || exit 1
+DEPLOY

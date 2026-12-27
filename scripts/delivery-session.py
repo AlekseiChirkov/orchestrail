@@ -8,6 +8,7 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 
@@ -15,7 +16,7 @@ from delivery_cleanup import cleanup
 from delivery_closure import recorded_changes, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
-from delivery_locks import LockRefused, held_locks
+from delivery_locks import LockRefused, exclusive_gate, held_locks
 from delivery_numbers import KINDS, allocate
 from delivery_state import (
     RECORD_LIMIT, Blocked, Lease, ProjectLease, RecoveryLease, SessionLease, active_delivery_task, bind,
@@ -285,8 +286,51 @@ def reconcile_testing(args: argparse.Namespace, base: str) -> None:
         reply(ok=True, renewed_reviews_required=True)
 
 
+def deployment_gate(command: list[str]) -> int:
+    """Acquire each physical repository once before starting any deployment writes."""
+    descriptors = []
+    try:
+        engine = Path(__file__).with_name("deploy-skills.py")
+        selected = subprocess.run([sys.executable, "-IB", str(engine), "list-repositories"],
+                                  stdout=subprocess.PIPE, text=True)
+        if selected.returncode:
+            return selected.returncode
+        projects: dict[Path, set[str]] = {}
+        for line in selected.stdout.splitlines():
+            project, checkout = json.loads(line)
+            root, common = working_repository(Path(checkout))
+            if root != Path(checkout):
+                raise Blocked(f"cannot identify registered checkout {checkout}")
+            projects.setdefault(common, set()).add(project)
+        busy = False
+        for common in sorted(projects):
+            try:
+                descriptors.append(exclusive_gate(common))
+            except Blocked as error:
+                busy = True
+                names = ", ".join(sorted(projects[common]))
+                print(f"deployment blocked: {names} ({common}): {error}", file=sys.stderr)
+                for lock in held_locks(common):
+                    print(json.dumps(lock["holder"]), file=sys.stderr)
+        if busy:
+            return 4
+        # Keep the gates held even if the supervisor dies before its child.
+        status = subprocess.run(command, pass_fds=descriptors).returncode
+        return status if status >= 0 else 128 - status
+    except (OSError, Blocked, ValueError) as error:
+        print(f"deployment gate failed: {error}", file=sys.stderr)
+        return 1
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["--deployment-gate"]:
+        if len(sys.argv) < 4 or sys.argv[2] != "--":
+            parser.error("--deployment-gate requires -- <command>")
+        return deployment_gate(sys.argv[3:])
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--standalone", action="store_true")
     parser.add_argument("--spec")

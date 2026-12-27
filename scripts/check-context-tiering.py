@@ -3199,7 +3199,8 @@ class ReferenceDeploymentFixture(LauncherFixture):
                      "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py",
                      "codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
                      "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
-                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py"):
+                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py",
+                     *runpy.run_path(str(SOURCE / "scripts/check-delivery-deployment.py"))["SESSION_MODULES"]):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:
