@@ -1,0 +1,178 @@
+"""Collect offline checks in disposable repositories with no inherited provider settings."""
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+COMMANDS = {
+    2: ["bash scripts/validate-contracts.sh"],
+    3: ["python3 -I scripts/gen-docs.py --check --root ."],
+    4: ["python3 -I scripts/check-install.py"],
+    5: ["python3 -I scripts/check-public-readiness.py"],
+    6: ["bash scripts/check-spec-draft.sh", "python3 -I scripts/check-gen-docs.py",
+        "python3 -I scripts/lint-instructions.py", "python3 -I scripts/check-lint-instructions.py",
+        "python3 -I scripts/check-deploy-skills.py"],
+    7: ["python3 -I tests/golden-runs.py"],
+    8: ["bash scripts/validate-contracts.sh --hygiene-only --denylist <redacted>"],
+}
+GIT = ["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+       "-c", "core.untrackedCache=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]
+GIT_ERRORS = OSError, subprocess.CalledProcessError
+
+
+def environment(scratch):
+    tools = scratch / "bin"
+    tools.mkdir()
+    for name in ("git", "bash", "jq", "flock", "python3"):
+        command = sys.executable if name == "python3" else shutil.which(name)
+        if command:
+            (tools / name).symlink_to(Path(command).absolute())
+    env = dict(PATH=f"{tools}:/usr/bin:/bin", TZ="UTC", LC_ALL="C", PYTHONDONTWRITEBYTECODE="1",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0",
+               GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file", GIT_NO_LAZY_FETCH="1",
+               GIT_NO_REPLACE_OBJECTS="1", GIT_ATTR_NOSYSTEM="1")
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "TMPDIR"):
+        (scratch / name).mkdir()
+        env[name] = str(scratch / name)
+    return env
+
+
+def patterns():
+    if len(sys.argv) == 3:
+        return Path(sys.argv[2]).absolute()
+    if "ORCHESTRAIL_HYGIENE_DENYLIST" in os.environ:
+        value = os.environ["ORCHESTRAIL_HYGIENE_DENYLIST"]
+        return Path(value).absolute() if value else None
+    root = os.environ.get("XDG_CONFIG_HOME")
+    if not root and os.environ.get("HOME"):
+        root = Path(os.environ["HOME"]) / ".config"
+    return Path(root).absolute() / "orchestrail/hygiene-patterns.txt" if root else None
+
+
+def git(root, *args, **kwargs):
+    return subprocess.check_output([*GIT, *args], cwd=root, stderr=subprocess.DEVNULL,
+                                   **kwargs).decode("utf-8", "replace").strip()
+
+
+def clean(candidate):
+    try:
+        # Never let a status read launch a configured clean filter or external diff.
+        keys = git(".", "config", "--name-only", "--list").splitlines()
+        if any(key.startswith(("filter.", "diff.external", "core.worktree")) for key in keys):
+            return False
+        return (git(".", "rev-parse", "--verify", "HEAD^{commit}") == candidate
+                and not git(".", "status", "--porcelain=v1", "--untracked-files=all",
+                            "--ignore-submodules=all"))
+    except GIT_ERRORS:
+        return False
+
+
+def transfer(scratch, candidate):
+    refs = {}
+    for name in ("refs/remotes/origin/main", "refs/heads/main", "refs/tags/v1.0.0"):
+        tip = git(".", "for-each-ref", "--format=%(objectname)", name)
+        if tip:
+            refs[name] = tip
+    pack = scratch / "history.pack"
+    with pack.open("wb") as stream:
+        subprocess.run([*GIT, "pack-objects", "--stdout", "--revs", "--no-reuse-delta"],
+                       input=("\n".join([candidate, *refs.values()]) + "\n").encode(),
+                       stdout=stream, stderr=subprocess.DEVNULL, check=True)
+    return pack, refs
+
+
+def checkout(root, candidate, pack, refs):
+    root.mkdir()
+    git(root, "init", "--template=", "-q", "-b", "verification")
+    with pack.open("rb") as stream:
+        git(root, "index-pack", "--stdin", stdin=stream)
+    for name, tip in refs.items():
+        git(root, "update-ref", name, tip)
+    git(root, "checkout", "-q", "--detach", candidate)
+    if git(root, "status", "--porcelain=v1", "--untracked-files=all"):
+        raise OSError("snapshot mismatch")
+
+
+def execute(root, args):
+    with subprocess.Popen(args, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True) as proc:
+        try:
+            return proc.wait()
+        except BaseException:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+            raise
+
+
+def assess(number, root, denylist):
+    if number == 7 and not (root / "tests/golden-runs.py").is_file():
+        return "not-verified", "tests/golden-runs.py absent"
+    if number == 8 and not (denylist and denylist.is_file() and os.access(denylist, os.R_OK)):
+        return "not-verified", "pattern file unreadable"
+    evidence = []
+    status = "pass"
+    for cmd in COMMANDS[number]:
+        args = cmd.split()
+        if number == 8:
+            args[-1] = str(denylist)
+        try:
+            code = execute(root, args)
+        except OSError:
+            code = 127
+        evidence.append(f"{cmd} (exit {code})")
+        if code:
+            status = "not-verified" if number == 7 and code == 3 else "fail"
+    return status, ", ".join(evidence)
+
+
+def collect(scratch, denylist):
+    try:
+        candidate = git(".", "rev-parse", "--verify", "HEAD^{commit}")
+        if Path(git(".", "rev-parse", "--show-toplevel")) != Path.cwd():
+            raise OSError
+    except GIT_ERRORS:
+        print("Usage: bash scripts/release-check.sh [--denylist FILE] at Git root", file=sys.stderr)
+        return 2
+    initial = clean(candidate)
+    rows = {}
+    try:
+        pack, refs = transfer(scratch, candidate)
+        for number in COMMANDS:
+            root = scratch / str(number)
+            try:
+                checkout(root, candidate, pack, refs)
+                rows[number] = assess(number, root, denylist)
+            except GIT_ERRORS:
+                rows[number] = ("not-verified", "snapshot unavailable")
+            finally:
+                shutil.rmtree(root, ignore_errors=True)
+    except GIT_ERRORS:
+        rows.update(dict.fromkeys(COMMANDS, ("not-verified", "snapshot unavailable")))
+    rows[1] = ("pass" if clean(candidate) and initial else "fail", candidate)
+    print("| Item | Status | Evidence |\n|---|---|---|")
+    for number in range(1, 17):
+        if number in (9, 11, 12, 13):
+            row = "not-verified", "manual item; record in the candidate report"
+        else:
+            row = rows.get(number, ("owner-decision-pending", "owner item"))
+        print(f"| RC-{number:02} | {row[0]} | {row[1]} |")
+    return int(any(status != "pass" for status, _ in rows.values()))
+
+
+def interrupt(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    denylist = patterns()
+    with tempfile.TemporaryDirectory(prefix="release-", dir="/tmp") as directory:
+        scratch = Path(directory).resolve()
+        env = environment(scratch)
+        os.environ.clear()
+        os.environ.update(env)
+        sys.exit(collect(scratch, denylist))
