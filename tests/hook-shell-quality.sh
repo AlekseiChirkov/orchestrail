@@ -280,7 +280,6 @@ class ShellQuality(unittest.TestCase):
         # Unchanged legacy functions are excluded separately from lifecycle exceptions.
         baseline = {
             'normalize_step_aliases': '90a760fcfc60ce6bbd79857a1d64b4e27f6cb3f753d22bfde9c22fdde71d33e3',
-            'write_digest': 'bde737839e6352463fa0f9f3267f5e85965d86625290474a1958851831bf5a66',
             'validate_enum_arg': 'eae3669825510b047af11ac2ded88f1d66397e5b543b2a700465a4638b662d99',
         }
         lifecycle = {'cmd_run_start': 92, 'cmd_run_end': 64, 'cmd_lint': 186}

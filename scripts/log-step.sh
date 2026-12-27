@@ -191,6 +191,11 @@ validate_leaf_quality() {
   valid_hook_identity "${PARSED_ARGS[subtask]-}" || {
     reject_invocation step subtask invalid-id; return 1;
   }
+  validate_quality_fields
+}
+
+validate_quality_fields() {
+  local field
   for field in "${!PARSED_ARGS[@]}"; do
     case "$field" in
       run|step|outcome|subtask) ;;
@@ -206,15 +211,19 @@ validate_leaf_quality() {
   done
 }
 
-validate_step_args() {
+validate_run_arg() {
   if ! has_parsed_arg run; then
-    reject_invocation step run missing-required
+    reject_invocation "$1" run missing-required
     return 1
   fi
   if ! valid_run_id "${PARSED_ARGS[run]}"; then
-    reject_invocation step run invalid-id
+    reject_invocation "$1" run invalid-id
     return 1
   fi
+}
+
+validate_step_args() {
+  validate_run_arg step || return 1
   if ! has_parsed_arg step; then
     reject_invocation step step missing-required
     return 1
@@ -347,14 +356,7 @@ stage_hook_metadata() { # stage_hook_metadata <run> <path> <context-json>
 }
 
 validate_end_args() {
-  if ! has_parsed_arg run; then
-    reject_invocation run-end run missing-required
-    return 1
-  fi
-  if ! valid_run_id "${PARSED_ARGS[run]}"; then
-    reject_invocation run-end run invalid-id
-    return 1
-  fi
+  validate_run_arg run-end || return 1
   validate_enum_arg run-end outcome run-end.outcome yes
 }
 
@@ -1055,6 +1057,60 @@ cmd_run_end() {
   [ "$close_warning" -eq 0 ] || warn 'run-end persisted with a filesystem warning'
 }
 
+digest_header() {
+  local run="$1" file="$2"
+  jq -r --arg run "$run" '
+    select(.event == "run-start")
+    | "# Run \($run) — \(.pipeline)",
+      "",
+      "| field | value |",
+      "|---|---|",
+      "| started | \(.ts) |",
+      "| project | \(.project // "-") |",
+      "| task | \(.task // "-") |",
+      "| spec | \(.spec // "-") |",
+      "| flow | \(.flow // "-") |",
+      "| flags | \(if (.flags // "") == "" then "-" else .flags end) |",
+      ""
+  ' "$file" || return 1
+
+  jq -r '
+    select(.event == "run-end")
+    | "**Outcome:** \(.outcome) — total \(.duration_s)s\(if (.note // "") != "" then " — \(.note)" else "" end)",
+      ""
+  ' "$file" || return 1
+}
+
+digest_steps() {
+  local file="$1"
+  echo "## Steps"
+  echo
+  echo "| # | step | outcome | dur s | stops | esc | dec | gate | tests | files | note |"
+  echo "|---|---|---|---|---|---|---|---|---|---|---|"
+  jq -r '
+    select(.event == "step" and .step != "leaf-quality")
+    | "| \(.seq) | \(.step)\(if (.subtask // "") != "" then " (\(.subtask))" else "" end) | \(.outcome) | \(.duration_s) | \(.stops // "-") | \(.escalations // "-") | \(.decisions // "-") | \(.gate // "-") | \(.tests // "-") | \(.files // "-") | \((.note // "-") | gsub("\\|"; "/")) |"
+  ' "$file" || return 1
+  echo
+}
+
+digest_totals() {
+  local file="$1"
+  echo "## Totals"
+  echo
+  jq -s -r '
+    (map(select(.event == "step" and .step != "leaf-quality"))) as $s
+    | "- steps: \($s | length)",
+      "- human stops: \($s | map(.stops // 0) | add // 0)",
+      "- escalations: \($s | map(.escalations // 0) | add // 0)",
+      "- autonomous decisions: \($s | map(.decisions // 0) | add // 0)",
+      "- fix-tasks created: \($s | map(.fix_tasks // 0) | add // 0)",
+      "- description amendments: \($s | map(.amendments // 0) | add // 0)",
+      "- steps not ok: \($s | map(select(.outcome != "ok")) | length)",
+      "- slowest step: \(($s | max_by(.duration_s // 0) | "\(.step) (\(.duration_s)s)") // "-")"
+  ' "$file" || return 1
+}
+
 write_digest() { # write_digest <run_id> <jsonl_path>
   local run="$1" file="$2" md="${2%.jsonl}.md" tmp="${2%.jsonl}.md.tmp.$$"
   if ! command -v jq >/dev/null 2>&1; then
@@ -1067,50 +1123,9 @@ write_digest() { # write_digest <run_id> <jsonl_path>
     return 0
   fi
   if ! (
-    jq -r --arg run "$run" '
-      select(.event == "run-start")
-      | "# Run \($run) — \(.pipeline)",
-        "",
-        "| field | value |",
-        "|---|---|",
-        "| started | \(.ts) |",
-        "| project | \(.project // "-") |",
-        "| task | \(.task // "-") |",
-        "| spec | \(.spec // "-") |",
-        "| flow | \(.flow // "-") |",
-        "| flags | \(if (.flags // "") == "" then "-" else .flags end) |",
-        ""
-    ' "$file" || exit 1
-
-    jq -r '
-      select(.event == "run-end")
-      | "**Outcome:** \(.outcome) — total \(.duration_s)s\(if (.note // "") != "" then " — \(.note)" else "" end)",
-        ""
-    ' "$file" || exit 1
-
-    echo "## Steps"
-    echo
-    echo "| # | step | outcome | dur s | stops | esc | dec | gate | tests | files | note |"
-    echo "|---|---|---|---|---|---|---|---|---|---|---|"
-    jq -r '
-      select(.event == "step" and .step != "leaf-quality")
-      | "| \(.seq) | \(.step)\(if (.subtask // "") != "" then " (\(.subtask))" else "" end) | \(.outcome) | \(.duration_s) | \(.stops // "-") | \(.escalations // "-") | \(.decisions // "-") | \(.gate // "-") | \(.tests // "-") | \(.files // "-") | \((.note // "-") | gsub("\\|"; "/")) |"
-    ' "$file" || exit 1
-    echo
-
-    echo "## Totals"
-    echo
-    jq -s -r '
-      (map(select(.event == "step" and .step != "leaf-quality"))) as $s
-      | "- steps: \($s | length)",
-        "- human stops: \($s | map(.stops // 0) | add // 0)",
-        "- escalations: \($s | map(.escalations // 0) | add // 0)",
-        "- autonomous decisions: \($s | map(.decisions // 0) | add // 0)",
-        "- fix-tasks created: \($s | map(.fix_tasks // 0) | add // 0)",
-        "- description amendments: \($s | map(.amendments // 0) | add // 0)",
-        "- steps not ok: \($s | map(select(.outcome != "ok")) | length)",
-        "- slowest step: \(($s | max_by(.duration_s // 0) | "\(.step) (\(.duration_s)s)") // "-")"
-    ' "$file" || exit 1
+    digest_header "$run" "$file" || exit 1
+    digest_steps "$file" || exit 1
+    digest_totals "$file" || exit 1
   ) 2>/dev/null > "$tmp"; then
     rm -f "$tmp" 2>/dev/null
     return 1
@@ -1234,16 +1249,17 @@ lint_select_files() {
 }
 
 
+lint_summary() {
+  printf '{"kind":"summary","status":"%s","files":%d,"lines":%d,"invalid_lines":%d,"violations":%d}\n' \
+    "$status" "$files" "$lines" "$invalid_lines" "$violations"
+}
+
 # Lint is a read-only consumer: no initialization or metadata lookup is needed.
 cmd_lint() {
   local selector='' status=ok files=0 lines=0 invalid_lines=0 violations=0
   local key contract='{' separator='' file record diagnostics issue encoded_lines line_number checked failed=0
   local -a selected=()
   local LC_ALL=C
-  lint_summary() {
-    printf '{"kind":"summary","status":"%s","files":%d,"lines":%d,"invalid_lines":%d,"violations":%d}\n' \
-      "$status" "$files" "$lines" "$invalid_lines" "$violations"
-  }
   if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --all ] && [ "$1" != --stdin ] && ! valid_run_id "$1"; }; then
     warn 'lint argument invalid-selection'
     status=unavailable; lint_summary; return 0
