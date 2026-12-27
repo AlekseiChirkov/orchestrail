@@ -164,7 +164,7 @@ helper.py:3: AssertionError</failure>"""
     def test_linked_red(self):
         self.setup_plan(defer=True)
         linked, foreign = self.linked_roots()
-        designation = dict(self.inputs, baseline=self.baseline, cases=self.cases)
+        designation = dict(self.inputs, implementer="builder", baseline=self.baseline, cases=self.cases)
         with self.assertRaises(Blocked):
             self.invoke("designate", **dict(designation, root=foreign))
         self.inputs["root"] = linked
