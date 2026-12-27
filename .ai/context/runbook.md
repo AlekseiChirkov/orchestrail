@@ -352,6 +352,19 @@ ownership conflict, save local edits and move intended changes to canonical sour
 before using `--write --force`. Inspect unexpected temporary files separately.
 Run `python3 -I scripts/check-gen-docs.py` for the standalone fixture suite.
 
+### Install or update a profile
+
+Use `bash scripts/install.sh --dry-run` to inspect existing provider targets. Pass
+`--harness claude` or `--harness codex` to include a missing provider. Repeat the
+command without `--dry-run` to apply it. Review every conflicting file before adding
+`--adopt`. `--force` bypasses the active-consumer check only.
+
+From a project root run `bash /path/to/orchestrail/scripts/setup-new-project.sh
+--profile python-fastapi` for project standards. Reapply to upgrade or select a
+different profile to switch. A local edit and an upstream change to the same file
+require review. Omitting the option leaves the selection unchanged. Run
+`python3 -I scripts/check-install.py` for the isolated acceptance suite.
+
 ### Deploy a change
 
 After successful deployment, sync attempts offline catalog initialization. For a warning, check directory permissions and run `python3 -IB scripts/model-catalog.py --initialize`. Existing files are preserved. Inspect invalid files before deciding how to recover them.
@@ -435,9 +448,13 @@ Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
 6. A consumer that tracks `.ai/` gets the two state-tool ignore entries by adding `.state-tool.lock` and `.state.md.*.tmp` to its `.gitignore` by hand, or by rerunning `scripts/setup-new-project.sh`, which appends both and skips its `.ai/` entry where files under `.ai/` are tracked.
 
 ### Recover from a bad deploy
-- Fix the canonical source, then re-run `scripts/sync.sh`. If a local edit caused
-  `ownership-conflict`, save the edit elsewhere and delete the conflicting file
-  or restore its recorded bytes before re-running sync.
+- Fix the canonical source and preview the same installation. Review `user-modified`
+  and `foreign-target` findings before adopting. Restore damaged backups from a trusted
+  local copy. A `target-changed` finding during recovery identifies an unexpected image.
+  Preserve that file and the journal, compare with the recorded previous and next
+  images, and retry after restoring a proven image. Leave lock files in place.
+- For `legacy-journal-present`, finish recovery with the checkout that wrote that journal
+  before migrating to the current installer.
 - If a workflow skill shadows a rule skill (or vice versa), check that `rule-` prefixes
   are present: `ls -d ~/.claude/skills/rule-* | wc -l` must equal the count of `rules/*.md`.
 - A project-local directory at `.claude/skills/<name>` can shadow the global skill. Sync
@@ -445,16 +462,13 @@ Follow `.ai/principles/coding.md → Changing a contract`. Additionally:
 
 ### Deployment rollback
 
-1. Revert the migration delivery commits with ordinary commits. The resulting tree
-   carries the previous `scripts/sync.sh`. Its sync reads no manifest, overwrites
-   both always-on files and every skill it deploys, restores retired targets, and
-   removes nothing. New-name skills stay installed until the owner removes them.
-2. After running the prior sync, the owner deletes `<config>/orchestrail/deploy/`
-   including its manifests and journal. Here `<config>` is non-empty
-   `XDG_CONFIG_HOME` or `$HOME/.config`. The old digests would cause
-   `ownership-conflict` on re-delivery for the overwritten paths. With the record
-   directory cleared, the re-delivered engine proceeds as a first run: adopt
-   eligible files, remove nothing, and report leftovers.
+For an earlier checkout supporting the same ownership schema, preview its installer
+and apply the ordinary upgrade rules. Before returning to an older deployment engine
+that cannot read the ownership manifest, run `bash scripts/install.sh --uninstall
+--dry-run`, then `bash scripts/install.sh --uninstall`. Resolve retained claims.
+Confirm both `install-manifest.json` and `install-journal.json` are absent under
+`${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail` before deploying the old checkout.
+An older writer may assume permission to replace files when its own manifests are absent.
 
 Consumer task history stays intact through rollback and re-delivery.
 

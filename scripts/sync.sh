@@ -9,6 +9,7 @@ export TMPDIR
 ROOT="${ORCHESTRAIL_HOME:-$SCRIPT_DIR/..}"
 STAGE_ROOT=""
 FORCE=false
+ADOPT=false
 REUSE_VALIDATION=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -29,12 +30,13 @@ while [ $# -gt 0 ]; do
         [ -n "$STAGE_ROOT" ] || { echo "ERROR: --stage needs a directory" >&2; exit 1; }
         shift
       fi ;;
+    --adopt) ADOPT=true; shift ;;
     --force)
       FORCE=true; shift ;;
     --reuse-validation)
       REUSE_VALIDATION=true; shift ;;
     -h|--help)
-      echo "Usage: scripts/sync.sh [--from <source-tree>] [--force] [--reuse-validation] [--stage <output-directory>]"
+      echo "Usage: scripts/sync.sh [--from <source-tree>] [--force] [--adopt] [--reuse-validation] [--stage <output-directory>]"
       echo "  --from <dir>  deploy from <dir> instead of the repository root (or ORCHESTRAIL_HOME)"
       echo "  --reuse-validation  skip the contract validator when it passed for the same inputs within 24 hours"
       exit 0 ;;
@@ -61,6 +63,9 @@ require_python() {
 
 ENGINE="$ROOT/scripts/deploy-skills.py"
 require_python
+if [ "$ADOPT" = true ] && [ -n "$STAGE_ROOT" ]; then
+  echo "ERROR: --adopt cannot be used with --stage" >&2; exit 1
+fi
 if [ -n "$STAGE_ROOT" ]; then
   STAGE_ROOT="$(python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT")" || exit 1
 fi
@@ -69,7 +74,7 @@ if [ -z "$STAGE_ROOT" ] && [ "$FORCE" = false ]; then
   # Defer before the long checks; the deploy step repeats this under its lock.
   early_status=0
   python3 -I "$ENGINE" check-consumers --from "$ROOT" || early_status=$?
-  [ "$early_status" -ne 3 ] || exit 3
+  [ "$early_status" -ne 3 ] || { echo "install: active-task: -: deployment deferred" >&2; exit 1; }
 fi
 
 echo "=== Contract validation ==="
@@ -115,7 +120,7 @@ bash "$ROOT/scripts/measure-context.sh" check --root "$ROOT" || {
 }
 
 python3 -I "$ENGINE" check-source --from "$ROOT" || exit 1
-runner=("$BASH" -s -- "$ROOT" "$STAGE_ROOT" "$FORCE" "$save_fingerprint")
+runner=("$BASH" -s -- "$ROOT" "$STAGE_ROOT" "$FORCE" "$save_fingerprint" "$ADOPT")
 if [ -z "$STAGE_ROOT" ]; then
   runner=(python3 -EBs "$ROOT/scripts/delivery-session.py" --deployment-gate -- "${runner[@]}")
 fi
@@ -125,40 +130,38 @@ ROOT="$1"
 STAGE_ROOT="$2"
 FORCE="$3"
 save_fingerprint="$4"
-shift 4
+ADOPT="$5"
+shift 5
 if [ -n "$save_fingerprint" ]; then
   python3 -I "$ROOT/scripts/validation-record.py" save --from "$ROOT" --fingerprint "$save_fingerprint" || true
 fi
 ENGINE="$ROOT/scripts/deploy-skills.py"
-HOOK_INSTALL_RESULT='{"reason":"installer-unavailable","status":"unavailable"}'
 if [ -n "$STAGE_ROOT" ]; then
-  # Recheck the destination after preflight, before deployment can create anything.
   python3 -I "$ENGINE" stage-target --from "$ROOT" --stage "$STAGE_ROOT" >/dev/null || exit 1
-  stage_state="$(mktemp -d "$TMPDIR/orchestrail-stage.XXXXXX")" || exit 1
-  trap 'rm -rf -- "$stage_state"' EXIT
-  export HOME="$STAGE_ROOT" XDG_CONFIG_HOME="$stage_state/config" XDG_STATE_HOME="$stage_state/state"
+  python3 -I "$ROOT/scripts/install.py" stage-export --source "$ROOT" --stage "$STAGE_ROOT" || exit 1
+  export HOME="$STAGE_ROOT"
 else
-  if [ -f "$ROOT/scripts/install-hooks.sh" ]; then
-    HOOK_INSTALL_RESULT="$(bash "$ROOT/scripts/install-hooks.sh" install --from "$ROOT")" || \
-      HOOK_INSTALL_RESULT='{"reason":"installer-failed","status":"unavailable"}'
-  fi
   REPORTER="$ROOT/scripts/report-legacy-artifacts.sh"
   bash "$REPORTER" global || exit 1
   python3 -I "$ENGINE" list-projects | while IFS= read -r -d '' project; do
     bash "$REPORTER" project "$project" || exit 1
   done || exit 1
+  for declaration in "$ROOT"/harness/*/deploy.env; do
+    [ -f "$declaration" ] || continue
+    directory="${declaration%/*}"
+    set -- "$@" --harness "${directory##*/}"
+  done
+  if [ "$FORCE" = true ]; then set -- "$@" --force; fi
+  if [ "$ADOPT" = true ]; then set -- "$@" --adopt; fi
+  bash "$ROOT/scripts/install.sh" --from "$ROOT" "$@" || {
+    status=$?
+    echo "ERROR: installation stopped (exit $status); see the diagnostics above" >&2
+    exit "$status"
+  }
+  set --
+  if [ "$FORCE" = true ]; then set -- --force; fi
+  python3 -I "$ENGINE" project-pass --from "$ROOT" "$@" || exit 1
 fi
-
-if [ "$FORCE" = true ]; then
-  set -- --force
-fi
-status=0
-python3 -I "$ENGINE" deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT" "$@" || status=$?
-case "$status" in
-  0) ;;
-  3) exit 3 ;;
-  *) exit 1 ;;
-esac
 
 if [ -n "$STAGE_ROOT" ]; then
   echo "=== Staged harness outputs in $STAGE_ROOT ==="

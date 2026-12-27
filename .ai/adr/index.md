@@ -76,3 +76,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0064 | Reuse of a passed validation in sync | Accepted | 2026-12-25 | [0064-reuse-of-a-passed-validation.md](0064-reuse-of-a-passed-validation.md) |
 | 0065 | Qualify scoped Codex capabilities for the current runtime | Accepted | 2026-12-27 | [0065-runtime-requalification.md](0065-runtime-requalification.md) |
 | 0066 | Reproducible references and harness instructions | Accepted | 2026-12-27 | [0066-generated-docs.md](0066-generated-docs.md) |
+| 0069 | Recoverable installation and explicit project profiles | Accepted | 2026-12-27 | [0069-public-installation.md](0069-public-installation.md) |

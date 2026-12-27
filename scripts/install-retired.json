@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "targets": [
+    {
+      "file": "SKILL.md",
+      "name": "principle-infra-standards",
+      "sha256": [
+        "cd890c988fd8db348fc30b21bd767e5536cc093815212a559b0c126b960ae0c2"
+      ]
+    },
+    {
+      "file": "SKILL.md",
+      "name": "principle-python-standards",
+      "sha256": [
+        "43be10ddc204a11b5c80ae2d59e2d64e8aadf8ad07920740962a8b3e71a93132"
+      ]
+    }
+  ]
+}

@@ -21,10 +21,10 @@ integration, a separately invoked Finalization closes the task with safe cleanup
 is persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt
 best-effort telemetry to the central store that `/retro` reads, while dry-run emits none.
 
-Current inventory: 43 workflows, 92 rules, 4 principles, 19 shell and 148 Python files
+Current inventory: 43 workflows, 92 rules, 2 principles, 20 shell and 162 Python files
 (shell and Python counts are top-level files under `scripts/`). The rule count covers
 top-level contracts. `rules/reference/` adds 2 reference files. Including the nested
-audit runner gives 20 shell scripts. Automated consistency and smoke checks cover the layers.
+audit runner gives 21 shell scripts. Automated consistency and smoke checks cover the layers.
 
 ## Components
 
@@ -57,9 +57,9 @@ measures whole-file and exact-section instruction closures for each harness, com
 clean revision-bound measurements, and checks a migration obligation map against its
 baseline. Sync checks the source after its existing preflight and before provider writes.
 
-### Layer 2 — `principles/` (engineering standards, 4 files)
-`code-quality.md`, `python-standards.md`, `testing-standards.md`, `infra-standards.md`.
-Domain-quality rules for Python, FastAPI and GCP, deployed as `principle-*` skills.
+### Layer 2 — `principles/` (engineering standards, 2 files)
+The neutral core consists of `code-quality.md` and `testing-standards.md`, deployed
+as `principle-*` skills. Project-only stack standards live in `profiles/python-fastapi/`.
 `testing-standards` defines test style. `rules/contract-tdd.md` defines the test process.
 
 ### Layer 3 — `workflows/` (slash commands)
@@ -89,7 +89,7 @@ run the full Context Bootstrap when they are.
 ### Layer 4 — `templates/`
 `.ai/` skeleton (seeded into projects, never overwrites), `.ai-umbrella/` (multi-repo
 root), `AGENTS.md` (Codex, per project), `subtask-description.md` and `spec.md`
-(reference skeletons), `stacks/python-fastapi.md`.
+(reference skeletons).
 
 ### Harness adapters
 
@@ -113,7 +113,8 @@ their current bytes differ from the recorded digest.
 | `scripts/validate-task.sh` | applies the same contracts to one task directory's artifacts; run by `/discovery-finalize` and `/execution-finalize` |
 | `scripts/lint-instructions.py` | Standalone checker for instruction metadata, capability records, executable references and retired names. It validates canonical rule kinds and casefolded installed names, checks bootstrap headings and audited size exceptions, and checks `docs/name-map.json` against its usage table and declared harness reservations. It checks the canonical phase rule and shared capability extensions across declared harnesses. The frozen validator oracle pins the map digest for path-only changes. It also rejects unmarked snapshot patterns and malformed `[pinned @ <revision>]` or `[measured @ <revision>]` markers in the acceptance criteria of `templates/spec.md` and specifications numbered 036 or higher. |
 | `scripts/sync.sh` | Exports the physical `TMPDIR` from `scripts/physical-tmpdir.sh` (exit 1 when unusable), runs contract and finalization preflight, installs hooks, reports retired files, and delegates deployment. `--stage <directory>` renders the declared harness outputs in an isolated destination, with its stage state directory under that `TMPDIR`. |
-| `scripts/deploy-skills.py` | Plans and applies deployment under a lock. It validates targets and ownership, persists a recovery journal before atomic writes, advances the harness manifests, and refreshes registered project links. It defers global changes while a registered consumer is active, records working-tree HEAD, and reports former skill directories. |
+| `scripts/install.sh`, `scripts/install.py` | Public lifecycle and shared global writer. Validates the complete plan, guards user edits, stages verified backups, delegates hooks, and publishes ownership after durable target changes. |
+| `scripts/deploy-skills.py` | Supplies adapter and source discovery, legacy manifest validation, active consumers and a separately locked project pass. |
 | `scripts/report-legacy-artifacts.sh` | Reports legacy global and project objects with shell-quoted paths. It uses a non-dereferencing metadata check. |
 | `scripts/setup-new-project.sh` | Seeds and registers a project, detects umbrella context, reports legacy objects, and links skills into the directories declared by the adapters. |
 | `scripts/setup-umbrella.sh`, `scripts/setup-all-repos.sh` | multi-repo initialization |
@@ -154,9 +155,10 @@ Project setup is the sole writer of the physical-root registry at
 `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`. It atomically registers canonical
 roots under a dedicated lock. Deployment and the hook adapter read the registry. The
 deployment pass uses the registry to refresh owned skill links in eligible projects and
-preserves repository-owned knowledge tracking. Each manifest lives at
-`<config>/orchestrail/deploy/<harness>.json` and records ownership by digest. The deployment
-lock and recovery journal protect planning and application across all adapters.
+preserves repository-owned knowledge tracking. The ownership manifest at
+`<config>/orchestrail/install-manifest.json` records file digests and modes, directory
+identities and backup references. The installer takes the installation and deployment
+locks and recovers pending work before applying a new plan.
 
 ### Golden-run framework
 
