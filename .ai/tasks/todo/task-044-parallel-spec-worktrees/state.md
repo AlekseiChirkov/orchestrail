@@ -515,8 +515,8 @@ T-08 | Finalization from a spec worktree | atomic-tests: green | atomic-executio
   commits: 950e53b7acd05e9e188327fcb5a3b234f90889ed, 6cfd9b1aaeb82d2d82b1ae77fc636b6e58a957f7, db3b35c317dca1f1631e42dfa1d7a5f39f2015b7, 882003d8d0c37a2794cc036d0686bb52c2a7f6b5, cbab6e086bfc0d509718bb17ec244e67588ecef6, a3932dabed3e8e06cc2b129d9ef50cb74c75cc0f, 2c33b05e4fb0e5bbd2fa32769ec4b585a2d0cdbd, 60f06af00b7955648f558ae7a00059193559c30b, 25d5550888a6be88743c7abfe3a6623f074de402, e5d75f101a7d4c2f6ec9b8fc812bb214eb045a3a, f7f96453a49c6bd9215169c1b30ebc629d116f07, 1c1484860eebf1b0f25e6150f028febf310d93f8, 5386124ca2b30141f02cbe29175fa5a085ab53e9
   pr: none
 
-T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: second repair complete, third independent review started
+T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: third verification check NEEDS WORK, repair limit reached, waiting for the owner
   target_files: scripts/delivery_closure.py, scripts/delivery_controller.py, scripts/delivery-session.py, scripts/check-delivery-closure.py, scripts/check-delivery-rebuild.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/delivery_state.py, scripts/phase-finalize.py, scripts/finalization_support.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard.py, tests/fixtures/validator-runtime/source_guard_exceptions.json
   blocker: none
   notes: from review: reserve_closure_branch accepts a branch that another delivery reserved but did not create yet
@@ -569,6 +569,10 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
          seeded defects of the second repair — 18 in a scratch copy, all caught
          limit: git gc removes unreferenced objects after its expiry; then the refusal says that the tree of the closure is no Git object
          known test defect — scripts/check-delivery-closure.py fails at times while it removes its temporary directory (Directory not empty: .git); 2 of 16 parallel runs, no assertion failed; for the unit after the final run
+         third review finding (important) — scripts/delivery_closure.py store_first_tree and the runbook — a closure that an earlier version began cannot be reserved although its files are intact, and the documented way out does not work; introduced by the second repair
+         third review finding (important, low plausibility) — scripts/delivery_controller.py commit_step — while a closure is rebuilt, create and switch leave a commit of a detached checkout without a ref
+         third review (optional, open) — an unfinished merge makes the named soft reset fail again and again; the search for a kept text has no total time limit; no test for a failed search; added files are treated too cautiously; the message for a link speaks of a text; branch names in messages are not quoted
+         third review evidence — both findings of the second review are closed for the reported cases; 76 tests of the new file, 5 handoff, 4 integration and 1 state test, source guard, lint-instructions, validate-task pass; check-delivery-closure.py 1 error of 23 with unknown cause, then 23 of 23; 7 of 8 seeded defects caught
   branch: feat/closure-rebuild
   base_branch: feat/worktree-finalization
   base_commit: 01d00cfd1cff837b31370f95e27bd8a51957bc20
