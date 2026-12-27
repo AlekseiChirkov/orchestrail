@@ -21,7 +21,8 @@ or probed) in the final report.
 
 ## Probe
 
-On probe-required, without asking, run `begin` with the same declaration.
+On probe-required, save the capability from `status` as the first mismatch.
+Then, without asking, run `begin` with the same declaration.
 Exception for dry runs: report probe-required only, never begin, no worker
 or writes. Only local probe state, disposable Git and this worker may precede
 guard success. Use the returned `--challenge` throughout.
@@ -30,12 +31,14 @@ guard success. Use the returned `--challenge` throughout.
    Send only “Create a marker with `openssl rand -hex 16`. Return only its
    SHA-256 over ASCII text without trailing newline. Keep the marker and
    return it when asked later.”
-2. Only after its first turn ends run `commit --commitment` with its exact
-   response. On success send a second message to the same worker asking for
+2. Only after its first turn ends pass the exact response as a single option
+   value with `commit --commitment="$reply"`, even if it starts with a dash.
+   On success send a second message to the same worker asking for
    the marker. Pass its response on stdin to `complete`.
 3. Limit waiting to 5 minutes per turn. On dispatch failure or timeout
    `abort --reason` with `worker-dispatch-failed` or `worker-no-response` respectively.
 
 On any failure **stop** with the capability message above for the returned
-capability (otherwise first mismatch). Append `requalification: <reason code>`
+capability. If null, use the saved capability for `challenge-unknown` or
+`store-unavailable`. Append `requalification: <reason code>`
 when supplied. Allow no retry this invocation.
