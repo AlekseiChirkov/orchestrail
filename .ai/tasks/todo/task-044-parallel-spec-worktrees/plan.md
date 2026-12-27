@@ -13,10 +13,10 @@
 | T-07 | Worktree-scoped restack and composite records | Resolve the scoped store from the physical worktree path → Read scoped and unscoped records for the current worktree → Continue an existing unscoped record in place | T-06 | reviewed | @session-default |
 | T-08 | Finalization from a spec worktree | Record the checkout branch separately from the integration target → Pin the verified live tip and keep it while the base advances → Plan the home branch switch and fast-forward | T-07 | reviewed | @session-default |
 | T-09 | Closure on a moving base | Commit the first closure on the pinned tip → Store attempts with parent, tree and state → Restore specification-owned paths and render shared files on the live tip | T-08 | reviewed | @session-default |
-| T-10 | Worktree cleanup | Check every condition without writing → Copy and verify evidence and move scoped hook records → Remove the worktree without force | T-09 | done | @session-default |
-| T-11 | CodeGraph builds beside open sessions | Take the gate in shared mode for a build → Rely on the entry lock for one root → Ignore the borrowed descriptor setting | T-10 | not-started | @session-default |
-| T-12 | Deployment gate | Add the gate command that runs one child → Run every write step of synchronization below it → Report missing paths and gate child repositories | T-11 | not-started | @session-default |
-| T-13 | Workflows, rules and documentation | Add failing contract checks for the new wording → Provision and record the workspace at workflow entry → Record deltas instead of writing shared knowledge files in spec worktrees | T-12 | not-started | @session-default |
+| T-10 | Worktree cleanup | Check every condition without writing → Copy and verify evidence and move scoped hook records → Remove the worktree without force | T-09 | reviewed | @session-default |
+| T-11 | CodeGraph builds beside open sessions | Take the gate in shared mode for a build → Rely on the entry lock for one root → Ignore the borrowed descriptor setting | T-10 | reviewed | @session-default |
+| T-12 | Deployment gate | Add the gate command that runs one child → Run every write step of synchronization below it → Report missing paths and gate child repositories | T-11 | reviewed | @session-default |
+| T-13 | Workflows, rules and documentation | Add failing contract checks for the new wording → Provision and record the workspace at workflow entry → Record deltas instead of writing shared knowledge files in spec worktrees | T-12 | reviewed | @session-default |
 
 ## Execution Strategy
 Strictly sequential in the listed order on one stacked branch per subtask. Each unit starts from the reviewed tip of the previous one because most units change the session or controller modules.
