@@ -17,9 +17,12 @@ apply as textual rules only.
 ## Capability records
 
 always-on-path: $HOME/.codex/AGENTS.md
+runtime-requalification: supported
 
 For each scoped positive record, require the current session to match its
-runtime and limitations. Treat a mismatch or unverified scope as `unknown`.
+runtime and limitations. Treat a mismatch or unverified scope as `unknown`
+unless a stored or fresh qualification covers the runtime mismatch under
+`procedure-runtime-qualification`. Keep all other limitations.
 At dispatch, still check session tool availability and permission.
 
 name: sub-agents

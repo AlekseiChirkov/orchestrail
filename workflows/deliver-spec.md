@@ -22,6 +22,11 @@ Invocation: `/deliver-spec <spec-path> [--base <branch>]`
 
 ## Guard
 
+Before any spec edit, state creation, lease, project write or run-log record,
+apply the spec-run capability check. Only with `runtime-requalification: supported`
+in the deployed declaration, apply `procedure-runtime-qualification` here.
+Otherwise skip the helper and retain the ordinary declared-record check.
+
 Also accept `--in-place`. Apply the phase-control writer lease and `--provision` after read-only
 checks, before binding. Resolve absent input in its recorded checkout. Verify the live tip against
 `refs/remotes/origin/<base>`, independently of the local branch. Draft and development resume
