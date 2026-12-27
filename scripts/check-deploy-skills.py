@@ -211,6 +211,23 @@ class PlannerFixture:
         self.write(self.source / "workflows/current.md", SKILL_BYTES)
         self.make_harness("alpha")
         self.make_harness("omega")
+        # Exercise recovery of pre-migration homes in a private process.
+        # No compatibility command is installed in the distribution.
+        self.legacy = root / "legacy-transaction.py"
+        self.legacy.write_text(f"""import os, runpy, sys
+from pathlib import Path
+assert Path(os.environ['HOME']) == Path({str(self.home)!r})
+engine = runpy.run_path({str(ENGINE)!r})
+assert sys.argv[1:3] == ['deploy', '--from'] and sys.argv[4] == '--hook-result'
+try:
+    sys.exit(engine['_deploy'](Path(sys.argv[3]).resolve(), sys.argv[5], force='--force' in sys.argv[6:]))
+except engine['_DeploymentError'] as error:
+    print(error, file=sys.stderr)
+    sys.exit(error.exit_status)
+except OSError as error:
+    print(f'ERROR io-error: {{error}}', file=sys.stderr)
+    sys.exit(1)
+""")
 
     def make_harness(self, name: str) -> None:
         adapter = self.source / "harness" / name
@@ -648,7 +665,7 @@ os.replace = replace_then_interrupt
 runpy.run_path(sys.argv[0], run_name="__main__")
 """, str(interrupt_after))
         return subprocess.run(
-            [sys.executable, "-I", *launcher, str(ENGINE), "deploy", "--from", str(fixture.source),
+            [sys.executable, "-I", *launcher, str(fixture.legacy), "deploy", "--from", str(fixture.source),
              "--hook-result", HOOK_RESULT],
             cwd=fixture.root,
             env=fixture.environment,
@@ -1237,7 +1254,7 @@ class RegisteredProjectTests(unittest.TestCase):
 
     def command(self, *arguments: str, launcher: tuple[str, ...] = ()) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
-            [sys.executable, "-I", *launcher, str(ENGINE), *arguments],
+            [sys.executable, "-I", *launcher, str(self.fixture.legacy if arguments[0] == "deploy" else ENGINE), *arguments],
             cwd=self.fixture.root,
             env=self.fixture.environment,
             capture_output=True,
@@ -1717,7 +1734,7 @@ sys.addaudithook(deny_state_read)
 runpy.run_path(sys.argv[0], run_name='__main__')
 """, str(unreadable)]
         return subprocess.run(
-            [sys.executable, "-I", *launcher, str(ENGINE), "deploy", "--from",
+            [sys.executable, "-I", *launcher, str(self.fixture.legacy), "deploy", "--from",
              str(self.fixture.source), "--hook-result", HOOK_RESULT, *arguments],
             cwd=self.fixture.root,
             env=self.fixture.environment,
@@ -2036,7 +2053,7 @@ printf '%s\n' "$revision"
 
     def deploy(self, fixture: PlannerFixture) -> subprocess.CompletedProcess[str]:
         result = subprocess.run(
-            [sys.executable, "-I", str(ENGINE), "deploy", "--from", str(fixture.source),
+            [sys.executable, "-I", str(fixture.legacy), "deploy", "--from", str(fixture.source),
              "--hook-result", HOOK_RESULT],
             cwd=fixture.root,
             env=fixture.environment,
@@ -2134,7 +2151,7 @@ class DeploymentLeftoverTests(unittest.TestCase):
 
     def deploy(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, "-I", str(ENGINE), "deploy", "--from", str(self.fixture.source),
+            [sys.executable, "-I", str(self.fixture.legacy), "deploy", "--from", str(self.fixture.source),
              "--hook-result", HOOK_RESULT],
             cwd=self.fixture.root,
             env=self.fixture.environment,
@@ -2324,7 +2341,7 @@ class DeploymentEntrypointTests(GATE_FIXTURE["DeploymentGateCases"], unittest.Te
         "codex": (".codex/skills", ".codex/AGENTS.md"),
         "demo": ("demo/commands", "demo/config/instructions.md"),
     }
-    installed_hook = b'{"status":"installed","events":["PreToolUse"]}'
+    installed_hook = b'{"status":"installed"}'
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory(prefix="entrypoint's fixture ")
@@ -2352,6 +2369,8 @@ class DeploymentEntrypointTests(GATE_FIXTURE["DeploymentGateCases"], unittest.Te
         self.executable("git", b"#!/bin/bash\nexit 128\n")
         (self.bin / "python3").symlink_to(sys.executable)
         for script in (ENGINE, ENGINE.with_name("retired-workflows.txt"), REPORTER,
+                       ENGINE.with_name("install.sh"), ENGINE.with_name("install-retired.json"),
+                       *sorted(ENGINE.parent.glob("install*.py")),
                        SOURCE / "scripts/setup-new-project.sh",
                        SOURCE / "scripts/measure-context.sh", SOURCE / "scripts/measure-context.py"):
             self.write(self.source / "scripts" / script.name, script.read_bytes())
@@ -2412,14 +2431,19 @@ class DeploymentEntrypointTests(GATE_FIXTURE["DeploymentGateCases"], unittest.Te
         path.chmod(0o755)
 
     def installer(self, *, exit_status: int) -> None:
+        plan = dict(status="planned", operation="install", token=None,
+                    settings_path=str(self.home / ".claude/settings.json"),
+                    receipt_path=str(self.config / "orchestrail/hooks-installed.json"),
+                    settings_sha256_before=None, settings_sha256_after=None,
+                    receipt_sha256_before=None, receipt_sha256_after=None,
+                    result=json.loads(self.installed_hook))
         self.write(self.source / "scripts/install-hooks.sh", (
-            b"#!/bin/bash\n"
-            b'[[ "$#" -eq 3 && "$1" == install && "$2" == --from && '
-            b'"$3" == "${BASH_SOURCE[0]%/scripts/install-hooks.sh}" ]] || exit 2\n'
-            b'printf "%s\\n" installer >> "$FIXTURE_CALLS"\n'
-            b"printf '%s\\n' '" + self.installed_hook + b"'\n"
-            + f"exit {exit_status}\n".encode()
-        ))
+            "#!/bin/bash\n"
+            '[[ "$#" -eq 4 && "$1" == plan && "$2" == install && "$3" == --from && '
+            '"$4" == "${BASH_SOURCE[0]%/scripts/install-hooks.sh}" ]] || exit 2\n'
+            'if ! grep -qx installer "$FIXTURE_CALLS"; then echo installer >> "$FIXTURE_CALLS"; fi\n'
+            f"echo {shlex.quote(json.dumps(plan))}\nexit {exit_status}\n"
+        ).encode())
 
     def python_310(self) -> None:
         (self.bin / "python3").unlink()
@@ -2455,7 +2479,8 @@ esac
             capture_output=True,
             encoding="utf-8",
             check=False,
-            timeout=20,
+            # Live sync fsyncs a journal entry for each file across all three adapters.
+            timeout=45 if script == "sync.sh" and not any(arg.startswith("--stage") for arg in arguments) else 20,
         )
 
     def sync(self, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -2934,7 +2959,7 @@ esac
         protected = self.home, self.config, self.state, project
         before = self.snapshot(*protected)
 
-        self.assertEqual(self.recorded_calls(status=3), [])
+        self.assertEqual(self.recorded_calls(status=1), [])
 
         self.assertIn(f"deferred: active consumers\nactive {project} {task}\n", self.last_output)
         self.assertNotIn("=== Contract validation ===", self.last_output)
@@ -2947,7 +2972,7 @@ esac
         self.write(self.source / "rules/tdd.md",
                    (self.source / "rules/tdd.md").read_bytes() + b"Changed.\n")
         self.assertEqual(self.recorded_calls("--stage", str(self.root / "stage")), self.full_run[:-1])
-        self.assertEqual(self.recorded_calls(status=3), [])
+        self.assertEqual(self.recorded_calls(status=1), [])
         self.assertEqual(self.recorded_calls("--force"), self.full_run)
 
     def test_early_consumer_check_accepts_the_recorded_hook_fallback(self) -> None:
@@ -2965,9 +2990,9 @@ esac
         self.write(validator, validator.read_bytes()
                    + f"printf %s {shlex.quote(state)} > {shlex.quote(str(task / 'state.md'))}\n".encode())
 
-        self.assertEqual(self.recorded_calls(status=3), self.full_run)
+        self.assertEqual(self.recorded_calls(status=1), self.full_run)
 
-        self.assertIn(f"active {project} {task}\n", self.last_output)
+        self.assertIn(f"install: active-task: {project}: {task}", self.last_output)
         self.assertFalse((self.home / "demo/commands/discovery").exists())
 
     def test_reuse_skips_only_the_validator_for_the_recorded_source(self) -> None:
@@ -3111,8 +3136,8 @@ esac
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     result = self.sync()
 
-                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                    self.assertIn("ERROR adapter-conflict:", result.stderr)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("install: deploy-config-invalid: -: ERROR adapter-conflict:", result.stderr)
                     self.assertNotRegex(result.stdout, r"(?m)^(?:create|adopt|replace|remove) ")
                     self.assertFalse((config / "orchestrail/deploy").exists())
                     self.assertTrue(os.path.samestat(lock_path.lstat(), os.fstat(lock.fileno())))
