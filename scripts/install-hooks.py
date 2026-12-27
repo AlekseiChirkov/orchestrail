@@ -677,8 +677,7 @@ def plan_token(plan: dict, source: str) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def predict_update(installation: Installation, plan: dict) -> None:
-    snapshot = load_snapshot(installation)
+def predict_update(installation: Installation, plan: dict, snapshot: Snapshot) -> Snapshot:
     prepared = snapshot.receipt is not None and snapshot.receipt['state'] == 'prepared'
     if prepared:
         current = image(snapshot.settings_data)
@@ -693,10 +692,15 @@ def predict_update(installation: Installation, plan: dict) -> None:
                                     if update or prepared else plan['receipt_sha256_before'])
     if update or prepared:
         plan['token'] = plan_token(plan, installation.source)
+    if not update:
+        return snapshot
+    settings = decode(update.settings_data, 'invalid-settings') if update.settings_data is not None else {}
+    return Snapshot(update.settings_data, cast(JsonObject, settings), update.receipt)
 
 
-def predict(installation: Installation) -> dict:
+def prediction(installation: Installation, snapshot: Snapshot | None = None) -> tuple[dict, Snapshot | None]:
     operation = installation.operation
+    after = None
     plan = dict(status='planned', operation=operation, token=None,
                 settings_path=str(installation.settings_path), receipt_path=str(installation.receipt_path),
                 result={'status':'installed' if operation == 'install' else 'uninstalled'})
@@ -704,21 +708,29 @@ def predict(installation: Installation) -> dict:
         plan[name + '_sha256_before'] = None
     try:
         check_paths(installation)
-        for name in ('settings', 'receipt'):
-            plan[name + '_sha256_before'] = image(read_bytes(Path(plan[name + '_path'])))['sha256']
+        if snapshot is None:
+            for name in ('settings', 'receipt'):
+                plan[name + '_sha256_before'] = image(read_bytes(Path(plan[name + '_path'])))['sha256']
+        else:
+            plan['settings_sha256_before'] = image(snapshot.settings_data)['sha256']
+            plan['receipt_sha256_before'] = image(receipt_bytes(snapshot.receipt))['sha256']
         if operation == 'install':
             import shutil
             require(all(shutil.which(name) for name in ('jq', 'flock')), 'missing-dependency')
-        predict_update(installation, plan)
+        after = predict_update(installation, plan, snapshot or load_snapshot(installation))
     except (Unavailable, OSError, ValueError, TypeError, KeyError, RecursionError, RuntimeError) as error:
         reason = str(error) if isinstance(error, Unavailable) else 'installer-io-or-data-error'
         plan['result'] = {'status':'unavailable', 'reason':reason}
         for name in ('settings', 'receipt'):
             plan[name + '_sha256_after'] = plan[name + '_sha256_before']
-    return plan
+    return plan, after
 
 
-def finish_prepared(installation: Installation, plan: dict) -> None:
+def predict(installation: Installation, snapshot: Snapshot | None = None) -> dict:
+    return prediction(installation, snapshot)[0]
+
+
+def finish_prepared(installation: Installation, plan: dict, *, project: bool = False) -> None:
     snapshot = load_snapshot(installation)
     receipt = snapshot.receipt
     require(receipt is not None and receipt['state'] == 'prepared'
@@ -727,23 +739,42 @@ def finish_prepared(installation: Installation, plan: dict) -> None:
             and image(receipt_bytes(receipt['next']))['sha256'] == plan['receipt_sha256_after']
             and image(receipt_bytes(receipt['previous']))['sha256'] == plan['receipt_sha256_before'])
     if equal(image(snapshot.settings_data), receipt['after']):
-        replace_receipt(installation.receipt_path, receipt['next'])
+        if not project:
+            replace_receipt(installation.receipt_path, receipt['next'])
     else:
         require(equal(image(snapshot.settings_data), receipt['before']))
         original = Snapshot(snapshot.settings_data, snapshot.settings, receipt['previous'])
         update = plan_update(installation, original)
         require(update is not None and equal(build_prepared_receipt(update), receipt))
-        commit_update(installation, update)
+        if not project:
+            commit_update(installation, update)
 
 
-def apply_plan(installation: Installation, plan: dict) -> str:
+def checked_plan(installation: Installation, plan: dict) -> tuple[dict, Snapshot]:
     check_paths(installation)
     require(plan['operation'] == installation.operation and
             plan['settings_path'] == str(installation.settings_path) and
             plan['receipt_path'] == str(installation.receipt_path) and
             plan['token'] == plan_token(plan, installation.source))
-    current = predict(installation)
+    current, after = prediction(installation)
     require(current['result'] == plan['result'] and current['result']['status'] != 'unavailable')
+    require(after is not None)
+    return current, cast(Snapshot, after)
+
+
+def project_plan(request: Installation, plan: dict) -> dict:
+    prior = Installation(plan['operation'], request.source, request.settings_path, request.receipt_path)
+    current, projected = checked_plan(prior, plan)
+    if all(current[key + '_sha256_before'] == plan[key + '_sha256_after'] for key in ('settings', 'receipt')):
+        return predict(request)
+    if current != plan:
+        finish_prepared(prior, plan, project=True)
+    require(all(current[key + '_sha256_after'] == plan[key + '_sha256_after'] for key in ('settings', 'receipt')))
+    return predict(request, projected)
+
+
+def apply_plan(installation: Installation, plan: dict) -> str:
+    current, _ = checked_plan(installation, plan)
     if all(current[key + '_sha256_before'] == plan[key + '_sha256_after'] for key in ('settings', 'receipt')):
         return 'already-applied'
     if current != plan:
@@ -782,6 +813,10 @@ def main() -> None:
         settings = home.absolute() / '.claude/settings.json'
         receipt = config / 'orchestrail/hooks-installed.json'
         installation = Installation(operation, str(Path(source).resolve()), settings, receipt)
+        if mode == 'project-plan':
+            prior = json.load(sys.stdin, object_pairs_hook=pairs_unique, parse_constant=reject_constant)
+            print(json.dumps(project_plan(installation, prior), sort_keys=True, separators=(',', ':')))
+            return
         if mode == 'plan':
             print(json.dumps(predict(installation), sort_keys=True, separators=(',', ':')))
             return

@@ -98,6 +98,27 @@ class Lifecycle(unittest.TestCase):
             self.assertTrue((self.home / '.claude/settings.json').exists())
         self.assertFalse(self.journal.exists())
 
+    def test_preview_reinstall_projects_pending_hook_removal(self):
+        # The hook planner only probes these executables for availability.
+        tools = self.base / 'tools'
+        tools.mkdir()
+        for name in ('jq', 'flock'):
+            (tools / name).symlink_to(sys.executable)
+        self.env['PATH'] = str(tools) + os.pathsep + self.env['PATH']
+        flags = ('--harness', 'claude')
+        self.invoke(*flags)
+        self.invoke('--uninstall', fault='before-mark:1', status=4)
+        settings = self.home / '.claude/settings.json'
+        receipt = self.config / 'hooks-installed.json'
+        before = [path.read_bytes() for path in (self.journal, settings, receipt)]
+        preview = json.loads(self.invoke(*flags, '--dry-run').stdout)
+        self.assertEqual(before, [path.read_bytes() for path in (self.journal, settings, receipt)])
+        self.assertIn('hooks-uninstall', [row['action'] for row in preview['recovery']['steps']])
+        self.invoke('--uninstall')
+        recovered = json.loads(self.invoke(*flags, '--dry-run').stdout)
+        self.assertTrue(recovered['delegated'][0]['token'])
+        self.assertEqual(preview['delegated'], recovered['delegated'])
+
     def test_profile(self):
         project = self.base / 'project'
         project.mkdir()

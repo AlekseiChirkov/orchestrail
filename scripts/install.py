@@ -54,6 +54,7 @@ class Installer(Transaction):
         self.locks = [self.config / 'install.lock', self.config / 'deploy.lock']
         self.settings = self.home / '.claude/settings.json'
         self.receipt = self.config / 'hooks-installed.json'
+        self.projected_hooks = None
         self.post_dirs, self.legacy, self.hook_steps = [], [], []
         self.entries, self.claims, self.roots = {}, {}, {}
         self.retired = []
@@ -199,8 +200,8 @@ class Installer(Transaction):
 
     def hook_plan(self, name, operation):
         launcher = self.source / 'scripts/install-hooks.sh'
-        plan = None
-        if launcher.exists():
+        plan = self.projected_hooks
+        if plan is None and launcher.exists():
             command = ['bash', launcher, 'plan', operation]
             if operation == 'install':
                 command += ['--from', self.source]
@@ -740,7 +741,15 @@ class Installer(Transaction):
                 step = hook_step(plan)
                 self.plan['recovery']['steps'].append(dict(path=step['path'], action=step['action'],
                                                             current=step['previous'], after=step['next'], conflict=None))
-                if not project:
+                if project:
+                    result = subprocess.run([sys.executable, '-I', self.source / 'scripts/install-hooks.py',
+                                             'project-plan', self.args.operation, self.source],
+                                            input=encode(plan), capture_output=True)
+                    projection = {} if result.returncode else decode(result.stdout)
+                    if projection.get('status') != 'planned':
+                        raise Failure('target-changed', self.receipt, str(self.journal_path), 4)
+                    self.projected_hooks = projection
+                else:
                     self.hooks(plan)
             if not project and journal['phase'] != 'committing':
                 journal['phase'] = 'committing'
