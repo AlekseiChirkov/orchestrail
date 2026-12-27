@@ -41206,6 +41206,28 @@
       "approved_by": "owner",
       "approved_on": "2026-12-27",
       "approval_reference": "docs/analysis/2026-12-27-standalone-suite-skips.md"
+    },
+    {
+      "unit": "scoped-verification",
+      "identity": "scripts/check-scoped-verification.py::CheckRunTests.test_unmerged_unreadable_and_non_utf8_paths_are_unknown",
+      "kind": "skipped",
+      "replacements": [],
+      "reason": "The file system rejects non-UTF-8 names",
+      "evidence": "scripts/check-scoped-verification.py",
+      "approved_by": "owner",
+      "approved_on": "2026-12-27",
+      "approval_reference": "docs/analysis/2026-12-27-standalone-suite-skips.md"
+    },
+    {
+      "unit": "scoped-verification",
+      "identity": "scripts/check-scoped-verification.py::ReceiptBoundaryTests.test_unreadable_shell_is_unknown_input_even_when_it_executes",
+      "kind": "skipped",
+      "replacements": [],
+      "reason": "The host cannot execute a file without read permission",
+      "evidence": "scripts/check-scoped-verification.py",
+      "approved_by": "owner",
+      "approved_on": "2026-12-27",
+      "approval_reference": "docs/analysis/2026-12-27-standalone-suite-skips.md"
     }
   ]
 }

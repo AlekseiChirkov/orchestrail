@@ -96,3 +96,10 @@ The owner approved exactly these 92 cases on 2026-12-27 only after a demonstrate
 | `scripts/check-run-tests.py::ValidatorJobCountTest.test_the_default_job_count_follows_the_usable_cpus_up_to_four` | CPU affinity unavailable (sched_getaffinity) |
 | `scripts/check-run-tests.py::ValidatorJobCountTest.test_the_default_job_count_follows_the_cgroup_cpu_quota` | CPU affinity unavailable (sched_getaffinity) |
 | `scripts/check-run-tests.py::ValidatorJobCountTest.test_the_default_job_count_follows_a_live_cgroup_cpu_quota` | CPU affinity unavailable (sched_getaffinity) |
+
+## Earlier host probes
+
+On 2026-12-27 the owner separately approved two conditional markers from e6187e87, each restricted to actual probe failure.
+
+- `scripts/check-scoped-verification.py::CheckRunTests.test_unmerged_unreadable_and_non_utf8_paths_are_unknown` — The file system rejects non-UTF-8 names.
+- `scripts/check-scoped-verification.py::ReceiptBoundaryTests.test_unreadable_shell_is_unknown_input_even_when_it_executes` — The host cannot execute a file without read permission.

@@ -9,6 +9,8 @@ isolated home and Git configuration and never write to the source checkout.
 from __future__ import annotations
 
 import ast
+import errno
+import runpy
 import hashlib
 import json
 import os
@@ -28,13 +30,18 @@ tempfile.tempdir = None
 SOURCE = Path(__file__).resolve().parents[1]
 
 
+REAL_BASH = runpy.run_path(str(SOURCE / "scripts/fixture_interpreters.py"))["BASH"]
+
+
 def host_accepts_non_utf8_names() -> bool:
     """Whether the host file system can create a file whose name is not valid UTF-8."""
     with tempfile.TemporaryDirectory(prefix="host-probe-") as directory:
         try:
             with open(os.fsencode(directory) + b"/raw-\xff", "wb"):
                 pass
-        except OSError:
+        except OSError as error:
+            if error.errno != errno.EILSEQ:
+                raise
             return False
     return True
 
@@ -43,16 +50,18 @@ def host_runs_unreadable_executables() -> bool:
     """Whether the host runs a copied shell that has execute permission but no read permission."""
     import shutil
 
-    shell = shutil.which("bash", path=os.defpath if not os.environ.get("PATH") else os.environ["PATH"])
-    if shell is None:
-        return True
+    shell = REAL_BASH
+    env = dict(os.environ, DYLD_LIBRARY_PATH=str(Path(shell).parent.parent / "lib"))
     with tempfile.TemporaryDirectory(prefix="host-probe-") as directory:
         copy = Path(directory) / "bash"
         shutil.copyfile(shell, copy)
+        copy.chmod(0o700)
+        # A missing interpreter dependency or broken copy is a fixture error.
+        subprocess.run([str(copy), "-c", "true"], env=env, capture_output=True, check=True, timeout=20)
         copy.chmod(0o111)
         try:
-            return subprocess.run([str(copy), "-c", "true"], capture_output=True, timeout=20).returncode == 0
-        except (OSError, subprocess.SubprocessError):
+            return subprocess.run([str(copy), "-c", "true"], env=env, capture_output=True, timeout=20).returncode == 0
+        except PermissionError:
             return False
 HELPER = SOURCE / "scripts/scoped-verification.py"
 TASK = Path(".ai/tasks/todo/task-01-demo")
@@ -1759,8 +1768,9 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
         self.command("printf x >> cache/launches")
         search = self.env.get("PATH", os.defpath)
-        source_shell = shutil.which("bash", path=search)
-        self.assertIsNotNone(source_shell)
+        source_shell = REAL_BASH
+        self.env["DYLD_LIBRARY_PATH"] = str(Path(source_shell).parent.parent / "lib")
+        self.assertTrue(os.access(source_shell, os.X_OK))
         executable = self.repo / "cache/bash"
         shutil.copyfile(source_shell, executable)
         executable.chmod(0o111)
