@@ -1,0 +1,71 @@
+.ai/adr/0067-parallel-task-execution.md
+  s_65cbc7822b0ec3::t_0677897187d1db 1-54
+.gitignore
+  s_65cbc7822b0ec3::t_100c05f5aa6ca1 29-35
+docs/PARALLEL-EXECUTION.md
+  s_65cbc7822b0ec3::t_6c4688e9c27e9b 1-70
+rules/contract-git-branches.md
+  s_65cbc7822b0ec3::t_ff903da5a07402 85-86
+rules/contract-git-enforcement.md
+  s_65cbc7822b0ec3::t_83bc4eef23f8d0 74-75
+rules/contract-orchestration.md
+  s_65cbc7822b0ec3::t_8359674b241a04 12-14
+rules/contract-parallel-integration.md
+  s_65cbc7822b0ec3::t_fccddbf54095b5 1-96
+rules/contract-parallel-plan.md
+  s_65cbc7822b0ec3::t_e81b9cddaf55b4 1-61
+rules/contract-parallel-recovery.md
+  s_65cbc7822b0ec3::t_0a1486f89ffeba 1-109
+rules/contract-parallel.md
+  s_65cbc7822b0ec3::t_2270e00ad33570 1-53
+rules/contract-phase-control.md
+  s_65cbc7822b0ec3::t_be28cf2a17d46d 57-58
+rules/contract-state-progress.md
+  s_65cbc7822b0ec3::t_820c034f47e627 74-75
+rules/contract-tdd.md
+  s_65cbc7822b0ec3::t_fae9560b3fa88e 39-40
+rules/procedure-parallel-execution.md
+  s_65cbc7822b0ec3::t_a3e94c1837e7b8 1-101
+scripts/check-parallel-execution.py
+  s_65cbc7822b0ec3::t_15e698bb02308f 2,9-12,15-16,18,21,26-44,47-56,59-72,77-83,85-86,89-90,93-108,111-137,139-140,143-172,175-178,180-187,189-203,206-253,256-266,269-290,292,296-297,299-337,339-347,349,351,353-367,370-377,379-388,390,393-541,549-561,564-566,568-570,572-573,575-579,581-605,608-634,636-674,676-711
+scripts/check-repo-set.py
+  s_65cbc7822b0ec3::t_eb4aa7272c244d 635
+scripts/parallel_evidence.py
+  s_65cbc7822b0ec3::t_e9fb41eb0dc7ad 1-733
+scripts/parallel_journal.py
+  s_65cbc7822b0ec3::t_28481c685c61f1 1-430
+scripts/repo-set.py
+  s_65cbc7822b0ec3::t_5a603e353faa0d 674-675
+scripts/setup-new-project.sh
+  s_65cbc7822b0ec3::t_18ce4c4108af4f 184-187
+workflows/discovery-decompose.md
+  s_65cbc7822b0ec3::t_f2cbc65eca2ff3 8,175-177
+workflows/discovery-finalize.md
+  s_65cbc7822b0ec3::t_0c69812f3e8cbf 8,131-133
+workflows/execution-execute.md
+  s_65cbc7822b0ec3::t_4e08b709fe00fd 8,20,31-34,50-56
+workflows/execution.md
+  s_65cbc7822b0ec3::t_309b7e15458100 8,48,106-109,134
+workflows/finalization.md
+  s_65cbc7822b0ec3::t_2723951294058f 8,54-58
+workflows/restack.md
+  s_65cbc7822b0ec3::t_146b2cfd1004dc 8,33-38
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_93309b61f1f51e 8,59,81-84,513-520,1355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f19fb73a7aacdd96d88a77b0ad3bf1b265a7bd53",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
