@@ -587,8 +587,8 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
   commits: fc16cf7506c49ab8cb3088456e64e43773f44809, da9e06209243484b978b268c703d5f7c66adf68c, 286ff33c10c30cb3fdfadc6c587944c8a5b44ddf, 217d9042efa578bd2099b0bae152f74d3d87bcdb, 2c4f3d38cabed1f19621bb2b89ea90aa03e17824, a8f3dd77f6e07cb70e9277868663d6577b9f5ab7, 344656131a7ec229ddbf3f7197113c638c0bfc94, abe0a9272ad2c7a346a038f4d2e1b3b1f387087f, 905a1a4350d138d57bb0d611cf2975ca683cdf8f, 1ef8139a51093f006ed9d4f971f53b33c6b008d4, 028dbb3d087b4e3a107920ab53ab6eb5c38aab14, 1e4802f7da63e18958edddd03ea39cc388847d72, 20faf2430e5b737737c34aa78d26a73dd9d1d6d1, f9ab5c09d99570fa2577359cec1e3e0c41effaba, 0a75d021aec5926f7df352cfa481ad97a994fc87, e8cd984dbd45d3591685b8fe673e30c05625630e, 5c78bb265754df45516b201f9dbbf19cd8fe47fe
   pr: none
 
-T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: isolated cleanup repairs on fix/worktree-lifecycle, pending integrated validation
+T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: independent review passed for five cleanup regressions at aa3708d7; combined suite deferred
   review: previous closure authorized a fresh worktree, archive damage and late hook files escaped the final check
   repair: exclude earlier delivery keys, retain ambiguous legacy worktrees, check archived bytes and record inventory
   evidence: five focused regressions failed on their respective pre-fix revisions and passed after repair
@@ -622,10 +622,10 @@ T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | ato
          added by the author — MERGE_AUTOSTASH of the worktree counts as a tip
          limits: disposable directories are not examined; without a HEAD log, abandoned detached commits are not seen; a filter comparison runs the configured command; line endings without a filter are not compared; work between the last check and the removal by Git is lost
          for the final run — check-inventory-amendment.py also exceeds 30 seconds alone at a load of about 36, on the earlier commit too; repeat it on a quiet host
-  branch: feat/worktree-cleanup
+  branch: fix/worktree-lifecycle
   base_branch: feat/closure-rebuild
   base_commit: e31fe0d778e63c3114acc82a469121e244f26f95
-  commits: 143c2b321f504f9a7781f5d74e5a62d0c564df4c, dc0ebc20216c9342a69653c5dd1b6e54268c0e62, f7835836872d988c2cba082e10b5e3904b137883, ca1c8e5a3430b75a333529bdb8589dabd03fe488, 683ade36478d5e12da6dedf8ceb47d500c190f63, d8ef5a0eb9806a6c69319e6e65c763df3c6f1032, f86287894a5c50ef15813603b5f9bbb10c969c6e
+  commits: 143c2b321f504f9a7781f5d74e5a62d0c564df4c, dc0ebc20216c9342a69653c5dd1b6e54268c0e62, f7835836872d988c2cba082e10b5e3904b137883, ca1c8e5a3430b75a333529bdb8589dabd03fe488, 683ade36478d5e12da6dedf8ceb47d500c190f63, d8ef5a0eb9806a6c69319e6e65c763df3c6f1032, f86287894a5c50ef15813603b5f9bbb10c969c6e, feac58ed3177a401ba25ee5011c646646414a103, 2c4ddba8d87b27132948ada6f76b373f96230472, 6b3a7a854ed98efcf407d180f85a335ba4cb9e76, 3aaf0d79c718d6e0d2938a271d34043ea061b8bf, 02f59c55eb3c56ecafd5ee5d8d9b3bc1422d6a3f, aa3708d7029625d3c6c506a2e8d7a73283ad439d
   pr: none
 
 T-11 | CodeGraph builds beside open sessions | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
