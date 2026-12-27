@@ -1,0 +1,69 @@
+.ai/adr/0069-public-installation.md
+  s_65cbc7822b0ec3::t_04a27c852a1399 1-55
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_27ba0d812c142c 79
+.ai/context/environment.md
+  s_65cbc7822b0ec3::t_2ba65fd3f9b4b7 39-47
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_3d47f8b32f3114 355-367,451-457,465-471
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_2749ee65d4bd0a 24,27,60-62,92,116-117,158-161
+.ai/principles/coding.md
+  s_65cbc7822b0ec3::t_4a0fd91b47d980 120
+.ai/principles/domain.md
+  s_65cbc7822b0ec3::t_16bcf8ac861d46 32-33,146
+principles/code-quality.md
+  s_65cbc7822b0ec3::t_fda03d2e54f9bc 26,28,45,48-49,65,82,89,96,101-103,112-116,119,129-131
+principles/testing-standards.md
+  s_65cbc7822b0ec3::t_85178edb38be66 13-16,63-65,92-97,108-112,121-124,146-151
+profiles/python-fastapi/always-on-fragment.md
+  s_65cbc7822b0ec3::t_be7c5f71e115d7 1-6
+profiles/python-fastapi/principles/code-examples.md
+  s_65cbc7822b0ec3::t_5e81cc49c85ae3 1-204
+profiles/python-fastapi/profile.json
+  s_65cbc7822b0ec3::t_b21790d1ea7ea2 1-23
+scripts/README.md
+  s_65cbc7822b0ec3::t_7ca418c08fd2fc 12-16,19,25,589-598
+scripts/check-install.py
+  s_65cbc7822b0ec3::t_4c21ee07ec631f 1-267
+scripts/deploy-skills.py
+  s_65cbc7822b0ec3::t_da9781c9b4613d 560-561,585,589-627,1592-1594,1612-1615,1632-1635
+scripts/install-hooks.py
+  s_65cbc7822b0ec3::t_9d4bc8272cbe9d 651-774,776-777,784-790
+scripts/install-hooks.sh
+  s_65cbc7822b0ec3::t_5f849f887aa6a8 3,8,13-14,37-40
+scripts/install-retired.json
+  s_65cbc7822b0ec3::t_54dcdc554e9a53 1-19
+scripts/install.py
+  s_65cbc7822b0ec3::t_4ba4c4437e3e20 1-881
+scripts/install.sh
+  s_65cbc7822b0ec3::t_477b1f6ac025ff 1-36
+scripts/install_io.py
+  s_65cbc7822b0ec3::t_b57133c017496f 1-253
+scripts/install_profiles.py
+  s_65cbc7822b0ec3::t_5960ceeb5e6c97 1-268
+scripts/install_transactions.py
+  s_65cbc7822b0ec3::t_1cbf10dd0c9393 1-342
+scripts/setup-new-project.sh
+  s_65cbc7822b0ec3::t_095233550d19b1 4-5,16-34,152-155
+scripts/sync.sh
+  s_65cbc7822b0ec3::t_b044c15d465c86 12,33,39,66-68,77,123,133-134,141-142,149-163
+templates/AGENTS.md
+  s_65cbc7822b0ec3::t_4d4713ac7fed36 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "313832dad17b6987a35b82c027a01c6d268f2d72",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
