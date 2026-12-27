@@ -1,0 +1,23 @@
+docs/analysis/2026-12-27-standalone-suite-skips.md
+  s_65cbc7822b0ec3::t_36946aebea8c89 99-105
+scripts/check-scoped-verification.py
+  s_65cbc7822b0ec3::t_71c84997f02e1f 12-13,33-35,42-44,53-54,58-60,63-64,1771-1773
+scripts/test-coverage-baseline.json
+  s_65cbc7822b0ec3::t_f250b3923c8042 41209-41230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c002c9e89b92ff66810f87d34be578b34bd74ea",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
