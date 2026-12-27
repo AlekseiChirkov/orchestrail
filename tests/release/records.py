@@ -54,6 +54,13 @@ def report(candidate, approved=True):
     return "\n".join(rows) + "\n"
 
 
+def measurement(candidate):
+    from release_records import FIELDS
+    cells = [candidate, DAY, "Linux", "Bash", "3.12", "2.45", "Example 1", "fresh HOME, XDG, fresh clone",
+             "1", "2", "3", "4", "10", "none", "met"]
+    return "| Field | Value |\n|---|---|\n" + "".join(
+        f"| {name} | {value} |\n" for name, value in zip(FIELDS, cells, strict=True))
+
 class Records(Repository):
     def setUp(self):
         super().setUp()
@@ -64,18 +71,12 @@ class Records(Repository):
     def verify(self):
         self.reader.verify(self.root)
 
-    def measurement(self, candidate):
-        cells = [candidate, DAY, "Linux", "Bash", "3.12", "2.45", "Example 1", "fresh HOME, XDG, fresh clone",
-                 "1", "2", "3", "4", "10", "none", "met"]
-        return "| Field | Value |\n|---|---|\n" + "".join(
-            f"| {name} | {value} |\n" for name, value in zip(self.reader.FIELDS, cells, strict=True))
-
     def approved(self):
         self.put("VERSION", "1.0.0\n")
         self.put("LICENSE", apache_body() + "\n" + HOLDER + "\n")
         candidate = self.commit("VERSION", "LICENSE")
         self.put(REPORT, report(candidate))
-        self.put(MEASURE, self.measurement(candidate))
+        self.put(MEASURE, measurement(candidate))
         self.commit(REPORT, MEASURE)
         self.verify()
         return candidate
@@ -86,14 +87,30 @@ class Records(Repository):
         second = self.commit("VERSION")
         self.verify()
         other = MEASURE[:-3] + "-" + second + ".md"
-        self.put(other, self.measurement(second))
+        self.put(other, measurement(second))
         self.put(REPORT[:-3] + "-" + second + ".md", report(second, False))
         self.commit(other, REPORT[:-3] + "-" + second + ".md")
         self.verify()
-        self.put(other, self.measurement(first))
+        self.put(other, measurement(first))
         self.commit(other)
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_report_cannot_be_reassigned(self):
+        self.put("VERSION", "0.9.0")
+        first = self.commit("VERSION")
+        self.put("docs/audits/notes.md", "later candidate")
+        second = self.commit("docs/audits/notes.md")
+        self.put(REPORT, report(first, False))
+        self.put(MEASURE, measurement(first))
+        added = self.commit(REPORT, MEASURE)
+        self.verify()
+        for replacement in (added, second):
+            self.put(REPORT, report(replacement, False))
+            self.put(MEASURE, measurement(replacement))
+            self.commit(REPORT, MEASURE)
+            with self.subTest(replacement=replacement), self.assertRaises(ValueError):
+                self.verify()
 
     def test_invalid_decisions(self):
         candidate = self.approved()
@@ -105,7 +122,7 @@ class Records(Repository):
                 self.reader.parse_report(self.root, original.replace(old, bad))
         for old, bad in (("10", "20"), ("met", "not met"), ("Linux", " "), (DAY, "2026-02-30")):
             with self.subTest(old=old), self.assertRaises(ValueError):
-                self.reader.parse_measurement(self.measurement(candidate).replace(f"| {old} |", f"| {bad} |"))
+                self.reader.parse_measurement(measurement(candidate).replace(f"| {old} |", f"| {bad} |"))
         self.put("LICENSE", "other terms\n" + HOLDER)
         other = self.commit("LICENSE")
         with self.assertRaises(ValueError):
@@ -132,7 +149,7 @@ class Records(Repository):
         self.put("VERSION", "0.9.0")
         candidate = self.commit("VERSION")
         self.put(REPORT, report(candidate, False))
-        self.put(MEASURE, self.measurement(candidate))
+        self.put(MEASURE, measurement(candidate))
         self.commit(REPORT, MEASURE)
         with self.assertRaises(ValueError):
             self.verify()

@@ -57,15 +57,30 @@ def git(root, *args, **kwargs):
                                    **kwargs).decode("utf-8", "replace").strip()
 
 
+def clean_tree(root, candidate):
+    # Inspect each initialized submodule before status can invoke its configured filters.
+    keys = git(root, "config", "--name-only", "--list").splitlines()
+    if any(key.startswith(("filter.", "diff.external")) for key in keys):
+        return False
+    if Path(git(root, "rev-parse", "--show-toplevel")) != root:
+        return False
+    if git(root, "rev-parse", "--verify", "HEAD^{commit}") != candidate:
+        return False
+    for entry in git(root, "ls-files", "--stage", "-z").split("\0"):
+        if entry.startswith("160000 "):
+            info, name = entry.split("\t", 1)
+            child = root / name
+            if child.resolve() != child:
+                return False
+            if (child / ".git").exists() and not clean_tree(child, info.split()[1]):
+                return False
+    # Nested worktree contents were checked separately. Git still compares gitlink IDs.
+    return not git(root, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=dirty")
+
+
 def clean(candidate):
     try:
-        # Never let a status read launch a configured clean filter or external diff.
-        keys = git(".", "config", "--name-only", "--list").splitlines()
-        if any(key.startswith(("filter.", "diff.external", "core.worktree")) for key in keys):
-            return False
-        return (git(".", "rev-parse", "--verify", "HEAD^{commit}") == candidate
-                and not git(".", "status", "--porcelain=v1", "--untracked-files=all",
-                            "--ignore-submodules=all"))
+        return clean_tree(Path.cwd(), candidate)
     except GIT_ERRORS:
         return False
 

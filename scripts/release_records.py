@@ -151,6 +151,11 @@ def verify(root):
             additions = git(root, "log", "--diff-filter=A", "--format=%H", "--", path).splitlines()
             require(len(additions) == 1, "cannot identify original audit commit")
             added = additions[0]
+            require(candidate != added, "candidate must precede the audit commit")
+            original = git(root, "show", f"{added}:{path}")
+            identity = (parse_report(root, original) if "-release-candidate-" in path
+                        else parse_measurement(original))
+            require(identity[0] == candidate, "audit reassigned to another candidate")
             git(root, "merge-base", "--is-ancestor", candidate, added)
             changed = git(root, "diff", "--no-renames", "--name-only", "-z", candidate, added).split("\0")
             require(all(p.startswith(AUDITS) for p in changed if p), "non-audit delta")

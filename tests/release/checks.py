@@ -112,7 +112,7 @@ with open({str(self.log)!r}, "a") as stream:
                 self.assertIn(f"| RC-{number} | owner-decision-pending | owner item |", result.stdout)
         return result.stdout
 
-    def test_private_patterns_and_tag_target(self):
+    def test_private_patterns(self):
         for args in ((), ("--denylist", self.base), ("--denylist", self.base / "missing")):
             self.assertIn("RC-08 | not-verified", self.check(*args))
         fallback = self.base / ".config/orchestrail/hygiene-patterns.txt"
@@ -123,9 +123,40 @@ with open({str(self.log)!r}, "a") as stream:
         self.check("--denylist", self.pattern, code=0, ORCHESTRAIL_HYGIENE_DENYLIST="")
         self.pattern.write_text("")
         self.assertIn("RC-08 | fail", self.check("--denylist", self.pattern))
-        self.put("docs/audits/report.md", "synthetic-forbidden-value")
-        self.commit("docs/audits/report.md")
-        self.assertIn("RC-08 | fail", self.check())
+
+    def test_authorized_tag_target(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from records import HOLDER, MEASURE, REPORT, apache_body, measurement, report
+        import release_records
+        self.put("VERSION", "1.0.0\n")
+        self.put("LICENSE", apache_body() + "\n" + HOLDER + "\n")
+        candidate = self.commit("VERSION", "LICENSE")
+        before = self.check("--denylist", self.pattern, code=0)
+        self.assertIn(f"RC-01 | pass | {candidate}", before)
+        self.assertIn("RC-08 | pass", before)
+        self.put(REPORT, report(candidate).replace("synthetic result", "synthetic-forbidden-value", 1))
+        self.put(MEASURE, measurement(candidate))
+        target = self.commit(REPORT, MEASURE)
+        release_records.verify(self.root)
+        after = self.check("--denylist", self.pattern)
+        self.assertIn(f"RC-01 | pass | {target}", after)
+        self.assertIn("RC-08 | fail", after)
+        self.assertEqual(self.git("tag", "--list"), "")
+
+    def test_submodule_status(self):
+        self.git("init", "-q", "-b", "main", "child")
+        self.put("child/data", "clean")
+        self.git("-C", "child", "add", "data")
+        self.git("-C", "child", "-c", "user.name=Example", "-c", "user.email=test@example.invalid",
+                 "commit", "-qm", "test: add nested file")
+        self.put(".gitmodules", '[submodule "child"]\n    path = child\n    url = ./child\n')
+        self.commit(".gitmodules", "child")
+        self.assertIn("RC-01 | pass", self.check())
+        self.put("child/data", "dirty")
+        self.assertIn("RC-01 | fail", self.check())
+        self.git("-C", "child", "config", "filter.example.clean", str(self.bin / "filter"))
+        self.put("child/.gitattributes", "data filter=example")
+        self.assertIn("RC-01 | fail", self.check())
 
     def test_continue_after_failure(self):
         self.put("scripts/gen-docs.py", "raise SystemExit(1)")
