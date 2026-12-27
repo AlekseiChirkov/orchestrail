@@ -1,8 +1,7 @@
 # Reusable testing-method skills and complete delivery wiring
 
-> **Status on 2026-12-27.** Planned. Both prerequisites have shipped.
-> [019](completed/019-local-repair-and-escalation.md) provides bounded repair and
-> [038](completed/038-testing-method-integration.md) provides the testing helpers.
+> **Status on 2026-12-27.** Integrated in #464 at `4a9ba040`.
+> Testing methods and evidence collection are integrated. The offline pilot does not establish live adoption.
 
 ## Source
 

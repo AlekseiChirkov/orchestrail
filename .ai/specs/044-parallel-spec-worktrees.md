@@ -1,5 +1,8 @@
 # Parallel work on different specifications in separate worktrees
 
+> **Status on 2026-12-27.** Integrated in #460 at `6f729370`.
+> Workspace isolation is integrated. Task validation, finalization and the separately approved rollout remain open.
+
 ## Source
 
 - Owner request, 2026-12-25, translated from Russian: allow parallel work on different

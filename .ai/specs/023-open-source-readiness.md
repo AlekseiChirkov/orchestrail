@@ -1,8 +1,7 @@
 # 023. Public materials and first stable release readiness
 
-> **Status on 2026-12-27.** Planned. The Git and offline evaluation prerequisites
-> (002 and 012) are complete. Public readiness still depends on
-> [021](021-generated-reference-docs.md) and [022](022-public-installer-and-profiles.md).
+> **Status on 2026-12-27.** Implementation under verification.
+> Public documentation, the example, local previews and offline release checks are implemented. Live onboarding, release approval and publication are separate gates.
 
 ## Source
 

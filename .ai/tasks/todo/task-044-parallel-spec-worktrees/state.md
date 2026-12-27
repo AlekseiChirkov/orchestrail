@@ -18,7 +18,11 @@ The integration candidate f46bb541 incorporates main at 8863e4f8. The combined c
 budget initially failed. Moving workspace instructions into an on-demand section restored
 the budget. Focused checks passed for context, deployment (3), early deferral and validation
 reuse (2), workflow contracts (21), the source guard and task structure (19 passed, 2 skipped).
-Full coverage, deployment, integration and archival are pending.
+At that checkpoint full coverage, deployment, integration and archival were pending.
+
+PR #460 integrated the reviewed stack into main at 6f729370 on 2026-12-27.
+The merged tree matched its source. Combined verification is in progress.
+The source checkout, active consumer sessions and live installation remain unchanged.
 
 ## Task Analysis
 
