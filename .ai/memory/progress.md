@@ -7,6 +7,19 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-27 — Public readiness integrated.** PR #467 merged at `fb11863b`.
+  The merged tree matched `7a26cd43` and offline checks passed on the pull request.
+  An isolated Linux ARM64 run at `146b12f9` passed 64 units with zero coverage
+  violations. The contract validator passed 1010 checks and skipped two private
+  hygiene checks without a local pattern file. The run took 1362 seconds with
+  seven jobs. It does not establish the reference host ceiling. Comparison with
+  eleven earlier suites at `2d80e02d` found no lost case, lost pass or new
+  skip across 1626 outcomes. The later changes to the release environment
+  and the archive fixes require separate verification.
+  Finalization inspection found incomplete validation for 044 and no bound task
+  for the other seven specifications. Keep the records in place. Live rollout,
+  reference timing, concurrency qualification and release decisions stay separate.
+
 - **2026-12-27 — Source integration and combined verification.** Worktree isolation
   (#460), runtime qualification (#461), generated references (#462), standalone
   checks (#463), testing methods (#464), parallel execution contracts (#465)

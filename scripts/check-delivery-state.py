@@ -5,6 +5,7 @@ from pathlib import Path
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,7 @@ class DeliveryStateTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve() / "repo"
         self.root.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
@@ -293,6 +295,7 @@ class UnresolvedDeliveryDiscoveryTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve() / "repo"
         self.root.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
@@ -535,6 +538,7 @@ class AbandonmentDispositionTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve() / "repo"
         self.root.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")

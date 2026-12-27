@@ -96,9 +96,11 @@ def safe_path(path: Path, root: Path | None = None) -> Path:
     return absolute
 
 
-def text(path: Path) -> str:
+def text(path: Path, *, preserve_newlines: bool = False) -> str:
     safe_path(path)
     try:
+        if preserve_newlines:
+            return path.read_bytes().decode('utf-8')
         return path.read_text(encoding='utf-8')
     except (OSError, UnicodeError) as error:
         raise Refusal('input-unreadable', f'Cannot read {path}: {error}') from error

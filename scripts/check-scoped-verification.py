@@ -157,6 +157,9 @@ class PreparationTests(unittest.TestCase):
                         ORCHESTRAIL_OUTPUT_CAPTURE="off",
                         PYTHONDONTWRITEBYTECODE="1")
         self.git("init", "--initial-branch=fixture")
+        # Snapshot the complete repository without racing maintenance after a commit.
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         files = {
             "src/a.py": "def f():\n    return 1\n", "src/b.py": "B = 1\n",
             "tests/test_a.py": "from src.a import f\n",

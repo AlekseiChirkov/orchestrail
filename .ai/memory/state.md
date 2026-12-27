@@ -9,9 +9,9 @@ of every session. Updated after every phase transition.
 task-044-parallel-spec-worktrees | phase: validation | status: in-progress | note: integrated at 6f729370
 
 The [roadmap](../specs/README.md#dependency-order) tracks source integration and
-open gates for the eight implementations under combined verification. Six further
-merged specifications (021, 022, 027, 043, 045, 046) have no individual delivery
-task records. The public readiness candidate (023) is under verification. Preserve
+open gates for the eight implementations under combined verification. Seven further
+merged specifications (021, 022, 023, 027, 043, 045, 046) have no individual delivery
+task records. Public readiness merged at fb11863b. Preserve
 the implementation history and require independent evidence before archival.
 
 The macOS host requirements and supported telemetry filesystems are recorded in

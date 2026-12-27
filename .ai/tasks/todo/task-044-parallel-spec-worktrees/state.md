@@ -21,7 +21,14 @@ reuse (2), workflow contracts (21), the source guard and task structure (19 pass
 At that checkpoint full coverage, deployment, integration and archival were pending.
 
 PR #460 integrated the reviewed stack into main at 6f729370 on 2026-12-27.
-The merged tree matched its source. Combined verification is in progress.
+The merged tree matched its source. The Linux run at 146b12f9 passed all 64 units.
+Independent review at 7a26cd43 identified two late archive refusals. The untracked
+destination regression failed at prepare and a CRLF link plan recorded the wrong
+digest. Both focused checks passed after correction. All 12 pinned-content cases,
+146 knowledge cases and 21 delivery workflow checks passed. The follow-up also
+addresses the T-06 through T-09 Do Now proposals below, including separate
+tests for changed or missing files during storage and a stash-only detached tip.
+Combined verification and formal task validation remain open.
 The source checkout, active consumer sessions and live installation remain unchanged.
 
 ## Task Analysis

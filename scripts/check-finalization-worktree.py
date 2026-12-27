@@ -1050,6 +1050,13 @@ class PinnedContents(ChangedBase):
         self.evidence_file(knowledge_inventory=[*INVENTORY, environment])
         self.refused('knowledge-change-invalid', environment['path'])
 
+    def test_untracked_archive_destination_blocks_before_cleanup(self) -> None:
+        self.evidence_file()
+        path = f'.ai/tasks/completed/task-{STEM}'
+        self.write(self.worktree, {f'{path}/notes.txt': 'local copy'})
+        self.refused('archive-collision', path)
+        self.assertEqual('local copy', (self.worktree / path / 'notes.txt').read_text())
+
     def test_a_base_that_the_archive_step_would_refuse_is_refused_at_the_start(self) -> None:
         link = f'See [gone](../tasks/todo/task-{STEM}/gone.md).\n'
         cases = (('protected-content-changed', f'{TASK}/plan.md', 'other\n'),
@@ -1079,6 +1086,22 @@ class PinnedContents(ChangedBase):
         self.change({f'{TASK}/plan.md': plan + '\nNote.\n'})
         self.go_home(self.delivery)
         self.succeed('recovery-required', self.checkpoint('prepare'))
+
+
+class LocalArchiveDirectory(ChangedBase):
+    stage = 'local-archive'
+    destination = f'.ai/tasks/completed/task-{STEM}'
+
+    def documents(self) -> dict[str, str]:
+        return {**super().documents(), f'{self.destination}/old': 'tracked'}
+
+    def test_empty_local_directory_survives_a_tracked_sibling_removal(self) -> None:
+        self.change({f'{self.destination}/old': None})
+        self.evidence_file()
+        empty = self.worktree / self.destination / 'empty'
+        empty.mkdir()
+        self.refused('archive-collision', self.destination)
+        self.assertTrue(empty.is_dir())
 
 
 class AddedSharedFile(ChangedBase):

@@ -361,7 +361,10 @@ def store_files(root: Path, delta: tuple[Change, ...]) -> None:
 
 def store_file(root: Path, path: str) -> str:
     """Store a file of the worktree as a Git object and return the identity of the stored text."""
-    return git(root, "hash-object", "-w", "--no-filters", "--", path)
+    try:
+        return git(root, "hash-object", "-w", "--no-filters", "--", path)
+    except Blocked as error:
+        raise Blocked(f"cannot store closure file {path}: {error}") from error
 
 
 def store_first_tree(root: Path, base: str, delta: tuple[Change, ...]) -> str:

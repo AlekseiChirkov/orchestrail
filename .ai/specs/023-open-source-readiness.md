@@ -1,6 +1,6 @@
 # 023. Public materials and first stable release readiness
 
-> **Status on 2026-12-27.** Implementation under verification.
+> **Status on 2026-12-27.** Integrated in #467 at `fb11863b`.
 > Public documentation, the example, local previews and offline release checks are implemented. Live onboarding, release approval and publication are separate gates.
 
 ## Source

@@ -539,7 +539,7 @@ principle set when invoked. Preserve task history, state and existing evidence r
 - `the tree … of the closure is no Git object`: Git removed the unreferenced objects after the reservation.
   Repeating the request does not store them. Restore the named files by hand to the text that Finalization
   wrote.
-- `no ref reaches the commit … of the detached checkout`: somebody committed while no branch was checked out.
+- `no branch, tag or remote-tracking branch reaches the commit … of the detached checkout`: somebody committed while no branch was checked out.
   Run the `git branch <new name> <commit>` of the message and ask again. The step then continues.
 - `the superseded closure pull request … is not shown as closed with the recorded head`: when it is still
   open, close it and send its new state. When its head changed, somebody pushed to its branch and the record
@@ -661,3 +661,15 @@ Review [host limitations by case](../../docs/analysis/2026-12-27-standalone-suit
 Probes cover rejection of non-UTF-8 names, excessive path length, absent CPU
 affinity support and the Linux-only runner's explicit exit 3. Usage and
 platform-refusal tests still apply. Each approved skip requires the listed failure on the current host. Treat a new Linux skip as a coverage regression.
+
+Other standalone cases can also skip on macOS. Match the reason in the suite
+log to the operation under test before investigating a failure.
+
+| Operation | Why the case can skip |
+|---|---|
+| File names and lookup | The volume rejects non-UTF-8 names or deep paths. Case-only spellings can refer to the same file or to two files. Each case requires one of those behaviors. |
+| File permissions | A case needs Linux directory permissions without root bypass. Other cases require read restrictions to apply to the current user, execution without read access, or access to a known file through a search-only directory. |
+| Capture and device I/O | Peak memory checks use Linux resource usage accounting. Unnamed files need both `O_TMPFILE` and file system support. Device tests require the specific facility they exercise, such as `/dev/fd`, `/dev/full` or a character device at `/dev/null`. |
+| Runner and process controls | The Linux runner refuses the platform, process identity needs `/proc/self/stat`, or CPU affinity is unavailable. Scheduling cases may require two or three usable CPUs, `systemd-run` and a working user scope with a CPU quota. |
+| Git behavior | Tests for ignored environment configuration need Git before 2.31. Tests for ignored or honored attribute sources run on opposite sides of Git 2.41. The overlong attribute case needs Git 2.31 or later without the attribute line limit. The missing partial-clone object case needs Git 2.45 or later. |
+| Locale and tools | A requested locale may be absent. Direct suite invocations can also skip when Git, jq or flock is missing. The standalone command checks these prerequisites before starting any suite. |

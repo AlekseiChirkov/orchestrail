@@ -613,7 +613,7 @@ def moving_link_plans(root: Path, journal: dict, task: Path, spec: Path,
     sources.append((spec, spec_destination, 'spec', 'spec.md'))
     repository = source_repository(root, journal)
     for source, destination, kind, name in sources:
-        before = text(source)
+        before = text(source, preserve_newlines=True)
         origin = Path(journal['task_original']) / name if kind == 'task' else Path(journal['spec_original'])
         after = relocated_document(origin, destination, before, root, Path(journal['task_original']), task_destination,
                                    Path(journal['spec_original']), spec_destination,
