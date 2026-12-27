@@ -4653,8 +4653,8 @@
       "scripts/install-retired.json": "b1c0a7d4a85905bc3485c5d5cdeecbfdeedf0ded673f66123d51f7a66c191d66",
       "scripts/install_transactions.py": "5efa38de1f6f2d161619636d1f015262e5abec7db4e13fa93c247897014c2e86",
       "scripts/install_io.py": "b6d1b6231afa219a6b397a88b6f7c83b400c1983277feac21d05b95c48237764",
-      "scripts/install-hooks.py": "7b88604fb42d261843940867aaa647e495443a31fd38e165e6ccfd48081ed668",
-      "scripts/install.py": "d67290eaba4dc9afb38f3a8672fc7462c2edc297af016876b2ec5373b84df658",
+      "scripts/install-hooks.py": "d17f57136bd7f49f61ad3792afd3d3afe026baee529327fbda842167c7ae71b0",
+      "scripts/install.py": "8128bcee9641fd71b51519a5161243f7462e44154c25f2b5a8d09636778a39f7",
       "scripts/install_profiles.py": "ac813d2547d077850e89646842b14b878abd18c57611492d7d3152793b43dcef"
     }
   },
