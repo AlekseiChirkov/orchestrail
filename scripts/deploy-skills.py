@@ -557,8 +557,8 @@ def _read_manifest(path: Path, adapter: _Adapter) -> _Manifest | None:
     return _Manifest(contents, objects)
 
 
-def _load_skill_sources(source: Path) -> dict[str, bytes]:
-    skills: dict[str, bytes] = {}
+def _skill_paths(source: Path) -> dict[str, Path]:
+    skills: dict[str, Path] = {}
     names: set[str] = set()
     for directory, prefix in _SKILL_SOURCE_PREFIXES.items():
         source_dir = source / directory
@@ -582,8 +582,47 @@ def _load_skill_sources(source: Path) -> dict[str, bytes]:
                     "name-collision", f"invalid or repeated installed name {name!r} at {path}",
                 )
             names.add(name.casefold())
-            skills[name] = _read_source_file(path, "unsafe-target")
+            skills[name] = path
     return skills
+
+
+def _load_skill_sources(source: Path) -> dict[str, bytes]:
+    return {name: _read_source_file(path, "unsafe-target") for name, path in _skill_paths(source).items()}
+
+
+def deployment_set(source: Path, force: bool, *, uninstall: bool = False, stage: bool = False) -> dict:
+    """Shared read-only adapter discovery for the CLI and the installer."""
+    home, config = _deployment_home()
+    state = _state_paths(home, config)
+    adapters = _load_adapters(source, home)
+    _validate_targets(adapters, state)
+    paths = {} if uninstall else _skill_paths(source)
+    skills = [{"name": name, "source": str(path.relative_to(source))}
+              for name, path in sorted(paths.items())]
+    leftovers = [] if uninstall else sorted((_load_leftover_names(source) | _RETIRED_SKILL_NAMES) - paths.keys())
+    active = {} if force or stage else _active_tasks(_read_project_registry(state.registry))
+    return {
+        "schema_version": 1,
+        "active": [{"root": str(root), "task": str(task)} for root, task in sorted(active.items())],
+        "harnesses": [{
+            "name": a.name, "skills_dir": str(a.skills_dir), "skills_dir_resolved": str(a.skills_dir_resolved),
+            "always_on_path": str(a.always_on_path), "always_on_resolved": str(a.always_on_resolved),
+            "has_hooks": (a.directory / "hooks.json").is_file(), "skills": skills,
+            "leftover_candidates": [str(a.skills_dir_resolved / n) for n in leftovers
+                                    if (a.skills_dir_resolved / n).is_dir()],
+        } for a in adapters],
+    }
+
+
+def project_pass(source: Path, force: bool) -> None:
+    home, config = _deployment_home()
+    state = _state_paths(home, config)
+    adapters = _load_adapters(source, home)
+    _validate_targets(adapters, state)
+    with _deployment_lock(state.lock):
+        projects = _read_project_registry(state.registry)
+        _refresh_projects(source, projects, adapters, state,
+                          skip_active=set() if force else set(_active_tasks(projects)))
 
 
 def _bound_adapter_body(adapter: _Adapter) -> bytes:
@@ -1550,6 +1589,9 @@ def _check_consumers(source: Path) -> int:
     try:
         home, config = _deployment_home()
         state = _state_paths(home, config)
+        if (state.manifest_dir.parent / "install-journal.json").exists():
+            # Recovery has priority over deferral of the new request.
+            return 0
         active = _active_tasks(_read_project_registry(state.registry))
         if not active:
             return 0
@@ -1567,10 +1609,10 @@ def _check_consumers(source: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    deploy = commands.add_parser("deploy", allow_abbrev=False)
-    deploy.add_argument("--from", dest="source", type=Path, required=True)
-    deploy.add_argument("--hook-result", required=True)
-    deploy.add_argument("--force", action="store_true")
+    for name in ("deployment-set", "project-pass"):
+        command = commands.add_parser(name, allow_abbrev=False)
+        command.add_argument("--from", dest="source", type=Path, required=True)
+        command.add_argument("--force", action="store_true")
     commands.add_parser("list-projects", allow_abbrev=False)
     commands.add_parser("list-repositories", allow_abbrev=False)
     link = commands.add_parser("link-project", allow_abbrev=False)
@@ -1587,10 +1629,10 @@ def main() -> int:
     consumers.add_argument("--from", dest="source", type=Path, required=True)
     args = parser.parse_args()
     try:
-        if args.command == "deploy":
-            if "\r" in args.hook_result or "\n" in args.hook_result:
-                deploy.error("--hook-result must be a single line")
-            return _deploy(Path(os.path.realpath(args.source)), args.hook_result, force=args.force)
+        if args.command == "deployment-set":
+            print(json.dumps(deployment_set(args.source.resolve(), args.force), sort_keys=True))
+        elif args.command == "project-pass":
+            project_pass(args.source.resolve(), args.force)
         elif args.command == "check-consumers":
             return _check_consumers(Path(os.path.realpath(args.source)))
         elif args.command == "list-projects":

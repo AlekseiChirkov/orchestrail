@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Merge or remove owned user hooks without replacing unrelated settings.
-# Usage: bash scripts/install-hooks.sh install [--from <source-tree>] | uninstall
+# Usage: bash scripts/install-hooks.sh [plan] install [--from <source-tree>] | [plan] uninstall
 # Recoverable failures emit one unavailable JSON result and exit zero; CLI errors fail.
 set -uo pipefail
 
 usage() {
-  printf '%s\n' 'Usage: scripts/install-hooks.sh install [--from <source-tree>] | uninstall' \
+  printf '%s\n' 'Usage: scripts/install-hooks.sh [plan] install [--from <source-tree>] | [plan] uninstall' \
     '  --from <dir>, --from=<dir>  select the source checkout for installation' \
     '  -h, --help                 show this help'
 }
 
+plan=false
+if [ "${1:-}" = plan ]; then plan=true; shift; fi
 case "${1:-}" in
   -h|--help) [ "$#" -eq 1 ] || { usage >&2; exit 1; }; usage; exit 0 ;;
   install|uninstall) operation="$1"; shift ;;
@@ -31,6 +33,10 @@ while [ "$#" -gt 0 ]; do
     *) usage >&2; exit 1 ;;
   esac
 done
+
+if [ "$plan" = true ] && python3 -I -c 'import sys; sys.exit(sys.version_info < (3,11))' >/dev/null 2>&1; then
+  exec python3 -I "$script_dir/install-hooks.py" plan "$operation" "$source_tree"
+fi
 
 dependencies=(python3)
 if [ "$operation" = install ]; then dependencies+=(jq flock); fi

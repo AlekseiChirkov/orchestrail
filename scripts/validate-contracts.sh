@@ -1677,17 +1677,25 @@ registry.parent.mkdir(parents=True)
 registry.write_text(f"{registered}\n", encoding="utf-8")
 
 
-def run_engine(command, option, value):
+def run_engine(command, *options):
     result = subprocess.run(
         [sys.executable, "-I", str(checkout / "scripts/deploy-skills.py"),
-         command, "--from", str(checkout), option, value],
+         command, "--from", str(checkout), *options],
         cwd=fixture, capture_output=True, text=True, timeout=20,
     )
     if result.returncode:
         raise SystemExit(result.stderr or result.stdout)
 
 
-run_engine("deploy", "--hook-result", '{"reason":"fixture","status":"unavailable"}')
+home.mkdir(exist_ok=True)
+installation = subprocess.run(
+    ["bash", str(checkout / "scripts/install.sh"), "--from", str(checkout),
+     *(arg for name in adapters for arg in ("--harness", name))],
+    cwd=fixture, capture_output=True, text=True, timeout=60,
+)
+if installation.returncode:
+    raise SystemExit(installation.stderr or installation.stdout)
+run_engine("project-pass")
 rules = {f"rule-{path.stem}": path for path in (checkout / "rules").iterdir()
          if path.suffix == ".md" and path.is_file()}
 if not rules:
@@ -1720,7 +1728,7 @@ PYDEPLOYMENTRULES
 RULE_SKILL_EVIDENCE="$(deployment_rule_evidence)" || RULE_SKILL_EVIDENCE=""
 
 check "TDD: scripts/sync.sh deploys tdd.md to projects" \
-  "$(grep -qF 'deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT"' scripts/sync.sh && grep -qxF 'installed:rule-contract-tdd' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'sync must deploy rules/contract-tdd.md as a global rule skill via the deployment engine')"
+  "$(grep -qF 'bash "$ROOT/scripts/install.sh" --from "$ROOT"' scripts/sync.sh && grep -qxF 'installed:rule-contract-tdd' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'sync must deploy rules/contract-tdd.md as a global rule skill via the deployment engine')"
 
 check "TDD: scripts/setup-new-project.sh deploys tdd.md" \
   "$(grep -qF 'link-project --from "$WORKFLOWS_SRC" --project "$PROJECT_DIR"' scripts/setup-new-project.sh && grep -qxF 'setup:rule-contract-tdd' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'setup must link the deployed rules/contract-tdd.md rule skill through the declared adapters')"
@@ -1955,7 +1963,7 @@ check "ORCH: pd-select-model no longer claims it writes no files" \
 # Deployment
 for f in scripts/sync.sh scripts/setup-new-project.sh; do
   check "ORCH: $f deploys git-flow.md and orchestration.md" \
-    "$(grep -qE '(deploy|link-project) --from ' "$f" && grep -qxF 'installed:rule-contract-git-flow' <<< "$RULE_SKILL_EVIDENCE" && grep -qxF 'installed:rule-contract-orchestration' <<< "$RULE_SKILL_EVIDENCE" && grep -qxF 'setup:rule-contract-git-flow' <<< "$RULE_SKILL_EVIDENCE" && grep -qxF 'setup:rule-contract-orchestration' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo "$f must use the deployment engine to make rules/contract-git-flow.md and rules/contract-orchestration.md available")"
+    "$(grep -qE '(install[.]sh"|link-project) --from ' "$f" && grep -qxF 'installed:rule-contract-git-flow' <<< "$RULE_SKILL_EVIDENCE" && grep -qxF 'installed:rule-contract-orchestration' <<< "$RULE_SKILL_EVIDENCE" && grep -qxF 'setup:rule-contract-git-flow' <<< "$RULE_SKILL_EVIDENCE" && grep -qxF 'setup:rule-contract-orchestration' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo "$f must use the deployment engine to make rules/contract-git-flow.md and rules/contract-orchestration.md available")"
 done
 
 check "ORCH: setup-new-project seeds .ai/ into .gitignore" \
@@ -1979,7 +1987,7 @@ test_sync_preserves_repository_knowledge_policy() (
   git -C "$tracked" add -- .ai/README.md || return 1
   printf '%s\n' "$tracked" "$untracked" > "$XDG_CONFIG_HOME/orchestrail/projects"
   for _ in first repeat; do
-    output="$(python3 -I scripts/deploy-skills.py deploy --from "$fixture/source" --hook-result '{}')" || return 1
+    output="$(python3 -I scripts/deploy-skills.py project-pass --from "$fixture/source")" || return 1
     policy="$(cmp -s "$tracked/.gitignore" <(printf '%s\n' 'local-cache/') && echo pass || echo 'Sync changed ignore policy for tracked knowledge')"
     if [ "$policy" != pass ]; then
       echo "$policy"; return 1
@@ -2096,17 +2104,17 @@ for rule in rules/*.md 'global-claude.md'; do
   check "DEPLOY: scripts/setup-new-project.sh copies $name" \
     "$(grep -qF 'link-project --from "$WORKFLOWS_SRC" --project "$PROJECT_DIR"' scripts/setup-new-project.sh && grep -qxF "setup:rule-$base" <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo "setup must link the deployed rule skill for $rule via the declared project adapter")"
   check "DEPLOY: scripts/sync.sh refreshes $name in existing projects" \
-    "$(grep -qF 'deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT"' scripts/sync.sh && grep -qxF "refresh:rule-$base" <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo "sync must refresh registered project links to the deployed rule skill for $rule")"
+    "$(grep -qF 'bash "$ROOT/scripts/install.sh" --from "$ROOT"' scripts/sync.sh && grep -qxF "refresh:rule-$base" <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo "sync must refresh registered project links to the deployed rule skill for $rule")"
 done
 
 # Both skill roots must receive *every* rule, not a hand-maintained subset: the deployment loop
 # has to iterate "$RULES"/*.md. Before this, "load the `tdd` rule" pointed at a file that existed
 # in neither Claude Code nor Codex.
 check "DEPLOY: scripts/sync.sh deploys every rule as a Claude Code rule-* skill" \
-  "$(grep -qF 'deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT"' scripts/sync.sh && grep -qxF 'adapter:claude' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/claude/deploy.env')"
+  "$(grep -qF 'bash "$ROOT/scripts/install.sh" --from "$ROOT"' scripts/sync.sh && grep -qxF 'adapter:claude' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/claude/deploy.env')"
 
 check "DEPLOY: scripts/sync.sh deploys every rule as a Codex rule-* skill" \
-  "$(grep -qF 'deploy --from "$ROOT" --hook-result "$HOOK_INSTALL_RESULT"' scripts/sync.sh && grep -qxF 'adapter:codex' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/codex/deploy.env')"
+  "$(grep -qF 'bash "$ROOT/scripts/install.sh" --from "$ROOT"' scripts/sync.sh && grep -qxF 'adapter:codex' <<< "$RULE_SKILL_EVIDENCE" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/codex/deploy.env')"
 
 for root in claude codex; do
   check "DEPLOY: the $root rule deployment uses the rule- prefix" \
@@ -2839,6 +2847,7 @@ test_shell_paths_relocated_checkout_preserves_overrides() (
     printf '%s\n' "$selected" > "$selected/templates/.ai/source-marker"
     printf '%s\n' "$selected" > "$selected/templates/.ai-umbrella/source-marker"
     printf '%s\n' 'Umbrella fixture' > "$selected/templates/.ai-umbrella/README.md"
+    cp scripts/install.sh scripts/install*.py scripts/install-retired.json "$selected/scripts/"
     # Fail at the real preflight boundary so sync cannot deploy anything.
     printf '%s\n' 'printf "source=%s\n" "$(cd "$(dirname "$0")/.." && pwd)"' 'exit 9' > "$selected/scripts/validate-contracts.sh"
   done

@@ -1,0 +1,23 @@
+{
+  "description": "Python, FastAPI and infrastructure-as-code standards",
+  "files": [
+    {
+      "source": "principles/python-standards.md",
+      "target": ".ai/principles/python-standards.md"
+    },
+    {
+      "source": "principles/infra-standards.md",
+      "target": ".ai/principles/infra-standards.md"
+    },
+    {
+      "source": "principles/code-examples.md",
+      "target": ".ai/principles/code-examples.md"
+    },
+    {
+      "source": "context/stack.md",
+      "target": ".ai/context/stack-python-fastapi.md"
+    }
+  ],
+  "name": "python-fastapi",
+  "schema_version": 1
+}

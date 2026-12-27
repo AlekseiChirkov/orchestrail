@@ -23,9 +23,9 @@ Infrastructure Layer    → DB, external APIs, cloud services, messaging
 - Domain layer MUST NOT import from infrastructure or application layers
 - Use cases MUST NOT import from API layer
 - Routers MUST NOT contain business logic — delegate to use cases
-- Infrastructure MUST NOT leak into domain (no SQLAlchemy models in domain entities)
+- Infrastructure MUST NOT leak into domain (no storage models in domain entities)
 
-**Violation signal:** if you need to import an infrastructure class into domain — the design is wrong. Introduce an abstraction (Protocol / ABC) in domain, implement it in infrastructure.
+**Violation signal:** if you need to import an infrastructure class into domain — the design is wrong. Introduce an abstraction (interface) in domain, implement it in infrastructure.
 
 ---
 
@@ -42,11 +42,11 @@ Infrastructure Layer    → DB, external APIs, cloud services, messaging
 
 **Liskov Substitution** — subtypes must be substitutable for their base type.
 - If overriding a method changes its contract — use composition, not inheritance.
-- In Python: if using ABC or Protocol, implementations must honor the full contract.
+- When using an interface, implementations must honor the full contract.
 
 **Interface Segregation** — small, focused interfaces.
-- Use `Protocol` with minimal method sets. Never force implementors to define unused methods.
-- Prefer multiple small Protocols over one large ABC.
+- Use interfaces with minimal method sets. Never force implementors to define unused methods.
+- Prefer multiple small interfaces over one large interface.
 
 **Dependency Inversion** — depend on abstractions, not concretions.
 - Use cases receive repositories and services via constructor injection.
@@ -62,7 +62,7 @@ Names must communicate intent without requiring context.
 | Bad | Good | Why |
 |-----|------|-----|
 | `process(data, mode)` | `process_payment(payload: PaymentDTO, mode: ProcessingMode)` | Intent clear from signature |
-| `user_service.py` | `user_registration_service.py` | Specific responsibility |
+| `user_service` | `user_registration_service` | Specific responsibility |
 | `handle()` | `handle_order_cancellation()` | No ambiguity |
 | `data` | `raw_event_payload` | Type + role |
 | `flag` | `is_email_verified` | Boolean reads as predicate |
@@ -79,37 +79,28 @@ Names must communicate intent without requiring context.
 
 **Function rules:**
 - Maximum 30 lines. If longer — extract.
-- Maximum 3 parameters. If more — introduce a DTO/dataclass.
+- Maximum 3 parameters. If more — introduce a data object.
 - Single level of abstraction per function (no mixing high-level orchestration with low-level details).
 - No side effects in functions named as queries (`get_`, `find_`, `calculate_`).
 
 **Class rules:**
 - Constructor only sets state — no I/O, no computation.
 - Prefer composition over inheritance. Max 1 level of inheritance for domain entities.
-- Dataclasses / Pydantic models for data containers. Classes with methods for behavior.
+- Plain data types for data containers. Classes with methods for behavior.
 
 ---
 
 ## Error Handling
 
 - Never use bare `except:` or `except Exception:` without re-raise or explicit logging.
-- Define domain-specific exceptions in `domain/exceptions.py`.
+- Define domain-specific exceptions in `domain/exceptions`.
 - Raise early, catch late — validate inputs at the boundary (API layer), let domain raise domain exceptions.
 - Always include context in exception messages: `OrderNotFoundError(f"Order {order_id} not found")`.
 - Infrastructure exceptions must be wrapped before crossing layer boundaries.
 
-```python
-# Wrong
-try:
-    result = db.execute(query)
-except Exception:
-    return None
-
-# Correct
-try:
-    result = await self._session.execute(query)
-except SQLAlchemyError as e:
-    raise RepositoryError(f"Failed to fetch order {order_id}") from e
+```text
+try to execute the query
+on storage failure raise a repository error with order identifier and original cause
 ```
 
 ---
@@ -118,19 +109,14 @@ except SQLAlchemyError as e:
 
 Every data source (DB, external API, cache) is accessed through a Repository interface.
 
-```python
-# domain/repositories/order_repository.py
-from typing import Protocol
-from uuid import UUID
-from domain.entities.order import Order
-
-class OrderRepository(Protocol):
-    async def get_by_id(self, order_id: UUID) -> Order | None: ...
-    async def save(self, order: Order) -> Order: ...
-    async def delete(self, order_id: UUID) -> None: ...
+```text
+interface OrderRepository
+  get_by_id(identifier) returns an optional order
+  save(order)
+  delete(identifier)
 ```
 
-- Protocol lives in `domain/` — domain owns the interface
+- The interface lives in `domain/` — domain owns the interface
 - Implementation lives in `infrastructure/` — infra fulfills the contract
 - Tests use `InMemory*` implementations — never mock the repository directly
 
@@ -140,21 +126,9 @@ class OrderRepository(Protocol):
 
 Use cases receive all dependencies via constructor. No service locators. No global state.
 
-```python
-# application/use_cases/create_order.py
-class CreateOrderUseCase:
-    def __init__(
-        self,
-        order_repo: OrderRepository,
-        event_publisher: EventPublisher,
-        payment_service: PaymentService,
-    ) -> None:
-        self._order_repo = order_repo
-        self._event_publisher = event_publisher
-        self._payment_service = payment_service
-
-    async def execute(self, command: CreateOrderCommand) -> Order:
-        ...
+```text
+construct CreateOrder with an order repository, event publisher and payment service
+execute a creation command using these dependencies and return the order
 ```
 
 ---

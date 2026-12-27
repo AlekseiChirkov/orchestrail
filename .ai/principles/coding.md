@@ -117,7 +117,7 @@ Every document that is *about* the project rather than *part of* the pipeline go
 
 The repository root holds only `CLAUDE.md` (the harness reads it there), `README.md`
 (once spec 21 creates it), `LICENSE`, the scripts, and the source directories
-(`workflows/`, `rules/`, `principles/`, `templates/`, `.ai/`, `docs/`, `logs/`).
+(`workflows/`, `rules/`, `principles/`, `profiles/`, `templates/`, `.ai/`, `docs/`, `logs/`).
 
 An agent asked to "analyse", "audit", "compare", "review", "summarise", or "write up"
 anything about this repository creates the file under `docs/` in the matching

@@ -9,15 +9,20 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 |---|---|
 | `gen-docs.py` | Generate references and harness instructions with `--write`, verify with `--check`, or print `--profile NAME`. Specify `--root DIR` for a separate source. |
 | `check-gen-docs.py` | Standalone generation, freshness, recovery and ownership acceptance suite. |
+| `install.sh`, `install.py` | Preview with `--dry-run`, select providers with repeated `--harness NAME`, explicitly back up and replace conflicts with `--adopt`, or restore originals with `--uninstall`. |
+| `install_io.py`, `install_transactions.py`, `install_profiles.py` | Descriptor-relative writes, verified backups, journal recovery, and three-way project profile updates. |
+| `install-retired.json` | Released hashes eligible for explicit retirement with backup. |
+| `deploy-skills.py` | Discover the read-only `deployment-set`, validate stage destinations, and run the separate `project-pass`. |
+| `check-install.py` | Offline installer and profile acceptance tests in disposable homes. |
 | `sync.sh` | Validate and deploy workflows, rules, and principles to supported coding assistants. |
 | `validation-record.py` | Record a passed validation for `sync.sh --reuse-validation` and check that the inputs are unchanged. |
-| `setup-new-project.sh` | Initialize one consumer project. |
+| `setup-new-project.sh` | Initialize one consumer project. Select or upgrade standards with `--profile python-fastapi` and optionally `--adopt`. |
 | `setup-umbrella.sh` | Initialize shared context for a multi-repository project. |
 | `setup-all-repos.sh` | Initialize service repositories under an umbrella. |
 | `link-skills.sh` | Link global Claude skills into a project that has local skills. Run from that project. |
 | `log-step.sh` | Append pipeline run and step events to the local log store. |
 | `atomic_filesystem.py` | Provide native no-replace publication and archive operations on Linux and macOS. |
-| `install-hooks.sh` | Install or uninstall owned user hook entries with the adjacent standard-library Python engine. |
+| `install-hooks.sh` | Plan, install or uninstall owned user hook entries with the adjacent standard-library Python engine. |
 | `run-log-timing.sh` | Analyze only explicit run files with exact millisecond interval and coverage results. |
 | `effort-policy.py` | Check owner policy or resolve one worker request offline. See [Worker reasoning effort](../docs/EFFORT-POLICY.md). |
 | `check-effort-policy.py` | Run standalone offline acceptance checks with `python3 -I scripts/check-effort-policy.py` in a checkout with local `main`. |
@@ -581,3 +586,13 @@ Use `validation/A.phase.N.intent.json` and dispatch, result and applied siblings
 - After acceptance apply the proposal result and canonical completion marker before preparing close. For no proposals return an empty list. Otherwise return one section-append operation with section `## Improvement Proposals (<leaf>)` and lines grouped under Do Now, Do Later and Optional third-level headings, using None for empty groups. The leaf delta contains last_action and, for nonempty deferred groups, notes with one exact summary per group in order, for example `Do Later: Expand examples.; Optional: Document alternatives.`. Journal the append, mirrored summaries and marker in one propose replacement. Verify all effects on resume before close. Bind the same accepted review. Close returns the completed leaf delta and a close object with reviewed_delta mapping the leaf to reviewed, plus composite or null. Apply close then reviewed once.
 - A full composite return contains id, integration-validation, rollup, blocker, notes, children, description, plan_status, fixes and issues. For a failed integration whose recorded parent block lacks children, the compact return contains only `id` and `"integration-validation": "failed"` and requires `composite-stop`. Preserve existing membership checks against projected closed leaf and unchanged siblings. Apply composite state and any approved issues, then verified fix descriptions (id, title, description, sha256), parent description, sibling blocks and plan through their respective effects. Keep normal approval gates. Never repeat integration on resume.
 - After verifying effects save the close applied sibling with result_sha256, task_state_sha256, plan_sha256, release (ready or composite-stop) and composite_id (the parent ID when present). Without a parent, the result uses `"composite": null` inside `close`, and the applied receipt uses `"composite_id": "none"` and `"release": "ready"`. Require finalize to validate the exact result against current files. Append its line before release. Preserve composite-stop until the existing composite route resolves it.
+
+
+## Installer interruption tests
+
+Use only in disposable homes. `ORCHESTRAIL_INSTALL_TEST_FAULT` stops a transaction
+at `before-mark:N`, `after-write:N`, `after-hooks`, `after-manifest`, `after-fragment:N`
+or `before-profile-record`. `ORCHESTRAIL_INSTALL_TEST_PAUSE=before-write:N:PATH`
+waits up to 30 seconds for PATH before rechecking a target.
+`ORCHESTRAIL_INSTALL_TEST_FOREIGN_UID=PATH` adds an ownership conflict.
+None grants replacement authority. Run `python3 -I scripts/check-install.py`.

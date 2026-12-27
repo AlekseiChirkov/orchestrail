@@ -648,14 +648,146 @@ def apply(installation: Installation) -> None:
         commit_update(installation, update)
 
 
+def receipt_bytes(receipt: JsonObject | None) -> bytes | None:
+    return None if receipt is None else (encode(receipt) + '\n').encode('ascii')
+
+
+def check_paths(installation: Installation) -> None:
+    for path in (installation.settings_path, installation.receipt_path,
+                 installation.receipt_path.with_suffix('.lock')):
+        require(path.resolve() == path, 'unsafe-path')
+        for item in (path, path.parent):
+            if item.exists():
+                info = item.lstat()
+                require(info.st_uid == os.geteuid() and
+                        (stat.S_ISREG(info.st_mode) if item == path else stat.S_ISDIR(info.st_mode)),
+                        'unsafe-path')
+
+
+def plan_token(plan: dict, source: str) -> str:
+    inputs = {}
+    if plan['operation'] == 'install':
+        root = Path(source)
+        paths = [root / n for n in (*SOURCE_DEPENDENCIES, PERMISSION_FRAGMENT, 'harness/claude/hooks.json')]
+        for groups in load_manifest(source).values():
+            paths.append(Path(groups[0]['hooks'][0]['args'][0]))
+        inputs = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+    payload = {k: v for k, v in plan.items() if k != 'token'}
+    payload['inputs'] = inputs
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def predict_update(installation: Installation, plan: dict) -> None:
+    snapshot = load_snapshot(installation)
+    prepared = snapshot.receipt is not None and snapshot.receipt['state'] == 'prepared'
+    if prepared:
+        current = image(snapshot.settings_data)
+        receipt = snapshot.receipt
+        require(equal(current, receipt['before']) or equal(current, receipt['after']),
+                'settings-changed-during-transaction')
+        snapshot = Snapshot(snapshot.settings_data, snapshot.settings,
+                            receipt['previous' if equal(current, receipt['before']) else 'next'])
+    update = plan_update(installation, snapshot)
+    plan['settings_sha256_after'] = image(update.settings_data if update else snapshot.settings_data)['sha256']
+    plan['receipt_sha256_after'] = (image(receipt_bytes(update.receipt if update else snapshot.receipt))['sha256']
+                                    if update or prepared else plan['receipt_sha256_before'])
+    if update or prepared:
+        plan['token'] = plan_token(plan, installation.source)
+
+
+def predict(installation: Installation) -> dict:
+    operation = installation.operation
+    plan = dict(status='planned', operation=operation, token=None,
+                settings_path=str(installation.settings_path), receipt_path=str(installation.receipt_path),
+                result={'status':'installed' if operation == 'install' else 'uninstalled'})
+    for name in ('settings', 'receipt'):
+        plan[name + '_sha256_before'] = None
+    try:
+        check_paths(installation)
+        for name in ('settings', 'receipt'):
+            plan[name + '_sha256_before'] = image(read_bytes(Path(plan[name + '_path'])))['sha256']
+        if operation == 'install':
+            import shutil
+            require(all(shutil.which(name) for name in ('jq', 'flock')), 'missing-dependency')
+        predict_update(installation, plan)
+    except (Unavailable, OSError, ValueError, TypeError, KeyError, RecursionError, RuntimeError) as error:
+        reason = str(error) if isinstance(error, Unavailable) else 'installer-io-or-data-error'
+        plan['result'] = {'status':'unavailable', 'reason':reason}
+        for name in ('settings', 'receipt'):
+            plan[name + '_sha256_after'] = plan[name + '_sha256_before']
+    return plan
+
+
+def finish_prepared(installation: Installation, plan: dict) -> None:
+    snapshot = load_snapshot(installation)
+    receipt = snapshot.receipt
+    require(receipt is not None and receipt['state'] == 'prepared'
+            and receipt['before']['sha256'] == plan['settings_sha256_before']
+            and receipt['after']['sha256'] == plan['settings_sha256_after']
+            and image(receipt_bytes(receipt['next']))['sha256'] == plan['receipt_sha256_after']
+            and image(receipt_bytes(receipt['previous']))['sha256'] == plan['receipt_sha256_before'])
+    if equal(image(snapshot.settings_data), receipt['after']):
+        replace_receipt(installation.receipt_path, receipt['next'])
+    else:
+        require(equal(image(snapshot.settings_data), receipt['before']))
+        original = Snapshot(snapshot.settings_data, snapshot.settings, receipt['previous'])
+        update = plan_update(installation, original)
+        require(update is not None and equal(build_prepared_receipt(update), receipt))
+        commit_update(installation, update)
+
+
+def apply_plan(installation: Installation, plan: dict) -> str:
+    check_paths(installation)
+    require(plan['operation'] == installation.operation and
+            plan['settings_path'] == str(installation.settings_path) and
+            plan['receipt_path'] == str(installation.receipt_path) and
+            plan['token'] == plan_token(plan, installation.source))
+    current = predict(installation)
+    require(current['result'] == plan['result'] and current['result']['status'] != 'unavailable')
+    if all(current[key + '_sha256_before'] == plan[key + '_sha256_after'] for key in ('settings', 'receipt')):
+        return 'already-applied'
+    if current != plan:
+        finish_prepared(installation, plan)
+    else:
+        apply(installation)
+    for name in ('settings', 'receipt'):
+        require(image(read_bytes(Path(plan[name + '_path'])))['sha256'] == plan[name + '_sha256_after'])
+    return 'applied'
+
+
+def guarded_apply(installation: Installation) -> None:
+    lock = None
+    try:
+        check_paths(installation)
+        lock = acquire_lock(installation.receipt_path.with_suffix('.lock'))
+        plan = json.load(sys.stdin, object_pairs_hook=pairs_unique, parse_constant=reject_constant)
+        result = apply_plan(installation, plan)
+    except (Unavailable, ValueError, TypeError, KeyError, RecursionError, RuntimeError):
+        result = 'changed'
+    except OSError:
+        result = 'interrupted'
+    finally:
+        if lock is not None:
+            os.close(lock)
+    print(json.dumps({'status':result}))
+
+
 def main() -> None:
-    operation, source = sys.argv[1:]
+    mode = sys.argv[1] if len(sys.argv) == 4 else 'direct'
+    operation, source = sys.argv[-2:]
     lock: int | None = None
     try:
         home = Path(os.environ['HOME'])
         config = Path(os.environ.get('XDG_CONFIG_HOME') or home / '.config').absolute()
         settings = home.absolute() / '.claude/settings.json'
         receipt = config / 'orchestrail/hooks-installed.json'
+        installation = Installation(operation, str(Path(source).resolve()), settings, receipt)
+        if mode == 'plan':
+            print(json.dumps(predict(installation), sort_keys=True, separators=(',', ':')))
+            return
+        if mode == 'apply-plan':
+            guarded_apply(installation)
+            return
         lock = acquire_lock(config / 'orchestrail/hooks-installed.lock')
         apply(Installation(operation, source, settings, receipt))
         output = {'status':'installed' if operation == 'install' else 'uninstalled'}

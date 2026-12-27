@@ -1,8 +1,8 @@
 #!/bin/bash
 # scripts/setup-new-project.sh
 # Sets up workflow infrastructure for a new or existing project.
-# Safe to run multiple times — never overwrites existing content.
-# Usage: bash /path/to/orchestrail/scripts/setup-new-project.sh
+# Preserve project scaffolding. A selected profile can refresh its managed content.
+# Usage: bash /path/to/orchestrail/scripts/setup-new-project.sh [--profile NAME] [--adopt]
 # Run from the project root directory.
 set -e
 
@@ -13,6 +13,25 @@ WORKFLOWS_SRC="$(cd -- "$WORKFLOWS_SRC" 2>/dev/null && pwd)" || {
   exit 1
 }
 PROJECT_DIR="$PWD"
+profile=""
+adopt=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --profile) [ -z "$profile" ] && [ -n "${2:-}" ] || exit 2; profile="$2"; shift 2 ;;
+    --adopt) adopt=--adopt; shift ;;
+    *) echo "install: usage: -: unexpected argument $1" >&2; exit 2 ;;
+  esac
+done
+if [ -n "$profile" ]; then
+  if ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3,11))' >/dev/null 2>&1; then
+    echo 'install: runtime-unavailable: -: Python 3.11 or newer required' >&2
+    exit 3
+  fi
+  python3 -I "$WORKFLOWS_SRC/scripts/install.py" profile-check --source "$WORKFLOWS_SRC" --name "$profile"
+elif [ -n "$adopt" ]; then
+  echo "install: usage: -: --adopt needs --profile" >&2
+  exit 2
+fi
 
 echo "=== Project: $PROJECT_DIR ==="
 echo ""
@@ -122,49 +141,16 @@ if [ ! -f "AGENTS.md" ]; then
     cp "$WORKFLOWS_SRC/templates/AGENTS.md" AGENTS.md
     echo "  created: AGENTS.md from template"
 
-    # Stack overlay selection
-    echo ""
-    echo "  Select stack overlay (or press Enter to skip):"
-    echo "    1) python-fastapi"
-    echo "    2) none (fill ## Standards manually)"
-    printf "  Choice [1/2, default=2]: "
-    read -r stack_choice
-
-    case "$stack_choice" in
-      1)
-        STACK_FILE="$WORKFLOWS_SRC/templates/stacks/python-fastapi.md"
-        if [ -f "$STACK_FILE" ]; then
-          # Replace the ## Standards injection comment block with stack content
-          python3 - "$STACK_FILE" << 'PYEOF'
-import sys, re, pathlib
-
-stack_content = pathlib.Path(sys.argv[1]).read_text()
-
-agents = pathlib.Path("AGENTS.md").read_text()
-injection_block = (
-    "<!-- Stack standards are injected here by scripts/setup-new-project.sh -->\n"
-    "<!-- Run scripts/setup-new-project.sh to select a stack and populate this section -->\n"
-    "<!-- If no stack was selected, define project-specific standards here -->"
-)
-agents = agents.replace(injection_block, stack_content.strip())
-pathlib.Path("AGENTS.md").write_text(agents)
-PYEOF
-          echo "  Stack overlay applied: python-fastapi"
-        else
-          echo "  WARNING: $STACK_FILE not found — ## Standards left as injection comment"
-        fi
-        ;;
-      *)
-        echo "  No stack overlay applied. Fill ## Standards in AGENTS.md manually."
-        ;;
-    esac
-
     echo "  ACTION REQUIRED: fill in ## Project Context section in AGENTS.md"
   else
     echo "  WARNING: templates/AGENTS.md not found — skipped"
   fi
 else
   echo "  ok: AGENTS.md already present"
+fi
+
+if [ -n "$profile" ]; then
+  python3 -I "$WORKFLOWS_SRC/scripts/install.py" profile --source "$WORKFLOWS_SRC" --project "$PROJECT_DIR" --name "$profile" $adopt
 fi
 
 # ── STEP 4: .gitignore ────────────────────────────────────────────────

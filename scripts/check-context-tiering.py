@@ -3198,31 +3198,23 @@ class ReferenceDeploymentFixture(LauncherFixture):
     reference = "rules/reference/alpha.md"
     consumer = "reference-deployment-probe"
     reference_bytes = b"---\ndescription: Explain a deployment example\n---\n## Example\nReference bytes stay exact.\n"
-    hook_result = '{"reason":"fixture","status":"unavailable"}'
 
     def setUp(self) -> None:
         super().setUp()
+        self.directory = self.directory.resolve()
+        self.root = self.root.resolve()
         shutil.rmtree(self.root)
-        for directory in ("rules", "workflows", "principles", "harness", "templates"):
+        for directory in ("rules", "workflows", "principles", "harness", "templates", "hooks"):
             shutil.copytree(SOURCE / directory, self.root / directory, symlinks=True)
-        for name in ("sync.sh", "physical-tmpdir.sh", "deploy-skills.py", "retired-workflows.txt",
-                     "report-legacy-artifacts.sh", "measure-context.sh", "measure-context.py",
-                     "codegraph-navigation.py", "codegraph_cache.py", "codegraph_provider.py",
-                     "codegraph_release.py", "codegraph_scope.py", "atomic_filesystem.py",
-                     "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py",
-                     *runpy.run_path(str(SOURCE / "scripts/check-delivery-deployment.py"))["SESSION_MODULES"]):
-            self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
+        shutil.copytree(SOURCE / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        self.write("docs/name-map.json", (SOURCE / "docs/name-map.json").read_bytes())
         # This fixture mutates the load graph to exercise the independent meter gate.
         self.write("scripts/gen-docs.py", "raise SystemExit(0)\n")
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:
             self.write(f"scripts/{name}", "raise SystemExit(0)\n")
-        self.write("scripts/install-hooks.sh", (
-            '#!/bin/bash\nmkdir -p "$HOME/hook-probe"\n'
-            'printf "%s\\n" invoked > "$HOME/hook-probe/installed"\n'
-            f"printf '%s\\n' '{self.hook_result}'\n"
-        ))
         self.home = self.directory / "home"
+        self.home.mkdir()
         self.config = self.directory / "config"
         self.state = self.directory / "state"
         self.stage = self.directory / "stage"
@@ -3251,8 +3243,8 @@ class ReferenceDeploymentFixture(LauncherFixture):
 
     def deploy(self, *arguments: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            ["python3", "-I", str(self.root / "scripts/deploy-skills.py"), "deploy",
-             "--from", str(self.root), "--hook-result", self.hook_result, *arguments],
+            ["bash", str(self.root / "scripts/install.sh"), "--from", str(self.root),
+             "--harness", "claude", "--harness", "codex", *arguments],
             cwd=self.directory, env=self.environment, capture_output=True,
             text=True, timeout=30, check=False,
         )
@@ -3260,11 +3252,10 @@ class ReferenceDeploymentFixture(LauncherFixture):
     def skill(self, harness: str, name: str = "ref-alpha") -> Path:
         return self.home / f".{harness}" / "skills" / name / "SKILL.md"
 
-    def manifest_path(self, harness: str) -> Path:
-        return self.config / "orchestrail/deploy" / f"{harness}.json"
-
-    def manifest(self, harness: str) -> dict:
-        return json.loads(self.manifest_path(harness).read_bytes())
+    def owned_reference(self, harness: str) -> list[dict]:
+        manifest = json.loads((self.config / "orchestrail/install-manifest.json").read_bytes())
+        return [row for row in manifest["entries"]
+                if row["harness"] == harness and row["path"] == str(self.skill(harness))]
 
     def snapshot(self) -> dict:
         entries = {}
@@ -3285,19 +3276,11 @@ class ReferenceDeploymentFixture(LauncherFixture):
         self.add_reference_source()
 
     def seed_owned_reference(self) -> None:
-        # Freeze the existing manifest format independently of new source discovery.
-        self.initialize_without_reference()
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         for harness in self.harnesses:
-            path = self.skill(harness)
-            path.parent.mkdir(parents=True)
-            path.write_bytes(self.reference_bytes)
-            manifest = self.manifest(harness)
-            manifest["objects"].append({
-                "kind": "skill", "name": "ref-alpha", "path": str(path),
-                "sha256": hashlib.sha256(self.reference_bytes).hexdigest(),
-            })
-            manifest["objects"].sort(key=lambda item: item["path"])
-            self.manifest_path(harness).write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+            self.assertEqual(self.skill(harness).read_bytes(), self.reference_bytes)
+            self.assertEqual(len(self.owned_reference(harness)), 1)
 
     def assert_gate_closed(self, *, staged: bool, code: int) -> None:
         before = self.snapshot()
@@ -3325,7 +3308,9 @@ class ReferenceDeploymentFixture(LauncherFixture):
             forbidden = (
                 f"++ bash {self.root}/scripts/install-hooks.sh ",
                 f"+ bash {self.root}/scripts/report-legacy-artifacts.sh ",
-                f"+ python3 -I {self.root}/scripts/deploy-skills.py deploy ",
+                f"+ bash {self.root}/scripts/install.sh ",
+                f"+ python3 -I {self.root}/scripts/install.py stage-export ",
+                f"+ python3 -I {self.root}/scripts/deploy-skills.py project-pass ",
             )
             self.assertFalse(any(command.startswith(forbidden) for command in commands),
                              "A failed gate must precede hooks, legacy reporting, and deployment.")
@@ -3367,11 +3352,11 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
                 path = self.skill(harness)
                 self.assertTrue(path.is_file(), f"Missing installed reference: {path}")
                 self.assertEqual(path.read_bytes(), (self.root / self.reference).read_bytes())
-                objects = [item for item in self.manifest(harness)["objects"] if item["name"] == "ref-alpha"]
-                self.assertEqual(objects, [{
-                    "kind": "skill", "name": "ref-alpha", "path": str(path),
-                    "sha256": hashlib.sha256(self.reference_bytes).hexdigest(),
-                }])
+                row, = self.owned_reference(harness)
+                self.assertEqual(row["type"], "file")
+                self.assertEqual(row["source"], self.reference)
+                self.assertEqual(row["installed"]["sha256"], hashlib.sha256(self.reference_bytes).hexdigest())
+                self.assertEqual(row["original"]["state"], "absent")
                 for name in ("rule-alpha", "rule-reference"):
                     self.assertFalse(self.skill(harness, name).parent.exists())
 
@@ -3384,7 +3369,7 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
         for harness in self.harnesses:
             with self.subTest(harness=harness):
                 self.assertFalse(self.skill(harness).exists())
-                self.assertFalse(any(item["name"] == "ref-alpha" for item in self.manifest(harness)["objects"]))
+                self.assertFalse(self.owned_reference(harness))
                 self.assertIn(f"remove {self.skill(harness)}", result.stdout.splitlines())
 
     def test_removed_reference_preserves_and_reports_modified_owned_copy(self) -> None:
@@ -3394,13 +3379,18 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
         changed.write_bytes(custom)
         self.remove_reference_source()
         self.cli("check")
-        result = self.sync()
+        before = self.snapshot()
+        result = self.deploy()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"user-modified: {changed}:", result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        result = self.deploy("--adopt")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(changed.read_bytes(), custom)
         self.assertFalse(self.skill("codex").exists())
-        self.assertIn(f"release-modified {changed}", result.stdout.splitlines())
+        self.assertIn(f"released: {changed}:", result.stderr)
         for harness in self.harnesses:
-            self.assertFalse(any(item["name"] == "ref-alpha" for item in self.manifest(harness)["objects"]))
+            self.assertFalse(self.owned_reference(harness))
 
     def test_foreign_reference_conflict_is_reported_without_transaction_writes(self) -> None:
         self.initialize_without_reference()
@@ -3414,24 +3404,19 @@ class ReferenceDeploymentTests(ReferenceDeploymentFixture):
             with self.subTest(arguments=arguments):
                 result = self.deploy(*arguments)
                 self.assertEqual(result.returncode, 1, "A foreign reference must fail closed even with --force.")
-                self.assertIn(f"ERROR ownership-conflict {path}: ", result.stderr)
+                self.assertIn(f"foreign-target: {path}: ", result.stderr)
                 self.assertIn(str(path), result.stderr)
                 self.assertEqual(path.read_bytes(), custom)
                 self.assertEqual(self.snapshot(), before)
 
     def test_reference_prefix_collides_with_existing_workflow_name(self) -> None:
         self.write_workflow("ref-alpha")
+        before = self.snapshot()
         result = self.deploy()
-        self.assertEqual(result.returncode, 1, "Reference and workflow installed names must share collision checks.")
-        self.assertIn("ERROR name-collision:", result.stderr)
-        snapshot = self.snapshot()
-        lock = self.config / "orchestrail/deploy.lock"
-        directories = {self.config, lock.parent}
-        self.assertEqual(set(snapshot), {*directories, lock})
-        self.assertTrue(stat.S_ISREG(snapshot[lock][0]))
-        self.assertEqual(snapshot[lock][2], b"")
-        for directory in directories:
-            self.assertTrue(stat.S_ISDIR(snapshot[directory][0]))
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn("deploy-config-invalid", result.stderr)
+        self.assertIn("ref-alpha", result.stderr)
+        self.assertEqual(self.snapshot(), before)
 
 
 class ContextDeploymentGateTests(ReferenceDeploymentFixture):
@@ -3467,14 +3452,20 @@ class LegacyReferenceSourceTests(LauncherFixture):
     def test_deployment_accepts_older_source_without_reference_directory(self) -> None:
         self.cli("check")
         self.assertFalse((self.root / "rules/reference").exists())
+        self.directory = self.directory.resolve()
+        self.root = self.root.resolve()
+        shutil.copytree(SOURCE / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        self.write("scripts/gen-docs.py", "raise SystemExit(0)\n")
+        self.write("docs/name-map.json", (SOURCE / "docs/name-map.json").read_bytes())
+        (self.root / "templates").mkdir()
+        (self.directory / "home").mkdir()
         environment = {
             "PATH": TOOLS["RESTRICTED_PATH"], "HOME": str(self.directory / "home"),
             "XDG_CONFIG_HOME": str(self.directory / "config"),
             "XDG_STATE_HOME": str(self.directory / "state"),
         }
         result = subprocess.run(
-            ["python3", "-I", str(SOURCE / "scripts/deploy-skills.py"), "deploy", "--from", str(self.root),
-             "--hook-result", '{"reason":"fixture","status":"unavailable"}'],
+            ["bash", str(self.root / "scripts/install.sh"), "--from", str(self.root), "--harness", "claude"],
             cwd=self.directory, env=environment, capture_output=True, text=True, timeout=30, check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)

@@ -36,9 +36,15 @@ repositories and creates declared skill links.
 
 ### Deployment records
 - Set `<config>` to the non-empty `XDG_CONFIG_HOME` value or use `$HOME/.config`.
-- `<config>/orchestrail/deploy/<harness>.json` records the managed paths and their
-  digests for each adapter. The same directory holds `journal.json` during recovery.
-- `<config>/orchestrail/deploy.lock` coordinates the deployment passes.
+- `<config>/orchestrail/install-manifest.json` records installed files, directory
+  identities, original backups and delegated hook claims. The installer migrates
+  previous `deploy/<harness>.json` records after verifying every adapter.
+- `install.lock` and `deploy.lock` serialize installation. `install-journal.json`
+  records unfinished work beside the manifest.
+- `${XDG_STATE_HOME:-$HOME/.local/state}/orchestrail/` holds `install-backups/`,
+  `adopted-backups/`, `profile-transactions/` and `profile-backups/`. Keep them private.
+- The optional project record `.ai/profile` tracks the selected standards and managed
+  regions in project instructions. Only explicit setup updates this record.
 - `scripts/report-legacy-artifacts.sh` reports retired paths for owner review.
 - Navigation instructions in both harnesses record a verified absolute helper
   address in the selected physical source checkout. Keep that checkout

@@ -11004,7 +11004,7 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "sha256": "4924a5fac738a2e35c00258f6885437f50c6cc69f94a344cc3149e00c06ceaa8",
+              "sha256": "4c59d22b0f1944188ce7286b95ff5870724a10817df005e28cb5f8bc70a174e7",
               "provenance": "direct lexical reference"
             }
           ],
@@ -11022,107 +11022,112 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 84,
+              "line": 53,
+              "line_sha256": "9d67358922d26ea4ff59d1a1be77ecf606e3bbc4b7c67b37bf541c38fe8fd5d8"
+            },
+            {
+              "path": "tests/model-workflow.py",
+              "line": 89,
               "line_sha256": "67ce6d019a0ae99b0dfc9789febb0dc0d82fc2ed07b56f77efa7fabf7fc80fd5"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 85,
+              "line": 90,
               "line_sha256": "30873bfdbad2df7aabfb8e72d4de86957892fc3bf12919c8e250c3a26f767ba5"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 122,
+              "line": 127,
               "line_sha256": "62aa6b7309a7151acac9916ed417bb2a63c3a2fc0e30a7fb642f1e1cbb0bb936"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 123,
+              "line": 128,
               "line_sha256": "64020439e34cce629ca9b01b6f00b1d3b4c3d175832653989dd71f8e622be24a"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 192,
+              "line": 197,
               "line_sha256": "7ed0ad7aa1fc2f9ce889b274f7b0d06c359c5a99d7daf8389611a3052b900dcf"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 193,
+              "line": 198,
               "line_sha256": "c5bca2490e17d651f1a737b1856c67fcc9ba68fa556c38cbb8372c0b4b371ac0"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 195,
+              "line": 200,
               "line_sha256": "bf0910ce820834a634c1456db6eec16153468c024def8cfa5480c4fab959e5fc"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 198,
+              "line": 203,
               "line_sha256": "f853eac01e15c6da94921ed4887c3f8aeb9908942364eec00783e917690854ea"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 203,
+              "line": 208,
               "line_sha256": "9ed8ae8b165c79288efdf741db5a1bbfbd5c7a70080c10da62a80cd49613a2c9"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 206,
+              "line": 211,
               "line_sha256": "3d852c6d6569d2911a2beb4e768f94d4c0920c460326ccce612776fcfcf9bf2d"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 254,
+              "line": 259,
               "line_sha256": "de115f71406764071af1810baf62c60eedce560c009a5a60d22e20b2fcfb240a"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 256,
+              "line": 261,
               "line_sha256": "0bfcc670938d8c2aa7f3275a7de85497c86f92fa8387f52d6b3157a2f234f432"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 447,
+              "line": 452,
               "line_sha256": "8c4f073bbe9967332dca3b9376b7b163af6e9a202495ec2f2d7c435b6475a01e"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 467,
+              "line": 472,
               "line_sha256": "8c4f073bbe9967332dca3b9376b7b163af6e9a202495ec2f2d7c435b6475a01e"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 475,
+              "line": 480,
               "line_sha256": "2043ed013580fc08c1161c3db7b5698e511db897fdae67963376c7d701826899"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 481,
+              "line": 486,
               "line_sha256": "7ea5c103c9b692d6b0d769e3c6ad42aa12eeee698640087e6b7996c871c08856"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 628,
+              "line": 633,
               "line_sha256": "f17ad8a09d574b09a4ff4cec4700b260bca25ea6bcd297c76709b34b109f3432"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 629,
+              "line": 634,
               "line_sha256": "41dcfac40656fea2507b5d163149da215930237b650f9e237a97c070e829035a"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 633,
+              "line": 638,
               "line_sha256": "415f2a3c64c138ef509d87a71081ae8a0da6a4cc1b8349a4b62a7e558aeed2ff"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 635,
+              "line": 640,
               "line_sha256": "eae9e44d152d75e4fecb5659aa1aa634fd8160cff1a7bd123b376677f45ded14"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 637,
+              "line": 642,
               "line_sha256": "3352e1f852acf3bed98e05fb8a47bb24070db4df657124d651a5a45e9b373739"
             }
           ],
@@ -11216,17 +11221,17 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 124,
+              "line": 129,
               "line_sha256": "81ff707f0fd2d37a62d44cfa455d62a6e73564f2388e69eb39594de69a1f3e24"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 127,
+              "line": 132,
               "line_sha256": "ec871ed7114eda3c35d76d0aa6bd11787f5ca07436a1d72c27aba4a0216134ca"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 649,
+              "line": 654,
               "line_sha256": "948f7038d6ce00e13d63376c03c659550fea000e7e16cd102f60a0db2579b0fb"
             }
           ],
@@ -11250,97 +11255,97 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 54,
+              "line": 56,
               "line_sha256": "b4dddf8f5c9e87ee816d8ddea2f6896a1ea01a3bff01f492f656c3a9dd770b70"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 55,
+              "line": 57,
               "line_sha256": "4256654e111d1ced672a815a76393224f60a0d6ea2d1ebb6dc542242b407a511"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 69,
+              "line": 74,
               "line_sha256": "479b860341f6f852cc8f4c4d23cede19a70127997713f6ff021fbb554a5e4601"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 128,
+              "line": 133,
               "line_sha256": "295b8b7a1e4c45c89705dcaeda938051efbf1f28e5a6073e1434105a8f98c258"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 129,
+              "line": 134,
               "line_sha256": "d642cb8f3b13a0f7ad86bf83b682394c74cc33e249a6dbb4d26f8eb81e6e7a61"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 130,
+              "line": 135,
               "line_sha256": "965f3d90d552e4516d4621a1eac705a36a66f94622a84d987e3fcec8cda642a8"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 131,
+              "line": 136,
               "line_sha256": "10770dcd293794b92bda6b37cfeaf7a974b55c73e4821bd6e00ac5db922b82b2"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 152,
+              "line": 157,
               "line_sha256": "1929c5dc9e95823ce7678b2209353e9d11a79f739701a1899d9e9b3e8d6bd879"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 153,
+              "line": 158,
               "line_sha256": "a93e688aa9442b2cbd41aab9428b26668d039e85a2a776f21bd6293c1fe5c2ee"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 154,
+              "line": 159,
               "line_sha256": "c9ff40ead3e77d0ec053d51c02c7a4a040d90fa67fb62adb4420247473e601fc"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 155,
+              "line": 160,
               "line_sha256": "43a347c636b8bbf3b054b4c4138fdac17ee2816e690c365402824f3708dfb2a6"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 156,
+              "line": 161,
               "line_sha256": "c8debb9ff840e3ed436fda72b191c4d0ccb56304deec43f718e4e5fc3197efae"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 284,
+              "line": 289,
               "line_sha256": "76724438e026a29cb126d5e9b21181bd3f43a6cf03dd1ddb29270e0e8672c3c1"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 324,
+              "line": 329,
               "line_sha256": "5ecac748b9017bed4fb74d41590f81bc6f7e3bfdb2babce5aa7dbb5e86d04e38"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 327,
+              "line": 332,
               "line_sha256": "5ecac748b9017bed4fb74d41590f81bc6f7e3bfdb2babce5aa7dbb5e86d04e38"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 428,
+              "line": 433,
               "line_sha256": "6383fe2437293f6389c5a1f84634d3a18177201157bc13e3ea4edc5fc207976d"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 448,
+              "line": 453,
               "line_sha256": "6383fe2437293f6389c5a1f84634d3a18177201157bc13e3ea4edc5fc207976d"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 452,
+              "line": 457,
               "line_sha256": "e2e3eb660d3c3ece4a2f2d2279ed8b4b8a3dc5b4d0b434d4f69a37fee7401596"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 468,
+              "line": 473,
               "line_sha256": "6383fe2437293f6389c5a1f84634d3a18177201157bc13e3ea4edc5fc207976d"
             }
           ],
@@ -11419,37 +11424,37 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 59,
+              "line": 61,
               "line_sha256": "167e8e5a5af1a881d9df3ffbcb2bdea8859377c0d3b69c9725e9690cec00d2cb"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 134,
+              "line": 139,
               "line_sha256": "8ee8d61e6e4f6c809d8006773a29c8b3863736fbdcf39a380a5dec4c328e4a26"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 160,
+              "line": 165,
               "line_sha256": "0b467c5a2aad30ec8ff31a36f6f8f98a730a3cdd61e3d22e4e49d95b1bd51886"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 197,
+              "line": 202,
               "line_sha256": "d0425d050694ec3254c235d09372e2e1c481b7587c2250ad2f7e3adb3114a6ae"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 212,
+              "line": 217,
               "line_sha256": "4a79a244b9a55d8f7f6dcef07c1ed750c1aed7a64afc343e6db73163981117a0"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 220,
+              "line": 225,
               "line_sha256": "1ac648684d5dd03ceac6c779918392dc30836d1bcecd84f6117f1bc125b582a6"
             },
             {
               "path": "tests/model-workflow.py",
-              "line": 646,
+              "line": 651,
               "line_sha256": "875861c3211667d272fb61c10f244ebbdc7cb5edd5bc1fbcccdc4da2faaeba70"
             }
           ],
@@ -11520,7 +11525,7 @@
           "after": [
             {
               "path": "tests/model-workflow.py",
-              "line": 180,
+              "line": 185,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "tests/model-selection.py"
@@ -21388,9 +21393,9 @@
       "target": "result",
       "key": "TDD: scripts/sync.sh deploys tdd.md to projects",
       "before": "\"$(grep -q 'tdd\\.md' scripts/sync.sh 2>/dev/null && echo pass || echo 'scripts/sync.sh does not deploy tdd.md to per-project rule directories')\"",
-      "after": "\"$(grep -qF 'deploy --from \"$ROOT\" --hook-result \"$HOOK_INSTALL_RESULT\"' scripts/sync.sh && grep -qxF 'installed:rule-contract-tdd' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rules/contract-tdd.md as a global rule skill via the deployment engine')\"",
-      "requirement": "REQ-05",
-      "reason": "Compare deployed TDD rule bytes and the rule-prefixed filename at every declared adapter target."
+      "after": "\"$(grep -qF 'bash \"$ROOT/scripts/install.sh\" --from \"$ROOT\"' scripts/sync.sh && grep -qxF 'installed:rule-contract-tdd' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rules/contract-tdd.md as a global rule skill via the deployment engine')\"",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "result",
@@ -21404,17 +21409,17 @@
       "target": "result",
       "key": "ORCH: $f deploys git-flow.md and orchestration.md",
       "before": "\"$(grep -q 'git-flow\\.md' \"$f\" 2>/dev/null && grep -q 'orchestration\\.md' \"$f\" 2>/dev/null && echo pass || echo \"$f does not deploy the orchestration rules\")\"",
-      "after": "\"$(grep -qE '(deploy|link-project) --from ' \"$f\" && grep -qxF 'installed:rule-contract-git-flow' <<< \"$RULE_SKILL_EVIDENCE\" && grep -qxF 'installed:rule-contract-orchestration' <<< \"$RULE_SKILL_EVIDENCE\" && grep -qxF 'setup:rule-contract-git-flow' <<< \"$RULE_SKILL_EVIDENCE\" && grep -qxF 'setup:rule-contract-orchestration' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo \"$f must use the deployment engine to make rules/contract-git-flow.md and rules/contract-orchestration.md available\")\"",
-      "requirement": "REQ-05",
-      "reason": "Verify deployed bytes and project link targets for both named orchestration rules in the isolated fixture."
+      "after": "\"$(grep -qE '(install[.]sh\"|link-project) --from ' \"$f\" && grep -qxF 'installed:rule-contract-git-flow' <<< \"$RULE_SKILL_EVIDENCE\" && grep -qxF 'installed:rule-contract-orchestration' <<< \"$RULE_SKILL_EVIDENCE\" && grep -qxF 'setup:rule-contract-git-flow' <<< \"$RULE_SKILL_EVIDENCE\" && grep -qxF 'setup:rule-contract-orchestration' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo \"$f must use the deployment engine to make rules/contract-git-flow.md and rules/contract-orchestration.md available\")\"",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "body",
       "key": "test_sync_preserves_repository_knowledge_policy",
       "before": "test_sync_preserves_repository_knowledge_policy() (\n  local fixture project_dir policy output mode\n  fixture=\"$(mktemp -d \"${TMPDIR:-/tmp}/knowledge-policy.XXXXXX\")\" || return 1\n  trap 'rm -rf \"$fixture\"' EXIT\n  policy=\"$(sed -n '/^  # 5\\./,/^  PROJECTS_UPDATED=/p' scripts/sync.sh | sed '$d')\"\n  [ -n \"$policy\" ] || return 1\n  for mode in tracked untracked; do\n    project_dir=\"$fixture/$mode\"\n    mkdir -p \"$project_dir/.ai\" || return 1\n    git -C \"$project_dir\" init -q || return 1\n    printf '%s\\n' 'Knowledge fixture' > \"$project_dir/.ai/README.md\"\n    printf '%s\\n' 'local-cache/' > \"$project_dir/.gitignore\"\n    if [ \"$mode\" = tracked ]; then\n      git -C \"$project_dir\" add -- .ai/README.md || return 1\n    fi\n    output=\"$(eval \"$policy\")\" || return 1\n    if [ \"$mode\" = tracked ]; then\n      cmp -s \"$project_dir/.gitignore\" <(printf '%s\\n' 'local-cache/') || {\n        echo 'Sync changed ignore policy for tracked knowledge'; return 1;\n      }\n      if grep -q 'rm -r --cached' <<< \"$output\"; then\n        echo 'Sync tells a tracked knowledge repository to remove its files'; return 1\n      fi\n    else\n      grep -qxF '.ai/' \"$project_dir/.gitignore\" || {\n        echo 'Sync no longer supplies the ignore default for untracked state'; return 1;\n      }\n    fi\n    eval \"$policy\" >/dev/null || return 1\n    [ \"$(grep -cxF '.ai/' \"$project_dir/.gitignore\")\" -le 1 ] || return 1\n  done\n)",
-      "after": "test_sync_preserves_repository_knowledge_policy() (\n  local fixture project_dir tracked untracked policy output\n  fixture=\"$(mktemp -d \"${TMPDIR:-/tmp}/knowledge-policy.XXXXXX\")\" || return 1\n  trap 'rm -rf \"$fixture\"' EXIT\n  export HOME=\"$fixture/home\" XDG_CONFIG_HOME=\"$fixture/config\" XDG_STATE_HOME=\"$fixture/state\"\n  tracked=\"$fixture/tracked\"\n  untracked=\"$fixture/untracked\"\n  mkdir -p \"$HOME\" \"$XDG_CONFIG_HOME/orchestrail\" \"$fixture/source\"/{workflows,rules,principles,harness} || return 1\n  for project_dir in \"$tracked\" \"$untracked\"; do\n    mkdir -p \"$project_dir/.ai\" || return 1\n    git -C \"$project_dir\" init -q || return 1\n    printf '%s\\n' 'Knowledge fixture' > \"$project_dir/.ai/README.md\"\n    printf '%s\\n' 'local-cache/' > \"$project_dir/.gitignore\"\n  done\n  git -C \"$tracked\" add -- .ai/README.md || return 1\n  printf '%s\\n' \"$tracked\" \"$untracked\" > \"$XDG_CONFIG_HOME/orchestrail/projects\"\n  for _ in first repeat; do\n    output=\"$(python3 -I scripts/deploy-skills.py deploy --from \"$fixture/source\" --hook-result '{}')\" || return 1\n    policy=\"$(cmp -s \"$tracked/.gitignore\" <(printf '%s\\n' 'local-cache/') && echo pass || echo 'Sync changed ignore policy for tracked knowledge')\"\n    if [ \"$policy\" != pass ]; then\n      echo \"$policy\"; return 1\n    fi\n    if grep -q 'rm -r --cached' <<< \"$output\"; then\n      echo 'Sync tells a tracked knowledge repository to remove its files'; return 1\n    fi\n    [ \"$(grep -cxF '.ai/' \"$untracked/.gitignore\")\" = 1 ] || {\n      echo 'Sync must idempotently ignore untracked knowledge'; return 1\n    }\n  done\n)",
-      "requirement": "REQ-09",
-      "reason": "Run the actual registered-project pass twice to verify tracked knowledge preservation and idempotent untracked ignore policy."
+      "after": "test_sync_preserves_repository_knowledge_policy() (\n  local fixture project_dir tracked untracked policy output\n  fixture=\"$(mktemp -d \"${TMPDIR:-/tmp}/knowledge-policy.XXXXXX\")\" || return 1\n  trap 'rm -rf \"$fixture\"' EXIT\n  export HOME=\"$fixture/home\" XDG_CONFIG_HOME=\"$fixture/config\" XDG_STATE_HOME=\"$fixture/state\"\n  tracked=\"$fixture/tracked\"\n  untracked=\"$fixture/untracked\"\n  mkdir -p \"$HOME\" \"$XDG_CONFIG_HOME/orchestrail\" \"$fixture/source\"/{workflows,rules,principles,harness} || return 1\n  for project_dir in \"$tracked\" \"$untracked\"; do\n    mkdir -p \"$project_dir/.ai\" || return 1\n    git -C \"$project_dir\" init -q || return 1\n    printf '%s\\n' 'Knowledge fixture' > \"$project_dir/.ai/README.md\"\n    printf '%s\\n' 'local-cache/' > \"$project_dir/.gitignore\"\n  done\n  git -C \"$tracked\" add -- .ai/README.md || return 1\n  printf '%s\\n' \"$tracked\" \"$untracked\" > \"$XDG_CONFIG_HOME/orchestrail/projects\"\n  for _ in first repeat; do\n    output=\"$(python3 -I scripts/deploy-skills.py project-pass --from \"$fixture/source\")\" || return 1\n    policy=\"$(cmp -s \"$tracked/.gitignore\" <(printf '%s\\n' 'local-cache/') && echo pass || echo 'Sync changed ignore policy for tracked knowledge')\"\n    if [ \"$policy\" != pass ]; then\n      echo \"$policy\"; return 1\n    fi\n    if grep -q 'rm -r --cached' <<< \"$output\"; then\n      echo 'Sync tells a tracked knowledge repository to remove its files'; return 1\n    fi\n    [ \"$(grep -cxF '.ai/' \"$untracked/.gitignore\")\" = 1 ] || {\n      echo 'Sync must idempotently ignore untracked knowledge'; return 1\n    }\n  done\n)",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "result",
@@ -21428,25 +21433,25 @@
       "target": "result",
       "key": "DEPLOY: scripts/sync.sh refreshes $name in existing projects",
       "before": "\"$(grep -q \"$name\" scripts/sync.sh 2>/dev/null && echo pass || echo \"scripts/sync.sh per-project loop does not refresh rules/$name\")\"",
-      "after": "\"$(grep -qF 'deploy --from \"$ROOT\" --hook-result \"$HOOK_INSTALL_RESULT\"' scripts/sync.sh && grep -qxF \"refresh:rule-$base\" <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo \"sync must refresh registered project links to the deployed rule skill for $rule\")\"",
-      "requirement": "REQ-09",
-      "reason": "For each existing rule label, verify that the registered-project pass creates a link to the installed rule skill."
+      "after": "\"$(grep -qF 'bash \"$ROOT/scripts/install.sh\" --from \"$ROOT\"' scripts/sync.sh && grep -qxF \"refresh:rule-$base\" <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo \"sync must refresh registered project links to the deployed rule skill for $rule\")\"",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "result",
       "key": "DEPLOY: scripts/sync.sh deploys every rule as a Claude Code rule-* skill",
       "before": "\"$(awk '/^# ── 3c\\./,/^# ── 4\\./' scripts/sync.sh 2>/dev/null | grep -q 'for file in \"$RULES\"/\\*\\.md' && awk '/^# ── 3c\\./,/^# ── 4\\./' scripts/sync.sh 2>/dev/null | grep -q 'cp \"$file\" ~/.claude/skills/$skill_name/SKILL.md' && echo pass || echo 'scripts/sync.sh has no step that copies every rules/*.md to ~/.claude/skills/rule-<name>/SKILL.md — every \"load the <rule> rule\" instruction is unreachable in Claude Code')\"",
-      "after": "\"$(grep -qF 'deploy --from \"$ROOT\" --hook-result \"$HOOK_INSTALL_RESULT\"' scripts/sync.sh && grep -qxF 'adapter:claude' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/claude/deploy.env')\"",
-      "requirement": "REQ-05",
-      "reason": "Verify all rule-prefixed filenames and source bytes in the declared adapter target after an actual deployment."
+      "after": "\"$(grep -qF 'bash \"$ROOT/scripts/install.sh\" --from \"$ROOT\"' scripts/sync.sh && grep -qxF 'adapter:claude' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/claude/deploy.env')\"",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "result",
       "key": "DEPLOY: scripts/sync.sh deploys every rule as a Codex rule-* skill",
       "before": "\"$(awk '/^# ── 4d\\./,/^# ── 5\\./' scripts/sync.sh 2>/dev/null | grep -q 'for file in \"$RULES\"/\\*\\.md' && awk '/^# ── 4d\\./,/^# ── 5\\./' scripts/sync.sh 2>/dev/null | grep -q 'cp \"$file\" ~/.codex/skills/$skill_name/SKILL.md' && echo pass || echo 'scripts/sync.sh has no step that copies every rules/*.md to ~/.codex/skills/rule-<name>/SKILL.md — every \"load the <rule> rule\" instruction is unreachable in Codex')\"",
-      "after": "\"$(grep -qF 'deploy --from \"$ROOT\" --hook-result \"$HOOK_INSTALL_RESULT\"' scripts/sync.sh && grep -qxF 'adapter:codex' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/codex/deploy.env')\"",
-      "requirement": "REQ-05",
-      "reason": "Verify all rule-prefixed filenames and source bytes in the declared adapter target after an actual deployment."
+      "after": "\"$(grep -qF 'bash \"$ROOT/scripts/install.sh\" --from \"$ROOT\"' scripts/sync.sh && grep -qxF 'adapter:codex' <<< \"$RULE_SKILL_EVIDENCE\" && echo pass || echo 'sync must deploy rule-prefixed skills to the target declared by harness/codex/deploy.env')\"",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "result",
@@ -21460,9 +21465,9 @@
       "target": "body",
       "key": "test_shell_paths_relocated_checkout_preserves_overrides",
       "before": "test_shell_paths_relocated_checkout_preserves_overrides() (\n  local fixture source_tree alternate script mode target selected output status bad=0\n  fixture=\"$(mktemp -d \"${TMPDIR:-/tmp}/script-paths.XXXXXX\")\" || return 1\n  trap 'rm -rf \"$fixture\"' EXIT\n  source_tree=\"$fixture/checkout with spaces\"\n  alternate=\"$fixture/alternate source\"\n  mkdir -p \"$fixture/home/.claude/skills/example\" \"$fixture/work\"\n  for selected in \"$source_tree\" \"$alternate\"; do\n    mkdir -p \"$selected\"/{workflows,rules,principles,scripts,templates/.ai,templates/.ai-umbrella}\n    cp scripts/sync.sh scripts/log-step.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh scripts/link-skills.sh \"$selected/scripts/\"\n    printf '%s\\n' \"$selected\" > \"$selected/templates/.ai/source-marker\"\n    printf '%s\\n' \"$selected\" > \"$selected/templates/.ai-umbrella/source-marker\"\n    printf '%s\\n' 'Umbrella fixture' > \"$selected/templates/.ai-umbrella/README.md\"\n    # Fail at the real preflight boundary so sync cannot deploy anything.\n    printf '%s\\n' 'printf \"source=%s\\n\" \"$(cd \"$(dirname \"$0\")/..\" && pwd)\"' 'exit 9' > \"$selected/scripts/validate-contracts.sh\"\n  done\n\n  for mode in default empty environment flag equals; do\n    selected=\"$source_tree\"\n    local -a source_env=(-u WORKFLOWS_SOURCE -u AGENTIC_LOG_ROOT -u ORCHESTRAIL_HOME -u ORCHESTRAIL_LOG_ROOT)\n    local -a sync_args=()\n    case \"$mode\" in\n      empty) source_env+=(ORCHESTRAIL_HOME=) ;;\n      environment) source_env+=(ORCHESTRAIL_HOME=\"$alternate\"); selected=\"$alternate\" ;;\n      flag) source_env+=(ORCHESTRAIL_HOME=\"$fixture/missing\"); sync_args=(--from \"$alternate\"); selected=\"$alternate\" ;;\n      equals) source_env+=(ORCHESTRAIL_HOME=\"$fixture/missing\"); sync_args=(\"--from=$alternate\"); selected=\"$alternate\" ;;\n    esac\n    status=0\n    output=\"$(cd \"$fixture/work\" && env \"${source_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/scripts/sync.sh\" \"${sync_args[@]}\" 2>&1)\" || status=$?\n    if [ \"$status\" -ne 1 ] || ! printf '%s\\n' \"$output\" | grep -Fxq \"source=$selected\"; then\n      echo \"scripts/sync.sh ($mode): expected selected source to reach failing preflight\"\n      bad=1\n    fi\n  done\n  if [ -d \"$fixture/home/.codeium\" ] || [ -d \"$fixture/home/.codex\" ] || [ -f \"$fixture/home/.claude/CLAUDE.md\" ]; then\n    echo 'scripts/sync.sh crossed the deployment boundary'; bad=1\n  fi\n\n  for mode in default empty override; do\n    selected=\"$source_tree/logs\"\n    local -a log_env=(-u AGENTIC_LOG_ROOT -u ORCHESTRAIL_LOG_ROOT)\n    case \"$mode\" in\n      empty) log_env+=(ORCHESTRAIL_LOG_ROOT=) ;;\n      override) log_env+=(ORCHESTRAIL_LOG_ROOT=\"$fixture/custom logs\"); selected=\"$fixture/custom logs\" ;;\n    esac\n    output=\"$(cd \"$fixture/work\" && env \"${log_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/scripts/log-step.sh\" path)\"\n    if [ \"$output\" != \"$selected\" ] || [ -e \"$selected\" ]; then\n      echo \"scripts/log-step.sh ($mode): wrong root or read-only path command created a store\"; bad=1\n    fi\n  done\n\n  for script in scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh; do\n    for mode in default empty override relative; do\n      selected=\"$source_tree\"\n      local -a setup_env=(-u WORKFLOWS_SOURCE -u ORCHESTRAIL_HOME)\n      case \"$mode\" in\n        empty) setup_env+=(ORCHESTRAIL_HOME=) ;;\n        override) setup_env+=(ORCHESTRAIL_HOME=\"$alternate\"); selected=\"$alternate\" ;;\n        relative) setup_env+=(ORCHESTRAIL_HOME='../../alternate source'); selected=\"$alternate\" ;;\n      esac\n      target=\"$fixture/$script $mode\"\n      mkdir -p \"$target\"\n      if [ \"$script\" = scripts/setup-all-repos.sh ]; then\n        mkdir -p \"$target/service with spaces/.git\"\n      fi\n      status=0\n      (cd \"$target\" && env \"${setup_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/$script\" </dev/null) > \"$fixture/setup-output\" 2>&1 || status=$?\n      if [ \"$status\" -ne 0 ] || [ \"$(cat \"$target/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n        echo \"$script ($mode): did not initialize from selected source\"; bad=1\n      fi\n      if [ \"$script\" = scripts/setup-all-repos.sh ] && [ \"$(cat \"$target/service with spaces/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n        echo \"$script ($mode): child setup did not use selected source\"; bad=1\n      fi\n      if [ \"$script\" = scripts/setup-umbrella.sh ]; then\n        # Execute the actual suggested command from a child, retaining the caller's overrides.\n        local child_command\n        child_command=\"$(sed -n 's/^  cd <service-dir> && //p' \"$fixture/setup-output\")\"\n        mkdir -p \"$target/service with spaces\"\n        status=0\n        (cd \"$target/service with spaces\" && env \"${setup_env[@]}\" HOME=\"$fixture/home\" bash -c \"${child_command:-exit 1}\" </dev/null) > \"$fixture/child-output\" 2>&1 || status=$?\n        if [ \"$status\" -ne 0 ] || [ \"$(cat \"$target/service with spaces/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n          echo \"$script ($mode): suggested child command did not use selected source\"; bad=1\n        fi\n      fi\n    done\n  done\n\n  # An explicitly selected missing tree must fail instead of seeding from another tree.\n  for script in scripts/sync.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh; do\n    target=\"$fixture/missing source $script\"\n    mkdir -p \"$target\"\n    status=0\n    (cd \"$target\" && env -u WORKFLOWS_SOURCE ORCHESTRAIL_HOME=\"$fixture/missing tree\" HOME=\"$fixture/home\" bash \"$source_tree/$script\" </dev/null) > \"$fixture/missing-output\" 2>&1 || status=$?\n    if [ \"$status\" -eq 0 ] || [ -e \"$target/.ai/source-marker\" ]; then\n      echo \"$script: missing source override did not fail without initialization\"; bad=1\n    fi\n    if [ \"$script\" = scripts/sync.sh ]; then\n      if grep -Fq \"source=$source_tree\" \"$fixture/missing-output\"; then\n        echo 'scripts/sync.sh: missing source override reached fallback preflight'; bad=1\n      fi\n      if ! grep -Fq \"$fixture/missing tree\" \"$fixture/missing-output\" ||\n        ! grep -Eiq 'not found|no such|missing|not a .*tree|cannot|invalid' \"$fixture/missing-output\"; then\n        echo 'scripts/sync.sh: missing source override lacks a source-resolution diagnostic'; bad=1\n      fi\n    fi\n  done\n\n  target=\"$fixture/skill project\"\n  mkdir -p \"$target/.claude/skills\"\n  (cd \"$target\" && env HOME=\"$fixture/home\" bash \"$source_tree/scripts/link-skills.sh\") > \"$fixture/link-output\" 2>&1 || bad=1\n  if [ ! -L \"$target/.claude/skills/example\" ] || [ ! -d \"$target/.claude/skills/example\" ]; then\n    echo 'scripts/link-skills.sh: relocated invocation did not link the configured home skills'; bad=1\n  fi\n  [ \"$bad\" -eq 0 ]\n)",
-      "after": "test_shell_paths_relocated_checkout_preserves_overrides() (\n  local fixture source_tree alternate script mode target selected output status preflight bad=0\n  fixture=\"$(mktemp -d \"${TMPDIR:-/tmp}/script-paths.XXXXXX\")\" || return 1\n  trap 'rm -rf \"$fixture\"' EXIT\n  export XDG_CONFIG_HOME=\"$fixture/config\" XDG_STATE_HOME=\"$fixture/state\"\n  source_tree=\"$fixture/checkout with spaces\"\n  alternate=\"$fixture/alternate source\"\n  mkdir -p \"$fixture/home/.claude/skills/example\" \"$fixture/work\"\n  for selected in \"$source_tree\" \"$alternate\"; do\n    mkdir -p \"$selected\"/{workflows,rules,principles,scripts,templates/.ai,templates/.ai-umbrella}\n    cp scripts/sync.sh scripts/log-step.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh scripts/link-skills.sh \"$selected/scripts/\"\n    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh scripts/physical-tmpdir.sh \"$selected/scripts/\"\n    cp -R harness \"$selected/harness\"\n    printf '%s\\n' \"$selected\" > \"$selected/templates/.ai/source-marker\"\n    printf '%s\\n' \"$selected\" > \"$selected/templates/.ai-umbrella/source-marker\"\n    printf '%s\\n' 'Umbrella fixture' > \"$selected/templates/.ai-umbrella/README.md\"\n    # Fail at the real preflight boundary so sync cannot deploy anything.\n    printf '%s\\n' 'printf \"source=%s\\n\" \"$(cd \"$(dirname \"$0\")/..\" && pwd)\"' 'exit 9' > \"$selected/scripts/validate-contracts.sh\"\n  done\n\n  for mode in default empty environment flag equals; do\n    selected=\"$source_tree\"\n    local -a source_env=(-u WORKFLOWS_SOURCE -u AGENTIC_LOG_ROOT -u ORCHESTRAIL_HOME -u ORCHESTRAIL_LOG_ROOT)\n    local -a sync_args=()\n    case \"$mode\" in\n      empty) source_env+=(ORCHESTRAIL_HOME=) ;;\n      environment) source_env+=(ORCHESTRAIL_HOME=\"$alternate\"); selected=\"$alternate\" ;;\n      flag) source_env+=(ORCHESTRAIL_HOME=\"$fixture/missing\"); sync_args=(--from \"$alternate\"); selected=\"$alternate\" ;;\n      equals) source_env+=(ORCHESTRAIL_HOME=\"$fixture/missing\"); sync_args=(\"--from=$alternate\"); selected=\"$alternate\" ;;\n    esac\n    status=0\n    output=\"$(cd \"$fixture/work\" && env \"${source_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/scripts/sync.sh\" \"${sync_args[@]}\" 2>&1)\" || status=$?\n    preflight=\"$([ \"$status\" -eq 1 ] && printf '%s\\n' \"$output\" | grep -Fxq \"source=$selected\" && echo pass)\"\n    if [ \"$preflight\" != pass ]; then\n      echo \"scripts/sync.sh ($mode): expected selected source to reach failing preflight\"\n      bad=1\n    fi\n  done\n  if [ -d \"$fixture/home/.codeium\" ] || [ -d \"$fixture/home/.codex\" ] || [ -f \"$fixture/home/.claude/CLAUDE.md\" ]; then\n    echo 'scripts/sync.sh crossed the deployment boundary'; bad=1\n  fi\n\n  for mode in default empty override; do\n    selected=\"$source_tree/logs\"\n    local -a log_env=(-u AGENTIC_LOG_ROOT -u ORCHESTRAIL_LOG_ROOT)\n    case \"$mode\" in\n      empty) log_env+=(ORCHESTRAIL_LOG_ROOT=) ;;\n      override) log_env+=(ORCHESTRAIL_LOG_ROOT=\"$fixture/custom logs\"); selected=\"$fixture/custom logs\" ;;\n    esac\n    output=\"$(cd \"$fixture/work\" && env \"${log_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/scripts/log-step.sh\" path)\"\n    if [ \"$output\" != \"$selected\" ] || [ -e \"$selected\" ]; then\n      echo \"scripts/log-step.sh ($mode): wrong root or read-only path command created a store\"; bad=1\n    fi\n  done\n\n  for script in scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh; do\n    for mode in default empty override relative; do\n      selected=\"$source_tree\"\n      local -a setup_env=(-u WORKFLOWS_SOURCE -u ORCHESTRAIL_HOME)\n      case \"$mode\" in\n        empty) setup_env+=(ORCHESTRAIL_HOME=) ;;\n        override) setup_env+=(ORCHESTRAIL_HOME=\"$alternate\"); selected=\"$alternate\" ;;\n        relative) setup_env+=(ORCHESTRAIL_HOME='../../alternate source'); selected=\"$alternate\" ;;\n      esac\n      target=\"$fixture/$script $mode\"\n      mkdir -p \"$target\"\n      if [ \"$script\" = scripts/setup-all-repos.sh ]; then\n        mkdir -p \"$target/service with spaces/.git\"\n      fi\n      status=0\n      (cd \"$target\" && env \"${setup_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/$script\" </dev/null) > \"$fixture/setup-output\" 2>&1 || status=$?\n      if [ \"$status\" -ne 0 ] || [ \"$(cat \"$target/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n        echo \"$script ($mode): did not initialize from selected source\"; bad=1\n      fi\n      if [ \"$script\" = scripts/setup-all-repos.sh ] && [ \"$(cat \"$target/service with spaces/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n        echo \"$script ($mode): child setup did not use selected source\"; bad=1\n      fi\n      if [ \"$script\" = scripts/setup-umbrella.sh ]; then\n        # Execute the actual suggested command from a child, retaining the caller's overrides.\n        local child_command\n        child_command=\"$(sed -n 's/^  cd <service-dir> && //p' \"$fixture/setup-output\")\"\n        mkdir -p \"$target/service with spaces\"\n        status=0\n        (cd \"$target/service with spaces\" && env \"${setup_env[@]}\" HOME=\"$fixture/home\" bash -c \"${child_command:-exit 1}\" </dev/null) > \"$fixture/child-output\" 2>&1 || status=$?\n        if [ \"$status\" -ne 0 ] || [ \"$(cat \"$target/service with spaces/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n          echo \"$script ($mode): suggested child command did not use selected source\"; bad=1\n        fi\n      fi\n    done\n  done\n\n  # An explicitly selected missing tree must fail instead of seeding from another tree.\n  for script in scripts/sync.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh; do\n    target=\"$fixture/missing source $script\"\n    mkdir -p \"$target\"\n    status=0\n    (cd \"$target\" && env -u WORKFLOWS_SOURCE ORCHESTRAIL_HOME=\"$fixture/missing tree\" HOME=\"$fixture/home\" bash \"$source_tree/$script\" </dev/null) > \"$fixture/missing-output\" 2>&1 || status=$?\n    if [ \"$status\" -eq 0 ] || [ -e \"$target/.ai/source-marker\" ]; then\n      echo \"$script: missing source override did not fail without initialization\"; bad=1\n    fi\n    if [ \"$script\" = scripts/sync.sh ]; then\n      if grep -Fq \"source=$source_tree\" \"$fixture/missing-output\"; then\n        echo 'scripts/sync.sh: missing source override reached fallback preflight'; bad=1\n      fi\n      if ! grep -Fq \"$fixture/missing tree\" \"$fixture/missing-output\" ||\n        ! grep -Eiq 'not found|no such|missing|not a .*tree|cannot|invalid' \"$fixture/missing-output\"; then\n        echo 'scripts/sync.sh: missing source override lacks a source-resolution diagnostic'; bad=1\n      fi\n    fi\n  done\n\n  target=\"$fixture/skill project\"\n  mkdir -p \"$target/.claude/skills\"\n  (cd \"$target\" && env HOME=\"$fixture/home\" bash \"$source_tree/scripts/link-skills.sh\") > \"$fixture/link-output\" 2>&1 || bad=1\n  if [ ! -L \"$target/.claude/skills/example\" ] || [ ! -d \"$target/.claude/skills/example\" ]; then\n    echo 'scripts/link-skills.sh: relocated invocation did not link the configured home skills'; bad=1\n  fi\n  [ \"$bad\" -eq 0 ]\n)",
-      "requirement": "REQ-05",
-      "reason": "Use declared harnesses and selected-source helpers in the existing relocation fixtures while confining registry writes to the fixture."
+      "after": "test_shell_paths_relocated_checkout_preserves_overrides() (\n  local fixture source_tree alternate script mode target selected output status preflight bad=0\n  fixture=\"$(mktemp -d \"${TMPDIR:-/tmp}/script-paths.XXXXXX\")\" || return 1\n  trap 'rm -rf \"$fixture\"' EXIT\n  export XDG_CONFIG_HOME=\"$fixture/config\" XDG_STATE_HOME=\"$fixture/state\"\n  source_tree=\"$fixture/checkout with spaces\"\n  alternate=\"$fixture/alternate source\"\n  mkdir -p \"$fixture/home/.claude/skills/example\" \"$fixture/work\"\n  for selected in \"$source_tree\" \"$alternate\"; do\n    mkdir -p \"$selected\"/{workflows,rules,principles,scripts,templates/.ai,templates/.ai-umbrella}\n    cp scripts/sync.sh scripts/log-step.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh scripts/link-skills.sh \"$selected/scripts/\"\n    cp scripts/deploy-skills.py scripts/report-legacy-artifacts.sh scripts/physical-tmpdir.sh \"$selected/scripts/\"\n    cp -R harness \"$selected/harness\"\n    printf '%s\\n' \"$selected\" > \"$selected/templates/.ai/source-marker\"\n    printf '%s\\n' \"$selected\" > \"$selected/templates/.ai-umbrella/source-marker\"\n    printf '%s\\n' 'Umbrella fixture' > \"$selected/templates/.ai-umbrella/README.md\"\n    cp scripts/install.sh scripts/install*.py scripts/install-retired.json \"$selected/scripts/\"\n    # Fail at the real preflight boundary so sync cannot deploy anything.\n    printf '%s\\n' 'printf \"source=%s\\n\" \"$(cd \"$(dirname \"$0\")/..\" && pwd)\"' 'exit 9' > \"$selected/scripts/validate-contracts.sh\"\n  done\n\n  for mode in default empty environment flag equals; do\n    selected=\"$source_tree\"\n    local -a source_env=(-u WORKFLOWS_SOURCE -u AGENTIC_LOG_ROOT -u ORCHESTRAIL_HOME -u ORCHESTRAIL_LOG_ROOT)\n    local -a sync_args=()\n    case \"$mode\" in\n      empty) source_env+=(ORCHESTRAIL_HOME=) ;;\n      environment) source_env+=(ORCHESTRAIL_HOME=\"$alternate\"); selected=\"$alternate\" ;;\n      flag) source_env+=(ORCHESTRAIL_HOME=\"$fixture/missing\"); sync_args=(--from \"$alternate\"); selected=\"$alternate\" ;;\n      equals) source_env+=(ORCHESTRAIL_HOME=\"$fixture/missing\"); sync_args=(\"--from=$alternate\"); selected=\"$alternate\" ;;\n    esac\n    status=0\n    output=\"$(cd \"$fixture/work\" && env \"${source_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/scripts/sync.sh\" \"${sync_args[@]}\" 2>&1)\" || status=$?\n    preflight=\"$([ \"$status\" -eq 1 ] && printf '%s\\n' \"$output\" | grep -Fxq \"source=$selected\" && echo pass)\"\n    if [ \"$preflight\" != pass ]; then\n      echo \"scripts/sync.sh ($mode): expected selected source to reach failing preflight\"\n      bad=1\n    fi\n  done\n  if [ -d \"$fixture/home/.codeium\" ] || [ -d \"$fixture/home/.codex\" ] || [ -f \"$fixture/home/.claude/CLAUDE.md\" ]; then\n    echo 'scripts/sync.sh crossed the deployment boundary'; bad=1\n  fi\n\n  for mode in default empty override; do\n    selected=\"$source_tree/logs\"\n    local -a log_env=(-u AGENTIC_LOG_ROOT -u ORCHESTRAIL_LOG_ROOT)\n    case \"$mode\" in\n      empty) log_env+=(ORCHESTRAIL_LOG_ROOT=) ;;\n      override) log_env+=(ORCHESTRAIL_LOG_ROOT=\"$fixture/custom logs\"); selected=\"$fixture/custom logs\" ;;\n    esac\n    output=\"$(cd \"$fixture/work\" && env \"${log_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/scripts/log-step.sh\" path)\"\n    if [ \"$output\" != \"$selected\" ] || [ -e \"$selected\" ]; then\n      echo \"scripts/log-step.sh ($mode): wrong root or read-only path command created a store\"; bad=1\n    fi\n  done\n\n  for script in scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh; do\n    for mode in default empty override relative; do\n      selected=\"$source_tree\"\n      local -a setup_env=(-u WORKFLOWS_SOURCE -u ORCHESTRAIL_HOME)\n      case \"$mode\" in\n        empty) setup_env+=(ORCHESTRAIL_HOME=) ;;\n        override) setup_env+=(ORCHESTRAIL_HOME=\"$alternate\"); selected=\"$alternate\" ;;\n        relative) setup_env+=(ORCHESTRAIL_HOME='../../alternate source'); selected=\"$alternate\" ;;\n      esac\n      target=\"$fixture/$script $mode\"\n      mkdir -p \"$target\"\n      if [ \"$script\" = scripts/setup-all-repos.sh ]; then\n        mkdir -p \"$target/service with spaces/.git\"\n      fi\n      status=0\n      (cd \"$target\" && env \"${setup_env[@]}\" HOME=\"$fixture/home\" bash \"$source_tree/$script\" </dev/null) > \"$fixture/setup-output\" 2>&1 || status=$?\n      if [ \"$status\" -ne 0 ] || [ \"$(cat \"$target/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n        echo \"$script ($mode): did not initialize from selected source\"; bad=1\n      fi\n      if [ \"$script\" = scripts/setup-all-repos.sh ] && [ \"$(cat \"$target/service with spaces/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n        echo \"$script ($mode): child setup did not use selected source\"; bad=1\n      fi\n      if [ \"$script\" = scripts/setup-umbrella.sh ]; then\n        # Execute the actual suggested command from a child, retaining the caller's overrides.\n        local child_command\n        child_command=\"$(sed -n 's/^  cd <service-dir> && //p' \"$fixture/setup-output\")\"\n        mkdir -p \"$target/service with spaces\"\n        status=0\n        (cd \"$target/service with spaces\" && env \"${setup_env[@]}\" HOME=\"$fixture/home\" bash -c \"${child_command:-exit 1}\" </dev/null) > \"$fixture/child-output\" 2>&1 || status=$?\n        if [ \"$status\" -ne 0 ] || [ \"$(cat \"$target/service with spaces/.ai/source-marker\" 2>/dev/null)\" != \"$selected\" ]; then\n          echo \"$script ($mode): suggested child command did not use selected source\"; bad=1\n        fi\n      fi\n    done\n  done\n\n  # An explicitly selected missing tree must fail instead of seeding from another tree.\n  for script in scripts/sync.sh scripts/setup-new-project.sh scripts/setup-umbrella.sh scripts/setup-all-repos.sh; do\n    target=\"$fixture/missing source $script\"\n    mkdir -p \"$target\"\n    status=0\n    (cd \"$target\" && env -u WORKFLOWS_SOURCE ORCHESTRAIL_HOME=\"$fixture/missing tree\" HOME=\"$fixture/home\" bash \"$source_tree/$script\" </dev/null) > \"$fixture/missing-output\" 2>&1 || status=$?\n    if [ \"$status\" -eq 0 ] || [ -e \"$target/.ai/source-marker\" ]; then\n      echo \"$script: missing source override did not fail without initialization\"; bad=1\n    fi\n    if [ \"$script\" = scripts/sync.sh ]; then\n      if grep -Fq \"source=$source_tree\" \"$fixture/missing-output\"; then\n        echo 'scripts/sync.sh: missing source override reached fallback preflight'; bad=1\n      fi\n      if ! grep -Fq \"$fixture/missing tree\" \"$fixture/missing-output\" ||\n        ! grep -Eiq 'not found|no such|missing|not a .*tree|cannot|invalid' \"$fixture/missing-output\"; then\n        echo 'scripts/sync.sh: missing source override lacks a source-resolution diagnostic'; bad=1\n      fi\n    fi\n  done\n\n  target=\"$fixture/skill project\"\n  mkdir -p \"$target/.claude/skills\"\n  (cd \"$target\" && env HOME=\"$fixture/home\" bash \"$source_tree/scripts/link-skills.sh\") > \"$fixture/link-output\" 2>&1 || bad=1\n  if [ ! -L \"$target/.claude/skills/example\" ] || [ ! -d \"$target/.claude/skills/example\" ]; then\n    echo 'scripts/link-skills.sh: relocated invocation did not link the configured home skills'; bad=1\n  fi\n  [ \"$bad\" -eq 0 ]\n)",
+      "requirement": "spec-022 REQ-90",
+      "reason": "Exercise the public installer and separate project refresh while preserving the original runtime assertions."
     },
     {
       "target": "result",

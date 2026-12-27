@@ -79,9 +79,7 @@ Stop and ask if:
 
 ## Standards
 
-<!-- Stack standards are injected here by scripts/setup-new-project.sh -->
-<!-- Run scripts/setup-new-project.sh to select a stack and populate this section -->
-<!-- If no stack was selected, define project-specific standards here -->
+<!-- Project-specific standards go here; a selected profile adds a managed block at the end of this file. -->
 
 ---
 

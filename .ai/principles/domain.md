@@ -29,8 +29,8 @@ appears in a rule.
 | **Registry** | The list of physical consumer roots at `${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail/projects`, written by project setup. |
 | **Active project** | A registered root with at least one task phase `in-progress` or an unreadable task state. |
 | **Active consumer** | An active project counted when a global deployment change is planned. A registered, active source checkout also counts. |
-| **Deploy manifest** | The per-harness ownership record `<config>/orchestrail/deploy/<harness>.json`. The generator manifest and hook installer receipt have separate purposes. |
-| **Owned object** | An installed path whose current bytes match a digest in its deploy manifest or recovery journal. |
+| **Deploy manifest** | The previous per-harness ownership record `<config>/orchestrail/deploy/<harness>.json`. The generator manifest and hook installer receipt have separate purposes. |
+| **Owned object** | An installed path whose content and known mode match its ownership manifest or verified recovery image. |
 | **Plan** | The complete list of create, replace and remove actions computed before the first write. |
 | **Legacy object** | A path in the fixed set of former integration targets identified by `scripts/report-legacy-artifacts.sh`. |
 | **Leftover skill** | An unowned directory under `skills_dir` named by the previous sync from an old workflow, old prefixed rule, or retired skill-producing file in the name map. |
@@ -143,4 +143,4 @@ appears in a rule.
 11. A rule or vocabulary is defined in exactly one place; every other mention cites it.
 12. A `none` test level and a `quick` tier are always justified in writing; an
     unjustified one is a validation finding.
-13. `scripts/validate-contracts.sh` must pass before any deploy.
+13. `scripts/validate-contracts.sh` must pass before maintainer deployment. Public installation checks generated sources independently.

@@ -334,7 +334,7 @@ Status values for finalization: `complete`.
     def test_staged_and_normal_freshness_gate(self):
         # Copy the deployment engine but isolate every unrelated gate and installer.
         for file in (SOURCE / "scripts").iterdir():
-            if file.is_file() and file.suffix in (".py", ".sh", ".txt"):
+            if file.is_file() and file.suffix in (".py", ".sh", ".txt", ".json"):
                 shutil.copyfile(file, self.root / "scripts" / file.name)
         for script in ("check-phase-finalize.py", "check-finalization-safety.py", "check-finalization-workflow.py"):
             self.put("scripts/" + script, "raise SystemExit(0)\n")
@@ -346,7 +346,11 @@ Status values for finalization: `complete`.
             self.put(f"harness/{name}/deploy.env",
                      f"skills_dir=$HOME/.{name}/skills\nalways_on_path=$HOME/.{name}/INSTRUCTIONS.md\n")
         self.invoke("--write")
-        home = Path(self.env["HOME"])
+        disposable = tempfile.TemporaryDirectory()
+        self.addCleanup(disposable.cleanup)
+        outside = Path(disposable.name).resolve()
+        home = outside / "home"
+        self.env.update(HOME=str(home), XDG_CONFIG_HOME=str(outside / "config"), XDG_STATE_HOME=str(outside / "state"))
         home.mkdir()
         with tempfile.TemporaryDirectory() as temp:
             stage = Path(temp).resolve() / "staged"

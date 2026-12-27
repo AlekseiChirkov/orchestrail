@@ -75,7 +75,7 @@ class DeploymentGateCases:
         task = linked / ".ai/tasks/todo/example"
         self.write(task / "state.md", b"## Phases\n- execution: in-progress\n")
         result = self.sync()
-        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(f"active {project} {task}", result.stdout)
 
 

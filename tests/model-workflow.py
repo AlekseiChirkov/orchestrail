@@ -49,29 +49,34 @@ def reachability_errors(root: Path) -> list[str]:
 
 
 def installed_caller_fixtures(directory: Path) -> list[Path]:
+    directory = directory.resolve()
+    directory.mkdir(exist_ok=True)
     config = directory.parent / "deployment-config"
     state = directory.parent / "deployment-state"
     environment = dict(os.environ, HOME=str(directory), XDG_CONFIG_HOME=str(config),
                        XDG_STATE_HOME=str(state))
     result = subprocess.run(
-        [sys.executable, "-I", str(ROOT / "scripts/deploy-skills.py"), "deploy", "--from", str(ROOT),
-         "--hook-result", '{"reason":"fixture","status":"unavailable"}'],
+        ["bash", str(ROOT / "scripts/install.sh"), "--from", str(ROOT),
+         "--harness", "claude", "--harness", "codex"],
         cwd=directory.parent, env=environment, text=True, capture_output=True, timeout=15,
     )
     if result.returncode:
         raise ValueError(result.stderr or result.stdout)
 
     installed = []
+    manifest = json.loads((config / "orchestrail/install-manifest.json").read_bytes())
     for harness in ("claude", "codex"):
-        manifest = json.loads((config / "orchestrail/deploy" / f"{harness}.json").read_bytes())
-        skills = Path(manifest["skills_dir"]).resolve()
+        selected, = manifest["roots"][harness]
+        skills = Path(selected["skills_dir"]).resolve()
+        owned = {row["path"]: row["source"] for row in manifest["entries"]
+                 if row["harness"] == harness and row["type"] == "file"}
         if not skills.is_relative_to(directory.resolve()):
             raise ValueError(f"{harness} deployment escaped the fixture HOME")
         for relative in GUIDE_CALLERS:
             source = ROOT / relative
             name = ("rule-" if relative.startswith("rules/") else "") + source.stem
             target = skills / name / "SKILL.md"
-            if target.read_bytes() != source.read_bytes():
+            if owned.get(str(target)) != relative or target.read_bytes() != source.read_bytes():
                 raise ValueError(f"{harness} deployed different caller bytes for {relative}")
             installed.append(target)
     return installed
@@ -428,7 +433,7 @@ class WorkflowContractTests(unittest.TestCase):
             installed = installed_caller_fixtures(directory / "home")
             self.assertEqual(len(installed), 10)
             for skill in installed:
-                with self.subTest(skill=str(skill.relative_to(directory))):
+                with self.subTest(skill=str(skill.relative_to(directory.resolve()))):
                     self.assertFalse((skill.parent / "../docs/MODEL-CATALOG.md").is_file(),
                                      "sync does not package a shared docs directory beside skill directories")
                     content = skill.read_text()
