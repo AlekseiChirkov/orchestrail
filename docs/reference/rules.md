@@ -2,7 +2,7 @@
 
 # Rule reference
 
-92 rules, 2 reference documents.
+93 rules, 2 reference documents.
 
 ## Rules
 
@@ -99,6 +99,7 @@
 | `procedure-quick-flow` | procedure | on-demand | `rule-procedure-quick-flow` | Record the flow gate and promote quick work when a condition fails |
 | `procedure-run-log` | procedure | on-demand | `rule-procedure-run-log` | Write nonblocking lifecycle telemetry through the shared helper. |
 | `procedure-run-log-lint` | procedure | on-demand | `rule-procedure-run-log-lint` | Inspect historical telemetry without changing its contents. |
+| `procedure-runtime-qualification` | procedure | on-demand | `rule-procedure-runtime-qualification` | Verify scoped Codex runtime evidence before orchestration or delivery. |
 | `procedure-subtask-promotion` | procedure | on-demand | `rule-procedure-subtask-promotion` | Promote an unhealthy leaf without losing tests or ownership boundaries |
 
 ## Reference documents

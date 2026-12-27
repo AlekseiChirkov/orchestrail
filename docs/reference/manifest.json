@@ -27,7 +27,7 @@
     {
       "hash_scope": "file",
       "path": "harness/codex/capabilities.md",
-      "sha256": "a019663548ac5da73847d88f69bdb23b87f4e914fe8705475c6a1105ddc84621"
+      "sha256": "5800379c8f1b5307b8c5aa55305df6041644632e41c9c65894a85348c16e2a6f"
     },
     {
       "hash_scope": "extract",
@@ -441,6 +441,11 @@
     },
     {
       "hash_scope": "extract",
+      "path": "rules/procedure-runtime-qualification.md",
+      "sha256": "d358f5bfd5f28b236a45768c903db9d4826f0294d6637aab19751410ee4d17e8"
+    },
+    {
+      "hash_scope": "extract",
       "path": "rules/procedure-subtask-promotion.md",
       "sha256": "644e2d7f916ce0e03511d6e322fc2d89c5558d5374430b27bf176cedc0330c69"
     },
@@ -582,7 +587,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/deliver-spec.md",
-      "sha256": "deaa1ecdd5b8f39f0a84ae1da363a4fd31a0fa77199aa89f959009c68217d1b4"
+      "sha256": "1ceb3740b623d864c7dbf998db7639ecadd529d11afedba85c20cfedf25d10fd"
     },
     {
       "hash_scope": "extract",
@@ -662,7 +667,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/spec-run.md",
-      "sha256": "8fc7c02d081f96c42c0bd6afdfbbb63f6f26be0fc8c906432475d876bf4eaa64"
+      "sha256": "0ce3cbdbad0ff44518967fe68321e4be12dcf21c95d62e1e57390493b12e0830"
     },
     {
       "hash_scope": "extract",
@@ -751,11 +756,11 @@
     },
     {
       "path": "docs/reference/commands.md",
-      "sha256": "a4f65f2034d10c1b871cc2b09edbf68f1d3cd3f211dfa493be60246f4a39b8ed"
+      "sha256": "1eb8b89b42d2dab67b611c9ac0050f11cb71e0c0e537b7d36909ef9d68e2e980"
     },
     {
       "path": "docs/reference/rules.md",
-      "sha256": "51971e9d6da40a047f0f9dce66682a12b25cfedd12d1d700976e0cc0f1943052"
+      "sha256": "fdd119a50bd28279e2c96b3ccca9ea8901c29c23937724186ca971e104fa7e25"
     },
     {
       "path": "docs/reference/statuses.md",
@@ -767,7 +772,7 @@
     },
     {
       "path": "harness/codex/always-on.md",
-      "sha256": "67c2ffb3cc943e967bf328fba5cd3501365ad3b27bfc6ca2399706c6f491c254"
+      "sha256": "b817decfc8d836dc6097023e7e2755f2eba4acc1949bb286f73a85eee17bd13c"
     }
   ],
   "schema_version": 1
