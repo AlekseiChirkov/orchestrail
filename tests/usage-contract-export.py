@@ -30,7 +30,7 @@ LEGACY = {
     "alias.outcome.needs-work": "failed", "alias.gate.PASS": "pass",
     "alias.gate.NEEDS_WORK_EXACT": "needs-work",
     "alias.gate.NEEDS_WORK_PREFIX": "^NEEDS WORK([[:space:]:-].*)$",
-    "alias.gate.escalated": "fail", "step.synthetic": "batch-gate|subtask|dry-run",
+    "alias.gate.escalated": "fail", "step.synthetic": "batch-gate|subtask|dry-run|leaf-quality",
 }
 
 
@@ -57,6 +57,72 @@ def isolated_path(directory, *, python):
     if python:
         (directory / "python3").symlink_to(shutil.which("python3"))
     return str(directory)
+
+
+class LeafQuality(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = Path(directory.name)
+        self.env = dict(os.environ, ORCHESTRAIL_HOME=str(ROOT), ORCHESTRAIL_LOG_ROOT=str(self.store))
+        self.run_id = self.log("run-start", "--pipeline", "spec-run", "--task", ".ai/private",
+                               "--project", "/private").stdout.strip()
+        self.assertRegex(self.run_id, r"^[0-9a-f]{8}$")
+
+    def log(self, *args):
+        result = invoke(args=args, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def quality(self, leaf, outcome, *args):
+        return self.log("step", "--run", self.run_id, "--step", "leaf-quality",
+                        "--subtask", leaf, "--outcome", outcome, *args)
+
+    def dataset(self):
+        source = (ROOT / "workflows/retro.md").read_text()
+        script = source.split("# Retrospective corpus loader.", 1)[1].split("```", 1)[0]
+        result = subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                                env=dict(self.env, STORE=str(self.store), HELPER=str(SCRIPT),
+                                         SINCE="", LIMIT="", PIPELINE="", PROJECT=""))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["status"], "ok", data)
+        return data
+
+    def test_separate_denominators_last_transition_and_legacy_metric_parity(self):
+        self.log("step", "--run", self.run_id, "--step", "subtask", "--outcome", "ok", "--stops", "1")
+        before = self.dataset()
+        self.quality("T-01", "blocked", "--red-first-pass", "no", "--rework", "2")
+        self.quality("T-01", "ok", "--green-first-pass", "yes", "--rework", "3", "--closure-words", "24")
+        self.quality("T-02", "blocked", "--green-first-pass", "no", "--reviewer-spawns", "0")
+        path, = (self.store / "runs").glob("*.jsonl")
+        events = [json.loads(line) for line in path.read_text().splitlines()][2:]
+        self.assertEqual([row["outcome"] for row in events], ["blocked", "ok", "blocked"])
+        self.assertEqual(events[1]["closure_words"], 24)
+        self.assertFalse(any({"project", "task", "note", "duration_s"} & row.keys() for row in events))
+        after = self.dataset()
+        self.assertEqual(before["usable_records"], after["usable_records"])
+        self.assertEqual(after["leaf_quality"], {
+            "red_first_pass": {"n": 0, "rate": None}, "green_first_pass": {"n": 2, "rate": .5},
+            "rework": {"n": 1, "sum": 3}, "closure_words": {"n": 1, "sum": 24},
+            "reviewer_spawns": {"n": 1, "sum": 0}})
+        self.log("run-end", "--run", self.run_id, "--outcome", "completed")
+        self.run_id = self.log("run-start", "--pipeline", "spec-run").stdout.strip()
+        self.quality("T-01", "ok", "--red-first-pass", "yes", "--rework", "0")
+        self.assertEqual(self.dataset()["leaf_quality"]["rework"], {"n": 2, "sum": 3})
+
+    def test_invalid_arguments_and_unwritable_log_are_nonblocking(self):
+        path, = (self.store / "runs").glob("*.jsonl")
+        initial = path.read_bytes()
+        self.quality("T-02", "ok", "--green-first-pass", "sometimes")
+        self.quality("T-02", "failed")
+        self.quality("../private", "ok")
+        self.quality("T-02", "ok", "--note", "reviewer")
+        self.quality("T-02", "blocked", "--rework", "-1")
+        self.log("step", "--run", self.run_id, "--step", "subtask", "--outcome", "ok", "--rework", "1")
+        self.env["ORCHESTRAIL_LOG_ROOT"] = str(path)
+        self.quality("T-02", "ok")
+        self.assertEqual(path.read_bytes(), initial)
 
 
 class ProducerContractExport(unittest.TestCase):

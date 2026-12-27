@@ -2829,7 +2829,7 @@ class DeliveredGitLoggingStateContractTests(unittest.TestCase):
             "run-end.outcome": ["completed", "stopped", "failed", "abandoned"],
             "step.gate": ["pass", "fail", "n-a", "needs-work", "ready"],
             "step.outcome": ["ok", "blocked", "failed", "skipped", "deferred"],
-            "step.promoted": ["yes", "no"], "step.synthetic": ["batch-gate", "subtask", "dry-run"],
+            "step.promoted": ["yes", "no"], "step.synthetic": ["batch-gate", "subtask", "dry-run", "leaf-quality"],
             "step.tests": ["red", "green", "n-a", "failed", "not-run", "pinned"],
             "alias.gate.NEEDS_WORK_EXACT": "needs-work",
             "alias.gate.NEEDS_WORK_PREFIX": "^NEEDS WORK([[:space:]:-].*)$",
