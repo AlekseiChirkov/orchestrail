@@ -25,7 +25,7 @@ class CandidateTests(unittest.TestCase):
         self.controller = method.controller
         self.repo = repo = evidence.repo
         self.tip = self.controller.binding.starting_tip
-        self.review = dict(actor=method.reviewer, qualified=True, verdict="accept", reason="checked title")
+        self.review = dict(actor="inventory-reviewer", qualified=True, verdict="accept", reason="checked title")
         if manual:
             self.inspect_prose()
         else:
@@ -48,7 +48,7 @@ class CandidateTests(unittest.TestCase):
                 plan = method.call("plan", guarantees={"display": dict(fixture["NOTE"], behavior="n-a")})
                 evidence.plan = plan
                 self.other = dict(leaf=name)
-                evidence.invoke("designate", baseline=evidence.baseline, cases={}, **self.other)
+                evidence.invoke("designate", implementer="builder", baseline=evidence.baseline, cases={}, **self.other)
                 self.inspect_prose(**self.other)
                 self.rows[name] = dict(block=block, evidence=evidence.invoke("accept", **self.other)["digest"])
             self.add_pull("feature/guide", ["T-02", "T-02-fix-label"])

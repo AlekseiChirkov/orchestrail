@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from delivery_state import Blocked
-from testing_evidence import artifact, retain
+from testing_evidence import artifact, retain, parse_native
 
 fixture = runpy.run_path(str(Path(__file__).with_name("check-testing-methods.py")))
 NOTE = fixture["NOTE"]
@@ -82,7 +82,7 @@ class EvidenceTests(unittest.TestCase):
         if defer:
             return
         try:
-            self.invoke("designate", baseline=self.baseline, cases={} if row["behavior"] == "n-a"
+            self.invoke("designate", implementer="builder", baseline=self.baseline, cases={} if row["behavior"] == "n-a"
                         else self.cases, **self.inputs)
         except Blocked as error:
             self.fail(str(error))
@@ -208,6 +208,27 @@ helper.py:3: AssertionError</failure>"""
         self.commit("view.py")
         with self.assertRaises(Blocked):
             self.invoke("continue", **self.inputs)
+
+    def test_captured_reports(self):
+        data = Path(__file__).resolve().parents[1] / "tests/fixtures/testing-methods"
+        native = (data / "pytest.xml").read_text()
+        self.assertEqual(list(parse_native(native, 1).values()), [
+            "with pytest.raises(ValueError):", "with pytest.raises(ValueError,match='bad'):",
+            "assert False", "self.assertEqual(1,2)"])
+        vitest = (data / "vitest.xml").read_text()
+        sources = {"one.test.js": "expect(1).toBe(2)"}
+        self.assertEqual(parse_native(vitest, 1, sources), {
+            "one.test.js::one": sources["one.test.js"], "two.test.js::two": ""})
+        for bad in (vitest.replace("AssertionError", "TypeError"), vitest.replace('tests="2"', 'tests="1"'),
+                    vitest.replace("one.test.js:1", "other.js:1"), vitest.replace('skipped="0"', 'skipped="1"')):
+            with self.assertRaises(Blocked):
+                parse_native(bad, 1, sources)
+
+    def test_reviewer_cannot_be_implementer(self):
+        self.setup_plan()
+        d = self.finish(self.begin(), [(CASE, FAIL)])
+        with self.assertRaises(Blocked):
+            self.review(d, actor="builder")
 
     def test_native(self):
         self.setup_plan()
