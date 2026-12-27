@@ -21,6 +21,8 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-dry-run.md
+      sections: ["## Dry-run contract"]
     - path: rules/contract-delivery-recovery.md
       sections: ["## Workspace ownership"]
     - path: rules/contract-flow-tiers.md
@@ -67,7 +69,24 @@ loads:
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/bugfix "<defect description, URL, or file>" [--auto-mode] [--no-repro]`
+Invocation: `/bugfix "<defect description, URL, or file>" [--auto-mode] [--no-repro] [--dry-run]`
+
+Parse local arguments first. For `--dry-run` go directly to Dry-run. Otherwise skip it.
+
+## Dry-run
+
+Apply `contract-dry-run → ## Dry-run contract`. Report unavailable inputs
+and changes observed while reading under `Uncertain`. Follow these decisions in order.
+
+1. `Task directory` — Read a local defect file or literal report. Mark a URL, missing input and multiple matches as uncertain. Never fetch a URL.
+2. `Quick-gate verdict` — Use local evidence only and report unresolved eligibility under Uncertain.
+3. `Reproduction test` — Describe the proposed test. Include a proposed `--no-repro` decision only if locally determinable.
+4. `Reproduction result` — Always report under Uncertain because no reproduction runs.
+
+**Stop after the dry-run report.**
+
+## Ordinary execution
+
 Resolve paths from the current project root. This standalone workflow completes a
 quick-eligible defect lifecycle; a full-tier verdict hands over before implementation.
 

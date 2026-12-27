@@ -24,6 +24,8 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-dry-run.md
+      sections: ["## Dry-run contract"]
     - path: rules/contract-delivery-recovery.md
       sections: ["## Workspace ownership"]
     - path: rules/contract-repair.md
@@ -75,6 +77,22 @@ loads:
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/spec-run <path-to-spec> [--repo <directory>=<base-branch> ...] [--allow-pr] [--dry-run] [--repair-policy bounded-local]`
+
+Parse local arguments first. For `--dry-run` go directly to Dry-run. Otherwise skip it.
+
+## Dry-run
+
+Apply `contract-dry-run → ## Dry-run contract`. Report unavailable inputs
+and changes observed while reading under `Uncertain`. Follow these decisions in order.
+
+1. `Local preflight` — Use read-only `git status` and local repository facts. Preview takes precedence over `--allow-pr` in both modes. Put authentication and publication prerequisites under Uncertain.
+2. `Current plan` — Read existing task and plan files. Start no Discovery, ask no batch question and create no checkpoint.
+3. `Proposed stack` — Show one stack per repository. In multi-repository mode use read-only `repo-set.py` operations `mode`, `preflight`, and, with a plan, `route` and `reconcile`. Always omit `--allow-pr` from `repo-set.py preflight`.
+
+**Stop after the dry-run report.**
+
+## Ordinary execution
+
 
 - `--repair-policy bounded-local` opts into sequential repair for this run. With concurrent scheduling retain the scheduler NEEDS WORK stop with no repair classification or episode.
 

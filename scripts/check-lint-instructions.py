@@ -1261,7 +1261,7 @@ class InstructionMetadataTests(unittest.TestCase):
         rules = {
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
-                *self.POST_MIGRATION_RULES, *self.REPAIR_RULES,
+                *self.POST_MIGRATION_RULES, *self.REPAIR_RULES, "contract-dry-run",
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
@@ -2368,7 +2368,7 @@ class RuleMigrationRepairTests(unittest.TestCase):
 
 # Public names, metadata and arguments are independent of the delivered name map.
 COMMAND_MOVES = """\
-phase-discovery discovery discovery "-" <path-to-spec> [--phase N] [--step-by-step]
+phase-discovery discovery discovery "-" <path-to-spec> [--phase N] [--step-by-step] [--dry-run]
 pd-analyze discovery-analyze discovery 1 <task-directory> [--step-by-step]
 pd-decompose discovery-decompose discovery 2 <task-directory> [--step-by-step]
 pd-select-model discovery-select-model discovery 2.5 <path-to-atomic-description | task-directory> [--refresh]
