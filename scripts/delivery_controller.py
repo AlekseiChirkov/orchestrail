@@ -718,8 +718,8 @@ class Checkpoints:
         if git(root, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD":
             return
         head = git(root, "rev-parse", "HEAD")
-        if not git(root, "for-each-ref", "--count=1", "--contains", head):
-            raise Blocked(f"no ref reaches the commit {head} of the detached checkout; keep it: run "
+        if not git(root, "for-each-ref", "--count=1", "--contains", head, "refs/heads", "refs/tags", "refs/remotes"):
+            raise Blocked(f"no branch, tag or remote-tracking branch reaches the commit {head} of the detached checkout; keep it: run "
                           f"`git branch <new name> {head}`")
 
     def check_first_checkout(self, accepted: str, attempt: dict[str, Any]) -> None:

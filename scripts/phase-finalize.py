@@ -546,9 +546,18 @@ def check_start(root: Path, task: Path, spec: Path, evidence: dict, current: dic
                'manifest': {'task_files': manifest(task)}, 'repositories': [repository]}
     moves, _ = spec_eligible(root, task, spec, journal, planned)
     for path, destination in ((task, archived_task), *(((spec, archived_spec),) if moves else ())):
+        if path == destination:
+            continue
+        name = destination.relative_to(root).as_posix()
         existing = sorted(tree.below(destination))
-        require(path == destination or not existing, 'archive-collision',
-                'The base already has the archive destination: ' + ', '.join(existing))
+        if not existing and planned.exists(destination):
+            existing.append(name)
+        elif not existing and destination.is_dir():
+            # Tracked files can disappear on checkout while local and ignored siblings remain.
+            local = git(root, 'ls-files', '--others', '-z', '--', name)
+            existing.extend(entry for entry in local.split('\0') if entry)
+        require(not existing, 'archive-collision',
+                'The archive destination is occupied: ' + ', '.join(existing))
     archived_spec = archived_spec if moves else original_spec
     moving_link_plans(root, journal, task, spec, archived_task, archived_spec, planned.exists)
     linking = [*(root / name for name in LINK_FILES), *(planned.states() if moves else ())]

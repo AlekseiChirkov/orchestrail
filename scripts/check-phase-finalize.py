@@ -2416,6 +2416,11 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         expected = f'https://github.com/fixture-org/product/blob/{self.base}/baseline#detail'
         self.assertEqual(source.replace('../../baseline#detail', expected), record['after_text'])
         self.assertEqual(source, self.spec.read_text())
+        crlf = source.replace('\n', '\r\n').encode()
+        self.spec.write_bytes(crlf)
+        exact, = plan()
+        self.assertEqual(hashlib.sha256(crlf).hexdigest(), exact['before_sha256'])
+        self.assertEqual(crlf.replace(b'../../baseline#detail', expected.encode()), exact['after_text'].encode())
         preserved = source.replace('2026-11-06', '2026-11-06 (preserved verbatim)')
         self.spec.write_text(preserved)
         pinned, = plan()

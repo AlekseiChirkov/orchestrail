@@ -57,7 +57,8 @@ Resolve the recorded checkout for the task before applying the writer lease. Pre
 2. Resolve the absolute git common directory with
    `git rev-parse --path-format=absolute --git-common-dir`. Take the recovery journal path from
    `python3 "$ORCHESTRAIL_HOME/scripts/composite_run.py" journal-path --kind restack --repo D --task T`
-   (schema: `## Recovery journal`). It names the task's existing journal, or the place for a new one:
+   where D is the repository checkout and T is the absolute task directory.
+   See `## Recovery journal`. The command names the task's existing journal, or the place for a new one:
    shared `<common-dir>/orchestrail-restack/<sha256-of-canonical-task-path>.json`, or in a
    specification worktree `<common-dir>/orchestrail-restack/<sha256-of-worktree-path>/` with
    the same file name. On an error → **stop**. Without the helper inspect both paths and continue
@@ -96,8 +97,10 @@ In a repository with a production scope it allows a rebase or forced push of the
 branch without a journal; this workflow still writes and verifies one.
 The file name is the SHA-256 hex digest of the UTF-8 `task_path`. Every file in the journal
 directory whose name is 64 hex digits followed by `.json` must be a usable journal: one that
-is unreadable, invalid or misnamed makes every replay and lease push ask, as an unreadable
-journal directory does. Minimum schema; extra fields are allowed:
+is unreadable, invalid or misnamed makes every replay and lease push ask within its scope.
+The same applies to an unreadable journal directory. Stop in all worktrees for a damaged
+shared journal. A damaged worktree journal stops only that worktree.
+The minimum schema allows extra fields.
 
 ```json
 {

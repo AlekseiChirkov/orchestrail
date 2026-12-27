@@ -20,17 +20,19 @@ import sys
 from types import ModuleType
 from typing import Any
 import unittest
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import delivery_closure
 from delivery_controller import Checkpoints
 from delivery_git import Pull, freeze
 from delivery_knowledge import OPERATIONS
 from delivery_locks import held_locks
-from delivery_state import Binding, Lease, file_digest
+from delivery_state import Binding, Blocked, Lease, file_digest
 from delivery_workspace import save_workspace
 
 
@@ -1591,6 +1593,12 @@ class RebuiltSteps(OvertakenFixture):
                 self.named(session, step)
                 self.git(self.project, "update-ref", "-d", ref)
 
+    def test_a_temporary_ref_does_not_keep_a_detached_commit(self) -> None:
+        session, _ = self.created()
+        commit = self.commit_detached()
+        self.git(self.project, "update-ref", "refs/stash", commit)
+        self.refused(session, "closure-step", f"`git branch <new name> {commit}`")
+
     def test_a_detached_commit_with_a_ref_does_not_stop_the_new_branch(self) -> None:
         session = self.session()
         self.follow(session, before="create")
@@ -1990,6 +1998,28 @@ class FirstSteps(ClosureFixture):
         file.write_text(finished)
         session.ask("reserve-closure-branch", **request)
         self.named(session, "create")
+
+    def interrupt_storage(self, change: Callable[[Path], object]) -> None:
+        """Change the file between its successful comparison and the actual Git write."""
+        path = self.worktree / "note"
+        path.write_text("Original text.\n")
+        identity = delivery_closure.worktree_identity(self.worktree, path.name)
+        delta = (delivery_closure.Change(path.name, None, identity),)
+        store = delivery_closure.store_file
+
+        def interrupt(root: Path, name: str) -> str:
+            change(root / name)
+            return store(root, name)
+
+        with patch.object(delivery_closure, "store_file", interrupt):
+            with self.assertRaisesRegex(Blocked, path.name):
+                delivery_closure.store_first_tree(self.worktree, "HEAD", delta)
+
+    def test_a_file_changed_during_storage_is_not_reserved(self) -> None:
+        self.interrupt_storage(lambda path: path.write_text("Replacement.\n"))
+
+    def test_a_file_lost_during_storage_is_named(self) -> None:
+        self.interrupt_storage(Path.unlink)
 
     def test_a_changed_file_without_an_object_is_not_reserved(self) -> None:
         self.refused_without_object(lambda file: file.write_text("A note of a person.\n"))

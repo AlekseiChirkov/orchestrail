@@ -43,12 +43,12 @@ ENTRY_START = re.compile(rf"{LIST_LINE.pattern}|(?:\[[^\]]+\]|\S+) \| ")
 # Everything that can stand between the beginning of a line and the text that it shows.
 LINE_PREFIX = re.compile(rf"(?:[ \t>|]|{MARKER}(?=[ \t]|$)|\[[ xX]\](?=[ \t]))*")
 # The forms of inline text whose shown words are known. Every other form of HTML, link or image is not.
-KNOWN_LINK = re.compile(r"(?<!!)\[([^\[\]<>]*)\]\([^()\s<>]*\)")
-KNOWN_TITLE = re.compile(r"[*_`~\\]*\[([^\[\]<>]*)\](?:\([^()\s<>]*\))?(?![\[(])")
+KNOWN_LINK = re.compile(r"(?<!!)\[([^\[\]<>]*)\]\(([^()\s<>]*)\)")
+KNOWN_TITLE = re.compile(r"[*_`~\\]*\[([^\[\]<>]*)\](?:\(([^()\s<>]*)\))?(?![\[(])")
 HIDING = re.compile(r"<|!\[|\[\^|\]\[|\]\(")
 DROPPED = re.compile(r"<[^<>]*>|!\[[^\[\]]*\]|(?<=\])\((?:[^()]|\([^()]*\))*\)|(?<=\])\[[^\[\]]*\]")
 MARKS = re.compile(r"[\[\]*_`~\\]")
-HTML_HEADING = re.compile(r"<h[1-6][\s>/]", re.IGNORECASE)
+HTML_HEADING = re.compile(r"<h[1-6](?:[\s>/]|$)", re.IGNORECASE)
 DEFINITION = re.compile(r"\[[^\]]*\]:")
 LOOSE_RULE = re.compile(r" {0,3}[-:|][ \t:|-]*")
 CELL_BORDER = re.compile(r"(?<!\\)\|")
@@ -449,12 +449,20 @@ def trimmed(text: str) -> str:
 # The text that a reader sees
 
 
+def known_target(target: str | None) -> bool:
+    """Check the original destination before decoding can introduce a false end of the link."""
+    if not target:
+        return True
+    decoded = unicodedata.normalize("NFKC", html.unescape(target))
+    return not target.endswith("\\") and ")" not in decoded and "%29" not in decoded
+
+
 def shown(text: str) -> tuple[str, bool]:
     """Return text with its references, links and Unicode forms resolved, and whether that is all it shows."""
+    text = KNOWN_LINK.sub(lambda match: match[1] if known_target(match[2]) else match[0], text)
     text = unicodedata.normalize("NFKC", html.unescape(text))
     text = "".join("-" if (kind := unicodedata.category(character)) == "Pd" else "" if kind == "Cf" else character
                    for character in text)
-    text = KNOWN_LINK.sub(r"\1", text)
     return text, HIDING.search(text) is None
 
 
@@ -495,7 +503,7 @@ def shows_heading(line: str, level: int, wanted: str) -> bool:
 def shows_entry(line: str, key: str) -> bool:
     """Tell whether a line may show the key at its beginning. A name in brackets has to be the whole key."""
     head = line[LINE_PREFIX.match(line).end():].partition(" | ")[0]
-    if title := KNOWN_TITLE.match(head):
+    if (title := KNOWN_TITLE.match(head)) and known_target(title[2]):
         return may_show(title[1], key)
     (text, certain), (name, clear) = shown(head), shown(key)
     if not (certain and clear):

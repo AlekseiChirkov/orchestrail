@@ -1470,6 +1470,16 @@ class AbsenceTests(KnowledgeCase):
             with self.subTest(content):
                 self.assert_unclear(STATE, content, self.CHANGE, line)
 
+    def test_a_split_html_heading_is_unclear_at_its_opening_line(self) -> None:
+        self.assert_unclear(STATE, "text <H2\n id='d'>Done</H2>\n\n" + self.DONE, self.CHANGE, 1)
+
+    def test_a_target_with_a_disguised_closing_parenthesis_is_unclear(self) -> None:
+        for closing in (r"\)", "&#41;", "&#x29;", "&rpar;", "%29", "）"):
+            with self.subTest(closing):
+                target = f"a{closing}b.md"
+                self.assert_unclear(STATE, f"## [Done]({target})\n\n- old\n", self.CHANGE, 1)
+                self.assert_unclear(STATE, f"## Done\n\n- [T-1 run]({target}) | open\n", self.CHANGE, 3)
+
     def test_a_code_mark_in_an_unclear_place_is_unclear(self) -> None:
         for name, content, line in (
             ("below another mark", "1) - a\n    ~~~\n   b\n\n   ~~~\n     ## Done\n   ~~~\n", 5),
