@@ -1,0 +1,19 @@
+scripts/check-dry-run.py
+  s_65cbc7822b0ec3::t_f86cd17cadf38b 7,36-41,45-54,74-117,135,139-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c311cdf92c1e3da047e2db4b9b4f3397d77a3577",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
