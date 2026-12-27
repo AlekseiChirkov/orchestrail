@@ -609,9 +609,8 @@ def _bound_adapter_body(adapter: _Adapter) -> bytes:
 
 def _assemble_always_on(adapter: _Adapter, hook_result: str) -> bytes:
     body = _bound_adapter_body(adapter)
-    capabilities = _read_source_file(adapter.directory / "capabilities.md", "adapter-incomplete")
     result = hook_result if (adapter.directory / "hooks.json").is_file() else _NO_NATIVE_HOOK
-    return (body + b"\n<!-- Logging capabilities -->\n" + capabilities
+    return (body
             + b"\n## Current hook installation\n\ninstallation-result: " + result.encode() + b"\n")
 
 

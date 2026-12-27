@@ -2,6 +2,20 @@
 description: Discovery Step 2 — Decompose task into atomic T-XX subtasks, create directories and files
 phase: discovery
 step: 2
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+called_by:
+  - "discovery"
 loads:
   schema_version: 1
   mandatory:

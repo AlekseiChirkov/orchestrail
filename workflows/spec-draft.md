@@ -2,6 +2,16 @@
 description: Standalone SDD authoring — turn a link, text, or file into a development-ready specification; interactive by default, autonomous with --auto-mode
 phase: entry
 step: "-"
+reads:
+  - "<spec>"
+  - "code"
+  - "tests"
+  - ".ai/memory/state.md"
+writes:
+  - "<spec>"
+called_by:
+  - "bugfix"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

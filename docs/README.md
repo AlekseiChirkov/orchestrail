@@ -5,6 +5,9 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 `.ai/principles/coding.md → Document placement`.
 
 ## Manuals
+
+- [Commands](reference/commands.md), [rules](reference/rules.md) and [statuses](reference/statuses.md)
+- [Harness capability matrix](harness-matrix.md) and [generation manifest](reference/manifest.json)
 - [Pipeline reference](PIPELINE.md) — phase order, command map and status glossary
 - [USAGE.md](USAGE.md) — operating manual: setup, project initialisation, daily workflow, command reference, status formats, post-merge finalization, hook coverage and exact retrospective timing
 - [Repository scripts](../scripts/README.md#exact-run-timing) — finalization helpers, recovery, staged sync, explicit-file timing and dependencies
@@ -30,6 +33,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 - [Standalone suite corrections](analysis/2026-12-27-standalone-suite-corrections.md) records prior expectations and contract changes.
 - [Host limitations](analysis/2026-12-27-standalone-suite-skips.md) lists proposed conditional skips by test.
+- [Codex runtime qualification](analysis/2026-12-27-codex-runtime-qualification.md) records cold admission and reuse.
 
 - [InvestAI testing pilot](analysis/2026-12-20-testing-method-pilot.md) compares three testing approaches on two full-risk tasks and records the missed deadline check and recovery.
 - [Legacy workflow retirement verification](analysis/2026-12-11-legacy-workflow-retirement.md) records the owner-approved validator changes and the independent evidence.

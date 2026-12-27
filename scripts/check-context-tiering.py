@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 
@@ -382,7 +383,7 @@ class LauncherFixture(unittest.TestCase):
             "skills_dir=$HOME/.claude/skills\nalways_on_path=$HOME/.claude/CLAUDE.md\n"
             "project_skills_link_dir=.claude/skills\n"
         ))
-        self.write("harness/claude/always-on.md", "Load `contract-loads` at session start.\n")
+        self.write("harness/claude/always-on.md", "Load `contract-loads` at session start.\n\nhooks: no\n")
         self.write("harness/claude/capabilities.md", "hooks: no\n")
         (self.root / "principles").mkdir()
 
@@ -467,6 +468,14 @@ class LauncherFixture(unittest.TestCase):
 
 
 class GraphMeasurementTests(LauncherFixture):
+    def test_embedded_capabilities_count_once(self) -> None:
+        declaration = "word " * 500 + "\n"
+        self.write("harness/claude/capabilities.md", declaration)
+        self.append("harness/claude/always-on.md", declaration)
+        expected = sum(len((self.root / path).read_text().split()) for path in
+                       ("rules/contract-loads.md", "harness/claude/always-on.md"))
+        self.assertEqual(self.check_codes([])["harnesses"][0]["always_on_words"], expected)
+
     def test_minimal_root_has_exact_check_schema_and_no_findings(self) -> None:
         document = self.check_codes([])
         self.assertEqual(set(document), {"schema_version", "counter_version", "source_revision",
@@ -483,7 +492,7 @@ class GraphMeasurementTests(LauncherFixture):
         ])
         self.assertEqual(document["harnesses"], [{"harness": "claude", "always_on_words":
             sum(len((self.root / path).read_text().split()) for path in (
-                "rules/contract-loads.md", "harness/claude/always-on.md", "harness/claude/capabilities.md"))}])
+                "rules/contract-loads.md", "harness/claude/always-on.md"))}])
 
     def test_overlapping_regions_duplicate_paths_and_features_count_whole_files_once(self) -> None:
         self.write_rule("x", load="always")
@@ -499,8 +508,7 @@ class GraphMeasurementTests(LauncherFixture):
         # The complete declaration cannot fit in the illustrative 30-word workflow.
         workflow_words = len((self.root / "workflows/w.md").read_text().split())
         self.assertEqual(workflow_words, 70)
-        always_paths = {"rules/contract-loads.md", "rules/x.md", "harness/claude/always-on.md",
-                        "harness/claude/capabilities.md"}
+        always_paths = {"rules/contract-loads.md", "rules/x.md", "harness/claude/always-on.md"}
         always_words = sum(len((self.root / path).read_text().split()) for path in always_paths)
         self.assertEqual(always_words, 245)
         mandatory_paths = always_paths | {"workflows/w.md", "rules/a.md", "rules/b.md"}
@@ -749,7 +757,7 @@ class SourceCheckTests(LauncherFixture):
         self.write("rules/large.md", sized_text("---\ndescription: Apply policy\nload: on-demand\n---\n", 701))
         self.write_workflow("sizing", (("rules/small.md", None), ("rules/large.md", None)))
         existing = sum(len((self.root / path).read_text().split()) for path in (
-            "rules/contract-loads.md", "harness/claude/always-on.md", "harness/claude/capabilities.md"))
+            "rules/contract-loads.md", "harness/claude/always-on.md"))
         for number in range(9):
             self.append("harness/claude/always-on.md", f"Load `budget-{number}`.\n")
         remaining = 6000 - existing - 18
@@ -1258,12 +1266,12 @@ class GraphRepairTests(LauncherFixture):
     def test_in_root_alias_records_only_the_canonical_target_path(self) -> None:
         document, _ = self.alias_graph()
         paths = [row["path"] for row in document["results"][0]["files"]]
-        self.assertEqual(paths, sorted({"harness/claude/always-on.md", "harness/claude/capabilities.md",
+        self.assertEqual(paths, sorted({"harness/claude/always-on.md",
                          "rules/contract-loads.md", "rules/target.md", "workflows/w.md"}))
 
     def test_in_root_alias_counts_physical_target_words_and_bytes_once(self) -> None:
         document, _ = self.alias_graph()
-        expected_paths = {"harness/claude/always-on.md", "harness/claude/capabilities.md",
+        expected_paths = {"harness/claude/always-on.md",
                           "rules/contract-loads.md", "rules/target.md", "workflows/w.md"}
         row = document["results"][0]
         self.assertEqual(row["mandatory_words"], sum(len((self.root / path).read_text().split()) for path in expected_paths))
@@ -2146,7 +2154,7 @@ class ObligationCoverageTests(ObligationFixture):
             if (self.root / path).exists():
                 (self.root / path).unlink()
         # Keep the current harness valid while its baseline sections have disappeared.
-        self.write("harness/claude/always-on.md", "Load `contract-loads` at session start.\n")
+        self.write("harness/claude/always-on.md", "Load `contract-loads` at session start.\n\nhooks: no\n")
         self.obligations(["obligation-section-unmapped"] * 12, changed=17)
 
     def test_changed_section_bytes_preserve_crlf_and_ignore_fenced_headings(self) -> None:
@@ -3204,6 +3212,8 @@ class ReferenceDeploymentFixture(LauncherFixture):
                      "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py",
                      *runpy.run_path(str(SOURCE / "scripts/check-delivery-deployment.py"))["SESSION_MODULES"]):
             self.write(f"scripts/{name}", (SOURCE / "scripts" / name).read_bytes())
+        # This fixture mutates the load graph to exercise the independent meter gate.
+        self.write("scripts/gen-docs.py", "raise SystemExit(0)\n")
         self.write("scripts/validate-contracts.sh", "#!/bin/bash\nexit 0\n")
         for name in self.preflights:
             self.write(f"scripts/{name}", "raise SystemExit(0)\n")

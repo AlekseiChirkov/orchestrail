@@ -1378,6 +1378,54 @@
         "home": "inherit"
       },
       "provisional": true
+    },
+    {
+      "id": "gen-docs",
+      "kind": "unittest",
+      "source": "scripts/check-gen-docs.py",
+      "argv": [
+        "{python}",
+        "scripts/check-gen-docs.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 512,
+      "expected_seconds": 300,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "runtime-qualification",
+      "kind": "unittest",
+      "source": "scripts/check-runtime-qualification.py",
+      "argv": [
+        "{python}",
+        "scripts/check-runtime-qualification.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 512,
+      "expected_seconds": 300,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [

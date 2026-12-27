@@ -2,6 +2,24 @@
 description: Phase 1 — Discovery orchestrator: analyze task, decompose, design architecture, finalize plan
 phase: discovery
 step: "-"
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "run-log"
+  - ".ai/memory/state.md"
+called_by:
+  - "spec-run"
+  - "bugfix"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

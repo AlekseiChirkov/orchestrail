@@ -2,6 +2,21 @@
 description: Integration validation for a composite subtask — runs after all children are individually reviewed
 phase: atomic-validation
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "git"
+called_by:
+  - "spec-run"
+  - "atomic-validation-close"
+  - "user"
 loads:
   schema_version: 1
   mandatory:
@@ -40,7 +55,7 @@ Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 Invocation: `/composite-validation <path-to-composite-description>`
 Example: `/composite-validation .ai/tasks/todo/task-01-feature/T-04-component/description.md`
 
-Called by: the independent reviewer dispatched by `/spec-run` after integration for `per-composite`, `/atomic-validation-close` after legacy child close, or manually.
+Called by: `/spec-run` or `/atomic-validation-close`, or manually. The independent reviewer runs after integration for `per-composite` or after legacy child close.
 
 If path is not provided — ask the user and do not continue.
 Composite task directory = parent directory of the provided `description.md`.

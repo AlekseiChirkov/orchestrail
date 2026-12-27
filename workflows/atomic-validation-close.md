@@ -2,6 +2,19 @@
 description: Atomic Validation Step 3 — Close the task, update parent plan status to reviewed
 phase: atomic-validation
 step: 3
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "git"
+called_by:
+  - "atomic-validation"
 loads:
   schema_version: 1
   mandatory:

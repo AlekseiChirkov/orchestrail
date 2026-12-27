@@ -2,6 +2,20 @@
 description: Validation Step 4 — Create fix-task subtask directories from approved issues
 phase: validation
 step: 4
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+called_by:
+  - "validation"
 loads:
   schema_version: 1
   mandatory:

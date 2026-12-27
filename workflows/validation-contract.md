@@ -2,6 +2,18 @@
 description: Validation Step 1 — Verify implementation against Invariants, Acceptance Criteria, Off-limits
 phase: validation
 step: 1
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "validation"
 loads:
   schema_version: 1
   mandatory:

@@ -17,7 +17,7 @@ of a codebase whose language is instructional markdown plus bash.
 
 ### Workflow file shape (`workflows/*.md`)
 1. Front matter: a one-line `description:` starting with the step name, plus the
-   workflow’s `phase:` and `step:` values.
+   workflow’s `phase:`, `step:`, `reads:`, `writes:`, `called_by:` and `loads:` values.
 2. `Invocation:` line with the exact argument form; `Called by:` line for children.
 3. Working-directory resolution when the workflow touches files (`working_dir:` handling,
    `WORK_DIR` / `AI_DIR`).
@@ -127,9 +127,11 @@ actionable change goes to `.ai/specs/<NN>-<slug>.md` so the pipeline can pick it
 the analysis that motivated it stays in `docs/`.
 
 ### Documentation
-- `docs/USAGE.md` is the operating manual; `docs/PIPELINE.md` the reference; a workflow's own header
-  is the authority on its invocation. When they disagree, fix the two derived ones to
-  match the workflow (until `specs/19-generated-reference-docs.md` makes them generated).
+- Keep operating guidance in `docs/USAGE.md` and link to generated references.
+  Declare `reads`, `writes` and `called_by` in workflow front matter using `[]` or
+  indented JSON strings. Keep the single backticked invocation authoritative.
+  Run `python3 -I scripts/gen-docs.py --write` after source changes and commit the
+  references, harness instructions and manifest together. Verify with `--check`.
 - Numbers quoted in docs (check counts, file counts) are updated in the same change that
   changes them.
 - The identity ledger in `.ai/tasks/completed/task-002-git-source-of-truth/state.md` pins

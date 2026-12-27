@@ -2,6 +2,18 @@
 description: Validation Step 3 — Compile numbered issue list with priorities, present to user, wait for decision
 phase: validation
 step: 3
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "validation"
 loads:
   schema_version: 1
   mandatory:

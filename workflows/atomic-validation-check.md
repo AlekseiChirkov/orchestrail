@@ -2,6 +2,17 @@
 description: Atomic Validation Step 1 — Final check against DoD, find bugs, determine verdict
 phase: atomic-validation
 step: 1
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+called_by:
+  - "atomic-validation"
 loads:
   schema_version: 1
   mandatory:

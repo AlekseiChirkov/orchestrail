@@ -2887,7 +2887,7 @@ repair <episode_id> closed <terminal> (<detail>)""".splitlines():
     def test_worker(self):
         self.fixture()
         worker = self.read("workflows/atomic-execution-repair.md")
-        self.once(worker, "Invocation: /atomic-execution-repair <path-to-atomic-description> --contract <path>")
+        self.once(worker, "Invocation: `/atomic-execution-repair <path-to-atomic-description> --contract <path>`")
         self.once(worker, "Called by: `/spec-run` (repair loop)")
         fields = {line.partition(":")[0] for line in worker.split("---", 2)[1].splitlines()
                   if line and not line.startswith(" ")}
