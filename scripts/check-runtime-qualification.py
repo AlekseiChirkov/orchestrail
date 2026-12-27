@@ -137,6 +137,14 @@ class RuntimeQualification(unittest.TestCase):
         path.symlink_to(other)
         self.assertEqual(self.call("status")["outcome"], "probe-required")
 
+    def test_option_like_reply_is_rejected_and_challenge_removed(self):
+        key = self.begin()
+        result = self.call("commit", "--challenge", key, "--commitment=--bad",
+                           code=1, reason="commitment-invalid")
+        self.assertEqual(result["capability"], "sub-agents")
+        self.assertFalse((self.challenges / key).exists())
+        self.assertFalse(list(self.store.glob("*.json")))
+
     def test_bad_turns(self):
         self.call("commit", "--challenge", self.begin(), "--commitment", MARKER,
                   code=1, reason="commitment-invalid")

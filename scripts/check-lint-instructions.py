@@ -2781,6 +2781,9 @@ class CapabilityDispatchContract(unittest.TestCase):
                        "report probe-required", "never begin", "no worker", "status --declaration"):
             self.assertIn(phrase, rule)
         self.assertLess(rule.index("tool or permission"), rule.index("status --declaration"))
+        self.assertIn('commit --commitment="$reply"', rule)
+        self.assertIn("save the capability from status", rule)
+        self.assertIn("use the saved capability for challenge-unknown or store-unavailable", rule)
 
 
 class InstructionKnowledgeContract(unittest.TestCase):
