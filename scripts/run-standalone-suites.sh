@@ -56,12 +56,15 @@ def summarize(log):
 def run(unit, timeout, log):
     command = [sys.executable if arg == "{python}" else arg for arg in unit["argv"]]
     with log.open("wb") as output:
+        # External Git event consumers can recreate files after a fixture removes its repository.
+        environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHON_COLORS": "0",
+                       "GIT_TRACE2_EVENT": "0"}
         try:
             if not (scripts.parent / unit["source"]).is_file():
                 raise FileNotFoundError(unit["source"])
             process = subprocess.Popen(command, cwd=scripts.parent, stdin=subprocess.DEVNULL,
                                        stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
-                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHON_COLORS": "0"})
+                                       env=environment)
         except OSError as error:
             output.write(f"{error}\n".encode("utf-8", errors="replace"))
             return "unavailable"

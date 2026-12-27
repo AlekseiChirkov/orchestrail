@@ -646,6 +646,16 @@ class StandaloneCommandTest(unittest.TestCase):
                               env=scrubbed_environment(TMPDIR=str(self.fixture.root.parent), **env),
                               text=True, capture_output=True, timeout=15)
 
+    def test_standalone_git_commands_do_not_emit_to_a_user_trace_sink(self) -> None:
+        trace = self.fixture.markers / "external.json"
+        self.fixture.write("scripts/check-sample.py", """
+import subprocess
+subprocess.run(["git", "version"], check=True)
+""")
+        result = self.invoke("check-sample.py", GIT_TRACE2_EVENT=str(trace))
+        self.assertEqual(result.returncode, 0, result)
+        self.assertFalse(trace.exists())
+
     def test_reports_results_and_continues_after_failures(self) -> None:
         for name in ("hung", "missing", "failed"):
             source = f"scripts/check-{name}.py"
