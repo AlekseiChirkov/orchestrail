@@ -2762,6 +2762,28 @@ class CapabilityDispatchContract(unittest.TestCase):
         self.assertIn("require the current session to match its runtime and limitations", prose)
         self.assertIn("Treat a mismatch or unverified scope as unknown", prose)
         self.assertIn("At dispatch, still check session tool availability and permission", prose)
+        self.assertIn("unless a stored or fresh qualification covers the runtime mismatch", prose)
+        self.assertIn("always-on-path: $HOME/.codex/AGENTS.md\nruntime-requalification: supported\n", profile)
+        self.assertNotIn("runtime-requalification: supported", current("harness/claude/capabilities.md"))
+
+    def test_runtime_qualification_precedes_side_effects(self) -> None:
+        for command, boundary in (("spec-run", "Require an existing spec"),
+                                  ("deliver-spec", "before binding")):
+            guard = section(current(f"workflows/{command}.md"), "## Guard")
+            self.assertLess(guard.index("procedure-runtime-qualification"), guard.index(boundary))
+            self.assertIn("runtime-requalification: supported", guard)
+        rule = " ".join(current("rules/procedure-runtime-qualification.md").replace("`", "").split())
+        for phrase in ("without asking", "runtime-identity-unavailable", "requalification-disabled",
+                       "declared-record check", "no retry", "requalification: <reason code>",
+                       "identity and source", "declared, stored or probed", "same worker",
+                       "after its first turn ends", "fork_turns: none", "5 minutes per turn",
+                       "abort", "worker-dispatch-failed", "worker-no-response",
+                       "report probe-required", "never begin", "no worker", "status --declaration"):
+            self.assertIn(phrase, rule)
+        self.assertLess(rule.index("tool or permission"), rule.index("status --declaration"))
+        self.assertIn('commit --commitment="$reply"', rule)
+        self.assertIn("save the capability from status", rule)
+        self.assertIn("use the saved capability for challenge-unknown or store-unavailable", rule)
 
 
 class InstructionKnowledgeContract(unittest.TestCase):
