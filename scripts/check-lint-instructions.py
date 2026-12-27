@@ -2384,8 +2384,8 @@ pd-select-model discovery-select-model discovery 2.5 <path-to-atomic-description
 pd-design discovery-design discovery 3 <task-directory> [--step-by-step]
 pd-finalize discovery-finalize discovery 4 <task-directory> [--step-by-step]
 pd-archive discovery-archive discovery 4b <task-directory>
-phase-execution execution execution "-" <task-directory>
-pe-execute execution-execute execution 1 <task-directory>
+phase-execution execution execution "-" <task-directory> [--sequential] [--max-workers N]
+pe-execute execution-execute execution 1 <task-directory> [--sequential] [--max-workers N]
 pe-finalize execution-finalize execution 2 <task-directory>
 phase-validation validation validation "-" <task-directory>
 pv-contract validation-contract validation 1 <task-directory>
@@ -2907,7 +2907,8 @@ class InstructionKnowledgeContract(unittest.TestCase):
             "Active project": ("registered", "in-progress", "unreadable"),
             "Active consumer": ("active project", "global", "source checkout"),
             "Deploy manifest": ("ownership", "orchestrail/deploy/<harness>.json"),
-            "Owned object": ("bytes", "digest", "manifest", "journal"),
+            "Owned object": ("installed path", "content and known mode match",
+                             "ownership manifest or verified recovery image"),
             "Plan": ("create", "replace", "remove", "before the first write"),
             "Legacy object": ("path", "scripts/report-legacy-artifacts.sh"),
             "Leftover skill": ("skills_dir", "unowned", "previous"),
@@ -2942,21 +2943,23 @@ class InstructionKnowledgeContract(unittest.TestCase):
 
     def test_runbook_records_owner_controlled_rollback(self) -> None:
         runbook = current(".ai/context/runbook.md")
-        subsection = re.search(r"(?ms)^### [^\n]*[Rr]ollback[^\n]*\n(.*?)(?=^#{1,3} |\Z)", runbook)
+        subsection = re.search(r"(?ms)^### Deployment rollback\n(.*?)(?=^#{1,3} |\Z)", runbook)
         self.assertIsNotNone(subsection, "Missing the deployment rollback procedure")
-        prose = " ".join(subsection[1].replace("`", "").lower().split())
-        rollback = re.search(r"\brevert\w*\b.{0,100}\bordinary commits\b", prose)
-        reset = re.search(r"\bowner\b.{0,80}\bdelet\w*\b.{0,80}<config>/orchestrail/deploy/", prose)
-        self.assertIsNotNone(rollback, "Document the ordinary revert commits")
-        self.assertIsNotNone(reset, "The owner must remove the former deploy records")
-        self.assertLess(rollback.start(), reset.start())
-        for fragment in (
-            "overwrites", "always-on", "no manifest", "retired targets", "new-name skills",
-            "manifests", "journal", "ownership-conflict", "first run", "adopt", "leftovers",
-            "removes nothing", "task history",
-        ):
-            with self.subTest(rollback=fragment):
-                self.assertIn(fragment, prose)
+        prose = " ".join(subsection[1].split())
+        steps = (
+            "same ownership schema, preview its installer and apply the ordinary upgrade rules",
+            "cannot read the ownership manifest",
+            "`bash scripts/install.sh --uninstall --dry-run`",
+            "`bash scripts/install.sh --uninstall`",
+            "Resolve retained claims",
+            "Confirm both `install-manifest.json` and `install-journal.json` are absent under "
+            "`${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail` before deploying the old checkout",
+            "An older writer may assume permission to replace files when its own manifests are absent",
+            "Consumer task history stays intact through rollback and re-delivery",
+        )
+        for step in steps:
+            self.assertIn(step, prose)
+            prose = prose.partition(step)[2]
 
 
 class MigrationEvidenceContract(unittest.TestCase):
