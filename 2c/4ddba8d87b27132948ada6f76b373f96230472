@@ -1,0 +1,21 @@
+scripts/delivery_cleanup.py
+  s_65cbc7822b0ec3::t_8a241c087d97e5 32,137-139,565-567,569-572
+scripts/delivery_workspace.py
+  s_65cbc7822b0ec3::t_934e6a0325aebe 106-109,207-212,544,546
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c4ddba8d87b27132948ada6f76b373f96230472",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
