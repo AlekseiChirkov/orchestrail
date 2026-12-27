@@ -29,7 +29,7 @@ from delivery_state import (
     upstream_tip, working_repository,
 )
 from delivery_workspace import (
-    LISTING_SECONDS, branch_tip, change, changes, deliveries_of, git_directory, is_ancestor, is_checkout,
+    LISTING_SECONDS, branch_tip, change, changes, deliveries_of, delivery_key, git_directory, is_ancestor, is_checkout,
     load_workspace, main_checkout, registration, registrations, same_path, save_workspace, timestamp,
     unfinished_message, unfinished_operation,
 )
@@ -134,7 +134,9 @@ class Cleanup:
         self.path = Path(self.record["path"])
         self.base = f"origin/{self.record['base']}"
         self.entry = registration(self.main, self.path)
-        self.recorded = deliveries_of(self.common_dir, self.identity, self.main)
+        prior = set(self.record.get("prior_deliveries", []))
+        self.recorded = [row for row in deliveries_of(self.common_dir, self.identity, self.main)
+                         if delivery_key(row) not in prior]
         self.deliveries = [row for row in self.recorded if "abandonment" not in row]
         self.archives = self.common_dir / ARCHIVE / hashlib.sha256(self.identity.encode()).hexdigest()
         self.scopes = {kind: self.common_dir / kind / hashlib.sha256(str(self.path).encode()).hexdigest()
@@ -560,8 +562,14 @@ class Cleanup:
         Git itself removes ignored files and commits of a detached HEAD without a question.
         """
         self.entry = registration(self.main, self.path)
-        listed = read_manifest(archive) or {}
+        listed = read_manifest(archive)
+        if listed is None:
+            return [f"the archive lost its manifest: {archive}"]
         found = self.reasons()
+        for name, row in listed.items():
+            target = archive / name
+            if not os.path.lexists(target) or described(target, name) != row:
+                found.append(f"the archived copy changed before removal: {name}")
         return found + [f"evidence changed after it was archived: {name}" for name in self.evidence
                         if described(self.path / name, name) != listed.get(name)]
 

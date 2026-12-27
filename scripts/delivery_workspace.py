@@ -103,7 +103,10 @@ def valid_setup(value: Any) -> bool:
 
 
 def valid_workspace(value: Any, name: str) -> bool:
-    if not isinstance(value, dict) or set(value) - {RECREATED, MOVED} != FIELDS or value["schema_version"] != 1:
+    if not isinstance(value, dict) or set(value) - {RECREATED, MOVED, "prior_deliveries"} != FIELDS or value["schema_version"] != 1:
+        return False
+    prior = value.get("prior_deliveries", [])
+    if not isinstance(prior, list) or any(not isinstance(key, str) or not DIGEST.fullmatch(key) for key in prior):
         return False
     if RECREATED in value and (not isinstance(value[RECREATED], str) or value["state"] != "intended"):
         return False
@@ -199,6 +202,12 @@ def refuse_unfinished(common_dir: Path, root: Path) -> None:
             continue
         if record is not None and record["state"] == "intended" and same_path(record["path"], root):
             raise Blocked(unfinished_message(record))
+
+
+def delivery_key(row: dict[str, Any]) -> str:
+    """Use the stable delivery identity even if two worktrees start within one second."""
+    data = json.dumps(row["identity"], sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest()
 
 
 def deliveries_of(common_dir: Path, identity: str, root: Path) -> list[dict[str, Any]]:
@@ -532,7 +541,9 @@ class Provisioning:
                 raise Blocked(f"the home branch {self.branch} is not free: the branch {name} exists")
 
     def record(self, state: str, path: Path, tip: str, *, created: bool) -> dict[str, Any]:
+        prior = [delivery_key(row) for row in deliveries_of(self.common_dir, self.identity, self.root)]
         return save_workspace(self.common_dir, {
+            **({"prior_deliveries": prior} if prior else {}),
             "schema_version": 1, "spec": self.identity, "base": self.base, "base_tip": tip, "state": state,
             "path": str(path), "home_branch": self.branch, "created_by_run": created, "created_at": timestamp(),
             "removed_at": None, "setup": None})
