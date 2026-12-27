@@ -132,8 +132,9 @@ Keep `validation: in-progress` until finalization succeeds; do not announce comp
    **3.1. Location:** use the resolved project's `.ai/adr/`; create it/index only when writing
    a qualifying ADR. Under `/spec-run`, shared files remain the orchestrator's responsibility.
 
-   **3.2. Number:** highest filename matching `NNNN-*.md` plus one, four digits;
-   no records → `0001`. Recheck before writing to avoid collisions.
+   **3.2. Number:** retain existing ADR numbers. For each new decision use
+   `scripts/delivery-session.py --allocate adr --root <checkout> --slug <slug>`.
+   Use the returned padded number and stop on a filename collision.
 
    **3.3. Filename:** `NNNN-task-<ID>-<short-title>.md`, using the recorded task ID or
    `unknown`, and a 2–5 word ASCII kebab-case title. Keep internal paths and ADR references in the
