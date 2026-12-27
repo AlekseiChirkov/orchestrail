@@ -1,0 +1,47 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_754e1951d125c5 532,591-616
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_39c39434dbd806 21-22,34-37,81,107-108
+.ai/specs/021-generated-reference-docs.md
+  s_65cbc7822b0ec3::t_2edf0c14bd337e 3-6,34
+.ai/specs/022-public-installer-and-profiles.md
+  s_65cbc7822b0ec3::t_769853891d6ce7 3-6
+.ai/specs/023-open-source-readiness.md
+  s_65cbc7822b0ec3::t_4efef33225dc74 3-6,573,598
+.ai/specs/027-parallel-execution-program.md
+  s_65cbc7822b0ec3::t_19e57f51b137d8 3-7,18,50
+.ai/specs/043-reusable-testing-method-skills.md
+  s_65cbc7822b0ec3::t_9d1015bfd792e8 3-6
+.ai/specs/045-codex-runtime-requalification.md
+  s_65cbc7822b0ec3::t_83c80fbf5c8869 3-5
+.ai/specs/046-standalone-suite-reliability.md
+  s_65cbc7822b0ec3::t_83a48e2af958a7 3-6,165
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_27fe50ee4bed97 3-7,9-11,15-30,43,84-85,99,107-108,125,134-139,141-144,146-151,154-156,159,204-208
+.ai/specs/completed/037-persisted-composite-bindings.md
+  s_d8a1df346a11d2::t_6586483bbb2a2c 3-4,11-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a966f4a4b7fefb4bc8f9e347a3a9bb8bfab5ca50",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_d8a1df346a11d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8f250d81-7f6f-4164-a1ff-5bab503db5c7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
