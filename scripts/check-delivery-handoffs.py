@@ -7,11 +7,13 @@ from functools import partial
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from delivery_closure import verify_staged
 from delivery_controller import Checkpoints
@@ -36,13 +38,38 @@ WORKER = importlib.util.module_from_spec(WORKER_SPEC)
 WORKER_SPEC.loader.exec_module(WORKER)
 
 
+class GitIsolationTests(unittest.TestCase):
+    def test_handoff_repositories_ignore_global_hooks_and_disable_maintenance(self) -> None:
+        with TemporaryDirectory() as directory:
+            hook = Path(directory) / "post-commit"
+            hook.write_text('#!/bin/sh\ntouch "$0.ran"\n')
+            hook.chmod(0o755)
+            config = hook.with_name("gitconfig")
+            config.write_text(f"[core]\n  hooksPath = {directory}\n[maintenance]\n  auto = true\n")
+            with patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(config)):
+                for case in (HandoffTests, RecoverySessionTests):
+                    with self.subTest(case=case.__name__):
+                        Path(str(hook) + ".ran").unlink(missing_ok=True)
+                        fixture = case()
+                        try:
+                            fixture.setUp()
+                            self.assertFalse(Path(str(hook) + ".ran").exists())
+                            self.assertEqual(fixture.git("config", "--get", "maintenance.auto"), "false")
+                            self.assertEqual(fixture.git("config", "--get", "gc.auto"), "0")
+                        finally:
+                            fixture.doCleanups()
+
+
 class HandoffTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.spec = ".ai/specs/change.md"
+        self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "dev")
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         self.write(self.spec, "# Example\n\n## Goal\nDeliver.\n\n## Acceptance Criteria\n- Pass.\n")
@@ -1239,7 +1266,10 @@ class RecoverySessionTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.spec = ".ai/specs/change.md"
+        self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
         self.git("init", "-q", "-b", "dev")
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         for name in ("change", "other", "third"):

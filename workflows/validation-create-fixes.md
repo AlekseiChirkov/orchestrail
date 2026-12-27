@@ -33,6 +33,11 @@ loads:
     - path: rules/contract-tdd-green.md
     - path: rules/contract-tdd-lifecycle.md
     - path: rules/protocol-quick-flow-gate.md
+  conditional:
+    - condition_id: testing_method
+      condition: "method.policy == v1"
+      path: rules/contract-test-method.md
+      on_unknown: load
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
@@ -72,6 +77,8 @@ sections continue through the existing guards below; presence alone does not cle
 
 Load the `bootstrap-validation` rule (`## Context Bootstrap`) before writes, including standalone calls.
 Quick tasks apply approved fixes inline in `/validation`; do not create atomic fixes.
+
+For `method.policy == v1` apply `contract-test-method → ## Fix plans`.
 
 ## Instructions
 

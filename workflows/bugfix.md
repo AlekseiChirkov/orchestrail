@@ -178,6 +178,10 @@ Only with all four passes, set `flow: quick` and `discovery: complete`, then
 `execution: in-progress`. Recheck the gate when scope grows; on breach follow
 `procedure-quick-flow → ## Mid-flight escalation (quick → full)` and stop this quick lifecycle.
 
+For v1 only, follow `contract-test-policy → ## Uncommitted work` before
+freezing tests. Its detached snapshots are the sole exception to the
+commit restriction. Never commit to the user's branch.
+
 ## Step 3 — RED: freeze the reproduction as a test
 
 Follow `contract-tdd` and `contract-quick-execution → ## The quick path — what changes`: the reproduction *is*

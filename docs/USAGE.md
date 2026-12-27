@@ -1,5 +1,13 @@
 # Orchestrail — USAGE
 
+The [testing skills](TESTING-METHODS.md) apply automatically only under v1.
+Use `/test-method-select` before test design, `/test-method-review` for
+independent challenges and verdicts, and `/test-method-evidence` before
+implementation and closure. An explicit standalone request creates advisory
+records without publication authority. Disabled hooks write no method records.
+The earlier unconditional recording proposal is superseded. Run comparisons
+separately with `/test-method-pilot`.
+
 ## Independent specification worktrees
 
 A new single-repository specification uses a dedicated checkout under `.worktrees/` or an

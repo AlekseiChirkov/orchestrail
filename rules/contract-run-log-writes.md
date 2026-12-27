@@ -16,6 +16,10 @@ warning naming the field/argument and reason code, without the raw value.
 Invalid starts create no active run or JSONL file. Invalid steps append nothing and
 leave sequence, last accepted timestamp, and metadata unchanged; the next accepted
 step uses the next consecutive sequence and measures from the last accepted event.
+A `leaf-quality` measurement advances only the sequence. It carries no duration,
+project path, task path or hook metadata and preserves the work clock.
+Use the `hook.identity_pattern` syntax for its subtask ID and the exact decimal
+count rules for rework, reviewer starts and instruction words.
 Invalid ends do not append, rewrite a digest, or remove active metadata; a later
 valid close remains possible. Successful close removes active metadata only after
 persisting the closing JSONL line; a digest failure warns without undoing that close.

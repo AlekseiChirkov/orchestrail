@@ -62,7 +62,8 @@ PROCESS_FUNCTIONS = {
 SUBPROCESS_FUNCTIONS = {
     "Popen", "run", "call", "check_call", "check_output", "getoutput", "getstatusoutput",
 }
-BASH = shutil.which("bash") or "/bin/bash"
+TOOLS = runpy.run_path(str(SOURCE / "scripts/fixture_interpreters.py"))
+BASH = TOOLS["BASH"]
 REAL_GIT = shutil.which("git") or "/usr/bin/git"
 PYTHON_UNAVAILABLE = "Python 3.11 or newer is required"
 OUTPUT_RE = re.compile(
@@ -1557,7 +1558,7 @@ class RefusalTests(CaptureCase):
         directory = self.fx.root / ("old-python-bin" if python else "minimal-bin")
         directory.mkdir()
         for tool in ("bash", "head", "tr", "dirname"):
-            located = shutil.which(tool)
+            located = BASH if tool == "bash" else shutil.which(tool)
             self.assertIsNotNone(located, tool)
             (directory / tool).symlink_to(str(located))
         if python:
@@ -3940,7 +3941,7 @@ def workflow_body(identifier: str) -> str:
 
 def meter_environment() -> dict[str, str]:
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    environment.update(PATH=f"{Path(sys.executable).parent}:/usr/bin:/bin", LC_ALL="C.UTF-8",
+    environment.update(PATH=TOOLS["RESTRICTED_PATH"], LC_ALL="C.UTF-8",
                        PYTHONDONTWRITEBYTECODE="1")
     return environment
 

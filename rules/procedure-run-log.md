@@ -76,6 +76,16 @@ Log the step **after it finishes**, whatever the outcome — a step that failed,
 was skipped is the most valuable line in the file. A step that ends the run still gets its
 own `step` line before `run-end`.
 
+At each orchestrated leaf stop or close, also write
+`"$LOG_HELPER" step --run "$RUN_ID" --step leaf-quality --subtask "$LEAF" --outcome "$RESULT"`
+with the leaf ID and `blocked` or `ok`, respectively. Repeat on a later close. Append
+only measured values for this leaf in this run. Use `--red-first-pass` and
+`--green-first-pass` (yes/no) for RED accepted without return and first independent
+verdict DONE. Omit inapplicable RED. Count returns after first GREEN (`--rework`),
+leaf reviewer starts including replacements (`--reviewer-spawns`), and mandatory
+worker instruction words from `scripts/measure-context.py` (`--closure-words`).
+Exclude shared and candidate reviewers. Omit notes, paths and identities.
+
 **3 — When the pipeline stops, for any reason (`scripts/log-step.sh run-end`):**
 
 ```bash
