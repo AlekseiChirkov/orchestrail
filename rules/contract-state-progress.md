@@ -72,4 +72,4 @@ Translate atomic results into plan statuses:
 Rule: `failed` has no direct plan.md equivalent — treat as `blocked` in plan.md
 and record the failure reason in the `## Execution Report`.
 
-For journaled attempts preserve the manifest digest and apply `contract-parallel-recovery → ## Intent protocol` to progress projections.
+For journaled attempts preserve the manifest digest and apply `contract-parallel-intents → ## Intent protocol` to progress projections.

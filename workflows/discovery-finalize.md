@@ -2,6 +2,22 @@
 description: Discovery Step 4 — Finalize discovery, verify consistency, compress state
 phase: discovery
 step: 4
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - ".ai/memory/state.md"
+  - ".ai/memory/progress.md"
+called_by:
+  - "discovery"
 loads:
   schema_version: 1
   mandatory:

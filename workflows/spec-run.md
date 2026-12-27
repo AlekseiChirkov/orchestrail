@@ -2,6 +2,30 @@
 description: Orchestrator — carry one spec from Discovery to review-ready pull requests, one stacked branch per subtask, using context-bounded sub-agents
 phase: orchestrated
 step: "-"
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "deliver-spec"
+  - "user"
 loads:
   schema_version: 1
   mandatory:
@@ -514,7 +538,7 @@ After Discovery and owner gates apply `contract-parallel → ## Entry gate`.
 For a qualified new or resumed parallel stack use
 `procedure-parallel-execution` instead of sequential Steps 3 and 4.
 Preserve all model, evidence, question and publication gates. Use
-`contract-parallel-integration → ## History proof` for each exact-head
+`contract-parallel-history → ## History proof` for each exact-head
 comparison, including resume and promotion. Require completion before
 whole-task validation. Otherwise continue below with the selected fallback.
 

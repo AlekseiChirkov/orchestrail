@@ -2,6 +2,19 @@
 description: Atomic Execution Step 3 — Update statuses in atomic and parent state files, compress
 phase: atomic-execution
 step: 3
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "git"
+called_by:
+  - "atomic-execution"
 loads:
   schema_version: 1
   mandatory:

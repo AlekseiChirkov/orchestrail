@@ -2,6 +2,22 @@
 description: Atomic Execution Step 2 (TDD GREEN) — Execute implementation steps until the RED tests pass, then refactor and verify
 phase: atomic-execution
 step: 2
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "atomic-execution"
 loads:
   schema_version: 1
   mandatory:

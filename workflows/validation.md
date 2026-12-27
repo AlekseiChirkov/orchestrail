@@ -2,6 +2,25 @@
 description: Phase 3 — Validation orchestrator: verify contract, review code, create and execute fix-tasks
 phase: validation
 step: "-"
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "spec-run"
+  - "bugfix"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

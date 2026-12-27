@@ -33,3 +33,8 @@ __pycache__/
 /.ai/tasks/*/*/.parallel-*
 /.ai/tasks/*/*/parallel-run.json
 /.ai/tasks/*/*/parallel-artifacts/
+
+# Reference publication state
+/docs/reference/.gen-docs.lock
+/docs/reference/.gen-docs.journal.json
+*.gen-docs.tmp

@@ -1,6 +1,12 @@
 ---
 description: Gate task concurrency, preserve legacy runs and select the journal reader.
 load: on-demand
+loads:
+  schema_version: 1
+  mandatory:
+    - path: rules/contract-parallel-plan.md
+    - path: rules/procedure-parallel-execution.md
+    - path: rules/contract-parallel-recovery.md
 ---
 
 ## Entry gate

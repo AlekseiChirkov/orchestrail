@@ -2,6 +2,12 @@
 description: Suggest a commit message for the current changes — output is ready to copy
 phase: utility
 step: "-"
+reads:
+  - "git"
+writes: []
+called_by:
+  - "suggest-commit-pr"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

@@ -25,7 +25,7 @@ the results of an authorized disposable rehearsal. Record exact runtime version,
 permission profile, canonical root, workspace policy, capacity, tools, UTC date,
 overlapping live tokens, positive scratch writes, explicit negative canary
 results, protected identities and immutable output digests. Require the full
-matrix from [the coordinator procedure](../rules/procedure-parallel-execution.md).
+matrix from [the coordinator procedure](../rules/procedure-parallel-handoff.md).
 The empty approved-profile mapping in the source blocks deployment of concurrent
 behavior. A setting in a consumer project cannot enable it. Never count a
 synthetic or stale observation as a live probe.
@@ -46,7 +46,7 @@ synthetic or stale observation as a live probe.
    immutable artifact. `cas(expected_revision, document)` requires the next
    revision, or null and revision zero for creation. `intent` and `finish`
    construct proposals for separate CAS calls. Neither performs the effect.
-4. Follow [the recovery table](../rules/contract-parallel-recovery.md) for the
+4. Follow [the recovery table](../rules/contract-parallel-intents.md) for the
    one pending operation. Offline, inspect local bundles, exact per-file old
    and new identities, receipts and observed tokens. An unreachable worker
    stays quarantined. Leave a pending publication intact until an authorized
@@ -55,7 +55,7 @@ synthetic or stale observation as a live probe.
 5. Under an eligible matching release resume the original invocation with
    `--sequential` to drain overlap. Preserve the journal and branch model.
    Resolve outstanding owner decisions before retry. A separate `/restack`
-   uses [additive anchors](../rules/contract-parallel-integration.md) only.
+   uses [additive anchors](../rules/contract-parallel-history.md) only.
 
 ## Offline evaluation
 

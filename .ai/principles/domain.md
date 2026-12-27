@@ -39,8 +39,8 @@ appears in a rule.
 | **Executable reference** | A reference in an instruction file that the checker resolves as a command, section, rule or repository path under the documented grammar. |
 | **Active reference** | Any occurrence of a name in the stale-name scan set. The migration record identifies individual old-name occurrences allowed to stay. |
 | **Word** | A maximal non-empty run of non-whitespace characters. |
-| **Always-on body** | The text of `harness/<name>/always-on.md`, comprising its provenance line, header and core. The capability declaration and installation record are appended at assembly. |
-| **Always-on set** | The harness adapter's always-on body, capability declaration and every rule declared `load: always`. |
+| **Always-on body** | The counted portion of `harness/<name>/always-on.md` includes provenance, header and core. The generated file also embeds the capability declaration. Only the installed file includes the installation record. |
+| **Always-on set** | The generated `harness/<name>/always-on.md` counted once, including its embedded capability declaration, plus every `load: always` rule and its mandatory closure. |
 | **Load declaration** | A workflow or rule's structured `loads` list of required and conditional sources, with optional exact section selectors. |
 | **Reference file** | On-demand background material under `rules/reference/`, installed as a `ref-` skill. Mandatory workflow obligations stay in rules and workflows. |
 | **Obligation map** | The baseline-bound inventory of changed instructions, their dispositions, destinations and workflow consumers. |

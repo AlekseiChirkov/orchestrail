@@ -2,6 +2,29 @@
 description: Phase 2 — Execution orchestrator: execute all pending subtasks via atomic cycles
 phase: execution
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "spec-run"
+  - "bugfix"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

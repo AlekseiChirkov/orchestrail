@@ -37,4 +37,4 @@ Canonical evidence: `contract-tdd-tests`; characterization: `contract-tdd-charac
 frozen-set and refactoring obligations: `contract-tdd-green`; lifecycle: `contract-tdd-lifecycle`.
 Rationale: `ref-test-first-rationale`.
 
-On a qualified journal route also enforce `procedure-parallel-execution → ## Role handoff` before opening production writes.
+On a qualified journal route also enforce `procedure-parallel-handoff → ## Role handoff` before opening production writes.

@@ -2,6 +2,20 @@
 description: Execution Step 2 — Summary report, update state files, compress context
 phase: execution
 step: 2
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - ".ai/memory/state.md"
+  - "run-log"
+called_by:
+  - "execution"
 loads:
   schema_version: 1
   mandatory:

@@ -71,5 +71,3 @@ merge: `/spec-run` still needs `--allow-pr` and never merges.
 `railway` also asks without a literal environment. `orchestrail.productionTarget` adds
 text, such as a host. Text matching misses some targets; also restrict
 production credentials and protect production branches on the hosting service.
-
-Never infer a rewrite or cleanup lease from a parallel manifest. Require `contract-parallel-integration → ## History proof` before journaled branch operations. Retain every applicable rail.

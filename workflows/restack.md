@@ -2,6 +2,21 @@
 description: Repair a stacked branch series after part was merged — replay each remaining branch onto its new base using recorded branch points
 phase: utility
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<task-dir>/parallel-plan.json"
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
+  - "git"
+writes:
+  - "<task-dir>/parallel-run.json"
+  - "<task-dir>/parallel-artifacts/*"
+  - "<task-dir>/state.md"
+  - "git"
+called_by:
+  - "spec-run"
+  - "user"
 loads:
   schema_version: 1
   mandatory:
@@ -33,7 +48,7 @@ untouched. Without `--repo` on such a task → **stop** and list the recorded re
 At task resolution apply `contract-parallel → ## Release and resume`.
 For `parallel-stack-v1` retain the repository, authority, owner integration
 and remote checks below. Replace every linear replay and forced push with
-`contract-parallel-integration → ## Additive restack`. Verify the manifest
+`contract-parallel-history → ## Additive restack`. Verify the manifest
 before mutation. Never enter the legacy rebase path for that model.
 
 Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
