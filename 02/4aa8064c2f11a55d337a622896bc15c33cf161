@@ -1,0 +1,35 @@
+.github/workflows/offline-checks.yml
+  s_65cbc7822b0ec3::t_c578c4b37edb67 1-60
+scripts/check-public-readiness.py
+  s_65cbc7822b0ec3::t_80610cd1a4f0b8 1-34
+scripts/release-check.sh
+  s_65cbc7822b0ec3::t_172d12037cb6f6 1-11
+scripts/release_check.py
+  s_65cbc7822b0ec3::t_7128e7c76b7a5a 1-178
+scripts/release_public.py
+  s_65cbc7822b0ec3::t_1f65841ee7ddfc 1-273
+scripts/release_records.py
+  s_65cbc7822b0ec3::t_4abee02d6338b8 1-160
+tests/release/checks.py
+  s_65cbc7822b0ec3::t_c01ed3c10df59f 1-180
+tests/release/public.py
+  s_65cbc7822b0ec3::t_a19e0d554044a1 1-46
+tests/release/records.py
+  s_65cbc7822b0ec3::t_0189c3f2390d86 1-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "024aa8064c2f11a55d337a622896bc15c33cf161",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
