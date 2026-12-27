@@ -310,7 +310,7 @@ def metadata(path, text, workflow):
                 continue
             valid = single(value) and value.strip()
             if key == "step":
-                valid = raw == '"-"' or re.fullmatch(r"[1-9][0-9]*(?:\.[1-9][0-9]*|[a-z])?", raw)
+                valid = raw == '"-"' or re.fullmatch(r"[1-9][0-9]*(?:\.[1-9][0-9]*|[a-z])?", raw.rstrip(" "))
             elif key == "phase":
                 valid = value in PHASES
             elif key == "load":

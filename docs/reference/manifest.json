@@ -1,7 +1,7 @@
 {
   "generator": {
     "path": "scripts/gen-docs.py",
-    "sha256": "ccaffe0e39b32a589f5d1f16186d857ce54e634976369b76dba2ab2a81917773"
+    "sha256": "bdf129867cae3946f750ac0d6338ea130dab34194b53b2935f2a6705315a3181"
   },
   "inputs": [
     {

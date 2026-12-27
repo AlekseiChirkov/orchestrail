@@ -6,7 +6,7 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-Generated reference documents | phase: implementation | status: targeted checks passed, pending integration
+Generated reference documents | phase: implementation | status: 16 generator tests passed on macOS, pending integration
 
 task-044-parallel-spec-worktrees | phase: discovery | status: complete | note: plan ready, 13 subtasks
 
