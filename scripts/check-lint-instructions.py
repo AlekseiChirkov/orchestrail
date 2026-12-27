@@ -951,7 +951,8 @@ class InstructionMetadataTests(unittest.TestCase):
         for name in legacy_rules:
             self.write(f"rules/{name}.md", RULE)
         for name in (*ALWAYS_LOADED_RULES, "contract-phases", CODEGRAPH_RULE):
-            self.write(f"rules/{name}.md", RULE)
+            heading = "\n## Finalization Git ownership\n" if name == "contract-git-flow" else ""
+            self.write(f"rules/{name}.md", RULE + heading)
         self.write("rules/bootstrap-finalization.md", sized_bootstrap(100))
         for name in ("atomic-execution-tests", "atomic-execution-implement", "finalization", "phase-finalize"):
             self.write(f"workflows/{name}.md", workflow('"-"', name=name))
@@ -971,6 +972,14 @@ class InstructionMetadataTests(unittest.TestCase):
                     framed = heading + RECEIPT_HISTORY_FRAME.encode("utf-8")
                     self.assertEqual(declaration.count(framed), 1, relative)
                     original_declaration = declaration.replace(framed, heading, 1)
+                    # Verify the revised coverage statement before restoring the pinned wording.
+                    coverage = (b"This release supports native Stop and SubagentStop. Isolated payload, correlation,\n"
+                                b"ownership and recovery fixtures establish no live workflow coverage.\n")
+                    prior = (b"The native Stop and SubagentStop mechanism is supported by this release. Isolated\n"
+                             b"native payload, correlation, ownership lifecycle and recovery fixtures provide\n"
+                             b"verification evidence; they do not demonstrate every workflow step in a live session.\n")
+                    self.assertEqual(original_declaration.count(coverage), 1, relative)
+                    original_declaration = original_declaration.replace(coverage, prior, 1)
                     # The git-rails record gained one capture-wrapper line after the prefix was pinned.
                     wrapper = [line for line in original_declaration.splitlines(keepends=True)
                                if line.startswith(b"capture-wrapper: ")]
@@ -1250,6 +1259,10 @@ class InstructionMetadataTests(unittest.TestCase):
         "contract-effort-inputs", "contract-effort-records", "contract-effort-resolver", "contract-effort-recovery",
         "contract-decomposition-topology", "contract-decomposition-coverage",
         "protocol-decomposition-boundaries", "protocol-decomposition-verification",
+        "contract-dry-run", "contract-test-policy", "contract-test-method",
+        "contract-parallel", "contract-parallel-history", "contract-parallel-integration",
+        "contract-parallel-intents", "contract-parallel-plan", "contract-parallel-recovery",
+        "procedure-parallel-execution", "procedure-parallel-handoff", "procedure-runtime-qualification",
     )
     REPAIR_RULES = (
         "contract-repair", "contract-repair-loop", "contract-repair-classification",
@@ -1262,15 +1275,6 @@ class InstructionMetadataTests(unittest.TestCase):
             "always": ALWAYS_LOADED_RULES,
             "on-demand": (
                 *self.POST_MIGRATION_RULES, *self.REPAIR_RULES,
-                "contract-parallel-history",
-                "contract-parallel-integration",
-                "contract-parallel-intents",
-                "contract-parallel-plan",
-                "contract-parallel-recovery",
-                "contract-parallel",
-                "procedure-parallel-execution",
-                "procedure-parallel-handoff",
-                "procedure-runtime-qualification", "contract-test-policy", "contract-test-method",
                 *BOOTSTRAPS.values(), "contract-state-files", "contract-reports", "contract-phases",
                 "contract-quick-flow", "contract-context", "contract-output", "contract-verification",
                 "contract-checkpoints", "contract-checkpoint-stops", "contract-checkpoint-manual",
@@ -2261,6 +2265,21 @@ class RuleSourceMigration(unittest.TestCase):
                 "active child or uncertain membership, **stop**: \"Resolve composite membership and readiness.\"\n",
                 "below, and **stop**: \"verification check <name> could not complete — <detail>. Rerun\n",
             )
+            status_and_recovery = (
+                'Status values for `## Phases` entries: `not-started` | `in-progress` | `complete`.\n'
+                'Status values for `plan.md` Status column: `not-started` | `in-progress` | `done` | `reviewed` | `deferred` | `blocked` | `not-reached`.\n'
+                'On any failure **stop** with the capability message above for the returned\n'
+                '**stop**: "reconciliation-required". Keep the journal and all refs intact.\n'
+                '   the same file name. On an error → **stop**. Without the helper inspect both paths and continue\n'
+                'values **stop**: "invalid-options". Correct the flags. Ignore valid controls for\n'
+                'reconciliation. On failure **stop**: "reconciliation-required". Preserve evidence\n'
+                '  positions. If changed **stop**: "stale-input". Reconcile before reuse.\n'
+                'the gate. On mismatch **stop**: "invalid-plan". Identify offending rows and\n'
+                'evidence or unknown status **stop**: "reconciliation-required". Preserve\n'
+                '   **stop**: "unverified-test-scope". Review the source. Require concrete verified\n'
+                '   **stop**: "handoff-mismatch". Preserve all evidence. Root appends candidate\n'
+                'Changed children cancelling to zero **stop**: "empty-delivery-delta". Keep\n'
+            )
             quick_recovery_stops = (
                 '**stop**: "Resolve <binding or checkpoint> before resuming <task-directory>."\n'
                 'duplicated, malformed or out of order, **stop**: "Repair <marker or contradiction>\n'
@@ -2272,7 +2291,7 @@ class RuleSourceMigration(unittest.TestCase):
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
                                               context_pack_failure, checkpoint_stops, delivery_stops,
-                                              quick_recovery_stops, *verification_stops]),
+                                              status_and_recovery, quick_recovery_stops, *verification_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
@@ -2377,15 +2396,15 @@ class RuleMigrationRepairTests(unittest.TestCase):
 
 # Public names, metadata and arguments are independent of the delivered name map.
 COMMAND_MOVES = """\
-phase-discovery discovery discovery "-" <path-to-spec> [--phase N] [--step-by-step]
+phase-discovery discovery discovery "-" <path-to-spec> [--phase N] [--step-by-step] [--dry-run]
 pd-analyze discovery-analyze discovery 1 <task-directory> [--step-by-step]
 pd-decompose discovery-decompose discovery 2 <task-directory> [--step-by-step]
 pd-select-model discovery-select-model discovery 2.5 <path-to-atomic-description | task-directory> [--refresh]
 pd-design discovery-design discovery 3 <task-directory> [--step-by-step]
 pd-finalize discovery-finalize discovery 4 <task-directory> [--step-by-step]
 pd-archive discovery-archive discovery 4b <task-directory>
-phase-execution execution execution "-" <task-directory>
-pe-execute execution-execute execution 1 <task-directory>
+phase-execution execution execution "-" <task-directory> [--sequential] [--max-workers N]
+pe-execute execution-execute execution 1 <task-directory> [--sequential] [--max-workers N]
 pe-finalize execution-finalize execution 2 <task-directory>
 phase-validation validation validation "-" <task-directory>
 pv-contract validation-contract validation 1 <task-directory>
@@ -2907,7 +2926,8 @@ class InstructionKnowledgeContract(unittest.TestCase):
             "Active project": ("registered", "in-progress", "unreadable"),
             "Active consumer": ("active project", "global", "source checkout"),
             "Deploy manifest": ("ownership", "orchestrail/deploy/<harness>.json"),
-            "Owned object": ("bytes", "digest", "manifest", "journal"),
+            "Owned object": ("installed path", "content and known mode match",
+                             "ownership manifest or verified recovery image"),
             "Plan": ("create", "replace", "remove", "before the first write"),
             "Legacy object": ("path", "scripts/report-legacy-artifacts.sh"),
             "Leftover skill": ("skills_dir", "unowned", "previous"),
@@ -2942,21 +2962,23 @@ class InstructionKnowledgeContract(unittest.TestCase):
 
     def test_runbook_records_owner_controlled_rollback(self) -> None:
         runbook = current(".ai/context/runbook.md")
-        subsection = re.search(r"(?ms)^### [^\n]*[Rr]ollback[^\n]*\n(.*?)(?=^#{1,3} |\Z)", runbook)
+        subsection = re.search(r"(?ms)^### Deployment rollback\n(.*?)(?=^#{1,3} |\Z)", runbook)
         self.assertIsNotNone(subsection, "Missing the deployment rollback procedure")
-        prose = " ".join(subsection[1].replace("`", "").lower().split())
-        rollback = re.search(r"\brevert\w*\b.{0,100}\bordinary commits\b", prose)
-        reset = re.search(r"\bowner\b.{0,80}\bdelet\w*\b.{0,80}<config>/orchestrail/deploy/", prose)
-        self.assertIsNotNone(rollback, "Document the ordinary revert commits")
-        self.assertIsNotNone(reset, "The owner must remove the former deploy records")
-        self.assertLess(rollback.start(), reset.start())
-        for fragment in (
-            "overwrites", "always-on", "no manifest", "retired targets", "new-name skills",
-            "manifests", "journal", "ownership-conflict", "first run", "adopt", "leftovers",
-            "removes nothing", "task history",
-        ):
-            with self.subTest(rollback=fragment):
-                self.assertIn(fragment, prose)
+        prose = " ".join(subsection[1].split())
+        steps = (
+            "same ownership schema, preview its installer and apply the ordinary upgrade rules",
+            "cannot read the ownership manifest",
+            "`bash scripts/install.sh --uninstall --dry-run`",
+            "`bash scripts/install.sh --uninstall`",
+            "Resolve retained claims",
+            "Confirm both `install-manifest.json` and `install-journal.json` are absent under "
+            "`${XDG_CONFIG_HOME:-$HOME/.config}/orchestrail` before deploying the old checkout",
+            "An older writer may assume permission to replace files when its own manifests are absent",
+            "Consumer task history stays intact through rollback and re-delivery",
+        )
+        for step in steps:
+            self.assertIn(step, prose)
+            prose = prose.partition(step)[2]
 
 
 class MigrationEvidenceContract(unittest.TestCase):
@@ -2974,7 +2996,19 @@ class MigrationEvidenceContract(unittest.TestCase):
         return rows[2:]
 
     def test_migrated_sections_name_current_readers_and_evidence(self) -> None:
-        self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),
+        reviewed = self.path.read_bytes()
+        self.assertEqual(hashlib.sha256(reviewed).hexdigest(),
+                         "9befe1e56185edef6447ccb103a25a1efeaad7bf5fc936424b8f90738d5a44a9")
+        # Recover the original audit before the installer rows and worktree rendering changes.
+        original = b"".join(
+            line for line in reviewed.splitlines(keepends=True)
+            if b" | spec-022 REQ-90 | " not in line
+            and not line.startswith(b"| `scripts/check-finalization-worktree.py` |")
+            and not (line.startswith(b"| `scripts/README.md` |") and b".py render TARGET " in line)
+        )
+        original = original.replace(b"`record`, `render`, `knowledge`", b"`record`, `knowledge`")
+        original = original.replace(rb"record\|render\|knowledge", rb"record\|knowledge")
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
                          "90f677a17e5c02fdbf06afe144c495c34ab92788754f139c962eb04cf51b8df8")
         rows = self.table("", 8)
         readers = self.table("## Rule consumers", 2)
@@ -2996,8 +3030,13 @@ class MigrationEvidenceContract(unittest.TestCase):
             "rules/contract-tdd.md": ("rules/contract-git-branches.md",),
         }
         repair = ("workflows/atomic-execution-repair.md",)
+        core = ("templates/always-on-core.md",)
         added = {
-            "rules/contract-git-flow.md": ("rules/contract-git-enforcement.md",),
+            "rules/contract-git-flow.md": (*core, "rules/contract-git-enforcement.md", "docs/CONTRIBUTING.md"),
+            "rules/contract-language.md": core,
+            "rules/contract-orchestration.md": core,
+            "rules/contract-run-log.md": core,
+            "rules/contract-tdd.md": core,
             "rules/contract-model-selection.md": (".ai/memory/architecture.md",),
             "rules/bootstrap-atomic-execution.md": repair,
             "rules/contract-tdd-tests.md": repair,
@@ -3057,6 +3096,12 @@ class MigrationEvidenceContract(unittest.TestCase):
         self.assertIn("a verified temporary child-branch exception is planned", extension["before"])
         self.assertIn("owner approval required unless verified child cleanup or Finalization applies", extension["after"])
         self.assertIn(extension["after"], current("scripts/validate-contracts.sh"))
+        # The audit retains earlier checks while the runtime amendment carries their latest revision.
+        installer = {key for key, requirement in audited_changes if requirement == "spec-022 REQ-90"}
+        self.assertEqual(len(installer), 7)
+        for key in installer:
+            earlier, = [pair for pair in audited_changes if pair[0] == key and pair[1] in ("REQ-05", "REQ-09")]
+            audited_changes.remove(earlier)
         self.assertCountEqual(audited_changes + [safety],
                               [(entry["key"], entry["requirement"]) for entry in amendment["contract_changes"]])
         naming_entry, = [entry for entry in amendment["contract_changes"]

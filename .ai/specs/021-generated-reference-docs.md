@@ -1,8 +1,7 @@
 # 021. Reproducible generation of reference documents and always-on instructions
 
-> **Status on 2026-12-27.** Planned. The prerequisites for generation have shipped in
-> [011](completed/011-model-only-harnesses-and-rule-naming.md) and
-> [013](completed/013-context-tiering.md). The generator is the next dependency for 022.
+> **Status on 2026-12-27.** Integrated in #462 at `2d80e02d`.
+> Generated references and both harness entry files use the same checked metadata.
 
 ## Source
 

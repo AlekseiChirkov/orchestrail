@@ -2609,10 +2609,15 @@ esac
                 self.assertEqual(policy.read_bytes(),
                                  (self.source / "rules/contract-codegraph-navigation.md").read_bytes())
                 if not staged:
-                    manifest = json.loads((self.config / f"orchestrail/deploy/{name}.json").read_bytes())
-                    owned = {item["path"]: item["sha256"] for item in manifest["objects"]}
+                    manifest = json.loads((self.config / "orchestrail/install-manifest.json").read_bytes())
+                    self.assertIn(name, manifest["harnesses"])
                     for path in (destination / core, policy):
-                        self.assertEqual(owned[str(path)], hashlib.sha256(path.read_bytes()).hexdigest())
+                        matches = [row for row in manifest["entries"] if row["path"] == str(path)]
+                        self.assertEqual(len(matches), 1, str(path))
+                        entry = matches[0]
+                        self.assertEqual(entry["harness"], name)
+                        self.assertEqual(entry["type"], "file")
+                        self.assertEqual(entry["installed"]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
                 for command in (["ensure", "--root", str(project)],
                                 ["explore", "--root", str(project), "--", "who calls this?"]):
                     response = subprocess.run(

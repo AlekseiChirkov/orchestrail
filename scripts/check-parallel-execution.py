@@ -9,7 +9,7 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, main
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -72,7 +72,7 @@ def graph(leaves, gates=(), order=None, external=None, entry="spec-run"):
     return p.Graph(rows, leaves, list(gates), [b"contract", b"invariants"], entry)
 
 
-class Contract(TestCase):
+class Contract(unittest.TestCase):
     def test_instructions(self):
         for name in ["spec-run", "execution", "execution-execute"]:
             source = (ROOT / "workflows" / (name + ".md")).read_text()
@@ -588,7 +588,7 @@ class Contract(TestCase):
         self.assertIsNone(exemption["checkpoint"])
 
 
-class History(TestCase):
+class History(unittest.TestCase):
     def test_two_branches_bundle_and_anchor(self):
         self.assertIn("p", globals(), "missing merge reader")
         with TemporaryDirectory() as tmp:
@@ -756,4 +756,4 @@ class History(TestCase):
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main()

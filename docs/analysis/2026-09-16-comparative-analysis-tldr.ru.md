@@ -79,3 +79,5 @@ budget/time limits, working only in Windsurf/Codex with `/spec-run`.
 
 **Main idea:** move existing rules into executable form instead of adding rules —
 then reducing context and enabling parallelism will become safe.
+
+Translation of the Russian original docs/analysis/2026-09-16-comparative-analysis-tldr.ru.md at commit 8c2fa08c18115ffcf38a1798742c41e53a2c7461 (blob 522a8a5c7659ca13a94f529554ba5ab384ebd9b7); the translation does not change normative content.

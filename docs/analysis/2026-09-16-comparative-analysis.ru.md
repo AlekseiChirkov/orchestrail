@@ -454,3 +454,5 @@ a state tool instead of manual Markdown editing, hooks instead of prohibitions i
 and real cost telemetry, golden-run tests instead of grep checks. After that,
 it will be safe to reduce context and enable parallelism: two things that
 currently make every task expensive and slow.
+
+Translation of the Russian original docs/analysis/2026-09-16-comparative-analysis.ru.md at commit 8c2fa08c18115ffcf38a1798742c41e53a2c7461 (blob a260b0048a2639f0cd2f2e6cbc34953bba1a7742); the translation does not change normative content.

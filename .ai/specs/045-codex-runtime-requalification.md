@@ -1,7 +1,7 @@
 # Codex runtime requalification
 
-> **Status on 2026-12-27.** Planned. [Autonomous delivery](completed/030-autonomous-spec-delivery.md)
-> has shipped. OQ-01 still calls for checking where Codex exposes `CODEX_VERSION`.
+> **Status on 2026-12-27.** Integrated in #461 at `f75c6d67`.
+> Runtime requalification is integrated. The session exposed CODEX_VERSION. The live installation is unchanged.
 
 ## Source
 

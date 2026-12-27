@@ -48,8 +48,8 @@ with explicit state on disk. The AI assistant is constrained by:
   that describe step-by-step what the AI must do.
 - **Rules** — shared policies (`contract-phases`, `contract-language`) installed as skills.
   The harness instructions summarize essential policies for every conversation.
-- **Principles** — domain-quality standards (`code-quality.md`, `python-standards.md`,
-  `testing-standards.md`, `infra-standards.md`) loaded into every conversation.
+- **Principles** — `code-quality.md` and `testing-standards.md` are universal.
+  The optional `python-fastapi` profile adds Python and infrastructure standards.
 - **Templates** — boilerplate. `AGENTS.md` and the `.ai/` skeleton are copied into a
   project by `scripts/setup-new-project.sh`; `subtask-description.md` and `spec.md` stay in this
   repository as reference skeletons the workflows reproduce inline.
@@ -79,7 +79,7 @@ with explicit state on disk. The AI assistant is constrained by:
           │ harness/<name>/deploy.env                        │ ← declares harness targets
           └────────────────────────┬─────────────────────────┘
                                    │
-                              scripts/sync.sh
+               scripts/install.sh or maintainer scripts/sync.sh
                                    │
                    ┌───────────────┴───────────────┐
                    ▼                               ▼
@@ -110,11 +110,15 @@ with explicit state on disk. The AI assistant is constrained by:
 
 ## 2. Directory Structure
 
+`code-quality.md` and `testing-standards.md` are universal. Project setup copies
+the Python and infrastructure standards only with the `python-fastapi` profile.
+
 ```
 ~/projects/orchestrail/
 ├── docs/USAGE.md                    this file
 │
 ├── scripts/                         repository command-line helpers
+│   ├── install.sh                   preview, install, update or remove managed files
 │   ├── sync.sh                      validate and deploy sources to declared harness targets
 │   ├── setup-new-project.sh         initialize and register a project
 │   ├── setup-umbrella.sh            initialize a multi-repository umbrella
@@ -140,10 +144,8 @@ with explicit state on disk. The AI assistant is constrained by:
 │
 ├── principles/                      engineering standards installed as principle-prefixed skills
 │   ├── code-quality.md              clean architecture, SOLID, naming, error handling, DI
-│   ├── python-standards.md          types, Pydantic, async, FastAPI, SQLAlchemy, structlog
-│   ├── testing-standards.md         test style: AAA, InMemory repos, coverage targets
-│   └── infra-standards.md           IaC, Terraform layout, IAM, Docker, observability
-│
+│   └── testing-standards.md         test style: AAA, InMemory repos, coverage targets
+├── profiles/python-fastapi/         project-local Python and infrastructure standards
 ├── docs/PIPELINE.md                 phase order, command map and status glossary
 ├── workflows/                       slash-command definitions
 │   │                                  (installed as skills in Claude Code and Codex)
@@ -285,7 +287,8 @@ Clone the public repository to the Orchestrail checkout path:
 
 ```bash
 git clone https://github.com/AlekseiChirkov/agentic-workflows.git ~/projects/orchestrail
-bash ~/projects/orchestrail/scripts/sync.sh
+cd ~/projects/orchestrail
+export ORCHESTRAIL_HOME="$PWD"
 ```
 
 The `v0.9.0` tag is intended for use after release. Once it is published, check it out
@@ -307,18 +310,28 @@ python3 --version
 command -v git jq flock
 ```
 
-`scripts/sync.sh` runs `scripts/validate-contracts.sh` first and refuses to deploy if any check fails.
-It then performs:
+Preview the global installation from the checkout. Check the proposed paths and
+ownership, then apply the plan. Keep the checkout available to the harness.
+Set `ORCHESTRAIL_HOME` in the shell used to start the assistant.
 
-1. Install or verify the Claude Code hooks and report artifacts from removed integrations.
-2. Read each adapter's `deploy.env` and install its workflow, rule, and principle skills.
-   The `rule-` prefix is required. Six basenames exist in both `workflows/` and `rules/`, so
-   an unprefixed rule skill would overwrite the workflow skill of the same name.
-3. Refresh `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` with the corresponding adapter's
-   always-on source, capability declaration, and installation record.
-4. Refresh skill links in registered projects through adapter-declared project link paths.
-   Skip active projects unless `--force` is supplied. Preserve the ignore rules in
-   repositories that track `.ai/`. Add `.ai/` to `.gitignore` for untracked consumer state.
+```bash
+bash scripts/install.sh --dry-run
+bash scripts/install.sh
+```
+
+To select one adapter, append `--harness claude` or `--harness codex` to both
+commands. If there is a conflict, inspect the affected files. Use adoption only
+if you intend to replace those files after backup.
+
+```bash
+bash scripts/install.sh --adopt --dry-run
+bash scripts/install.sh --adopt
+```
+
+The installer keeps recovery files under `$XDG_STATE_HOME/orchestrail`, defaulting
+to `~/.local/state/orchestrail`. It stores originals in
+`install-backups/<installation-id>/original/` and adopted edits in
+`adopted-backups/<sha256>`. Upgrades preserve the original backup.
 
 Verify deployment:
 
@@ -329,7 +342,21 @@ head ~/.claude/CLAUDE.md
 head ~/.codex/AGENTS.md
 ```
 
-The `discovery` skill is now available to both harnesses.
+Check only the selected harnesses. Restart them to load the `discovery` skill.
+
+### Removing the installation
+
+To remove the installation, preview removal and review any conflicts first.
+
+```bash
+bash scripts/install.sh --uninstall --dry-run
+bash scripts/install.sh --uninstall
+```
+
+Uninstall automatically restores verified originals for unchanged owned targets
+and preserves later edits. Resolve reported conflicts before retrying. For manual
+recovery from retained adopted-edit backups, compare the saved file with the
+current target and copy back only the changes you want.
 
 ---
 
@@ -340,7 +367,18 @@ cd <project-root>
 bash ~/projects/orchestrail/scripts/setup-new-project.sh
 ```
 
-The script (idempotent — safe to re-run):
+For a new project, the default is the neutral core. To select or update the
+Python and infrastructure standards, run the following in your project instead.
+
+```bash
+bash ~/projects/orchestrail/scripts/setup-new-project.sh --profile python-fastapi
+```
+
+Setup records the selection and source version in `.ai/profile`. Rerunning with
+the same profile preserves local edits and reports unresolved conflicts. Omitting
+the flag on an existing project leaves its profile in place.
+
+The script is safe to re-run.
 
 | Step | What it creates / modifies                                                                  |
 |------|---------------------------------------------------------------------------------------------|
@@ -592,16 +630,26 @@ repositories. The workflow handles decisions and recoverable failures within
 that scope. Platform permission decisions and repository rules still apply.
 The Claude Bash hook can still request approval for GitHub merge commands.
 
-Model selection normally reads the optional local catalog. Use `--refresh` only when
-research and replacement are intended; a rejected refresh retains the prior catalog.
-An absent or unusable catalog uses an owner-configured fallback as a preliminary recommendation; missing or prohibited fallback leaves full discovery incomplete. Plan readers
-accept legacy `Model`, missing columns and explicit active-provider defaults, and
-verify current invocation support before a model request. Requested and resolved
-identities do not establish actual execution: actual remains unknown without a
-separate matching current receipt. Refresh, rollback, dependency checks, trait
+Model selection normally reads the optional local catalog. Use `--refresh` only
+when you intend to research and replace it. A rejected refresh retains the prior
+catalog. If the catalog is unavailable, full discovery requires a permitted
+owner-configured fallback for the preliminary recommendation.
+
+Plan readers use `Model (Claude)` for Anthropic and `Model (Codex)` for OpenAI.
+A legacy `Model` cell applies only when the active provider column is absent.
+An empty provider cell or a plan without model columns uses the session default.
+Verify invocation support before making a request. Actual execution remains
+unknown without a matching current receipt. Refresh, rollback, dependency checks, trait
 migration and complete offline helper examples are in [MODEL-CATALOG.md](MODEL-CATALOG.md).
 
 ### Context packs and role packets
+
+Use `/context-pack [--refresh] [--check] [--task <task-directory>]` to build or
+verify a local cache.
+
+| Cache | Reuse condition |
+|---|---|
+| `.ai/context-pack.md` | Require content-hash verification of every source and the rendered pack before reuse. |
 
 A stable pack contains six sources from each present knowledge layer, with labelled
 verbatim text and a SHA-256 manifest. The source list is maintained in
@@ -826,13 +874,19 @@ lint/graph coverage. See [script usage](../scripts/README.md#exact-run-timing) a
 
 ## 8. Updating the System
 
-Edit only in `~/projects/orchestrail/`. Then re-sync.
+After updating your Orchestrail checkout to a reviewed revision, preview the
+upgrade and apply it with the same harness selection used during installation.
 
 ```bash
-$EDITOR ~/projects/orchestrail/principles/python-standards.md   # or any other file
-bash ~/projects/orchestrail/scripts/sync.sh
+bash scripts/install.sh --dry-run
+bash scripts/install.sh
 ```
 
+`code-quality.md` and `testing-standards.md` are universal. Update the Python
+and infrastructure standards separately in each project by rerunning setup
+with `--profile python-fastapi` as described in section 5.
+
+Maintainers edit the source checkout and run `bash scripts/sync.sh`.
 `scripts/sync.sh` is idempotent. It refreshes managed files that changed at the adapter's
 declared destinations:
 
@@ -844,12 +898,13 @@ declared destinations:
 ### Stage provider artifacts without live installation
 
 ```bash
-bash scripts/sync.sh --from /absolute/source --stage /absolute/new-empty-destination
+bash scripts/sync.sh --stage /absolute/new-empty-destination
 ```
 
-Staging runs the complete validator, the three standalone finalization suites and the
-instruction meter. It writes generated provider artifacts under the staged destination.
-A missing or failing check stops staging before provider writes.
+The staging preflight checks the destination and runs the full validator,
+standalone finalization checks, generated reference freshness check and instruction
+meter before writing provider artifacts. The isolated output leaves live harnesses,
+project links and the registry untouched. A failed check stops the export.
 See [repository scripts](../scripts/README.md#focused-checks-and-staged-synchronization).
 
 ### Verify instruction loads and size
@@ -985,6 +1040,8 @@ installed rules and receive refreshed links at each adapter's declared project l
 | `docs/SPEC-RUN-QUICKSTART.md` | Operating procedure for `/spec-run`: preflight, the batch gate, what stops the run, the branch stack you get, merging and `/restack`, interruption recovery. |
 | `scripts/validate-contracts.sh`    | Contract checks across the three layers, including optional tracked-file public hygiene. Run by `scripts/sync.sh` before every deploy; any failure blocks deployment. |
 | `scripts/run-tests.sh`             | Run all tests: every unit of `scripts/test-set.json` once, in parallel, within a 900 s ceiling and against the committed coverage baseline. See [Run all tests](#run-all-tests). |
+| `scripts/install.sh` | Preview, install, update or remove managed harness files. See [initial setup](#4-initial-setup-new-machine--standalone-project). |
+| `scripts/release-check.sh` | Run the [offline release checks](RELEASE-CHECKLIST.md) on the current commit. |
 | `scripts/sync.sh`                  | Deploy skills and global instructions to declared harness targets. The source tree defaults to the repository root (the parent of `scripts/`). `--from <dir>` takes precedence over `ORCHESTRAIL_HOME`. |
 | `scripts/validate-task.sh`         | Applies the canonical contracts to ONE task directory's artifacts (`state.md`, `plan.md`, `description.md`) rather than to the workflow definitions. Run by `/discovery-finalize` and `/execution-finalize`; exit 1 blocks the phase. |
 | `scripts/state-tool.py`    | Optional reader and editor of one task's `## Subtask Progress` section: structural parser, per-task lock, expected revision, idempotent operation receipts, one JSON result per call. No workflow calls it yet; see section 11. |
@@ -1016,12 +1073,15 @@ See the [rule reference](reference/rules.md) for canonical names, load modes and
 
 ### `principles/`
 
+`code-quality.md` and `testing-standards.md` are universal. Python and
+infrastructure standards belong to the project-local `python-fastapi` profile.
+
 | File                       | Role                                                                              |
 |----------------------------|-----------------------------------------------------------------------------------|
-| `code-quality.md`          | Always-on. Clean layered architecture, SOLID, naming, functions/classes, error handling, Repository pattern, DI, forbidden list. |
-| `python-standards.md`      | Always-on. Type hints, Pydantic v2, async rules, FastAPI patterns, SQLAlchemy 2.0 async, structlog, project structure, Python forbidden list. |
-| `testing-standards.md`     | Always-on. Test *style*: behavior-not-implementation, AAA, InMemory repos, layer coverage targets, naming, edge cases. Maps the TDD sequence onto the workflows that execute it (`rules/contract-tdd.md` owns the *process*). |
-| `infra-standards.md`       | Always-on. IaC general rules, Terraform layout, IAM least privilege, Docker, observability, config.|
+| `code-quality.md`          | Universal. Clean layered architecture, SOLID, naming, functions/classes, error handling, Repository pattern, DI, forbidden list. |
+| `python-standards.md`      | `python-fastapi` profile. Type hints, Pydantic v2, async rules, FastAPI patterns, SQLAlchemy 2.0 async, structlog, project structure, Python forbidden list. |
+| `testing-standards.md`     | Universal. Test *style*: behavior-not-implementation, AAA, InMemory repos, layer coverage targets, naming, edge cases. Maps the TDD sequence onto the workflows that execute it (`rules/contract-tdd.md` owns the *process*). |
+| `infra-standards.md`       | `python-fastapi` profile. IaC general rules, Terraform layout, IAM least privilege, Docker, observability, config.|
 
 See the [pipeline reference](PIPELINE.md) for phase order, status definitions and the child-command table.
 

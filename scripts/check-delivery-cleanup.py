@@ -1036,12 +1036,20 @@ class HeadLog(PreparedFixture):
         cases: dict[str, tuple[tuple[str, ...], bytes]] = {
             "a relative registration": (("config", "worktree.useRelativePaths", "true"), b"Detached work"),
             "a subject that is not UTF-8": (("config", "i18n.commitEncoding", "ISO-8859-1"), b"caf\xe9"),
-            "a table of references": (("refs", "migrate", "--ref-format=reftable"), b"Detached work"),
+            "a table of references": ((), b"Detached work"),
         }
         for label, (preparation, subject) in cases.items():
             with self.subTest(label):
                 self.setUp()
-                git(self.main, *preparation)
+                if preparation:
+                    git(self.main, *preparation)
+                else:
+                    # Git versions supporting reftable can still refuse to migrate existing reflogs.
+                    previous = self.main.rename(self.base / "file refs")
+                    git(self.base, "clone", "-q", "--ref-format=reftable", str(previous), str(self.main))
+                    for key in ("remote.origin.url", "core.sshCommand", "ssh.variant", "user.name", "user.email"):
+                        git(self.main, "config", key, git(previous, "config", "--get", key))
+                    self.assertEqual(git(self.main, "rev-parse", "--show-ref-format"), "reftable")
                 self.start(WORKSPACE.SPEC)
                 commit = self.detached_commit(subject)
                 self.assert_kept(f"`git branch <new name> {commit}`", extra=(OWNER_REQUEST,))

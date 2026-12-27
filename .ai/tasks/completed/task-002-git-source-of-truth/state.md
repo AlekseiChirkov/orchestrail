@@ -201,7 +201,7 @@ The final scan compares each `(path, line, token, count)` against this ledger. E
 | `docs/analysis/2026-09-16-comparative-analysis-tldr.ru.md` | 40 | `agentic_workflows` × 1 |
 | `docs/analysis/2026-09-16-comparative-analysis.ru.md` | 1, 14, 117, 225, 263, 444 | `agentic_workflows` × 1 per line |
 | `docs/analysis/2026-09-16-comparative-analysis.ru.md` | 429 | `AGENTIC_WORKFLOWS` × 1 |
-| `docs/USAGE.md` | 256 | `agentic-workflows` × 1 |
+| `docs/USAGE.md` | 289 | `agentic-workflows` × 1 |
 | `.ai/specs/completed/006-cost-and-duration-telemetry.md` | 698 | `agentic-workflows` × 5 |
 | `.ai/specs/completed/007-harness-git-rails.md` | 25 | `agentic-workflows` × 2 |
 | `.ai/specs/completed/011-model-only-harnesses-and-rule-naming.md` | 35 | `agentic-workflows` × 1 |

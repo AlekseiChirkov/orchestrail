@@ -12,20 +12,11 @@ authorize a release, deployment or paid comparison.
 
 ## Current implementation status
 
-As of 2026-12-27, 35 specifications are archived. Of the 11 remaining records,
-044 is in progress, 029, 031 and 032 retain deferred work, and seven await
-implementation. The [archive review](../memory/progress.md#2026-12-27--specification-and-task-archive-review)
-records the limits of historical finalization evidence.
+The 35 archived specifications retain their [archive review](../memory/progress.md#2026-12-27--specification-and-task-archive-review).
+Eight more have source implementations under combined verification. Their rows
+below distinguish source integration, operating restrictions and release gates.
+029, 031 and 032 retain deferred work. A merge alone cannot close a task.
 
-- Public distribution follows 021 → 022 → 023. The prerequisites for generated
-  references are delivered. The installer consumes those references, and the
-  public-readiness work depends on both.
-- The [parallel execution program](027-parallel-execution-program.md) resolved
-  its Git, capability and recovery questions in A-04–A-06. Decomposition (020)
-  and the sequential composite branch model (024) are integrated. The scheduler
-  within one task remains planned. Its readiness review covers the design only.
-- Testing skills (043), Codex runtime checks (045) and standalone suite reliability
-  (046) have passed specification readiness review. Their implementation is pending.
 - Two historical archives retain partial scope. The owner closed 008 before
   the later runtime work in 029. Only the offline phase of 026 was delivered.
 
@@ -132,13 +123,13 @@ script names in historical context identify their earlier locations.
 | Done | [018 — effort](completed/018-reasoning-effort-policy.md) | 005, 006, 012, 015, 017 | Offline resolver and protected dispatch. Integrated at 2b54c895 through PRs #430–434. Verified retarget recovery at 440246dc in PR #435. |
 | Done | [019 — repair/escalation](completed/019-local-repair-and-escalation.md) | 005, 007, 012, 015, 017, 018 | Bounded sequential repair and explicit escalation integrated at 2b2754d6 through PRs #437–441. |
 | Delivered | [020 — decomposition](completed/020-cost-aware-decomposition.md) | 005, 006, 012, 014, 015, 017 | Verified decomposition plans and measured setup and review overhead integrated at `f32230f5`. |
-| 15 | [021 — references](021-generated-reference-docs.md) | 011, 013 | Ready for development. Render metadata without inlining optional context. |
-| 16 | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | Ready after 021. Installer, ownership records, neutral core and profiles split from former 21 on 2026-11-16. |
-| 17 | [023 — public readiness](023-open-source-readiness.md) | 002, 012, 021, 022 | Ready after 021 and 022. Licensing and release remain explicit owner actions. |
+| Integrated | [021 — references](021-generated-reference-docs.md) | 011, 013 | #462. Generated references and both harness entry files use the same checked metadata. |
+| Integrated | [022 — installer and profiles](022-public-installer-and-profiles.md) | 002, 021, 011 | #466. The installer and explicit profiles consume the generated files. The combined candidate also corrects preview after interrupted hook removal. |
+| In verification | [023 — public readiness](023-open-source-readiness.md) | 002, 012, 021, 022 | Public documentation, the example, local previews and offline release checks are implemented. Live onboarding, release approval and publication are separate gates. |
 | Delivered | [024 — composite branch model](completed/024-composite-branch-model.md) | 011, 012, 003, 004, 006, 014, 017, 019 | Integrated at `d260d52b`. One branch per composite with sequential children on temporary branches. |
 | Delivered | [025 — task finalization](completed/025-task-finalization.md) | Multi-repository support | Implementation integrated at `75168ca`. See the [archived task](../tasks/completed/task-025-task-finalization/state.md) for phase status. |
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
-| Planned | [027 — parallel execution program](027-parallel-execution-program.md) | 020, 024 (delivered) | Ready for development. Verify adapter capabilities for each profile before enabling concurrency. |
+| Integrated | [027 — parallel execution program](027-parallel-execution-program.md) | 020, 024 (delivered) | #465. Scheduling and recovery contracts are integrated. Both profiles remain sequential pending C-8 qualification and approval. |
 | Delivered | [028 — finalization readiness](completed/028-finalization-readiness.md) | 025 | Pre-review checks and roadmap recognition delivered on 2026-11-30. |
 | Delivered with deferrals | [029 — test suite optimization](029-test-suite-optimization.md) | — | Test suite optimization was integrated through PRs #230–#261. Finalization closed the task with revision-pinned retroactive composite bindings recorded by owner decision of 2026-12-15. The [archived task](../tasks/completed/task-029-test-suite-optimization/state.md) records acceptance within 900 seconds. The 720-second planning target and [other follow-ups](../tasks/completed/task-029-test-suite-optimization/state.md#deferred-1) keep the specification active. |
 | Delivered | [030 — autonomous specification delivery](completed/030-autonomous-spec-delivery.md) | 025 | Direct invocation, ordered integration, recovery and finalization handoffs integrated through `972fdfd9`. |
@@ -150,10 +141,10 @@ script names in historical context identify their earlier locations.
 | Delivered | [036 — delivery-bound acceptance evidence](completed/036-delivery-bound-acceptance-evidence.md) | 025, 032 (delivered) | Owner decision of 2026-12-15: finalization accepts recorded acceptance evidence bound to a recorded revision and never re-runs criteria; acceptance criteria are invariants or marked pinned or measured; owner-approved retroactive binding for tasks validated before the binding existed. It unblocked the closure of 029, which is now finalized. Implemented, validated and merged into main: helper provenance parsing and `--composite-revision`, owner-authorized retroactive bindings persisted in the journal list `retroactive_bindings`, and the criterion-kind check in `scripts/lint-instructions.py`; ADR-0048 is accepted. The task was finalized and archived after its delivery merges. |
 | Delivered | [037 — persisted composite bindings](completed/037-persisted-composite-bindings.md) | 036 (delivered) | Integrated via PR #363 at `9695d44d`. Finalization verifies each composite binding once at `prepare`, persists it in the journal list `composite_bindings`, and later phases and re-inspection of a completed task rely on the persisted result instead of re-hashing the relocated tree |
 | Delivered | [038 — risk-based testing methods](completed/038-testing-method-integration.md) | 017, 030, 036 (delivered) | Project opt-in for short and full testing in specification delivery, independent acceptance on the integration candidate, and an InvestAI pilot with a matched comparison. |
-| Planned | [043 — reusable testing-method skills](043-reusable-testing-method-skills.md) | 019, 038 (delivered) | Owner decision of 2026-12-24: thin skills over the delivered testing helpers, an advisory mode outside delivery, defined reviewers, wider test-evidence support, repair wiring and quality measures. Ready for development; not started. |
-| In progress | [044 — parallel specifications in separate worktrees](044-parallel-spec-worktrees.md) | 025, 030, 040 (delivered) | Approved by the owner on 2026-12-25: one worktree per specification, narrow locks instead of one lease per repository, and shared knowledge files updated at closure. It covers independent runs, which spec 027 excludes. Work is in progress in a separate worktree. |
-| Planned | [045 — Codex runtime requalification](045-codex-runtime-requalification.md) | 030 (delivered) | Requested by the owner on 2026-12-25: a run on a Codex CLI version without a matching capability record checks the needed capabilities itself and continues instead of stopping. Check `CODEX_VERSION` availability during Discovery (OQ-01). |
-| Planned | [046 — standalone suite reliability](046-standalone-suite-reliability.md) | 031, 042 (delivered) | Requested by the owner on 2026-12-25: standalone suites that fail on macOS, stale expectations, unregistered suites and load-dependent tests. Closure requires Linux evidence. |
+| Integrated | [043 — reusable testing-method skills](043-reusable-testing-method-skills.md) | 019, 038 (delivered) | #464. Testing methods and evidence collection are integrated. The offline pilot does not establish live adoption. |
+| Integrated | [044 — parallel specifications in separate worktrees](044-parallel-spec-worktrees.md) | 025, 030, 040 (delivered) | #460. Workspace isolation is integrated. Task validation, finalization and the separately approved rollout remain open. |
+| Integrated | [045 — Codex runtime requalification](045-codex-runtime-requalification.md) | 030 (delivered) | #461. Runtime requalification is integrated. The session exposed CODEX_VERSION. The live installation is unchanged. |
+| Integrated | [046 — standalone suite reliability](046-standalone-suite-reliability.md) | 031, 042 (delivered) | #463. Conditional host probes and the standalone runner are integrated. Reference measurements and baseline regeneration require the designated Linux host. |
 | Delivered | [039 — reproducible verification of completed tasks](completed/039-reproducible-completed-task-verification.md) | 036, 037 (delivered) | A tracked finalization record per completed task, written outside the archived task directory, lets the validator verify composite bindings and retroactive decisions identically in any checkout without a machine-local journal; active tasks keep re-derivation, and tasks 029 and 036 are brought into conformance only through existing evidence and a real spec-sync run. |
 | Delivered | [040 — delivery recovery and abandonment](completed/040-delivery-recovery-and-abandonment.md) | 030 (delivered) | Delivery checks for unfinished work, resumes verified integrations and records owner-confirmed abandonment. Uncertain external effects still block further changes. |
 | Delivered | [041 — provider-aware model selection](completed/041-provider-aware-model-selection.md) | — | Integrated and verified at `4153fcc0` on 2026-12-20. Supports offline initialization, background refresh, provider defaults and recovery before dispatch. |

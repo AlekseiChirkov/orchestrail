@@ -209,6 +209,8 @@ for entry in "${GITIGNORE_ENTRIES[@]}"; do
     echo "$entry" >> .gitignore
     if [[ "$entry" == .ai/*/checkpoints/ ]]; then
       echo "  appended private checkpoint rule to .gitignore: $entry"
+    elif [[ "$entry" == .ai/tasks/*/*/.parallel-* || "$entry" == .ai/tasks/*/*/parallel-* ]]; then
+      echo "  appended private parallel rule to .gitignore: $entry"
     elif [ "$entry" = ".ai/tasks/*/*/repairs/" ]; then
       echo "  appended private repair rule to .gitignore: $entry"
     else

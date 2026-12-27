@@ -1,9 +1,7 @@
 # 027. Parallel execution across the task graph
 
-> **Status on 2026-12-27.** Ready for development. Q-01 through Q-03 are resolved.
-> The decomposition and composite delivery contracts have shipped. This specification
-> covers parallel work within one task graph. Separate worktrees for independent
-> specifications belong to [044](044-parallel-spec-worktrees.md).
+> **Status on 2026-12-27.** Integrated in #465 at `3475bf79`.
+> Scheduling and recovery contracts are integrated. Both profiles remain sequential pending C-8 qualification and approval.
 
 ## Source
 

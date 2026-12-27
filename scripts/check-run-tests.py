@@ -198,7 +198,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("composite-run", "unittest", ("{python}", "scripts/check-composite-run.py"), ()),
     ("decomposition", "unittest", ("{python}", "scripts/check-decomposition.py"), ()),
     ("delivery-deployment", "unittest", ("{python}", "scripts/check-delivery-deployment.py"), ()),
-    ("effort-policy", "unittest", ("{python}", "scripts/check-effort-policy.py"), ()),
+    ("effort-policy", "check", ("{python}", "scripts/check-effort-policy.py"), ()),
     ("repair-episode", "unittest", ("{python}", "scripts/check-repair-episode.py"), ()),
     ("testing-candidate", "unittest", ("{python}", "scripts/check-testing-candidate.py"), ()),
     ("testing-evidence", "unittest", ("{python}", "scripts/check-testing-evidence.py"), ()),
@@ -213,6 +213,9 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("testing-advisory", "unittest", ("{python}", "scripts/check-testing-advisory.py"), ()),
     ("parallel-execution", "unittest", ("{python}", "scripts/check-parallel-execution.py"), ()),
     ("install", "unittest", ("{python}", "scripts/check-install.py"), ()),
+    ("dry-run", "unittest", ("{python}", "scripts/check-dry-run.py"), ()),
+    ("example", "check", ("{python}", "scripts/check-example.py"), ()),
+    ("public-readiness", "check", ("{python}", "scripts/check-public-readiness.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -853,6 +856,9 @@ class DeliveredDefinitionTest(unittest.TestCase):
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
         starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}
+        starting_overrides["public-readiness"] = {}
+        starting_overrides["dry-run"] = {}
+        starting_overrides["example"] = {}
         starting_overrides["install"] = {}
         starting_overrides["parallel-execution"] = {}
         starting_overrides["testing-advisory"] = {}

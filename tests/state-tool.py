@@ -5458,7 +5458,8 @@ SCRIPT_INVENTORY = ROOT / "scripts" / "README.md"
 UMBRELLA_SCRIPT = ROOT / "scripts" / "setup-umbrella.sh"
 UMBRELLA_ENTRIES = (".env",)
 SETUP_ENTRIES = (".ai/", ".claude/skills/", "!.claude/skills/.gitkeep", ".env", "*.pyc",
-                 "__pycache__/", *STATE_TOOL_PATTERNS)
+                 "__pycache__/", "/.parallel-coordinator.lock", ".ai/tasks/*/*/.parallel-*",
+                 ".ai/tasks/*/*/parallel-run.json", ".ai/tasks/*/*/parallel-artifacts/", *STATE_TOOL_PATTERNS)
 TERMINATED_MESSAGE = "  ok: ended the unterminated last line of .gitignore"
 SKIPPED_MESSAGE = ("  skipped: .ai/ — files under .ai/ are tracked in this repository; preserving its "
                    "tracking policy")

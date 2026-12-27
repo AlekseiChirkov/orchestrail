@@ -2888,6 +2888,7 @@ class DeliveredGitLoggingStateContractTests(unittest.TestCase):
         canonical = SOURCE / "rules/contract-phases.md"
         owner, section = self.unique_rule_section("## Canonical Status Formats", "rules/contract-phases.md")
         expected = [
+            "Status values for `## Phases` entries: `not-started` | `in-progress` | `complete`.",
             "Status values for atomic-execution / atomic-validation: `not-started` | `in-progress` | `complete` | `blocked` | `skipped` | `failed`.",
             "Status values for `atomic-tests`: `not-started` | `red` | `pinned` | `green` | `n-a` | `failed`.",
             "Status values for `rollup`: `not-started` | `in-progress` | `done` | `blocked`.",

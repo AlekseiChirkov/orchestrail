@@ -561,18 +561,22 @@ def same_checkout(root: Path, common_dir: Path, path: Path, record: dict[str, An
         present = True
     except OSError:
         present = False
-    name, own, written = record.get("checkout"), checkout_name(root, common_dir), path.stat().st_mtime
+    name, own, written = record.get("checkout"), checkout_name(root, common_dir), path.stat().st_mtime_ns
     if own == ".":
         return name == own
     entry = common_dir / own
     try:
         # Git writes this file once, and it can give the name of a removed worktree to a newer one.
-        if (entry / "commondir").stat().st_mtime > written:
+        created = (entry / "commondir").stat().st_mtime_ns
+        if created > written:
             return False
         if isinstance(name, str):
             return name == own
         known = entry / os.fsdecode((entry / "gitdir").read_bytes()).strip()
-        moved = (entry / "gitdir").stat().st_mtime > written
+        # Repair and the record can share a filesystem clock tick. For a tie,
+        # require the registration to predate both as well as the original name match.
+        updated = (entry / "gitdir").stat().st_mtime_ns
+        moved = updated > written or (updated == written and created < written)
     except OSError:
         return False
     # An earlier record holds only a path. Git still knows it after a move by hand. After a move or repair

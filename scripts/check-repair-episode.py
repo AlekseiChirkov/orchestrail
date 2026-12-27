@@ -2891,10 +2891,9 @@ repair <episode_id> closed <terminal> (<detail>)""".splitlines():
         self.once(worker, "Called by: `/spec-run` (repair loop)")
         fields = {line.partition(":")[0] for line in worker.split("---", 2)[1].splitlines()
                   if line and not line.startswith(" ")}
-        expected = {"description", "phase", "step", "loads"}
-        if "called_by:" in self.read("workflows/atomic-execution-implement.md"):
-            expected.update(("reads", "writes", "called_by"))
-            self.once(worker, "called_by: [spec-run]")
+        expected = {"description", "phase", "step", "loads", "reads", "writes", "called_by"}
+        self.once(worker, "called_by:")
+        self.assertIn('\ncalled_by:\n  - "spec-run"\nloads:', worker.split("---", 2)[1])
         self.assertEqual(fields, expected)
         for line in """RED wait: report RED and wait only when this attempt wrote new test files; otherwise continue to the fix without a RED report.
 Status fields: keep atomic-tests, atomic-execution: complete and atomic-validation: failed unchanged.

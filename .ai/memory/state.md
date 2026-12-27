@@ -6,10 +6,13 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-Generated reference documents | phase: implementation | status: 16 generator tests passed on macOS, pending integration
+task-044-parallel-spec-worktrees | phase: validation | status: in-progress | note: integrated at 6f729370
 
-task-044-parallel-spec-worktrees | phase: discovery | status: complete | note: plan ready, 13 subtasks
-
+The [roadmap](../specs/README.md#dependency-order) tracks source integration and
+open gates for the eight implementations under combined verification. Six further
+merged specifications (021, 022, 027, 043, 045, 046) have no individual delivery
+task records. The public readiness candidate (023) is under verification. Preserve
+the implementation history and require independent evidence before archival.
 
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
@@ -21,9 +24,6 @@ Task-to-specification numbering was reviewed on 2026-11-25; the later commit `32
 relocated the phase-one review task. Its journal records the former paths. Read-only
 inspection now verifies the exact archived paths when supplied with the recorded relocation
 evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
-
-- [Parallel specifications in separate worktrees](../specs/044-parallel-spec-worktrees.md) | status: in progress | The owner reported active work on 2026-12-27. The separate worktree owns its execution records.
-- [Parallel execution within a task](../specs/027-parallel-execution-program.md) | status: ready for development | The design resolves the Git, capability and recovery questions. Decomposition and sequential composite delivery are integrated. Scheduling remains planned.
 
 The ordered roadmap and prerequisites are in `specs/README.md`. ADR-0026 records
 the current three-digit numbering across active and completed specifications; the

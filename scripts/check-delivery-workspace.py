@@ -1174,6 +1174,33 @@ class MovedCheckoutTests(WorkspaceFixture):
                         for path in self.records.glob("*.json"):
                             path.unlink()
 
+    def test_repair_and_legacy_record_can_share_a_clock_tick(self) -> None:
+        self.current_base()
+        source = self.linked("original")
+        self.interrupted(source, earlier=True)
+        record, = self.records.glob("*.json")
+        target = self.base / "moved"
+        source.rename(target)
+        git(self.main, "worktree", "repair", str(target))
+        entry = Path(git(target, "rev-parse", "--absolute-git-dir"))
+        tick = record.stat().st_mtime_ns
+        os.utime(entry / "commondir", ns=(tick - 1000000000, tick - 1000000000))
+        os.utime(entry / "gitdir", ns=(tick, tick))
+        self.assert_stopped(target)
+
+    def test_a_distinct_registration_after_a_legacy_record_is_free(self) -> None:
+        self.current_base()
+        source = self.linked("original")
+        self.interrupted(source, earlier=True)
+        record, = self.records.glob("*.json")
+        git(self.main, "worktree", "remove", str(source))
+        other = self.linked("original1")
+        entry = Path(git(other, "rev-parse", "--absolute-git-dir"))
+        tick = record.stat().st_mtime_ns + 1000000000
+        os.utime(entry / "commondir", ns=(tick, tick))
+        os.utime(entry / "gitdir", ns=(tick, tick))
+        self.opens(self.standalone(other))
+
     def test_a_moved_repository_keeps_the_unresolved_delivery_of_its_main_checkout(self) -> None:
         self.current_base()
         for earlier in (False, True):

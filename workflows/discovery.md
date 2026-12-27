@@ -23,6 +23,8 @@ called_by:
 loads:
   schema_version: 1
   mandatory:
+    - path: rules/contract-dry-run.md
+      sections: ["## Dry-run contract"]
     - path: rules/contract-delivery.md
     - path: rules/contract-project-files.md
     - path: rules/contract-flow-tiers.md
@@ -69,7 +71,24 @@ loads:
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/discovery <path-to-spec> [--phase N] [--step-by-step]`
+Invocation: `/discovery <path-to-spec> [--phase N] [--step-by-step] [--dry-run]`
+
+Parse local arguments first. For `--dry-run` go directly to Dry-run. Otherwise skip it.
+
+## Dry-run
+
+Apply `contract-dry-run → ## Dry-run contract`. Report unavailable inputs
+and changes observed while reading under `Uncertain`. Follow these decisions in order.
+
+1. `Resolved spec` — Use only the local reads in resolution-only Step 0. Put missing or invalid input and unresolved phase under Uncertain.
+2. `Task directory` — List the prospective path. Report duplicate tasks and overwrite confirmations as uncertain.
+3. `Children` — List the applicable steps without running them. Even with `--step-by-step` ask no question.
+4. `Derived analysis` — Describe missing analysis and the local sources that would supply it.
+
+**Stop after the dry-run report.**
+
+## Ordinary execution
+
 Example: `/discovery .ai/specs/01-add-oauth.md --phase 2`
 
 Use `contract-phases → ## Capabilities` for the declared mechanisms and their fallback paths.

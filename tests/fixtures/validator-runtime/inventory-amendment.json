@@ -42,7 +42,7 @@
             },
             {
               "path": "tests/state-tool.py",
-              "sha256": "6d1cc242b9b49b1eaf3bb96fe7986a7b5ec7c41664eb5db64fdc3dfaa0c3022c",
+              "sha256": "d2aadd1395ff46ff96e22b85343426f0dd3c89e6e675f20198e7f154b3dd2358",
               "provenance": "direct lexical reference"
             }
           ],
@@ -57,7 +57,7 @@
             },
             {
               "path": "tests/state-tool.py",
-              "line": 6972,
+              "line": 6973,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "scripts/state-tool.py"
@@ -65,7 +65,7 @@
             },
             {
               "path": "tests/state-tool.py",
-              "line": 7296,
+              "line": 7297,
               "reason": "literal dynamic target candidate",
               "target_candidates": [
                 "scripts/state-tool.py"
@@ -332,127 +332,127 @@
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5498,
+                "line": 5499,
                 "line_sha256": "581ed8c85df272897f23e764f3ddc89b47148864bbf28181fdd2396c634caf9d"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5529,
+                "line": 5530,
                 "line_sha256": "9b65499047c00ee4c4da23ee3bcf6b9bd13fc096bf164fe1daa07e2b0f3ca9bd"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5533,
+                "line": 5534,
                 "line_sha256": "b058af676a9434c2be53b896add1058a035bb8ac2414e3b26eaaadea7e1ed09d"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5580,
+                "line": 5581,
                 "line_sha256": "429a3333c0bb2bbb9cf4b2dc805feb39b010c25a95d615b0029e9303425b3f74"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5581,
+                "line": 5582,
                 "line_sha256": "822d42004018c37b8eac12de5c9e4287f28c6f0ba218a0919dc146d71c7f016c"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5585,
+                "line": 5586,
                 "line_sha256": "3c31e9a7048cb829e629432ff1d2fb7f5684036590e2ef90f815d2f454bd4bd0"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5688,
+                "line": 5689,
                 "line_sha256": "9b65499047c00ee4c4da23ee3bcf6b9bd13fc096bf164fe1daa07e2b0f3ca9bd"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5702,
+                "line": 5703,
                 "line_sha256": "429a3333c0bb2bbb9cf4b2dc805feb39b010c25a95d615b0029e9303425b3f74"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5703,
+                "line": 5704,
                 "line_sha256": "822d42004018c37b8eac12de5c9e4287f28c6f0ba218a0919dc146d71c7f016c"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5736,
+                "line": 5737,
                 "line_sha256": "294704ba15e834ab7630f39e5cc14ba82cd0335042b9b27495295f6f87ac9397"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5738,
+                "line": 5739,
                 "line_sha256": "121f66f1d2041a5f2546fac042eed0229a6fba6515b3a9cd557fe1cc303ada23"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7052,
+                "line": 7053,
                 "line_sha256": "8bc35815ee21a078d59e1487579ab8b588ae13dc6ac8c6431a820e832f049e58"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7095,
+                "line": 7096,
                 "line_sha256": "7732d042467d13ab58ced8b310b40667c211f71d90f11b31509b613c84bad720"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7191,
+                "line": 7192,
                 "line_sha256": "73ebeb1d1561fd4b4eff3f20424a70a5de87850d3c7e8deca31daef2b8ddb383"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7235,
+                "line": 7236,
                 "line_sha256": "99de1d79fd082292b916b337b8acc071b4a5f32356a0339e408bf03d278758bc"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7236,
+                "line": 7237,
                 "line_sha256": "a2734cb227787f7f4808ca34a5b62808b06ddae7812d5e42b3a2699c8263027a"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7276,
+                "line": 7277,
                 "line_sha256": "04f276e28bbecb5fd10cd53d90672aee6ca6458702faea4f142551b94e2f8139"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7377,
+                "line": 7378,
                 "line_sha256": "62f3e381d0de064c961edf7f77f1295c2743feb10a9698d3557b206bc79cde92"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7381,
+                "line": 7382,
                 "line_sha256": "1f0576320c0c02df6cfef4ec4d67f879ecf9095fc7f3fbcf7ddeed9dc4df6a04"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7383,
+                "line": 7384,
                 "line_sha256": "e27b9834722acce9606a4e3096941ae1aae4a6727e1eae3138c8e1aa76fd3634"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7581,
+                "line": 7582,
                 "line_sha256": "4e597c85c1d03692c706fff72f1e0175e1280dd942a5100c9742b890bff3d7ab"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7588,
+                "line": 7589,
                 "line_sha256": "a70b2cd3c880bef81cdcf8fb14d8c96143b505cd4950940ab34f3ee037fa02ad"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7589,
+                "line": 7590,
                 "line_sha256": "c3afc21c20d59c080e5b274c828755783b60d25a3e18482419cdfeb6f1f15d73"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7600,
+                "line": 7601,
                 "line_sha256": "a6d181c7f7039f057752ba31bbe9fc67a8801289ffc10cda862e79b681c9d435"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7640,
+                "line": 7641,
                 "line_sha256": "e6edb63d8381aae3e7c84f58ec6d9ce76c0951183255e955b0ddb5670952c426"
               }
             ],
@@ -480,18 +480,18 @@
               {
                 "path": "tests/state-tool.py",
                 "line": 5461,
-                "line_sha256": "e0caaa7393b761d0e75c9c5149778c24ad6d4345ad3031ef21943ab97986329e"
+                "line_sha256": "9c4f30984acc5eba298a5e44cb93006a12c9045795567949417080ad3c7dda41"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5483,
+                "line": 5484,
                 "line_sha256": "a077184391e60f826785f3ce6d5bbb5b7f7b18122f7ec435e5f14ef6bd8e9c48"
               }
             ],
             "fixed_paths": [
               {
                 "path": "tests/state-tool.py",
-                "line": 7152,
+                "line": 7153,
                 "line_sha256": "9c5623b52d65885a7805cb5c1670afa1ade2377f417edd86b2792c36731d0497"
               }
             ],
@@ -998,97 +998,102 @@
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5511,
+                "line": 5461,
+                "line_sha256": "9c4f30984acc5eba298a5e44cb93006a12c9045795567949417080ad3c7dda41"
+              },
+              {
+                "path": "tests/state-tool.py",
+                "line": 5512,
                 "line_sha256": "50d06f86f2116ac6c18db884d6bcc285c3f1b2446bfcf39a05ac7ac2af6e5c50"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5626,
+                "line": 5627,
                 "line_sha256": "6d7ff5e7b402a5b94fa52be5d19fd599c7464205e11744246811648197ced769"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5941,
+                "line": 5942,
                 "line_sha256": "ef76ab453fb66422346c1d5e6198ac4e1335b1b6d58b94855b8b844290555a5a"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7050,
+                "line": 7051,
                 "line_sha256": "26c483b9cefbed71fd71eed28aac1a0fa832857fec61360f4cc1fa16ca66ee82"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7052,
+                "line": 7053,
                 "line_sha256": "8bc35815ee21a078d59e1487579ab8b588ae13dc6ac8c6431a820e832f049e58"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7057,
+                "line": 7058,
                 "line_sha256": "c52ba5c3dfe246d1757f64a17cc744a1a50fccd237e0597744b5ff7143c488be"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7095,
+                "line": 7096,
                 "line_sha256": "7732d042467d13ab58ced8b310b40667c211f71d90f11b31509b613c84bad720"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7100,
+                "line": 7101,
                 "line_sha256": "288ad4fa17ac1f8063db8a5095dcfed025616cb2626ebbac77b0e718e227951f"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7147,
+                "line": 7148,
                 "line_sha256": "377bb33486d8aff09cc75b430e5ca549870eca605ce96dfe2384b9c489b95d27"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7148,
+                "line": 7149,
                 "line_sha256": "c096648d73de50594468710ded0a654341991721a227d61913df7429c1b08d6f"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7151,
+                "line": 7152,
                 "line_sha256": "e1acc8e8f1f312b31f798d0de831d1feac97f3b263457dc6425a99e9f3214626"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7156,
+                "line": 7157,
                 "line_sha256": "335f496fd3de93e35d5ad6a7287dc4e6a1fcec70737b7d80acb1080e93068611"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7160,
+                "line": 7161,
                 "line_sha256": "faa46ebf994b0295117dbc0b2a9aa5a96e9e749e2cbba6361fa88ad04671450b"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7162,
+                "line": 7163,
                 "line_sha256": "2520205bdbe7e7b98752668286184f9aa8299aaf19791bfa3a91ab9f2c14ef21"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7165,
+                "line": 7166,
                 "line_sha256": "de93efcc46d09069f735434f4bdb032b1bfb7b53a1e46cded43889079e9cc9be"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7191,
+                "line": 7192,
                 "line_sha256": "73ebeb1d1561fd4b4eff3f20424a70a5de87850d3c7e8deca31daef2b8ddb383"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7199,
+                "line": 7200,
                 "line_sha256": "0708168b0c666a61e351a5b70771265455f93fb2afae7c17824b7dff7b31622b"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7306,
+                "line": 7307,
                 "line_sha256": "7f92107bcf805a5e24692413ad0eecf595fccecfb368bd2e1f364c103eab702b"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7311,
+                "line": 7312,
                 "line_sha256": "7ff3276668569fd976f6903bcfe9affa8643ad87ef82b57485b92ac5aa1de0cb"
               }
             ],
@@ -1187,117 +1192,117 @@
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5466,
+                "line": 5467,
                 "line_sha256": "24527e212a9a03780e18eeaf7ea20961e8bcf423d3188cc8f0b3db0bf8881813"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5467,
+                "line": 5468,
                 "line_sha256": "da315502db9cda6265236a6503213e4635c2e8b3897787a0986ca19f5b107a31"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5471,
+                "line": 5472,
                 "line_sha256": "f6c6a941d600e0cddd91e17233a4a3528a2a6e4b783f5f1301d8f901ad71ad69"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5472,
+                "line": 5473,
                 "line_sha256": "5e36b996c4510f0747913c617d093536823a50e26931241de71fb0c786758836"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5476,
+                "line": 5477,
                 "line_sha256": "6d57c7ec6e8fd0be5b6cecd0e9086f162cdd36d70398a057d88615f1aa4d30f7"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5478,
+                "line": 5479,
                 "line_sha256": "29f2fb183fc5299924c5c2dbc22d1cf82fab6a33f43b70909bcd32da87cf3137"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5481,
+                "line": 5482,
                 "line_sha256": "22521685d35d88e1cf4d3384acf4106c36178eff3bb7d8bca43fcae7f1418461"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5482,
+                "line": 5483,
                 "line_sha256": "bf65c0ffb46b76bc0e02c22e3ec85b610cd462fb359b8382e0318d0e504ef7b8"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5483,
+                "line": 5484,
                 "line_sha256": "a077184391e60f826785f3ce6d5bbb5b7f7b18122f7ec435e5f14ef6bd8e9c48"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5484,
+                "line": 5485,
                 "line_sha256": "b2caab5d8d34494b5b2a663b90af7a5842dcf69351c130bda10f337e18f67608"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5491,
+                "line": 5492,
                 "line_sha256": "c1d741222ff8c24ff9787177f9daade66bcde06813218048dad07dcfcd25b64e"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5497,
+                "line": 5498,
                 "line_sha256": "1a48e601aa883a5bda11ad8000f0bd24c19cdfed53dad7268d2588ed71035b2a"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5498,
+                "line": 5499,
                 "line_sha256": "581ed8c85df272897f23e764f3ddc89b47148864bbf28181fdd2396c634caf9d"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5505,
+                "line": 5506,
                 "line_sha256": "ba5b9582d810891659e44f963c8345e8193792e3a4d4b0e24ea2e932a1c6b33d"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5530,
+                "line": 5531,
                 "line_sha256": "7a1d9756531698f154587b362d7351a371311e34e71ade0777da92c98a3d85c3"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5539,
+                "line": 5540,
                 "line_sha256": "568a55630d21dfee7375bbfa9fc291792f31f61b6a9f209c07f130b8190e6803"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5541,
+                "line": 5542,
                 "line_sha256": "b1950606f9404a35214cf327d4e43ad19cc83e0d13fed672c3d3933eb6907f59"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5569,
+                "line": 5570,
                 "line_sha256": "0854205f4f6950396e391936cf58570e06591371babc763f6da5097ce01e6326"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5583,
+                "line": 5584,
                 "line_sha256": "cba26e55be923954bd5a2d1414c22752e9230799faefe8af5de266e9d9ed26bc"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5660,
+                "line": 5661,
                 "line_sha256": "3edef88ac8f627fc6a4db3bf91d8e75a16449e80461b2eab54366bff3c75a430"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5705,
+                "line": 5706,
                 "line_sha256": "cba26e55be923954bd5a2d1414c22752e9230799faefe8af5de266e9d9ed26bc"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5710,
+                "line": 5711,
                 "line_sha256": "3edef88ac8f627fc6a4db3bf91d8e75a16449e80461b2eab54366bff3c75a430"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5743,
+                "line": 5744,
                 "line_sha256": "a2cd6afadc4d9eb2aaafe76534b6196bf72d039a5026b7bfcc36ca140890530a"
               }
             ],
@@ -1579,147 +1584,147 @@
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5486,
+                "line": 5487,
                 "line_sha256": "259a597872bb92fad200a20d97dc28941ad274c3c1b2806bba32555bba037a28"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5594,
+                "line": 5595,
                 "line_sha256": "bc43a705d00bdf8f6bc33bdc4db510f65e00ddd726ada2dacf54daf363a298f7"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5606,
+                "line": 5607,
                 "line_sha256": "30a4da36adfcb2b8b9d40affcc37e622535fe82945563b979c63d0a73ee10c77"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5612,
+                "line": 5613,
                 "line_sha256": "33252fabb9a530521d32069eb99bdaced825ac17932664706ad858afe168ed11"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5619,
+                "line": 5620,
                 "line_sha256": "aabd158f136082534f02b91d9bf7022fbbd3484062a30017588af93c82b4e729"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5628,
+                "line": 5629,
                 "line_sha256": "447d24f023387e94f4c1ffbd0c75beb89645e361b47e279a84bc4124a6a92d70"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5642,
+                "line": 5643,
                 "line_sha256": "479395a5e46711fe017545c53f19e2b3e7fa69d7123cecc34791dc609a493a5f"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5724,
+                "line": 5725,
                 "line_sha256": "098290ffa2dc1f08525476b4e27d94fe73b0cb80419c7e5bdbbe5878c386912c"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5753,
+                "line": 5754,
                 "line_sha256": "ce6fd7f78685f2d02f27be80854a7df3978acb6273c6c560db366df549917ff2"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5758,
+                "line": 5759,
                 "line_sha256": "c8d413a022a68f93010def73437d806526403e81d3d48a6b5694c6ffa9a5a7f0"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5771,
+                "line": 5772,
                 "line_sha256": "b7358176dc6ef09744a70d07a1d0ffa18aa7c0b378aee933710b798d6a03fc8c"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5798,
+                "line": 5799,
                 "line_sha256": "c71208c9718270880c8cc70836bee7518a514fbef0348b2ed15b8107a05edce6"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5822,
+                "line": 5823,
                 "line_sha256": "a71c9502df64296dd6ed45cbe9694f966319250020f2605899c74f4b48acfc62"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5884,
+                "line": 5885,
                 "line_sha256": "ec1ee1632263b2b598a144e094ede1c34fea294df9288c9d9ea9e49045ffe7be"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5903,
+                "line": 5904,
                 "line_sha256": "15ee1698d2f9ade0f9a0880bc687c6a881f0deba6ac38845016086d507c6d036"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5929,
+                "line": 5930,
                 "line_sha256": "4fde16ba4adb1a8c32da596000deb6b6b8ae7645ccf199df26d52877f828d9a1"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 5937,
+                "line": 5938,
                 "line_sha256": "155a7924416cd47678ac5e9dafa2ddc99d0262b7f89017b9956ade2fa61dc187"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 6092,
+                "line": 6093,
                 "line_sha256": "8a036841dfe5865e6c58743c3d65943f923fa1fd1808282134c3c759e224947e"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 6345,
+                "line": 6346,
                 "line_sha256": "8420aae6c91a6a6f215e5b4e86aeb7ee35e88efa0d60abc9c8ed314d64c9035d"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 6990,
+                "line": 6991,
                 "line_sha256": "a360257944710556870ceac3618e3ebbfd137cf66012c06a4f92736dc08e6584"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7004,
+                "line": 7005,
                 "line_sha256": "084e6280208df0de7f6553d8f3a8c89bf08073d505f4b9ba6d9d93e5ea6773a0"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7157,
+                "line": 7158,
                 "line_sha256": "6e92589a9ec81e91d469dd382271c6bf394e1c1ffb3e6ae6b5157467e0d68db8"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7162,
+                "line": 7163,
                 "line_sha256": "2520205bdbe7e7b98752668286184f9aa8299aaf19791bfa3a91ab9f2c14ef21"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7163,
+                "line": 7164,
                 "line_sha256": "d637b14670023db33e844d3538719c1dba1e3417b613a493bce93911b3145963"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7166,
+                "line": 7167,
                 "line_sha256": "87940f1af5aa439846cd28b4b8e89dfe1ad41460ac50c9b0c7b877b95ab132e9"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7261,
+                "line": 7262,
                 "line_sha256": "acfc85f030afeb439beeaf293459d22aafc07e22f085fab0620bacac506ce3e7"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7265,
+                "line": 7266,
                 "line_sha256": "eabd0ff2a8f9463dc9515c68ed63380a5118c7b7beb8fceb08b9b7ca84cfc454"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7324,
+                "line": 7325,
                 "line_sha256": "b004d31e3028ddba1fe46e5f705e7fa30cab055ef60e8c43aec1543b01435eb7"
               },
               {
                 "path": "tests/state-tool.py",
-                "line": 7352,
+                "line": 7353,
                 "line_sha256": "26f0f7d1b4c419d6ba59efe26c2776395ccd8746912daa0ddf493c17160f890a"
               }
             ]
@@ -1780,7 +1785,7 @@
             },
             {
               "path": "scripts/delivery_state.py",
-              "sha256": "127994ed9bbf0c3ef6841918665c959f4a8bd1c3a9afdcfd074917445f3536b7",
+              "sha256": "57e3e1f82bea74d2e16f91155095018f56b2f8c6060789345418e298d7c2d449",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2666,12 +2671,12 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 843,
+                "line": 847,
                 "line_sha256": "996f21779965876742249cc388e7ea82e90daacc497498a341d43bf4353060b7"
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 1058,
+                "line": 1062,
                 "line_sha256": "06d88eb74cc7f7bc25fe6e3eb3c7ddd78761ca71fbfc39b1ca3ef10f06f349a6"
               },
               {
@@ -11693,7 +11698,7 @@
           "after": [
             {
               "path": "tests/hook-shell-quality.sh",
-              "sha256": "e946160f767a457b165fde66a7a2d78b10ac0ee3f094effbae2ab412482439a2",
+              "sha256": "d40eb7c788b6fde43c9b86c79604ff69547e1c5556add34515c20b60c3ab3809",
               "provenance": "direct lexical reference"
             }
           ],
@@ -11751,7 +11756,7 @@
             },
             {
               "path": "tests/hook-shell-quality.sh",
-              "line": 289,
+              "line": 288,
               "line_sha256": "ac663830894dde646a2d64cbf72e702f080e5a80250dc87e562fa320ccee26ed"
             }
           ]

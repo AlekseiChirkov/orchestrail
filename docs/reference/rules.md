@@ -2,7 +2,7 @@
 
 # Rule reference
 
-103 rules, 2 reference documents.
+104 rules, 2 reference documents.
 
 ## Rules
 
@@ -25,6 +25,7 @@
 | `contract-delivery-recovery` | contract | on-demand | `rule-contract-delivery-recovery` | Recover or abandon an interrupted delivery only with live owner authorization. |
 | `contract-delta-operations` | contract | on-demand | `rule-contract-delta-operations` | Encode bounded shared-file changes without losing legacy deltas |
 | `contract-delta-policy` | contract | on-demand | `rule-contract-delta-policy` | Limit checkpoint deltas to their role and declared composite ownership |
+| `contract-dry-run` | contract | on-demand | `rule-contract-dry-run` | Preview local changes without starting the ordinary workflow. |
 | `contract-effort-inputs` | contract | on-demand | `rule-contract-effort-inputs` | Bind effort evidence to the current provider and invocation. |
 | `contract-effort-records` | contract | on-demand | `rule-contract-effort-records` | Serialize effort decisions and bind automatic launch grants. |
 | `contract-effort-recovery` | contract | on-demand | `rule-contract-effort-recovery` | Recover drift and explicit refusal without spending authority twice. |

@@ -7,6 +7,14 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+- **2026-12-27 — Source integration and combined verification.** Worktree isolation
+  (#460), runtime qualification (#461), generated references (#462), standalone
+  checks (#463), testing methods (#464), parallel execution contracts (#465)
+  and the installer (#466) merged into main. Public readiness brings the changes
+  together. Fresh and refreshed project deployment checks ran with disposable
+  homes. The live installation remains unchanged. No concurrency profile has
+  been enabled. See the [roadmap](../specs/README.md#dependency-order).
+
 - **2026-12-25 — Two specifications added, not implemented.** [Codex runtime requalification](../specs/045-codex-runtime-requalification.md)
   lets a run check a new Codex CLI version itself instead of stopping. [Standalone suite
   reliability](../specs/046-standalone-suite-reliability.md) records ten check suites that fail on

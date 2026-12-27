@@ -7,6 +7,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADING = "### sub-agent-effort"
+# The effort delivery predates later validator and harness changes on main.
+DELIVERY_BASE = "2fbda00eea604ff9e8ee0ebbd849f142b3ce3556"
+DELIVERY_TIP = "e6c72f63c03ea344beaa3c8479aa6bf93ccbe6bb"
 
 
 def read(path):
@@ -22,10 +25,6 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, stderr=subprocess.STDOUT)
 
 
-def base():
-    return git("merge-base", "main", "HEAD").decode().strip()
-
-
 def lint(root):
     return subprocess.run([sys.executable, "-B", "-I", str(ROOT / "scripts/lint-instructions.py"),
                            "--root", str(root)], cwd=ROOT, stdout=subprocess.PIPE,
@@ -35,24 +34,29 @@ def lint(root):
 def test_delivery(f):
     for name in ("validate-contracts.sh", "sync.sh"):
         assert "check-effort-policy.py" not in read("scripts/" + name), name
-    changes = git("diff", "--name-only", base(), "--", "tests/", "scripts/validate-contracts.sh")
+    git("merge-base", "--is-ancestor", DELIVERY_BASE, DELIVERY_TIP)
+    git("merge-base", "--is-ancestor", DELIVERY_TIP, "HEAD")
+    changes = git("diff", "--name-only", DELIVERY_BASE, DELIVERY_TIP, "--", "tests/", "scripts/validate-contracts.sh")
     assert not changes, changes
     assert re.search(r"(?im)^\|[^|]+\|[^|]*\beffort policy\b[^|]*\| Accepted \|",
                      read(".ai/adr/index.md")), "missing Accepted effort policy decision"
 
 
 def test_declarations(f):
-    revision = base()
+    revision = git("merge-base", "main", "HEAD").decode().strip()
     for harness in ("claude", "codex"):
         path = f"harness/{harness}/capabilities.md"
         data = (ROOT / path).read_bytes()
         original = git("show", f"{revision}:{path}")
+        before = git("show", f"{DELIVERY_BASE}:{path}")
+        delivered = git("show", f"{DELIVERY_TIP}:{path}")
         if harness == "claude":
             def rails(raw):
                 return raw.split(b"\n## git-rails\n", 1)[1].split(b"\n## ", 1)[0]
             assert rails(data) == rails(original)
+            assert rails(delivered) == rails(before)
         else:
-            for raw in (data, original):
+            for raw in (data, original, delivered, before):
                 assert raw.splitlines(keepends=True).count(b"git-rails: none (textual rules only)\n") == 1
         text = data.decode()
         records = section(text, "## Capability records")
@@ -78,7 +82,7 @@ def check_phase_compatibility():
     checks = {
         "canonical repo field": leaf.splitlines().count(repo) == 1,
         "phase-specific context before any codebase read": (
-            "load phase-specific `.ai/` context before reading any codebase file" in bootstrap
+            bootstrap.startswith("Load phase-specific `.ai/` context before project reads or edits.")
         ),
     }
     missing = [name for name, preserved in checks.items() if not preserved]

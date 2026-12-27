@@ -121,6 +121,11 @@
     },
     {
       "hash_scope": "extract",
+      "path": "rules/contract-dry-run.md",
+      "sha256": "322f6c4013902a88a66b5e5fbfbb0c9db2f82c271469a901e88689c79163f4a8"
+    },
+    {
+      "hash_scope": "extract",
       "path": "rules/contract-effort-inputs.md",
       "sha256": "78482e1950b1e888479383206bafd41e5d47a0729a048b4f1adb15929dcd9ecf"
     },
@@ -617,7 +622,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/bugfix.md",
-      "sha256": "50ca9a053a234bebf67182122c5593da9cd40c1a335782a1548a38c0e6be1e84"
+      "sha256": "c5646f4bfd76133c0ceedaa61584b1c44a16c9362820cfe49b5a214254b3d7aa"
     },
     {
       "hash_scope": "extract",
@@ -672,7 +677,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/discovery.md",
-      "sha256": "acb27fee1b2cbf261d35c326e71103ad771179f0f378fdd41069f2cbc7a1615b"
+      "sha256": "1b68bd901ad81692cc3005d57395f4bc1cb8d065b195bf9dc3eb32c6204fd9d7"
     },
     {
       "hash_scope": "extract",
@@ -717,7 +722,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/spec-run.md",
-      "sha256": "83f61f4177efd66d1f493491745093f4484d67a98d6a80b8c60417b28687aa86"
+      "sha256": "2c6df20c8813baf408721871c3f8d0101a279eee3c6ee0d43f9f74e4c7bb78df"
     },
     {
       "hash_scope": "extract",
@@ -826,11 +831,11 @@
     },
     {
       "path": "docs/reference/commands.md",
-      "sha256": "3680246fceb9ca37a30151cc454871d134b3bc78c629344ab12772986756fff7"
+      "sha256": "88d0705df302cdc3d9aee32be3660c2f27bc34eb4919c59568a2c7c8166d9d16"
     },
     {
       "path": "docs/reference/rules.md",
-      "sha256": "9b5af9c7be52c656f77bebd8ead4f898c7ef20d207910b87be6ce65e4d067692"
+      "sha256": "ac2d2709ac5870387d8e1ed5375c9c19778b8f9e83d938a1f8e8b83a76bb2572"
     },
     {
       "path": "docs/reference/statuses.md",

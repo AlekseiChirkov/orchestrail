@@ -1,8 +1,7 @@
 # Standalone suite reliability
 
-> **Status on 2026-12-27.** Planned. The required macOS support from
-> [031](031-macos-native-host-support.md) and the [042 fixes](completed/042-macos-host-test-failures.md)
-> have shipped. Closing this work requires evidence from a Linux reference host (A-05).
+> **Status on 2026-12-27.** Integrated in #463 at `0b1db768`.
+> Conditional host probes and the standalone runner are integrated. Reference measurements and baseline regeneration require the designated Linux host.
 
 ## Source
 

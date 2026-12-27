@@ -6,6 +6,11 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 ## Manuals
 
+- [Optional features](OPTIONAL-FEATURES.md) — setup, fallbacks and evidence
+- [Contributing](CONTRIBUTING.md) — change procedure, offline checks and audits
+- [Release checklist](RELEASE-CHECKLIST.md) — candidate evidence and owner approvals
+- [Worked example](examples/flat-task/README.md) — a hand-authored reference task
+
 - [Commands](reference/commands.md), [rules](reference/rules.md) and [statuses](reference/statuses.md)
 - [Harness capability matrix](harness-matrix.md) and [generation manifest](reference/manifest.json)
 - [Pipeline reference](PIPELINE.md) — phase order, command map and status glossary
