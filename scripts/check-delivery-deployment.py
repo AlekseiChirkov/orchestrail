@@ -35,6 +35,7 @@ class DeploymentGateCases:
 
     def test_busy_session_blocks_force_before_installer_but_allows_stage(self):
         project = self.registered_checkout()
+        self.source_repository()
         with subprocess.Popen(self.session_command(project), env=self.environment, text=True,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as session:
             self.assertTrue(json.loads(session.stdout.readline())["ok"])
@@ -45,6 +46,7 @@ class DeploymentGateCases:
                 self.assertIn(str(session.pid), result.stderr)
                 self.assertNotIn("installer", self.calls.read_text())
                 self.assertFalse(list(self.home.iterdir()))
+                self.assertFalse(self.validation_record.exists())
             result = self.sync("--stage", str(self.root / "stage"))
             self.assertEqual(result.returncode, 0, result.stderr)
 
