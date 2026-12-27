@@ -6,6 +6,7 @@ The real helper finalizes each specification once. Every test starts from a copy
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, replace
 import importlib.util
 import json
@@ -1550,6 +1551,54 @@ class RebuiltSteps(OvertakenFixture):
         self.assert_reachable(changed)
         self.assertEqual("A line of a hook.", self.texts(changed, PROGRESS)[-1])
 
+    def commit_detached(self) -> str:
+        """Commit a file of a person where no branch is checked out, so that only the checkout keeps the commit."""
+        self.git(self.worktree, "switch", "-q", "--detach")
+        self.write(self.worktree, {"note": "A note of a person.\n"})
+        self.git(self.worktree, "add", "--", "note")
+        self.git(self.worktree, "commit", "-q", "-m", "chore: a note")
+        commit = self.git(self.worktree, "rev-parse", "HEAD")
+        self.assertEqual("", self.git(self.project, "for-each-ref", "--contains", commit))
+        return commit
+
+    def assert_commit_named(self, session: Session, step: str) -> None:
+        """The step is named only after the commit got a name. The closure then goes on to its merge."""
+        commit = self.commit_detached()
+        self.refused(session, "closure-step", f"`git branch <new name> {commit}`")
+        self.assertEqual(commit, self.git(self.worktree, "rev-parse", "HEAD"))
+        self.settle(session, step)
+        self.run_named(session, self.named(session, step))
+        self.assert_reachable(commit)
+        self.assertEqual(["A note of a person."], self.texts(commit, "note"))
+        self.drive(session)
+        self.assert_closed()
+
+    def test_a_detached_commit_gets_a_name_before_the_branch_is_created(self) -> None:
+        session = self.session()
+        self.follow(session, before="create")
+        self.assert_commit_named(session, "create")
+
+    def test_a_detached_commit_gets_a_name_before_the_branch_is_checked_out(self) -> None:
+        self.assert_commit_named(self.created()[0], "switch")
+
+    def assert_reachable_accepted(self, session: Session, step: str) -> None:
+        commit = self.commit_detached()
+        later = self.git(self.worktree, "commit-tree", f"{commit}^{{tree}}", "-p", commit, "-m", "chore: later")
+        for ref, tip in (("refs/heads/person", commit), ("refs/tags/person", commit),
+                         ("refs/remotes/origin/person", commit), ("refs/heads/person", later)):
+            with self.subTest(ref=ref, ancestor=tip != commit):
+                self.git(self.project, "update-ref", ref, tip)
+                self.named(session, step)
+                self.git(self.project, "update-ref", "-d", ref)
+
+    def test_a_detached_commit_with_a_ref_does_not_stop_the_new_branch(self) -> None:
+        session = self.session()
+        self.follow(session, before="create")
+        self.assert_reachable_accepted(session, "create")
+
+    def test_a_detached_commit_with_a_ref_does_not_stop_the_checkout_of_the_branch(self) -> None:
+        self.assert_reachable_accepted(self.created()[0], "switch")
+
     def test_a_file_outside_the_closure_gets_the_text_of_its_own_branch_back(self) -> None:
         self.move_base({"product": "changed\n"})
         session, _ = self.created()
@@ -1900,6 +1949,64 @@ class FirstSteps(ClosureFixture):
         self.assertEqual(listed, (self.worktree / plan).read_text())
         self.assertEqual([], self.assert_unsaved(session, PROGRESS))
 
+    def begun_without_objects(self) -> tuple[Session, dict[str, str], list[str]]:
+        """Resume a closure whose files are no Git objects, as after an earlier version or a cleanup of Git."""
+        session = self.session()
+        pinned = self.git(self.worktree, "rev-parse", "HEAD")
+        rows = session.ask("begin-closure", target_tip=pinned)
+        session.kill()
+        listed = self.git(self.project, "rev-list", "--objects", "--all").splitlines()
+        reachable = {line.split()[0] for line in listed}
+        lost = {row["path"]: row["after"][1] for row in rows if row["after"] and row["after"][1] not in reachable}
+        for blob in set(lost.values()):
+            (self.common / "objects" / blob[:2] / blob[2:]).unlink()
+        self.assertLessEqual({PROGRESS, STATE}, lost.keys())
+        return self.session(), {"branch": FIRST.closure, "target_tip": pinned}, sorted(lost)
+
+    def test_a_closure_without_stored_files_is_reserved_while_the_files_are_intact(self) -> None:
+        session, request, _ = self.begun_without_objects()
+        session.ask("reserve-closure-branch", **request)
+        self.assertEqual("tree", self.git(self.project, "cat-file", "-t", self.attempts()[0]["tree"]))
+        file = self.worktree / PROGRESS
+        finished = file.read_text()
+        file.unlink()
+        self.settle(session, "create")
+        self.assertEqual(finished, file.read_text())
+        self.assert_completed(session, "create")
+
+    def refused_without_object(self, change: Callable[[Path], object]) -> None:
+        """Only the file that is not as Finalization left it is named. Nothing is reserved until it is right again."""
+        session, request, lost = self.begun_without_objects()
+        file, refs = self.worktree / PROGRESS, self.git(self.project, "for-each-ref")
+        finished = file.read_text()
+        change(file)
+        self.refused(session, "reserve-closure-branch", PROGRESS, **request)
+        error = session.send("reserve-closure-branch", **request)["error"]
+        self.assertEqual([PROGRESS], [path for path in lost if path in error], error)
+        self.assertEqual(refs, self.git(self.project, "for-each-ref"))
+        self.assertEqual([], self.attempts() if "closure_attempts" in self.record() else [])
+        self.assertNotIn("publication", self.record()["intent"])
+        file.unlink(missing_ok=True)
+        file.write_text(finished)
+        session.ask("reserve-closure-branch", **request)
+        self.named(session, "create")
+
+    def test_a_changed_file_without_an_object_is_not_reserved(self) -> None:
+        self.refused_without_object(lambda file: file.write_text("A note of a person.\n"))
+
+    def test_a_missing_file_without_an_object_is_not_reserved(self) -> None:
+        self.refused_without_object(Path.unlink)
+
+    def test_a_file_with_another_mode_and_without_an_object_is_not_reserved(self) -> None:
+        self.refused_without_object(lambda file: file.chmod(0o755))
+
+    def test_a_link_to_the_same_text_without_an_object_is_not_reserved(self) -> None:
+        def link(file: Path) -> None:
+            file.rename(self.work / "moved")
+            file.symlink_to(self.work / "moved")
+
+        self.refused_without_object(link)
+
     def test_a_closure_without_stored_files_names_the_cause(self) -> None:
         """An earlier version began or reserved the first closure without its files as Git objects."""
         session = self.session()
@@ -1909,8 +2016,13 @@ class FirstSteps(ClosureFixture):
         lost = self.common / "objects" / kept[:2] / kept[2:]
         lost.unlink(missing_ok=True)
         request = {"branch": FIRST.closure, "target_tip": pinned}
+        file = self.worktree / PROGRESS
+        finished = file.read_text()
+        file.write_text(finished + "\nA note of a person.\n")
         self.refused(session, "reserve-closure-branch", "Git object", PROGRESS, **request)
-        self.git(self.worktree, "hash-object", "-w", "--", PROGRESS)
+        file.unlink()
+        self.refused(session, "reserve-closure-branch", "Git object", PROGRESS, **request)
+        file.write_text(finished)
         session.ask("reserve-closure-branch", **request)
         tree = self.attempts()[0]["tree"]
         (self.common / "objects" / tree[:2] / tree[2:]).unlink(missing_ok=True)
