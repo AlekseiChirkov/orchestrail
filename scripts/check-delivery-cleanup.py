@@ -903,6 +903,13 @@ class OwnerRequest(OwnerFixture):
         self.start(self.spec)
         self.assertEqual(self.lifecycle().get("prior_deliveries"), [])
 
+    def test_reuse_after_archive_retention_still_records_empty_history(self) -> None:
+        self.assert_removed(OWNER_REQUEST)
+        directory = self.common / ARCHIVE / digest(self.spec)
+        directory.rename(self.common / "retained")
+        self.start(self.spec)
+        self.assertEqual(self.lifecycle().get("prior_deliveries"), [])
+
     def test_legacy_reuse_has_no_automatic_permission(self) -> None:
         prior = self.common / ARCHIVE / digest(self.spec) / "20200101T000000Z"
         prior.mkdir(parents=True)
