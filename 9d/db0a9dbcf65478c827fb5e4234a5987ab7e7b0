@@ -1,0 +1,21 @@
+scripts/setup-new-project.sh
+  s_65cbc7822b0ec3::t_38abe4f6c1905d 212-213
+tests/state-tool.py
+  s_65cbc7822b0ec3::t_382c97f8e54806 5461-5462
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ddb0a9dbcf65478c827fb5e4234a5987ab7e7b0",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
