@@ -101,6 +101,7 @@ class Profile(Transaction):
         exact(journal, 'schema_version project phase steps record')
         require(journal['project'] == self.anchor and journal['phase'] in ('preparing', 'applying', 'committing'))
         self.journal = journal
+        require(isinstance(journal['steps'], list))
         self.validate_steps(journal['steps'] + [journal['record']])
 
     def validate_recovery(self, steps):
