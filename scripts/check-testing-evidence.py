@@ -209,6 +209,21 @@ helper.py:3: AssertionError</failure>"""
         with self.assertRaises(Blocked):
             self.invoke("continue", **self.inputs)
 
+    def test_reopen_requires_new_validation(self):
+        self.setup_plan()
+        self.observe("red", [(CASE, FAIL)])
+        self.green()
+        self.observe("validation", [(CASE, "")])
+        self.invoke("accept")
+        self.repo.write("view.py", "title = 'updated'\n")
+        self.commit("view.py")
+        self.invoke("reopen", root=str(self.repo.root), head=self.repo.git("rev-parse", "HEAD"),
+                    reason="repair", implementer="replacement")
+        with self.assertRaises(Blocked):
+            self.invoke("accept")
+        self.observe("validation", [(CASE, "")])
+        self.invoke("accept")
+
     def test_captured_reports(self):
         data = Path(__file__).resolve().parents[1] / "tests/fixtures/testing-methods"
         native = (data / "pytest.xml").read_text()
