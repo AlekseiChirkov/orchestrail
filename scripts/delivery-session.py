@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from delivery_cleanup import cleanup
 from delivery_closure import recorded_changes, verify_staged
 from delivery_controller import Checkpoints
 from delivery_git import Pull
@@ -304,6 +305,8 @@ def main() -> int:
     parser.add_argument("--recreate", type=Path, metavar="PATH")
     parser.add_argument("--allocate", choices=KINDS)
     parser.add_argument("--slug")
+    parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument("--without-delivery", action="store_true")
     args = parser.parse_args()
     if (args.allocate is None) != (args.slug is None):
         parser.error("--allocate and --slug require each other")
@@ -313,6 +316,17 @@ def main() -> int:
             parser.error("--allocate accepts only --root and --slug")
         try:
             reply(ok=True, number=allocate(args.root, args.allocate, args.slug))
+        except (Blocked, OSError) as error:
+            return refuse(error)
+        return 0
+    if args.without_delivery and not args.cleanup:
+        parser.error("--without-delivery requires --cleanup")
+    if args.cleanup:
+        if args.spec is None or any(value != parser.get_default(name) for name, value in vars(args).items()
+                                    if name not in ("root", "spec", "cleanup", "without_delivery")):
+            parser.error("--cleanup requires --spec and accepts only --root, --spec and --without-delivery")
+        try:
+            reply(ok=True, **cleanup(args.root, args.spec, args.without_delivery))
         except (Blocked, OSError) as error:
             return refuse(error)
         return 0

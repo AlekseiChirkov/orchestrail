@@ -65,6 +65,15 @@ fi
 exec "$REAL_GIT" "$@"
 """
 
+# Stands in for git and appends to one file, once, as soon as the scoped hook records were moved.
+LATE = """#!/bin/bash
+if [ ! -e "$LATE_SCOPE" ] && [ ! -e "$LATE_MARK" ]; then
+  touch "$LATE_MARK"
+  echo "written late" >> "$LATE_FILE"
+fi
+exec "$REAL_GIT" "$@"
+"""
+
 # Runs a session that kills itself before it renames or removes something, after a number of such changes.
 KILLED = """
 import os, runpy, signal, sys
@@ -360,6 +369,43 @@ class FinishedWorktree(ClosedFixture):
                 result = change()
                 self.assert_kept(result if named is None else named)
 
+    def test_a_state_of_git_that_a_removal_would_lose_keeps_the_worktree(self) -> None:
+        self.git(self.project, "worktree", "lock", str(self.root))
+        self.assert_kept("locked")
+        self.git(self.project, "worktree", "unlock", str(self.root))
+        self.git(self.root, "bisect", "start")
+        self.assert_kept("BISECT_LOG")
+
+    def test_an_environment_file_in_the_evidence_keeps_the_worktree(self) -> None:
+        write(self.root, f"{TASK}/checkpoints/.env", "KEY=value\n")
+        self.assert_kept("checkpoints/.env")
+
+    def leave_detached_commit(self) -> str:
+        """Commit on a detached HEAD and return to the branch, so that only the HEAD log knows the commit."""
+        branch = self.git(self.root, "branch", "--show-current")
+        self.git(self.root, "switch", "-q", "--detach")
+        self.git(self.root, "commit", "-q", "--allow-empty", "-m", "Detached work")
+        commit = self.git(self.root, "rev-parse", "HEAD")
+        self.git(self.root, "switch", "-q", branch)
+        return commit
+
+    def test_a_commit_that_only_the_head_log_knows_keeps_the_worktree(self) -> None:
+        start = self.git(self.root, "rev-parse", "HEAD")
+        self.git(self.root, "commit", "-q", "--allow-empty", "-m", "First version")
+        self.git(self.root, "commit", "-q", "--amend", "--allow-empty", "-m", "Second version")
+        self.git(self.root, "reset", "-q", "--hard", start)
+        commit = self.leave_detached_commit()
+        # The one reason also shows that replaced commits are no obstacle.
+        self.assert_kept(f"`git branch <new name> {commit}`")
+        self.git(self.main, "branch", "kept", commit)
+        self.assert_removed()
+        self.assertEqual(commit, self.git(self.main, "rev-parse", "refs/heads/kept"))
+
+    def test_a_logged_commit_without_an_object_does_not_stop_the_cleanup(self) -> None:
+        commit = self.leave_detached_commit()
+        (self.common / "objects" / commit[:2] / commit[2:]).unlink()
+        self.assert_removed()
+
     def test_all_reasons_are_reported_together(self) -> None:
         write(self.root, "notes", "edited\n")
         write(self.root, "draft.txt", "own\n")
@@ -451,6 +497,55 @@ class InterruptedCleanup(ClosedFixture):
         self.assertIn(str(self.root), reply["error"])
         self.assertEqual({**before, "archive": None}, {**self.everything(), "archive": None})
         self.assert_removed()
+
+    def test_a_condition_that_fails_after_an_interruption_moves_the_scoped_records_back(self) -> None:
+        """The worktree stays in use, and the hook reads its records only at their own place."""
+        records, later = self.hook_records(), "a later record\n"
+        for label, returned in {"no later record": None, "a later record": SCOPES[2]}.items():
+            with self.subTest(label):
+                self.setUp()
+                self.with_removal("before")
+                self.assertEqual({}, self.hook_records())
+                kept = files(self.common / ARCHIVE)
+                expected = dict(records)
+                if returned:
+                    name = f"{digest(returned)}.json"
+                    write(self.scoped(returned), name, later).chmod(0o600)
+                    expected[f"hook-records/{returned}/{name}"] = (0o600, later.encode())
+                write(self.root, "draft.txt", "own\n")
+                reply = self.cleanup()
+                self.assertEqual((False, 1), (reply["removed"], len(reply["reasons"])), reply)
+                self.assertIn("draft.txt", reply["reasons"][0])
+                self.assertEqual(expected, self.hook_records())
+                left = {name: entry for name, entry in kept.items()
+                        if returned and name.endswith(f"/hook-records/{returned}/{digest(returned)}.json")
+                        or "/hook-records/" not in name}
+                self.assertEqual(left, files(self.common / ARCHIVE))
+                (self.root / "draft.txt").unlink()
+                # The run continues and changes a record, so the interrupted archive is outdated.
+                write(self.scoped(SCOPES[0]), f"{digest(SCOPES[0])}.json", "a newer record\n")
+                self.assert_removed()
+
+    def test_a_file_that_changes_before_the_removal_keeps_the_worktree(self) -> None:
+        for name in ("web/late.log", f"{TASK}/checkpoints/late.json", f"{TASK}/checkpoints/accepted.json"):
+            with self.subTest(name):
+                self.setUp()
+                records, before = self.hook_records(), self.lifecycle()
+                directory = self.work / "late"
+                write(directory, "git", LATE).chmod(0o755)
+                result = self.run_script(
+                    *self.arguments(), PATH=f"{directory}{os.pathsep}{self.variables()['PATH']}",
+                    REAL_GIT=str(shutil.which("git")), LATE_SCOPE=str(self.scoped(SCOPES[2])),
+                    LATE_MARK=str(self.work / "late-mark"), LATE_FILE=str(self.root / name))
+                self.assertTrue((self.work / "late-mark").exists())
+                reply = self.answer(result)
+                self.assertEqual((True, False, 1), (reply["ok"], reply["removed"], len(reply["reasons"])), reply)
+                self.assertIn(name, reply["reasons"][0])
+                self.assertTrue((self.root / name).read_text().endswith("written late\n"))
+                self.assertEqual((records, before), (self.hook_records(), self.lifecycle()))
+                if name.endswith(".log"):
+                    (self.root / name).unlink()
+                self.assert_removed()
 
     def test_a_directory_that_disappeared_needs_its_archive(self) -> None:
         for label, kind in {"an interrupted removal": "before", "a lost directory": None}.items():

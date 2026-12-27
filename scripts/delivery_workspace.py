@@ -874,6 +874,10 @@ def difference(root: Path, record: dict[str, Any], tip: str) -> str | None:
         parts.append("Git left a lock file; only when no Git process runs in this worktree, remove it with `rm -f -- "
                      f"{' '.join(shlex.quote(str(path)) for path in locks)}`")
     moved = set(git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD", tip).split("\0"))
+    own = [name for _, name in changed if name in moved and not holds_only(root, name, tip)]
+    parts += [f"changed path {name}; no commit of this move has this text, so save it elsewhere and restore the file "
+              "yourself" for name in own]
+    changed = [(state, name) for state, name in changed if name not in own]
     if changed and any(name not in moved for _, name in changed):
         parts.append(f"changed path {next(name for _, name in changed if name not in moved)}")
     elif changed:
@@ -882,6 +886,23 @@ def difference(root: Path, record: dict[str, Any], tip: str) -> str | None:
                      "this; check these files, because the next step discards their content: "
                      + " and then ".join(restoring(root, changed)))
     return "; ".join(parts) or None
+
+
+def holds_only(root: Path, name: str, tip: str) -> bool:
+    """Tell whether file and index entry are missing or equal to the checked out commit or to a tip."""
+    known = {tuple(row.split("\t")[0].split()[::2]) for commit in ("HEAD", tip)
+             for row in git(root, "ls-tree", "-z", commit, "--", name).split("\0") if row}
+    rows = git(root, "ls-files", "--stage", "-z", "--", name).split("\0")
+    staged = [row.split("\t")[0].split() for row in rows if row]
+    if any(stage != "0" or (mode, blob) not in known for mode, blob, stage in staged):
+        return False
+    try:
+        mode = (root / name).lstat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    if not stat.S_ISREG(mode):
+        return False
+    return ("100755" if mode & stat.S_IXUSR else "100644", git(root, "hash-object", "--", name)) in known
 
 
 def restoring(root: Path, changed: list[tuple[str, str]]) -> Iterator[str]:
