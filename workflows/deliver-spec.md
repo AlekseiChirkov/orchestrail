@@ -139,9 +139,9 @@ after interruptions. Require helper `complete: true` and re-read the persisted
 Resume at `closure-step`. In a spec worktree commit the first closure on the pinned tip
 before checking for base movement. For changed closure paths use `rebuild-closure` on the new target_tip,
 resolve reported conflicts with reviewed replacements and repeat on the same inputs.
-Independently review the planned tree and submit `accept-closure-review` for that tree.
-Restore spec-owned files from the first commit, verify staged bytes and modes against the plan,
-then commit and publish the replacement before closing the old PR without merging. Verify with
+Restore spec-owned files from the first commit and verify staged bytes and modes against the plan.
+Independently review the staged difference and submit `accept-closure-review` for that tree.
+Then commit and publish the replacement before closing the old PR without merging. Verify with
 `accept-superseded-closure` and preserve prior branches and evidence. Stop on further movement after three rebuilds.
 
 Resolve the accepted exact closure delta under
