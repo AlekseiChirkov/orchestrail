@@ -54,6 +54,12 @@ def snapshot(root):
 
 
 class Snapshot(Repository):
+    def test_reflog_identity_is_local(self):
+        from release_check import git
+        self.assertEqual(git(self.root, "config", "user.email"), "offline@example.invalid")
+        self.assertEqual(git(self.root, "config", "user.name"), "Offline verification")
+        self.assertEqual(self.git("config", "--local", "--name-only", "--list").count("user."), 0)
+
     def test_main_resolution(self):
         from contextlib import chdir
         from release_check import transfer, checkout

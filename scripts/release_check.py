@@ -18,7 +18,9 @@ COMMANDS = {
     7: ["python3 -I tests/golden-runs.py"],
     8: ["bash scripts/validate-contracts.sh --hygiene-only --denylist <redacted>"],
 }
-GIT = ["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+# Git can otherwise resolve the hostname over DNS when writing temporary reflogs.
+GIT = ["git", "--no-replace-objects", "-c", "user.name=Offline verification",
+       "-c", "user.email=offline@example.invalid", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
        "-c", "core.untrackedCache=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]
 GIT_ERRORS = OSError, subprocess.CalledProcessError
 
@@ -95,7 +97,7 @@ def transfer(scratch, candidate):
         refs.setdefault(local, refs[remote])
     pack = scratch / "history.pack"
     with pack.open("wb") as stream:
-        subprocess.run([*GIT, "pack-objects", "--stdout", "--revs", "--no-reuse-delta"],
+        subprocess.run([*GIT, "pack-objects", "--stdout", "--revs"],
                        input=("\n".join([candidate, *refs.values()]) + "\n").encode(),
                        stdout=stream, stderr=subprocess.DEVNULL, check=True)
     return pack, refs
