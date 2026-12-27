@@ -614,3 +614,11 @@ alone. No task finalization, cleanup or deployment is implied.
 - The owner closed 008 and transferred the stacked-merge defect from `fix-02`
   without completed validation of those original tasks. Neither qualifies for
   ordinary finalization. The deferred phase of 026 remains outside delivered scope.
+
+## 2026-12-27 — Generated reference documents
+
+Added deterministic generation, protected publication, sync freshness and a single
+embedded capability declaration. Preserved the installed CodeGraph path binding and
+the tiered status sources. Targeted macOS Python 3.12 checks covered generation,
+lint, context measurement and disposable normal and staged installation. No live
+installation, Linux run or full validation was performed in this worktree.

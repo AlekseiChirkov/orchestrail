@@ -74,3 +74,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0062 | Parallel specifications in separate worktrees with narrow locks (would amend 0017, 0025, 0026, 0028, 0031, 0038, 0045, 0046, 0050 and 0054 on acceptance) | Provisional | 2026-12-25 | [0062-task-unknown-parallel-spec-worktrees.md](0062-task-unknown-parallel-spec-worktrees.md) |
 | 0063 | Commit entries in checkpoint records | Accepted | 2026-12-25 | [0063-checkpoint-commit-entries.md](0063-checkpoint-commit-entries.md) |
 | 0064 | Reuse of a passed validation in sync | Accepted | 2026-12-25 | [0064-reuse-of-a-passed-validation.md](0064-reuse-of-a-passed-validation.md) |
+| 0066 | Reproducible references and harness instructions | Accepted | 2026-12-27 | [0066-generated-docs.md](0066-generated-docs.md) |

@@ -2,6 +2,16 @@
 description: Repair a stacked branch series after part was merged — replay each remaining branch onto its new base using recorded branch points
 phase: utility
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "git"
+called_by:
+  - "spec-run"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

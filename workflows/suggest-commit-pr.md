@@ -2,6 +2,11 @@
 description: Suggest a commit message and PR description for the current changes — output is ready to copy
 phase: utility
 step: "-"
+reads:
+  - "git"
+writes: []
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

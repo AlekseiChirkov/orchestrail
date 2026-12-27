@@ -2,6 +2,23 @@
 description: Validation Step 5 — Execute fix-tasks via atomic execution → validation cycles
 phase: validation
 step: 5
+reads:
+  - "<spec>"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "code"
+  - "tests"
+  - "git"
+  - "run-log"
+called_by:
+  - "validation"
 loads:
   schema_version: 1
   mandatory:

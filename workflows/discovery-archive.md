@@ -2,6 +2,20 @@
 description: Discovery Step 4b — Archive verbose Discovery content to state-archive.md to reduce Execution-phase context load. Called by /discovery-finalize.
 phase: discovery
 step: 4b
+reads:
+  - "<spec>"
+  - ".ai/memory/state.md"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "git"
+writes:
+  - ".ai/memory/state.md"
+  - ".ai/memory/progress.md"
+  - "<task-dir>/state.md"
+called_by:
+  - "discovery-finalize"
 loads:
   schema_version: 1
   mandatory:

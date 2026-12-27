@@ -222,6 +222,8 @@ class PlannerFixture:
         self.write(adapter / "capabilities.md", capabilities.replace(
             b"$HOME/.codex/AGENTS.md", always_on.encode(),
         ))
+        self.write(adapter / "always-on.md", (adapter / "always-on.md").read_bytes()
+                   + b"\n" + (adapter / "capabilities.md").read_bytes())
 
     @staticmethod
     def write(path: Path, payload: bytes) -> None:
@@ -243,8 +245,7 @@ class PlannerFixture:
     def assembled_always_on(self, name: str) -> bytes:
         adapter = self.adapter(name).parent
         return (
-            (adapter / "always-on.md").read_bytes() + b"\n<!-- Logging capabilities -->\n"
-            + (adapter / "capabilities.md").read_bytes()
+            (adapter / "always-on.md").read_bytes()
             + b"\n## Current hook installation\n\ninstallation-result: " + NO_NATIVE_HOOK + b"\n"
         )
 
@@ -2359,6 +2360,8 @@ class DeploymentEntrypointTests(GATE_FIXTURE["DeploymentGateCases"], unittest.Te
                      "delivery_locks.py", "delivery_state.py", "delivery_workspace.py", "finalization_support.py",
                      *GATE_FIXTURE["SESSION_MODULES"]):
             shutil.copyfile(SOURCE / "scripts" / name, self.source / "scripts" / name)
+        # Synthetic adapter and rule mutations isolate engine behaviour from freshness.
+        self.write(self.source / "scripts/gen-docs.py", b"raise SystemExit(0)\n")
         self.write(self.source / "scripts/validate-contracts.sh",
                    b'#!/bin/bash\nprintf "%s\\n" validator >> "$FIXTURE_CALLS"\n')
         for name in self.preflights:
@@ -2394,6 +2397,9 @@ class DeploymentEntrypointTests(GATE_FIXTURE["DeploymentGateCases"], unittest.Te
         capability = (self.source / "harness/codex/capabilities.md").read_bytes()
         self.write(self.source / "harness/demo/capabilities.md",
                    capability.replace(b"$HOME/.codex/AGENTS.md", f"$HOME/{core}".encode()))
+        demo = self.source / "harness/demo"
+        self.write(demo / "always-on.md", (demo / "always-on.md").read_bytes().replace(
+            capability, (demo / "capabilities.md").read_bytes()))
         self.write(self.source / "harness/claude/hooks.json", b"{}\n")
         self.installer(exit_status=0)
 
@@ -2508,7 +2514,7 @@ esac
         installation = hook_result if name == "claude" else NO_NATIVE_HOOK
         contents = target.read_bytes()
         expected = (
-            body + b"\n<!-- Logging capabilities -->\n" + capability
+            body
             + b"\n## Current hook installation\n\ninstallation-result: " + installation + b"\n"
         )
         self.assertEqual(contents, expected, str(target))

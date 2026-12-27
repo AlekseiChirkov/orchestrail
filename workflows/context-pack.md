@@ -2,6 +2,15 @@
 description: Utility — build or check a manifest-verified cache of shared project context
 phase: utility
 step: "-"
+reads:
+  - ".ai/*"
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+writes:
+  - ".ai/context-pack.md"
+called_by:
+  - "user"
 loads:
   schema_version: 1
   mandatory:

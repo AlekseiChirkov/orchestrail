@@ -2,6 +2,22 @@
 description: Atomic Validation orchestrator — Validate a single T-XX subtask: check, propose improvements, close
 phase: atomic-validation
 step: "-"
+reads:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "<subtask-dir>/description.md"
+  - "code"
+  - "tests"
+  - "git"
+writes:
+  - "<task-dir>/state.md"
+  - "<task-dir>/plan.md"
+  - "git"
+called_by:
+  - "execution-execute"
+  - "validation-execute-fixes"
+  - "spec-run"
+  - "user"
 loads:
   schema_version: 1
   mandatory:

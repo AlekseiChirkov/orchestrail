@@ -566,17 +566,11 @@ Set the project's convention under `## Task directory naming` in `.ai/README.md`
 for example "Use the issue key, with a phase suffix for phased work."
 Use the recorded directory path to resume older tasks.
 
-### Phase orchestrators
+See the [command reference](reference/commands.md) for invocations, callers, reads, writes and instruction loads.
+The [harness matrix](harness-matrix.md) records which behaviours each adapter supports.
 
-| Command                       | What it does                                          | Reads                                          | Writes                                                          |
-|-------------------------------|-------------------------------------------------------|------------------------------------------------|-----------------------------------------------------------------|
-| `/discovery <path> [--step-by-step]` | Runs Discovery steps 1–4; autonomous by default, `--step-by-step` pauses for review after each step | `spec (.ai/specs/*.md)`, root state files; creates `state.md` with `spec_path:` | `state.md`, `plan.md`, `T-XX/description.md`                    |
-| `/execution <path>`     | Runs atomic-execution + atomic-validation per T-XX    | `state.md`, `plan.md`, all `T-XX/description.md`| `state.md → ## Subtask Progress`, code changes                  |
-| `/validation <path>`    | Runs Validation steps 1–6                             | `state.md`, `plan.md`, codebase                | `## Contract Check`, `## Code Review`, `## Issue List`, `## Fix-Tasks`, `## Deferred`, fix-task code |
-| `/finalization <task-directory\|spec-path> [--dry-run]` | Close one proven integrated task with mandatory safe cleanup and lossless archival | Original state/spec, delivery and current evidence | Stable journal, recovery, relocated current pointers and archive |
-| `/deliver-spec <spec-path> [--base <branch>]` | Refine, deliver, integrate and close one specification from one invocation | One spec, the verified GitHub target and child phase evidence | Reviewed stack, verified merge and Finalization receipts, closure PR or verified no-op |
-| `/atomic-execution <T>` | Implement one T-XX                                    | `T-XX/description.md`, parent `state.md`       | parent `state.md → ## Subtask Progress`, code                   |
-| `/atomic-validation <T>`| Validate one T-XX                                     | parent `state.md`, code                        | parent `state.md → ## Subtask Progress`, `plan.md` status       |
+`/compress-state` preserves protected sections and required empty fields. Default target: `.ai/memory/state.md`.
+
 
 Invoke `/deliver-spec` once to authorize the whole task workflow, including PR
 publication, verified merging and Finalization. It uses the available Git and
@@ -584,16 +578,6 @@ GitHub account permissions and follows the same checks for public and private
 repositories. The workflow handles decisions and recoverable failures within
 that scope. Platform permission decisions and repository rules still apply.
 The Claude Bash hook can still request approval for GitHub merge commands.
-
-### Discovery children
-
-| Command             | Step | What it does                                                                  | Writes                                                |
-|---------------------|------|-------------------------------------------------------------------------------|-------------------------------------------------------|
-| `/discovery-analyze <p>`   | 1    | Read spec + root state, minimal code reading, record assumptions, set `flow:` (asks only with `--step-by-step`) | `state.md → ## Task Analysis`, `flow:`  |
-| `/discovery-decompose <p>` | 2    | Split into T-XX subtasks (3–15 steps each, ≤8 subtasks total)                 | `plan.md → ## Subtasks`, `T-XX/description.md` files  |
-| `/discovery-select-model <description-or-task> [--refresh]` | 2.5 (full flow) | Recommend from the local catalog; explicit `--refresh` authorizes research and validated replacement | Single: chat; bulk: optional `Model (Claude)` / `Model (Codex)` plan columns |
-| `/discovery-design <p>`    | 3    | 2–3 variants + trade-offs, decided by the Autonomous Decision Protocol (`--step-by-step` stops for the user) | `state.md → ## Solution Design → ### Decision` |
-| `/discovery-finalize <p>`  | 4    | Sanity check, compress, mark `discovery: complete`                            | `state.md → ## Phases`                                |
 
 Model selection normally reads the optional local catalog. Use `--refresh` only when
 research and replacement are intended; a rejected refresh retains the prior catalog.
@@ -603,42 +587,6 @@ verify current invocation support before a model request. Requested and resolved
 identities do not establish actual execution: actual remains unknown without a
 separate matching current receipt. Refresh, rollback, dependency checks, trait
 migration and complete offline helper examples are in [MODEL-CATALOG.md](MODEL-CATALOG.md).
-
-### Execution children
-
-| Command            | Step | What it does                                              | Writes                                                  |
-|--------------------|------|-----------------------------------------------------------|---------------------------------------------------------|
-| `/execution-execute <p>`  | 1    | Loop atomic-execution + atomic-validation per T-XX        | code, `## Subtask Progress`                             |
-| `/execution-finalize <p>` | 2    | Summary report, compress                                  | `state.md → ## Execution Report`, `## Phases`           |
-
-### Validation children
-
-| Command                  | Step | What it does                                                      | Writes                                                |
-|--------------------------|------|-------------------------------------------------------------------|-------------------------------------------------------|
-| `/validation-contract <p>`       | 1    | Check Invariants, Acceptance Criteria, Off-limits                 | `state.md → ## Contract Check`                        |
-| `/validation-review <p>`         | 2    | Code review: readability, architecture, security, edge cases      | `state.md → ## Code Review`                           |
-| `/validation-issues <p>`         | 3    | Numbered issue list with priorities; stop for user approve/defer  | `state.md → ## Issue List`                            |
-| `/validation-create-fixes <p>`   | 4    | Generate `T-XX-fix-<slug>/description.md` subtasks                | `state.md → ## Fix-Tasks`, fix-task directories       |
-| `/validation-execute-fixes <p>`  | 5    | Atomic-execute + atomic-validate each fix-task                    | code, `## Subtask Progress`                           |
-| `/validation-finalize <p>`       | 6    | Compress, list deferred, mark `validation: complete`              | `state.md → ## Deferred`, `## Phases`                 |
-
-### Atomic children
-
-| Command               | Step | What it does                                                       | Writes                                                |
-|-----------------------|------|--------------------------------------------------------------------|-------------------------------------------------------|
-| `/atomic-execution-tests <T>`      | 1    | **TDD RED** — test-level gate, write failing tests from `## Acceptance Criteria`, observe them fail | test files, `## Subtask Progress → atomic-tests: red` |
-| `/atomic-execution-implement <T>`  | 2    | **TDD GREEN** — execute the `## Steps` until the RED tests pass, then refactor | code, parent `state.md → ## Subtask Progress`         |
-| `/atomic-execution-finalize <T>`   | 3    | Set atomic-execution status, update `plan.md`, roll up a composite parent | `## Subtask Progress`, `plan.md` status         |
-| `/atomic-validation-check <T>`      | 1    | Verify against `## Acceptance Criteria`, issue verdict             | `## Subtask Progress → notes`                         |
-| `/atomic-validation-propose <T>`    | 2    | Propose improvements (Do Now / Do Later / Optional); wait for user | `## Subtask Progress → notes`                         |
-| `/atomic-validation-close <T>`      | 3    | Mark atomic-validation complete, `plan.md` status `reviewed`       | `## Subtask Progress`, `plan.md` status               |
-
-### Utility
-
-| Command                  | What it does                                                                |
-|--------------------------|-----------------------------------------------------------------------------|
-| `/compress-state [path]` | Compress a state file. Default target: `.ai/memory/state.md`. Preserves required-empty fields (`notes:`, `target_files:`) and everything in the Protected Sections Contract. |
-| `/context-pack [--refresh] [--check] [--task <task-directory>]` | Check or build verbatim stable context with content-hash verification. `--check` takes precedence over `--refresh` and writes nothing. |
 
 ### Context packs and role packets
 
@@ -1000,7 +948,7 @@ and no literal size, count, duration or memory value that sets a test's work was
 | You edit                                    | Effect after `scripts/sync.sh`                                              |
 |---------------------------------------------|---------------------------------------------------------------------|
 | `workflows/<x>.md`                          | Skill `x/SKILL.md` updated at both declared targets |
-| `harness/<name>/always-on.md`              | The harness global instructions are refreshed with its capability declaration |
+| `templates/always-on-core.md`, `harness/<name>/always-on-header.md` or `capabilities.md` | Run `python3 -I scripts/gen-docs.py --write` before syncing |
 | `rules/<x>.md`                              | Skill `rule-<x>` updated at both declared targets |
 | `rules/reference/<x>.md`                    | Owned on-demand skill `ref-<x>` updated at both declared targets |
 | `principles/<x>.md`                         | Skill `principle-<x>` updated at both declared targets |
@@ -1051,35 +999,7 @@ files are clean. Logs and local machine settings stay ignored in this repository
 
 ### `rules/`
 
-| File                       | Role                                                                              |
-|----------------------------|-----------------------------------------------------------------------------------|
-| `contract-phases` | `load: on-demand`. Canonical status templates, receipt anchor, bootstrap and capability tables. |
-| `contract-state-files` | `load: on-demand`. Protected task state, relocation constraints, legacy tasks and the file-contract index. |
-| `contract-language`              | `load: always`. Every project file in English. Set chat language preferences in the project-local `CLAUDE.md` or `AGENTS.md`. |
-| `contract-git-flow` | `load: always`. Every Git safety rail, its Enforcement, owner approval and refusal handling. Commit and finalization anchors point to their full contracts. |
-| `contract-orchestration`         | `load: always`. Roles (Orchestrator / Arbiter / Implementer / Validator), context boundaries, shared-file discipline, class A/B escalation, the Discovery batch gate. |
-| `contract-tdd`                   | `load: always`. TDD contract: RED→GREEN cycle, test-level gate (unit/integration/contract/smoke/none), what counts as RED, frozen-test-set rule during GREEN, characterization mode (`pinned`) for behaviour-preserving work, `atomic-tests:` status vocabulary. |
-| `contract-run-log` | `load: always`. Nonblocking telemetry, exact runtime and legacy vocabulary, privacy and the sole historical reader. |
-| `contract-quick-flow`            | `load: always`. Quick vs full tier: four-condition escalation gate, what the quick path skips and still mandates (inline contract + inline TDD step), mid-flight promotion to full. |
-| `bootstrap-*.md` | `load: on-demand`. Phase context, load order and behaviour. |
-| `protocol-autonomous-decision`, `protocol-subtask-classifier` | `load: on-demand`. Decision criteria and escalation, subtask classification and decomposition. |
-| `protocol-*-conduct` | `load: on-demand`. Phase conduct cited by the corresponding bootstrap. |
-| `procedure-blocker-reconciliation` | `load: on-demand`. Atomic execution blocker classification and resumption. |
-| `harness/<name>/always-on.md` | Source of the global instruction file for each harness. |
-
-Specialized contracts are loaded by their declared consumers. Normative content remains
-in top-level rules; no historical or optional reference substitutes for these obligations.
-
-| Family | Scoped owners |
-|---|---|
-| Phase control | `contract-phase-control` remains always-on. `contract-workflow-context`, `contract-execution-control`, `contract-flow-tiers` and `contract-finalization-state` apply at their declared workflow boundaries. |
-| Git operations | `contract-git-branches`, `contract-git-commits`, `contract-git-publication`, `contract-git-repositories`, `contract-git-finalization`, `contract-git-finalization-evidence` and `contract-git-enforcement` define the unchanged operation contracts. |
-| Logging | `procedure-run-log`, `contract-run-log-routing`, `contract-run-log-values`, `contract-run-log-writes`, `contract-run-log-intervals` and `procedure-run-log-lint` separate caller routing from producer and historical-reader behavior. `contract-hook-evidence` and `contract-hook-ownership` preserve native evidence and checkpoint ownership. |
-| Task state | `contract-task-description`, `contract-task-plan`, `contract-state-progress`, `contract-state-layout`, `contract-state-receipts`, `contract-state-fixes` and `contract-spec-phases` define descriptions, plans and progress. `contract-project-files` and `contract-project-state` cover project knowledge. |
-| Model requests | `contract-model-selection` loads `contract-model-guidance`, `contract-model-reasoning` and `contract-task-plan` before resolving supported requests. |
-| Context reuse | `contract-context` owns packet consumption, receipts, expansion, epochs and trust. `contract-workflow-context` owns stable-pack substitution. |
-| Project navigation | `contract-codegraph-navigation` governs per-root setup, verified source scope, graph-first relationship queries and direct search fallback in Claude Code and Codex. |
-| Tool output | `contract-output` owns capture, reading, search sufficiency and evidence of check output for the five check-running workflows. |
+See the [rule reference](reference/rules.md) for canonical names, load modes and deployed skills.
 
 ### `principles/`
 
@@ -1094,51 +1014,7 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 
 ### `workflows/`
 
-| File                            | Role                                                                              |
-|---------------------------------|-----------------------------------------------------------------------------------|
-| `discovery.md`            | Discovery orchestrator. Sequentially calls `discovery-analyze`, `discovery-decompose`, `discovery-design`, `discovery-finalize`. |
-| `execution.md`            | Execution orchestrator. Loops atomic-execution + atomic-validation per T-XX, then `execution-finalize`. |
-| `validation.md`           | Validation orchestrator. Sequentially calls `validation-contract` … `validation-finalize`.        |
-| `finalization.md`             | Separately invoked post-merge task closure; required evidence/recovery, mandatory safe cleanup, knowledge and audited archival. |
-| `atomic-execution.md`     | Single T-XX execution: `atomic-execution-tests` → `atomic-execution-implement` → `atomic-execution-finalize`.            |
-| `atomic-validation.md`    | Single T-XX validation: `atomic-validation-check` → `atomic-validation-propose` → `atomic-validation-close`.                |
-| `discovery-analyze.md`                 | Discovery step 1: read spec + root state + minimal code, record assumptions, set the `flow:` tier, write `## Task Analysis`. |
-| `discovery-decompose.md`               | Discovery step 2: split into 1–8 T-XX subtasks, create `T-XX/description.md` (six sections, incl. `## Test Plan`), write `plan.md → ## Subtasks`. |
-| `discovery-select-model.md`            | Discovery step 2.5 (full flow): recommend from the cached catalog; `--refresh` authorizes research. Bulk mode writes optional `Model (Claude)` / `Model (Codex)` columns with explicit legacy migration; `/discovery` calls it after decomposition. |
-| `discovery-design.md`                  | Discovery step 3: generate 2–3 architectural variants and decide via the Autonomous Decision Protocol (`--step-by-step` waits for the user). |
-| `discovery-finalize.md`                | Discovery step 4: sanity check, compress, set `discovery: complete`, invoke `discovery-archive`, update root files. |
-| `discovery-archive.md`                 | Discovery step 4b: move `## Task Analysis` (except `### Assumptions`), `### Variants` and `### Rejected` into `state-archive.md`, leaving pointer lines. Called by `discovery-finalize` — never before `discovery: complete`. |
-| `execution-execute.md`                 | Execution step 1: per-T-XX atomic-execution → atomic-validation loop.             |
-| `execution-finalize.md`                | Execution step 2: write `## Execution Report`, mark `execution: complete`.        |
-| `validation-contract.md`                | Validation step 1: verify Invariants, Acceptance Criteria, Off-limits.            |
-| `validation-review.md`                  | Validation step 2: code review (readability, architecture, security, edge cases). |
-| `validation-issues.md`                  | Validation step 3: numbered issue list with priorities, wait for user decision.   |
-| `validation-create-fixes.md`            | Validation step 4: create fix-task directories from approved issues.              |
-| `validation-classify-fixes.md`          | Validation step 4a: route approved fixes to shared or dedicated branches.         |
-| `validation-execute-fixes.md`           | Validation step 5: run atomic cycles for each fix-task.                           |
-| `validation-finalize.md`                | Validation step 6: compress, list deferred, mark `validation: complete`.          |
-| `atomic-execution-tests.md`                  | Atomic-execution step 1 (TDD RED): classify test level, write failing tests from `## Acceptance Criteria`, run them, verify they fail for the expected reason. |
-| `atomic-execution-implement.md`              | Atomic-execution step 2 (TDD GREEN): run the `## Steps` from `T-XX/description.md` until the RED tests pass, then refactor. |
-| `atomic-execution-finalize.md`               | Atomic-execution step 3: update statuses in parent `state.md` + `plan.md`, roll up a composite parent, compress. |
-| `atomic-validation-check.md`                  | Atomic-validation step 1: check against Acceptance Criteria, find bugs, issue verdict. |
-| `atomic-validation-propose.md`                | Atomic-validation step 2: propose Do Now / Do Later / Optional improvements; wait for user. |
-| `atomic-validation-close.md`                  | Atomic-validation step 3: mark complete, parent `plan.md` status `reviewed`.      |
-| `spec-draft.md`                 | Standalone SDD authoring: a raw task (link, text, or file) → one development-ready spec in `.ai/specs/`. Interactive by default, autonomous with `--auto-mode`. A separate Devil's Advocate critic reviews the draft for at most 10 rounds; ready for development needs 95/100 with no open critical or major finding. Isolated — creates no task directory and starts no pipeline. |
-| `spec-sync.md`                  | Reconcile a finished task's implementation back into its spec. Owns requirement-content reconciliation after Discovery starts; every edit cites the recorded divergence. Finalization may only relocate the spec and journal mechanical links. Called by `/validation-finalize`, runnable standalone. |
-| `bugfix.md`                     | Governed entry point for a defect: reproduce → freeze the reproduction as a failing test → fix → verify → record. Runs the quick tier; hands over to the full path when the quick gate returns `full`. |
-| `adr-new.md`                    | Write an ADR at the moment the decision exists, from a task directory or a bare decision. `--provisional` records a Discovery decision before the task finishes; `/validation-finalize` promotes it instead of writing a second record. |
-| `context-pack.md`               | Build or check `.ai/context-pack.md` from six stable sources per present knowledge layer. Reuse requires content-hash verification. Role packets add task context under the packet contract. |
-| `retro.md`                      | The only reader of the run log. Aggregates runs across projects and reports what to change in the workflows, with the evidence each finding rests on. |
-| `spec-run.md`                   | Orchestrator: one spec → stacked branch per permanent unit → review-ready PRs, via context-bounded sub-agents. |
-| `deliver-spec.md`               | One-invocation delivery: draft review, validated stack, integration, Finalization and closure publication with existing session access. |
-| `restack.md`                    | Replay the branch stack after the human merges part of it — works with merge, rebase, or squash. |
-| `validation-classify-fixes.md`          | Validation step 4a: classify fixes into shared vs dedicated branches using the quick-flow gate. |
-| `composite-validation.md` | Integration validation for a Type 2 composite, after every child is individually reviewed. The root starts review after local integration in `per-composite`. The last child close triggers it in `per-leaf`. |
-| `onboard-legacy-project.md`     | One-time: analyze an existing codebase and fill every `.ai/` file so later phases start from context instead of re-reading the code. Run after `scripts/setup-new-project.sh`. |
-| `suggest-commit-message.md`     | Utility: copy-ready commit message for the current changes (session context by default, git with a flag). |
-| `suggest-pr-description.md`     | Utility: copy-ready PR description — summary, how it works, how to test. |
-| `suggest-commit-pr.md`          | Utility: runs both of the above with the same arguments. |
-| `compress-state.md`             | Utility: remove stale state-file content while preserving required-empty fields and the Protected Sections Contract. |
+See the [command reference](reference/commands.md) for phase order and invocation syntax.
 
 ### `templates/`
 
@@ -1152,26 +1028,12 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 
 ## 10. Status & Contract Quick Reference
 
-### Subtask statuses in `plan.md`
+See the [status reference](reference/statuses.md) for phase, plan and leaf statuses.
 
-| Status        | Meaning                                                  |
-|---------------|----------------------------------------------------------|
-| `not-started` | Not touched                                              |
-| `in-progress` | Atomic execution running                                 |
-| `done`        | Execution complete, validation not run                   |
-| `reviewed`    | Execution + atomic validation both passed                |
-| `blocked`     | External dependency / invariant conflict                 |
-| `deferred`    | User chose to postpone                                   |
-| `not-reached` | Session ended before this subtask was reached            |
-
-### Phase statuses in `state.md → ## Phases`
-
-`not-started` | `in-progress` | `complete`
-
-Finalization adds `- finalization: not-started | in-progress | complete`; a missing marker
+Finalization adds `- finalization: not-started | in-progress | complete`. A missing marker
 means `not-started` and never invalidates prior Validation. Its stable journal keeps independent
 outcomes and operation checkpoints (`pending`, `prepared`, `applied`, `verified`, `blocked`,
-`preserved`) plus immutable failed/recovered execution observations. Canonical definition:
+`preserved`) plus immutable failed/recovered execution observations.
 `contract-finalization-state → ## Finalization`; schema authority: `scripts/phase-finalize.py` header.
 
 ### `## Subtask Progress` block (one per T-XX)
@@ -1184,10 +1046,6 @@ T-XX | <name> | atomic-tests: <status> | atomic-execution: <status> | atomic-val
   notes: <decisions or deviations, write even when empty>
 ```
 
-Atomic statuses (`atomic-execution` / `atomic-validation`):
-`not-started` | `in-progress` | `complete` | `blocked` | `skipped` | `failed`.
-
-`atomic-tests` statuses: `not-started` | `red` | `pinned` | `green` | `n-a` | `failed`.
 A block written before the TDD step existed has no `atomic-tests:` line; read it as
 `not-started` and do not error.
 

@@ -9,7 +9,7 @@ change to `scripts/sync.sh`, `scripts/setup-*.sh`, `scripts/log-step.sh`, or to 
 The source declares Claude Code and Codex in `harness/<name>/`. Each
 `harness/<name>/deploy.env` declares the global `skills_dir` and `always_on_path`, and
 may declare a relative `project_skills_link_dir`. The same directory holds
-`always-on.md` and `capabilities.md`, plus any optional `hooks.json`,
+`always-on-header.md`, `capabilities.md` and the generated `always-on.md`, plus any optional `hooks.json`,
 `permissions.json` or `reserved-names.txt`. Project setup initializes consumer
 repositories and creates declared skill links.
 

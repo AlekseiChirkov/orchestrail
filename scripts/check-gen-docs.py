@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Standalone generation and publication acceptance checks."""
 import fcntl
+import hashlib
+import time
 import json
 import os
 from pathlib import Path
@@ -146,6 +148,124 @@ Status values for finalization: `complete`.
         self.invoke("--write", "--force", status=3, code="unsafe-output-path")
         self.put(CORE, "word " * 1201)
         self.invoke("--write", status=1, code="size-limit")
+
+    def test_manifest_and_extracted_records(self):
+        self.invoke("--write")
+        receipt = json.loads(self.read(MANIFEST))
+        sha = lambda path: hashlib.sha256((self.root / path).read_bytes()).hexdigest()
+        self.assertEqual(receipt["generator"]["sha256"], sha(GEN))
+        self.assertEqual(receipt["outputs"], sorted(receipt["outputs"], key=lambda item: item["path"]))
+        for item in receipt["outputs"]:
+            self.assertEqual(item["sha256"], sha(item["path"]))
+        projected = {
+            FLOW: dict(front_matter=dict(description="demo # example", phase="entry", step="-",
+                       reads=["<task-dir>/state.md → ## Subtask Progress"], writes=[], called_by=["demo"],
+                       loads=dict(schema_version=1, mandatory=[])), invocation="/demo", caller_names=["demo"]),
+            "rules/contract-phases.md": dict(front_matter=dict(description="phases", load="always"),
+                vocabularies=[dict(section="## Canonical Status Formats", subject="task", values=["open", "done"],
+                                   meanings=[]),
+                              dict(section="## Finalization", subject="finalization", values=["complete"], meanings=[])],
+                behaviours=[dict(behaviour="Commit", requires=["git"])])
+        }
+        files = [CORE]
+        for name in ("alpha", "beta"):
+            projected[f"harness/{name}/deploy.env"] = dict(adapter_present=True)
+            files.extend([f"harness/{name}/always-on-header.md", f"harness/{name}/capabilities.md"])
+        expected = [dict(path=p, sha256=sha(p), hash_scope="file") for p in files]
+        for path, record in projected.items():
+            data = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+            expected.append(dict(path=path, sha256=hashlib.sha256(data).hexdigest(), hash_scope="extract"))
+        self.assertEqual(receipt["inputs"], sorted(expected, key=lambda item: item["path"]))
+        self.put("other.py", self.read(GEN) + "\n")
+        result = subprocess.run([sys.executable, "-I", "other.py", "--check", "--root", str(self.root)],
+                                cwd=self.root, env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"generator-source-mismatch", result.stderr)
+
+    def test_vocabulary_and_capability_schema(self):
+        self.put("rules/contract-other.md", "---\ndescription: demo\nload: always\n---\n"
+                 "Status values for task: `done` | `open`.\n")
+        self.put(CAP, self.read(CAP).replace("2024-02-29", "2025-02-29"))
+        result = self.invoke("--write", status=2, code="vocabulary-conflict")
+        self.assertIn("capability-schema", result.stderr)
+        self.assertIn("rules/contract-phases.md:", result.stderr)
+
+    def test_recovery_does_not_authorize_unrelated_paths(self):
+        self.invoke("--write")
+        self.put("private.md", "preserve")
+        self.put(JOURNAL, '{"schema_version":1,"entries":[{"path":"private.md"}]}')
+        self.invoke("--write", status=3, code="publication-incomplete")
+        self.invoke("--write", "--force")
+        self.assertEqual("preserve", self.read("private.md"))
+        self.put("docs/reference/.commands.md.gen-docs.tmp", "conflict")
+        self.invoke("--write", "--force", status=3, code="temporary-conflict")
+
+    def test_intervening_edit_stops_even_forced_publication(self):
+        self.invoke("--write")
+        self.put(CORE, "change")
+        resume = self.root / "resume"
+        env = self.env | dict(ORCHESTRAIL_GEN_DOCS_TEST_RESUME=str(resume),
+                              ORCHESTRAIL_GEN_DOCS_TEST_RESUME_AT="before-action:" + BODY)
+        with subprocess.Popen([sys.executable, "-I", GEN, "--write", "--force", "--root", str(self.root)],
+                              cwd=self.root, env=env, stderr=subprocess.PIPE) as writer:
+            deadline = time.monotonic() + 5
+            while not (self.root / JOURNAL).exists() and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.put(BODY, "intervening edit")
+            resume.touch()
+            _, stderr = writer.communicate(timeout=10)
+            self.assertEqual(writer.returncode, 3)
+            self.assertIn(b"ownership-conflict", stderr)
+        self.assertEqual(self.read(BODY), "intervening edit")
+        self.invoke("--write", status=3, code="ownership-conflict")
+        self.invoke("--write", "--force")
+
+    def test_staged_and_normal_freshness_gate(self):
+        # Copy the deployment engine but isolate every unrelated gate and installer.
+        for file in (SOURCE / "scripts").iterdir():
+            if file.is_file() and file.suffix in (".py", ".sh", ".txt"):
+                shutil.copyfile(file, self.root / "scripts" / file.name)
+        for script in ("check-phase-finalize.py", "check-finalization-safety.py", "check-finalization-workflow.py"):
+            self.put("scripts/" + script, "raise SystemExit(0)\n")
+        self.put("scripts/validate-contracts.sh", "exit 0\n")
+        self.put("scripts/measure-context.sh", "exit 0\n")
+        self.put("scripts/install-hooks.sh", "exit 1\n")
+        self.put("principles/example.md", "Example\n")
+        for name in ("alpha", "beta"):
+            self.put(f"harness/{name}/deploy.env",
+                     f"skills_dir=$HOME/.{name}/skills\nalways_on_path=$HOME/.{name}/INSTRUCTIONS.md\n")
+        self.invoke("--write")
+        home = Path(self.env["HOME"])
+        home.mkdir()
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp).resolve() / "staged"
+            def sync(staged=False, expected=0):
+                command = ["bash", "scripts/sync.sh", "--from", str(self.root)]
+                if staged:
+                    command.extend(["--stage", str(stage)])
+                result = subprocess.run(command, env=self.env, cwd=self.root, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                return result
+            sync()
+            sync()
+            sync(True)
+            for name in ("alpha", "beta"):
+                generated = self.read(f"harness/{name}/always-on.md")
+                for directory in (home, stage):
+                    target = directory / f".{name}/INSTRUCTIONS.md"
+                    self.assertEqual(target.read_text(), generated + "\n## Current hook installation\n\n"
+                                     'installation-result: {"reason":"no-native-adapter","status":"unavailable"}\n')
+                    for file in (directory / f".{name}/skills").rglob("SKILL.md"):
+                        self.assertNotIn(file.read_text(), (self.read(CORE), name + "\n"))
+            stage = stage.with_name("must-not-exist")
+            self.put("scripts/measure-context.sh", 'touch "$HOME/meter-ran"\nexit 1\n')
+            self.put(CORE, "changed")
+            for staged in (True, False):
+                self.assertIn(b"generated files are not current", sync(staged, 1).stderr)
+            self.put(FLOW, "invalid")
+            self.assertIn(b"generated-file check failed (exit 2)", sync(True, 1).stderr)
+            self.assertFalse(stage.exists())
+            self.assertFalse((home / "meter-ran").exists())
 
     def test_profile(self):
         self.put("profiles/local/always-on-fragment.md", "fragment\n\n")
