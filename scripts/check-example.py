@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
 from example_reference import ancestor, compare, git, manifest, summary, verify
 
