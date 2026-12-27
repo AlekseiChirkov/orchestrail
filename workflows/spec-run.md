@@ -74,6 +74,8 @@ Use `contract-phases → ## Capabilities` for the declared mechanisms and their 
 
 ## Guard
 
+Also accept `--in-place`. Follow the phase-control writer lease, including `--provision` after preflight for standalone writes. A dry run performs no allocation or setup.
+
 Before any write reject an unknown repair policy value with `repair-policy-unknown` from `contract-repair-stop-classes → ## Stop classes`.
 
 For a verified delivery parent, apply `contract-delivery → ## Child handoffs`

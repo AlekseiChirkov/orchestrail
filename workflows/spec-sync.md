@@ -24,6 +24,8 @@ missing authorization or turns a failed criterion into success.
 
 ## Guard
 
+Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
+
 1. Read task `state.md`. If absent → **stop**: "No task state at `<path>`."
 2. Read `spec_path:` and the referenced spec. If absent → **stop**: "Legacy task has no
    spec to reconcile." If the path is missing → **stop**: name it.

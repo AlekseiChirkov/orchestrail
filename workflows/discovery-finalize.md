@@ -55,6 +55,8 @@ standalone use applies the `bootstrap-discovery` bootstrap.
 
 ## Guard
 
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
+
 1. Missing/unreadable `state.md` or `## Task Analysis` → **stop**: run `/discovery-analyze`.
 2. `discovery: complete` → **stop** for explicit overwrite confirmation unless
    the parent already obtained it for this exact rerun.

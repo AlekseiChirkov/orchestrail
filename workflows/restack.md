@@ -27,6 +27,8 @@ untouched. Without `--repo` on such a task → **stop** and list the recorded re
 
 ## Guard
 
+Resolve the recorded checkout for the task before applying the writer lease. Preserve existing unscoped journals in place.
+
 1. Read task `state.md` and `plan.md`. If either is missing → **stop**: name it.
 2. Resolve the absolute git common directory with
    `git rev-parse --path-format=absolute --git-common-dir`. Take the recovery journal path from

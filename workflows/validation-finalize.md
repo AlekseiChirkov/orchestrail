@@ -27,6 +27,8 @@ Task directory = provided argument (trailing slash optional).
 
 ## Guard
 
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
+
 Before accepting earlier decisions or completion, read the first non-blank body line of
 `## Contract Check`, `## Code Review` and `## Issue List`. A line beginning `blocked: verification check ` or
 `stale: verification review pending` rejects that prior result. **stop**: "Verification check

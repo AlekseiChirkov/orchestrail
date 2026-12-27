@@ -541,10 +541,10 @@ class Provisioning:
             if other == wanted or wanted.startswith(f"{other}/") or other.startswith(f"{wanted}/"):
                 raise Blocked(f"the home branch {self.branch} is not free: the branch {name} exists")
 
-    def record(self, state: str, path: Path, tip: str, *, created: bool) -> dict[str, Any]:
+    def record(self, state: str, path: Path, tip: str, *, created: bool, restarted: bool = False) -> dict[str, Any]:
         prior = [delivery_key(row) for row in deliveries_of(self.common_dir, self.identity, self.root)] if created else []
         archive = self.common_dir / "orchestrail-archive" / Path(workspace_name(self.identity)).stem
-        reused = created and (prior or os.path.lexists(archive))
+        reused = created and (restarted or prior or os.path.lexists(archive))
         return save_workspace(self.common_dir, {
             **({"prior_deliveries": prior} if reused else {}),
             "schema_version": 1, "spec": self.identity, "base": self.base, "base_tip": tip, "state": state,
@@ -565,7 +565,7 @@ class Provisioning:
                 raise Blocked(f"the home branch {self.branch} is checked out in another worktree: {holder}")
             else:
                 change(self.root, "update-ref", f"refs/heads/{self.branch}", tip, previous)
-            record = self.record("intended", self.target, tip, created=True)
+            record = self.record("intended", self.target, tip, created=True, restarted=ended is not None)
             return self.add(record, new_branch=not reused)
 
     def add(self, record: dict[str, Any], *, new_branch: bool) -> dict[str, Any]:
@@ -833,7 +833,7 @@ def main_checkout(root: Path, common_dir: Path) -> Path:
     except Blocked:
         found = None
     if found is None or not (same_path(found[0], main) and same_path(found[1], common_dir)):
-        raise Blocked("the repository has no main checkout that can hold worktrees")
+        raise Blocked("the repository has no main checkout that can hold worktrees; check for a submodule or separate Git directory")
     return found[0]
 
 

@@ -60,6 +60,10 @@ contract, validation stops, or confirmations for overwriting completed work.
 
 ## Guard
 
+In a spec worktree, route every shared knowledge update below to the task’s `knowledge-deltas.json` under the phase-control writer lease. Leave shared files unchanged until Finalization.
+
+Also accept `--in-place`. Follow the phase-control writer lease, including `--provision` after preflight for standalone writes. Reserve new numbers through `--allocate bugfix --root <checkout> --slug <slug>`. Use the task path as identity and its directory name as stem.
+
 1. Load the project principles, architecture and current-state memory, ADR index and
    runbook; load integrations only when relevant. Use umbrella before local context.
 2. Resolve input through `spec-draft → ## Step 0 — Resolve the input` without running

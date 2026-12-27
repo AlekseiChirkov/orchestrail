@@ -7,7 +7,11 @@ load: on-demand
 
 Discover unresolved prior deliveries before binding. Report each
 identity, target, stage, intent and provider-effect status
-before any mutation, and continue only after every blocker is resolved.
+before any mutation. Stop only for overlapping work. An unresolved intent reserves its
+specification and checkout for resume or recovery. A pending merge excludes merges to the
+same origin and base. Pending provider effects exclude the same PR or branch, including
+reserved closure branches. Unreadable records block new deliveries and merges in the
+repository. Name the file and let existing development continue.
 A new delivery request alone does not authorize mutations for a different
 delivery. Recovery needs live owner authorization that names the prior record
 by key and record digest and authorizes its recovery, including

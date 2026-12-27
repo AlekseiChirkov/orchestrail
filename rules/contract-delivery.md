@@ -19,7 +19,7 @@ stored journals are evidence only. A same-target user invocation resumes a run.
 Public and private repositories follow the same checks. Use permitted tools.
 Platform refusals bind the workflow.
 
-Hold exclusive project and Git-common-directory ownership across all stages.
+Hold specification and checkout locks throughout.
 Persist intent before acting and authoritative postconditions before advancing.
 Unresolved provider effects exclude overlapping operations after lease release.
 Reconcile interrupted child operations only with exact checkpoint, file and
@@ -27,8 +27,7 @@ index evidence. Transfer shared-write ownership at accepted boundaries.
 
 Before standalone workflow mutations, start verified
 `scripts/delivery-session.py --standalone --root <repository>` with persistent
-stdin per Git common directory. Require success and hold through the last
-mutation. Close stdin to release, including when another lease blocks. A live
+stdin under the phase-control writer lease. Hold through the last mutation. Close stdin to release, including when another lease blocks. A live
 parent passes its held lease to scoped children. Read-only runs need no lease.
 
 Recovery and abandonment of prior unresolved deliveries follow `contract-delivery-recovery`.

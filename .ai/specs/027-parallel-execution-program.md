@@ -10,7 +10,7 @@
   children of different composites; select parallel execution automatically when
   the environment and task permit; preserve the stacked PR model by implementing
   work in temporary branches in parallel and assembling the stack sequentially.
-- This is the sole active specification for parallelism. It supersedes
+- This specification covers parallel tasks within a run. Preserve the cross-specification locks and worktree ownership of 044. It supersedes
   conflicting future-scope restrictions in the former spec 23 as an owner direction;
   it does not claim that existing runtime rules or accepted ADRs have already changed.
 

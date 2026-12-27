@@ -435,8 +435,7 @@ Start `python3 -B scripts/delivery-session.py --root <project> --spec <path>
 with persistent stdin. Provide `--resume` when continuing an existing binding.
 The first response identifies the bound stage. Each following input line is a
 JSON object with an `action` and the named evidence fields below. The response
-has `ok` and either `result` or `error`. The process holds its Git common directory
-lease until stdin closes or the process exits.
+has `ok` and either `result` or `error`. The process shares the compatibility gate and holds its checkout and specification locks until stdin closes or the process exits.
 
 | Action | Evidence fields |
 |---|---|

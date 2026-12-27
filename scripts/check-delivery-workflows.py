@@ -111,7 +111,7 @@ class DeliveryWorkflowTests(unittest.TestCase):
         phase = self.source("rules/contract-phase-control.md")
         policy = self.source("rules/contract-git-publication.md")
         self.assertIn("| `/deliver-spec` | direct owner invocation", phase)
-        self.assertIn("**The orchestrator never merges.**", policy)
+        self.assertIn("**The orchestrator never merges a PR.**", policy)
         self.assertIn("The direct user invocation authorizes", rule)
         self.assertIn("without additional workflow confirmations", rule)
         self.assertIn("Use the session's existing Git and GitHub access", delivery)

@@ -183,6 +183,19 @@ requires a configured file and fails closed.
 
 ## Procedures
 
+### Worktree rollout and rollback
+
+Before updating the source checkout, list registered projects, their direct repositories and
+running delivery-session processes. Inspect `python3 scripts/delivery-session.py --locks --root <checkout>`
+for each project. A shared gate alone is invisible to the listing. Wait for all sessions to
+finish. Never terminate holders or remove locks. With owner approval update the source and
+run `bash scripts/sync.sh`. Its `--deployment-gate` refuses busy projects with exit 4 even
+with `--force`. Exit 3 signals active tasks, including linked checkouts. Staging remains isolated.
+Check that a new session excludes deployment and a deployment excludes a new session in a
+disposable registry. To roll back, finish or reconcile open deliveries, repeat the gate and
+process checks, restore the previous source revision and sync again. Keep archived evidence.
+
+
 ### Manage derived context
 
 Use `/context-pack [--refresh] [--check] [--task <task-directory>]` for the stable

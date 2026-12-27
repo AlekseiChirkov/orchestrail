@@ -1,5 +1,23 @@
 # Orchestrail — USAGE
 
+## Independent specification worktrees
+
+A new single-repository specification uses a dedicated checkout under `.worktrees/` or an
+eligible existing linked checkout. Keep recursive build and test tools out of that directory.
+Resume from the recorded checkout. A repository with a separate Git directory, including a
+submodule, may lack a usable main checkout. Use explicit `--in-place` for that layout or
+untracked knowledge. A multi-repository run uses its participating checkouts directly.
+
+Configure `setup: <command>` under Commands in the project runbook. Check reported missing
+environment file names yourself. The session copies no secrets. To inspect contention, run
+`python3 scripts/delivery-session.py --locks --root <checkout>`. Leave lock files intact.
+An owner can mark expendable directory names with the repeated Git setting
+`orchestrail.disposablePath`. Cleanup does not inspect their contents. Keep evidence elsewhere.
+Run `python3 scripts/delivery-session.py --cleanup --root <main checkout> --spec <path>`
+after standalone integration and closure. Use `--without-delivery` only on explicit owner
+request when there is no delivery or it was abandoned. Check retention reasons. Adopted
+checkouts stay in place. Review the reported home branch command separately.
+
 Orchestrail is an AI-assisted SDLC pipeline for Claude Code and Codex. Markdown defines
 the workflows. Local shell and Python helpers validate and deploy instructions, log runs,
 and provide required finalization safety checks.

@@ -22,6 +22,12 @@ Invocation: `/deliver-spec <spec-path> [--base <branch>]`
 
 ## Guard
 
+Also accept `--in-place`. Apply the phase-control writer lease and `--provision` after read-only
+checks, before binding. Resolve absent input in its recorded checkout. Verify the live tip against
+`refs/remotes/origin/<base>`, independently of the local branch. Draft and development resume
+from their recorded tip only when the fetched base descends from it. Use the workspace for every
+child and run required setup under the parent session before development.
+
 Resolve the physical project, requested spec and target, then apply
 `contract-delivery → ## Invocation and ownership`. Bind the direct user request
 to the selected scope and give each child only its part of that authorization.
@@ -35,7 +41,7 @@ Resolve the Discovery destination read-only. Verify the authoritative repository
 and target tip, local branch and upstream, checked-out generation, clean starting
 index and tracked working tree. Discover blockers before binding: list prior
 deliveries with `scripts/delivery-session.py --inspect --root <repository>` (no
-lease, `blockers` action). Any blocker **stops** the request: report each record
+lease, `blockers` action). List all records. Only an overlapping blocker **stops** the request. Report each record
 and the choices under `contract-delivery-recovery → ## Recovery and abandonment`. Open a
 recovery session with `--recover <key>` plus the request's binding arguments
 (`--spec`, `--origin`, `--target-tip`, `--repository-id`, and `--run` when
@@ -87,6 +93,17 @@ Require completed task Validation and authoritative verified ready PRs.
 
 ## Stage 3 — Integration
 
+Finish candidate checks and retargets outside the lock. After checks pass, send
+`acquire-integration`. Retry after wait_seconds until acquired or integration-lock-timeout
+(1200 seconds). Fetch again under the lock and read live rules, checks, PR and base.
+For pending checks or another candidate run, send `release-integration`, finish checks and
+acquire again. On base advance with no pending effect, use `replan-merge` with target_tip
+and verified_tree. Stop on overlap or base-moving. Merge only under the lock. Never release
+beside a pending effect. After confirmation release before waiting. For awaiting-candidate,
+check the actual merged tree against its first parent outside the lock and repeat reconciliation
+with the original observation. Report merged-candidate-failed with commit and failed check
+for owner decision. Apply this sequence to closure too.
+
 For enabled runs include reviewed obligations in `accept-ready-stack` and
 verify each applicable guarantee on the current prefix before publication.
 Freeze the manifest under `contract-delivery → ## Protected publication`.
@@ -119,6 +136,12 @@ after interruptions. Require helper `complete: true` and re-read the persisted
 
 ## Stage 5 — Closure publication
 
+Resume at `closure-step`. For moved closure inputs use `rebuild-closure` on the new target_tip,
+resolve reported conflicts with reviewed replacements and repeat on the same inputs.
+Independently review the planned tree and submit `accept-closure-review` for that tree.
+Close superseded PRs without merging, verify the live closed result with
+`accept-superseded-closure` and preserve prior branches and evidence. Stop after three rebuilds.
+
 Resolve the accepted exact closure delta under
 `contract-delivery → ## Protected publication`. Record a verified no-op for
 an empty eligible delta. Otherwise independently check the candidate archive
@@ -138,3 +161,7 @@ closure or no-op. Include the returned original/current paths, PRs, integration
 revisions, decisions, recovered errors and deployment outcome. Include any blocked
 gate and its same-target resume command. Release the lease after persisting the
 outcome and retaining any unresolved operation. Close optional telemetry.
+
+Only after confirmed closure or verified no-op and session release, invoke
+`scripts/delivery-session.py --cleanup --root <main checkout> --spec <path>`.
+Report retained paths and reasons or the returned home branch command for separate approval.
