@@ -1,0 +1,131 @@
+.ai/adr/0060-worker-report-correction.md
+  s_65cbc7822b0ec3::t_19c475b6dae93b 1-56
+.ai/adr/0061-bounded-check-duration.md
+  s_65cbc7822b0ec3::t_6072eeec885a9a 15-16,42-45,61-62
+.ai/adr/0063-checkpoint-commit-entries.md
+  s_65cbc7822b0ec3::t_6fd24124cc5cdb 1-58
+.ai/adr/0064-reuse-of-a-passed-validation.md
+  s_65cbc7822b0ec3::t_72c36daeb938b9 1-55
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_e86bc55d2c040a 72,75-76
+.ai/context/runbook.md
+  s_65cbc7822b0ec3::t_f9c2e9e598aac5 354-356
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_dd6abab9d13207 10-14,532,582-583,585-616
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_38e95c41ac49db 23-24,36-41,44,83,109-110
+.ai/specs/021-generated-reference-docs.md
+  s_65cbc7822b0ec3::t_cedd2505fe8ebd 3-6,34
+.ai/specs/022-public-installer-and-profiles.md
+  s_65cbc7822b0ec3::t_023e7e8f4bd220 3-6
+.ai/specs/023-open-source-readiness.md
+  s_65cbc7822b0ec3::t_cceea28b8e267b 3-6,573,598
+.ai/specs/027-parallel-execution-program.md
+  s_65cbc7822b0ec3::t_e8d3d7d757ed1c 3-7,18,50
+.ai/specs/043-reusable-testing-method-skills.md
+  s_65cbc7822b0ec3::t_747e6dfa58df26 3-6
+.ai/specs/045-codex-runtime-requalification.md
+  s_65cbc7822b0ec3::t_60286a02b81a7b 1-353
+.ai/specs/046-standalone-suite-reliability.md
+  s_65cbc7822b0ec3::t_1ad8228ef2fac9 1-347
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_38d5124d59c801 3-7,9-11,15-30,43,84-85,99,107-108,125,134-139,141-144,146-151,154-156,159,204-208
+.ai/specs/completed/037-persisted-composite-bindings.md
+  s_65cbc7822b0ec3::t_ad4655cdcb74da 3-4,11-17
+docs/USAGE.md
+  s_65cbc7822b0ec3::t_7eddd1668ab1a8 1597-1601
+rules/contract-checkpoint-stops.md
+  s_65cbc7822b0ec3::t_c71edd40a227d5 30-52
+rules/contract-checkpoints.md
+  s_65cbc7822b0ec3::t_aa100a8052c74a 59
+rules/contract-delivery-recovery.md
+  s_65cbc7822b0ec3::t_37e21dc27e6d97 43-65
+rules/contract-phase-control.md
+  s_65cbc7822b0ec3::t_2f551ac80fd362 20-22
+rules/contract-reports.md
+  s_65cbc7822b0ec3::t_272fc38690c3f7 58-60
+scripts/README.md
+  s_65cbc7822b0ec3::t_843629a69a1236 11
+scripts/check-capture-output.py
+  s_65cbc7822b0ec3::t_734a1fdc300517 1709,1722
+scripts/check-composite-run.py
+  s_65cbc7822b0ec3::t_ff3adb625f31bb 879-903
+scripts/check-controller-step.py
+  s_65cbc7822b0ec3::t_071b5380ac961f 100,120,527-546,1035-1070,1170-1189,1397,1400,2237-2238,2294-2295,2642-2737,3373-3406
+scripts/check-deploy-skills.py
+  s_65cbc7822b0ec3::t_fb5d2276019a5d 13,19,634,924,967,1011,1503,1705,2886-3069,3197
+scripts/check-finalization-safety.py
+  s_65cbc7822b0ec3::t_eeb21f2a822dc2 550-552,560
+scripts/check-finalization-workflow.py
+  s_65cbc7822b0ec3::t_39756e86e73d42 1986-1988,1995
+scripts/check-lint-instructions.py
+  s_65cbc7822b0ec3::t_7234b82d7c49e2 2137-2139
+scripts/check-phase-finalize.py
+  s_65cbc7822b0ec3::t_231c79385c34fd 5,10-11,18,22,92-201,3398-3401
+scripts/check-repair-episode.py
+  s_65cbc7822b0ec3::t_df9bf16ead81fd 99,953-971,2542-2543,2548-2550,2646-2663
+scripts/composite_stack.py
+  s_65cbc7822b0ec3::t_f34aff77639bc8 117-129,142,154
+scripts/controller-step.py
+  s_65cbc7822b0ec3::t_a99329fddd8b20 573-592,600-601,1559,1579,1581-1584,1587-1594,1612-1618,1840,1842-1845,1860-1889,1892-1906,1914-1924,1926,1990,1996,2600,2682
+scripts/deploy-skills.py
+  s_65cbc7822b0ec3::t_5ae9a6935c1caf 1279-1294,1522,1524,1538-1567,1587-1588,1595-1596
+scripts/finalization_evidence.py
+  s_65cbc7822b0ec3::t_244b32f001f3e7 55-62,70-71,90-92,94-95,100-102,105-106,110-118,122-125,1569-1580,1582,1591,1593,2801-2805
+scripts/repair-episode.py
+  s_65cbc7822b0ec3::t_16c5d1608814fc 451-464,470-474,1694,2529,2632
+scripts/sync.sh
+  s_65cbc7822b0ec3::t_b04cb04b5812c5 12,34-35,37,39,68-74,76-90
+scripts/validation-record.py
+  s_65cbc7822b0ec3::t_2a142c95505206 1-170
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_65cbc7822b0ec3::t_43e89f72a911fd 1743,1768,1788,1803,1855,1927,1932,1937,1942,1947,1952,1957,1962,1967,1972,1977,1982,1987,1992,1997-2002,2007,2012,2017,2022,2027,2032,2037,2042,2047,2267,2272,2380,2385,2390,2395,2402,2407,2412,2607,2612,2617,2622,2627,2632,2637,2642,2679,2684,2689,2731,2736,2741,2746,2751,2756,2851,2856,2861,2866,2871,2876,2881,2886,2891,2896,2901,2906,2911,2916,2931,2936,2941,2946,2951,2956,2961,2966,2971,2976,2981,2986,2991,2996,3001,3006,3011,3016,3088,3093,3098,3103,3108,3113,3118,3123,3128-3143,3148,3378,3383,3443,3448,3453,3458,3463,3468,3473,3478,3508,3513,3518,3523,3528-3533,3538,3543,3548,3553
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_d8ee561a41258b 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_6313bc6daba492 308,333,350,1987,2025,2063,2101,2139,2177,2215,2253,2291,2329,2367,2405,2443,2481,2519,2534,2549,2564,2579,2617,2655,2693,2731,2769,2807,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2945,2983,3021,3059,3074,3089,3128,3167,3206,3245,3284,3323,3362,3401,3440,3479,3489,3499,3509,3519,3529,3539,3549,3559,3569,3579,3589,3602,3609,3613,3624,3631,3635,3646,3684,3722,3760,3798,3836,3874,3912,3950,3988,4026,4036,4046,4056,4066,4076,4086,4096,4106,4116,4126,4136,4146,4156,4166,4176,4186,4201,4211,4221,4231,4241,4251,4261,4271,4281,4291,4301,4311,4321,4331,4341,4351,4361,4371,4381,4391,4401,4411,4421,4431,4441,4451,4461,4471,4481,4491,4501,4511,4521,4531,4541,4551,4561,4571,4581,4594,4607,4618,4621,4632,4638,4649,4667,4683,4699,4712,4725,4738,4753,4773,4793,4813,4833,4853,4866,4889,4903,4905,4927,4949,4971,4984,5001,5019,5045,5068,5091,5114,5137,5160,5183,5206,5229,5251,5274,5297,5315,5325,5344,5402,5433,5455,5465,5475,5485,5495,5505,5515,5525,5535,5545,5555,5565,5575,5585,5595,5619,5636,5653,5663,5666,5673,5676,5699,5702,5709,5712,5735,5738,5745,5748,5771,5781,5784,5791,5794,5817,5820,5827,5830,5853,5856,5863,5866,5889,5904,5914,5929,5932,5939,5942,5965,5975
+tests/validator-runtime-oracle.py
+  s_65cbc7822b0ec3::t_1fb4eccbd43496 27
+workflows/adr-new.md
+  s_65cbc7822b0ec3::t_e3c8826993f0d8 8-9
+workflows/atomic-execution-finalize.md
+  s_65cbc7822b0ec3::t_21a8a70fea60f7 8-9
+workflows/atomic-execution-tests.md
+  s_65cbc7822b0ec3::t_c54e8ec4dccd8a 277
+workflows/bugfix.md
+  s_65cbc7822b0ec3::t_5a24d5b640d02e 8-9
+workflows/deliver-spec.md
+  s_65cbc7822b0ec3::t_529ef838996dbc 92-93
+workflows/discovery-finalize.md
+  s_65cbc7822b0ec3::t_284e5c0b7bdc47 8-9
+workflows/execution-finalize.md
+  s_65cbc7822b0ec3::t_b9d1cf309c77eb 8-9
+workflows/finalization.md
+  s_65cbc7822b0ec3::t_fd55c755158fdf 8-9
+workflows/restack.md
+  s_65cbc7822b0ec3::t_42a8d9a45d3549 8-9
+workflows/spec-draft.md
+  s_65cbc7822b0ec3::t_0ae5fdcd52df7e 8-9
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_0e6af592191f6b 8-9,893-894
+workflows/spec-sync.md
+  s_65cbc7822b0ec3::t_af499c5c1abef8 8-9
+workflows/validation-finalize.md
+  s_65cbc7822b0ec3::t_1fc2d6988347c9 8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f46bb541563abca0b50ef7a62fa3bfde0d5c0284",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
