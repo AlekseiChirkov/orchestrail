@@ -803,6 +803,15 @@ def guarded_apply(installation: Installation) -> None:
     print(json.dumps({'status':result}))
 
 
+def print_plan(installation: Installation, mode: str) -> None:
+    if mode == 'project-plan':
+        prior = json.load(sys.stdin, object_pairs_hook=pairs_unique, parse_constant=reject_constant)
+        plan = project_plan(installation, prior)
+    else:
+        plan = predict(installation)
+    print(json.dumps(plan, sort_keys=True, separators=(',', ':')))
+
+
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) == 4 else 'direct'
     operation, source = sys.argv[-2:]
@@ -813,12 +822,8 @@ def main() -> None:
         settings = home.absolute() / '.claude/settings.json'
         receipt = config / 'orchestrail/hooks-installed.json'
         installation = Installation(operation, str(Path(source).resolve()), settings, receipt)
-        if mode == 'project-plan':
-            prior = json.load(sys.stdin, object_pairs_hook=pairs_unique, parse_constant=reject_constant)
-            print(json.dumps(project_plan(installation, prior), sort_keys=True, separators=(',', ':')))
-            return
-        if mode == 'plan':
-            print(json.dumps(predict(installation), sort_keys=True, separators=(',', ':')))
+        if mode in ('project-plan', 'plan'):
+            print_plan(installation, mode)
             return
         if mode == 'apply-plan':
             guarded_apply(installation)
