@@ -30,7 +30,7 @@ class Commands(unittest.TestCase):
         response = subprocess.run([sys.executable, "-B", str(HERE / script), *args], input=json.dumps(request),
                                   text=True, capture_output=True, timeout=5)
         self.assertEqual(response.returncode, 0 if expected else 1, response.stderr + response.stdout)
-        return json.loads(response.stdout).get("result")
+        return json.loads(response.stdout)["result" if expected else "error"]
 
     def advisory(self, request, expected=True):
         return self.invoke("testing-advisory.py", ["--root", self.root, "--task", self.task], request, expected)
@@ -83,6 +83,45 @@ class Commands(unittest.TestCase):
         self.assertNotEqual(adopted["digest"], prior["digest"])
         self.assertEqual(adopted["adopted_from"], ref)
         self.assertNotIn("title", target.controller.lease.read().get("testing_evidence", {}))
+
+    def test_live_snapshot(self):
+        repo = methods["fixture"]["fixture"]["HandoffTests"]()
+        repo.setUp()
+        self.addCleanup(repo.doCleanups)
+        self.root, self.task = repo.root, repo.task
+        self.task.mkdir(parents=True)
+        policy = self.advisory({"action": "status"})["testing_policy"]
+        req = dict(action="testing-method", leaf="guide", scope="a" * 64, generation=policy["generation"],
+                   policy_digest=policy["digest"])
+        req.update(self.advisory(dict(req, op="open")))
+        self.advisory(dict(req, op="seal", role="author", actor="writer", blind=True,
+                           qualified=True, assessment=methods["RISK"]))
+        self.advisory(dict(req, op="select"))
+        plan = self.advisory(dict(req, op="plan", guarantees={"label": dict(methods["NOTE"], behavior="n-a")}))
+        req = dict(action="testing-evidence", leaf="guide", decision_digest=plan["digest"])
+        self.advisory(dict(req, op="designate", implementer="editor", baseline=repo.start, cases={}))
+        product = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "product"
+        repo.git("worktree", "add", "--detach", str(product), repo.start)
+        (product / "guide").write_text("Title")
+        repo.git("-C", str(product), "add", "--", "guide")
+        repo.git("-C", str(product), "commit", "-qm", "Add guide")
+        run = self.advisory(dict(req, op="manual", root=str(product), justification="heading only",
+                                 observation="read the rendered heading"))
+        self.advisory(dict(req, op="review", digest=run["digest"], actor="reader", qualified=True,
+                           verdict="accept", reasons={"label": "checked heading"}))
+        accept = dict(req, op="accept", live_paths=["guide"])
+        self.assertIn("guide", self.advisory(dict(accept, live_paths=[]), False))
+        self.assertIn("guide", self.advisory(accept, False))
+        live = repo.write("guide", "wrong")
+        self.assertIn("guide", self.advisory(accept, False))
+        live.write_text("Title")
+        live.chmod(0o755)
+        self.assertIn("guide", self.advisory(accept, False))
+        live.chmod(0o644)
+        index = self.root / ".git/index"
+        before = repo.git("rev-parse", "HEAD"), index.read_bytes(), live.read_bytes()
+        self.advisory(accept)
+        self.assertEqual(before, (repo.git("rev-parse", "HEAD"), index.read_bytes(), live.read_bytes()))
 
     def test_short_panel(self):
         config = dict(pilot["protocol"](), panel="short")

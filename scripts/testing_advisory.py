@@ -110,19 +110,21 @@ def compare_live(root, entry, paths):
     unique(paths)
     tree = commit_tree(root, entry["accepted"]["tree"])
     changed = dict(changes_between(commit_tree(root, entry["baseline"]), tree))
-    require(changed.keys() <= set(paths), "missing changed live path")
+    missing = sorted(changed.keys() - set(paths))
+    require(not missing, f"missing changed live paths: {missing!r}")
     for name in paths:
         path = root / name
         require(root in path.parents and str(path.relative_to(root)) == name and ".." not in path.parts
-                and path.parent.resolve() == path.parent, "unsafe live path")
+                and path.parent.resolve() == path.parent, f"unsafe live path: {name!r}")
         aimed = tree.get(name)
         if aimed is None:
-            require(not os.path.lexists(path), "expected deletion")
+            require(not os.path.lexists(path), f"expected deletion: {name!r}")
             continue
         mode, oid = aimed
+        require(os.path.lexists(path), f"missing live file: {name!r}")
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode) and mode == ("100755" if info.st_mode & 0o100 else "100644")
-                and path.read_bytes() == git_bytes(root, "cat-file", "blob", oid), "live file differs")
+                and path.read_bytes() == git_bytes(root, "cat-file", "blob", oid), f"live file differs: {name!r}")
 
 
 def adopt(binding, policy, target, request):

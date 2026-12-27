@@ -224,6 +224,21 @@ helper.py:3: AssertionError</failure>"""
         self.observe("validation", [(CASE, "")])
         self.invoke("accept")
 
+    def test_vitest_session(self):
+        self.setup_plan(defer=True)
+        self.baseline = self.repo.git("rev-parse", "HEAD")
+        self.repo.write("one.test.js", "expect(1).toBe(2)")
+        self.repo.write("two.test.js", "expect(1).toBe(1)")
+        self.repo.write("package-lock.json", "{}")
+        self.commit("one.test.js", "two.test.js", "package-lock.json")
+        self.inputs.update(report="vitest-junit", lockfile="package-lock.json",
+                           tests=["one.test.js", "two.test.js"], fixtures=["labels", "package-lock.json"])
+        self.invoke("designate", implementer="builder", baseline=self.baseline,
+                    cases={"display": {"one.test.js::one": "expect(1).toBe(2)"}}, **self.inputs)
+        data = Path(__file__).resolve().parents[1] / "tests/fixtures/testing-methods"
+        self.review(self.finish(self.begin(), [], native=(data / "vitest.xml").read_text(), exit_code=1))
+        self.invoke("continue", **self.inputs)
+
     def test_captured_reports(self):
         data = Path(__file__).resolve().parents[1] / "tests/fixtures/testing-methods"
         native = (data / "pytest.xml").read_text()
