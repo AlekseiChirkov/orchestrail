@@ -60,7 +60,8 @@ def host_runs_unreadable_executables() -> bool:
         subprocess.run([str(copy), "-c", "true"], env=env, capture_output=True, check=True, timeout=20)
         copy.chmod(0o111)
         try:
-            return subprocess.run([str(copy), "-c", "true"], env=env, capture_output=True, timeout=20).returncode == 0
+            subprocess.run([str(copy), "-c", "true"], env=env, capture_output=True, check=True, timeout=20)
+            return True
         except PermissionError:
             return False
 HELPER = SOURCE / "scripts/scoped-verification.py"
