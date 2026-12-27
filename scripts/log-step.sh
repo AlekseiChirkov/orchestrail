@@ -18,6 +18,10 @@
 #                    [--fix-tasks N] [--promoted <yes|no>] [--amendments N]
 #                    [--files N] [--subtask <T-XX>] [--blocker "<text>"] [--note "<text>"]
 #
+#   scripts/log-step.sh step --run <id> --step leaf-quality --subtask <id> --outcome <ok|blocked>
+#                    [--red-first-pass yes|no] [--green-first-pass yes|no]
+#                    [--rework N] [--reviewer-spawns N] [--closure-words N]
+#
 #   scripts/log-step.sh run-end --run <id> --outcome <completed|stopped|failed|abandoned> [--note "<text>"]
 #       → appends the closing line and writes the human-readable digest
 #
@@ -61,7 +65,7 @@ declare -Ar RUN_LOG_CONTRACT=(
   [alias.gate.NEEDS_WORK_EXACT]='needs-work'
   [alias.gate.NEEDS_WORK_PREFIX]='^NEEDS WORK([[:space:]:-].*)$'
   [alias.gate.escalated]='fail'
-  [step.synthetic]='batch-gate|subtask|dry-run'
+  [step.synthetic]='batch-gate|subtask|dry-run|leaf-quality'
 )
 
 warn() { printf 'log-step: %s\n' "$*" >&2; }
@@ -92,7 +96,7 @@ PARSE_ERROR_CODE=''
 event_option_allowed() { # event_option_allowed <event> <option>
   case "$1:$2" in
       run-start:--pipeline|run-start:--project|run-start:--task|run-start:--spec|run-start:--flow|run-start:--flags|\
-      step:--run|step:--step|step:--outcome|step:--stops|step:--escalations|step:--decisions|step:--questions|step:--gate|step:--tests|step:--fix-tasks|step:--promoted|step:--amendments|step:--files|step:--subtask|step:--blocker|step:--note|step:--session-id|step:--agent-id|step:--checkpoint-id|step:--parent-checkpoint-id|step:--span-start-ms|step:--span-end-ms|step:--timing-source|step:--boundary|step:--span-kind|step:--tokens-in|step:--tokens-out|step:--cost-usd|step:--usage-file|\
+      step:--red-first-pass|step:--green-first-pass|step:--rework|step:--reviewer-spawns|step:--closure-words|step:--run|step:--step|step:--outcome|step:--stops|step:--escalations|step:--decisions|step:--questions|step:--gate|step:--tests|step:--fix-tasks|step:--promoted|step:--amendments|step:--files|step:--subtask|step:--blocker|step:--note|step:--session-id|step:--agent-id|step:--checkpoint-id|step:--parent-checkpoint-id|step:--span-start-ms|step:--span-end-ms|step:--timing-source|step:--boundary|step:--span-kind|step:--tokens-in|step:--tokens-out|step:--cost-usd|step:--usage-file|\
       run-end:--run|run-end:--outcome|run-end:--note) return 0 ;;
     *) return 1 ;;
   esac
@@ -170,6 +174,38 @@ validate_start_args() {
   return 0
 }
 
+validate_leaf_quality() {
+  local field
+  if [ "${PARSED_ARGS[step]}" != leaf-quality ]; then
+    for field in red_first_pass green_first_pass rework reviewer_spawns closure_words; do
+      if has_parsed_arg "$field"; then
+        reject_invocation step "$field" invalid-option
+        return 1
+      fi
+    done
+    return 0
+  fi
+  [[ "${PARSED_ARGS[outcome]}" = ok || "${PARSED_ARGS[outcome]}" = blocked ]] || {
+    reject_invocation step outcome invalid-enum; return 1;
+  }
+  valid_hook_identity "${PARSED_ARGS[subtask]-}" || {
+    reject_invocation step subtask invalid-id; return 1;
+  }
+  for field in "${!PARSED_ARGS[@]}"; do
+    case "$field" in
+      run|step|outcome|subtask) ;;
+      red_first_pass|green_first_pass)
+        case "${PARSED_ARGS[$field]}" in
+          yes|no) ;;
+          *) reject_invocation step "$field" invalid-enum; return 1 ;;
+        esac ;;
+      rework|reviewer_spawns|closure_words)
+        valid_count "${PARSED_ARGS[$field]}" || { reject_invocation step "$field" invalid-integer; return 1; } ;;
+      *) reject_invocation step "$field" invalid-option; return 1 ;;
+    esac
+  done
+}
+
 validate_step_args() {
   if ! has_parsed_arg run; then
     reject_invocation step run missing-required
@@ -188,6 +224,7 @@ validate_step_args() {
     return 1
   fi
   validate_enum_arg step outcome step.outcome yes || return 1
+  validate_leaf_quality || return 1
   validate_enum_arg step gate step.gate no || return 1
   validate_enum_arg step tests step.tests no || return 1
   validate_enum_arg step promoted step.promoted no || return 1
@@ -455,7 +492,7 @@ emit_json_jq() {
        | {key: .[0:$i], value: (("\"" + .[$i+1:] + "\"") | fromjson)}]
       | from_entries
       | with_entries(
-          if (.key | IN("ts_ms","span_start_ms","span_end_ms","seq","duration_s","stops","escalations","decisions","questions","fix_tasks","amendments","files","tokens_in","tokens_out"))
+          if (.key | IN("ts_ms","span_start_ms","span_end_ms","seq","duration_s","stops","escalations","decisions","questions","fix_tasks","amendments","files","rework","reviewer_spawns","closure_words","tokens_in","tokens_out"))
              and (.value | type == "string" and test("^(0|[1-9][0-9]*)$"))
           then .value |= tonumber
           elif .key == "usage_projection" then .value |= fromjson
@@ -473,7 +510,7 @@ emit_json_legacy() {
     [ $first -eq 1 ] || printf ','
     first=0
     case "$key" in
-      ts_ms|span_start_ms|span_end_ms|seq|duration_s|stops|escalations|decisions|questions|fix_tasks|amendments|files|tokens_in|tokens_out)
+      ts_ms|span_start_ms|span_end_ms|seq|duration_s|stops|escalations|decisions|questions|fix_tasks|amendments|files|rework|reviewer_spawns|closure_words|tokens_in|tokens_out)
         if [[ "$val" =~ ^(0|[1-9][0-9]*)$ ]]; then
           printf '"%s":%s' "$key" "$val"
           continue
@@ -853,7 +890,7 @@ emit_step_core_fields() {
   json_kv pipeline "${step_context[pipeline]}"
   json_kv step "${PARSED_ARGS[step]-}"
   json_kv outcome "${PARSED_ARGS[outcome]-}"
-  json_kv duration_s "${step_context[duration_s]}"
+  [ "${PARSED_ARGS[step]}" = leaf-quality ] || json_kv duration_s "${step_context[duration_s]}"
   if [ "${step_context[correlated]}" -eq 1 ]; then
     for field in ${RUN_LOG_CONTRACT[hook.required]} parent_checkpoint_id span_kind; do
       has_parsed_arg "$field" && json_kv "$field" "${PARSED_ARGS[$field]}"
@@ -863,6 +900,13 @@ emit_step_core_fields() {
 
 emit_step_optional_fields() {
   local field
+  if [ "${PARSED_ARGS[step]}" = leaf-quality ]; then
+    json_kv flow "${step_context[flow]}"
+    for field in subtask red_first_pass green_first_pass rework reviewer_spawns closure_words; do
+      has_parsed_arg "$field" && json_kv "$field" "${PARSED_ARGS[$field]}"
+    done
+    return 0
+  fi
   json_kv project "${step_context[project]}"
   [ -z "${step_context[task]}" ] || json_kv task "${step_context[task]}"
   json_kv flow "${step_context[flow]}"
@@ -910,6 +954,11 @@ commit_step_metadata() {
     fi
     printf '%s\n' "${step_context[receipt]}"
     [ "${PARSED_ARGS[step]-}" = unknown ] || check_step_name "${PARSED_ARGS[step]-}"
+    return 0
+  fi
+  # A measurement does not split the time since the previous work step.
+  if [ "${PARSED_ARGS[step]}" = leaf-quality ]; then
+    meta_set "$run" seq "${step_context[seq]}" || warn 'step metadata persistence failed'
     return 0
   fi
   if ! meta_set "$run" last_epoch "${step_context[event_epoch]}" ||
@@ -1044,7 +1093,7 @@ write_digest() { # write_digest <run_id> <jsonl_path>
     echo "| # | step | outcome | dur s | stops | esc | dec | gate | tests | files | note |"
     echo "|---|---|---|---|---|---|---|---|---|---|---|"
     jq -r '
-      select(.event == "step")
+      select(.event == "step" and .step != "leaf-quality")
       | "| \(.seq) | \(.step)\(if (.subtask // "") != "" then " (\(.subtask))" else "" end) | \(.outcome) | \(.duration_s) | \(.stops // "-") | \(.escalations // "-") | \(.decisions // "-") | \(.gate // "-") | \(.tests // "-") | \(.files // "-") | \((.note // "-") | gsub("\\|"; "/")) |"
     ' "$file" || exit 1
     echo
@@ -1052,7 +1101,7 @@ write_digest() { # write_digest <run_id> <jsonl_path>
     echo "## Totals"
     echo
     jq -s -r '
-      (map(select(.event == "step"))) as $s
+      (map(select(.event == "step" and .step != "leaf-quality"))) as $s
       | "- steps: \($s | length)",
         "- human stops: \($s | map(.stops // 0) | add // 0)",
         "- escalations: \($s | map(.escalations // 0) | add // 0)",
@@ -1311,6 +1360,14 @@ cmd_lint() {
                  elif ($allowed|split("|")|index($row[$name])|not) then issue($name; "invalid-enum")
                  else empty end
                else empty end),
+            (if $row.event == "step" and $row.step == "leaf-quality" then
+               (if ($row.outcome == "ok" or $row.outcome == "blocked") then empty else issue("outcome"; "invalid-enum") end),
+               (if ($row.subtask | type) == "string" and ($row.subtask | test($contract["hook.identity_pattern"]))
+                then empty else issue("subtask"; "invalid-id") end),
+               ("red_first_pass", "green_first_pass" | . as $name | select($row|has($name))
+                | if ($row[$name] == "yes" or $row[$name] == "no") then empty else issue($name; "invalid-enum") end),
+               ("rework", "reviewer_spawns", "closure_words" | integer($row; $parsed.literals; .; false))
+             else empty end),
             integer($row; $parsed.literals; "ts_ms"; false),
             (if ([$contract["hook.required"]|split(" ")[]] + ["parent_checkpoint_id", "span_kind"]
                  | any(. as $name | $row|has($name))) then

@@ -135,6 +135,14 @@ jq -n --slurpfile before "$scratch/before" --slurpfile after "$scratch/after" \
         | select(.line as $line | all($invalid[]; .file != $file or .line != $line))
         | select(.record|type == "object") | {file:$file,line,record}]
      else [] end) as $usable
+  | def quality: .record.event == "step" and .record.step == "leaf-quality";
+    def first_pass($key):
+      map(select(has($key)) | .[$key]) | length as $n
+      | {n:$n, rate:(if $n > 0 then (map(select(. == "yes"))|length) / $n else null end)};
+    def measured_total($key):
+      map(select(has($key)) | .[$key]) | {n:length, sum:add};
+    ($usable | map(select(quality)) | group_by([.record.run_id, .record.subtask])
+      | map(max_by(.line).record)) as $leaves
   | [$selected[] | .file as $file
       | ([$invalid[] | select(.file == $file)]|length) as $excluded
       | select($excluded > 0 or ($verified|not))
@@ -148,7 +156,10 @@ jq -n --slurpfile before "$scratch/before" --slurpfile after "$scratch/after" \
      affected_runs:($incomplete|length), incomplete_runs:$incomplete,
      violations:($bad | group_by([.field,.code]) | map({field:.[0].field,code:.[0].code,count:length})),
      examples:($invalid | sort_by(.file,.line) | .[:5] | map({file,line})),
-     usable_records:$usable,
+     usable_records:($usable | map(select(quality | not))),
+     leaf_quality:($leaves | {red_first_pass:first_pass("red_first_pass"),
+        green_first_pass:first_pass("green_first_pass"), rework:measured_total("rework"),
+        reviewer_spawns:measured_total("reviewer_spawns"), closure_words:measured_total("closure_words")}),
      abandoned_runs:([$selected[] | select(.readable)
        | select(any(.rows[].record | objects; .event == "run-end")|not)]|length),
      unusable_closes:([$selected[] | .file as $file
@@ -209,6 +220,12 @@ missing metric values or normalize an excluded alias. Physical close presence in
 is the explicit exception: it describes file completeness, not a validated measurement.
 When `status` is not `ok`, keep every Step 2 row and label it **not measurable — lint
 coverage unverified**. A zero denominator is **not measurable**, not a zero rate.
+
+Report `leaf_quality` separately. Use the last usable `leaf-quality` observation per run
+and subtask, with each field's own contributing leaf runs (`n`). Give the observed
+first-pass rates and the sums of rework, reviewer starts and mandatory instruction
+words. Report null as unmeasured. Never count these events as work steps or include
+them in run metrics, even for a stop followed by a close.
 
 For each value show `n` (usable observations), the eligible run/step count, excluded
 invalid/unverified lines, and missing-field observations. Split by pipeline/project
