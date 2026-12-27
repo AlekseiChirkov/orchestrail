@@ -1,0 +1,23 @@
+scripts/check-delivery-handoffs.py
+  s_65cbc7822b0ec3::t_eb0312eba6517e 39-63
+scripts/check-run-tests.py
+  s_65cbc7822b0ec3::t_679f82e6c8e2a5 610-698
+tests/git-rails.sh
+  s_65cbc7822b0ec3::t_f89d11bfc77f60 6772-6779
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "557133da6e4cc0fbcb4913c04fe8a8f217d65b83",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
