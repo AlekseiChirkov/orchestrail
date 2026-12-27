@@ -1,0 +1,27 @@
+rules/contract-dry-run.md
+  s_65cbc7822b0ec3::t_4430e6fc3bdea9 1-23
+scripts/check-lint-instructions.py
+  s_65cbc7822b0ec3::t_015bb1d6ab2252 1264,2371
+workflows/bugfix.md
+  s_65cbc7822b0ec3::t_cfc16061f19231 24-25,72-89
+workflows/discovery.md
+  s_65cbc7822b0ec3::t_705999616e2bd1 26-27,74-91
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_fb11f358a837bf 27-28,81-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a85c92edeaf8374216c5d2de7288b0e46b431e21",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
