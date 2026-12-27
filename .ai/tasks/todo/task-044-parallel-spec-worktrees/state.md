@@ -588,7 +588,11 @@ T-09 | Closure on a moving base | atomic-tests: green | atomic-execution: comple
   pr: none
 
 T-10 | Worktree cleanup | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: first repair complete, waiting for independent validation
+  last_action: isolated cleanup repairs on fix/worktree-lifecycle, pending integrated validation
+  review: previous closure authorized a fresh worktree, archive damage and late hook files escaped the final check
+  repair: exclude earlier delivery keys, retain ambiguous legacy worktrees, check archived bytes and record inventory
+  evidence: five focused regressions failed on their respective pre-fix revisions and passed after repair
+  remaining: verify the combined candidate, preserve the previous stack and run deferred suites only after portfolio implementation
   target_files: scripts/delivery_cleanup.py, scripts/delivery-session.py, scripts/check-delivery-cleanup.py
   blocker: none
   notes: from review: a workspace record without a delivery needs an owner step that ends it; a start that always fails or that names a mistaken base otherwise also refuses the in-place delivery and the right base, and the conditions in C-7 would not end such a record

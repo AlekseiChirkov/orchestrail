@@ -542,9 +542,11 @@ class Provisioning:
                 raise Blocked(f"the home branch {self.branch} is not free: the branch {name} exists")
 
     def record(self, state: str, path: Path, tip: str, *, created: bool) -> dict[str, Any]:
-        prior = [delivery_key(row) for row in deliveries_of(self.common_dir, self.identity, self.root)]
+        prior = [delivery_key(row) for row in deliveries_of(self.common_dir, self.identity, self.root)] if created else []
+        archive = self.common_dir / "orchestrail-archive" / Path(workspace_name(self.identity)).stem
+        reused = created and (prior or os.path.lexists(archive))
         return save_workspace(self.common_dir, {
-            **({"prior_deliveries": prior} if prior else {}),
+            **({"prior_deliveries": prior} if reused else {}),
             "schema_version": 1, "spec": self.identity, "base": self.base, "base_tip": tip, "state": state,
             "path": str(path), "home_branch": self.branch, "created_by_run": created, "created_at": timestamp(),
             "removed_at": None, "setup": None})
