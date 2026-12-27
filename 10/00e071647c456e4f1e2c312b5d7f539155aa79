@@ -1,0 +1,19 @@
+.ai/tasks/todo/task-044-parallel-spec-worktrees/state.md
+  s_65cbc7822b0ec3::t_addc1decb72f9c 643-644,648-653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1000e071647c456e4f1e2c312b5d7f539155aa79",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
