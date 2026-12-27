@@ -1,0 +1,29 @@
+scripts/check-delivery-cleanup.py
+  s_65cbc7822b0ec3::t_3f080ec1889dfa 906-912
+scripts/check-delivery-workflows.py
+  s_988dae01a4276f::t_aca858980f9747 4,6,16-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "554237d62b7a8f87e9e477d7ba2257ccb159afcc",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_988dae01a4276f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc286ee6-666c-476c-9d69-5fa386252137",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
