@@ -33,7 +33,7 @@ class WorkspaceContracts(unittest.TestCase):
             text = (ROOT / f"workflows/{name}.md").read_text()
             for flag in ("--in-place", "--provision"):
                 self.assertIn(flag, text, name)
-        for name in ("discovery-finalize", "execution-finalize", "validation-finalize", "bugfix", "finalization"):
+        for name in ("atomic-execution-finalize", "discovery-finalize", "execution-finalize", "validation-finalize", "bugfix", "finalization"):
             text = (ROOT / f"workflows/{name}.md").read_text()
             self.assertIn("knowledge-deltas.json", text, name)
         text = (ROOT / "workflows/deliver-spec.md").read_text()
@@ -44,6 +44,14 @@ class WorkspaceContracts(unittest.TestCase):
     def test_workspace_refusal_identifies_unsupported_layout(self):
         text = (ROOT / "scripts/delivery_workspace.py").read_text()
         self.assertIn("submodule or separate Git directory", text)
+
+    def test_number_reservations_have_one_authority(self):
+        for name, kind in (("adr-new", "adr"), ("validation-finalize", "adr"),
+                           ("spec-draft", "spec"), ("bugfix", "bugfix")):
+            with self.subTest(name=name):
+                text = (ROOT / f"workflows/{name}.md").read_text()
+                self.assertIn(f"--allocate {kind}", text)
+                self.assertNotRegex(text, r"highest filename|next number across todo|next unused numeric prefix")
 
     def test_git_mutations(self):
         for bad in ("git stash push", "git config --local user.name someone", "git config --unset remote.origin.url"):
