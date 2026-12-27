@@ -640,11 +640,17 @@ T-11 | CodeGraph builds beside open sessions | atomic-tests: green | atomic-exec
   commits: d854f14bd9eba595fe7877d006d442eb89d3b850, 6a401da31f361094afaf34b0c901c951f0800773
   pr: none
 
-T-12 | Deployment gate | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: created by decomposition
+T-12 | Deployment gate | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: independent focused validation passed
   target_files: scripts/delivery-session.py, scripts/sync.sh, scripts/deploy-skills.py, scripts/check-delivery-deployment.py, scripts/check-deploy-skills.py
   blocker: none
   notes: from review: exclusive_gate does not retry, so a lock listing can briefly refuse deployment
+         red: three failures. Green: three isolated deployment cases, four regressions and one packaging check. Independent review passed three cases on e96543a8. Additional fixture in scripts/check-context-tiering.py.
+  branch: feat/deployment-gate
+  base_branch: feat/shared-index-gate
+  base_commit: 8248688f8f47a28a571451560b553f368aed8df8
+  commits: b4e5956451b695bee5c937a062330abf98bd2c10, e96543a8b40a39498f6efa101025c7d952840e5d
+  pr: none
 
 T-13 | Workflows, rules and documentation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: created by decomposition
