@@ -8,7 +8,7 @@ import re
 from uuid import uuid4
 
 from delivery_state import Blocked, Lease, record_digest, refuse_credentials
-from testing_policy import verify
+from testing_policy import AdvisoryBinding, verify
 
 CALCULATIONS = {"calculation", "calculation-input", "calculation-units", "calculation-wiring"}
 TRIGGERS = CALCULATIONS | {
@@ -147,6 +147,9 @@ def supersede(record: dict, entry: dict, request: dict) -> dict:
     successor.update(version=entry["version"], reviewed_digest=entry["reviewed_digest"],
                      assessments={}, exposed=entry["exposed"].copy())
     if request["op"] == "amend":
+        reviewer = entry.get("confirmation") or entry["assessments"].get("reviewer")
+        if reviewer and reviewer["actor"] not in successor["exposed"]:
+            successor["exposed"].append(reviewer["actor"])
         fields(request, "reason")
         retired["reason"] = request["reason"]
         successor.update(scope=request["scope"], revision=uuid4().hex)
@@ -172,9 +175,10 @@ def supersede(record: dict, entry: dict, request: dict) -> dict:
 def handle(lease: Lease, request: dict) -> dict:
     record = lease.read()
     policy = verify(lease.binding, record)
-    require(policy and record["stage"] in ("development", "integration")
+    advisory = isinstance(lease.binding, AdvisoryBinding)
+    require(policy and (advisory or record["stage"] in ("development", "integration")
             and (record["stage"] != "development" or record.get("intent"))
-            and not record.get("pending_provider_effects"), "inactive or pending delivery")
+            and not record.get("pending_provider_effects")), "inactive or pending delivery")
     fields(request, "leaf", "scope")
     require(re.fullmatch("[0-9a-f]{64}", request["scope"])
             and request.get("policy_digest") == policy["digest"]
@@ -184,12 +188,22 @@ def handle(lease: Lease, request: dict) -> dict:
     leaf = request["leaf"]
     entry = methods.get(leaf)
     op = request.get("op")
-    if op == "open" and entry is None:
+    if op == "adopt":
+        require(not advisory and "revision" not in request and
+                (not entry or not entry["assessments"] and entry["scope"] == request["scope"]
+                 and not entry["exposed"]), "cannot replace prior assessments")
+    if op == "adopt" or op == "open" and entry is None:
         require("revision" not in request, "stale revision")
         entry = {key: request[key] for key in IDENTITY if key != "revision"}
         entry.update(version=policy["version"], reviewed_digest=policy["reviewed_digest"],
                      revision=uuid4().hex, assessments={}, exposed=[])
         methods[leaf] = entry
+    if op == "adopt":
+        from testing_advisory import adopt
+        adopt(lease.binding, policy, entry, request)
+        refuse_credentials(entry, request)
+        lease.write(record)
+        return entry
     require(entry and (op == "amend" or entry["scope"] == request["scope"])
             and (op == "open" and "revision" not in request or request.get("revision") == entry["revision"])
             and entry["generation"] == policy["generation"] and entry["policy_digest"] == policy["digest"],

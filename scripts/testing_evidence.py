@@ -18,7 +18,7 @@ from xml.etree import ElementTree as ET
 from delivery_git import changes_between, commit_tree, encoded_tree_id, is_ancestor
 from delivery_state import Blocked, Lease, file_digest, git, git_bytes, record_digest, refuse_credentials
 from testing_methods import current_plan, participants, fields, require, text, unique
-from testing_policy import verify
+from testing_policy import AdvisoryBinding, verify
 
 
 def checked_tree(root: Path) -> tuple[str, dict]:
@@ -428,9 +428,10 @@ def accepted(lease: Lease, record: dict, leaf: str) -> dict:
 def handle(lease: Lease, request: dict) -> dict:
     record = lease.read()
     policy = verify(lease.binding, record)
-    require(policy and record["stage"] in ("development", "integration")
+    advisory = isinstance(lease.binding, AdvisoryBinding)
+    require(policy and (advisory or record["stage"] in ("development", "integration")
             and (record["stage"] != "development" or record.get("intent"))
-            and not record.get("pending_provider_effects"), "inactive or pending delivery")
+            and not record.get("pending_provider_effects")), "inactive or pending delivery")
     fields(request, "leaf", "decision_digest", "op")
     refuse_credentials(request)
     leaf, op = request["leaf"], request["op"]
@@ -441,6 +442,12 @@ def handle(lease: Lease, request: dict) -> dict:
     if op == "designate":
         require(not entry, "amend the plan before replacing designated cases")
         fields(request, "implementer")
+        for previous in record.get("testing_superseded", []):
+            if previous.get("entry", {}).get("leaf") == leaf and "testing_evidence" in previous:
+                prior = previous["testing_evidence"]
+                require(request.get("baseline") == prior["baseline"], "original baseline required")
+                require(all(old.keys() <= request["cases"].get(key, {}).keys()
+                            for key, old in prior["cases"].items()), "keep prior designated cases")
         entry = evidence[leaf] = designate(lease, plan, request)
         entry["implementers"] = [request["implementer"]]
         result = dict(designation=entry["designation"])
@@ -450,7 +457,7 @@ def handle(lease: Lease, request: dict) -> dict:
         if op == "review":
             fields(request, "actor")
             actor = request["actor"]
-            require(actor not in participants(record, leaf), "reviewer was an author or implementer")
+            require(actor not in plan["exposed"] and actor not in participants(record, leaf), "reviewer was an author or implementer")
             assigned = plan.get("confirmation") or plan["assessments"].get("reviewer")
             if assigned:
                 require(actor == assigned["actor"], "assigned reviewer required")
@@ -475,6 +482,8 @@ def handle(lease: Lease, request: dict) -> dict:
                     and is_ancestor(root, entry["baseline"], head) and "pending" not in entry, "invalid repair head")
             reference = entry.get("accepted", {}).get("tree")
             if not reference:
+                reference = entry.get("last_observation_tree")
+            if not reference:
                 reference = next((item["tree"] for item in reversed(list(entry["runs"].values()))
                                   if item["slot"] in ("manual", "validation")
                                   and record_digest(item) in entry["latest"].values()), None)
@@ -482,11 +491,11 @@ def handle(lease: Lease, request: dict) -> dict:
             require(reference != tree, "no change since the last observation")
             entry.setdefault("reopened", []).append(dict(head=head, reason=request["reason"],
                                                         latest=entry["latest"], accepted=entry.pop("accepted", None)))
+            entry.pop("last_observation_tree", None)
             entry["latest"] = {k: v for k, v in entry["latest"].items() if k in ("red", "pinned")}
-            retired = {k: record.pop(k) for k in ("testing_candidate", "testing_inventory", "testing_rechecks")
-                       if k in record}
+            retired = record.pop("testing_candidate", None)
             if retired:
-                record.setdefault("testing_history", []).append(retired)
+                record.setdefault("testing_superseded", []).append(dict(testing_candidate=retired))
             result = dict(reopened=leaf)
         elif op == "finish":
             # Consume even an invalid report. Retrying requires a new observed invocation.
@@ -502,6 +511,8 @@ def handle(lease: Lease, request: dict) -> dict:
 
 def store_run(entry: dict, run: dict) -> dict:
     digest = record_digest(run)
+    if run["slot"] in ("manual", "validation"):
+        entry["last_observation_tree"] = run["tree"]
     entry["runs"][digest] = run
     entry["latest"][run["slot"]] = digest
     return dict(digest=digest, observation=run)
@@ -545,5 +556,8 @@ def advance(lease: Lease, plan: dict, entry: dict, request: dict) -> dict:
     if op == "accept":
         require("pending" not in entry, "incomplete observation")
         entry["accepted"] = acceptance(lease, plan, entry)
+        if isinstance(lease.binding, AdvisoryBinding):
+            from testing_advisory import compare_live
+            compare_live(lease.binding.root, entry, request.get("live_paths"))
         return entry["accepted"]
     raise Blocked("unknown testing evidence operation")

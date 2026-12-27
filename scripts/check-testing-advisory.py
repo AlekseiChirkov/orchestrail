@@ -58,6 +58,32 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(json.loads(path.read_text())["testing_history"]), 1)
         self.assertFalse((self.root / ".git/orchestrail-delivery").exists())
 
+    def test_adopt(self):
+        target = methods["MethodTests"]()
+        self.addCleanup(target.doCleanups)
+        target.start(False)
+        self.root = target.project.repo.root
+        self.task = self.root / "source-task"
+        self.task.mkdir()
+        status = self.advisory({"action": "status"})
+        request = dict(target.inputs, action="testing-method", leaf="source")
+        request.pop("revision")
+        request.update(self.advisory(dict(request, op="open")))
+        self.advisory(dict(request, op="seal", role="author", actor="writer", blind=True,
+                           qualified=True, assessment=methods["RISK"]))
+        self.advisory(dict(request, op="select"))
+        prior = self.advisory(dict(request, op="plan", guarantees={"label": methods["NOTE"]}))
+        target.inputs.pop("revision")
+        ref = dict(record=status["record"], leaf="source", digest=prior["digest"])
+        confirmation = dict(actor="writer", qualified=True, verdict="accept", reason="same source")
+        with self.assertRaises(methods["Blocked"]):
+            target.call("adopt", advisory=ref, confirmation=confirmation)
+        confirmation.update(actor="fresh")
+        adopted = target.call("adopt", advisory=ref, confirmation=confirmation)
+        self.assertNotEqual(adopted["digest"], prior["digest"])
+        self.assertEqual(adopted["adopted_from"], ref)
+        self.assertNotIn("title", target.controller.lease.read().get("testing_evidence", {}))
+
     def test_short_panel(self):
         config = dict(pilot["protocol"](), panel="short")
         for task in config["tasks"].values():
