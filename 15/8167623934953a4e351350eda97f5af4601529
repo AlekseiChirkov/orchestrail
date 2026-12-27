@@ -1,0 +1,41 @@
+.ai/tasks/completed/task-002-git-source-of-truth/state.md
+  s_65cbc7822b0ec3::t_deca95b913c034 204
+.github/ISSUE_TEMPLATE/bug_report.md
+  s_65cbc7822b0ec3::t_e57cf096f58e92 1-27
+.github/ISSUE_TEMPLATE/change_request.md
+  s_65cbc7822b0ec3::t_abd3577e340779 1-16
+.github/PULL_REQUEST_TEMPLATE.md
+  s_65cbc7822b0ec3::t_311110617a3580 1-15
+README.md
+  s_65cbc7822b0ec3::t_4dddd482ad98ab 3-5,9,11-14,16-20,22-34,38-47
+docs/CONTRIBUTING.md
+  s_65cbc7822b0ec3::t_9707612634fd6c 1-57
+docs/OPTIONAL-FEATURES.md
+  s_65cbc7822b0ec3::t_a756db0de0cab7 1-40
+docs/README.md
+  s_65cbc7822b0ec3::t_882a40949f5bd0 9-13
+docs/RELEASE-CHECKLIST.md
+  s_65cbc7822b0ec3::t_32533c5763e597 1-144
+docs/USAGE.md
+  s_65cbc7822b0ec3::t_e47aa0931f83a5 38-39,100-102,133-134,277-278,300-307,309-321,332-346,357-368,854-855,858-859,862-866,878,881-884,1051-1053,1056-1059
+docs/analysis/2026-09-16-comparative-analysis-tldr.ru.md
+  s_65cbc7822b0ec3::t_4976eef78d9318 82-83
+docs/analysis/2026-09-16-comparative-analysis.ru.md
+  s_65cbc7822b0ec3::t_b6be91b5821236 457-458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "158167623934953a4e351350eda97f5af4601529",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
