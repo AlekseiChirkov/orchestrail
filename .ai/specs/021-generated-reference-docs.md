@@ -1,5 +1,9 @@
 # 021. Reproducible generation of reference documents and always-on instructions
 
+> **Status on 2026-12-27.** Planned. The prerequisites for generation have shipped in
+> [011](completed/011-model-only-harnesses-and-rule-naming.md) and
+> [013](completed/013-context-tiering.md). The generator is the next dependency for 022.
+
 ## Source
 
 - **Origin:** owner decision, ADR-0009 Decision 6 (2026-09-17),
@@ -27,7 +31,7 @@
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** Sync assembles existing global instruction templates and appends harness capability declarations.
 - **Outstanding scope and limits:** The bin/gen-docs.py generator, full workflow metadata schema, generated reference set, reproducible provenance, and stale-output check mode are not delivered.
-- **Sources:** [`scripts/sync.sh`](../../scripts/sync.sh), [`templates/codex-global-AGENTS.md`](../../templates/codex-global-AGENTS.md), [`harness/claude/capabilities.md`](../../harness/claude/capabilities.md), [`harness/codex/capabilities.md`](../../harness/codex/capabilities.md).
+- **Sources:** [`scripts/sync.sh`](../../scripts/sync.sh), [`templates/codex-global-AGENTS.md`](https://github.com/AlekseiChirkov/orchestrail/blob/61845ecb147fa4e41cfdf241216114d85ea35c55/templates/codex-global-AGENTS.md), [`harness/claude/capabilities.md`](../../harness/claude/capabilities.md), [`harness/codex/capabilities.md`](../../harness/codex/capabilities.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ## Context & Problem

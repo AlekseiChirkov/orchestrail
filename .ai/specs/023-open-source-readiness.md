@@ -1,5 +1,9 @@
 # 023. Public materials and first stable release readiness
 
+> **Status on 2026-12-27.** Planned. The Git and offline evaluation prerequisites
+> (002 and 012) are complete. Public readiness still depends on
+> [021](021-generated-reference-docs.md) and [022](022-public-installer-and-profiles.md).
+
 ## Source
 
 - **Split (2026-11-16):** at commit `e3ba41a000c927ac157fd2207df413107ed54cb5` this file
@@ -566,7 +570,7 @@ private patterns.
 
 Sections, in order: `## Change procedure` (spec → Discovery → test-first execution →
 validation; link `.ai/README.md`), `## File shapes` (link `.ai/principles/coding.md`),
-`## Commits` (format, no attribution trailers, no planning identifiers; link the git-flow
+`## Commits` (format, no attribution trailers, optional task, subtask and spec numbers, no internal paths or decision references; link the git-flow
 rule at `rules/contract-git-flow.md`), `## Offline checks` (each command in backticks: the contract validator,
 the remaining commands of RC-03–RC-08 in Release items and statuses, and the private
 local input needed for `--hygiene-only`),
@@ -591,7 +595,7 @@ suffix (`:12`, `:12-20`) is removed before the check.
 - `change_request.md`: front matter `name`, `about`; headings `## Problem`,
   `## Proposed change`, `## Affected files`.
 - `PULL_REQUEST_TEMPLATE.md`: headings `## Summary`, `## Checks run`, `## Documentation`; a
-  checklist line stating that commits follow the git-flow rule (linked as `[Git flow](../rules/contract-git-flow.md)`) with no attribution trailers and no planning identifiers.
+  checklist line stating that commits follow the git-flow rule (linked as `[Git flow](../rules/contract-git-flow.md)`) with no attribution trailers, internal paths or decision references. Task, subtask and spec numbers are optional under the [commit rules](../../rules/contract-git-commits.md#task-numbers-and-internal-references).
 
 ### Translation provenance line
 

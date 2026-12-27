@@ -1,5 +1,9 @@
 # Reusable testing-method skills and complete delivery wiring
 
+> **Status on 2026-12-27.** Planned. Both prerequisites have shipped.
+> [019](completed/019-local-repair-and-escalation.md) provides bounded repair and
+> [038](completed/038-testing-method-integration.md) provides the testing helpers.
+
 ## Source
 
 - **Owner request, 2026-12-24 (translated from Russian).** After a comparison of the testing
