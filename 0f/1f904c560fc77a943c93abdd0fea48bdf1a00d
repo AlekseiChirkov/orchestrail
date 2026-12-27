@@ -1,0 +1,23 @@
+scripts/check-install.py
+  s_65cbc7822b0ec3::t_a87cb2fdd16515 101-121
+scripts/install-hooks.py
+  s_65cbc7822b0ec3::t_4eacf3ce57876d 680,695-698,701,703,711-716,720,726,729-733,742-743,749-750,753,759,761-777,816-819
+scripts/install.py
+  s_65cbc7822b0ec3::t_e21630cbeefcc8 57,203-204,744-752
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f1f904c560fc77a943c93abdd0fea48bdf1a00d",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
