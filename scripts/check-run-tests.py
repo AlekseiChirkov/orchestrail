@@ -190,6 +190,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("delivery-knowledge", "unittest", ("{python}", "scripts/check-delivery-knowledge.py"), ()),
     ("finalization-worktree", "unittest", ("{python}", "scripts/check-finalization-worktree.py"), ()),
     ("delivery-rebuild", "unittest", ("{python}", "scripts/check-delivery-rebuild.py"), ()),
+    ("delivery-cleanup", "unittest", ("{python}", "scripts/check-delivery-cleanup.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -734,6 +735,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
+        starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}
         for unit in definition["units"]:
             if not unit.get("provisional", False):
                 continue

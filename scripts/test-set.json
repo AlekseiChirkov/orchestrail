@@ -1018,6 +1018,30 @@
         "home": "inherit"
       },
       "provisional": true
+    },
+    {
+      "id": "delivery-cleanup",
+      "kind": "unittest",
+      "source": "scripts/check-delivery-cleanup.py",
+      "argv": [
+        "{python}",
+        "scripts/check-delivery-cleanup.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 240,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [
