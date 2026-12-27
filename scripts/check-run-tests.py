@@ -2979,9 +2979,15 @@ class ReportTest(unittest.TestCase):
         for name, path in cases.items():
             with self.subTest(case=name):
                 result = fixture.run("--report-dir", str(path))
-                self.assertEqual(result.returncode, 2, result.describe())
-                self.assertNotIn("unrecognized arguments", result.stderr)
-                self.assertTrue(any(str(path) in line for line in result.error_lines()), result.describe())
+                # An empty directory passes parsing. Creation follows platform preflight.
+                if name == "unwritable directory" and not sys.platform.startswith("linux"):
+                    self.assertEqual(result.returncode, 3, result.describe())
+                    self.assertEqual(result.stderr.splitlines(), ["ERROR: Linux is required"])
+                    self.assertEqual(list(path.iterdir()), [])
+                else:
+                    self.assertEqual(result.returncode, 2, result.describe())
+                    self.assertNotIn("unrecognized arguments", result.stderr)
+                    self.assertTrue(any(str(path) in line for line in result.error_lines()), result.describe())
                 self.assertEqual(fixture.counts(VALIDATOR_ID, "only"), {VALIDATOR_ID: 0, "only": 0})
         self.assertEqual(sorted(entry.name for entry in non_empty.iterdir()), ["keep.txt"])
 
@@ -7318,6 +7324,12 @@ class JobsResolutionTest(unittest.TestCase):
                         refused.describe())
         self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
         accepted = fixture.run("--sequential", "--jobs", "1", "--report-dir", str(fixture.base / "report"))
+        if not sys.platform.startswith("linux"):
+            self.assertEqual(accepted.returncode, 3, accepted.describe())
+            self.assertEqual(accepted.stderr.splitlines(), ["ERROR: Linux is required"])
+            self.assertFalse((fixture.base / "report").exists())
+            self.assertEqual(fixture.counts(VALIDATOR_ID, "first"), {VALIDATOR_ID: 0, "first": 0})
+            return
         self.assertEqual(accepted.returncode, 0, accepted.describe())
         report = accepted.report()
         self.assertEqual((report["jobs"], report["jobs_source"], report["mode"]), (1, "option", "sequential"))
