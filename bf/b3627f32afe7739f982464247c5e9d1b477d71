@@ -1,0 +1,33 @@
+.ai/adr/index.md
+  s_65cbc7822b0ec3::t_e12606d921e94c 77
+docs/README.md
+  s_65cbc7822b0ec3::t_f18057dade2ce5 31-32
+docs/analysis/2026-12-27-codex-runtime-qualification.md
+  s_65cbc7822b0ec3::t_06926870c25efc 1-16
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_cf97614e894bfc 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_fa591b69bc26f0 3613,3635,4903
+workflows/deliver-spec.md
+  s_65cbc7822b0ec3::t_d4377087d1ffbe 18
+workflows/finalization.md
+  s_65cbc7822b0ec3::t_9ed87798b7e6db 55
+workflows/spec-run.md
+  s_65cbc7822b0ec3::t_cd0f2b8e828715 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfb3627f32afe7739f982464247c5e9d1b477d71",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
