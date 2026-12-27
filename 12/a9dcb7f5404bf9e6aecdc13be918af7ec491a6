@@ -1,0 +1,21 @@
+scripts/check-testing-candidate.py
+  s_65cbc7822b0ec3::t_15182fe2b899b4 6-7,9-10,15-16,25,28-29,35-37,49-53,81-118,380-558
+scripts/testing_candidate.py
+  s_65cbc7822b0ec3::t_1615b508ccab33 176-180,242,317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12a9dcb7f5404bf9e6aecdc13be918af7ec491a6",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
