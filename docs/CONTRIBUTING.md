@@ -24,7 +24,10 @@ attribution trailers, internal paths or decision references. Follow
 
 ## Offline checks
 
-Run these from the checkout root. Use disposable homes and projects for tests.
+Run these from the checkout root with full Git history, including the original
+translations' source blobs. Use disposable homes and projects for tests. The
+synthetic license check reads Apache-2.0 text from system common licenses,
+pip's bundled dependencies or the bundled `ensurepip` wheel. It downloads nothing.
 
 - `bash scripts/validate-contracts.sh`
 - `python3 -I scripts/gen-docs.py --check --root .`
@@ -42,6 +45,12 @@ For `--hygiene-only` supply a readable private local pattern file outside the
 repository. Keep its contents and matches private. If unavailable, record
 `not-verified`. The [release checklist](RELEASE-CHECKLIST.md) explains how to
 run these checks against an isolated snapshot.
+
+The [offline workflow](../.github/workflows/offline-checks.yml) runs
+`offline-checks` on pull requests and pushes to main. It checks generated
+references, installation, readiness, the standalone checks and the offline
+golden suite when present. The weekly `full-validator` job runs the contract
+validator separately. Run the full checklist for each release candidate.
 
 ## Audit method
 

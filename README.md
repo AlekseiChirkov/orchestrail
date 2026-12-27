@@ -30,8 +30,9 @@ Versions below 1.0.0 are unstable and may change without compatibility guarantee
 
 4. Fill in the project commands in [section 5](docs/USAGE.md#5-adding-the-system-to-a-project).
    Open your coding assistant in the project with `ORCHESTRAIL_HOME` set.
-   Write a local specification describing the desired behavior and acceptance criteria.
-   Run `/discovery <path-to-spec>` with its path to plan the work.
+   Save a specification in `.ai/specs/` with the desired behavior and acceptance criteria.
+   Run `/discovery <path-to-spec>` with its path to plan the work. To preview the
+   plan before creating task files, append `--dry-run`.
 
 ## Guides
 

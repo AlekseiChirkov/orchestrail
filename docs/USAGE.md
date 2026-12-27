@@ -79,7 +79,7 @@ with explicit state on disk. The AI assistant is constrained by:
           │ harness/<name>/deploy.env                        │ ← declares harness targets
           └────────────────────────┬─────────────────────────┘
                                    │
-                              scripts/sync.sh
+               scripts/install.sh or maintainer scripts/sync.sh
                                    │
                    ┌───────────────┴───────────────┐
                    ▼                               ▼
@@ -118,6 +118,7 @@ the Python and infrastructure standards only with the `python-fastapi` profile.
 ├── docs/USAGE.md                    this file
 │
 ├── scripts/                         repository command-line helpers
+│   ├── install.sh                   preview, install, update or remove managed files
 │   ├── sync.sh                      validate and deploy sources to declared harness targets
 │   ├── setup-new-project.sh         initialize and register a project
 │   ├── setup-umbrella.sh            initialize a multi-repository umbrella
@@ -145,7 +146,6 @@ the Python and infrastructure standards only with the `python-fastapi` profile.
 │   ├── code-quality.md              clean architecture, SOLID, naming, error handling, DI
 │   └── testing-standards.md         test style: AAA, InMemory repos, coverage targets
 ├── profiles/python-fastapi/         project-local Python and infrastructure standards
-│
 ├── docs/PIPELINE.md                 phase order, command map and status glossary
 ├── workflows/                       slash-command definitions
 │   │                                  (installed as skills in Claude Code and Codex)
@@ -1030,6 +1030,8 @@ installed rules and receive refreshed links at each adapter's declared project l
 | `docs/SPEC-RUN-QUICKSTART.md` | Operating procedure for `/spec-run`: preflight, the batch gate, what stops the run, the branch stack you get, merging and `/restack`, interruption recovery. |
 | `scripts/validate-contracts.sh`    | Contract checks across the three layers, including optional tracked-file public hygiene. Run by `scripts/sync.sh` before every deploy; any failure blocks deployment. |
 | `scripts/run-tests.sh`             | Run all tests: every unit of `scripts/test-set.json` once, in parallel, within a 900 s ceiling and against the committed coverage baseline. See [Run all tests](#run-all-tests). |
+| `scripts/install.sh` | Preview, install, update or remove managed harness files. See [initial setup](#4-initial-setup-new-machine--standalone-project). |
+| `scripts/release-check.sh` | Run the [offline release checks](RELEASE-CHECKLIST.md) on the current commit. |
 | `scripts/sync.sh`                  | Deploy skills and global instructions to declared harness targets. The source tree defaults to the repository root (the parent of `scripts/`). `--from <dir>` takes precedence over `ORCHESTRAIL_HOME`. |
 | `scripts/validate-task.sh`         | Applies the canonical contracts to ONE task directory's artifacts (`state.md`, `plan.md`, `description.md`) rather than to the workflow definitions. Run by `/discovery-finalize` and `/execution-finalize`; exit 1 blocks the phase. |
 | `scripts/state-tool.py`    | Optional reader and editor of one task's `## Subtask Progress` section: structural parser, per-task lock, expected revision, idempotent operation receipts, one JSON result per call. No workflow calls it yet; see section 11. |

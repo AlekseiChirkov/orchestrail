@@ -3,7 +3,9 @@
 Use this procedure for each integrated candidate. Preparation grants no
 authority to change repository settings, run paid evaluations or publish.
 
-From the root of a clean checkout, run `bash scripts/release-check.sh`.
+Use a clean checkout with full Git history and Python 3.11 or later. Follow
+the [offline prerequisites](CONTRIBUTING.md#offline-checks), then run
+`bash scripts/release-check.sh` from the repository root.
 It checks a pinned local snapshot and prints an evidence table. Exit 0
 requires RC-01 through RC-08 to pass. Exit 1 means incomplete or failing
 checks, 2 means invalid invocation and 3 means a missing runtime prerequisite.
@@ -90,6 +92,9 @@ in a two-column table in `docs/audits/YYYY-MM-DD-onboarding-measurement.md`.
 | Blocking dependencies | List or `none` |
 | Target 15 minutes | `met` or `not met` with the cause of a miss |
 
+Enter times as nonnegative numbers in minutes without unit suffixes. Use
+`met` for a total of 15 minutes or less. For longer runs, write `not met` and
+the cause in the same cell. Commit the measurement alongside the report.
 RC-09 passes with one complete measurement even if the target was missed.
 Record `not-verified` if measurement is unavailable. Leave no empty fields.
 
@@ -106,8 +111,10 @@ Record `not-verified` if measurement is unavailable. Leave no empty fields.
    placeholders outside committed trees.
 3. After authorization, the owner controls a new release-preparation commit.
    Update `VERSION`, `LICENSE`, the post-release tag in [USAGE section 4](USAGE.md#4-initial-setup-new-machine--standalone-project)
-   and the prior release validator expectations together. Register changed
-   expressions and renew affected validator pins. Repeat all checks and
+   and the prior release expectations in `scripts/validate-contracts.sh`
+   and `scripts/release_public.py` together. Update the version, license and
+   tag checks for the authorized candidate. Register changed expressions
+   and renew affected validator pins. Repeat all checks and
    evidence collection on this new candidate C. Require RC-01 through RC-15
    to pass. RC-16 stays `owner-decision-pending` in the pre-publication report.
 4. Verify R differs from C only under `docs/audits/`. Before tagging, check
@@ -125,8 +132,9 @@ across versions on the same date. Never overwrite, rename or duplicate records.
 
 Start with `Candidate commit: <40 lowercase hex>`, `Intended version: <major.minor.patch>`
 and `Recorded on: <YYYY-MM-DD>` on separate lines. Follow with
-`| Item | Status | Evidence |` and all sixteen rows in order, one status and
-nonempty evidence per item. End with `Verdict: ready` only if RC-01 through
+`| Item | Status | Evidence |`, the separator `|---|---|---|` and all sixteen
+rows in order. Supply one status and nonempty evidence per item. Keep each
+row on a single line without additional pipe characters. End with `Verdict: ready` only if RC-01 through
 RC-15 all pass, otherwise `Verdict: not ready`. Follow with `Blocking items: `
 and every nonpassing item through RC-15 in ascending comma-separated order,
 or `none`. Publication follows the verdict.
