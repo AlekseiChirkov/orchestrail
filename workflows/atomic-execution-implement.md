@@ -86,7 +86,7 @@ see `contract-tdd-green → ## GREEN — what implementation may and may not do`
 3. Check `T-XX/description.md` exists and contains `## Steps` and `## Acceptance Criteria`. If missing → **stop**: "description.md is incomplete. Run `/discovery-decompose` + `/discovery-finalize` in the parent task."
 4. **TDD gate.** Read `atomic-tests:` from the same block:
    - `red` → RED established. Continue.
-   - `pinned` → characterization mode: the tests pin existing behaviour and already pass.
+   - `pinned` - characterization mode: the tests pin existing behaviour and already pass.
      Continue. The GREEN check below becomes a **preservation check** — the pinned set must
      still pass, unchanged, after the work. A pinned test that turns red is a defect in the
      change, never in the test (`contract-tdd-characterization → ## Characterization mode — behaviour-preserving work`).
