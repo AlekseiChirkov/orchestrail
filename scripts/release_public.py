@@ -209,8 +209,11 @@ jobs:
       - name: Provision system tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bash git jq util-linux python3.12 python3-pytest
+          sudo apt-get install -y bash git jq util-linux python3.12 python3.12-venv
+          /usr/bin/python3.12 -m venv "$RUNNER_TEMP/offline"
+          "$RUNNER_TEMP/offline/bin/python3" -m pip install --only-binary=:all: pytest==9.2.0
           echo "/usr/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/offline/bin" >> "$GITHUB_PATH"
 """
     for job, name, condition in ((fast, "offline-checks", "!="), (slow, "full-validator", "==")):
         start = f"    name: {name}\n    if: github.event_name {condition} 'schedule'\n" + provision
