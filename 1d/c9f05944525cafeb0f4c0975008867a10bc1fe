@@ -1,0 +1,29 @@
+rules/contract-run-log-writes.md
+  s_65cbc7822b0ec3::t_44781e78a83b4a 19-22
+rules/contract-run-log.md
+  s_65cbc7822b0ec3::t_1e9e7db4372342 9,40
+rules/procedure-run-log.md
+  s_65cbc7822b0ec3::t_ebafda52748fb9 79-88
+scripts/log-step.sh
+  s_65cbc7822b0ec3::t_73c6a471b47079 21-24,68,99,177-208,227,495,513,893,903-909,959-963,1096,1104,1363-1370
+scripts/run-log-timing.py
+  s_65cbc7822b0ec3::t_be8c760a9cf61e 711-712,723
+workflows/retro.md
+  s_65cbc7822b0ec3::t_06a6c980ff0653 138-145,159-162,224-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1dc9f05944525cafeb0f4c0975008867a10bc1fe",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
