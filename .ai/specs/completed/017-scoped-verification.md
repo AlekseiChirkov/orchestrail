@@ -7,7 +7,7 @@ completed_at: 2026-12-08
 # 017. Scoped verification: review evidence, reuse for unchanged inputs and finding-led recheck
 
 > **Delivery boundary, 2026-12-02.** The former parallel-children design is preserved at Git
-> revision `42325d2`. The current [parallel execution program](../027-parallel-execution-program.md)
+> revision `42325d2`. The current [parallel execution program](027-parallel-execution-program.md)
 > owns scheduling and integration. Scoped verification can ship on the sequential workflows.
 > REQ-62 defines the handoff for a coordinator-owned review.
 

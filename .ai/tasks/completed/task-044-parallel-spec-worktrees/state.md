@@ -1,4 +1,4 @@
-spec_path: .ai/specs/044-parallel-spec-worktrees.md
+spec_path: .ai/specs/completed/044-parallel-spec-worktrees.md
 contract_version: 0.9.0
 flow: full
 branch_model: per-composite

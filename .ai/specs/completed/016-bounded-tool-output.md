@@ -25,7 +25,7 @@ completed_at: 2026-12-03
   `## Traceability → Original bundles`).
 
 - **Scope reconciliation, 2026-11-25.** Former spec 23 was consolidated into
-  [the parallel execution specification](../027-parallel-execution-program.md). The former
+  [the parallel execution specification](027-parallel-execution-program.md). The former
   design remains available at Git revision `42325d2` for historical reference.
 - **2026-12-02 refinement.** Owner-authorized in-place refinement in autonomous mode.
   Preserve the workstream, prior provenance and identifiers. Reconcile the integrated

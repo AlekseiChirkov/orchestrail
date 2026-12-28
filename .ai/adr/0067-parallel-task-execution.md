@@ -10,7 +10,7 @@ Provisional for concurrent operation. The shipped route is sequential.
 
 ## Related Task
 
-[Parallel execution across the task graph](../specs/027-parallel-execution-program.md)
+[Parallel execution across the task graph](../specs/completed/027-parallel-execution-program.md)
 
 ## Context
 

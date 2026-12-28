@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "path_base": "repository root",
+  "adoption": {
+    "task_path": ".ai/tasks/completed/task-044-parallel-spec-worktrees",
+    "original_task_path": ".ai/tasks/todo/task-044-parallel-spec-worktrees",
+    "original_spec_path": ".ai/specs/044-parallel-spec-worktrees.md",
+    "observed_at": "2026-12-28T00:20:13Z",
+    "provenance": "Owner-requested record archive on 2026-12-28 from main 81eb279e. Only the current spec_path changed in the task.",
+    "task_files": {
+      "T-01-session-locks/description.md": "372d5c44c346d7b92a2e493dd3ff7aea3cfda52f3d0dcf4709d89885797fb339",
+      "T-02-record-overlap/description.md": "2dd976410b421b7498488d817835ae7ea49c09d7eb4633f922610d548aa14ab2",
+      "T-03-workspace-provisioning/description.md": "9a43182c99544a43034eedb31f4146be6c92224151a42171d22c3d21740386cf",
+      "T-04-number-reservation/description.md": "835ea27b6e36aa10a527ca354067b31a573b7aab500a040113e68568b8c19324",
+      "T-05-integration-lock/description.md": "a5a163f394efbea5e4a0d1898a493734a24660a08db7c83521f8b2c42e56b357",
+      "T-06-knowledge-deltas/description.md": "268ad26b86b3867cf519d042722d66a5e63cb448cdaf81c14be5d1f73e2bf874",
+      "T-07-scoped-hook-records/description.md": "b7299bbd2ae6806bd41ed29ca4e7d4374f9a854bd1e97f392640527c69544085",
+      "T-08-worktree-finalization/description.md": "aef77b104a6deca1af10007e24fb07c00d246a1ecfdf1af6979675bd02091d20",
+      "T-09-closure-rebuild/description.md": "06a8f7cf9d436a6fd00b1fe07da3fff56442a9279c6aca42dbf4427d0448c473",
+      "T-10-worktree-cleanup/description.md": "b40cb5ac4fc75ca106d84a9b01a0acd5b178ebf55c99a5544965ffcdc0b1a40a",
+      "T-11-codegraph-builds/description.md": "5390f7f1b1855fd9d7a59929eafbc796a23e7c445ac57ef618ce0659f9d230e7",
+      "T-12-deployment-gate/description.md": "bb4557ff63620dfd597b6f801ca7f890e0a3a4b9ca86e1bc462408fe328b9721",
+      "T-13-workflow-contracts/description.md": "4802dce3df36021651598d8fefb189922c811606c2b528d8503d4cf6549764fe",
+      "plan.md": "e8427b705829acb65d111de3786fb17677a9c9b85d7867f16d4413131fe9f9dd",
+      "state-archive.md": "d82fc22244e77fd66fd38bb61b79a8004ce6e1c3ba57342990785cb1143c0bdd",
+      "state.md": "cbe2ee97847e000edfd15f5039e01278a971244f461c600920ca2a5e20d5aa83"
+    },
+    "spec_sha256": "93757f279708ed313bb079d1c46d19573e582d17f05d144c7ca0150fd31c852e"
+  }
+}

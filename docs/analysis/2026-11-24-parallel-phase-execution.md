@@ -2,7 +2,7 @@
 
 > Historical analysis from commit `40b8b4bd48286b8f286a001b5435bf790e9c2d79`.
 > Its composite-only, opt-in design has been superseded by the owner's later direction.
-> The current planned contract is [parallel execution](../../.ai/specs/027-parallel-execution-program.md).
+> The current planned contract is [parallel execution](../../.ai/specs/completed/027-parallel-execution-program.md).
 > Earlier file paths and identifiers below describe the recorded source revision.
 
 Source baseline: `4aaf005cf293cd236510cd368b8684d4e1d48322`.

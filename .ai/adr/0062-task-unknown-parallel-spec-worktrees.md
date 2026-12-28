@@ -10,7 +10,7 @@ Provisional
 
 ## Related Task
 
-- Task: direct owner request; specification `.ai/specs/044-parallel-spec-worktrees.md`
+- Task: direct owner request; specification `.ai/specs/completed/044-parallel-spec-worktrees.md`
 - Related files: `scripts/delivery_state.py`, `scripts/delivery-session.py`,
   `scripts/delivery_controller.py`, `scripts/delivery_closure.py`,
   `scripts/finalization_evidence.py`, `scripts/codegraph_cache.py`, `scripts/sync.sh`,
@@ -106,5 +106,5 @@ Not yet verified — decision recorded before implementation completed.
 
 ## References
 
-- Related specification: `.ai/specs/044-parallel-spec-worktrees.md`
-- Adjacent program: `.ai/specs/027-parallel-execution-program.md`
+- Related specification: `.ai/specs/completed/044-parallel-spec-worktrees.md`
+- Adjacent program: `.ai/specs/completed/027-parallel-execution-program.md`

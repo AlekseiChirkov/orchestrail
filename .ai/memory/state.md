@@ -6,13 +6,9 @@ of every session. Updated after every phase transition.
 
 ## Active Tasks
 
-task-044-parallel-spec-worktrees | phase: validation | status: in-progress | note: integrated at 6f729370
-
-The [roadmap](../specs/README.md#dependency-order) tracks source integration and
-open gates for the eight implementations under combined verification. Seven further
-merged specifications (021, 022, 023, 027, 043, 045, 046) have no individual delivery
-task records. Public readiness merged at fb11863b. Preserve
-the implementation history and require independent evidence before archival.
+No task remains in `tasks/todo`. The [archived worktree task](../tasks/completed/task-044-parallel-spec-worktrees/state.md)
+retains its original validation status. Formal validation and finalization remain open.
+See the [roadmap](../specs/README.md#dependency-order) for release and operating restrictions.
 
 The macOS host requirements and supported telemetry filesystems are recorded in
 [environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
@@ -34,6 +30,8 @@ previous order and numbers are historical. A specification becomes a task via
 Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
 
 ## Done
+
+- [Integrated specification archive](progress.md#2026-12-28--integrated-specification-archive) | recorded: 2026-12-28 | Source integration through `81eb279e`. Eight specifications and one task moved. Deployment and release remain separate.
 
 - [Persisted composite bindings](../specs/completed/037-persisted-composite-bindings.md) | integrated: 2026-12-16 | PR #363 merged at `9695d44d`. Seven targeted regression tests passed on 2026-12-27.
 - [Delivery-bound acceptance evidence](../tasks/completed/task-036-delivery-bound-acceptance-evidence/state.md) | phase: validation | status: complete | finalized | note: 17 subtasks implemented and independently validated; spec 036; ADR-0048 accepted; merged into main one pull request at a time (PRs #345–#356 and #358; PR #357 closed unmerged, folded into #358); delivered branches cleaned up with verified recovery packs
