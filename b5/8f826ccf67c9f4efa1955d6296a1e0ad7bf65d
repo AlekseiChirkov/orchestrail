@@ -1,0 +1,21 @@
+scripts/check-inventory-amendment.py
+  s_22834222e80bd2::t_cdd67658461d1c 128-141
+scripts/check-run-tests.py
+  s_22834222e80bd2::t_1f8207da956cf3 9697-9709
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b58f826ccf67c9f4efa1955d6296a1e0ad7bf65d",
+  "prompts": {},
+  "sessions": {
+    "s_22834222e80bd2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba71-a8a7-7f60-94ca-c443ca8cd821",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
