@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 047-test-runtime-followup
+completed_at: 2026-12-28
+---
 # Finish test runtime and runner guidance
 
 ## Source
