@@ -22,6 +22,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
+
+from fixture_process import check_survivors
 from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -372,8 +375,46 @@ def zombie_member(root: Path, mode: str) -> list[str]:
     return [] if seconds < 1.5 else [f"{mode}: a zombie-only group held the cleanup for {seconds:.2f} s"]
 
 
+def scheduler_evidence(root: Path) -> list[str]:
+    """Observe recorder, sweep locale and unrecorded post-wait arguments."""
+    tools = root / "locale probe"
+    tools.mkdir()
+    shim = tools / "ps"
+    shim.write_text("""#!/bin/sh
+printf '%s:%s\\n' "$LC_ALL" "$*" >> "$TRACE"
+exec /bin/ps "$@"
+""", encoding="utf-8")
+    shim.chmod(0o755)
+    trace = root / "ps calls"
+    body = r'''
+acceptance_record_group "$$"
+acceptance_stop_owned "$MARKS/probe" "$$:different"
+acceptance_record_group() { :; }
+acceptance_stop_owned() {
+  if [[ $1 == */0 ]]; then
+    printf 'per-worker arguments=%s\n' "$#"
+  fi
+}
+acceptance_group orphan 'echo pass'
+run_acceptance_groups
+'''
+    result = run_script(write_script(root, "ps", body), [], clean_environment(
+        PATH=str(tools) + os.pathsep + os.environ["PATH"], TRACE=str(trace),
+        LC_ALL="POSIX", MARKS=str(root), ORCHESTRAIL_TEST_JOBS="2"))
+    problems = []
+    if result.returncode or "per-worker arguments=1\n" not in result.stdout:
+        problems.append(describe("missing group identity", result))
+    calls = trace.read_text().splitlines()
+    if (not all(line.startswith("C:") for line in calls)
+            or not all(any(option in line for line in calls) for option in ("-o lstart=", "-A -o", "-E"))):
+        problems.append(f"expected C locale for recorder and cleanup: {calls}")
+    return problems
+
+
 def scenario_recorded(root: Path) -> list[str]:
-    problems: list[str] = []
+    problems = scheduler_evidence(root)
+    with patch.dict(globals(), GONE_SECONDS=0):
+        problems += check_survivors(root, lambda path: survivors(read_pids(path.parent, path.read_text().split())))
     for mode in host_modes():
         for case in (identity_ownership, orphaned_member, protected_ancestors, zombie_member):
             problems += case(root, mode)

@@ -18,6 +18,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from fixture_process import check_survivors
 from typing import Callable, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +114,7 @@ EXPIRY_CASES: list[tuple[str, str, str]] = [
 
 def scenario_expiry(root: Path) -> list[str]:
     problems = helper_problems()
+    problems += check_survivors(root, survivors)
     for case in EXPIRY_CASES:
         problems += expiry_case(root, case)
     return problems

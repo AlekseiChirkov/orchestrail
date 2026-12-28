@@ -160,6 +160,7 @@ class HookContract(unittest.TestCase):
         self.assertEqual(self.status(identity)['state'], 'pending')
 
     def test_hook_dispatch_private_correlation_is_explicit(self) -> None:
+        self.assertEqual(self.root, self.root.resolve())
         identity, line = self.dispatch()
         status = self.status(identity)
         self.assertEqual(status['state'], 'pending')

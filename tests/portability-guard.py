@@ -73,6 +73,20 @@ EDGE_LINES: list[tuple[str, list[str]]] = [
 
 # Each case is scanned on its own root; `<<` only opens a here-document at command level.
 HEREDOC_CASES: dict[str, list[tuple[str, list[str]]]] = {
+    "array subscript shift": [
+        ("a[x<<2]=1", []),
+        ("nproc", ["nproc"]),
+        ("cat <<EOF", []),
+        ("nproc", []),
+        ("EOF", []),
+    ],
+    "legacy arithmetic shift": [
+        ("y=$[ x << 2 ]", []),
+        ("nproc", ["nproc"]),
+        ("cat <<EOF", []),
+        ("nproc", []),
+        ("EOF", []),
+    ],
     "arithmetic shift": [
         ("(( y = x << 2 ))", []),
         ("echo $(( x << 1 ))", []),
