@@ -1,0 +1,35 @@
+.ai/specs/050-delivery-cost-report.md
+  s_a6028213d9496f::t_8a146713e38e99 1-124
+.ai/specs/051-role-obligation-coverage.md
+  s_a6028213d9496f::t_6d67a921de26cb 1-118
+.ai/specs/052-targeted-context-requests.md
+  s_a6028213d9496f::t_8d3096b81a53bf 1-118
+.ai/specs/053-verified-resume-and-reuse.md
+  s_a6028213d9496f::t_6d2c4fab58d68f 1-118
+.ai/specs/054-finalization-event-recovery.md
+  s_a6028213d9496f::t_8ed62d5ff02737 1-120
+.ai/specs/055-independent-retrospective-review.md
+  s_a6028213d9496f::t_829228391ef4a1 1-122
+.ai/specs/056-role-cost-evaluation.md
+  s_a6028213d9496f::t_fa39b023d76bd7 1-120
+.ai/specs/057-improvement-decision-registry.md
+  s_a6028213d9496f::t_9a88e88f89876c 1-122
+.ai/specs/058-workflow-economics-pilot.md
+  s_a6028213d9496f::t_987718fd987912 1-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c2ae4b7a49e93a5694b59d5eff1167fd514d8b1",
+  "prompts": {},
+  "sessions": {
+    "s_a6028213d9496f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba7a-fd14-7bd0-acc7-e3f7c53e1e81",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
