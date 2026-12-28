@@ -1,0 +1,25 @@
+.ai/specs/049-stacked-merge-followup.md
+  s_65cbc7822b0ec3::t_fb65837a385d0d 1-125
+.ai/tasks/todo/049-stacked-merge-followup/T-01-stacked-merge-regressions/description.md
+  s_65cbc7822b0ec3::t_e2c170a568d43f 1-36
+.ai/tasks/todo/049-stacked-merge-followup/plan.md
+  s_65cbc7822b0ec3::t_82b15b22cc4733 1-10
+.ai/tasks/todo/049-stacked-merge-followup/state.md
+  s_65cbc7822b0ec3::t_c4353838728b7d 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d40b30db921598d1c7454b1b716dffe533950af9",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
