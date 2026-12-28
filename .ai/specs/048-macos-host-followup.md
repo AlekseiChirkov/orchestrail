@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: task-048-macos-host-followup
+completed_at: 2026-12-28
+---
 # macOS validator and fixture cleanup
 
 ## Source
