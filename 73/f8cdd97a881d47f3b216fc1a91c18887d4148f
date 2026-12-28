@@ -1,0 +1,49 @@
+.ai/adr/0040-task-029-test-suite-optimization.md
+  s_65cbc7822b0ec3::t_93f93a7be931b1 17,314
+.ai/adr/0043-task-031-macos-host-baseline.md
+  s_65cbc7822b0ec3::t_6f7c2c2014d1df 35,199
+.ai/adr/0045-task-032-stack-merge-finalization.md
+  s_65cbc7822b0ec3::t_db2af0b1ee891e 127
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_f2537eb16533b3 565,682-716
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_f5687b4a9a26d9 66
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_927389c36d30f1 15-16,18,26,134,136-137,153-155
+.ai/specs/completed/029-test-suite-optimization.md
+  s_65cbc7822b0ec3::t_d35a7e328df37d 32-37
+.ai/specs/completed/047-test-runtime-followup.md
+  s_65cbc7822b0ec3::t_12e42a0e84e204 130-151
+.ai/specs/completed/048-macos-host-followup.md
+  s_65cbc7822b0ec3::t_8b152bef85d9ac 92-93,154-159
+.ai/specs/completed/049-stacked-merge-followup.md
+  s_65cbc7822b0ec3::t_b84ba085e84936 79-80,133-138
+.ai/tasks/completed/032-finalization-after-stacked-merges/state.md
+  s_65cbc7822b0ec3::t_80047a87a930a7 1
+.ai/tasks/completed/047-test-runtime-followup/state.md
+  s_65cbc7822b0ec3::t_1850bcae232e7e 208-213
+.ai/tasks/completed/049-stacked-merge-followup/state.md
+  s_65cbc7822b0ec3::t_b4dad95566406f 145-150
+.ai/tasks/completed/task-029-test-suite-optimization/state.md
+  s_65cbc7822b0ec3::t_60f25ce01450d4 1
+.ai/tasks/completed/task-031-macos-native-host-support/state.md
+  s_65cbc7822b0ec3::t_e0f3de1e3ba0e4 1
+.ai/tasks/completed/task-048-macos-host-followup/state.md
+  s_65cbc7822b0ec3::t_971f64dbcffd80 162-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73f8cdd97a881d47f3b216fc1a91c18887d4148f",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
