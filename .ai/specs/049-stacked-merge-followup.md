@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 049-stacked-merge-followup
+completed_at: 2026-12-28
+---
 # Regression coverage for finalization after stacked merges
 
 ## Source
