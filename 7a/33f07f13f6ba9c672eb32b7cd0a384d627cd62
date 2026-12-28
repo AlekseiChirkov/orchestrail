@@ -1,0 +1,23 @@
+.ai/specs/047-test-runtime-followup.md
+  s_65cbc7822b0ec3::t_0f6555f8934c7a 1-5
+.ai/tasks/todo/047-test-runtime-followup/plan.md
+  s_65cbc7822b0ec3::t_da3712e3b5a061 7
+.ai/tasks/todo/047-test-runtime-followup/state.md
+  s_65cbc7822b0ec3::t_3b76f146b43271 5,9-10,38,57,60-67,70-72,74-75,79-80,84-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a33f07f13f6ba9c672eb32b7cd0a384d627cd62",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
