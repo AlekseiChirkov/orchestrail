@@ -1,0 +1,33 @@
+.ai/specs/047-test-runtime-followup.md
+  s_65cbc7822b0ec3::t_69ee41eee8197e 1-125
+.ai/tasks/todo/047-test-runtime-followup/T-01-test-runtime/description.md
+  s_65cbc7822b0ec3::t_0dc602f98f69cc 1-49
+.ai/tasks/todo/047-test-runtime-followup/state.md
+  s_65cbc7822b0ec3::t_6b9b0a99000d65 1-74
+.ai/tasks/todo/047-test-runtime-followup/plan.md
+  s_22b73e7353f8d5::t_37161f1a6135e5 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a7c3b26dbadf51d699b9338a17140362e62905e",
+  "prompts": {},
+  "sessions": {
+    "s_22b73e7353f8d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba71-4850-7e60-9805-faefd53db56c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
