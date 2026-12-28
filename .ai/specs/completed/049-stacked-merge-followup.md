@@ -76,6 +76,8 @@ leases serve as controls (REQ-01). Shared concurrent writes are inapplicable
 because each fixture owns a fresh repository. No new input collection exists.
 
 ## Acceptance Criteria
+
+All eight criteria are invariants.
 - AC-01 (REQ-01) Given a valid journal and matching command, when each lease is tested separately, then the hook guards a merge bringing in no other candidate, a merge bringing in a candidate plus an unrecorded single-parent commit, and an otherwise valid merge outside integration. Isolate each failed check and allow the valid control.
 - AC-02 (REQ-02) Given verified merged receipts, when the head is absent locally or a chain merge brings in no other candidate, then tests require `pr-head-mismatch` and respectively `head object is unavailable` or `merge <full sha> brings in no other recorded branch` with the fixture SHA.
 - AC-03 (REQ-03) Given a rebound lease on a single-parent descendant, when recording cleanup, then tests require `remote-tip-changed` with `head is not a merge-only first-parent descendant of the recorded tip`.
@@ -128,3 +130,9 @@ Coordinate shared roadmap changes with the other archive work.
 14. PASS — Review: 2 rounds, score 100/100, critic: sub-agent, open: none.
 
 READY FOR DEVELOPMENT
+
+## Change Log
+
+- 2026-12-28 — Reconciled 8 criteria with the [contract check](../../tasks/completed/049-stacked-merge-followup/state.md#contract-check)
+  and the completed plan. No implementation differences, outstanding scope or
+  requirement changes. All 14 readiness checks passed again on 2026-12-28.

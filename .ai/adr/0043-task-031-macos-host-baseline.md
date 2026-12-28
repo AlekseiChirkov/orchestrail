@@ -32,7 +32,7 @@ registry lines under `/var/folders/…` are not canonical because `/var` is a sy
 (`stat -c`, `timeout`, `/proc`). The shipped hook sized transcripts with `stat -c`
 (`hooks/log-step-hook.sh:304`) and lost step attribution on stock macOS tools. The documented
 workaround (GNU coreutils first on `PATH`, a manual physical `TMPDIR`) was not enforced.
-Specification: [031](../specs/031-macos-native-host-support.md).
+Specification: [031](../specs/completed/031-macos-native-host-support.md).
 
 ## Decisions
 
@@ -196,5 +196,5 @@ Limitation: the macOS baseline is verified on one host (macOS 26.3).
 
 - Task: [state](../tasks/completed/task-031-macos-native-host-support/state.md)
 - Pull request: stacked pull requests #273–#287
-- Related documents: [specification 031](../specs/031-macos-native-host-support.md),
+- Related documents: [specification 031](../specs/completed/031-macos-native-host-support.md),
   [ADR-0037](0037-macos-host-compatibility.md)

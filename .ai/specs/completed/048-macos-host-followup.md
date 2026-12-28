@@ -89,6 +89,8 @@ Require zero signals to simulated reused PIDs. Retain the existing expiry deadli
 
 ## Acceptance Criteria
 
+All eight criteria are invariants.
+
 - AC-01 (REQ-01) Given a recorder that returns no identity, when a worker is reaped, then its cleanup receives a marker without a bare group and explicit bare group tests still pass.
 - AC-02 (REQ-02) Given a ps shim checking the locale, when recording a group and sweeping processes, then every ps call sees LC_ALL=C and a mismatched live leader is spared.
 - AC-03 (REQ-03) Given matching, changed and missing identities, when both fixture suites clean up survivors, then only matches receive SIGKILL and all survivors are reported.
@@ -149,3 +151,9 @@ does not close an active specification. Revert the corresponding changes to roll
 14. PASS — Review: 2 rounds, score 100/100, critic: sub-agent, open: none.
 
 READY FOR DEVELOPMENT
+
+## Change Log
+
+- 2026-12-28 — Reconciled 8 criteria with the [contract check](../../tasks/completed/task-048-macos-host-followup/state.md#contract-check)
+  and the completed plan. No implementation differences, outstanding scope or
+  requirement changes. All 14 readiness checks passed again on 2026-12-28.

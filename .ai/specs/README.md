@@ -12,10 +12,10 @@ authorize a release, deployment or paid comparison.
 
 ## Current implementation status
 
-The archive contains 43 specifications. See the [first 35](../memory/progress.md#2026-12-27--specification-and-task-archive-review)
-and the [eight integrated on the latest delivery](../memory/progress.md#2026-12-28--integrated-specification-archive).
+The archive contains 49 specifications. See the [first 35](../memory/progress.md#2026-12-27--specification-and-task-archive-review)
+and the [eight integrated on December 28](../memory/progress.md#2026-12-28--integrated-specification-archive).
 Their rows distinguish source integration, operating restrictions and release gates.
-029, 031 and 032 retain deferred work. A merge alone cannot close a task.
+The follow-ups for 029, 031 and 032 are archived alongside the original specifications.
 
 - Two historical archives retain partial scope. The owner closed 008 before
   the later runtime work in 029. Only the offline phase of 026 was delivered.
@@ -23,7 +23,7 @@ Their rows distinguish source integration, operating restrictions and release ga
 ## Test suite runtime, 2026-12-03
 
 The owner set an iron requirement: running all tests must take at most 15 minutes of
-wall-clock time. [Test suite optimization](029-test-suite-optimization.md) defines "all
+wall-clock time. [Test suite optimization](completed/029-test-suite-optimization.md) defines "all
 tests" as an explicit test set, makes the ceiling a verifiable acceptance requirement with
 a failing guard, forbids trading coverage for speed, and completes the concurrency and
 timing scope that [spec 008](completed/008-test-suite-runtime.md) left undelivered. It does
@@ -131,10 +131,10 @@ script names in historical context identify their earlier locations.
 | Partial | [026 — specification-driven PR review](completed/026-spec-driven-pr-review.md) | — | Offline phase delivered; historical comparison and standalone pilot remain deferred |
 | Archived | [027 — parallel execution program](completed/027-parallel-execution-program.md) | 020, 024 (delivered) | #465. Scheduling and recovery contracts are integrated. Both profiles remain sequential pending C-8 qualification and approval. |
 | Delivered | [028 — finalization readiness](completed/028-finalization-readiness.md) | 025 | Pre-review checks and roadmap recognition delivered on 2026-11-30. |
-| Delivered with deferrals | [029 — test suite optimization](029-test-suite-optimization.md) | — | Test suite optimization was integrated through PRs #230–#261. Finalization closed the task with revision-pinned retroactive composite bindings recorded by owner decision of 2026-12-15. The [archived task](../tasks/completed/task-029-test-suite-optimization/state.md) records acceptance within 900 seconds. The 720-second planning target and [other follow-ups](../tasks/completed/task-029-test-suite-optimization/state.md#deferred-1) keep the specification active. |
+| Archived | [029 — test suite optimization](completed/029-test-suite-optimization.md) | — | PRs #230–#261. The original delivery met the 900 s acceptance ceiling. The 720 s planning target remains distinct from that limit. [Follow-up 047](completed/047-test-runtime-followup.md) closes the deferred review. |
 | Delivered | [030 — autonomous specification delivery](completed/030-autonomous-spec-delivery.md) | 025 | Direct invocation, ordered integration, recovery and finalization handoffs integrated through `972fdfd9`. |
-| Delivered; optional scope deferred | [031 — macOS native host support](031-macos-native-host-support.md) | — | Delivered on 2026-12-10 through PRs #273–#287 and archived by #288: the validator, `scripts/sync.sh` and `scripts/setup-new-project.sh` run on stock macOS with Bash 5.1+, Python 3.11+, Git, `jq` and `flock`; `scripts/run-tests.sh` stays Linux-only by owner decision (D-05, ADR-0043). Five optional review findings remain deferred, so the specification stays active |
-| Delivered with deferrals | [032 — finalization after stacked merges](032-finalization-after-stacked-merges.md) | 025 (delivered) | Stacked merges integrated at `62e40e28` through PRs #290–#292 and #296. [Finalization completed](../tasks/completed/032-finalization-after-stacked-merges/state.md) and unblocked 029. The specification stays active for [deferred review findings](../tasks/completed/032-finalization-after-stacked-merges/state.md#deferred-1), including hook and pull request tests. |
+| Archived | [031 — macOS native host support](completed/031-macos-native-host-support.md) | — | PRs #273–#288. The all-tests runner remains Linux-only under ADR-0043. [Follow-up 048](completed/048-macos-host-followup.md) closes the deferred review. |
+| Archived | [032 — finalization after stacked merges](completed/032-finalization-after-stacked-merges.md) | 025 (delivered) | PRs #290–#292 and #296. Stacked merges unblocked finalization of 029. [Follow-up 049](completed/049-stacked-merge-followup.md) closes the deferred review. |
 | Delivered | [033 — project task directory names](completed/033-project-task-directory-names.md) | — | Shipped in `dc93cfea`. The documentation review retained two non-blocking questions. |
 | Delivered | [034 — CodeGraph navigation](completed/034-codegraph-project-navigation.md) | — | Integrated at `3ef298584a93` and verified locally. Fresh authenticated Claude Code and Codex observations remain pending under the owner-approved exception. |
 | Delivered | [035 — pipeline retirement](completed/035-retire-pipeline-skill.md) | 030 | Integrated at `da808656` with historical compatibility and isolated export checks. |
@@ -150,6 +150,9 @@ script names in historical context identify their earlier locations.
 | Delivered | [041 — provider-aware model selection](completed/041-provider-aware-model-selection.md) | — | Integrated and verified at `4153fcc0` on 2026-12-20. Supports offline initialization, background refresh, provider defaults and recovery before dispatch. |
 | Delivered | [042 — macOS host test failures](completed/042-macos-host-test-failures.md) | 031 (delivered) | Recorded on 2026-12-18 from the pre-existing findings of the 039 review: two scoped-verification cases that the macOS host cannot build (non-UTF-8 file name, execute-only interpreter) and the finalization fixtures that break on the symbolic-link `/var` temporary root; fixtures skip with a probed host reason or use a physical temporary directory, no Linux assertion is weakened. |
 | Delivered | [009 — state tool](completed/009-state-tool.md) | — | Scheduled by the owner on 2026-11-13 (ADR-0021); delivered 2026-11-16 on stacked pull requests #80–#98, merged into main the same day (ADR-0022); specification archived; optional and unwired, not a prerequisite of the nine tasks |
+| Archived | [047 — Test runtime and runner guidance](completed/047-test-runtime-followup.md) | 029 | [Completed task](../tasks/completed/047-test-runtime-followup/state.md) |
+| Archived | [048 — Native macOS fixture and scheduler checks](completed/048-macos-host-followup.md) | 031 | [Completed task](../tasks/completed/task-048-macos-host-followup/state.md) |
+| Archived | [049 — Stacked merge verification](completed/049-stacked-merge-followup.md) | 032 | [Completed task](../tasks/completed/049-stacked-merge-followup/state.md) |
 
 ## Renumbering — 2026-11-25
 

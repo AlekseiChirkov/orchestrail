@@ -1,4 +1,4 @@
-spec_path: .ai/specs/032-finalization-after-stacked-merges.md
+spec_path: .ai/specs/completed/032-finalization-after-stacked-merges.md
 contract_version: 0.9.0
 flow: full
 

@@ -562,7 +562,7 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-11 — Test suite optimization records archived.** Moved the specification and task record to their archive locations and updated current links. The recorded integration and pending finalization outcomes remain separate.
 
-- **2026-12-11 — Test suite optimization records returned to active locations.** The archived task lacks verified finalization evidence. Restored the [specification](../specs/029-test-suite-optimization.md) and [task record](../tasks/todo/task-029-test-suite-optimization/state.md) to their active locations. The integration, validation and historical Git evidence are preserved.
+- **2026-12-11 — Test suite optimization records returned to active locations.** The archived task lacks verified finalization evidence. Restored the [specification](../specs/completed/029-test-suite-optimization.md) and [task record](../tasks/completed/task-029-test-suite-optimization/state.md) to their active locations. The integration, validation and historical Git evidence are preserved.
 
 - **2026-12-11 — Finalization after stacked per-pull-request merges validated.** The finalization helper accepts a lower pull request head or remote branch advanced only by two-parent merges that bring in other recorded branches (stack-merge heads), reports them in `stack_merge_heads`, and leases the remote deletion on that tip; the git-rails hook re-verifies the lease from the bound journal and local Git in at most 4 + N reads; original tips alone define recovery. Policy text, coordinator header, architecture paragraph, migration map rows (including the superseded task-naming check missing since the naming change) and the coverage baseline were updated. Validation: contract 29/29 PASS, review 0 critical and 0 important with 7 optional findings deferred; full runner in an ubuntu:24.04 container 27/27 units with 0 coverage violations (parallel 562 s, ceiling verdict not applicable on a host below the reference memory); clean-clone contract validator 925 passed. ADR-0045 accepted. Draft PRs #290, #291, #292 and #296 await integration; the closure of the test suite optimization task follows.
 
@@ -679,3 +679,38 @@ verified the regenerated manifest with the freshness check.
 - **2026-12-28 — Stacked merge evidence.** Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged. No live deployment or release.
 
 - **2026-12-28 — Validator portability.** Worker cleanup uses recorded identity or an owned marker. Fixture cleanup verifies launch identities. Portability checks recognize arithmetic shifts and preserve subsequent command detection. The all-tests runner remains Linux-only. No live deployment or release.
+
+## 2026-12-28 — Deferred review closure
+
+The [runner follow-up](../specs/completed/047-test-runtime-followup.md) (#472 and #475),
+[macOS follow-up](../specs/completed/048-macos-host-followup.md) (#474 and #477) and
+[stacked merge follow-up](../specs/completed/049-stacked-merge-followup.md) (#473 and #476)
+resolve the outstanding review of 029, 031 and 032 respectively. The original task
+journals retain their historical deferral lists. Only the current specification pointers changed.
+
+Combined Linux ARM64 verification used CPython 3.12.16 and the product revisions
+`5c6a07e8`, `7d1ccd5e` and `7dce289a` on `0cb2e87b`. The first seven-job run hit
+installation timeouts in six units. After isolated retries, the same source tree
+(`aed00044420ec85550cd064c0d879cb3fb8bea58`) passed all 64 units with six jobs
+and a memory-backed report directory. No deadlines or coverage allowances changed.
+The report recorded 4,862 passes, 57 skips and zero coverage violations. It preserved
+all 4,911 earlier outcomes at `b8a8c767`, including multiplicity. The 1,426.069 s
+wall time used a jobs override on a non-reference host. The original acceptance
+measurements remain revision-specific. No live deployment or release.
+
+### Standalone specification reconciliation
+
+The three task records had narrative reconciliation but lacked the required
+`Spec Sync` sections. After closure, the review compared the completed plans,
+contract checks, decisions and verified implementation. It found no requirement
+changes across the five runner criteria, eight host criteria and eight stacked
+merge criteria. The new entries document that later reconciliation. The original
+receipts, review results and completion timestamps remain unchanged.
+
+The host follow-up journal accepted the pre-archive audit at 03:50:44 UTC.
+The separate post-archive review passed at 03:52:51 UTC before finish, but its
+record step was missed. The completed journal was left intact. A supplemental
+review at 03:54:14 UTC verified the final state and archive against `92836eb6`.
+The reviewed state before the later reconciliation had SHA-256
+`7f534379f245d7d4f1afad5d3ea32d63a48f338d021ee3fed505efa10ed04179`.
+This supplemental evidence is separate from the journal's accepted attestations.
