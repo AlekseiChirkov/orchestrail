@@ -1,0 +1,67 @@
+.ai/adr/0062-task-unknown-parallel-spec-worktrees.md
+  s_65cbc7822b0ec3::t_e8f273c4fa9a06 13,109-110
+.ai/adr/0067-parallel-task-execution.md
+  s_65cbc7822b0ec3::t_58157707b3d176 13
+.ai/context/2026-12-28-archive-manifest.json
+  s_65cbc7822b0ec3::t_ced2106a3ba9a2 1-30
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_2ebb6a41b63883 10-33,55,57
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_a4da1937b74352 9-11,34-35
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_42b00cb57c92b3 3,15-17,126-128,132,144-147,185-187,191
+.ai/specs/completed/011-model-only-harnesses-and-rule-naming.md
+  s_65cbc7822b0ec3::t_361fb4ff84ca34 9
+.ai/specs/completed/012-golden-run-tests.md
+  s_65cbc7822b0ec3::t_17e7f920ee35f6 10
+.ai/specs/completed/014-task-context-and-reuse.md
+  s_65cbc7822b0ec3::t_295e18dff01b65 10
+.ai/specs/completed/015-orchestrator-overhead.md
+  s_65cbc7822b0ec3::t_d3fd620c17a8e5 10
+.ai/specs/completed/016-bounded-tool-output.md
+  s_65cbc7822b0ec3::t_06966aa53b1480 28
+.ai/specs/completed/017-scoped-verification.md
+  s_65cbc7822b0ec3::t_61d33eac0c8be7 10
+.ai/specs/completed/021-generated-reference-docs.md
+  s_65cbc7822b0ec3::t_b33d1c88eb8e1b 33
+.ai/specs/completed/023-open-source-readiness.md
+  s_65cbc7822b0ec3::t_ccf9156a57b91a 175,188,210,527,597,832,1141,1155
+.ai/specs/completed/024-composite-branch-model.md
+  s_65cbc7822b0ec3::t_838623a2464446 71
+.ai/specs/completed/026-spec-driven-pr-review.md
+  s_65cbc7822b0ec3::t_11cf2ed786df4b 154
+.ai/specs/completed/027-parallel-execution-program.md
+  s_65cbc7822b0ec3::t_16d4e8e737cc42 49-50,767
+.ai/specs/completed/043-reusable-testing-method-skills.md
+  s_65cbc7822b0ec3::t_f2a3069450608a 782,784
+.ai/tasks/completed/task-044-parallel-spec-worktrees/state.md
+  s_65cbc7822b0ec3::t_82cfe21b26a294 1
+docs/OPTIONAL-FEATURES.md
+  s_65cbc7822b0ec3::t_367dd1f12dc8f4 15-16
+docs/analysis/2026-11-24-parallel-phase-execution.md
+  s_65cbc7822b0ec3::t_5fc77d7743ec85 5
+docs/analysis/2026-11-24-parallel-specification-review.md
+  s_65cbc7822b0ec3::t_a1e3c91aa6fafe 5
+tests/fixtures/validator-runtime/source_guard.py
+  s_65cbc7822b0ec3::t_0fff1f169e8094 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_65cbc7822b0ec3::t_6fc997780ba2b9 1987,2025,2063,2101,2139,2177,2215,2253,2291,2329,2367,2405,2443,2481,2519,2534,2549,2564,2579,2617,2655,2693,2731,2769,2807,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2945,2983,3021,3059,3074,3089,3128,3167,3206,3245,3284,3323,3362,3401,3440,3479,3489,3499,3509,3519,3529,3539,3549,3559,3569,3579,3589,3602,3624,3646,3684,3722,3760,3798,3836,3874,3912,3950,3988,4026,4036,4046,4056,4066,4076,4086,4096,4106,4116,4126,4136,4146,4156,4166,4176,4186,4201,4211,4221,4231,4241,4251,4261,4271,4281,4291,4301,4311,4321,4331,4341,4351,4361,4371,4381,4391,4401,4411,4421,4431,4441,4451,4461,4471,4481,4491,4501,4511,4521,4531,4541,4551,4561,4571,4581,4594,4607,4621,4638,4675,4691,4707,4720,4733,4746,4761,4781,4801,4821,4841,4861,4874,4897,4913,4935,4957,4979,4992,5009,5027,5053,5076,5099,5122,5145,5168,5191,5214,5237,5259,5282,5305,5323,5333,5352,5410,5441,5463,5473,5483,5493,5503,5513,5523,5533,5543,5553,5563,5573,5583,5593,5603,5627,5644,5661,5671,5707,5743,5779,5789,5825,5861,5897,5912,5922,5937,5973,5983,5993,6008,6018,6033,6048,6063,6078,6093
+tests/release/public.py
+  s_65cbc7822b0ec3::t_0444cb9e1198b3 5,26,32-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "746026a26d529ee432d3e0dfc18a1e5d6effdcb1",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
