@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "dcdbec418a827acdca9bd729696185fa6bd3c6a0b2d8be67f88ed2b8dccb4b1a",
+  "origin": "finish",
+  "recorded_at": "2026-12-28T03:39:39.489790+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "049-stacked-merge-followup"
+}

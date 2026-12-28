@@ -1,4 +1,4 @@
-spec_path: .ai/specs/049-stacked-merge-followup.md
+spec_path: .ai/specs/completed/049-stacked-merge-followup.md
 contract_version: 0.9.0
 flow: full
 branch_model: per-composite
@@ -7,7 +7,7 @@ branch_model: per-composite
 - discovery: complete
 - execution: complete
 - validation: complete
-- finalization: not-started
+- finalization: complete
 
 ## Task Analysis
 The prior review left failure-path and evidence-order checks to manual probes.
