@@ -952,12 +952,17 @@ coverage reference.
 |---|---|
 | 0 | Every unit passed, no coverage violation, verdict other than `exceeded` |
 | 1 | At least one unit did not pass |
-| 2 | Usage or definition error before any unit started |
+| 2 | Usage or definition error before startup, or an automatic coverage comparison error after all units pass |
 | 3 | Environment precondition failed (platform, interpreter, `pytest`, unit source) |
 | 4 | Every unit passed and coverage holds, verdict `exceeded` |
 | 5 | Another test run of this checkout holds the lock |
 | 6 | Every unit passed and a coverage violation exists |
 | 130, 143 | Interrupted by SIGINT or SIGTERM |
+
+On a full run, a missing baseline means no comparison. If you see
+`ERROR: coverage not compared`, check the existing baseline and the reported input.
+This error replaces exit 0 or 4 with exit 2. A failed unit still returns 1.
+Interruption takes precedence and stops the comparison.
 
 **Ceiling.** A full parallel run at default jobs on a reference host, a Linux x86-64 machine
 with at least 8 usable CPUs and 14,336 MiB `MemTotal`, must end within 900 s. Verdicts:
@@ -974,7 +979,10 @@ start and no other suite or test run before or during the run.
 
 **Reference interpreters.** The ceiling binds CPython 3.12.16 (`MISE_PYTHON_VERSION=3.12.16`)
 and the system CPython 3.14 (`/usr/bin/python3.14`), each in a virtual environment holding
-`pytest` and named by `ORCHESTRAIL_TEST_PYTHON`:
+`pytest` and named by `ORCHESTRAIL_TEST_PYTHON`. Use a different `<dir>` for each
+interpreter. For 3.14, `<other dir>` is a separate environment with a working
+`pip` that supports `--python`. That option installs `pytest` into the new 3.14
+environment even though it has no pip of its own.
 
 ```bash
 MISE_PYTHON_VERSION=3.12.16 python3 -m venv <dir> && <dir>/bin/pip install pytest
@@ -991,8 +999,9 @@ attempt. The acceptance series on a quiet reference host took 665.8, 757.1 and 7
 CPython 3.12.16 and 751.3, 750.5 and 681.5 s under CPython 3.14, verdict `within`
 ([record](analysis/2026-12-04-test-suite-acceptance.md)).
 
-**Coverage.** Every full run compares itself with `scripts/test-coverage-baseline.json` and
-exits 6 on a missing, failing or newly skipped test, a group that runs fewer or skips more
+**Coverage.** An uninterrupted full run compares against `scripts/test-coverage-baseline.json`
+when present. If all units pass, exit 6 takes priority over 4 for a coverage violation.
+Examples include a missing, failing or newly skipped test, a group that runs fewer or skips more
 tests, or a lost static test method. Write a new baseline from a sequential full run of a
 clean `HEAD` with `--write-baseline <report> <new file> --previous scripts/test-coverage-baseline.json`
 and commit it in place of the old one. A test may leave, skip, run less or change identity

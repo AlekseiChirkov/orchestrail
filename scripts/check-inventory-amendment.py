@@ -37,13 +37,25 @@ ORACLE_SPEC.loader.exec_module(AMENDMENT_ORACLE)
 
 
 class AmendmentContract(unittest.TestCase):
-    def setUp(self) -> None:
+    @classmethod
+    def setUpClass(cls) -> None:
         current = AMENDMENT_ORACLE.load_pinned_amendment(ROOT / AMENDMENT)
         replacements = AMENDMENT_ORACLE.validate_replacements(current, ROOT)
         source = (ROOT / VALIDATOR).read_bytes().decode("utf-8")
         source = AMENDMENT_ORACLE.restore_workflow_retirement(source, current)
-        self.validator = AMENDMENT_ORACLE.reconstruct_source(source, replacements)
+        cls.validator = AMENDMENT_ORACLE.reconstruct_source(source, replacements)
+        cls.original_oracle = (ROOT / ORACLE).read_text(encoding="utf-8")
+        legacy = {k: current[k] for k in ("paths", "removed_results", "resources", "added")}
+        for reviewed in current["workflow_retirement"]["resource_digests"]:
+            row = next(row for row in legacy["resources"] if row["name"] == reviewed["name"])
+            change = next(change for change in row["changes"]
+                          if change["field"] == "source_references" and change["path"] == reviewed["path"])
+            change["after"][0]["sha256"] = reviewed["after"]
+        legacy["schema"] = 1
+        # Share only the serialized template. Cases mutate nested resource entries.
+        cls.legacy_json = json.dumps(legacy)
 
+    def setUp(self) -> None:
         workspace = tempfile.TemporaryDirectory(prefix="inventory-amendment-")
         self.addCleanup(workspace.cleanup)
         self.root = Path(workspace.name)
@@ -58,15 +70,7 @@ class AmendmentContract(unittest.TestCase):
             for child in (ROOT / directory).iterdir():
                 if child.name not in skip:
                     (self.root / directory / child.name).symlink_to(child)
-        self.original_oracle = (ROOT / ORACLE).read_text(encoding="utf-8")
-        self.legacy = {k: copy.deepcopy(current[k])
-                       for k in ("paths", "removed_results", "resources", "added")}
-        for reviewed in current["workflow_retirement"]["resource_digests"]:
-            row = next(row for row in self.legacy["resources"] if row["name"] == reviewed["name"])
-            change = next(change for change in row["changes"]
-                          if change["field"] == "source_references" and change["path"] == reviewed["path"])
-            change["after"][0]["sha256"] = reviewed["after"]
-        self.legacy["schema"] = 1
+        self.legacy = json.loads(self.legacy_json)
         payload = json.dumps({"schema_version": 1, "rows": MAP_ROWS}).encode()
         (self.root / "docs/name-map.json").write_bytes(payload)
         self.amendment = {
@@ -124,6 +128,20 @@ class AmendmentContract(unittest.TestCase):
     def rewrite(self, entry: dict) -> str:
         self.assertEqual(self.validator.count(entry["before"]), 1)
         return self.validator.replace(entry["before"], entry["after"], 1)
+
+    def test_cases_share_only_the_reconstructed_source(self) -> None:
+        other = AmendmentContract("test_schema_upgrade_preserves_existing_inventory")
+        self.addCleanup(other.doCleanups)
+        other.setUp()
+        self.assertNotEqual(self.root, other.root)
+        marker = self.root / "local"
+        marker.touch()
+        self.assertFalse((other.root / marker.name).exists())
+        self.assertEqual(self.amendment, other.amendment)
+        self.amendment["resources"][0]["name"] = "changed in this case"
+        self.assertNotEqual(self.amendment, other.amendment)
+        self.assertTrue(self.validator is other.validator,
+                        "Reconstruct the immutable validator only once per class")
 
     def test_synthetic_validator_restores_reviewed_replacements(self) -> None:
         delivered = json.loads((ROOT / AMENDMENT).read_bytes())
