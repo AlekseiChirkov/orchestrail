@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "5314e2e0d71f01d5b316e78e2434037eb3dde1470939be16881faffdd2e61735",
+  "origin": "finish",
+  "recorded_at": "2026-12-28T03:24:09.015243+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "047-test-runtime-followup"
+}
