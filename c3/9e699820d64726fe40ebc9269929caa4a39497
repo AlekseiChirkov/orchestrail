@@ -1,0 +1,25 @@
+.ai/finalization-records/049-stacked-merge-followup.json
+  s_65cbc7822b0ec3::t_8a0d32ae7e5133 1-9
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_3d9cff6175814b 678-679
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_9e6b08b1f72eb3 109-110
+.ai/tasks/completed/049-stacked-merge-followup/state.md
+  s_65cbc7822b0ec3::t_f65b13f8fa75cc 1,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c39e699820d64726fe40ebc9269929caa4a39497",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
