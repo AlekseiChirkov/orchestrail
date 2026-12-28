@@ -1,0 +1,19 @@
+scripts/check-finalization-safety.py
+  s_2f22cf72165a2a::t_c26e23a2bbdfd7 415-421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "68b1bb8e96a38a5bc0b03c8882486b9797af5f77",
+  "prompts": {},
+  "sessions": {
+    "s_2f22cf72165a2a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b79c-35cc-7ac2-954a-351cc5a21f9f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
