@@ -9694,6 +9694,19 @@ class OperatingDocumentationTest(unittest.TestCase):
                 text = prose(document_section(self, relative))
                 self.assertNotRegex(text, r"(?i)\b(?:any|a) given value makes the ceiling not applicable")
 
+    def test_automatic_comparison_errors_and_external_pip_are_documented(self) -> None:
+        for relative in (SCRIPTS_README_REL, USAGE_REL):
+            with self.subTest(document=relative):
+                section = document_section(self, relative)
+                self.assertRegex(section, r"(?im)^\| 2 \|[^\n]*comparison[^\n]*\|$")
+                self.assertIn("ERROR: coverage not compared", section)
+                self.assertRegex(prose(section), r"(?i)missing baseline[^.]*no comparison")
+        self.assert_names(USAGE_REL, [
+            r"(?i)separate environment[^.]*pip", r"MISE_PYTHON_VERSION=3\.12\.16 python3 -m venv",
+            r"/usr/bin/python3\.14 -m venv --without-pip",
+            r"pip --python \S+/bin/python install pytest",
+        ])
+
     def test_every_runner_option_and_exit_code_is_documented(self) -> None:
         result = subprocess.run(
             [BASH, LAUNCHER_REL, "--help"], cwd=SOURCE_ROOT, env=scrubbed_environment(),

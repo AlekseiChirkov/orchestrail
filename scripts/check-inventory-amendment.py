@@ -125,6 +125,20 @@ class AmendmentContract(unittest.TestCase):
         self.assertEqual(self.validator.count(entry["before"]), 1)
         return self.validator.replace(entry["before"], entry["after"], 1)
 
+    def test_cases_share_only_the_reconstructed_source(self) -> None:
+        other = AmendmentContract("test_schema_upgrade_preserves_existing_inventory")
+        self.addCleanup(other.doCleanups)
+        other.setUp()
+        self.assertNotEqual(self.root, other.root)
+        marker = self.root / "local"
+        marker.touch()
+        self.assertFalse((other.root / marker.name).exists())
+        self.assertEqual(self.amendment, other.amendment)
+        self.amendment["resources"][0]["name"] = "changed in this case"
+        self.assertNotEqual(self.amendment, other.amendment)
+        self.assertTrue(self.validator is other.validator,
+                        "Reconstruct the immutable validator only once per class")
+
     def test_synthetic_validator_restores_reviewed_replacements(self) -> None:
         delivered = json.loads((ROOT / AMENDMENT).read_bytes())
         replacements = delivered["path_changes"] + delivered["contract_changes"]
