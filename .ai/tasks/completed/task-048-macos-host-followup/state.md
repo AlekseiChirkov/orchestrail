@@ -1,4 +1,4 @@
-spec_path: .ai/specs/048-macos-host-followup.md
+spec_path: .ai/specs/completed/048-macos-host-followup.md
 contract_version: 0.9.0
 flow: full
 base_branch: main
@@ -8,7 +8,7 @@ branch_model: per-composite
 - discovery: complete
 - execution: complete
 - validation: complete
-- finalization: not-started
+- finalization: complete
 
 ## Solution Design
 
