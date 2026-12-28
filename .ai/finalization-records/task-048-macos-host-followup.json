@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "ac1b450a7fcee67a025a995d9a8765f5194239f48ef5362a74f807c440cb84f4",
+  "origin": "finish",
+  "recorded_at": "2026-12-28T03:53:23.733665+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "task-048-macos-host-followup"
+}

@@ -108,6 +108,8 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 - [049-stacked-merge-followup] | completed | note: Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged.
 
+- [task-048-macos-host-followup] | completed | note: Worker cleanup uses recorded identity or an owned marker. Fixture cleanup verifies launch identities. Portability checks recognize arithmetic shifts and preserve subsequent command detection. The all-tests runner remains Linux-only.
+
 ## Deferred
 
 - The finalized tasks for [029](../tasks/completed/task-029-test-suite-optimization/state.md#deferred-1), [031](../tasks/completed/task-031-macos-native-host-support/state.md#deferred-1) and [032](../tasks/completed/032-finalization-after-stacked-merges/state.md#deferred-1) retain follow-ups. Their specifications stay active under the archive eligibility rule.

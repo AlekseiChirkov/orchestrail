@@ -677,3 +677,5 @@ verified the regenerated manifest with the freshness check.
 - **2026-12-28 — Inventory setup and runner guidance.** The amendment suite shares immutable validator text and isolates writable roots. A two-case macOS setup probe reduced reconstruction calls from two to one. Runner guidance now covers external pip and comparison errors. Historical Linux reference results remain separate. No live deployment or release.
 
 - **2026-12-28 — Stacked merge evidence.** Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged. No live deployment or release.
+
+- **2026-12-28 — Validator portability.** Worker cleanup uses recorded identity or an owned marker. Fixture cleanup verifies launch identities. Portability checks recognize arithmetic shifts and preserve subsequent command detection. The all-tests runner remains Linux-only. No live deployment or release.
