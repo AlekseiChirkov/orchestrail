@@ -1,0 +1,33 @@
+.ai/specs/048-macos-host-followup.md
+  s_65cbc7822b0ec3::t_ae1b19f0b4f678 1-146
+.ai/tasks/todo/task-048-macos-host-followup/T-01-validator-portability/description.md
+  s_65cbc7822b0ec3::t_0021b48bd172a2 1-49
+.ai/tasks/todo/task-048-macos-host-followup/state.md
+  s_65cbc7822b0ec3::t_ced423aa8de09f 1-60
+.ai/tasks/todo/task-048-macos-host-followup/plan.md
+  s_22834222e80bd2::t_65f52a7e8aa90b 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d20826e47b56ba319b9516848d4b5c52fadc4ae0",
+  "prompts": {},
+  "sessions": {
+    "s_22834222e80bd2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba71-a8a7-7f60-94ca-c443ca8cd821",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
