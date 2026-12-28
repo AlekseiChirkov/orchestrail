@@ -1,0 +1,19 @@
+.ai/tasks/todo/049-stacked-merge-followup/knowledge-deltas.json
+  s_ae8a3f95034e39::t_02cc8e1f773b0e 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7dce289a462d22ecc7f6d6e54d31595e31b5bbfd",
+  "prompts": {},
+  "sessions": {
+    "s_ae8a3f95034e39": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba60-93d3-71d1-a3ec-d4da8a8980ca",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
