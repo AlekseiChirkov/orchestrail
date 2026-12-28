@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "after": "- [049-stacked-merge-followup] | completed | note: Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged.",
+      "anchor": {
+        "key": "049-stacked-merge-followup",
+        "section": "## Done"
+      },
+      "before": null,
+      "id": "049-stacked-merge-followup-state",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/state.md",
+      "source_step": "validation-finalize"
+    },
+    {
+      "after": "- **2026-12-28 \u2014 Stacked merge evidence.** Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged. No live deployment or release.",
+      "anchor": "end",
+      "before": null,
+      "id": "049-stacked-merge-followup-history",
+      "operation": "insert-entry",
+      "path": ".ai/memory/progress.md",
+      "source_step": "validation-finalize"
+    }
+  ],
+  "schema_version": 1
+}
