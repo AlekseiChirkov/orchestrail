@@ -101,8 +101,8 @@ its groups skip up to the sum of their `max_extra_skips` more tests. An approved
 counts only when complete and approved by its permitted approver (reduced-scale evidence
 must be tracked); a rename or injected clock counts only when every replacement passes
 without more skip markers, and a unit removal covers the unit's identities and groups; an
-invalid baseline, report or change exits 2 naming the file and its JSON path. A full run (no `--only`)
-compares itself with the committed baseline, records `coverage_comparison`, prints
+invalid baseline, report or change exits 2 naming the file and its JSON path. An uninterrupted
+full run (no `--only`) compares against the baseline when present, records `coverage_comparison`, prints
 `COVERAGE` lines and exits 6 when every unit passed and a violation exists.
 `baseline_history_violations(root)` checks the current baseline against every version
 reachable from HEAD, both sides of every merge included, with read-only git. None of these
@@ -113,8 +113,8 @@ Exit codes: 0 every unit passed, 1 a unit did not pass, 2 usage or definition er
 source the static inventory cannot read or parse),
 4 every unit passed and the ceiling was exceeded on a quiet reference host,
 5 another test run of the checkout holds the lock, 6 every unit passed and a coverage
-violation exists, 130/143 interrupted by SIGINT/SIGTERM. A full run whose committed
-baseline cannot be read reports an `ERROR:` line and exits 2 unless a unit failed.
+violation exists, 130/143 interrupted by SIGINT/SIGTERM. An automatic comparison
+error prints `ERROR: coverage not compared` and replaces exit 0 or 4 with 2.
 Python 3.11+ standard library only.
 """
 
@@ -218,7 +218,12 @@ STATIC_EXCLUDED = ("tests/fixtures/", "tests/golden/", "tests/expected/")
 HERE_DOCUMENT = re.compile(
     r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))"
 )
-PYTEST_PROVISIONING ="Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest"
+PYTEST_PROVISIONING = (
+    "Provision it with python3 -m venv <dir> && <dir>/bin/pip install pytest\n"
+    "Without ensurepip, use pip from a separate environment: python3 -m venv --without-pip <dir> "
+    "&& <other-dir>/bin/pip --python <dir>/bin/python install pytest\n"
+    "Set ORCHESTRAIL_TEST_PYTHON to the absolute path of <dir>/bin/python."
+)
 UNIT_MARKER = "ORCHESTRAIL_TEST_UNIT"
 HYGIENE_VARIABLE = "ORCHESTRAIL_HYGIENE_DENYLIST"
 HYGIENE_FILE = ("orchestrail", "hygiene-patterns.txt")

@@ -102,14 +102,18 @@ sets the job slots like `--jobs`. A test run holds a lock per worktree; `--list`
 |---|---|
 | 0 | Every unit passed, no coverage violation, verdict other than `exceeded` (`exceeded-busy` included) |
 | 1 | At least one unit did not pass (`fail`, `timeout`, `missing-dependency`, `empty`, `error` or `interrupted`) |
-| 2 | Usage or definition error before any unit started |
+| 2 | Usage or definition error before startup, or an automatic coverage comparison error after all units pass |
 | 3 | Environment precondition failed: platform, interpreter, `pytest` or a unit source |
 | 4 | Every unit passed and coverage holds, verdict `exceeded` |
 | 5 | Another test run of this checkout holds the lock |
 | 6 | Every unit passed and a coverage violation exists |
 | 130, 143 | Interrupted by SIGINT or SIGTERM |
 
-When several apply, 130 or 143 wins, then 1, then 6, then 4. `--compare-coverage` exits 0
+For a full run, a missing baseline means no comparison. If the baseline exists
+but the runner cannot read it or compare coverage, it prints `ERROR: coverage not compared`.
+Exit 2 then replaces 0 or 4. Interruptions (130 or 143) and failed units (1) take
+precedence. A completed comparison that finds a violation yields 6 ahead of 4.
+The separate command `--compare-coverage` exits 0
 without a violation, 1 with violations and 2 for unreadable or invalid input.
 
 ### Ceiling and verdicts
@@ -137,8 +141,8 @@ measured times are in the [operating manual](../docs/USAGE.md#run-all-tests).
 
 `scripts/test-coverage-baseline.json` holds every unit, every executed test identity with its
 outcome, each validator acceptance group's inner run and skip counts, the static inventory of
-test methods with their skip markers, the test conditions and `approved_changes`. Every full
-run compares itself with it and exits 6 on a violation; the runner's suite also fails when
+test methods with their skip markers, the test conditions and `approved_changes`. A full
+uninterrupted run compares coverage when the baseline exists. The runner's suite also fails when
 the current baseline loses anything that an earlier committed version recorded.
 
 1. Write a baseline from a sequential full run of a clean `HEAD` in which every unit passed
