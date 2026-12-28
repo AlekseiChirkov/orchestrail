@@ -1,0 +1,25 @@
+docs/USAGE.md
+  s_65cbc7822b0ec3::t_e3d07a64c1c23a 955,962-966,982-985,1002-1004
+scripts/README.md
+  s_65cbc7822b0ec3::t_7352ba5bcf9a89 105,112-116,144-145
+scripts/check-inventory-amendment.py
+  s_65cbc7822b0ec3::t_6671421ae35b73 40-41,46-56,58,73
+scripts/run-tests.py
+  s_65cbc7822b0ec3::t_ef426ec08bf585 104-105,116-117,221-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c390ea5a34cc836fb4cb6f736d3bfb01f39e8713",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
