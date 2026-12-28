@@ -3094,7 +3094,20 @@ T-01 | Deliver product | atomic-tests: green | atomic-execution: complete | atom
         self.assertEqual(stack['lower'], candidates['feat/delivery']['expected_remote_tip'])
         self.git(self.repo, 'push', '--force', 'origin', stack['next'] + ':refs/heads/feat/delivery')
         revision = self.rewrite_remote_lease(prior, 'feat/delivery', stack['next'])
-        self.blocked(self.call('record', args=('--authorize', '--expected-revision', revision)), 'remote-tip-changed')
+        result = self.call('record', args=('--authorize', '--expected-revision', revision))
+        self.refused_remote(result, 'Remote refs/heads/feat/delivery has unrelated work; ' + self.NOT_MERGE_ONLY)
+
+    def test_retained_stack_lease_requires_continued_integration(self) -> None:
+        stack = self.merged_remote_stack()
+        prior = self.prepare()
+        entry = self.remote_entry('feat/delivery', stack['lower'], ['feat/next', 'feat/third'])
+        self.assertIn(entry, self.stack_merge_heads(prior)['feat/delivery'])
+        # Keep all original commits but remove both hosted merges from the integration history.
+        self.git(self.repo, 'checkout', '-B', 'main', stack['third'])
+        self.git(self.repo, 'push', 'origin', '+main')
+        self.assertEqual(stack['lower'], self.git(stack['remote'], 'rev-parse', 'refs/heads/feat/delivery'))
+        self.refused_remote(self.checkpoint('record', prior),
+                            'Remote refs/heads/feat/delivery has unrelated work; head is not reachable from integration')
 
 
 class ArchivedRelocationChecks(unittest.TestCase):

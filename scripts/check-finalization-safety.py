@@ -412,6 +412,31 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
         self.restore_plan(journal, receipt)
         self.assert_allowed(self.planned('remote-delete', 'feat/delivery'))
 
+    def test_lease_requires_another_candidate_only_recorded_work_and_integration(self) -> None:
+        stack = self.merged_stack_on_origin()
+        tree = self.git(self.repo, 'rev-parse', stack['third'] + '^{tree}')
+
+        def merge(second: str, message: str) -> str:
+            return self.git(self.repo, 'commit-tree', tree, '-p', self.tip, '-p', second, '-m', message)
+
+        # A redundant parent is already recorded, so only the candidate check fails.
+        unrelated = merge(self.base, 'merge: bring in no candidate')
+        extra = self.git(self.repo, 'commit-tree', tree, '-p', stack['third'], '-m', 'feat: unrecorded work')
+        unrecorded = merge(extra, 'merge: include extra work')
+        outside = merge(stack['upper'], 'merge: keep this version outside integration')
+        self.integrate(unrelated)
+        self.integrate(unrecorded)
+        self.git(self.repo, 'push', 'origin', 'main')
+        self.prepared()
+        journal, receipt = self.journal_path.read_bytes(), self.receipt_path.read_bytes()
+        for case, lease in (('no other branch', unrelated), ('extra work', unrecorded),
+                            ('outside integration', outside)):
+            with self.subTest(case=case):
+                self.rewrite_plan(self.leasing('feat/delivery', lease))
+                self.assert_guarded(self.planned('remote-delete', 'feat/delivery'))
+                self.restore_plan(journal, receipt)
+                self.assert_allowed(self.planned('remote-delete', 'feat/delivery'))
+
     def test_stack_merge_hook_documents_git_read_limits(self) -> None:
         documentation = ' '.join((CORE.finalization_stack_merge.__doc__ or '').split())
         for phrase in ('validated full SHA', '--end-of-options', 'fails closed',
@@ -442,6 +467,8 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
         for term in ('stack-merge', 'original tips'):
             self.assertIn(term, section)
         header = ast.get_docstring(ast.parse((SOURCE / 'scripts/phase-finalize.py').read_text())) or ''
+        self.assertIn('expected_tip, recovery_command, recovery packs and local deletion stay on original tips.',
+                      ' '.join(header.split()))
         for term in ('stack_merge_heads', 'stack-merge head', 'pull request is not merged',
                      'head object is unavailable',
                      'head is not a merge-only first-parent descendant of the recorded tip',

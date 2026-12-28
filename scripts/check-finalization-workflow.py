@@ -1744,6 +1744,29 @@ class WorkflowBehavior(FIXTURE.FinalizationChecks):
             'feat/third': [],
         }, self.stack_merge_heads(result))
 
+    def test_missing_and_unrelated_merged_heads_report_the_first_failed_check(self) -> None:
+        stack = self.merged_stack(verified=True)
+        missing = hashlib.sha1(b'absent pull request head').hexdigest()
+        tree = self.git(self.repo, 'rev-parse', self.tip + '^{tree}')
+        unrelated = self.git(self.repo, 'commit-tree', tree, '-p', self.tip, '-p', self.base,
+                             '-m', 'merge: bring in no candidate')
+        for head, reason in ((missing, 'head object is unavailable'),
+                             (unrelated, 'merge ' + unrelated + ' brings in no other recorded branch')):
+            with self.subTest(head=head):
+                self.put_stack_evidence([self.stack_receipt(0, head, stack['integration']),
+                                         self.stack_receipt(1, stack['upper'], stack['lower']),
+                                         self.stack_receipt(2, stack['third'], stack['upper'])], verified=True)
+                self.refused_head(self.call(), reason)
+
+    def test_remote_and_pull_request_entries_for_one_head_keep_source_order(self) -> None:
+        stack = self.merged_stack(verified=True)
+        self.publish_stack(stack['lower'], stack['upper'], stack['third'])
+        result = self.call()
+        self.assertEqual('ready', result['status'], result)
+        remote = self.remote_entry('feat/delivery', stack['lower'], ['feat/next', 'feat/third'])
+        receipt = dict(remote, source='pull-request', reference=self.STACK_PULL_REQUESTS[0])
+        self.assertEqual([remote, receipt], self.stack_merge_heads(result)['feat/delivery'])
+
     def test_stack_merge_head_with_unrecorded_commit_is_refused_naming_it(self) -> None:
         next_tip, third_tip = self.stack_branches()
         upper = self.detached_merge(next_tip, third_tip)

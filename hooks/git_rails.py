@@ -4000,6 +4000,11 @@ def finalization_stack_merge(head: str, original: str, others: list[str], integr
     commit with other than two parents outside the recorded tips, and be integrated. Evidence
     is local read-only Git and the bound candidates, never a journal classification. The
     reads are 4 + N for N chain merges; any failed read or unmet condition is a refusal.
+
+    The head is already a validated full SHA. Keeping --end-of-options is redundant,
+    and verification fails closed if an older Git cannot parse that option.
+    Each per-merge rev-list prints every commit brought in, with no output size limit.
+    GIT_READ_SECONDS bounds elapsed time only. A timeout prevents the exception.
     """
     found = finalization_git(['rev-parse', '--verify', '--quiet', '--end-of-options', head + '^{commit}'],
                              invocation, context)
