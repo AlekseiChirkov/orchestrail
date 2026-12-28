@@ -104,6 +104,8 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 - [analysis-2026-09] | completed | note: full comparative analysis written to `docs/analysis/2026-09-16-comparative-analysis.ru.md` and `docs/analysis/2026-09-16-comparative-analysis-tldr.ru.md`; `.ai/` knowledge base created for the repository itself
 - [logic-audit-fixes-2026-07] | completed | note: 20 audit findings (4 blocker, 9 major, 7 minor) applied per `docs/audits/2026-07-21-logic-audit-fixes.md`; `validate-contracts.sh` extended; deployment matrix fixed
 
+- [047-test-runtime-followup] | completed | note: The amendment suite shares immutable validator text and isolates writable roots. A two-case macOS setup probe reduced reconstruction calls from two to one. Runner guidance now covers external pip and comparison errors. Historical Linux reference results remain separate.
+
 ## Deferred
 
 - The finalized tasks for [029](../tasks/completed/task-029-test-suite-optimization/state.md#deferred-1), [031](../tasks/completed/task-031-macos-native-host-support/state.md#deferred-1) and [032](../tasks/completed/032-finalization-after-stacked-merges/state.md#deferred-1) retain follow-ups. Their specifications stay active under the archive eligibility rule.
