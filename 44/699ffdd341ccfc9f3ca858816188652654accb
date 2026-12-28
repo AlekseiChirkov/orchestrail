@@ -1,0 +1,25 @@
+hooks/git_rails.py
+  s_6acacf75171143::t_15cfafdf722035 4003-4007
+scripts/check-finalization-safety.py
+  s_6acacf75171143::t_1d58d94ed82cf6 415-439,470-471
+scripts/check-finalization-workflow.py
+  s_6acacf75171143::t_6d3a5deec62e43 1747-1769
+scripts/check-phase-finalize.py
+  s_6acacf75171143::t_3c5ef35e3bd6c1 3097-3110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44699ffdd341ccfc9f3ca858816188652654accb",
+  "prompts": {},
+  "sessions": {
+    "s_6acacf75171143": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba71-b4bd-7a13-bcbb-f23a91ca11dc",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
