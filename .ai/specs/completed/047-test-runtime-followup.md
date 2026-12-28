@@ -127,4 +127,25 @@ later changes are recorded in `.ai/memory/progress.md:542–544`.
 
 ## Readiness Checklist
 
-The task record retains the independent verdict and per-check evidence.
+1. PASS — one paragraph describes runtime and guidance outcomes.
+2. PASS — platform, thresholds and deployment are excluded.
+3. PASS — five stable identifiers specify observable behaviors.
+4. PASS — each of the five criteria names its matching requirement.
+5. PASS — binary invariants cover isolation, guidance and evidence.
+6. PASS — elapsed time and construction counts use the same interpreter.
+7. PASS — class lifetime and preserved runner interfaces are specified.
+8. PASS — concurrent processes, absent inputs and comparison failures are covered.
+9. PASS — ADR-0040 resolves the timing assumption.
+10. PASS — no question remains open.
+11. PASS — fixture, tables and runner citations match the development base.
+12. PASS — comparison and baseline terms follow the runner.
+13. PASS — fixture and guidance changes fit one implementation task.
+14. PASS — Review: 2 rounds, score 100/100, critic: sub-agent, open: none.
+
+READY FOR DEVELOPMENT
+
+## Change Log
+
+- 2026-12-28 — Reconciled 5 criteria with the [contract check](../../tasks/completed/047-test-runtime-followup/state.md#contract-check)
+  and the completed plan. No implementation differences, outstanding scope or
+  requirement changes. All 14 readiness checks passed again on 2026-12-28.

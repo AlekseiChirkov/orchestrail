@@ -14,7 +14,7 @@ Decision 5 to individual tests.
 ## Related Task
 
 - Task: [task-029-test-suite-optimization](../tasks/todo/task-029-test-suite-optimization/state.md)
-- Specification: [029 Test suite optimization](../specs/029-test-suite-optimization.md)
+- Specification: [029 Test suite optimization](../specs/completed/029-test-suite-optimization.md)
 - Related pull requests: #230–#240, #242, #244, #245, #247, #248 and the documentation and
   acceptance steps of the same stack
 - Related files: `scripts/run-tests.sh`, `scripts/run-tests.py`, `scripts/run_tests_unit.py`,
@@ -311,5 +311,5 @@ owner approval and are planned when a measurement departs from the table by more
 ## References
 
 - Task: [state](../tasks/todo/task-029-test-suite-optimization/state.md)
-- Specification: [029](../specs/029-test-suite-optimization.md)
+- Specification: [029](../specs/completed/029-test-suite-optimization.md)
 - Related decisions: ADR-0018, ADR-0020, ADR-0029, ADR-0036

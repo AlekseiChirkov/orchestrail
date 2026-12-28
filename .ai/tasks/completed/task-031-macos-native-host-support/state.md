@@ -1,4 +1,4 @@
-spec_path: .ai/specs/031-macos-native-host-support.md
+spec_path: .ai/specs/completed/031-macos-native-host-support.md
 contract_version: 0.9.0
 flow: full
 

@@ -124,4 +124,4 @@ reference, so the 900 s ceiling was met by measurement, not enforced.
 
 - Task: `.ai/tasks/todo/032-finalization-after-stacked-merges/state.md`
 - Pull request: #290, #291, #292, #296
-- Related documents: `.ai/specs/032-finalization-after-stacked-merges.md`, ADR-0025
+- Related documents: `.ai/specs/completed/032-finalization-after-stacked-merges.md`, ADR-0025
