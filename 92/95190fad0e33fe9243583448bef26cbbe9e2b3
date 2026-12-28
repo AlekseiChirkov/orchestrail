@@ -1,0 +1,27 @@
+tests/acceptance-cleanup.py
+  s_65cbc7822b0ec3::t_cd9f8a91978094 25-27,378-413,415-417
+tests/fixture_process.py
+  s_65cbc7822b0ec3::t_373ad5ee09fe58 1-45
+tests/log-step-hook.sh
+  s_65cbc7822b0ec3::t_0617c2d2c5bcc1 163
+tests/portability-guard.py
+  s_65cbc7822b0ec3::t_1d03fb5cabeb9a 76-89
+tests/validator-fixture-portability.py
+  s_65cbc7822b0ec3::t_f26e8633c29869 21-22,117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9295190fad0e33fe9243583448bef26cbbe9e2b3",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
