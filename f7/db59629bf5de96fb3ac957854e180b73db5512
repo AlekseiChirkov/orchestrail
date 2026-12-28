@@ -1,0 +1,25 @@
+.ai/finalization-records/task-048-macos-host-followup.json
+  s_65cbc7822b0ec3::t_80548b0a6770c2 1-9
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_fb9a16fe8c633c 680-681
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_5835cbe392c350 111-112
+.ai/tasks/completed/task-048-macos-host-followup/state.md
+  s_65cbc7822b0ec3::t_54cb338de5a28d 1,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7db59629bf5de96fb3ac957854e180b73db5512",
+  "prompts": {},
+  "sessions": {
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
