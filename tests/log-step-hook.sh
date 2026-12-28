@@ -44,7 +44,7 @@ class HookContract(unittest.TestCase):
     def setUp(self) -> None:
         self.scratch = tempfile.TemporaryDirectory(prefix='hook acceptance ')
         self.addCleanup(self.scratch.cleanup)
-        self.root = Path(self.scratch.name)
+        self.root = Path(self.scratch.name).resolve()
         self.checkout = self.root / 'checkout with spaces'
         self.project = self.root / 'registered project'
         self.project.mkdir()

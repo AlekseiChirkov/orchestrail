@@ -11771,7 +11771,7 @@
             {
               "path": "tests/log-step-hook.sh",
               "provenance": "direct lexical reference",
-              "sha256": "c3fd8e62a1a7bea78debfc10c96140f9c1141a11a262c23d67946bab59529b9f"
+              "sha256": "66af2b61a4073f018ae50c3d5cd9bfed59be5a9817164e473c5e9bff4a7f8d42"
             }
           ],
           "before": [
@@ -11827,242 +11827,242 @@
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 220,
+              "line": 221,
               "line_sha256": "c88414672d810bdbb8b3ae87dfaaf39412c8ecf216dfbb2e2fe88f14653f4aa5",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 222,
+              "line": 223,
               "line_sha256": "be5feb8970d2dc56c42575cbfc4b67ba72434acf299272fd091990868cbb5863",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 233,
+              "line": 234,
               "line_sha256": "e549be2204015345d6fe0eda0340553727cec6c4b99876a2d7c55f9319894920",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 273,
+              "line": 274,
               "line_sha256": "d45958c2e455585f3fb0ead554c419add02880cf33b43a48c0cc2aefdaac8507",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 284,
+              "line": 285,
               "line_sha256": "941361bbfc48094a6d3584e6170aec2e72c7bb2a6d25cbef96d34b8f764d5651",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 286,
+              "line": 287,
               "line_sha256": "68b61558f8b02abb38023f69a1209a0ea713c114c958cafd80596011c07a072f",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 320,
+              "line": 321,
               "line_sha256": "9d4819345a37a91721f5a7a10ce6cef59377b978d73a3fb09d2c8bb3818f91aa",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 327,
+              "line": 328,
               "line_sha256": "3ac392ad826cbd12229a4f9029e7d813c2a6059e25d7f911865972dc7f0a8acb",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 364,
+              "line": 365,
               "line_sha256": "941361bbfc48094a6d3584e6170aec2e72c7bb2a6d25cbef96d34b8f764d5651",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 366,
+              "line": 367,
               "line_sha256": "4623f9beceb69d1c425fcc8ca02c10b60496675ac18e88ca9c3b9f5b0504bdfa",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 426,
+              "line": 427,
               "line_sha256": "cea95a05d097b47d5819f63b28aaffe823f202a09a7a14b67fedb22c8ef61418",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 436,
+              "line": 437,
               "line_sha256": "ce305dbf63d50ed7d87ff3c962efe4a103784bb93e5e91936b338703d243f8c2",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 439,
+              "line": 440,
               "line_sha256": "37d0f28b2034daacc6428c7fe56133dc3befc85df13b0078fc90d85459ebb7bf",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 452,
+              "line": 453,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 484,
+              "line": 485,
               "line_sha256": "6c9f5d7478a402d90599f4d749bba2d34493ffe49594103ef6856b4a2705c29c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 495,
+              "line": 496,
               "line_sha256": "9e44b911b2bcd7747e45f35b61f3a413961b57340028b994da3f5f493e1a8ce7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 504,
+              "line": 505,
               "line_sha256": "3bc8277d984f73da9fb3dd9dc354c97451e50beabfcc1e2f66e552fa2a3d3fab",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 509,
+              "line": 510,
               "line_sha256": "81adf86c1d97a1ec72e43e83142b3cd39255f28d6fd8ecd96fdcb80bd61b6387",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 511,
+              "line": 512,
               "line_sha256": "244fbe48c5b2b7355e879a364f7baedd7eabbf583d511dc770fae04e37046f0a",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 518,
+              "line": 519,
               "line_sha256": "6d073f9c95f8262386cd94c38161397a4a4909ad64d24246c36957a35528e201",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 521,
+              "line": 522,
               "line_sha256": "82fe9923b3a61d11e07b049552a66ffd26e15683b665ac3a4e05874eeea16549",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 568,
+              "line": 569,
               "line_sha256": "7483dd8e159fd8c45f5e1784c954f126fc3449c6a9bf49614d97342025a6ce75",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 601,
+              "line": 602,
               "line_sha256": "224f495dc23b7ea89a644b268a5f202e69770a71848e0b18e4d5f2dd69a10b9c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 605,
+              "line": 606,
               "line_sha256": "6c4f945e4a0ee07b1a4345db31bcaa701dbba15bb7b1392a7c20f03ed78bdb8d",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 608,
+              "line": 609,
               "line_sha256": "258f7fa4b2bf9467adbff0a44a2f380cc84a39736c9425750e848ac0cab09064",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 630,
+              "line": 631,
               "line_sha256": "dadce4d55cc6cb7ed33729c665ef8e7b273645da4caf077714826c891c04afda",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 640,
+              "line": 641,
               "line_sha256": "64abbfcd522a7105249a302e95b58c5921669b0e97a1578dff8a6061910c9ac8",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 650,
+              "line": 651,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 660,
+              "line": 661,
               "line_sha256": "ce305dbf63d50ed7d87ff3c962efe4a103784bb93e5e91936b338703d243f8c2",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 674,
+              "line": 675,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 701,
+              "line": 702,
               "line_sha256": "cea95a05d097b47d5819f63b28aaffe823f202a09a7a14b67fedb22c8ef61418",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 704,
+              "line": 705,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 715,
+              "line": 716,
               "line_sha256": "5e0e06cfca3ecd0a74b3a64d874f718cc0975e6ed25e4e9affe055fefc3f19c1",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 719,
+              "line": 720,
               "line_sha256": "af9f175fa8ee0ba50fe5b0c5c17d9d829ac9b91636dad1e50f090b4d7c5072ed",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 727,
+              "line": 728,
               "line_sha256": "5e0e06cfca3ecd0a74b3a64d874f718cc0975e6ed25e4e9affe055fefc3f19c1",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 793,
+              "line": 794,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 797,
+              "line": 798,
               "line_sha256": "08b11fb1458c2b19545562c2f1ae6a0f532e9edb1469f6e60f544d0b3effbd28",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 802,
+              "line": 803,
               "line_sha256": "5485927b8f4f95a7da45acb457070bc2fedcdc2243522cab811080a74a3284c6",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 815,
+              "line": 816,
               "line_sha256": "0d29460caaee4c42ea5d3a6f6b8be40465bbc1afe40e4cee90b1e1ef8b1fedc3",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 825,
+              "line": 826,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 828,
+              "line": 829,
               "line_sha256": "6761e94399ea0b47ad673d8f3bcf29f23a95aa96f2abbdb75070c519a946cdc7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 831,
+              "line": 832,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 841,
+              "line": 842,
               "line_sha256": "25d3c194f1f071666ad6de1a881dadb9c9c89fc419d782b8830f81d0052299e9",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 852,
+              "line": 853,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 855,
+              "line": 856,
               "line_sha256": "6761e94399ea0b47ad673d8f3bcf29f23a95aa96f2abbdb75070c519a946cdc7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 858,
+              "line": 859,
               "line_sha256": "fba004b7476fed7eace450046db5acb37568f1c12f02d3198d2f3a8998eb6f00",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 864,
+              "line": 865,
               "line_sha256": "25d3c194f1f071666ad6de1a881dadb9c9c89fc419d782b8830f81d0052299e9",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 880,
+              "line": 881,
               "line_sha256": "196a1729b74fe3696a2aada320f42361fbbd6b26dee8bbc45abf8fa41729e98d",
               "path": "tests/log-step-hook.sh"
             }
@@ -12346,12 +12346,12 @@
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 166,
+              "line": 167,
               "line_sha256": "33a092cb11363de4226f65ba0b04fc3fc8f4e2cb04e7038b0def888a1b4569ad",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 439,
+              "line": 440,
               "line_sha256": "37d0f28b2034daacc6428c7fe56133dc3befc85df13b0078fc90d85459ebb7bf",
               "path": "tests/log-step-hook.sh"
             }
@@ -12415,52 +12415,52 @@
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 373,
+              "line": 374,
               "line_sha256": "ccaa5ca0b3e4bf3cebb9b1de9109976009b9b25fbff38a5e2415e45c9ac8dcab",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 484,
+              "line": 485,
               "line_sha256": "6c9f5d7478a402d90599f4d749bba2d34493ffe49594103ef6856b4a2705c29c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 495,
+              "line": 496,
               "line_sha256": "9e44b911b2bcd7747e45f35b61f3a413961b57340028b994da3f5f493e1a8ce7",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 504,
+              "line": 505,
               "line_sha256": "3bc8277d984f73da9fb3dd9dc354c97451e50beabfcc1e2f66e552fa2a3d3fab",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 601,
+              "line": 602,
               "line_sha256": "224f495dc23b7ea89a644b268a5f202e69770a71848e0b18e4d5f2dd69a10b9c",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 737,
+              "line": 738,
               "line_sha256": "f046db049c4eb9e9b3d4e23c4d52b603740fb0da45f606ffdb3e7f553a1d2739",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 747,
+              "line": 748,
               "line_sha256": "1175bfdab0d1823ed1951c93a2852fd2728ea37dc683c6a6cb6f914ab4eed39f",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 756,
+              "line": 757,
               "line_sha256": "489663bfb3ef8a799cbadaa1f4cefa748157f5f533c89a95adf8cbef779a38c9",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 782,
+              "line": 783,
               "line_sha256": "9bf3eed1742dabe455abc928280606be646f937ce4aee9e68f3ee07f72754327",
               "path": "tests/log-step-hook.sh"
             },
             {
-              "line": 888,
+              "line": 889,
               "line_sha256": "d250ddac71ba744d3d227cdb0ef857fbe40fedebeba80c32ea8ea84d0fdcb138",
               "path": "tests/log-step-hook.sh"
             }
@@ -21787,7 +21787,7 @@
       "target": "result"
     },
     {
-      "after": "# <<< result helpers\n\n# >>> acceptance scheduler\n# Acceptance groups are registered with `acceptance_group <name> <expression>`, or with\n# `acceptance_literal_group` reading the group's sequential result text on stdin: exactly\n# the two lines `check \"<name>\" \\` and `  \"$(<expression>)\"`, the name free of quotes,\n# backslashes, `$` and backquotes; any other text exits 2 before any group runs. Groups\n# are run by `run_acceptance_groups`, which prints `check \"<name>\" \"$(<expression>)\"` for\n# each group in registration order, the expression reading stdin from /dev/null.\n# ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once: unset, the usable CPUs\n# up to 4 (the affinity reduced to the rounded-up cgroup v2 `cpu.max` quota, else 1); set,\n# a positive integer without leading zeros, clamped to 37, else the run exits 2 before its\n# first result. Focused flags exit earlier and never read it. With one job, or before bash\n# 5.1, which lacks `wait -n -p`, every group runs in this shell. With more, each group\n# runs in its own worker: a background subshell in its own process group, ignoring the\n# terminal's background read and write stops, whose stdout, stderr, result, status and\n# group log go to private files, replayed at the group's block once every earlier block is\n# printed; a worker that leaves no complete record reports `acceptance worker record\n# missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run beside others; any other\n# group runs alone. Workers start the groups named in ACCEPTANCE_FIRST_GROUPS first, in that\n# list's order, then the others in registration order; a listed name that is not registered,\n# or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds\n# its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new\n# sessions) and their descendants. Each worker's group is recorded with its leader's start\n# identity and owned only while that leader is absent or keeps the identity; processes are\n# read from /proc, else from `ps`. When a worker ends, its remaining processes are stopped\n# (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after\n# every owned process has ended. When waiting for the workers fails three times in a row,\n# the region stops every worker, starts no further group and reports each group without a\n# complete record as missing. INT or TERM stops every owned process the same way and exits\n# 130 or 143 without a summary.\nACCEPTANCE_JOBS=1\nif [ \"${ORCHESTRAIL_TEST_JOBS+set}\" = set ]; then\n  if ! [[ \"$ORCHESTRAIL_TEST_JOBS\" =~ ^[1-9][0-9]*$ ]]; then\n    printf 'ERROR: ORCHESTRAIL_TEST_JOBS must be a positive integer without leading zeros, not %q\\n' \\\n      \"$ORCHESTRAIL_TEST_JOBS\" >&2\n    exit 2\n  fi\n  if [ \"${#ORCHESTRAIL_TEST_JOBS}\" -gt 2 ] || [ \"$ORCHESTRAIL_TEST_JOBS\" -gt 37 ]; then\n    ACCEPTANCE_JOBS=37\n  else\n    ACCEPTANCE_JOBS=\"$ORCHESTRAIL_TEST_JOBS\"\n  fi\nelse\n  acceptance_cpus=\"$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null)\" ||\n    acceptance_cpus=\"$(getconf _NPROCESSORS_ONLN 2>/dev/null)\" || acceptance_cpus=1\n  if [[ \"$acceptance_cpus\" =~ ^[1-9][0-9]{0,5}$ ]]; then\n    # The cgroup v2 quota of this process's own cgroup, rounded up, bounds the affinity.\n    acceptance_cgroup=\n    acceptance_quota=\n    acceptance_period=\n    acceptance_extra=\n    if [ -r /proc/self/cgroup ]; then\n      while IFS= read -r acceptance_line; do\n        case \"$acceptance_line\" in\n          0::*) acceptance_cgroup=\"${acceptance_line#0::}\"; break ;;\n        esac\n      done < /proc/self/cgroup || :\n    fi\n    acceptance_cpu_max=\"/sys/fs/cgroup/${acceptance_cgroup#/}/cpu.max\"\n    if [ -n \"$acceptance_cgroup\" ] && [ -r \"$acceptance_cpu_max\" ]; then\n      read -r acceptance_quota acceptance_period acceptance_extra < \"$acceptance_cpu_max\" || :\n    fi\n    if [[ \"$acceptance_quota\" =~ ^[0-9]{1,18}$ && \"$acceptance_period\" =~ ^[0-9]{1,18}$ ]] &&\n      [ -z \"$acceptance_extra\" ] && [ $((10#$acceptance_quota)) -gt 0 ] &&\n      [ $((10#$acceptance_period)) -gt 0 ]; then\n      acceptance_quota=$(((10#$acceptance_quota + 10#$acceptance_period - 1) / 10#$acceptance_period))\n      [ \"$acceptance_quota\" -ge \"$acceptance_cpus\" ] || acceptance_cpus=\"$acceptance_quota\"\n    fi\n    ACCEPTANCE_JOBS=$((acceptance_cpus < 4 ? acceptance_cpus : 4))\n  fi\n  unset acceptance_cpus acceptance_cgroup acceptance_line acceptance_cpu_max acceptance_quota \\\n    acceptance_period acceptance_extra\nfi\n\nACCEPTANCE_NAMES=()\nACCEPTANCE_EXPRESSIONS=()\nACCEPTANCE_PARALLEL_GROUPS=()\nACCEPTANCE_FIRST_GROUPS=()\nACCEPTANCE_RUN_DIR=\nACCEPTANCE_EXCLUSIVE=0\ndeclare -A ACCEPTANCE_RUNNING=()\ndeclare -A ACCEPTANCE_GROUPS=()\n\nacceptance_group() {\n  ACCEPTANCE_NAMES+=(\"$1\")\n  ACCEPTANCE_EXPRESSIONS+=(\"$2\")\n}\n\nacceptance_literal_group() {\n  local head='^check \"([^\"\\\\$`]+)\" \\\\$' tail='^  \"\\$\\((.+)\\)\"$' name\n  local -a lines=()\n  mapfile -t lines\n  if [ \"${#lines[@]}\" -ne 2 ] || ! [[ \"${lines[0]}\" =~ $head ]]; then\n    printf 'ERROR: an acceptance group must be two literal result lines, not %q\\n' \"${lines[*]-}\" >&2\n    exit 2\n  fi\n  name=\"${BASH_REMATCH[1]}\"\n  if ! [[ \"${lines[1]}\" =~ $tail ]]; then\n    printf 'ERROR: acceptance group %s must end with one \"$(<expression>)\" line, not %q\\n' \\\n      \"$name\" \"${lines[1]}\" >&2\n    exit 2\n  fi\n  acceptance_group \"$name\" \"${BASH_REMATCH[1]}\"\n}\n\nacceptance_is_parallel() {\n  local name\n  for name in \"${ACCEPTANCE_PARALLEL_GROUPS[@]}\"; do\n    [ \"$name\" != \"$1\" ] || return 0\n  done\n  return 1\n}\n\n# Stop the processes owned by the workers with the given marker (a trailing slash matches\n# every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.\n# A group is `<group>`, owned without a leader check, or `<group>:<start identity>`, owned\n# only while its leader is absent or has that start identity. The process table comes from\n# /proc where it exists, else from `ps`; without either, one warning line is printed.\nacceptance_stop_owned() {\n  python3 -I - \"$@\" <<'PYACCEPTANCESTOP' || :\nimport os\nimport signal\nimport subprocess\nimport sys\nimport time\n\nPROC = \"/proc\"\nmarker = os.fsencode(\"ORCHESTRAIL_ACCEPTANCE_WORKER=\" + sys.argv[1])\nevery_worker = marker.endswith(b\"/\")\ngroups = {}\nfor value in sys.argv[2:]:\n    group, separator, identity = value.partition(\":\")\n    if group.isdigit():\n        groups[int(group)] = \" \".join(identity.split()) if separator else None\nGRACE_SECONDS = 2.0\nmarks = {}\n# A started stop completes; the validator handles INT and TERM once it returns.\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n\n\nclass Unavailable(Exception):\n    pass\n\n\ndef live(state):\n    return state not in (b\"Z\", b\"X\")\n\n\ndef proc_table():\n    table = {}\n    for entry in os.listdir(PROC):\n        if entry.isdigit():\n            try:\n                with open(f\"{PROC}/{entry}/stat\", \"rb\") as handle:\n                    fields = handle.read().rpartition(b\")\")[2].split()\n                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19].decode())\n            except (OSError, IndexError, ValueError):\n                pass\n    return table\n\n\ndef ps_lines(*options):\n    try:\n        completed = subprocess.run([\"ps\", *options], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)\n    except (OSError, subprocess.SubprocessError) as error:\n        raise Unavailable(f\"ps failed: {error}\") from None\n    if completed.returncode != 0:\n        detail = completed.stderr.decode(errors=\"replace\").strip().splitlines()[:1]\n        raise Unavailable(\": \".join([f\"ps exited with status {completed.returncode}\", *detail]))\n    return completed.stdout.splitlines()\n\n\ndef ps_table():\n    table = {}\n    for line in ps_lines(\"-A\", \"-o\", \"pid=,ppid=,pgid=,stat=,lstart=\"):\n        fields = line.split()\n        try:\n            table[int(fields[0])] = (fields[3][:1], int(fields[1]), int(fields[2]),\n                                     b\" \".join(fields[4:]).decode())\n        except (IndexError, ValueError):\n            pass\n    if not table:\n        raise Unavailable(\"ps listed no processes\")\n    return table\n\n\ndef process_table():\n    try:\n        return proc_table() if os.path.isdir(PROC) else ps_table()\n    except OSError as error:\n        raise Unavailable(str(error)) from None\n\n\ndef token_marked(listing):\n    listing = b\" \" + listing\n    return (b\" \" + marker) in listing if every_worker else (b\" \" + marker + b\" \") in listing + b\" \"\n\n\ndef environment_marks(pids):\n    \"\"\"Return the given processes whose environment holds the marker.\"\"\"\n    if os.path.isdir(PROC):\n        found = set()\n        for pid in pids:\n            try:\n                with open(f\"{PROC}/{pid}/environ\", \"rb\") as handle:\n                    items = handle.read().split(b\"\\0\")\n            except OSError:\n                items = []\n            if any(item == marker or (every_worker and item.startswith(marker)) for item in items):\n                found.add(pid)\n        return found\n    try:\n        lines = ps_lines(\"-E\", \"-ww\", \"-A\", \"-o\", \"pid=,command=\")\n    except Unavailable:\n        return set()\n    found = set()\n    for line in lines:\n        head, _, listing = line.strip().partition(b\" \")\n        if head.isdigit() and int(head) in pids and token_marked(listing):\n            found.add(int(head))\n    return found\n\n\ndef owned(table):\n    protected, pid = set(), os.getpid()\n    while pid in table and pid not in protected:\n        protected.add(pid)\n        pid = table[pid][1]\n    protected.update(child for child, entry in table.items() if entry[1] == os.getpid())\n    recorded = {group for group, identity in groups.items()\n                if identity is None or group not in table or table[group][3] == identity}\n    candidates = {pid for pid, (state, _, _, _) in table.items() if pid not in protected and live(state)}\n    unread = {pid for pid in candidates if table[pid][2] not in recorded and (pid, table[pid][3]) not in marks}\n    if unread:\n        marked = environment_marks(unread)\n        marks.update(((pid, table[pid][3]), pid in marked) for pid in unread)\n    found = {pid for pid in candidates if table[pid][2] in recorded or marks[pid, table[pid][3]]}\n    children = {}\n    for pid, (_, parent, _, _) in table.items():\n        children.setdefault(parent, []).append(pid)\n    pending = list(found)\n    while pending:\n        for child in children.get(pending.pop(), ()):\n            if child not in found and child not in protected and live(table[child][0]):\n                found.add(child)\n                pending.append(child)\n    return found\n\n\nbegan, terminated = time.monotonic(), set()\nwhile True:\n    try:\n        table = process_table()\n    except Unavailable as error:\n        reason = \" \".join(str(error).split()) or \"no process table\"\n        print(f\"WARNING: acceptance cleanup unavailable: {reason}\", file=sys.stderr)\n        sys.exit(1)\n    alive = owned(table)\n    if not alive:\n        break\n    elapsed = time.monotonic() - began\n    number = signal.SIGTERM if elapsed < GRACE_SECONDS else signal.SIGKILL\n    for pid in alive:\n        if number == signal.SIGKILL or (pid, table[pid][3]) not in terminated:\n            try:\n                os.kill(pid, number)\n            except OSError:\n                pass\n            terminated.add((pid, table[pid][3]))\n    if elapsed > GRACE_SECONDS + 5:\n        sys.exit(1)\n    time.sleep(0.02)\nPYACCEPTANCESTOP\n}\n\nacceptance_interrupt() {\n  trap '' INT TERM\n  local pid\n  local -a groups=(\"${ACCEPTANCE_GROUPS[@]}\")\n  if [ -n \"$ACCEPTANCE_RUN_DIR\" ]; then\n    # A worker interrupted before its record keeps its group without a leader check.\n    for pid in \"${!ACCEPTANCE_RUNNING[@]}\"; do\n      [ -n \"${ACCEPTANCE_GROUPS[$pid]+set}\" ] || groups+=(\"$pid\")\n    done\n    acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/\" \"${groups[@]}\"\n    rm -rf -- \"$ACCEPTANCE_RUN_DIR\"\n  fi\n  exit \"$1\"\n}\n\n# Record the process group of worker $1 with its leader's start identity: the starttime in\n# /proc where /proc exists, else the `ps` lstart with single spaces. A worker whose identity\n# cannot be read is not recorded; its environment marker still owns its processes.\nacceptance_record_group() {\n  local identity= stat= IFS=' '\n  local -a fields=()\n  if [ -d /proc ]; then\n    { read -r stat < \"/proc/$1/stat\"; } 2>/dev/null || :\n    read -r -a fields <<< \"${stat##*)}\" || :\n    identity=\"${fields[19]-}\"\n  else\n    identity=\"$(ps -o lstart= -p \"$1\" 2>/dev/null)\" || identity=\n    read -r -a fields <<< \"$identity\" || :\n    identity=\"${fields[*]-}\"\n  fi\n  if [ -n \"$identity\" ]; then\n    ACCEPTANCE_GROUPS[$1]=\"$1:$identity\"\n  fi\n}\n\n# Start the worker of group $1 in its own process group with private output files.\nacceptance_start_worker() {\n  local index=\"$1\" base=\"$ACCEPTANCE_RUN_DIR/$1\"\n  set -m\n  (\n    trap '' TTIN TTOU\n    export ORCHESTRAIL_ACCEPTANCE_WORKER=\"$base\"\n    ACCEPTANCE_GROUP_LOG=/dev/null\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || ACCEPTANCE_GROUP_LOG=\"$base.log\"\n    started=0\n    finished=0\n    ! read_result_uptime_ms || started=\"$RESULT_UPTIME_MS\"\n    result=\"$(eval \"${ACCEPTANCE_EXPRESSIONS[index]}\")\" || :\n    ! read_result_uptime_ms || finished=\"$RESULT_UPTIME_MS\"\n    printf '%s' \"$result\" > \"$base.result\"\n    printf '%s\\n' \"$((finished > started ? finished - started : 0))\" > \"$base.status.tmp\"\n    mv -f -- \"$base.status.tmp\" \"$base.status\"\n  ) > \"$base.stdout\" 2> \"$base.stderr\" < /dev/null &\n  ACCEPTANCE_RUNNING[$!]=\"$index\"\n  set +m\n  acceptance_record_group \"$!\"\n}\n\n# Print the block of group $1 from its worker's private files.\nacceptance_replay() {\n  local index=\"$1\" base=\"$ACCEPTANCE_RUN_DIR/$1\" duration result\n  cat -- \"$base.stdout\" 2>/dev/null || :\n  cat -- \"$base.stderr\" >&2 2>/dev/null || :\n  if [ -f \"$base.status\" ] && [ -f \"$base.result\" ] && read -r duration < \"$base.status\" &&\n    [[ \"$duration\" =~ ^[0-9]+$ ]]; then\n    result=\n    IFS= read -r -d '' result < \"$base.result\" || :\n    if [ -n \"$ACCEPTANCE_GROUP_DIR\" ] && [ -e \"$base.log\" ]; then\n      mv -f -- \"$base.log\" \"$ACCEPTANCE_GROUP_LOG\" 2>/dev/null || :\n    fi\n    if [ \"$RESULT_TIMINGS\" = 1 ] && read_result_uptime_ms; then\n      RESULT_UPTIME_MS=$((RESULT_UPTIME_MS - duration))\n    fi\n    check \"${ACCEPTANCE_NAMES[index]}\" \"$result\"\n  else\n    check \"${ACCEPTANCE_NAMES[index]}\" 'acceptance worker record missing'\n  fi\n}\n\n# Whether group $1 may start now: a parallel group while fewer than the jobs run and no\n# other group runs alone, any other group only when nothing runs.\nacceptance_admissible() {\n  local running=\"${#ACCEPTANCE_RUNNING[@]}\"\n  if [ \"$ACCEPTANCE_EXCLUSIVE\" = 1 ]; then\n    return 1\n  fi\n  if acceptance_is_parallel \"${ACCEPTANCE_NAMES[$1]}\"; then\n    [ \"$running\" -lt \"$ACCEPTANCE_JOBS\" ]\n  else\n    [ \"$running\" -eq 0 ]\n  fi\n}\n\nacceptance_run_workers() {\n  local count=\"${#ACCEPTANCE_NAMES[@]}\" next=0 printed=0 failures=0 pid index status\n  local name\n  local -a ended=() order=()\n  local -A finished=() first=()\n  # Start order: the groups named in ACCEPTANCE_FIRST_GROUPS in that order, then the others\n  # in registration order. Blocks are still printed in registration order.\n  for name in \"${ACCEPTANCE_FIRST_GROUPS[@]}\"; do\n    for ((index = 0; index < count; index++)); do\n      if [ \"${ACCEPTANCE_NAMES[index]}\" = \"$name\" ]; then\n        order+=(\"$index\")\n        first[$index]=1\n      fi\n    done\n  done\n  for ((index = 0; index < count; index++)); do\n    [ -n \"${first[$index]+set}\" ] || order+=(\"$index\")\n  done\n  ACCEPTANCE_RUNNING=()\n  ACCEPTANCE_GROUPS=()\n  ACCEPTANCE_EXCLUSIVE=0\n  ACCEPTANCE_RUN_DIR=\"$(mktemp -d \"${TMPDIR:-/tmp}/validator-acceptance.XXXXXX\" 2>/dev/null)\" ||\n    ACCEPTANCE_RUN_DIR=\n  if [ -z \"$ACCEPTANCE_RUN_DIR\" ]; then\n    for ((index = 0; index < count; index++)); do\n      check \"${ACCEPTANCE_NAMES[index]}\" 'acceptance worker record missing'\n    done\n    return 0\n  fi\n  trap 'acceptance_interrupt 130' INT\n  trap 'acceptance_interrupt 143' TERM\n  while [ \"$printed\" -lt \"$count\" ]; do\n    while [ \"$next\" -lt \"$count\" ] && acceptance_admissible \"${order[next]}\"; do\n      acceptance_is_parallel \"${ACCEPTANCE_NAMES[${order[next]}]}\" || ACCEPTANCE_EXCLUSIVE=1\n      acceptance_start_worker \"${order[next]}\"\n      next=$((next + 1))\n    done\n    while [ \"$printed\" -lt \"$count\" ] && [ -n \"${finished[$printed]+set}\" ]; do\n      acceptance_replay \"$printed\"\n      printed=$((printed + 1))\n    done\n    [ \"${#ACCEPTANCE_RUNNING[@]}\" -gt 0 ] || continue\n    pid=\n    status=0\n    wait -n -p pid || status=$?\n    if [ -z \"$pid\" ] && [ \"$status\" -eq 127 ]; then\n      # No job is left to wait for: every recorded worker has ended.\n      ended=(\"${!ACCEPTANCE_RUNNING[@]}\")\n    elif [ -n \"$pid\" ] && [ -n \"${ACCEPTANCE_RUNNING[$pid]+set}\" ]; then\n      ended=(\"$pid\")\n    elif [ -n \"$pid\" ]; then\n      failures=0\n      continue\n    else\n      failures=$((failures + 1))\n      [ \"$failures\" -ge 3 ] || continue\n      # Waiting keeps failing: stop every worker and start no further group.\n      printf 'ERROR: acceptance workers cannot be awaited (wait status %s); stopping them\\n' \\\n        \"$status\" >&2\n      ended=(\"${!ACCEPTANCE_RUNNING[@]}\")\n      for ((index = next; index < count; index++)); do\n        finished[${order[index]}]=1\n      done\n      next=\"$count\"\n    fi\n    failures=0\n    for pid in \"${ended[@]}\"; do\n      index=\"${ACCEPTANCE_RUNNING[$pid]}\"\n      unset 'ACCEPTANCE_RUNNING[$pid]'\n      acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/$index\" \"${ACCEPTANCE_GROUPS[$pid]-$pid}\"\n      acceptance_is_parallel \"${ACCEPTANCE_NAMES[index]}\" || ACCEPTANCE_EXCLUSIVE=0\n      finished[$index]=1\n    done\n  done\n  acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/\" \"${ACCEPTANCE_GROUPS[@]}\"\n  trap - INT TERM\n  rm -rf -- \"$ACCEPTANCE_RUN_DIR\"\n  ACCEPTANCE_RUN_DIR=\n}\n\n# Exit 2 unless every name in ACCEPTANCE_FIRST_GROUPS is a registered group listed once.\nacceptance_check_first_groups() {\n  local name registered index\n  local -A listed=()\n  for name in \"${ACCEPTANCE_FIRST_GROUPS[@]}\"; do\n    registered=0\n    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do\n      [ \"${ACCEPTANCE_NAMES[index]}\" != \"$name\" ] || registered=1\n    done\n    if [ \"$registered\" = 0 ] || [ -n \"${listed[$name]+set}\" ]; then\n      printf 'ERROR: ACCEPTANCE_FIRST_GROUPS must name each registered acceptance group at most once, not %q\\n' \\\n        \"$name\" >&2\n      exit 2\n    fi\n    listed[$name]=1\n  done\n}\n\nrun_acceptance_groups() {\n  local index\n  acceptance_check_first_groups\n  if [ \"$ACCEPTANCE_JOBS\" -gt 1 ] && [ \"${#ACCEPTANCE_NAMES[@]}\" -gt 0 ] &&\n    { [ \"${BASH_VERSINFO[0]}\" -gt 5 ] ||\n      { [ \"${BASH_VERSINFO[0]}\" -eq 5 ] && [ \"${BASH_VERSINFO[1]}\" -ge 1 ]; }; }; then\n    acceptance_run_workers\n  else\n    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do\n      check \"${ACCEPTANCE_NAMES[index]}\" \"$(eval \"${ACCEPTANCE_EXPRESSIONS[index]}\" < /dev/null)\"\n    done\n  fi\n  ACCEPTANCE_NAMES=()\n  ACCEPTANCE_EXPRESSIONS=()\n}\n# <<< acceptance scheduler\n",
+      "after": "# <<< result helpers\n\n# >>> acceptance scheduler\n# Acceptance groups are registered with `acceptance_group <name> <expression>`, or with\n# `acceptance_literal_group` reading the group's sequential result text on stdin: exactly\n# the two lines `check \"<name>\" \\` and `  \"$(<expression>)\"`, the name free of quotes,\n# backslashes, `$` and backquotes; any other text exits 2 before any group runs. Groups\n# are run by `run_acceptance_groups`, which prints `check \"<name>\" \"$(<expression>)\"` for\n# each group in registration order, the expression reading stdin from /dev/null.\n# ORCHESTRAIL_TEST_JOBS sets the number of groups that run at once: unset, the usable CPUs\n# up to 4 (the affinity reduced to the rounded-up cgroup v2 `cpu.max` quota, else 1); set,\n# a positive integer without leading zeros, clamped to 37, else the run exits 2 before its\n# first result. Focused flags exit earlier and never read it. With one job, or before bash\n# 5.1, which lacks `wait -n -p`, every group runs in this shell. With more, each group\n# runs in its own worker: a background subshell in its own process group, ignoring the\n# terminal's background read and write stops, whose stdout, stderr, result, status and\n# group log go to private files, replayed at the group's block once every earlier block is\n# printed; a worker that leaves no complete record reports `acceptance worker record\n# missing`. Only groups named in ACCEPTANCE_PARALLEL_GROUPS run beside others; any other\n# group runs alone. Workers start the groups named in ACCEPTANCE_FIRST_GROUPS first, in that\n# list's order, then the others in registration order; a listed name that is not registered,\n# or is listed twice, exits 2 before any group runs, whatever the job count. A worker owns its process group, every process whose environment holds\n# its ORCHESTRAIL_ACCEPTANCE_WORKER entry (which reaches descendants that start new\n# sessions) and their descendants. Each worker's group is recorded with its leader's start\n# identity and owned only while that leader is absent or keeps the identity; processes are\n# read from /proc, else from `ps`. When a worker ends, its remaining processes are stopped\n# (TERM, then KILL after 2 s) before its slot is reused, and the region returns only after\n# every owned process has ended. When waiting for the workers fails three times in a row,\n# the region stops every worker, starts no further group and reports each group without a\n# complete record as missing. INT or TERM stops every owned process the same way and exits\n# 130 or 143 without a summary.\nACCEPTANCE_JOBS=1\nif [ \"${ORCHESTRAIL_TEST_JOBS+set}\" = set ]; then\n  if ! [[ \"$ORCHESTRAIL_TEST_JOBS\" =~ ^[1-9][0-9]*$ ]]; then\n    printf 'ERROR: ORCHESTRAIL_TEST_JOBS must be a positive integer without leading zeros, not %q\\n' \\\n      \"$ORCHESTRAIL_TEST_JOBS\" >&2\n    exit 2\n  fi\n  if [ \"${#ORCHESTRAIL_TEST_JOBS}\" -gt 2 ] || [ \"$ORCHESTRAIL_TEST_JOBS\" -gt 37 ]; then\n    ACCEPTANCE_JOBS=37\n  else\n    ACCEPTANCE_JOBS=\"$ORCHESTRAIL_TEST_JOBS\"\n  fi\nelse\n  acceptance_cpus=\"$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null)\" ||\n    acceptance_cpus=\"$(getconf _NPROCESSORS_ONLN 2>/dev/null)\" || acceptance_cpus=1\n  if [[ \"$acceptance_cpus\" =~ ^[1-9][0-9]{0,5}$ ]]; then\n    # The cgroup v2 quota of this process's own cgroup, rounded up, bounds the affinity.\n    acceptance_cgroup=\n    acceptance_quota=\n    acceptance_period=\n    acceptance_extra=\n    if [ -r /proc/self/cgroup ]; then\n      while IFS= read -r acceptance_line; do\n        case \"$acceptance_line\" in\n          0::*) acceptance_cgroup=\"${acceptance_line#0::}\"; break ;;\n        esac\n      done < /proc/self/cgroup || :\n    fi\n    acceptance_cpu_max=\"/sys/fs/cgroup/${acceptance_cgroup#/}/cpu.max\"\n    if [ -n \"$acceptance_cgroup\" ] && [ -r \"$acceptance_cpu_max\" ]; then\n      read -r acceptance_quota acceptance_period acceptance_extra < \"$acceptance_cpu_max\" || :\n    fi\n    if [[ \"$acceptance_quota\" =~ ^[0-9]{1,18}$ && \"$acceptance_period\" =~ ^[0-9]{1,18}$ ]] &&\n      [ -z \"$acceptance_extra\" ] && [ $((10#$acceptance_quota)) -gt 0 ] &&\n      [ $((10#$acceptance_period)) -gt 0 ]; then\n      acceptance_quota=$(((10#$acceptance_quota + 10#$acceptance_period - 1) / 10#$acceptance_period))\n      [ \"$acceptance_quota\" -ge \"$acceptance_cpus\" ] || acceptance_cpus=\"$acceptance_quota\"\n    fi\n    ACCEPTANCE_JOBS=$((acceptance_cpus < 4 ? acceptance_cpus : 4))\n  fi\n  unset acceptance_cpus acceptance_cgroup acceptance_line acceptance_cpu_max acceptance_quota \\\n    acceptance_period acceptance_extra\nfi\n\nACCEPTANCE_NAMES=()\nACCEPTANCE_EXPRESSIONS=()\nACCEPTANCE_PARALLEL_GROUPS=()\nACCEPTANCE_FIRST_GROUPS=()\nACCEPTANCE_RUN_DIR=\nACCEPTANCE_EXCLUSIVE=0\ndeclare -A ACCEPTANCE_RUNNING=()\ndeclare -A ACCEPTANCE_GROUPS=()\n\nacceptance_group() {\n  ACCEPTANCE_NAMES+=(\"$1\")\n  ACCEPTANCE_EXPRESSIONS+=(\"$2\")\n}\n\nacceptance_literal_group() {\n  local head='^check \"([^\"\\\\$`]+)\" \\\\$' tail='^  \"\\$\\((.+)\\)\"$' name\n  local -a lines=()\n  mapfile -t lines\n  if [ \"${#lines[@]}\" -ne 2 ] || ! [[ \"${lines[0]}\" =~ $head ]]; then\n    printf 'ERROR: an acceptance group must be two literal result lines, not %q\\n' \"${lines[*]-}\" >&2\n    exit 2\n  fi\n  name=\"${BASH_REMATCH[1]}\"\n  if ! [[ \"${lines[1]}\" =~ $tail ]]; then\n    printf 'ERROR: acceptance group %s must end with one \"$(<expression>)\" line, not %q\\n' \\\n      \"$name\" \"${lines[1]}\" >&2\n    exit 2\n  fi\n  acceptance_group \"$name\" \"${BASH_REMATCH[1]}\"\n}\n\nacceptance_is_parallel() {\n  local name\n  for name in \"${ACCEPTANCE_PARALLEL_GROUPS[@]}\"; do\n    [ \"$name\" != \"$1\" ] || return 0\n  done\n  return 1\n}\n\n# Stop the processes owned by the workers with the given marker (a trailing slash matches\n# every worker of this run) and process groups: TERM, then KILL after 2 s, until all ended.\n# A group is `<group>`, owned without a leader check, or `<group>:<start identity>`, owned\n# only while its leader is absent or has that start identity. The process table comes from\n# /proc where it exists, else from `ps`; without either, one warning line is printed.\nacceptance_stop_owned() {\n  python3 -I - \"$@\" <<'PYACCEPTANCESTOP' || :\nimport os\nimport signal\nimport subprocess\nimport sys\nimport time\n\nPROC = \"/proc\"\nmarker = os.fsencode(\"ORCHESTRAIL_ACCEPTANCE_WORKER=\" + sys.argv[1])\nevery_worker = marker.endswith(b\"/\")\ngroups = {}\nfor value in sys.argv[2:]:\n    group, separator, identity = value.partition(\":\")\n    if group.isdigit():\n        groups[int(group)] = \" \".join(identity.split()) if separator else None\nGRACE_SECONDS = 2.0\nmarks = {}\n# A started stop completes; the validator handles INT and TERM once it returns.\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n\n\nclass Unavailable(Exception):\n    pass\n\n\ndef live(state):\n    return state not in (b\"Z\", b\"X\")\n\n\ndef proc_table():\n    table = {}\n    for entry in os.listdir(PROC):\n        if entry.isdigit():\n            try:\n                with open(f\"{PROC}/{entry}/stat\", \"rb\") as handle:\n                    fields = handle.read().rpartition(b\")\")[2].split()\n                table[int(entry)] = (fields[0], int(fields[1]), int(fields[2]), fields[19].decode())\n            except (OSError, IndexError, ValueError):\n                pass\n    return table\n\n\ndef ps_lines(*options):\n    try:\n        completed = subprocess.run([\"ps\", *options], stdin=subprocess.DEVNULL, capture_output=True,\n                                   env=dict(os.environ, LC_ALL=\"C\"), timeout=30)\n    except (OSError, subprocess.SubprocessError) as error:\n        raise Unavailable(f\"ps failed: {error}\") from None\n    if completed.returncode != 0:\n        detail = completed.stderr.decode(errors=\"replace\").strip().splitlines()[:1]\n        raise Unavailable(\": \".join([f\"ps exited with status {completed.returncode}\", *detail]))\n    return completed.stdout.splitlines()\n\n\ndef ps_table():\n    table = {}\n    for line in ps_lines(\"-A\", \"-o\", \"pid=,ppid=,pgid=,stat=,lstart=\"):\n        fields = line.split()\n        try:\n            table[int(fields[0])] = (fields[3][:1], int(fields[1]), int(fields[2]),\n                                     b\" \".join(fields[4:]).decode())\n        except (IndexError, ValueError):\n            pass\n    if not table:\n        raise Unavailable(\"ps listed no processes\")\n    return table\n\n\ndef process_table():\n    try:\n        return proc_table() if os.path.isdir(PROC) else ps_table()\n    except OSError as error:\n        raise Unavailable(str(error)) from None\n\n\ndef token_marked(listing):\n    listing = b\" \" + listing\n    return (b\" \" + marker) in listing if every_worker else (b\" \" + marker + b\" \") in listing + b\" \"\n\n\ndef environment_marks(pids):\n    \"\"\"Return the given processes whose environment holds the marker.\"\"\"\n    if os.path.isdir(PROC):\n        found = set()\n        for pid in pids:\n            try:\n                with open(f\"{PROC}/{pid}/environ\", \"rb\") as handle:\n                    items = handle.read().split(b\"\\0\")\n            except OSError:\n                items = []\n            if any(item == marker or (every_worker and item.startswith(marker)) for item in items):\n                found.add(pid)\n        return found\n    try:\n        lines = ps_lines(\"-E\", \"-ww\", \"-A\", \"-o\", \"pid=,command=\")\n    except Unavailable:\n        return set()\n    found = set()\n    for line in lines:\n        head, _, listing = line.strip().partition(b\" \")\n        if head.isdigit() and int(head) in pids and token_marked(listing):\n            found.add(int(head))\n    return found\n\n\ndef owned(table):\n    protected, pid = set(), os.getpid()\n    while pid in table and pid not in protected:\n        protected.add(pid)\n        pid = table[pid][1]\n    protected.update(child for child, entry in table.items() if entry[1] == os.getpid())\n    recorded = {group for group, identity in groups.items()\n                if identity is None or group not in table or table[group][3] == identity}\n    candidates = {pid for pid, (state, _, _, _) in table.items() if pid not in protected and live(state)}\n    unread = {pid for pid in candidates if table[pid][2] not in recorded and (pid, table[pid][3]) not in marks}\n    if unread:\n        marked = environment_marks(unread)\n        marks.update(((pid, table[pid][3]), pid in marked) for pid in unread)\n    found = {pid for pid in candidates if table[pid][2] in recorded or marks[pid, table[pid][3]]}\n    children = {}\n    for pid, (_, parent, _, _) in table.items():\n        children.setdefault(parent, []).append(pid)\n    pending = list(found)\n    while pending:\n        for child in children.get(pending.pop(), ()):\n            if child not in found and child not in protected and live(table[child][0]):\n                found.add(child)\n                pending.append(child)\n    return found\n\n\nbegan, terminated = time.monotonic(), set()\nwhile True:\n    try:\n        table = process_table()\n    except Unavailable as error:\n        reason = \" \".join(str(error).split()) or \"no process table\"\n        print(f\"WARNING: acceptance cleanup unavailable: {reason}\", file=sys.stderr)\n        sys.exit(1)\n    alive = owned(table)\n    if not alive:\n        break\n    elapsed = time.monotonic() - began\n    number = signal.SIGTERM if elapsed < GRACE_SECONDS else signal.SIGKILL\n    for pid in alive:\n        if number == signal.SIGKILL or (pid, table[pid][3]) not in terminated:\n            try:\n                os.kill(pid, number)\n            except OSError:\n                pass\n            terminated.add((pid, table[pid][3]))\n    if elapsed > GRACE_SECONDS + 5:\n        sys.exit(1)\n    time.sleep(0.02)\nPYACCEPTANCESTOP\n}\n\nacceptance_interrupt() {\n  trap '' INT TERM\n  local pid\n  local -a groups=(\"${ACCEPTANCE_GROUPS[@]}\")\n  if [ -n \"$ACCEPTANCE_RUN_DIR\" ]; then\n    # A worker interrupted before its record keeps its group without a leader check.\n    for pid in \"${!ACCEPTANCE_RUNNING[@]}\"; do\n      [ -n \"${ACCEPTANCE_GROUPS[$pid]+set}\" ] || groups+=(\"$pid\")\n    done\n    acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/\" \"${groups[@]}\"\n    rm -rf -- \"$ACCEPTANCE_RUN_DIR\"\n  fi\n  exit \"$1\"\n}\n\n# Record the process group of worker $1 with its leader's start identity: the starttime in\n# /proc where /proc exists, else the `ps` lstart with single spaces. A worker whose identity\n# cannot be read is not recorded; its environment marker still owns its processes.\nacceptance_record_group() {\n  local identity= stat= IFS=' '\n  local -a fields=()\n  if [ -d /proc ]; then\n    { read -r stat < \"/proc/$1/stat\"; } 2>/dev/null || :\n    read -r -a fields <<< \"${stat##*)}\" || :\n    identity=\"${fields[19]-}\"\n  else\n    identity=\"$(LC_ALL=C ps -o lstart= -p \"$1\" 2>/dev/null)\" || identity=\n    read -r -a fields <<< \"$identity\" || :\n    identity=\"${fields[*]-}\"\n  fi\n  if [ -n \"$identity\" ]; then\n    ACCEPTANCE_GROUPS[$1]=\"$1:$identity\"\n  fi\n}\n\n# Start the worker of group $1 in its own process group with private output files.\nacceptance_start_worker() {\n  local index=\"$1\" base=\"$ACCEPTANCE_RUN_DIR/$1\"\n  set -m\n  (\n    trap '' TTIN TTOU\n    export ORCHESTRAIL_ACCEPTANCE_WORKER=\"$base\"\n    ACCEPTANCE_GROUP_LOG=/dev/null\n    [ -z \"$ACCEPTANCE_GROUP_DIR\" ] || ACCEPTANCE_GROUP_LOG=\"$base.log\"\n    started=0\n    finished=0\n    ! read_result_uptime_ms || started=\"$RESULT_UPTIME_MS\"\n    result=\"$(eval \"${ACCEPTANCE_EXPRESSIONS[index]}\")\" || :\n    ! read_result_uptime_ms || finished=\"$RESULT_UPTIME_MS\"\n    printf '%s' \"$result\" > \"$base.result\"\n    printf '%s\\n' \"$((finished > started ? finished - started : 0))\" > \"$base.status.tmp\"\n    mv -f -- \"$base.status.tmp\" \"$base.status\"\n  ) > \"$base.stdout\" 2> \"$base.stderr\" < /dev/null &\n  ACCEPTANCE_RUNNING[$!]=\"$index\"\n  set +m\n  acceptance_record_group \"$!\"\n}\n\n# Print the block of group $1 from its worker's private files.\nacceptance_replay() {\n  local index=\"$1\" base=\"$ACCEPTANCE_RUN_DIR/$1\" duration result\n  cat -- \"$base.stdout\" 2>/dev/null || :\n  cat -- \"$base.stderr\" >&2 2>/dev/null || :\n  if [ -f \"$base.status\" ] && [ -f \"$base.result\" ] && read -r duration < \"$base.status\" &&\n    [[ \"$duration\" =~ ^[0-9]+$ ]]; then\n    result=\n    IFS= read -r -d '' result < \"$base.result\" || :\n    if [ -n \"$ACCEPTANCE_GROUP_DIR\" ] && [ -e \"$base.log\" ]; then\n      mv -f -- \"$base.log\" \"$ACCEPTANCE_GROUP_LOG\" 2>/dev/null || :\n    fi\n    if [ \"$RESULT_TIMINGS\" = 1 ] && read_result_uptime_ms; then\n      RESULT_UPTIME_MS=$((RESULT_UPTIME_MS - duration))\n    fi\n    check \"${ACCEPTANCE_NAMES[index]}\" \"$result\"\n  else\n    check \"${ACCEPTANCE_NAMES[index]}\" 'acceptance worker record missing'\n  fi\n}\n\n# Whether group $1 may start now: a parallel group while fewer than the jobs run and no\n# other group runs alone, any other group only when nothing runs.\nacceptance_admissible() {\n  local running=\"${#ACCEPTANCE_RUNNING[@]}\"\n  if [ \"$ACCEPTANCE_EXCLUSIVE\" = 1 ]; then\n    return 1\n  fi\n  if acceptance_is_parallel \"${ACCEPTANCE_NAMES[$1]}\"; then\n    [ \"$running\" -lt \"$ACCEPTANCE_JOBS\" ]\n  else\n    [ \"$running\" -eq 0 ]\n  fi\n}\n\nacceptance_run_workers() {\n  local count=\"${#ACCEPTANCE_NAMES[@]}\" next=0 printed=0 failures=0 pid index status\n  local name\n  local -a ended=() order=()\n  local -A finished=() first=()\n  # Start order: the groups named in ACCEPTANCE_FIRST_GROUPS in that order, then the others\n  # in registration order. Blocks are still printed in registration order.\n  for name in \"${ACCEPTANCE_FIRST_GROUPS[@]}\"; do\n    for ((index = 0; index < count; index++)); do\n      if [ \"${ACCEPTANCE_NAMES[index]}\" = \"$name\" ]; then\n        order+=(\"$index\")\n        first[$index]=1\n      fi\n    done\n  done\n  for ((index = 0; index < count; index++)); do\n    [ -n \"${first[$index]+set}\" ] || order+=(\"$index\")\n  done\n  ACCEPTANCE_RUNNING=()\n  ACCEPTANCE_GROUPS=()\n  ACCEPTANCE_EXCLUSIVE=0\n  ACCEPTANCE_RUN_DIR=\"$(mktemp -d \"${TMPDIR:-/tmp}/validator-acceptance.XXXXXX\" 2>/dev/null)\" ||\n    ACCEPTANCE_RUN_DIR=\n  if [ -z \"$ACCEPTANCE_RUN_DIR\" ]; then\n    for ((index = 0; index < count; index++)); do\n      check \"${ACCEPTANCE_NAMES[index]}\" 'acceptance worker record missing'\n    done\n    return 0\n  fi\n  trap 'acceptance_interrupt 130' INT\n  trap 'acceptance_interrupt 143' TERM\n  while [ \"$printed\" -lt \"$count\" ]; do\n    while [ \"$next\" -lt \"$count\" ] && acceptance_admissible \"${order[next]}\"; do\n      acceptance_is_parallel \"${ACCEPTANCE_NAMES[${order[next]}]}\" || ACCEPTANCE_EXCLUSIVE=1\n      acceptance_start_worker \"${order[next]}\"\n      next=$((next + 1))\n    done\n    while [ \"$printed\" -lt \"$count\" ] && [ -n \"${finished[$printed]+set}\" ]; do\n      acceptance_replay \"$printed\"\n      printed=$((printed + 1))\n    done\n    [ \"${#ACCEPTANCE_RUNNING[@]}\" -gt 0 ] || continue\n    pid=\n    status=0\n    wait -n -p pid || status=$?\n    if [ -z \"$pid\" ] && [ \"$status\" -eq 127 ]; then\n      # No job is left to wait for: every recorded worker has ended.\n      ended=(\"${!ACCEPTANCE_RUNNING[@]}\")\n    elif [ -n \"$pid\" ] && [ -n \"${ACCEPTANCE_RUNNING[$pid]+set}\" ]; then\n      ended=(\"$pid\")\n    elif [ -n \"$pid\" ]; then\n      failures=0\n      continue\n    else\n      failures=$((failures + 1))\n      [ \"$failures\" -ge 3 ] || continue\n      # Waiting keeps failing: stop every worker and start no further group.\n      printf 'ERROR: acceptance workers cannot be awaited (wait status %s); stopping them\\n' \\\n        \"$status\" >&2\n      ended=(\"${!ACCEPTANCE_RUNNING[@]}\")\n      for ((index = next; index < count; index++)); do\n        finished[${order[index]}]=1\n      done\n      next=\"$count\"\n    fi\n    failures=0\n    for pid in \"${ended[@]}\"; do\n      index=\"${ACCEPTANCE_RUNNING[$pid]}\"\n      unset 'ACCEPTANCE_RUNNING[$pid]'\n      # After wait, an unrecorded process group may already belong to another job.\n      acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/$index\" ${ACCEPTANCE_GROUPS[$pid]+\"${ACCEPTANCE_GROUPS[$pid]}\"}\n      acceptance_is_parallel \"${ACCEPTANCE_NAMES[index]}\" || ACCEPTANCE_EXCLUSIVE=0\n      finished[$index]=1\n    done\n  done\n  acceptance_stop_owned \"$ACCEPTANCE_RUN_DIR/\" \"${ACCEPTANCE_GROUPS[@]}\"\n  trap - INT TERM\n  rm -rf -- \"$ACCEPTANCE_RUN_DIR\"\n  ACCEPTANCE_RUN_DIR=\n}\n\n# Exit 2 unless every name in ACCEPTANCE_FIRST_GROUPS is a registered group listed once.\nacceptance_check_first_groups() {\n  local name registered index\n  local -A listed=()\n  for name in \"${ACCEPTANCE_FIRST_GROUPS[@]}\"; do\n    registered=0\n    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do\n      [ \"${ACCEPTANCE_NAMES[index]}\" != \"$name\" ] || registered=1\n    done\n    if [ \"$registered\" = 0 ] || [ -n \"${listed[$name]+set}\" ]; then\n      printf 'ERROR: ACCEPTANCE_FIRST_GROUPS must name each registered acceptance group at most once, not %q\\n' \\\n        \"$name\" >&2\n      exit 2\n    fi\n    listed[$name]=1\n  done\n}\n\nrun_acceptance_groups() {\n  local index\n  acceptance_check_first_groups\n  if [ \"$ACCEPTANCE_JOBS\" -gt 1 ] && [ \"${#ACCEPTANCE_NAMES[@]}\" -gt 0 ] &&\n    { [ \"${BASH_VERSINFO[0]}\" -gt 5 ] ||\n      { [ \"${BASH_VERSINFO[0]}\" -eq 5 ] && [ \"${BASH_VERSINFO[1]}\" -ge 1 ]; }; }; then\n    acceptance_run_workers\n  else\n    for ((index = 0; index < ${#ACCEPTANCE_NAMES[@]}; index++)); do\n      check \"${ACCEPTANCE_NAMES[index]}\" \"$(eval \"${ACCEPTANCE_EXPRESSIONS[index]}\" < /dev/null)\"\n    done\n  fi\n  ACCEPTANCE_NAMES=()\n  ACCEPTANCE_EXPRESSIONS=()\n}\n# <<< acceptance scheduler\n",
       "before": "# <<< result helpers\n",
       "key": "acceptance scheduler",
       "reason": "The acceptance scheduler is inserted after the result helpers; it registers no result and changes no existing result, expression or body.",

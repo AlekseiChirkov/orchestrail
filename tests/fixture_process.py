@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import time
 from typing import Callable
 
 
@@ -43,3 +44,58 @@ def check_survivors(root: Path, cleanup: Callable[[Path], list[int]]) -> list[st
         for child in children:
             child.kill()
             child.wait()
+
+
+# Save the identity before publishing the PID to the parent fixture.
+RECORD_START = r"""
+record_start() {
+  LC_ALL=C ps -o lstart= -p "$1" > "$2/$1.start" 2>/dev/null || : > "$2/$1.start"
+}
+"""
+
+
+def identities(directory: Path, pids: list[int]) -> dict[int, bytes]:
+    recorded = {}
+    for pid in pids:
+        if pid <= 0:
+            raise ValueError("expected a positive fixture PID")
+        try:
+            recorded[pid] = (directory / f"{pid}.start").read_bytes().strip()
+        except OSError:
+            recorded[pid] = b""
+    return recorded
+
+
+def running(pid: int) -> bool:
+    """Treat a zombie as ended and an unreadable live process as a survivor."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        result = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return not result.stdout.strip().startswith(b"Z")
+
+
+def cleanup(recorded: dict[int, bytes], grace: float) -> list[int]:
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline and any(running(pid) for pid in recorded):
+        time.sleep(0.05)
+    remaining = [pid for pid in recorded if running(pid)]
+    for pid in remaining:
+        if not recorded[pid]:
+            continue
+        try:
+            current = subprocess.check_output(["ps", "-o", "lstart=", "-p", str(pid)],
+                                              env=dict(os.environ, LC_ALL="C"),
+                                              stderr=subprocess.DEVNULL, timeout=5)
+            if current.strip() == recorded[pid]:
+                os.kill(pid, signal.SIGKILL)
+        except (OSError, subprocess.SubprocessError):
+            # Still report the survivor when the process exits or becomes unreadable.
+            pass
+    return remaining

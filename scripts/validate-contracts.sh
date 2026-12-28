@@ -926,7 +926,8 @@ def proc_table():
 
 def ps_lines(*options):
     try:
-        completed = subprocess.run(["ps", *options], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        completed = subprocess.run(["ps", *options], stdin=subprocess.DEVNULL, capture_output=True,
+                                   env=dict(os.environ, LC_ALL="C"), timeout=30)
     except (OSError, subprocess.SubprocessError) as error:
         raise Unavailable(f"ps failed: {error}") from None
     if completed.returncode != 0:
@@ -1064,7 +1065,7 @@ acceptance_record_group() {
     read -r -a fields <<< "${stat##*)}" || :
     identity="${fields[19]-}"
   else
-    identity="$(ps -o lstart= -p "$1" 2>/dev/null)" || identity=
+    identity="$(LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null)" || identity=
     read -r -a fields <<< "$identity" || :
     identity="${fields[*]-}"
   fi
@@ -1200,7 +1201,8 @@ acceptance_run_workers() {
     for pid in "${ended[@]}"; do
       index="${ACCEPTANCE_RUNNING[$pid]}"
       unset 'ACCEPTANCE_RUNNING[$pid]'
-      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" "${ACCEPTANCE_GROUPS[$pid]-$pid}"
+      # After wait, an unrecorded process group may already belong to another job.
+      acceptance_stop_owned "$ACCEPTANCE_RUN_DIR/$index" ${ACCEPTANCE_GROUPS[$pid]+"${ACCEPTANCE_GROUPS[$pid]}"}
       acceptance_is_parallel "${ACCEPTANCE_NAMES[index]}" || ACCEPTANCE_EXCLUSIVE=0
       finished[$index]=1
     done

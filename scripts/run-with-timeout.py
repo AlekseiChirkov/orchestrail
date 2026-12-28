@@ -4,8 +4,9 @@ Usage: python3 -I scripts/run-with-timeout.py <seconds> <command> [<argument>...
 
 <seconds> is a positive decimal number such as 2 or 0.5. The command starts in a new
 session, so it leads its own process group. When the bound expires, SIGKILL goes to that
-whole process group, the child is reaped and the helper exits 124. Standard input, output
-and error pass through unchanged. This is validator test support; it is not deployed.
+whole process group, the child is reaped and the helper exits 124. The child inherits the
+standard streams but has no controlling terminal in its new session. Interactive reads
+can fail. Supply input through a pipe or file. This helper is only for validator tests.
 
 Exit codes: the child's status; 128+N when the child was killed by signal N; 124 when the
 bound expired; 2 for a malformed bound or a missing command; 126 when the command cannot

@@ -22,10 +22,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Callable
 from unittest.mock import patch
 
-from fixture_process import check_survivors
-from typing import Callable
+# Load the sibling fixture_process.py even under isolated Python.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixture_process import RECORD_START, check_survivors, cleanup, identities
 
 ROOT = Path(__file__).resolve().parents[1]
 VALIDATOR = ROOT / "scripts" / "validate-contracts.sh"
@@ -71,7 +73,7 @@ def scheduler(mode: str) -> str:
 
 def write_script(root: Path, mode: str, body: str) -> Path:
     path = root / f"harness-{mode}-{len(list(root.glob('harness-*')))}.sh"
-    path.write_text(PRELUDE + scheduler(mode) + "\n" + body, encoding="utf-8")
+    path.write_text(PRELUDE + RECORD_START + scheduler(mode) + "\n" + body, encoding="utf-8")
     return path
 
 
@@ -94,32 +96,12 @@ def run_script(script: Path, args: list[str], environment: dict[str, str]) -> su
                           stdin=subprocess.DEVNULL, timeout=WATCHDOG_SECONDS, start_new_session=True)
 
 
-def alive(pid: int) -> bool:
-    """Whether a process exists and is not a zombie."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
-                           timeout=WATCHDOG_SECONDS).stdout.strip()
-    return bool(state) and not state.startswith("Z")
+def survivors(records: dict[int, bytes]) -> list[int]:
+    return cleanup(records, GONE_SECONDS)
 
 
-def survivors(pids: list[int]) -> list[int]:
-    """Wait up to GONE_SECONDS for the processes to end; kill and return those still alive."""
-    deadline = time.monotonic() + GONE_SECONDS
-    while time.monotonic() < deadline and any(alive(pid) for pid in pids):
-        time.sleep(0.05)
-    remaining = [pid for pid in pids if alive(pid)]
-    for pid in remaining:
-        os.kill(pid, signal.SIGKILL)
-    return remaining
-
-
-def read_pids(marks: Path, names: list[str]) -> list[int]:
-    return [int((marks / name).read_text()) for name in names if (marks / name).is_file()]
+def read_pids(marks: Path, names: list[str]) -> dict[int, bytes]:
+    return identities(marks, [int((marks / name).read_text()) for name in names if (marks / name).is_file()])
 
 
 def describe(label: str, completed: subprocess.CompletedProcess[str]) -> str:
@@ -138,8 +120,13 @@ def bash_problems() -> list[str]:
 DESCENDANT_BODY = r'''
 ACCEPTANCE_PARALLEL_GROUPS=(leaving quick)
 leave_descendants() {
-  sh -c 'sleep 60 & echo $! > "$1.tmp"; mv "$1.tmp" "$1"; wait' descendants "$MARKS/grandchild" \
+  (sleep 60 & grandchild=$!
+   record_start "$grandchild" "$MARKS"
+   echo "$grandchild" > "$MARKS/grandchild.tmp"
+   mv "$MARKS/grandchild.tmp" "$MARKS/grandchild"
+   wait) \
     </dev/null >/dev/null 2>&1 &
+  record_start "$!" "$MARKS"
   echo $! > "$MARKS/child"
   wait_file "$MARKS/grandchild" && echo pass || echo 'the grandchild never started'
 }
@@ -186,6 +173,7 @@ with open(sys.argv[1] + ".tmp", "w") as handle:
     handle.write(str(os.getpid()))
 os.replace(sys.argv[1] + ".tmp", sys.argv[1])
 time.sleep(60)' "$MARKS/session" </dev/null >/dev/null 2>&1 &
+  record_start "$!" "$MARKS"
   wait_file "$MARKS/session" && echo pass || echo 'the session child never started'
 }
 acceptance_group detaching detach_child
@@ -257,8 +245,10 @@ INTERRUPT_BODY = r'''
 ACCEPTANCE_PARALLEL_GROUPS=(first second)
 hold() {
   sleep 60 </dev/null >/dev/null 2>&1 &
+  record_start "$!" "$MARKS"
   echo $! > "$MARKS/$1.member"
   env -u ORCHESTRAIL_ACCEPTANCE_WORKER sleep 60 </dev/null >/dev/null 2>&1 &
+  record_start "$!" "$MARKS"
   echo $! > "$MARKS/$1.unmarked"
   : > "$MARKS/$1.started"
   wait_file "$MARKS/never"
@@ -313,7 +303,7 @@ def start_identity(mode: str, pid: int) -> str:
     if mode == "native":
         return Path(f"/proc/{pid}/stat").read_bytes().rpartition(b")")[2].split()[19].decode()
     listed = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                            timeout=WATCHDOG_SECONDS).stdout
+                            env=dict(os.environ, LC_ALL="C"), timeout=WATCHDOG_SECONDS).stdout
     return " ".join(listed.split())
 
 
@@ -345,11 +335,12 @@ def identity_ownership(root: Path, mode: str) -> list[str]:
 
 def orphaned_member(root: Path, mode: str) -> list[str]:
     """A recorded group whose leader has exited still owns its remaining member."""
-    leader = subprocess.Popen(["sh", "-c", "sleep 60 </dev/null >/dev/null 2>&1 & echo $!"], text=True,
+    script = RECORD_START + 'sleep 60 </dev/null >/dev/null 2>&1 & record_start "$!" "$1"; echo $!'
+    leader = subprocess.Popen(["sh", "-c", script, "fixture", str(root)], text=True,
                               env=clean_environment(), stdout=subprocess.PIPE, start_new_session=True)
     member = int(leader.communicate(timeout=WATCHDOG_SECONDS)[0])
     stop_cleanup(root, mode, [f"{root}/run dir/", f"{leader.pid}:{foreign_identity(mode)}"])
-    left = survivors([member])
+    left = survivors(identities(root, [member]))
     if left:
         return [f"{mode}: the member of a recorded group whose leader exited was not owned: {left}"]
     return []
