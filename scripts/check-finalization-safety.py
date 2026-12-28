@@ -412,6 +412,13 @@ class SafetyChecks(FIXTURE.FinalizationChecks):
         self.restore_plan(journal, receipt)
         self.assert_allowed(self.planned('remote-delete', 'feat/delivery'))
 
+    def test_stack_merge_hook_documents_git_read_limits(self) -> None:
+        documentation = ' '.join((CORE.finalization_stack_merge.__doc__ or '').split())
+        for phrase in ('validated full SHA', '--end-of-options', 'fails closed',
+                       'rev-list', 'no output size limit', 'GIT_READ_SECONDS'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, documentation)
+
     def test_stack_merge_lease_adds_at_most_two_bounded_evaluations_of_git_reads(self) -> None:
         self.merged_stack_on_origin()
         self.prepared()
