@@ -73,6 +73,35 @@ EDGE_LINES: list[tuple[str, list[str]]] = [
 
 # Each case is scanned on its own root; `<<` only opens a here-document at command level.
 HEREDOC_CASES: dict[str, list[tuple[str, list[str]]]] = {
+    "array subscript shift": [
+        ("a[x<<2]=1", []),
+        ("nproc", ["nproc"]),
+        ("cat <<EOF", []),
+        ("nproc", []),
+        ("EOF", []),
+    ],
+    "unmatched bracket before assignment": [
+        ("echo x[ ; nproc; y[1]=hi", ["nproc"]),
+        ("cat <<EOF", []),
+        ("nproc", []),
+        ("EOF", []),
+        ("setsid b", ["setsid"]),
+    ],
+    "nested subscript and command": [
+        ("a[b[1]<<$(nproc)]=1", ["nproc"]),
+        ("setsid b", ["setsid"]),
+    ],
+    "literal brackets around a pipeline": [
+        ("echo x[ | nproc | echo ]=foo", ["nproc"]),
+        ("a[x|y<<2]=1 nproc", ["nproc"]),
+    ],
+    "legacy arithmetic shift": [
+        ("y=$[ x << 2 ]", []),
+        ("nproc", ["nproc"]),
+        ("cat <<EOF", []),
+        ("nproc", []),
+        ("EOF", []),
+    ],
     "arithmetic shift": [
         ("(( y = x << 2 ))", []),
         ("echo $(( x << 1 ))", []),

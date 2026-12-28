@@ -134,6 +134,22 @@ def command_name_index(words: list[Word]) -> int | None:
     return None
 
 
+def assignment_subscript(text: str, start: int) -> bool:
+    """Require a balanced subscript followed immediately by an assignment operator."""
+    depth = 0
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == ";":
+            return False
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return text.startswith(("=", "+="), index + 1)
+    return False
+
+
 class Scanner:
     """Lexes one shell file and collects banned forms at command position."""
 
@@ -216,6 +232,10 @@ class Scanner:
     def open_dollar(self, text: str, position: int) -> int:
         """Handle `$` in a command or expansion context; return the next position."""
         following = text[position + 1:position + 3]
+        if following.startswith("["):
+            self.stack.append(Frame("bracket", depth=1))
+            self.append("\0", position)
+            return position + 2
         if following.startswith("(("):
             self.stack.append(Frame("arithmetic", depth=2))
             self.append("\0", position)
@@ -253,6 +273,14 @@ class Scanner:
             return position + 1
         if frame.kind == "parameter":
             return self.parameter_char(text, position)
+        if frame.kind == "bracket":
+            if char == "[":
+                frame.depth += 1
+            elif char == "]":
+                frame.depth -= 1
+                if frame.depth == 0:
+                    self.stack.pop()
+            return position + 1
         if frame.kind == "arithmetic":
             return self.arithmetic_char(text, position)
         self.append(char, position)
@@ -321,6 +349,13 @@ class Scanner:
             return self.open_dollar(text, position)
         if char == "`":
             return self.backquote(frame, position)
+        # Only enter arithmetic for an assignment, so an ordinary glob cannot hide redirections.
+        if (char == "[" and frame.current and re.fullmatch(r"[A-Za-z_]\w*", frame.current.text)
+                and all(ASSIGNMENT.match(word.text) or word.text in PREFIX_WORDS for word in frame.words)
+                and assignment_subscript(text, position)):
+            self.append("[]", position)
+            self.stack.append(Frame("bracket", depth=1))
+            return position + 1
         if char in "<>":
             return self.redirection(text, position)
         if char in ";&|()":

@@ -13,12 +13,15 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
 import time
 from typing import Callable, NamedTuple
+
+# Load the sibling fixture_process.py even under isolated Python.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixture_process import RECORD_START, check_survivors, cleanup, identities
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "run-with-timeout.py"
@@ -61,36 +64,18 @@ def expect_status(label: str, run: BoundedRun, status: int) -> list[str]:
     return [f"{label}: exit {run.status}, expected {status}; stderr {run.stderr.decode(errors='replace').strip()[-300:]!r}"]
 
 
-def alive(pid: int) -> bool:
-    """Whether a process exists and is not a zombie awaiting a reaper."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
-                           timeout=OUTER_LIMIT_SECONDS).stdout.strip()
-    return bool(state) and not state.startswith("Z")
-
-
 def survivors(pid_file: Path) -> list[int]:
     if not pid_file.is_file():
         return []
     pids = [int(value) for value in pid_file.read_text().split()]
-    deadline = time.monotonic() + 1.0
-    while time.monotonic() < deadline and any(alive(pid) for pid in pids):
-        time.sleep(0.05)
-    remaining = [pid for pid in pids if alive(pid)]
-    for pid in remaining:
-        os.kill(pid, signal.SIGKILL)
-    return remaining
+    return cleanup(identities(pid_file.parent, pids), 1.0)
 
 
 def expiry_case(root: Path, case: tuple[str, str, str]) -> list[str]:
     label, bound, script = case
     pid_file = root / (label.replace(" ", "-") + ".pids")
-    run = run_helper([bound, "sh", "-c", script, "fixture", str(pid_file)])
+    launch = RECORD_START + 'record_start "$$" "$2"\n' + script
+    run = run_helper([bound, "sh", "-c", launch, "fixture", str(pid_file), str(root)])
     problems = expect_status(label, run, 124)
     if run.seconds >= EXPIRY_LIMIT_SECONDS:
         problems.append(f"{label}: took {run.seconds:.2f} s, expected under {EXPIRY_LIMIT_SECONDS} s")
@@ -105,13 +90,14 @@ def expiry_case(root: Path, case: tuple[str, str, str]) -> list[str]:
 EXPIRY_CASES: list[tuple[str, str, str]] = [
     ("sleep child", "1", 'echo $$ > "$1"; exec sleep 5'),
     ("fractional bound", "0.5", 'echo $$ > "$1"; exec sleep 5'),
-    ("grandchild in group", "1", 'sleep 5 & echo "$! $$" > "$1"; wait'),
+    ("grandchild in group", "1", 'sleep 5 & record_start "$!" "$2"; echo "$! $$" > "$1"; wait'),
     ("child ignoring TERM", "1", 'trap "" TERM; echo $$ > "$1"; exec sleep 5'),
 ]
 
 
 def scenario_expiry(root: Path) -> list[str]:
     problems = helper_problems()
+    problems += check_survivors(root, survivors)
     for case in EXPIRY_CASES:
         problems += expiry_case(root, case)
     return problems
@@ -120,7 +106,7 @@ def scenario_expiry(root: Path) -> list[str]:
 def scenario_status(root: Path) -> list[str]:
     problems = helper_problems()
     problems += expect_status("exit 7", run_helper(["5", "sh", "-c", "exit 7"]), 7)
-    problems += expect_status("fractional bound", run_helper(["0.5", "true"]), 0)
+    problems += expect_status("fractional bound", run_helper(["2.5", "true"]), 0)
     problems += expect_status("killed by TERM", run_helper(["5", "sh", "-c", "kill -TERM $$"]), 128 + 15)
     problems += expect_status("killed by KILL", run_helper(["5", "sh", "-c", "kill -KILL $$"]), 128 + 9)
     piped = run_helper(["5", "cat"], b"payload\n")

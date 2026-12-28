@@ -44,7 +44,7 @@ class HookContract(unittest.TestCase):
     def setUp(self) -> None:
         self.scratch = tempfile.TemporaryDirectory(prefix='hook acceptance ')
         self.addCleanup(self.scratch.cleanup)
-        self.root = Path(self.scratch.name)
+        self.root = Path(self.scratch.name).resolve()
         self.checkout = self.root / 'checkout with spaces'
         self.project = self.root / 'registered project'
         self.project.mkdir()
@@ -160,6 +160,7 @@ class HookContract(unittest.TestCase):
         self.assertEqual(self.status(identity)['state'], 'pending')
 
     def test_hook_dispatch_private_correlation_is_explicit(self) -> None:
+        self.assertEqual(self.root, self.root.resolve())
         identity, line = self.dispatch()
         status = self.status(identity)
         self.assertEqual(status['state'], 'pending')
