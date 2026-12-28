@@ -7,7 +7,7 @@ completed_at: 2026-12-01
 # 012. Golden-run regression tests and independent strategy evaluation
 
 > **Scope reconciliation, 2026-11-25; reconciled 2026-11-26:** The former spec 23 was
-> consolidated into [the parallel execution specification](../027-parallel-execution-program.md).
+> consolidated into [the parallel execution specification](027-parallel-execution-program.md).
 > Current text names spec 027 as the owner of parallel children. Spec 23 identifiers that
 > remain (its REQ-15 and C-5 row) appear only as historical provenance and resolve at Git
 > revision `42325d2`; no requirement of this spec depends on them (`## Notes → Specs 024 and

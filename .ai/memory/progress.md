@@ -7,6 +7,30 @@ and the audit spec — dates are those recorded in the sources.
 
 ## Log
 
+### 2026-12-28 — Integrated specification archive
+
+The owner requested archival after integration through `81eb279e`. The no-overwrite
+archive operation moved 021, 022, 023, 027, 043, 044, 045 and 046 and the
+[worktree task](../tasks/completed/task-044-parallel-spec-worktrees/state.md).
+The [roadmap](../specs/README.md#dependency-order) retains each open gate.
+The seven specifications other than 044 had no bound task. Inspection of 044
+reported incomplete validation. Two independent reviews of AC-01 through AC-25
+and AC-26 through AC-48 found all 48 supported by the tests and prior reports.
+The original phase state, 13 descriptions, plan and history are preserved.
+Only the current specification pointer changed in the task. The
+[archive manifest](../context/2026-12-28-archive-manifest.json) records its observed
+hashes. Resolve the three paths against the physical checkout before supplying
+the adoption evidence to Finalization. No finalization
+receipt, cleanup, deployment or release is claimed.
+
+- Linux at `b8a8c767` passed 64 units with zero coverage violations.
+  The seven-job run does not qualify as a reference timing measurement.
+- macOS at `3de58829` passed all 57 standalone suites in one run.
+  The full validator at `70b0739b` passed 1010 checks with two private hygiene skips.
+- [Main checks](https://github.com/AlekseiChirkov/orchestrail/actions/runs/52151130029)
+  passed at `81eb279e`. The identical candidate tree at `cbf68be2` passed RC-01
+  through RC-07. Private patterns and manual release gates remained outstanding.
+
 - **2026-12-27 — Public readiness integrated.** PR #467 merged at `fb11863b`.
   The merged tree matched `7a26cd43` and offline checks passed on the pull request.
   An isolated Linux ARM64 run at `146b12f9` passed 64 units with zero coverage
@@ -28,9 +52,9 @@ and the audit spec — dates are those recorded in the sources.
   homes. The live installation remains unchanged. No concurrency profile has
   been enabled. See the [roadmap](../specs/README.md#dependency-order).
 
-- **2026-12-25 — Two specifications added, not implemented.** [Codex runtime requalification](../specs/045-codex-runtime-requalification.md)
+- **2026-12-25 — Two specifications added, not implemented.** [Codex runtime requalification](../specs/completed/045-codex-runtime-requalification.md)
   lets a run check a new Codex CLI version itself instead of stopping. [Standalone suite
-  reliability](../specs/046-standalone-suite-reliability.md) records ten check suites that fail on
+  reliability](../specs/completed/046-standalone-suite-reliability.md) records ten check suites that fail on
   macOS at `4ef1c6ba`, with causes, and 13 check scripts missing from the test-set definition.
 
 - **2026-12-20 — Decomposition coverage passed validation.** All 25 active criteria passed. Mandatory execution control now routes both initial entry points through the same checks while retaining the frozen workflow fingerprints. The complete suite passed 932 checks with two private-pattern skips. All 55 focused tests passed. See the [decision](../adr/0053-decomposition-contract.md).

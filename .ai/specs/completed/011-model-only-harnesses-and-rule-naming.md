@@ -6,7 +6,7 @@ completed_at: 2026-11-30
 # 011. Two model harnesses, declared capabilities and one naming scheme
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
-> [the parallel execution specification](../027-parallel-execution-program.md). References
+> [the parallel execution specification](027-parallel-execution-program.md). References
 > below to its numbered requirements or data models describe a historical design preserved
 > at Git revision `42325d2`. This specification's sequential capability gate is reconciled;
 > the parallel program retains its own unresolved implementation blockers.

@@ -7,7 +7,7 @@ completed_at: 2026-12-03
 # 014. Reusable project context and fresh task packets
 
 > **Scope reconciliation, 2026-11-25:** The former spec 23 was consolidated into
-> [the parallel execution specification](../027-parallel-execution-program.md). References
+> [the parallel execution specification](027-parallel-execution-program.md). References
 > below to its numbered requirements or data models describe a historical design preserved
 > at Git revision `42325d2` and require reconciliation before implementation.
 >

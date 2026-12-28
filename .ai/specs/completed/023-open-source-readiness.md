@@ -172,7 +172,7 @@ Contracts and Notes below; nothing in them is dropped without an Assumption.
 - **Verified source scope:** main at `23bded3d96d9c562d16eb7e90285414f4412ac79`; owner-authorized specification/state reconciliation on 2026-11-06.
 - **Delivered evidence:** The public README, version, operating manuals, portable source-root helpers, and hook-specific ownership installer exist.
 - **Outstanding scope and limits:** The common install.sh lifecycle, neutral/profile split, profile manifests, generated references, measured onboarding, and complete release gate are not delivered. Hook ownership does not establish ownership for all deployed files; license/tag decisions remain deferred.
-- **Sources:** [`README.md`](../../README.md), [`VERSION`](../../VERSION), [`scripts/setup-new-project.sh`](../../scripts/setup-new-project.sh), [`scripts/install-hooks.py`](../../scripts/install-hooks.py), [`principles/python-standards.md`](../../principles/python-standards.md), [`templates/stacks/python-fastapi.md`](../../templates/stacks/python-fastapi.md).
+- **Sources:** [`README.md`](../../../README.md), [`VERSION`](../../../VERSION), [`scripts/setup-new-project.sh`](../../../scripts/setup-new-project.sh), [`scripts/install-hooks.py`](../../../scripts/install-hooks.py), [`principles/python-standards.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/principles/python-standards.md), [`templates/stacks/python-fastapi.md`](https://github.com/AlekseiChirkov/orchestrail/blob/23bded3d96d9c562d16eb7e90285414f4412ac79/templates/stacks/python-fastapi.md).
 - Existing requirement and acceptance identifiers remain binding. Source inspection and historical validation records do not constitute a fresh full-suite or deployed-environment certification.
 
 ## Context & Problem
@@ -185,7 +185,7 @@ Reviewed at `a91f627abecc5044f4e7ad29138c807f7b0d8da7` on 2026-12-02.
   (`scripts/validate-contracts.sh:4707-4709,4842-4843,4853-4871,4887-4905`).
   The baseline tree has no `LICENSE`, public installer, profiles, generated reference
   outputs, example or CI workflow. No tag is present in local Git.
-- Archived [instruction migration](completed/011-model-only-harnesses-and-rule-naming.md)
+- Archived [instruction migration](011-model-only-harnesses-and-rule-naming.md)
   established the canonical `/discovery` command and `contract-*` rule names
   (`docs/name-map.json:25-44,249-255`). Sync delegates to `deploy-skills.py`; its
   `--stage` exports files in an isolated home without live hook installation or
@@ -207,7 +207,7 @@ Reviewed at `a91f627abecc5044f4e7ad29138c807f7b0d8da7` on 2026-12-02.
   in each repository (`workflows/spec-run.md:108-115`, `rules/contract-git-flow.md:19-36`,
   `scripts/repo-set.py:390-397`). The public
   installer preview, workflow previews and staged file export have separate contracts.
-- Archived [golden-run specification](completed/012-golden-run-tests.md#contracts--interfaces)
+- Archived [golden-run specification](012-golden-run-tests.md#contracts--interfaces)
   supplies the shipped offline suite and reference builder
   (`docs/GOLDEN-RUNS.md:26-39,60-74`, `scripts/golden-eval.py:42-46,303`,
   `tests/golden-runs.py:11817-11824`, `.ai/specs/README.md:124`). The `flat` case
@@ -524,7 +524,7 @@ The example is produced by spec 012's
 `python3 -I scripts/golden-eval.py build-reference --case flat --workflow spec-run --out <dir> --date-base <timestamp>`.
 Copied files are the built bytes (after spec 012's `finalize` has replaced the `{C<n>}`/`{c<n>}`
 placeholders), never the raw overlay; `run-log-summary.md` is derived from the run-log store
-the command builds, taking only the deterministic event fields of [archived spec 012 → Reference build determinism](completed/012-golden-run-tests.md#reference-build-determinism).
+the command builds, taking only the deterministic event fields of [archived spec 012 → Reference build determinism](012-golden-run-tests.md#reference-build-determinism).
 Read the single JSONL file under the build's `run-log/runs/` in file order and select
 `event == "step"`. Use an em dash for an absent subtask or tests field and preserve a
 tests count of zero. Exclude paths, timestamps and run identifiers. A missing or multiple
@@ -594,7 +594,7 @@ suffix (`:12`, `:12-20`) is removed before the check.
 - `change_request.md`: front matter `name`, `about`; headings `## Problem`,
   `## Proposed change`, `## Affected files`.
 - `PULL_REQUEST_TEMPLATE.md`: headings `## Summary`, `## Checks run`, `## Documentation`; a
-  checklist line stating that commits follow the git-flow rule (linked as `[Git flow](../rules/contract-git-flow.md)`) with no attribution trailers, internal paths or decision references. Task, subtask and spec numbers are optional under the [commit rules](../../rules/contract-git-commits.md#task-numbers-and-internal-references).
+  checklist line stating that commits follow the git-flow rule (linked as `[Git flow](../rules/contract-git-flow.md)`) with no attribution trailers, internal paths or decision references. Task, subtask and spec numbers are optional under the [commit rules](../../../rules/contract-git-commits.md#task-numbers-and-internal-references).
 
 ### Translation provenance line
 
@@ -829,7 +829,7 @@ any nonzero exit including 3 fails the check. Run only RC-02 after provisioning 
 - Preserve the README terms and guide links in
   `scripts/validate-contracts.sh:4853-4865`, including the maintainer sync sentence
   naming `~/.claude` and `~/.codex`. Keep the clone command in
-  [USAGE §4](../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
+  [USAGE §4](../../../docs/USAGE.md#4-initial-setup-new-machine--standalone-project).
 - Preserve prior-release checks until the separate REQ-72 owner sequence. REQ-86
   uses adapter deployment inherited from 011 and 022; adding the on-demand rule
   requires neither a new inventory entry nor copies in project rule lists.
@@ -1138,7 +1138,7 @@ Autonomous refinement: no questions were asked before 2026-11-14.
 - Q-07 | resolved | The adapter-based checks expand over rules and verify
   installed and linked bytes. REQ-86 adds a canonical on-demand file without
   changing their expressions. Spec 022 owns the installer-entry-point migration.
-  See the audit's [Superseded checks](../../docs/audits/2026-11-25-rule-migration-map.md#superseded-checks).
+  See the audit's [Superseded checks](../../../docs/audits/2026-11-25-rule-migration-map.md#superseded-checks).
 
 No open implementation question remains. Owner wording, release authorization, remote
 settings, onboarding measurements and any live golden-run evidence are release inputs.
@@ -1152,7 +1152,7 @@ settings, onboarding measurements and any live golden-run evidence are release i
 - Nonbinding subtask grouping: (1) public materials and translation provenance,
   (2) fixture example, (3) workflow preview and reference refresh, (4) offline
   release verification and record validators, (5) offline CI.
-- Apply shared acceptance gates G1–G8 ([roadmap](README.md#shared-acceptance-gates)).
+- Apply shared acceptance gates G1–G8 ([roadmap](../README.md#shared-acceptance-gates)).
   Deterministic fixtures establish implementation acceptance. Actual onboarding,
   remote protection, separately authorized golden-run evidence and the first
   candidate report remain release gates.

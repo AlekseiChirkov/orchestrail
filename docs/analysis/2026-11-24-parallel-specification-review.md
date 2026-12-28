@@ -2,7 +2,7 @@
 
 > Historical analysis from commit `40b8b4bd48286b8f286a001b5435bf790e9c2d79`.
 > Its composite-only, opt-in design has been superseded by the owner's later direction.
-> The current planned contract is [parallel execution](../../.ai/specs/027-parallel-execution-program.md).
+> The current planned contract is [parallel execution](../../.ai/specs/completed/027-parallel-execution-program.md).
 > Earlier file paths and identifiers below describe the recorded source revision.
 
 Reviewed the open numbered specifications against the historical shared parallel execution draft (`git show 40b8b4b:.ai/specs/26-shared-parallel-execution.md`), using the roadmap and task state to distinguish historical records and partially delivered work. The scope is execution of implementation subtasks in a composite. Other subsystems can run concurrent work under their own contracts.

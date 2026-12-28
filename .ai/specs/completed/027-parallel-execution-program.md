@@ -46,8 +46,8 @@ names (`docs/audits/2026-11-25-rule-migration-map.md:22`,
 `docs/audits/2026-11-25-rule-migration-map.md:31`,
 `docs/audits/2026-11-25-rule-migration-map.md:347`). Specs 020 and 024 describe
 delivered general decomposition and sequential composite delivery respectively
-([spec 020 scope](completed/020-cost-aware-decomposition.md#scope),
-[spec 024 scope](completed/024-composite-branch-model.md#scope)).
+([spec 020 scope](020-cost-aware-decomposition.md#scope),
+[spec 024 scope](024-composite-branch-model.md#scope)).
 
 ## Goal
 
@@ -764,7 +764,7 @@ its accepted receipt. Use the existing run-log/usage provenance rules
 (`rules/contract-run-log.md → ## Workflow coverage and routing`). Compare against
 the same contract and fixture inputs on equivalent authorized sequential and
 parallel variants using the completed
-[golden-run evaluation spec](completed/012-golden-run-tests.md). Report duration
+[golden-run evaluation spec](012-golden-run-tests.md). Report duration
 and cost separately from independent quality results.
 
 ### C-8 Rollout

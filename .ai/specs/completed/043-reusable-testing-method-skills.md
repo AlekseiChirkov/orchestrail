@@ -779,9 +779,9 @@ Implementation hints, not requirements:
 - New check scripts and changed helper digests need the repository's existing test-unit and
   source-guard registration.
 
-Related: [delivered testing methods](completed/038-testing-method-integration.md),
+Related: [delivered testing methods](038-testing-method-integration.md),
 [bounded repair](https://github.com/AlekseiChirkov/orchestrail/blob/e1ee96c0698a384852a6544babdee0137b6e0fed/.ai/specs/019-local-repair-and-escalation.md),
-[pilot result](../../docs/analysis/2026-12-20-testing-method-pilot.md).
+[pilot result](../../../docs/analysis/2026-12-20-testing-method-pilot.md).
 
 ## Readiness Checklist
 
