@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "scripts/retro_delivery.py"
@@ -1112,6 +1113,837 @@ class QualityValidationTests(QualityCase):
 
     def test_envelope_without_quality_evidence_leaves_results_unresolved(self) -> None:
         self.assert_results(self.resolve(family_envelope()), unresolved=("result-1",))
+
+
+def coverage_claim(subject: str, result_id: str | None = None, *, state: str = "complete",
+                   reason: str | None = None, authority: str = "auditor-a",
+                   observed_at: str = "2026-01-02T00:00:00Z") -> Json:
+    """Claim the coverage of one assignment, or of the whole delivery without a result ID."""
+    scope = {} if result_id is None else {"result_id": result_id}
+    return {"subject": subject, "state": state, "reason": reason, "authority": authority,
+            "evidence_digest": "e" * 64, "observed_at": observed_at, **scope}
+
+
+def planned(arm: str = "candidate", *, model: str = "model-a") -> Json:
+    return {"arm": known(arm), "phase": known("execution"), "class": known("feature"),
+            "model": known(model)}
+
+
+def wait(wait_id: str, start: int, end: int, *, clock: str | None = "clock-a") -> Json:
+    return {"wait_id": wait_id, "attempt_id": "a-one", "start_ms": start, "end_ms": end,
+            "clock": known(clock) if clock is not None else unknown("clock-not-recorded")}
+
+
+def covered_envelope() -> Json:
+    """One accepted and one rejected result with evidence for every coverage flag."""
+    value = quality_envelope({"one": "6", "two": "5"}, quality("one", 1),
+                             quality("two", 1, "rejected"))
+    for assignment in value["assignments"]:
+        assignment["planned"] = planned()
+    return {**value, "lint_snapshot": known("stable"), "waits": [], "inapplicable_flags": [],
+            "coverage_evidence": [coverage_claim(subject) for subject in
+                                  ("inventory", "usage", "exposure", "follow_up")]}
+
+
+def without_claim(value: Json, subject: str) -> Json:
+    return dict(value, coverage_evidence=[item for item in value["coverage_evidence"]
+                                          if item["subject"] != subject])
+
+
+def add_idle_assignment(value: Json, *, attempt_listed: bool = False) -> None:
+    """Add a rejected assignment of which no work was observed."""
+    value["assignments"].append({"result_id": "idle", "contract": "contract-a",
+                                 "required_obligation_ids": ["technical"], "planned": planned()})
+    value["quality_revisions"].append(quality("idle", 1, "rejected"))
+    if attempt_listed:
+        value["expected_attempts"].append(expected("a-idle", result_id="idle"))
+
+
+def reordered(value: Any, *, reverse: bool, shift: int) -> Any:
+    """Copy a value with every list in it reordered."""
+    if isinstance(value, dict):
+        return {key: reordered(item, reverse=reverse, shift=shift) for key, item in value.items()}
+    if not isinstance(value, list):
+        return value
+    items = [reordered(item, reverse=reverse, shift=shift) for item in value]
+    items = items[::-1] if reverse else items
+    offset = shift % len(items) if items else 0
+    return items[offset:] + items[:offset]
+
+
+def verify_authority(claim: Json) -> bool:
+    """Stand in for the caller, who knows which authorities are independent of the work."""
+    return claim["authority"] == "auditor-a"
+
+
+class ReportCase(QualityCase):
+    def report(self, value: Json, evidence: Any = verify_authority) -> Json:
+        """Build a report and require that its own validator accepts it unchanged."""
+        report = self.call("build_report", value, verify_reviewer, evidence)
+        self.assertEqual(self.call("validate_report", copy.deepcopy(report)), report)
+        return report
+
+    def assert_complete(self, report: Json) -> None:
+        self.assertEqual(report["gaps"], [])
+        self.assertEqual(report["status"], "complete")
+        self.assertIs(report["comparable"], True)
+
+    def assert_gap(self, report: Json, kind: str, *ids: str) -> None:
+        """Require a provisional report that names this gap with exactly these IDs."""
+        self.assertIn({"kind": kind, "ids": list(ids)}, report["gaps"])
+        self.assertEqual(report["status"], "provisional")
+        self.assertIs(report["comparable"], False)
+
+    def assert_flag(self, entry: Json, name: str, state: str, *reasons: str) -> None:
+        self.assertEqual((entry["flags"][name]["state"], entry["flags"][name]["reasons"]),
+                         (state, list(reasons)))
+
+    def assert_billed(self, report: Json, amount: str | None, price: str | None,
+                      *reasons: str) -> None:
+        self.assertEqual(report["prices"], [
+            {"basis": "billed", "unit": "USD", "known_amount": amount, "accepted_count": 1,
+             "price": price, "reasons": list(reasons)}])
+
+    def assignment(self, report: Json, result_id: str) -> Json:
+        return next(item for item in report["coverage"]["assignments"]
+                    if item["result_id"] == result_id)
+
+
+class ReportGapTests(ReportCase):
+    def test_fully_evidenced_delivery_gives_a_complete_report(self) -> None:
+        report = self.report(covered_envelope())
+        self.assert_complete(report)
+        self.assert_billed(report, "11", "11")
+        entries = [report["coverage"]["delivery"], *report["coverage"]["assignments"]]
+        self.assertEqual(len(entries), 3)
+        for entry in entries:
+            self.assertEqual({flag["state"] for flag in entry["flags"].values()}, {"complete"})
+            self.assertEqual(entry["valuation"], [{"basis": "billed", "unit": "USD",
+                                                   "state": "complete", "reasons": []}])
+
+    def test_every_gap_is_named_and_makes_the_report_provisional(self) -> None:
+        def open_parent(value: Json) -> None:
+            for field in ("expected_attempts", "observed_attempts"):
+                value[field][1]["parent_attempt_id"] = "a-one"
+            value["observed_attempts"][0]["status"] = unknown("still-open")
+
+        def unstable_lint(value: Json) -> None:
+            value["lint_snapshot"] = known("unstable")
+
+        def unavailable_lint(value: Json) -> None:
+            value["lint_snapshot"] = unknown("lint-unavailable")
+
+        def absent_lint(value: Json) -> None:
+            del value["lint_snapshot"]
+
+        def missing_attempt(value: Json) -> None:
+            value["expected_attempts"].append(expected("lost", result_id="one"))
+
+        def unexpected_attempt(value: Json) -> None:
+            value["observed_attempts"].append(observed("extra", result_id="one"))
+            value["responses"].append(response("r-extra", "extra", cost("0")))
+
+        def missing_price(value: Json) -> None:
+            value["responses"][1]["costs"] = [cost(None, reason="price-unavailable")]
+
+        def late_observation(value: Json) -> None:
+            value["observation_end"] = "2026-01-03T00:00:00.1Z"
+
+        def conflicting_claims(value: Json) -> None:
+            value["responses"] += [response("r-3", "a-one", cost(amount)) for amount in "12"]
+
+        def absent_decision(value: Json) -> None:
+            value["quality_revisions"].pop()
+
+        cases: list[tuple[Any, str, tuple[str, ...], str, str]] = [
+            (open_parent, "attempt_status_unknown", ("a-one",), "11", "attempt_status_unknown"),
+            (unstable_lint, "lint_unstable", (), "11", "lint_unstable"),
+            (unavailable_lint, "lint_unknown", (), "11", "lint_unknown"),
+            (absent_lint, "lint_unknown", (), "11", "lint_unknown"),
+            (missing_attempt, "attempt_missing", ("lost",), "11", "incomplete_costs"),
+            (unexpected_attempt, "attempt_unexpected", ("extra",), "11", "incomplete_costs"),
+            (missing_price, "price_missing", ("a-two",), "6", "incomplete_costs"),
+            (late_observation, "observation_after_cutoff", (), "11", "observation_after_cutoff"),
+            (conflicting_claims, "expense_conflict", ("response_identity",), "11",
+             "incomplete_costs"),
+            (absent_decision, "decision_unresolved", ("two",), "11", "decision_absent")]
+        for change, kind, ids, amount, reason in cases:
+            with self.subTest(change=change.__name__):
+                value = covered_envelope()
+                change(value)
+                report = self.report(value)
+                self.assert_gap(report, kind, *ids)
+                self.assert_billed(report, amount, None, reason)
+
+    def test_observation_that_ends_at_the_cutoff_is_no_gap(self) -> None:
+        self.assert_complete(self.report(dict(covered_envelope(),
+                                              observation_end="2026-01-03T00:00:00.0Z")))
+
+    def test_delivery_without_any_price_basis_explains_its_empty_prices(self) -> None:
+        value = covered_envelope()
+        for item in value["responses"]:
+            item["costs"] = []
+        report = self.report(value)
+        self.assert_gap(report, "no_price_basis")
+        self.assert_gap(report, "price_missing", "a-one", "a-two")
+        self.assertEqual((report["prices"], report["totals"]), ([], []))
+
+    def test_empty_population_is_never_complete(self) -> None:
+        value = dict(covered_envelope(), assignments=[], expected_attempts=[],
+                     observed_attempts=[], responses=[], quality_revisions=[])
+        report = self.report(value)
+        self.assert_gap(report, "no_assignments")
+        self.assertEqual(report["populations"]["assigned"], {"ids": [], "count": 0})
+        self.assertEqual(report["coverage"]["assignments"], [])
+        self.assertEqual({flag["state"] for flag
+                          in report["coverage"]["delivery"]["flags"].values()}, {"unknown"})
+
+    def test_attempt_of_an_unlisted_assignment_is_named(self) -> None:
+        value = covered_envelope()
+        value["observed_attempts"].append(observed("extra", result_id="unlisted"))
+        value["responses"].append(response("r-extra", "extra", cost("3")))
+        report = self.report(value)
+        self.assert_gap(report, "assignment_unlisted", "unlisted")
+        self.assertEqual(report["attempts"]["unassigned_result_ids"], ["unlisted"])
+        self.assertEqual(report["populations"]["assigned"]["ids"], ["one", "two"])
+        self.assert_totals(report, ("billed", "USD", "14"))
+
+    def test_complete_report_without_accepted_results_is_not_comparable(self) -> None:
+        value = covered_envelope()
+        value["quality_revisions"][0]["decision"] = "rejected"
+        report = self.report(value)
+        self.assertEqual((report["status"], report["gaps"]), ("complete", []))
+        self.assertIs(report["comparable"], False)
+        self.assertEqual(report["prices"][0]["reasons"], ["no_accepted_results"])
+
+
+class CoverageEvidenceTests(ReportCase):
+    def test_unproven_completeness_is_unknown_with_a_reason(self) -> None:
+        cases = {"inventory": True, "usage": True, "exposure": False, "follow_up": False}
+        for subject, withholds_price in cases.items():
+            with self.subTest(subject=subject):
+                reason = f"{subject}_unproven"
+                report = self.report(without_claim(covered_envelope(), subject))
+                self.assert_gap(report, "coverage_unknown", subject)
+                for entry in (report["coverage"]["delivery"], self.assignment(report, "one")):
+                    self.assert_flag(entry, subject, "unknown", reason)
+                    self.assertEqual(entry["flags"][subject]["evidence"], [])
+                if withholds_price:
+                    self.assert_billed(report, "11", None, reason)
+                else:
+                    self.assert_billed(report, "11", "11")
+
+    def test_delivery_without_optional_evidence_claims_no_completeness(self) -> None:
+        report = self.report(quality_envelope({"one": "9"}, quality("one", 1)))
+        self.assert_gap(report, "coverage_unknown", "exposure", "follow_up", "inventory", "usage")
+        self.assert_billed(report, "9", None, "inventory_unproven", "lint_unknown",
+                           "usage_unproven")
+
+    def test_claim_counts_only_when_verified_and_observed_by_the_cutoff(self) -> None:
+        late = coverage_claim("usage", observed_at="2026-01-03T00:00:01Z")
+        dependent = coverage_claim("usage", authority="worker-a")
+        for claim, evidence in ((late, verify_authority), (dependent, verify_authority),
+                                (coverage_claim("usage"), None)):
+            with self.subTest(claim=claim, evidence=evidence):
+                value = without_claim(covered_envelope(), "usage")
+                value["coverage_evidence"].append(claim)
+                report = self.report(value, evidence)
+                self.assert_flag(report["coverage"]["delivery"], "usage", "unknown",
+                                 "usage_unproven")
+                self.assertIsNone(report["prices"][0]["price"])
+
+    def test_claim_for_one_assignment_covers_no_other(self) -> None:
+        value = without_claim(covered_envelope(), "usage")
+        value["coverage_evidence"].append(coverage_claim("usage", "one"))
+        report = self.report(value)
+        self.assert_flag(self.assignment(report, "one"), "usage", "complete")
+        self.assert_flag(self.assignment(report, "two"), "usage", "unknown", "usage_unproven")
+        self.assert_flag(report["coverage"]["delivery"], "usage", "unknown", "usage_unproven")
+
+    def test_assignment_list_is_proven_only_by_a_claim_for_the_delivery(self) -> None:
+        value = without_claim(covered_envelope(), "inventory")
+        value["coverage_evidence"] += [coverage_claim("inventory", name) for name in ("one", "two")]
+        report = self.report(value)
+        self.assert_flag(self.assignment(report, "one"), "inventory", "complete")
+        self.assert_flag(report["coverage"]["delivery"], "inventory", "unknown",
+                         "inventory_unproven")
+
+    def test_observed_gap_outranks_uncertainty_and_claimed_completeness(self) -> None:
+        value = without_claim(covered_envelope(), "inventory")
+        value["expected_attempts"].append(expected("lost", result_id="one"))
+        value["coverage_evidence"].append(
+            coverage_claim("usage", "two", state="incomplete", reason="incomplete_source"))
+        report = self.report(value)
+        self.assert_flag(self.assignment(report, "one"), "inventory", "incomplete",
+                         "attempt_missing", "inventory_unproven")
+        self.assert_flag(self.assignment(report, "two"), "inventory", "unknown",
+                         "inventory_unproven")
+        self.assert_flag(self.assignment(report, "two"), "usage", "incomplete",
+                         "incomplete_source")
+        self.assertEqual(report["coverage"]["delivery"]["flags"]["inventory"]["state"],
+                         "incomplete")
+        incomplete = next(item for item in report["gaps"] if item["kind"] == "coverage_incomplete")
+        self.assertLessEqual({"inventory", "usage"}, set(incomplete["ids"]))
+
+    def test_worst_verified_claim_decides_in_any_order(self) -> None:
+        complete = coverage_claim("usage")
+        unclear = coverage_claim("usage", state="unknown", reason="source_unavailable")
+        partial = coverage_claim("usage", state="incomplete", reason="incomplete_source")
+        cases = (([complete, unclear], "unknown", ["source_unavailable"]),
+                 ([complete, partial], "incomplete", ["incomplete_source"]),
+                 ([complete, unclear, partial], "incomplete",
+                  ["incomplete_source", "source_unavailable"]))
+        for claims, state, reasons in cases:
+            for order in itertools.permutations(claims):
+                with self.subTest(order=[item["state"] for item in order]):
+                    value = without_claim(covered_envelope(), "usage")
+                    value["coverage_evidence"] += order
+                    report = self.report(value)
+                    for entry in (report["coverage"]["delivery"],
+                                  *report["coverage"]["assignments"]):
+                        self.assert_flag(entry, "usage", state, *reasons)
+                    self.assert_gap(report, f"coverage_{state}", "usage")
+                    self.assert_billed(report, "11", None, "usage_unproven")
+
+    def test_worse_claim_decides_between_delivery_and_assignment_scope(self) -> None:
+        for subject, (state, reason) in itertools.product(
+                ("inventory", "usage", "exposure", "follow_up"),
+                (("unknown", "source_unavailable"), ("incomplete", "incomplete_source"))):
+            for worse_scope, other in (("one", ("complete",)), (None, (state, reason))):
+                claims = [coverage_claim(subject, None if worse_scope else "one"),
+                          coverage_claim(subject, worse_scope, state=state, reason=reason)]
+                for order in (claims, claims[::-1]):
+                    with self.subTest(subject=subject, state=state, worse_scope=worse_scope,
+                                      first=order[0]["state"]):
+                        value = without_claim(covered_envelope(), subject)
+                        value["coverage_evidence"] += order
+                        report = self.report(value)
+                        self.assert_flag(self.assignment(report, "one"), subject, state, reason)
+                        self.assert_flag(self.assignment(report, "two"), subject, *other)
+                        self.assert_flag(report["coverage"]["delivery"], subject, state, reason)
+                        self.assert_gap(report, f"coverage_{state}", subject)
+
+    def test_unverified_claim_never_weakens_a_verified_one(self) -> None:
+        for subject, state, result_id in itertools.product(
+                ("inventory", "usage", "exposure", "follow_up"), ("unknown", "incomplete"),
+                (None, "one")):
+            with self.subTest(subject=subject, state=state, result_id=result_id):
+                value = covered_envelope()
+                value["coverage_evidence"].append(coverage_claim(
+                    subject, result_id, state=state, reason="incomplete_source",
+                    authority="worker-a"))
+                report = self.report(value)
+                self.assert_complete(report)
+                self.assert_billed(report, "11", "11")
+
+    def test_only_the_frozen_protocol_makes_a_flag_inapplicable(self) -> None:
+        value = covered_envelope()
+        for subject in ("exposure", "follow_up"):
+            value = without_claim(value, subject)
+        value["inapplicable_flags"] = ["exposure", "follow_up"]
+        report = self.report(value)
+        self.assert_complete(report)
+        flags = report["coverage"]["delivery"]["flags"]
+        self.assertEqual({name for name, flag in flags.items() if not flag["applicable"]},
+                         {"exposure", "follow_up"})
+        self.assertEqual(flags["exposure"]["state"], "unknown")
+
+    def test_attempt_known_only_from_a_shared_expense_leaves_its_usage_unproven(self) -> None:
+        value = covered_envelope()
+        value["responses"].pop()
+        value["shared_expenses"] = [shared("x-1", "5", **{"a-two": "1"})]
+        self.assert_flag(self.assignment(self.report(value), "two"), "usage", "complete")
+        report = self.report(without_claim(value, "usage"))
+        self.assertEqual(report["attempts"]["unpriced_attempt_ids"], [])
+        self.assert_flag(self.assignment(report, "two"), "usage", "unknown",
+                         "shared_expense_only", "usage_unproven")
+        self.assert_billed(report, "11", None, "usage_unproven")
+
+    def test_absent_collection_or_a_lone_aggregate_leaves_role_allocation_unknown(self) -> None:
+        def disabled(value: Json) -> None:
+            value["responses"] = []
+            value["coverage_evidence"][1] = coverage_claim("usage", state="unknown",
+                                                           reason="collection_disabled")
+
+        def aggregate(value: Json) -> None:
+            value["responses"] = []
+            value["subtotals"] = [subtotal("s-1", "a-one", "6", ["r-8"]),
+                                  subtotal("s-2", "a-two", "5", ["r-9"])]
+
+        cases = ((disabled, ("unknown", "collection_disabled"), "expense_absent", []),
+                 (aggregate, ("incomplete", "usage_not_itemized"), "aggregate_only", ["11"]))
+        for change, usage, attribution, totals in cases:
+            with self.subTest(change=change.__name__):
+                value = covered_envelope()
+                change(value)
+                original = copy.deepcopy(value)
+                refused = AssertionError("the report must not start any collection")
+                with (mock.patch("builtins.open", side_effect=refused),
+                      mock.patch("socket.socket", side_effect=refused),
+                      mock.patch("subprocess.Popen", side_effect=refused)):
+                    report = self.report(value)
+                self.assertEqual(value, original)
+                for entry in (report["coverage"]["delivery"], self.assignment(report, "one")):
+                    self.assert_flag(entry, "usage", *usage)
+                    self.assert_flag(entry, "attribution", "unknown", attribution)
+                self.assertEqual([item["amount"] for item in report["totals"]], totals)
+                self.assertEqual(report["status"], "provisional")
+                self.assertNotIn("implementer", json.dumps(report))
+
+    def test_evidence_verifier_fails_closed(self) -> None:
+        def unavailable(claim: Json) -> bool:
+            raise TimeoutError("evidence unavailable")
+
+        value = covered_envelope()
+        self.assert_complete(self.report(value))
+        for evidence in (True, "auditor-a", lambda claim: None, lambda claim: 1):
+            with self.subTest(evidence=evidence), self.assertRaises(ValueError):
+                self.report(value, evidence)
+        with self.assertRaises(TimeoutError):
+            self.report(value, unavailable)
+
+    def test_verifier_cannot_change_the_recorded_claim(self) -> None:
+        def rewrite(claim: Json) -> bool:
+            claim["state"], claim["reason"] = "complete", None
+            return True
+
+        value = without_claim(covered_envelope(), "usage")
+        value["coverage_evidence"].append(
+            coverage_claim("usage", state="incomplete", reason="incomplete_source"))
+        self.assert_flag(self.report(value, rewrite)["coverage"]["delivery"], "usage",
+                         "incomplete", "incomplete_source")
+
+
+class NonstartTests(ReportCase):
+    def test_assignment_without_work_costs_zero_only_with_independent_proof(self) -> None:
+        late = "2026-01-03T00:00:01Z"
+        cases: list[tuple[str, list[Json], Any, bool]] = [
+            ("no proof", [], verify_authority, False),
+            ("dependent proof", [coverage_claim("no_work", "idle", authority="worker-a")],
+             verify_authority, False),
+            ("late proof", [coverage_claim("no_work", "idle", observed_at=late)],
+             verify_authority, False),
+            ("no verifier", [coverage_claim("no_work", "idle")], None, False),
+            ("unfinished proof", [coverage_claim("no_work", "idle", state="incomplete",
+                                                 reason="incomplete_source")],
+             verify_authority, False),
+            ("independent proof", [coverage_claim("no_work", "idle")], verify_authority, True)]
+        for (name, claims, evidence, proven), listed in itertools.product(cases, (False, True)):
+            with self.subTest(name=name, listed=listed):
+                value = covered_envelope()
+                add_idle_assignment(value, attempt_listed=listed)
+                value["coverage_evidence"] += claims
+                report = self.report(value, evidence)
+                self.assertEqual(report["attempts"]["missing_attempt_ids"],
+                                 ["a-idle"] if listed else [])
+                self.assertEqual(report["attempts"]["unattempted_result_ids"],
+                                 [] if listed else ["idle"])
+                self.assertEqual(report["populations"]["nonstart"]["ids"],
+                                 ["idle"] if proven else [])
+                self.assertNotIn("idle", report["populations"]["started"]["ids"])
+                if proven:
+                    self.assert_complete(report)
+                    self.assert_billed(report, "11", "11")
+                else:
+                    self.assert_gap(report, *(("attempt_missing", "a-idle") if listed
+                                              else ("assignment_unattempted", "idle")))
+                    self.assertIsNone(report["prices"][0]["price"])
+                    self.assertIn("incomplete_costs", report["prices"][0]["reasons"])
+
+    def test_only_a_verified_claim_can_contradict_the_proof_of_no_work(self) -> None:
+        proof = coverage_claim("no_work", "idle")
+        for state, authority in itertools.product(("unknown", "incomplete"),
+                                                  ("auditor-a", "worker-a")):
+            claims = [proof, coverage_claim("no_work", "idle", state=state, authority=authority,
+                                            reason="incomplete_source")]
+            for order in (claims, claims[::-1]):
+                with self.subTest(state=state, authority=authority, first=order[0]["state"]):
+                    value = covered_envelope()
+                    add_idle_assignment(value)
+                    value["coverage_evidence"] += order
+                    report = self.report(value)
+                    if authority == "worker-a":
+                        self.assert_complete(report)
+                        self.assertEqual(report["populations"]["nonstart"]["ids"], ["idle"])
+                    else:
+                        self.assert_gap(report, "assignment_unattempted", "idle")
+                        self.assertEqual(report["populations"]["nonstart"]["ids"], [])
+                        self.assert_billed(report, "11", None, "incomplete_costs")
+
+    def test_proof_of_no_work_is_refused_when_work_or_expense_exists(self) -> None:
+        def attempt(value: Json) -> None:
+            value["observed_attempts"].append(observed("a-idle", result_id="idle"))
+            value["responses"].append(response("r-idle", "a-idle", cost("0")))
+
+        def expense(value: Json) -> None:
+            value["shared_expenses"] = [shared("x-1", "1", **{"a-idle": "1"})]
+
+        def conflict(value: Json) -> None:
+            value["responses"] += [response("r-idle", "a-idle", cost(item)) for item in "12"]
+
+        for change in (attempt, expense, conflict):
+            with self.subTest(change=change.__name__):
+                value = covered_envelope()
+                add_idle_assignment(value, attempt_listed=True)
+                value["coverage_evidence"].append(coverage_claim("no_work", "idle"))
+                change(value)
+                report = self.report(value)
+                self.assert_gap(report, "nonstart_contradicted", "idle")
+                self.assertEqual(report["populations"]["nonstart"]["ids"], [])
+                self.assertIsNone(report["prices"][0]["price"])
+
+
+class PopulationTests(ReportCase):
+    def staged_envelope(self) -> Json:
+        """Stop every assignment at another stage between assignment and acceptance."""
+        value = quality_envelope(
+            {"done": "6", "halted": "5", "unbilled": "0", "paid": "0", "absent": "0"},
+            quality("done", 1), quality("halted", 1), quality("halted", 2, "reopened"),
+            quality("unbilled", 1, "rejected"))
+        for assignment in value["assignments"]:
+            control = assignment["result_id"] in ("paid", "absent")
+            assignment["planned"] = planned("control" if control else "candidate")
+        value["expected_attempts"] = value["expected_attempts"][:4]
+        value["observed_attempts"] = value["observed_attempts"][:3]
+        value["responses"] = value["responses"][:3]
+        value["observed_attempts"][1]["status"] = known("cancelled")
+        value["responses"][2]["costs"] = [cost(None, reason="price-unavailable")]
+        value["expected_attempts"].append(expected("b-halted", result_id="halted"))
+        value["observed_attempts"].append(observed("b-halted", result_id="halted",
+                                                   status="quota_stopped"))
+        value["responses"].append(response("r-b", "b-halted", cost("1")))
+        value["shared_expenses"] = [shared("x-1", "1", **{"a-paid": "1"})]
+        return value
+
+    def test_population_sets_follow_the_frozen_assignment_list(self) -> None:
+        def members(*ids: str) -> Json:
+            return {"ids": list(ids), "count": len(ids)}
+
+        report = self.report(self.staged_envelope())
+        self.assertEqual(report["populations"], {
+            "assigned": members("absent", "done", "halted", "paid", "unbilled"),
+            "started": members("done", "halted", "paid", "unbilled"),
+            "observed": members("done", "halted", "unbilled"),
+            "priced": [{"basis": "billed", "unit": "USD", **members("done", "halted")}],
+            "quality_resolved": members("done", "unbilled"), "accepted": members("done"),
+            "cancelled": members("halted"), "interrupted": members("halted"),
+            "reopened": members("halted"), "nonstart": members()})
+        groups = {item["planned"]["arm"]["value"]: item["populations"]
+                  for item in report["groups"]}
+        self.assertEqual(set(groups), {"candidate", "control"})
+        self.assertEqual(groups["control"], {
+            "assigned": members("absent", "paid"), "started": members("paid"),
+            "observed": members(), "priced": [{"basis": "billed", "unit": "USD", **members()}],
+            "quality_resolved": members(), "accepted": members(), "cancelled": members(),
+            "interrupted": members(), "reopened": members(), "nonstart": members()})
+
+    def test_missing_control_and_unbilled_tokens_stay_visible_without_comparison(self) -> None:
+        for listed in (False, True):
+            with self.subTest(listed=listed):
+                value = quality_envelope({"control": "0", "candidate": "0", "other": "2"},
+                                         *(quality(name, 1) for name in ("candidate", "other")))
+                value["assignments"][0]["planned"] = planned("control")
+                value["assignments"][1]["planned"] = planned("candidate")
+                del value["observed_attempts"][0], value["responses"][0]
+                if not listed:
+                    del value["expected_attempts"][0]
+                value["responses"][0]["costs"] = [cost(None, reason="bill-unavailable")]
+                claim = subtotal("s-1", "a-other", "2", ["r-other"])
+                value["subtotals"] = [claim, copy.deepcopy(claim)]
+                report = self.report(value)
+                self.assert_gap(report, *(("attempt_missing", "a-control") if listed
+                                          else ("assignment_unattempted", "control")))
+                control = next(item["populations"] for item in report["groups"]
+                               if item["planned"]["arm"]["value"] == "control")
+                self.assertEqual(control["assigned"]["ids"], ["control"])
+                self.assertEqual(control["observed"]["ids"], [])
+                self.assert_totals(report, ("billed", "USD", "2"))
+                self.assertEqual(report["excluded_subtotal_ids"], ["s-1"])
+                self.assertEqual(report["conflicts"], [])
+                self.assertIn({"resource": "input_tokens", "known_total": 200,
+                               "unmeasured_response_count": 0}, report["resources"])
+                self.assertEqual([item["price"] for item in report["prices"]], [None])
+                self.assertIs(report["comparable"], False)
+
+    def test_unknown_plan_values_keep_their_own_group(self) -> None:
+        value = covered_envelope()
+        del value["assignments"][0]["planned"]
+        value["assignments"][1]["planned"]["arm"] = unknown("not-recorded")
+        groups = self.report(value)["groups"]
+        self.assertCountEqual(
+            [(item["planned"], item["populations"]["assigned"]["ids"]) for item in groups],
+            [({name: unknown("plan_not_recorded") for name in ("arm", "phase", "class", "model")},
+              ["one"]), ({**planned(), "arm": unknown("not-recorded")}, ["two"])])
+
+    def test_actual_model_deviation_is_listed_and_disputes_exposure(self) -> None:
+        cases = ((known("model-b"), ("incomplete", "model_deviation")),
+                 (unknown("not-recorded"), ("unknown", "model_unknown")))
+        for actual, exposure in cases:
+            with self.subTest(actual=actual):
+                value = covered_envelope()
+                value["observed_attempts"][0]["model"] = actual
+                report = self.report(value)
+                self.assertEqual(report["model_deviations"], [
+                    {"attempt_id": "a-one", "result_id": "one", "planned": "model-a",
+                     "actual": actual}])
+                self.assert_flag(self.assignment(report, "one"), "exposure", *exposure)
+                self.assert_flag(self.assignment(report, "two"), "exposure", "complete")
+                self.assert_gap(report, f"coverage_{exposure[0]}", "exposure")
+                self.assert_billed(report, "11", "11")
+                value["assignments"][0]["planned"]["model"] = unknown("not-recorded")
+                self.assertEqual(self.report(value)["model_deviations"], [])
+
+
+class ValuationTests(ReportCase):
+    def test_price_bases_are_judged_and_reported_separately(self) -> None:
+        dates = ("estimate-2026-01-01", "estimate-2026-02-01")
+        value = covered_envelope()
+        value["responses"][0]["costs"] += [cost("1", basis=dates[0]), cost("2", basis=dates[1])]
+        value["responses"][1]["costs"].append(cost("3", basis=dates[0]))
+        report = self.report(value)
+        self.assert_totals(report, ("billed", "USD", "11"), (dates[0], "USD", "4"),
+                           (dates[1], "USD", "2"))
+        self.assertEqual([item["price"] for item in report["prices"]], ["11", "4", None])
+        states = {name: [(item["basis"], item["state"], item["reasons"])
+                         for item in self.assignment(report, name)["valuation"]]
+                  for name in ("one", "two")}
+        self.assertEqual(states["one"], [(name, "complete", []) for name in ("billed", *dates)])
+        self.assertEqual(states["two"], [("billed", "complete", []), (dates[0], "complete", []),
+                                         (dates[1], "incomplete", ["price_missing"])])
+        self.assert_gap(report, "price_missing", "a-two")
+        self.assert_gap(report, "coverage_incomplete", "valuation")
+
+    def test_subscription_without_a_tariff_gives_waits_but_no_payment(self) -> None:
+        value = covered_envelope()
+        for item in value["responses"]:
+            item["costs"] = [cost(None, basis="subscription", reason="tariff-unverified")]
+        value["waits"] = [wait("w-1", 1, 5), wait("w-2", 3, 7)]
+        report = self.report(value)
+        self.assertEqual(report["wait_union_ms"], known(6))
+        self.assertEqual(report["totals"], [])
+        self.assertEqual(report["prices"], [
+            {"basis": "subscription", "unit": "USD", "known_amount": None, "accepted_count": 1,
+             "price": None, "reasons": ["incomplete_costs"]}])
+        self.assert_gap(report, "price_missing", "a-one", "a-two")
+
+    def test_wait_union_needs_one_known_clock(self) -> None:
+        first = wait("w-1", 1, 5)
+        cases: dict[str, tuple[list[Json], Json]] = {
+            "no waits": ([], known(0)), "empty wait": ([wait("w-1", 3, 3)], known(0)),
+            "repeated record": ([first, copy.deepcopy(first)], known(4)),
+            "adjacent": ([first, wait("w-2", 5, 7)], known(6)),
+            "separate": ([first, wait("w-2", 8, 9)], known(5)),
+            "different clocks": ([first, wait("w-2", 3, 7, clock="clock-b")],
+                                 unknown("clock_mismatch")),
+            "unknown clock": ([first, wait("w-2", 3, 7, clock=None)], unknown("clock_unknown")),
+            "conflicting record": ([first, wait("w-1", 3, 7)], unknown("wait_conflict"))}
+        for name, (waits, union) in cases.items():
+            with self.subTest(name=name):
+                report = self.report(dict(covered_envelope(), waits=waits))
+                self.assertEqual(report["wait_union_ms"], union)
+        value = covered_envelope()
+        del value["waits"]
+        self.assertEqual(self.report(value)["wait_union_ms"], unknown("waits_not_recorded"))
+
+    def test_resource_quantities_count_each_response_once(self) -> None:
+        value = covered_envelope()
+        value["responses"][1]["usage"]["input_tokens"] = unknown("not-recorded")
+        value["responses"].append(copy.deepcopy(value["responses"][0]))
+        report = self.report(value)
+        self.assertEqual(report["resources"], [
+            {"resource": "input_tokens", "known_total": 100, "unmeasured_response_count": 1},
+            {"resource": "output_tokens", "known_total": 40, "unmeasured_response_count": 0}])
+        self.assert_flag(self.assignment(report, "two"), "usage", "incomplete",
+                         "usage_count_unknown")
+        self.assert_billed(report, "11", "11")
+        value["responses"].append(response("r-one", "a-one", cost("7")))
+        self.assertEqual(self.report(value)["resources"], [
+            {"resource": "input_tokens", "known_total": 0, "unmeasured_response_count": 2},
+            {"resource": "output_tokens", "known_total": 20, "unmeasured_response_count": 1}])
+
+
+class DeliveryReportTests(ReportCase):
+    def mixed_report_envelope(self) -> Json:
+        """Combine gaps, conflicts, waits and claims of every kind."""
+        value = covered_envelope()
+        add_idle_assignment(value)
+        value["assignments"][0]["required_obligation_ids"].append("approval")
+        value["expected_attempts"] += [expected("lost", result_id="one"),
+                                       expected("bulk", result_id="two")]
+        value["observed_attempts"] += [observed("bulk", result_id="two"),
+                                       observed("extra", result_id="one")]
+        value["observed_attempts"][0]["model"] = known("model-b")
+        value["responses"] += [response("r-5", "extra", cost(amount)) for amount in "12"]
+        value["responses"][0]["costs"].append(cost("1", basis="estimate"))
+        value["subtotals"] = [subtotal("s-1", "bulk", "20", ["r-8", "r-9"])]
+        value["shared_expenses"] = [shared("x-1", "0.5", **{"a-one": "0.5", "a-two": "0.5"})]
+        value["waits"] = [wait("w-1", 1, 5), wait("w-2", 3, 7)]
+        value["coverage_evidence"].append(coverage_claim("no_work", "idle"))
+        return value
+
+    def test_totals_and_attempt_sets_equal_the_expense_view(self) -> None:
+        for value in (covered_envelope(), self.mixed_report_envelope(),
+                      ExpenseViewTests().mixed_envelope()):
+            with self.subTest(attempts=len(value["expected_attempts"])):
+                report = self.report(value)
+                view = self.reconcile(value)
+                for field in ("totals", "excluded_subtotal_ids"):
+                    self.assertEqual(report[field], view[field])
+                for field in ("expected_attempt_ids", "observed_attempt_ids",
+                              "missing_attempt_ids", "unexpected_attempt_ids",
+                              "unpriced_attempt_ids", "unattempted_result_ids"):
+                    self.assertEqual(report["attempts"][field], view[field])
+
+    def test_conflicting_claims_stay_visible_with_their_amounts(self) -> None:
+        value = covered_envelope()
+        value["responses"] += [response("r-3", "a-one", cost(amount)) for amount in "12"]
+        self.assertEqual(self.report(value)["conflicts"], [
+            {"kind": "response_identity", "claims": [
+                {"kind": "response", "reference": response_key("r-3"), "attempt_ids": ["a-one"],
+                 "costs": [cost(amount)]} for amount in "12"]}])
+
+    def test_accepted_counts_and_reasons_equal_the_decision_view(self) -> None:
+        names = ("accepted", "disputed", "rejected", "reopened", "absent")
+        value = quality_envelope({name: "1" for name in names},
+                                 *(quality(name, 1, name) for name in names[:-1]))
+        view, report = self.resolve(value), self.report(value)
+        populations = report["populations"]
+        self.assertEqual(populations["accepted"]["ids"], view["accepted_result_ids"])
+        self.assertEqual(populations["reopened"]["ids"], view["reopened_result_ids"])
+        self.assertEqual(populations["quality_resolved"]["ids"], ["accepted", "rejected"])
+        self.assertEqual({item["accepted_count"] for item in report["prices"]}, {1})
+        self.assertEqual(report["decisions"], [
+            {**{field: item[field] for field in ("result_id", "obligation_id", "state", "reason")},
+             "evidence": [revision["evidence_digest"] for revision in item["revisions"]]}
+            for item in view["decisions"]])
+        self.assert_gap(report, "decision_unresolved", "absent", "disputed", "reopened")
+        self.assert_flag(self.assignment(report, "disputed"), "decisions", "incomplete",
+                         "decision_disputed")
+        self.assert_flag(self.assignment(report, "rejected"), "decisions", "complete")
+
+    def test_permuted_inputs_give_an_identical_report(self) -> None:
+        value = self.mixed_report_envelope()
+        original = copy.deepcopy(value)
+        serialized = json.dumps(self.report(value))
+        self.assertEqual(value, original)
+        for reverse, shift in itertools.product((False, True), range(4)):
+            with self.subTest(reverse=reverse, shift=shift):
+                changed = reordered(original, reverse=reverse, shift=shift)
+                self.assertEqual(json.dumps(self.report(changed)), serialized)
+
+    def test_input_digest_binds_every_input_and_no_observation_time_is_shown(self) -> None:
+        value = covered_envelope()
+        report = self.report(value)
+        self.assertRegex(report["input_digest"], r"\A[0-9a-f]{64}\Z")
+        later = self.report(dict(value, observation_end="2026-01-02T03:04:05Z"))
+        self.assertNotEqual(later["input_digest"], report["input_digest"])
+        self.assertEqual(dict(later, input_digest=report["input_digest"]), report)
+
+    def test_report_carries_the_delivery_key_and_no_private_detail(self) -> None:
+        value = self.mixed_report_envelope()
+        value["observation_end"] = "2026-01-02T03:04:05Z"
+        report = self.report(value)
+        self.assertEqual((report["schema_version"], report["kind"]), (1, "delivery_report"))
+        for field in ("project_id", "task_id", "generation", "source_revision",
+                      "delivery_revision", "cutoff"):
+            self.assertEqual(report[field], value[field])
+        serialized = json.dumps(report)
+        for private in ("reviewer-a", "assignment-7", "auditor-a", "run-a-one", "implementer",
+                        "2026-01-02T03:04:05Z", "2026-01-01T00:00:00Z"):
+            with self.subTest(private=private):
+                self.assertNotIn(private, serialized)
+
+    def test_every_null_carries_a_reason(self) -> None:
+        def nulls(item: Any) -> list[Json]:
+            """Collect every record that holds a null without a reason next to it."""
+            if isinstance(item, list):
+                return [found for child in item for found in nulls(child)]
+            if not isinstance(item, dict):
+                return []
+            unexplained = (any(child is None for key, child in item.items() if key != "reason")
+                           and not item.get("reason") and not item.get("reasons"))
+            return [item] * unexplained + nulls(list(item.values()))
+
+        bare = quality_envelope({"one": "9"})
+        bare["responses"][0]["costs"] = [cost(None, reason="price-unavailable")]
+        for value in (bare, self.mixed_report_envelope()):
+            report = self.report(value)
+            self.assertIn("null", json.dumps(report))
+            self.assertEqual(nulls(report), [])
+            self.assertEqual(json.loads(json.dumps(report, allow_nan=False)), report)
+
+    def test_validator_accepts_exactly_the_report_shape(self) -> None:
+        complete, partial = self.report(covered_envelope()), self.report(
+            self.mixed_report_envelope())
+        usage = ("coverage", "delivery", "flags", "usage")
+        cases: list[tuple[Json, tuple[str | int, ...], Any]] = [
+            (complete, ("schema_version",), 2), (complete, ("kind",), "delivery"),
+            (complete, ("generation",), 0), (complete, ("input_digest",), "e" * 63),
+            (complete, ("unlisted",), 1), (complete, usage + ("note",), "text"),
+            (complete, usage + ("state",), "invented"), (complete, usage + ("state",), "unknown"),
+            (complete, usage + ("reasons",), ["usage_unproven"]),
+            (complete, ("status",), "provisional"), (complete, ("status",), "invented"),
+            (complete, ("populations", "accepted", "count"), 2),
+            (complete, ("prices", 0, "price"), None), (complete, ("prices", 0, "price"), 11),
+            (complete, ("prices", 0, "reasons"), ["incomplete_costs"]),
+            (complete, ("totals", 0, "amount"), 1.5),
+            (complete, ("wait_union_ms",), unknown("invented")),
+            (partial, ("status",), "complete"), (partial, ("comparable",), True),
+            (partial, ("gaps",), []), (partial, ("gaps", 0, "kind"), "invented"),
+            (partial, ("decisions", 0, "reviewer"), "reviewer-a")]
+        for base, path, replacement in cases:
+            with self.subTest(path=path, replacement=replacement):
+                changed = copy.deepcopy(base)
+                target: Any = changed
+                for part in path[:-1]:
+                    target = target[part]
+                target[path[-1]] = replacement
+                with self.assertRaises(ValueError):
+                    self.call("validate_report", changed)
+        for field in complete:
+            with self.subTest(absent=field), self.assertRaises(ValueError):
+                self.call("validate_report",
+                          {name: item for name, item in complete.items() if name != field})
+        for item in (None, [], {}, "report"):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                self.call("validate_report", item)
+
+    def test_malformed_coverage_input_is_rejected(self) -> None:
+        base = dict(covered_envelope(), waits=[wait("w-1", 1, 5)])
+        self.report(base)
+        claim, plan, first = ("coverage_evidence", 0), ("assignments", 0, "planned"), ("waits", 0)
+        empty = {"value": None, "reason": None}
+        cases: list[tuple[tuple[str | int, ...], Any]] = [
+            *((("lint_snapshot",), item) for item in (None, "stable", known("invented"), empty)),
+            *((("inapplicable_flags",), item) for item in (None, ["usage"], ["invented"],
+                                                           ["exposure", "exposure"])),
+            *(((field,), item) for field in ("waits", "coverage_evidence")
+              for item in (None, {}, [None], [{}])),
+            (first + ("end_ms",), 0), (first + ("start_ms",), -1), (first + ("start_ms",), True),
+            (first + ("clock",), "clock-a"), (first + ("clock",), empty),
+            (first + ("attempt_id",), "absent"), (first + ("wait_id",), ""),
+            (claim + ("subject",), "attribution"), (claim + ("subject",), "no_work"),
+            (claim + ("state",), "invented"), (claim + ("state",), "incomplete"),
+            (claim + ("reason",), "incomplete_source"), (claim + ("result_id",), "absent"),
+            (claim + ("result_id",), None), (claim + ("authority",), ""),
+            (claim + ("evidence_digest",), "e" * 63), (claim + ("observed_at",), "2026-01-01"),
+            (claim + ("unlisted",), 1), (plan, None), (plan, {}), (plan + ("arm",), "candidate"),
+            (plan + ("arm",), empty), (plan + ("class",), known("")), (plan + ("unlisted",), 1)]
+        for path, replacement in cases:
+            with self.subTest(path=path, replacement=replacement):
+                changed = copy.deepcopy(base)
+                target: Any = changed
+                for part in path[:-1]:
+                    target = target[part]
+                target[path[-1]] = replacement
+                self.assert_rejected(changed)
+                with self.assertRaises(ValueError):
+                    self.report(changed)
+        with self.subTest(reason="free text"):
+            changed = without_claim(base, "usage")
+            changed["coverage_evidence"].append(
+                coverage_claim("usage", state="incomplete", reason="my-own-words"))
+            self.assert_rejected(changed)
 
 
 class SuiteRegistrationTests(unittest.TestCase):
