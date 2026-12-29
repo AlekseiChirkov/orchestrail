@@ -32,6 +32,18 @@
       "operation": "upsert-entry",
       "path": ".ai/memory/architecture.md",
       "source_step": "atomic-execution-finalize"
+    },
+    {
+      "after": "| `scripts/usage_telemetry_outcomes.py` | Pure calculations over verified outcomes, plus an optional source adapter for unfinished work. `validate_assignment` and `validate_signal` accept only bounded typed version 1 records without free text. `SignalAdapter` is disabled without exact local consent, keeps records in a bounded memory queue, and counts every drop without waiting, retrying or raising an ordinary exception. `project_signals` adds each distinct expense once per price basis, compares the signals with an independent inventory and declared watermarks, requires one consistent root, parent and depth for every result, and names every detected gap and conflict. It always reports zero accepted results and allows savings claims only without any gap. No pipeline calls the adapter, and it reads no file or log store. |",
+      "anchor": {
+        "key": "`scripts/usage_telemetry_outcomes.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "050-delivery-cost-report-signals",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
     }
   ],
   "schema_version": 1
