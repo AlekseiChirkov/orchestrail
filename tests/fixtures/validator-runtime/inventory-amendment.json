@@ -4555,7 +4555,30 @@
           "after": [
             {
               "path": "scripts/usage_telemetry_outcomes.py",
-              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "line": 376,
+              "line_sha256": "de05f9c45038707c347cd31f75846fba00f25ef807c082407cd5697119ce2806"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 395,
+              "line_sha256": "a3930792dbf116971a7232fb9d2697ce103ded654f3673cddaefed961e3e1fae"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 399,
+              "line_sha256": "9a493f704d61abf83077cfe6d90cb59f1a3ccbe9faef1af98fa4e12368a8b26d"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "kind": "locks",
+          "path": "scripts/usage_telemetry_outcomes.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "3dc664fb421d73620fd8ac60c958cad97bdf2bb9b253a00f4302d9f324cf9c10",
               "provenance": "static import or dynamic target candidate"
             }
           ],
@@ -5085,7 +5108,30 @@
           "after": [
             {
               "path": "scripts/usage_telemetry_outcomes.py",
-              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "line": 376,
+              "line_sha256": "de05f9c45038707c347cd31f75846fba00f25ef807c082407cd5697119ce2806"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 395,
+              "line_sha256": "a3930792dbf116971a7232fb9d2697ce103ded654f3673cddaefed961e3e1fae"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 399,
+              "line_sha256": "9a493f704d61abf83077cfe6d90cb59f1a3ccbe9faef1af98fa4e12368a8b26d"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "kind": "locks",
+          "path": "scripts/usage_telemetry_outcomes.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "3dc664fb421d73620fd8ac60c958cad97bdf2bb9b253a00f4302d9f324cf9c10",
               "provenance": "static import or dynamic target candidate"
             }
           ],
@@ -7278,7 +7324,30 @@
           "after": [
             {
               "path": "scripts/usage_telemetry_outcomes.py",
-              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "line": 376,
+              "line_sha256": "de05f9c45038707c347cd31f75846fba00f25ef807c082407cd5697119ce2806"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 395,
+              "line_sha256": "a3930792dbf116971a7232fb9d2697ce103ded654f3673cddaefed961e3e1fae"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 399,
+              "line_sha256": "9a493f704d61abf83077cfe6d90cb59f1a3ccbe9faef1af98fa4e12368a8b26d"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "kind": "locks",
+          "path": "scripts/usage_telemetry_outcomes.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "3dc664fb421d73620fd8ac60c958cad97bdf2bb9b253a00f4302d9f324cf9c10",
               "provenance": "static import or dynamic target candidate"
             }
           ],
@@ -8489,7 +8558,30 @@
           "after": [
             {
               "path": "scripts/usage_telemetry_outcomes.py",
-              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "line": 376,
+              "line_sha256": "de05f9c45038707c347cd31f75846fba00f25ef807c082407cd5697119ce2806"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 395,
+              "line_sha256": "a3930792dbf116971a7232fb9d2697ce103ded654f3673cddaefed961e3e1fae"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 399,
+              "line_sha256": "9a493f704d61abf83077cfe6d90cb59f1a3ccbe9faef1af98fa4e12368a8b26d"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "kind": "locks",
+          "path": "scripts/usage_telemetry_outcomes.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "3dc664fb421d73620fd8ac60c958cad97bdf2bb9b253a00f4302d9f324cf9c10",
               "provenance": "static import or dynamic target candidate"
             }
           ],
@@ -10038,7 +10130,30 @@
           "after": [
             {
               "path": "scripts/usage_telemetry_outcomes.py",
-              "sha256": "8ee2d591d8de87cd1f1131b1daae2c6ff0bcc247849ee1888c25dbfd52161bda",
+              "line": 376,
+              "line_sha256": "de05f9c45038707c347cd31f75846fba00f25ef807c082407cd5697119ce2806"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 395,
+              "line_sha256": "a3930792dbf116971a7232fb9d2697ce103ded654f3673cddaefed961e3e1fae"
+            },
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "line": 399,
+              "line_sha256": "9a493f704d61abf83077cfe6d90cb59f1a3ccbe9faef1af98fa4e12368a8b26d"
+            }
+          ],
+          "before": [],
+          "field": "observations",
+          "kind": "locks",
+          "path": "scripts/usage_telemetry_outcomes.py"
+        },
+        {
+          "after": [
+            {
+              "path": "scripts/usage_telemetry_outcomes.py",
+              "sha256": "3dc664fb421d73620fd8ac60c958cad97bdf2bb9b253a00f4302d9f324cf9c10",
               "provenance": "static import or dynamic target candidate"
             }
           ],
