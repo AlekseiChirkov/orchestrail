@@ -1,0 +1,93 @@
+.ai/README.md
+  s_65cbc7822b0ec3::t_d4f28c54f99f7e 1-52
+.ai/adr/0070-task-unknown-bounded-improvement.md
+  s_a6028213d9496f::t_57360472add578 1-72
+.ai/adr/index.md
+  s_a6028213d9496f::t_979a10fbe8a482 82
+.ai/memory/architecture.md
+  s_65cbc7822b0ec3::t_0eb7f44739b9c4 78,126,339,360-384,484,508-522,932-934,940-945,950
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_44ff1733444534 557,561,569,579,727-762
+.ai/memory/state.md
+  s_65cbc7822b0ec3::t_cd4a3cdb5ccfe5 1,5-22,24,26-35
+.ai/roadmap.md
+  s_65cbc7822b0ec3::t_e64c1504c1ab47 5-118
+.ai/specs/050-delivery-cost-report.md
+  s_a6028213d9496f::t_bf7f5c59993399 21-24,51-62,69-70,75-90,97-99,115-126,131-136,145-148,157-168,175,181-194
+.ai/specs/051-role-obligation-coverage.md
+  s_a6028213d9496f::t_8605bff62c79db 21-24,48-55,62-65,70-81,88-90,103-110,115-120,129-132,141-152,159,165-177
+.ai/specs/052-targeted-context-requests.md
+  s_a6028213d9496f::t_1d3e1055556d01 21-24,48-54,61-62,67-74,81-83,90,96-102,107-110,119-122,131-138,145,151-164
+.ai/specs/053-verified-resume-and-reuse.md
+  s_a6028213d9496f::t_61ee4f67d23b78 21-24,48-55,58,62-63,68-79,86-88,101-108,113-118,127-130,139-150,157,163-176
+.ai/specs/054-finalization-event-recovery.md
+  s_a6028213d9496f::t_e006cbf47cfbeb 21-24,49-56,63-64,67-79,87-89,103-110,115-120,129-132,141-152,159,165-178
+.ai/specs/055-independent-retrospective-review.md
+  s_a6028213d9496f::t_a13ef183b3efa9 21-24,40,50-59,66-67,72-85,92-94,99,109-118,123-128,137-140,149-160,167,173-186
+.ai/specs/056-role-cost-evaluation.md
+  s_a6028213d9496f::t_61442ebd1720fe 21-24,49-55,62-63,68-79,86-88,102-108,113-118,127-130,139-150,157,163-176
+.ai/specs/057-improvement-decision-registry.md
+  s_a6028213d9496f::t_6a70b8721b5640 5,19-23,31,50-61,68-69,74-98,105-107,111,117,119,122-133,138-145,154-157,166-177,184,190-202
+.ai/specs/058-workflow-economics-pilot.md
+  s_a6028213d9496f::t_937d1d7ced87bd 21-24,35,48,54-70,77-78,81-113,121-123,129,136,139,142-158,163-170,179-182,191-202,209,215-227
+.ai/specs/059-consented-evidence-transfer.md
+  s_a6028213d9496f::t_14194051b2eb0a 1-139
+.ai/specs/060-delegated-improvement-delivery.md
+  s_a6028213d9496f::t_88a785a69b573a 1-156
+.ai/specs/061-staged-release-rollback.md
+  s_a6028213d9496f::t_75a2461da72c37 1-157
+.ai/specs/062-scoped-practice-recall.md
+  s_a6028213d9496f::t_5263bff453fda4 1-137
+.ai/specs/063-research-budget-control.md
+  s_a6028213d9496f::t_feea0aa751e5ac 1-155
+.ai/specs/064-testing-methodology.md
+  s_65cbc7822b0ec3::t_26b6f7b4c364c6 1-317
+.ai/specs/README.md
+  s_65cbc7822b0ec3::t_4a50abe3aa7cee 3,13-57
+CLAUDE.md
+  s_65cbc7822b0ec3::t_94a929c3d43af7 1-18
+docs/README.md
+  s_a6028213d9496f::t_e98fd6bca3f0ee 40-45
+docs/analysis/2026-12-27-autonomous-delivery-plan.md
+  s_65cbc7822b0ec3::t_140e73c9e8076f 1-119
+docs/analysis/2026-12-29-continuous-improvement.md
+  s_a6028213d9496f::t_d88deeb8833aeb 1-199
+docs/analysis/2026-12-29-improvement-risk-review.md
+  s_a6028213d9496f::t_d4a1cae066ecd2 1-137
+docs/analysis/2026-12-29-parallel-implementation-prompt.md
+  s_a6028213d9496f::t_6b624bbe899030 1-170
+docs/testing-methodology.md
+  s_2f22cf72165a2a::t_8347044f68e66b 1-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f9a67a6f3b79649bd081f433273cf237749a003",
+  "prompts": {},
+  "sessions": {
+    "s_2f22cf72165a2a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b79c-35cc-7ac2-954a-351cc5a21f9f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_a6028213d9496f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba7a-fd14-7bd0-acc7-e3f7c53e1e81",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
