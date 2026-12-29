@@ -12,7 +12,7 @@ Off-limits: No second log reader, live collection activation, provider call, arc
 ## Scope
 - **In scope:** assignment/v1 and signal/v1 validation, consent, a bounded nonblocking queue, loss accounting, expected phase gaps and projection of spend before closure.
 - **Out of scope:** Wiring into any pipeline, persistence, log store access, experimental assignment and acceptance.
-- **Target files:** scripts/usage_telemetry_outcomes.py, scripts/check-delivery-cost.py
+- **Target files:** scripts/usage_telemetry_outcomes.py, tests/fixtures/validator-runtime/inventory-amendment.json, scripts/check-delivery-cost.py
 
 ## Steps
 1. Add typed assignment/v1 with result, release, root, parent, depth, assignment revision and start status, and signal/v1 with result, attempt, writer epoch, sequence, phase, outcome code, resource and expense IDs, observed time and policy revision.
@@ -21,6 +21,7 @@ Off-limits: No second log reader, live collection activation, provider call, arc
 4. Derive coverage gaps from expected phases, sequence watermarks and the independent assignment inventory. An absent inventory means unknown coverage.
 5. Project spend from distinct expense IDs before closure with zero accepted results and savings claims disabled on incomplete coverage.
 6. Verify that existing outcome functions keep their output for the current fixtures.
+7. Refresh only the affected digest entries of the reviewed validator inventory after inspecting each difference, following tests/fixtures/validator-runtime/README.md. Leave the frozen baseline, check identities and unrelated entries unchanged.
 
 ## Acceptance Criteria
 - A blocked run costing 4 with a repeated signal projects spend 4 and zero accepted results until a separate verified closure exists. (covers: AC-16)

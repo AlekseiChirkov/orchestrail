@@ -1,6 +1,6 @@
 {
-  "contract_revision": "6a65642d9294e26cc2d573ab4ac5267cdbd42b6a826803d1635eb979518c4bdf",
-  "evidence_revision": "5f52c23d8267d2da72b51ff8826b3b6bb69f49cc89074dd67908a1ab76db1663",
+  "contract_revision": "c42a9dc98eafc93d2e9443700a7f0151e8da8c6c0eaf157587159d43023fdf4e",
+  "evidence_revision": "19fe15243503f23bf4ae370af079eb2666026d9e9fde6c77e4c09ed2a3adf25a",
   "gates": [],
   "leaves": [
     {
@@ -184,10 +184,12 @@
         ],
         "resources": [],
         "test_writes": [
+          "tests/fixtures/validator-runtime/inventory-amendment.json",
           "scripts/check-delivery-cost.py"
         ],
         "writes": [
           "scripts/usage_telemetry_outcomes.py",
+          "tests/fixtures/validator-runtime/inventory-amendment.json",
           "scripts/check-delivery-cost.py"
         ]
       },
@@ -199,7 +201,7 @@
       "dependencies": [
         "T-03"
       ],
-      "description_digest": "578214d1f1d0bf5b1f3c15c64bfe04f07aeeec89a66ae418b4bccf2bfc57d1c9",
+      "description_digest": "cef40736647d17ca2c50e22dc4951a9e101d47397a870b3e8d9fefd8dd8f84a8",
       "id": "T-04",
       "invariants": [
         "INV-4",
@@ -288,6 +290,9 @@
         ],
         "resources": [],
         "test_writes": [
+          "tests/fixtures/validator-runtime/inventory-amendment.json",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py",
           "scripts/check-delivery-cost.py"
         ],
         "writes": [
@@ -295,6 +300,11 @@
           "docs/USAGE-TELEMETRY.md",
           "docs/USAGE.md",
           "docs/PIPELINE.md",
+          "docs/reference/commands.md",
+          "docs/reference/manifest.json",
+          "tests/fixtures/validator-runtime/inventory-amendment.json",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py",
           "scripts/check-delivery-cost.py"
         ]
       },
@@ -306,7 +316,7 @@
       "dependencies": [
         "T-05"
       ],
-      "description_digest": "36e15339e378b35d796a0c62469e655152af7ac5e952bed8237e95a93341372b",
+      "description_digest": "28cbec5983234ecc19cb0275c02e28cebd1fc5b602b5042b10bf590d1aca17f9",
       "id": "T-06",
       "invariants": [
         "INV-3",

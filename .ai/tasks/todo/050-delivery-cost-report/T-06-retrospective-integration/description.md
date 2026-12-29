@@ -11,16 +11,17 @@ Off-limits: No second log reader, live collection activation, provider call, arc
 
 ## Scope
 - **In scope:** The delivery invocation and guard in the retrospective workflow, an optional exact-run selection in its loader, operating guidance, rollback and generated references.
-- **Out of scope:** A second loader, producer changes in any pipeline, activation and deployment.
-- **Target files:** workflows/retro.md, docs/USAGE-TELEMETRY.md, docs/USAGE.md, docs/PIPELINE.md, scripts/check-delivery-cost.py
+- **Out of scope:** A second loader, producer changes in any pipeline, activation and deployment. The coding principle change is limited to the delivery report location and returns as a shared delta.
+- **Target files:** workflows/retro.md, docs/USAGE-TELEMETRY.md, docs/USAGE.md, docs/PIPELINE.md, docs/reference/commands.md, docs/reference/manifest.json, .ai/principles/coding.md, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, scripts/check-delivery-cost.py
 
 ## Steps
 1. Pin the ordinary loader output for the existing filters on a private synthetic store before changing the workflow.
 2. Add the delivery invocation to workflows/retro.md with the guard order: arguments, binding and authority, then the store.
 3. Extend the existing loader with one optional exact project and run selection. An empty selection must keep identical output.
-4. Describe report status, coverage limits, retention, removal of temporary extracts and the weak evidence label for fewer than five runs.
+4. Describe report status, coverage limits, retention, removal of temporary extracts and the weak evidence label for fewer than five runs. Keep ordinary reports in the log store root and place delivery reports outside the store in a protected directory.
 5. Document binding preparation, authority, publication, corrections, phase signals and rollback in docs/USAGE-TELEMETRY.md. Refresh the affected command references through their generator.
 6. Run the loader and command end to end on one synthetic store in both modes and compare tracked input digests before and after.
+7. Refresh only the affected digest entries of the reviewed validator inventory after inspecting each difference, following tests/fixtures/validator-runtime/README.md. Leave the frozen baseline, check identities and unrelated entries unchanged.
 
 ## Acceptance Criteria
 - Ordinary filters produce byte-identical loader output before and after the change, and a selection below five runs is labeled weak evidence. (covers: AC-11)
