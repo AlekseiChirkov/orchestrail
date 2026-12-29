@@ -225,6 +225,16 @@ class ConflictTests(DeliveryCase):
         self.assert_totals(view, ("billed", "USD", "12"))
         self.assert_conflict(view, "response_identity", ("response", first), ("response", second))
 
+    def test_one_response_claimed_by_an_attempt_and_its_parent_is_quarantined(self) -> None:
+        links = [("parent", None), ("child", "parent")]
+        first, second = (response("r-1", name, cost("2")) for name, _ in links)
+        view = self.reconcile(envelope(
+            [expected(name, parent=parent) for name, parent in links],
+            [observed(name, parent=parent) for name, parent in links],
+            [first, second, response("r-2", "child", cost("4"))]))
+        self.assert_totals(view, ("billed", "USD", "4"))
+        self.assert_conflict(view, "response_identity", ("response", first), ("response", second))
+
     def test_subtotal_without_breakdown_is_quarantined_with_its_possible_items(self) -> None:
         item, claim = response("r-1", "child", cost("2")), subtotal("s-1", "parent", "5", None)
         links = [("parent", None), ("child", "parent"), ("other", None)]
@@ -253,6 +263,52 @@ class ConflictTests(DeliveryCase):
         self.assert_totals(view, ("billed", "USD", "4"))
         self.assert_conflict(view, "subtotal_mismatch", ("subtotal", claim), ("response", item))
 
+    def test_subtotal_that_cannot_be_checked_stays_visible_with_its_items(self) -> None:
+        claim, clean = subtotal("s-1", "a", "5", ["r-1", "r-2"]), response("r-2", "a", cost("3"))
+        first, second = response("r-1", "a", cost("2")), response("r-1", "a", cost("7"))
+        unpriced = response("r-1", "a", cost(None, reason="price-unavailable"))
+        for kind, records in (("subtotal_overlap", [first, second]),
+                              ("subtotal_mismatch", [unpriced])):
+            with self.subTest(kind=kind):
+                value = single_envelope(clean, *records)
+                value["subtotals"] = [claim]
+                view = self.reconcile(value)
+                self.assertEqual(view["totals"], [])
+                self.assertEqual(view["excluded_subtotal_ids"], [])
+                self.assert_conflict(view, kind, ("subtotal", claim), ("response", clean),
+                                     *(("response", record) for record in records))
+
+    def test_different_claims_for_one_subtotal_are_quarantined(self) -> None:
+        first, second = (subtotal("s-1", "a", amount, ["r-8", "r-9"]) for amount in ("5", "6"))
+        value = single_envelope()
+        value["subtotals"] = [first, second]
+        view = self.reconcile(value)
+        self.assert_totals(view, ("billed", "USD", "2"))
+        self.assert_conflict(view, "subtotal_identity", ("subtotal", first), ("subtotal", second))
+
+    def test_unknown_breakdown_quarantines_aggregates_below_it(self) -> None:
+        links = [("parent", None), ("child", "parent")]
+        claim, item = subtotal("s-1", "parent", "9", None), subtotal("s-2", "child", "5", ["r-1"])
+        view = self.reconcile(envelope([expected(name, parent=parent) for name, parent in links],
+                                       [observed(name, parent=parent) for name, parent in links],
+                                       subtotals=[claim, item]))
+        self.assertEqual(view["totals"], [])
+        self.assert_conflict(view, "subtotal_breakdown_unknown",
+                             ("subtotal", claim), ("subtotal", item))
+
+    def test_conflicting_claims_do_not_depend_on_coverage_order(self) -> None:
+        value = single_envelope()
+        value["subtotals"] = [subtotal("s-1", "a", "5", ["r-1", "r-8", "r-9"])]
+        value["shared_expenses"] = [shared("x-1", "6", a="0.5")]
+        value["expected_attempts"].append(expected("b"))
+        value["shared_expenses"][0]["coverage"].append({"attempt_id": "b", "share": "0.1"})
+        changed = copy.deepcopy(value)
+        changed["subtotals"][0]["coverage"]["value"].reverse()
+        changed["shared_expenses"][0]["coverage"].reverse()
+        view = self.reconcile(value)
+        self.assertEqual(len(view["conflicts"]), 2)
+        self.assertEqual(json.dumps(self.reconcile(changed)), json.dumps(view))
+
     def test_lone_aggregate_counts_once_only_with_verified_disjoint_scope(self) -> None:
         aggregate = subtotal("s-1", "a", "5", ["r-8", "r-9"])
         value = envelope([expected("a")], [observed("a")], subtotals=[aggregate, dict(aggregate)])
@@ -267,7 +323,7 @@ class ConflictTests(DeliveryCase):
 
     def test_aggregates_sharing_a_response_are_both_quarantined(self) -> None:
         first = subtotal("s-1", "a", "5", ["r-8", "r-9"])
-        second = subtotal("s-2", "a", "6", ["r-9", "r-10"])
+        second = subtotal("s-2", "a", "6", ["r-7", "r-9"])
         view = self.reconcile(envelope([expected("a")], [observed("a")],
                                        subtotals=[first, second]))
         self.assertEqual(view["expense_references"], [])
@@ -493,7 +549,10 @@ class DeliveryValidationTests(DeliveryCase):
              for item in (None, {}, [{}], [None])]
             + [(("unlisted",), 1), (("responses", 0, "unlisted"), 1),
                (("observed_attempts", 0, "status", "value"), "invented"),
+               (("subtotals", 0, "coverage", "value"), []),
+               (("subtotals", 0, "coverage", "value"), [response_key("r-1")] * 2),
                (("shared_expenses", 0, "coverage"), []),
+               (("shared_expenses", 0, "coverage"), [{"attempt_id": "retry", "share": "0.5"}] * 2),
                (("shared_expenses", 0, "coverage", 0, "share"), "1/0"),
                (("shared_expenses", 0, "coverage", 0, "share"), "-1")])
         for value in (None, [], "", {}):

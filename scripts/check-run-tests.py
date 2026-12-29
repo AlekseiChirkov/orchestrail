@@ -216,6 +216,7 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("dry-run", "unittest", ("{python}", "scripts/check-dry-run.py"), ()),
     ("example", "check", ("{python}", "scripts/check-example.py"), ()),
     ("public-readiness", "check", ("{python}", "scripts/check-public-readiness.py"), ()),
+    ("delivery-cost", "unittest", ("{python}", "-I", "scripts/check-delivery-cost.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -861,7 +862,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
         for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety",
                         "codegraph-scope", "codegraph-cache", "codegraph-navigation", "codegraph-acceptance-tests",
                         "delivery-locks", "delivery-workspace", "delivery-numbers", "delivery-integration",
-                        "delivery-knowledge"):
+                        "delivery-knowledge", "delivery-cost"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}

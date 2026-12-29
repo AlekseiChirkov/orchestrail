@@ -9,6 +9,8 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 |---|---|
 | `gen-docs.py` | Generate references and harness instructions with `--write`, verify with `--check`, or print `--profile NAME`. Specify `--root DIR` for a separate source. |
 | `check-gen-docs.py` | Standalone generation, freshness, recovery and ownership acceptance suite. |
+| `retro_delivery.py` | Pure validation and expense reconciliation for one delivery. Imported by the delivery report, no command line. |
+| `check-delivery-cost.py` | Standalone offline suite for the delivery cost and acceptance report. |
 | `install.sh`, `install.py` | Preview with `--dry-run`, select providers with repeated `--harness NAME`, explicitly back up and replace conflicts with `--adopt`, or restore originals with `--uninstall`. |
 | `install_io.py`, `install_transactions.py`, `install_profiles.py` | Descriptor-relative writes, verified backups, journal recovery, and three-way project profile updates. |
 | `install-retired.json` | Released hashes eligible for explicit retirement with backup. |
