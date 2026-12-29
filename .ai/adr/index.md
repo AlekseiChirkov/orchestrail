@@ -79,3 +79,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0067 | Qualify isolated leaf execution and preserve review history | Provisional | 2026-12-27 | [0067-parallel-task-execution.md](0067-parallel-task-execution.md) |
 | 0068 | Share testing decisions across skills without sharing publication authority | Accepted | 2026-12-27 | [0068-testing-method-skills.md](0068-testing-method-skills.md) |
 | 0069 | Recoverable installation and explicit project profiles | Accepted | 2026-12-27 | [0069-public-installation.md](0069-public-installation.md) |
+| 0070 | Bounded continuous improvement | Provisional | 2026-12-29 | [0070-task-unknown-bounded-improvement.md](0070-task-unknown-bounded-improvement.md) |

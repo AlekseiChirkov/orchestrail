@@ -554,11 +554,11 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-10 — Project-defined task directory names.** Discovery and standalone bug fixes honor the owning project’s naming convention. Delivery and completed phase inspection follow recorded identities. Existing task paths remain available in place.
 
-- **2026-12-10 — CodeGraph project navigation specification recorded.** Added the [specification](../specs/034-codegraph-project-navigation.md) for automatic setup and graph-assisted navigation in Claude Code and Codex.
+- **2026-12-10 — CodeGraph project navigation specification recorded.** Added the [specification](../specs/completed/034-codegraph-project-navigation.md) for automatic setup and graph-assisted navigation in Claude Code and Codex.
 
 - **2026-12-10 — Knowledge record repairs before the stacked-merge finalization delivery.** The closed stacked-merge defect record carried a `spec_path:` pointer to the specification it handed over to, so the delivery session took it for a second task of that specification and refused to start; like the earlier inline-code defect record it now keeps a `description.md` and no specification pointer (the handover stays in its closure). Current records no longer link to missing files: the task finalization entries point at its completed task, the macOS host decision record points at its archived task, and index entries for audit documents removed on 2026-11-06 (and the never-committed specification delivery review) are marked unavailable instead of linked. The macOS host specification is listed in the specification index.
 
-- **2026-12-11 — Legacy pipeline skill retirement specification recorded.** Added the [specification](../specs/035-retire-pipeline-skill.md) for removing the legacy command and routing autonomous delivery through `/deliver-spec`.
+- **2026-12-11 — Legacy pipeline skill retirement specification recorded.** Added the [specification](../specs/completed/035-retire-pipeline-skill.md) for removing the legacy command and routing autonomous delivery through `/deliver-spec`.
 
 - **2026-12-11 — Test suite optimization records archived.** Moved the specification and task record to their archive locations and updated current links. The recorded integration and pending finalization outcomes remain separate.
 
@@ -566,7 +566,7 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-11 — Finalization after stacked per-pull-request merges validated.** The finalization helper accepts a lower pull request head or remote branch advanced only by two-parent merges that bring in other recorded branches (stack-merge heads), reports them in `stack_merge_heads`, and leases the remote deletion on that tip; the git-rails hook re-verifies the lease from the bound journal and local Git in at most 4 + N reads; original tips alone define recovery. Policy text, coordinator header, architecture paragraph, migration map rows (including the superseded task-naming check missing since the naming change) and the coverage baseline were updated. Validation: contract 29/29 PASS, review 0 critical and 0 important with 7 optional findings deferred; full runner in an ubuntu:24.04 container 27/27 units with 0 coverage violations (parallel 562 s, ceiling verdict not applicable on a host below the reference memory); clean-clone contract validator 925 passed. ADR-0045 accepted. Draft PRs #290, #291, #292 and #296 await integration; the closure of the test suite optimization task follows.
 
-- **2026-12-11 — CodeGraph project navigation verified locally.** The pinned release, private index, verified source mapping and both global adapters passed the agreed verification scope. The [delivery record](../tasks/todo/034-codegraph-project-navigation/state.md) retains the authenticated-session evidence exception.
+- **2026-12-11 — CodeGraph project navigation verified locally.** The pinned release, private index, verified source mapping and both global adapters passed the agreed verification scope. The [delivery record](../tasks/completed/034-codegraph-project-navigation/state.md) retains the authenticated-session evidence exception.
 
 - **2026-12-12 — Finalization after stacked merges integrated and closed.** PRs #290, #291, #292 and #296 were merged into `main` one at a time with expected-head checks, after main was carried up the stack by merge commits. Finalization accepted each lower branch as a stack-merge head. It deleted the four remote branches with leases on those merge tips, which the hook re-verified, and deleted the four local branches. Recovery packs keep the original tips. The three finalization suites passed on a clean clone of the integrated main. The full contract validator on macOS currently fails one unrelated CodeGraph check, which writes a non-UTF-8 file name that APFS rejects.
 
@@ -576,7 +576,7 @@ Six reviewed pull requests are ready for the integration gate.
 
 - **2026-12-16 — Persisted composite bindings in finalization.** Closing two tasks with retroactive composite binding showed that branchless composite digests hash the current checkout, so archival and knowledge updates made them stale after `prepare`, and that re-inspecting a completed task without evidence refused its retroactive binding. `prepare` now persists each verified binding in the journal list `composite_bindings`; later phases and re-inspection of an archived task accept a composite whose last note equals the persisted binding and read retroactive decisions from the `retroactive_bindings` rows, refusing any mismatch with `composite-incomplete`. Behavior before `prepare` and without a journal is unchanged; the review-marker eligibility rule is unchanged. The validator-runtime inventory amendment and source guard were re-pinned to the changed evidence script. Specification [037](../specs/completed/037-persisted-composite-bindings.md).
 
-- **2026-12-16 — Risk-based testing integration specified.** Recorded project opt-in, method selection, independent review, integration-candidate evidence, and the InvestAI comparison protocol in the [specification](../specs/038-testing-method-integration.md).
+- **2026-12-16 — Risk-based testing integration specified.** Recorded project opt-in, method selection, independent review, integration-candidate evidence, and the InvestAI comparison protocol in the [specification](../specs/completed/038-testing-method-integration.md).
 
 - **2026-12-16 — Delivery-bound acceptance evidence finalized.** The task was closed natively, without a retroactive decision: the four composite subject digests were re-recorded in the existing note format after later script changes made the earlier ones stale, then `prepare` persisted them in the journal. The delivery of the final pull request was bound through a recorded `delivery_heads` entry, the recovery pack of the 13 already-deleted delivery branches was created and verified, and the integration suites plus the validator-runtime oracle, integrated and source guard passed in separate fresh containers on the merged tip. Archival of the task record follows in the closing change.
 
@@ -724,3 +724,39 @@ return complete lines only. The regression failed before the fix. All 14
 navigation tests passed afterward, including forged prefixes and split
 surrogates. Two live queries each returned five matches on macOS arm64.
 A cold rebuild required permission for the private cache and Git lease.
+
+## 2026-12-29 — Project memory review
+
+Reviewed the source at `b8876d78` alongside the local planning documents.
+Use the [evidence map](../roadmap.md) to distinguish the specification index
+from task phases. Four older links now resolve in the archives. The original
+034, 035 and 038 specification paths were under `../specs/` and the original
+034 task path was under `../tasks/todo/`. Their filenames and record text
+are unchanged.
+
+### Historical operating conditions
+
+The 2026-11-06 runtime cleanup superseded the 2026-11-03 branch inventory.
+Experimental worktrees from that period require fresh inspection before reuse.
+The 2026-10-19 publication decision covered the reviewed ancestry and exceptions.
+The 2026-10-26 approval covered hook logging (#22–29) without live deployment.
+The 2026-10-28 approvals covered the pending knowledge changes and catalog
+review (#31–36, `111455ac171c7356d083e00d4d307a7285ed2e35`, 594/0/2,
+17 unrelated edits preserved). Example-oracle precision remained optional.
+Earlier scrub integration covered #2–9. None of these authorizations carries
+forward. The runtime parent recorded 717/0/2. Earlier log inventory found
+four noncanonical runs among ten. Lint without rewriting and exclude
+unusable observations from retrospective metrics.
+
+### Validator baseline
+
+After the CodeGraph excerpt fix, the host contract run at `b8876d78`
+reported 1009 passes, one failure and two private-pattern skips.
+The frozen resource inventory still records earlier line locations in
+`scripts/check-codegraph-navigation.py`. Three assertions in
+`tests/validator-runtime-oracle.py` failed on a clean export of that
+revision and passed on `58f467d8`. Resolve the inventory mismatch under
+independent review before treating a build as verified. Preserve the frozen
+baseline. Compare the [oracle](../../tests/validator-runtime-oracle.py) with
+the [amendment precedent](../adr/0029-task-011-instruction-contract-migration.md#decision-2-record-the-scoped-inventory-amendment)
+and [contract policy](../principles/coding.md#changing-a-contract).

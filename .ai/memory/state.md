@@ -1,33 +1,38 @@
-# state.md — current task-level state and active work
-
-## Purpose
-Canonical task-level context for work on Orchestrail itself. Loaded at the start
-of every session. Updated after every phase transition.
+# Orchestrail status
 
 ## Active Tasks
 
-No task remains in `tasks/todo`. The [archived worktree task](../tasks/completed/task-044-parallel-spec-worktrees/state.md)
-retains its original validation status. Formal validation and finalization remain open.
-See the [roadmap](../specs/README.md#dependency-order) for release and operating restrictions.
+No task directory in `tasks/todo/` at the 2026-12-29 review of `b8876d78`.
+[044](../tasks/completed/task-044-parallel-spec-worktrees/state.md) is archived
+with Execution complete and Validation in progress. Formal Validation,
+Finalization and rollout remain open. Preserve its [manifest](../context/2026-12-28-archive-manifest.json).
+Check live worktrees before starting work. A branch name does not establish delivery.
 
-The macOS host requirements and supported telemetry filesystems are recorded in
-[environment](../context/environment.md) and [ADR-0037](../adr/0037-macos-host-compatibility.md).
+**Build blocker.** The [validator baseline](progress.md#validator-baseline)
+records a frozen resource mismatch following the CodeGraph regression test.
+Reconcile it under the inventory review procedure and rerun the validator
+before deployment. Private-pattern checks require local configuration.
 
-Specification references were reviewed against the three-digit mapping; corrections and
-the outstanding parallel-program reconciliation are recorded in [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
+**Next work.** [050–063](../specs/README.md#continuous-improvement) are designs
+starting with 050. Before Discovery reconcile the 050 worktree at
+`0c2ae4b7` (30 commits behind `b8876d78` at review) with the
+[current draft](../specs/050-delivery-cost-report.md). ADR-0070 is provisional. [064](../specs/064-testing-methodology.md)
+is a separate candidate with distribution and pilot decisions outstanding.
+No implementation acceptance was found for these designs. Follow
+[prerequisites and operating limits](../roadmap.md) before selecting work.
 
-Task-to-specification numbering was reviewed on 2026-11-25; the later commit `32a608f` also
-relocated the phase-one review task. Its journal records the former paths. Read-only
-inspection now verifies the exact archived paths when supplied with the recorded relocation
-evidence. See [the reference review](../../docs/analysis/2026-11-25-specification-reference-review.md).
+## Deferred
 
-The ordered roadmap and prerequisites are in `specs/README.md`. ADR-0026 records
-the current three-digit numbering across active and completed specifications; the
-previous order and numbers are historical. A specification becomes a task via
-`/discovery .ai/specs/<NNN>-<slug>.md`.
-
-
-Runtime work was closed by owner decision; remaining roadmap scope is not automatically scheduled.
+- 008 closed partially by owner decision. 029 delivered later timing work.
+  Only a qualifying reference Linux run proves the 900 s ceiling.
+- 026 phase 2 requires historical offline comparison and an owner decision.
+- 023 live onboarding and release gates, 027 concurrent activation (C-8),
+  034 fresh authenticated observations and 046 reference measurements remain
+  separate from integration. Keep sequential execution until qualified.
+- Verify legacy closure gaps in the [archive review](progress.md#2026-12-27--specification-and-task-archive-review).
+  Earlier approvals and [branch inventories](progress.md#historical-operating-conditions)
+  are historical. [Reference review](../../docs/analysis/2026-11-25-specification-reference-review.md)
+  covers renumbering and relocation, including `32a608f`. Use ADR-0026 numbering.
 
 ## Done
 
@@ -111,25 +116,3 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 - [049-stacked-merge-followup] | completed | note: Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged.
 
 - [task-048-macos-host-followup] | completed | note: Worker cleanup uses recorded identity or an owned marker. Fixture cleanup verifies launch identities. Portability checks recognize arithmetic shifts and preserve subsequent command detection. The all-tests runner remains Linux-only.
-
-## Deferred
-
-- Phase 2 — Deferred standalone review service. Prerequisites: historical offline comparison and owner decision.
-
-## Known conditions (read before starting any task)
-- On 2026-11-06 the owner requested deleting all remaining runtime branches. Only `main` remains locally and remotely after cleanup. Detached temporary worktrees preserve experimental commits and uncommitted runner/guard changes; these are not integrated source or active work. The older 2026-11-03 branch inventory is superseded. Any future reuse requires fresh inspection and validation.
-- On 2026-10-28 the owner explicitly authorized committing all pending knowledge and roadmap edits and pushing main directly. This supersedes the earlier feature-run exclusions for this publication only. The personal checkout path is omitted from the new completed record; pinned source links and the owner's specification text are preserved. The exact source-URL ledger inventory is updated under this later authorization, with its checker unchanged.
-- On 2026-10-28 the owner authorized fresh independent catalog review, autonomous repair and integration. PRs #31–#36 are merged; main 111455ac171c7356d083e00d4d307a7285ed2e35 exactly matches the clean independently validated tree (594/0/2). All17 unrelated later-specification edits are preserved. Optional example-oracle precision is a nonblocking future enhancement; the actual guide fixture preserves exact unrelated bytes.
-- On 2026-10-26 the owner explicitly authorized final per-PR validation, autonomous repairs and integration of the hook-logging delivery. PRs #22–#29 were merged with verified trees and merge commits; no direct main push, force push, rebase, branch deletion or real-settings deployment was used.
-- The initial commit contains private references. On 2026-10-19 the owner explicitly authorized publishing the reviewed stack with existing ancestry and approved scan exceptions retained; the earlier publication hold is superseded. History rewriting remains outside scope.
-- `.ai/` in this repository is **committed in full**, including `tasks/todo/` — the
-  repository-owned policy for this source checkout; consumer defaults remain local (ADR-0012).
-- The owner permits local test-first and implementation commits. Current mutable content is scrubbed; private scan patterns remain in local configuration. The owner authorized merging PRs #2–#9 after validation; they were integrated in dependency order using merge commits. Existing ancestry remains unchanged; history rewriting is outside scope.
-- The public name is **Orchestrail**. Local checkout references use `~/projects/orchestrail`;
-  machine settings use `~/.config/orchestrail/`, with `ORCHESTRAIL_HOME` and
-  `ORCHESTRAIL_LOG_ROOT` selecting shared checkouts and logs.
-- All analysis, audit, and similar documents live under `docs/` (`principles/coding.md →
-  Document placement`). The repository root holds only `CLAUDE.md`, scripts, and the
-  source directories.
-- Historical full-suite evidence includes 594/0/2 on 2026-10-26 and the runtime task's later recorded 717/0/2 tested parent; these are not current-tree certification or comparative performance acceptance. The complete knowledge base remains tracked.
-- Earlier inventory recorded 10 runs, four carrying noncanonical values. The integrated helper can lint these without rewriting them; retrospective metrics exclude unusable observations. Existing historical logs were not read or changed by this review.

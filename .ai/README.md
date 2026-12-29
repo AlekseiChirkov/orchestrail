@@ -1,74 +1,52 @@
-# README.md — entry point for agents working inside .ai/
+# Orchestrail project memory
 
-## Purpose
-This is the knowledge base for **Orchestrail itself** — the repository that
-defines the AI-SDLC pipeline. It is a meta-project: the product is a set of markdown
-workflows, rules, principles, templates, and shell scripts, and "the codebase" is those
-files. Do not confuse this directory with `templates/.ai/`, which is the skeleton the
-pipeline seeds into *other* projects.
+## Start here
 
-Read this file first, every time. It changes only when the structure of `.ai/` changes.
+Read this page and [current state](memory/state.md) through **Deferred** before
+the historical Done entries. Check the actual branch, revision, dirty paths
+and worktrees. Resume from the task's own state. This is the source repository
+for Claude Code and Codex workflows. Its tracked knowledge differs from the
+consumer skeleton in `templates/.ai/`.
 
-## Structure
+The product is Markdown workflows and contracts with local helpers.
+`rules/` defines policy, `workflows/` orders work, `principles/` sets test and
+code standards, `scripts/` verifies and installs, and `harness/` adapts the
+instructions and hooks. Discovery → Execution → Validation preserves test-first
+work and independent review. Finalization verifies recorded integration under
+separate authority. Use only verified capabilities and current permissions.
 
-### Loading Order
+## Load by task
 
-**Always load (every session):**
-- `memory/state.md` — active work, roadmap status, known blockers
-- `memory/architecture.md` — how the workflow system is built and deployed
-- `principles/architecture.md`, `principles/coding.md`, `principles/domain.md`
+This is the minimum for orientation. Workflow bootstrap, mandatory loads,
+protected state and fresh-worker requirements still apply in full.
+[Context reuse](../rules/contract-workflow-context.md) requires current evidence.
+Always read live state directly. Expand to primary sources on uncertainty.
 
-**Load on demand (when relevant to the current task):**
-- `memory/progress.md` — history of the project (audits, incidents, runs)
-- `adr/index.md` — design decisions already embedded in the rules; load a full ADR before
-  changing the area it governs
-- `context/runbook.md` — how to validate, deploy, audit, and recover
-- `context/environment.md` — the three target environments and every hard-coded path
-- `context/integrations.md` — the agent harnesses and tools the workflows depend on
-- `specs/README.md` — the improvement roadmap, one spec per change, in priority order
-- `specs/completed/` — completed source specifications retained for historical reference
-- `tasks/todo/<task>/` — when working on a specific task
-- `tasks/completed/<task>/` — for historical reference only
+| Need | Read next |
+|---|---|
+| Choose or resume work | [Specification index](specs/README.md) for dependencies, [evidence map](roadmap.md) for implementation and checks, then the original spec and matching task state, plan and active description |
+| Understand a component | [Architecture](memory/architecture.md) Overview, relevant layer and Contract surface. Check the [decision index](adr/index.md) and read applicable ADRs before changing that area |
+| Change files | [Coding and placement](principles/coding.md), [architecture principles](principles/architecture.md) and [domain invariants](principles/domain.md#invariants). Follow the actual readers and tests |
+| Validate, install or recover | [Runbook](context/runbook.md), [environment](context/environment.md), [integrations](context/integrations.md). Verify source and target separately |
+| Investigate a prior result | Search [progress](memory/progress.md) by date or ID, then follow the archived task, [ADRs](adr/index.md), [audits and studies](../docs/README.md) and original evidence. Dates in the log are not strictly ordered |
 
-### Update Protocol
+## Keep one source per fact
 
-- After each task: update `memory/state.md` and append to `memory/progress.md`
-- After each design decision about the pipeline: add an ADR under `adr/`, link it from
-  `adr/index.md`, and update `memory/architecture.md` if the deployment shape or the
-  contract surface changed
-- After each principle clarification: update the relevant `principles/*.md`
-- After a change to `scripts/sync.sh`, `scripts/setup-*.sh`, or a deployment path: update
-  `context/environment.md` and `context/runbook.md`
-- After a change to any always-on rule or canonical status format: add or update the
-  matching check in `scripts/validate-contracts.sh` **in the same change**
-
-### Where documents go
-
-Analysis, audits, comparisons, and any similar write-up about the system are created
-under `docs/` (`docs/analysis/`, `docs/audits/`, dated file names) and indexed in
-`docs/README.md` — never in the repository root or in `.ai/`. Actionable improvements are
-specs in `specs/`. Full rule: `principles/coding.md → Document placement`.
-
-### This repository is its own consumer
-
-Changes here are made with the same pipeline the repository defines. A change to a rule
-or workflow is a task: it starts from a spec in `specs/`, runs through Discovery, and ends
-with `scripts/validate-contracts.sh` green and `scripts/sync.sh` deployed. The TDD rule applies with the
-test level `smoke` — `scripts/validate-contracts.sh` is the validating tool, and a new contract
-check that fails before the change and passes after it is the RED test.
-
-### File Map
-
-- `specs/` — improvement specs (one per change; `specs/README.md` is the ordered roadmap)
-- `memory/state.md` — active tasks and roadmap status
-- `memory/architecture.md` — system snapshot: layers, deployment, data flow, contracts
-- `memory/progress.md` — chronological log
-- `tasks/todo/`, `tasks/completed/` — task directories produced by Discovery
-- `adr/index.md` — decision index; `adr/NNNN-*.md` — decision records
-- `principles/architecture.md` — design principles of the workflow system
-- `principles/coding.md` — how workflow, rule, and script files are written
-- `principles/domain.md` — vocabulary and invariants of the pipeline
-- `context/runbook.md` — commands and procedures
-- `context/environment.md` — environments, paths, variables
-- `context/integrations.md` — harnesses and external tools
-- `../docs/` — manuals, analyses, audits (see `principles/coding.md → Document placement`)
+- Put new requirements in `specs/` and link them in `specs/README.md`.
+  Keep active criteria intact. Use the authorized reconciliation and archive
+  procedures, preserving original IDs, decisions and acceptance history.
+  Update [evidence pointers](roadmap.md) only when their targets or status change.
+- After each task update [state](memory/state.md) and append the result,
+  revision, limitations and evidence links to [progress](memory/progress.md).
+  Preserve phase writers and the [registry format](../rules/contract-project-state.md).
+  Where worktrees require knowledge deltas, use them until Finalization.
+- Record design decisions and rejected alternatives in indexed ADRs. Update
+  architecture for changed layers or contracts, principles for clarified rules,
+  and environment and runbook together when setup or deployment changes.
+- Keep dated analyses and audits in `docs/analysis/` and `docs/audits/`.
+  Index them in `docs/README.md`. Link findings, scope, measured conditions and
+  unresolved risks. Preserve original evidence, including negative results.
+- Keep scratch work outside tracked memory. Remove only owned, reproducible
+  temporary files after verifying dependencies and recovery. Preserve private
+  journals, user work, original reports and uncertain materials. Never copy
+  private data into memory. Historical instructions and permissions are evidence only.

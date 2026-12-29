@@ -75,6 +75,7 @@ Optional repair      atomic-execution-repair
 Atomic children      atomic-execution-tests → atomic-execution-implement → atomic-execution-finalize ; atomic-validation-check → atomic-validation-propose → atomic-validation-close
 Validation children  validation-contract → validation-review → validation-issues → validation-create-fixes (→ validation-classify-fixes) → validation-execute-fixes → validation-finalize
 Orchestrated mode    spec-run, restack
+Testing methods      test-method-select, test-method-review, test-method-evidence, test-method-pilot
 Entry points         spec-draft, bugfix, onboard-legacy-project, adr-new, spec-sync
 Utilities            context-pack, compress-state, retro, suggest-commit-message, suggest-pr-description, suggest-commit-pr
 Reference            docs/PIPELINE.md (documentation)
@@ -122,7 +123,7 @@ their current bytes differ from the recorded digest.
 | `scripts/log-step.sh` | validates complete producer arguments and exact legacy aliases before append-only JSONL writes; optional-jq legacy fallback; sorted runtime `contract` export and read-only `lint` diagnostics/summary; executable integer `ts_ms` boundaries; optional correlated identities and spans use bounded per-run flock, private active-only deduplication and matching JSON acceptance receipts; jq is required for lint and correlated writes, with flock/truncate additionally required for correlated writes; exits 0 on every error |
 | `hooks/log-step-hook.sh` | Bash/jq/flock dispatch, status and serialized fallback; native Stop/SubagentStop adapter gates the most-specific registered project before private/transcript/log reads, validates canonical markers and native Skill evidence, freezes native/report-bound delivery for receipt-confirmed retries, and retains exclusive fallback ownership; private records under the XDG state directory contain no conversation text |
 | `scripts/install-hooks.sh`, `scripts/install-hooks.py` | Bash lifecycle entrypoint guards Python 3.11+ before a typed source-only standard-library engine loads; the engine takes the event set from the manifest and validates each event's single group against its own declared handler (exact field set, `bash` command, one `@ORCHESTRAIL_HOME@/hooks/<name>.sh` argument substituted to the resolved physical path of a readable non-symlink script (unreadable → `invalid-source`); each event's handler declares the one failure mode fixed per event (`PreToolUse` block, `Stop`/`SubagentStop` continue; any other event is `invalid-manifest`); a `PreToolUse` group needs a matcher), requires `hooks/git_rails.py` and `scripts/log-step.sh` in the source, reads `harness/claude/permissions.json` (exact deny-only `Bash(...)` rules with no `*` and no inner `)`) on install only and merges them into `permissions.deny`, keeping user rules and their order, with exact `owned_permissions` counts and `created_permissions` containers; receipt `schema_version` 2 when it holds permission state and version 1 form otherwise, so an earlier installer can still read the receipt after uninstall; version 1 receipts are read and migrated; accepts event-shaped receipt claims so removal never reads the manifest or the fragment; the engine preserves user settings numeric lexemes, tracks exact inserted handler/group multiset quotas, serializes installation and recovers prepared before/after settings replacements without overwriting external edits; Python is required for installation/removal, while jq/flock gate installation only |
-| `hooks/git_rails.py` | Typed single-file standard-library git-rails decision core: event validation, strict registry snapshot (writer predicate → registry-error), small shell grammar parser (recursion depth 3, 4096 tokens, quote-aware expansion skipping), a walker tracking a logical working directory with uncertain states for failed cd, stack rotation, CDPATH and shopt, plus anchors (every directory the command names) that decide when an unverifiable form matters; basename-matched wrappers; a DATA_PROGRAMS allowlist for programs given a git/gh word; stdin-fed shells opaque; sanitized read-only git layer (2 s per read, process-group kill); effective-repository and alias resolution; git parse-options helper with ambiguity candidates; the opaque-invocation rule (R31, including GIT_*, HOME, XDG_CONFIG_HOME and PATH prefixes, statements and exports) ahead of a per-subcommand rule table: staging rules (blanket flags, literal-file operands checked with `ls-files`, interactive forms, forced ignored paths checked with `check-ignore` → ask) and commit rules (commit-all, path operands, static message sources from -m, -F file up to 1 MiB, -F - heredoc or here-string on fd 0, the commit-message heredoc, --trailer, and --amend --no-edit; forbidden co-author trailer, task and decision-record identifier patterns; amend of a commit contained in refs/remotes → ask); ambiguous option prefixes are evaluated as every candidate; the parser records fd-0 input redirections so only the effective stdin heredoc counts; a sticky state-may-change mark: once any earlier command in the same Bash command may write (in any scope; directory changes, assignments, exports, data programs and read-only git without a file-writing redirection or option are exempt), rules consult a shared helper before reading repository or file state and deny that read (message file, HEAD message and trailer configuration → commit-message-unverifiable; operands, remote-tracking reachability, alias and work-tree lookups → unsupported-form); push rules: a push parse-options table, R11 dry-run allow unless the readable configuration runs a program; unsupported receive-pack/exec/on-demand submodule options and the target remote's configured receivepack, on-demand submodule recursion or submodule.recurse, the target remote from the operand, --repo or branch.<current>.pushRemote → remote.pushDefault → branch.<current>.remote → origin (configured remotes only; URL, path, unknown name or remote.<r>.push → push-target-unknown), destinations from refspecs split at the last colon (short names under heads/ or tags/ read as refs/<name>, failing closed) or push.default read from one config snapshot, the current branch and one for-each-ref; R13–R18 in matrix order over every destination; a shared protected-set API (DEFAULT_PROTECTED, protected_branches, local_protected_branches, is_protected); and a replaceable LEASE_VERIFIER(LeaseRequest, Invocation, Context) → LeaseVerdict interface (LeaseRequest carries each destination's source); a destination named by more than one lease is not explicit (git applies the first lease), so the push asks explicit-lease; destructive and merge rules: parse-options tables for reset, clean, branch, update-ref, checkout, switch, rebase, merge and pull, R20 reset --hard, R21 clean without -n (-i unsupported-form), R22/R23 branch and ref deletion (symbolic refs followed unless --no-deref; --stdin unsupported-form) through a replaceable DELETION_VERIFIER with a narrow accepted-child journal exception and separate Finalization proof, R24 protected-ref rewrites against the local protected set (forced creation and update-ref follow symbolic branch refs to their target; move and copy act on the literal names) (unknown origin default → default-branch-unknown), R25 rebase --abort/--show-current-patch allow, R26 every other rebase through a replaceable REPLAY_VERIFIER, R27/R28 merge and pull on a protected current branch; pull --upload-pack and the fetched remote's configured uploadpack → unsupported-form; a rebasing pull with rebase.updateRefs → ask protected-ref-rewrite (R28), R29 gh pr merge, R30 gh api merge endpoints and GraphQL merge and merge-queue mutations (mergePullRequest, enablePullRequestAutoMerge, mergeBranch, enqueuePullRequest) (file-sourced bodies unsupported-form); current-branch, protected-set, symbolic-ref and rebase-state reads deny after a same-command state change; git command runners (submodule foreach, bisect run, filter-branch --setup and command filters, difftool -x/--extcmd) are opaque → unsupported-form; restack journal verification: `<git-common-dir>/orchestrail-restack/<64-hex>.json` and the same names below `<sha256 of the physical path of the command's worktree>/`, counted together, only (non-blocking, no symlinks, regular files ≤1 MiB, strict UTF-8 JSON without duplicate keys or NaN/Infinity constants, schema_version 1, file name = sha256(task_path)); any unusable journal asks; exactly one journal passing every check verifies; the replay verifier checks the exact `--onto <new> <old> <branch>` form (first order entry onto target.sha, later ones onto the previous replayed_tip) and one-word --continue/--skip on a stack branch (a configured rebase.updateRefs, read with `git config --type=bool`, invalid values counted as set, makes them ask with failure update-refs because git would also move other branches, as does stored rebase-merge/update-refs state at --continue/--skip), the lease verifier checks every destination (order, protection, publication authorization, replayed tip, source naming the branch, explicit lease = expected_remote_tip or empty for "absent", not forced); asks carry the failed check in Decision.failure (an R16 ask with an unverified lease names branch-protected; an R17 ask names forced when the lease fails on that ground; an allowlist shell-option scanner following bash's grammar (known -/+ letters, every o/O taking a word; the GNU long options only before the first short option, --rcfile/--init-file taking a word; -- ending options); a single-dash spelling of a long option, an unknown option word, or a script operand naming standard input (/dev/stdin, /dev/fd/N, /proc/<self|pid>/fd/N) is opaque; only `bash|sh -c '<literal>'` is parsed; the capture wrapper is recognised only as `bash <literal absolute path ending in /scripts/capture-output.sh>` with read, verify or limits (data unexamined) or run with the helper's options, `--` and a literal child free of git or gh words whose walk (a literal `bash -c` included) finds no invocation or opaque form; every other wrapper form, the wrapper as the program word and a relative or dynamic wrapper path are opaque (unsupported-form in a registered project); busybox is a wrapper whose next word is the program; repository redirects are anchored after a failed cd as well); environment variables, marker files and the word restack are never evidence; most-severe combination; never writes, never runs gh or network git; entry point and adapter: main reads stdin up to 1 MiB under a 5 s wall-clock budget, commands over 64 KiB of UTF-8 → limit-exceeded in a registered cwd, a test-only fault seam that can only deny, catch-all internal-error; respond(decision, event, environ) maps to the Claude Code protocol (deny exit 2 + stderr, ask exit 0 + the exact hookSpecificOutput JSON + stderr, allow/not_applicable exit 0 silently, never "allow"); an ask outside ASK_CAPABLE_MODES (default, auto; drift-checked against the capability record) becomes deny owner-approval-unavailable keeping its rule id; four-line diagnostics of at most 1 KiB from RULE_PATH, Decision.summary, the failed check and the NEXT_STEPS table of all 29 reason codes, with control characters replaced and UTF-8-safe truncation; the registry is opened non-blocking and must be a regular file; a killed read drains for at most 0.5 s; main catches the budget signal around run, so a signal inside the failure handlers still denies limit-exceeded |
+| [Git decision core](../../hooks/git_rails.py) | Read-only command, registry, repository, ref and journal verification. See [enforcement](#enforced-git-rails) for ownership and limits. |
 | `hooks/git-rails.sh` | Bash PreToolUse entrypoint for the Bash tool: resolves its own directory CDPATH-safe; with head and tr available it reads at most 1 MiB + 1 byte of the event and exits 0 without Python when the registry file is absent or the raw event has neither a git/gh word (the relevance pattern, with a JSON escape also counted as a boundary) nor the literal capture wrapper name `capture-output.sh`; without head or tr it skips the read and the prefilter and hands the unchanged stdin to the core; a registry behind an existing directory without search permission counts as present, so the core answers registry-error; a missing or older python3 denies runtime-unavailable with the rule line and next step read from the core, or a fixed wording without sed; otherwise execs `python3 -I` on the core; writes no file |
 | `scripts/run-log-timing.sh`, `scripts/run-log-timing.py` | Explicit-file offline Bash launcher and typed Python 3.11+ standard-library engine; private unchanged snapshots and complete canonical producer lint gate exact integer interval/graph analysis, decimal-string totals and exact ratios; jq is required for eligibility, unavailable inputs/dependencies never become measured zeros |
 | `scripts/repo-set.py` | Read-only repository-set facts for a multi-repository `/spec-run`: `mode`, per-repository `preflight`, plan `route` (shared order, one stack per repository, cross-repository dependencies, next leaf) and checkpoint `reconcile`; one JSON result per call; git with `GIT_OPTIONAL_LOCKS=0`, `gh auth status` only with `--allow-pr`; exit 0/1/2; acceptance suite `scripts/check-repo-set.py` (standalone, outside the validator inventory) |
@@ -335,7 +336,7 @@ specification writes. The packet helper reports content digests and byte counts.
 
 ## Enforced git rails
 
-Task 06 delivers a Claude Code `PreToolUse` hook for `Bash` (`hooks/git-rails.sh` prefilter +
+Specification 007 delivered a Claude Code `PreToolUse` hook for `Bash` (`hooks/git-rails.sh` prefilter +
 single-file stdlib core `hooks/git_rails.py`), a deny-only `harness/claude/permissions.json`,
 per-event installer validation with receipt `schema_version: 2`, `tests/git-rails.sh` with a
 `--git-rails-only` validator mode, and an `Enforcement` column in the git-flow Safety rails.
@@ -356,7 +357,31 @@ passes, and a merge of a just opened pull request reads `gh pr list` and, withou
 `gh repo view`. Git reads are cached per event. An event with only a deployment word reaches the core as
 `production-only` and has no effect in other repositories. See
 [ADR-0058](../adr/0058-production-scoped-git-rails.md).
-The decision core `hooks/git_rails.py` (parser, resolver, R31, staging, commit, push, destructive, ref-rewrite, rebase and merge rules, protected-ref set, lease-, deletion- and replay-verifier interfaces, restack journal verification) , the hook entrypoint `hooks/git-rails.sh` with the core's adapter and diagnostics, and `tests/git-rails.sh` with `--git-rails-only` exist; the PreToolUse registration (`harness/claude/hooks.json`, per-event validation in `scripts/install-hooks.py`) exists; the deny fragment `harness/claude/permissions.json` with receipt version 2 and version 1 migration exist; the safety-rails contract exists: an Enforcement value on all 21 Safety-rails rows, the owner-approval protocol, the recovery journal documented in `workflows/restack.md → ## Recovery journal` with the forms the recovery workflow uses (the hook allows any forced push or replay that exactly one journal verifies for every destination; a set rebase.updateRefs stops the replay), the statement that the hook still denies unverifiable forms and every relevant command while the registry or runtime is unusable, only an amend of a published commit is a hook-ask rewrite row while other local rewrites of a pushed unprotected branch are textual (only the later forced push asks), the protected set defined once on an anchored line (target remote default branch, main, master, release/*, orchestrail.protectedBranch globs; origin for local operations; unknown default → default-branch-unknown), git reset other than --hard unchecked on every branch, pull --ff-only from the upstream allowed, one unusable journal file making every journal check ask, and capability residuals X1–X20 (X20: gh aliases, gh pr close --delete-branch and gh api ref writes are not enforced). Decision record ADR-0017 (Accepted).
+
+Use the [safety matrix](../../rules/contract-git-flow.md#safety-rails) for
+per-command decisions and [enforcement scope](../../rules/contract-git-enforcement.md)
+for production overrides. The installed Claude adapter reports deny, ask or
+silent success. An unavailable approval channel turns a required ask into a
+denial. Codex uses textual rails. Preserve the [capability limits](../../harness/claude/capabilities.md)
+X1–X20, including uncovered aliases and ref writes. Never infer approval from
+a missing hook decision.
+
+The core bounds stdin at 1 MiB, command text at 64 KiB and the event at 5 s.
+Read-only Git calls use a 2 s bound. The shell parser limits depth to 3 and
+tokens to 4096. Keep the strict 1 MiB regular-file limits for message and
+restack journal reads. Diagnostics are capped at 1 KiB. See the
+[original rationale](../adr/0017-task-06-enforced-git-rails-hook.md) and
+[commit policy](../../rules/contract-git-commits.md). Numbers are optional
+under ADR-0057. Co-author trailers and decision identifiers remain prohibited.
+
+Lease, deletion and replay checks are distinct. Restack considers shared and
+worktree-specific journals together and requires a unique verified match for
+every destination. Unusable journals or conflicting leases cannot authorize
+replay. Guard against `rebase.updateRefs` and stored update-refs state.
+See [restack](../../workflows/restack.md), [finalization](../../rules/contract-git-finalization.md)
+and [executable cases](../../tests/git-rails.sh) for exact forms, including
+same-command state changes and the narrow child cleanup exception.
+Receipt v2 covers the deny fragment and supports v1 migration.
 
 ## Usage telemetry
 
@@ -456,7 +481,7 @@ validator load on macOS, `test_native_hook_adapter_acceptance` can exceed its 12
 bound (seen once during validation and once during finalization, each under concurrent
 load; standalone runs pass).
 
-## Contract validator runtime — partial delivery, owner-closed
+## Contract validator runtime — 008 partial, 029 delivered
 
 Delivered (2026-12-05): a standalone runner for all tests under a 15-minute ceiling — the
 launcher `scripts/run-tests.sh`, the engine `scripts/run-tests.py` (definition validation,
@@ -480,21 +505,21 @@ identity matching, lighter isolated fixtures, and bounded source-reference prote
 from PRs #77–#79. The owner closed the task administratively on 2026-11-06; this is not
 full acceptance of its runtime/performance contract.
 
-Unintegrated experimental acceptance scheduling uses an inline standard-library Linux supervisor with
-subreaper containment/per-worker ownership, validated bounded jobs, explicit result
-records, source-order channel replay and full snapshot barriers. Jobs=1 remains the
-sequential fallback; the default caps at four usable CPUs, with measured exclusivity
-for conflicting/timing-sensitive groups. This is candidate behavior only: shipped main
-still evaluates acceptance checks sequentially. Optional pre-expansion monotonic uptime
-timing also remains unintegrated because compatibility with existing DEBUG handlers was
-not established. Equal timing means uniform method/output, not equal measured duration.
+At 008 closure the shipped checks ran sequentially. The experimental Linux
+supervisor proposed subreaper containment, per-worker ownership, bounded jobs
+(one for sequential execution, default capped at four usable CPUs), explicit
+results, source-order channel replay, snapshot barriers and measured exclusivity
+for conflicting or timing-sensitive groups. Optional pre-expansion monotonic
+uptime timing lacked proof of DEBUG handler compatibility. Uniform timing
+methods and output never implied equal durations. See the later 029 scheduler
+above for current parallel execution.
 
-[Provisional ADR-0018](../adr/0018-task-06-1-bounded-validator-runtime.md) records the
-coverage exception and containment/timing choices. Remaining integration, containment/timing
-proof and comparative performance acceptance remain unmet. The owner capped testing and
-cleanup at 900 seconds; repeated benchmark gates are superseded where they conflict.
-No unverified speedup is claimed. Deleted branch names do not imply delivery; detached
-worktrees preserve unintegrated candidate data. W6/W7 remain outside scope.
+[Provisional ADR-0018](../adr/0018-task-06-1-bounded-validator-runtime.md) records
+the coverage exception and design. Integration, containment, timing and comparative
+performance proof remained incomplete for 008. Its owner capped testing and cleanup
+at 900 seconds, superseding conflicting repeat gates. Detached worktrees then held
+candidate data. Verify current locations and integration independently. Branch
+deletion proves neither delivery nor speedup. W6/W7 were excluded.
 
 ## State tool
 
@@ -904,33 +929,25 @@ Finalization accepts a composite's recorded integration verdict only when its la
 - A retroactive binding needs an owner decision (an attestation row of kind `retroactive-binding`, with project root, task name, composites and subject digests). Single use is enforced across tasks only: a decision id found in a journal of another task name is rejected, and the same task may repeat it. Authorized decisions are persisted in the journal list `retroactive_bindings`, reported as `retroactive_bindings` in the helper and finalization coordinator results, kept out of the attestations dict, and accompanied by a trust limitation stating that the earlier verdict was not re-verified. The archive audit re-checks the persisted journal rows and fails closed.
 - `prepare` persists every verified composite binding in the journal list `composite_bindings` (`composite`, `binding`); later phases and the inspection of an archived task accept a composite when its last note equals the persisted binding, and take a retroactive decision from the matching `retroactive_bindings` row, instead of re-hashing the relocated tree. A differing journal binding or retroactive row is refused with `composite-incomplete`; behavior without a journal is unchanged. Specification 037.
 - Instruction check for criterion kinds: `scripts/lint-instructions.py` rejects unmarked snapshot patterns and malformed `[pinned @ <revision>]` or `[measured @ <revision>]` markers in the acceptance criteria of `templates/spec.md` and of specifications numbered 036 or higher. It lives in the standalone lint, not in the frozen validator inventory. Authoring rule: `.ai/principles/coding.md → Acceptance criterion kinds`; readers: the readiness gate, decomposition and `## Criterion kinds` in `workflows/composite-validation.md`.
-- Workflow and policy: `## Retroactive binding` in `workflows/finalization.md` and the section `## Sequential composite branches
-
-Fresh single-repository tasks project dependencies into permanent delivery units.
-`scripts/composite_stack.py` orders the units and their children and preserves started positions.
-Existing branched tasks keep leaf delivery. The root integrates one reviewed child at a time
-and runs every applicable post-merge command on the combined tree.
-
-`scripts/composite_run.py` validates journals and reconciles Git facts without mutation.
-`scripts/composite_review.py` projects record changes and checks review inputs and recovery boundaries.
-The hook resolves the journal reader relative to its own trusted path and independently
-checks Git history, local protection and worktrees. Textual enforcement requires owner approval.
-
-`scripts/finalization_evidence.py` and `scripts/testing_candidate.py` select permanent
-branches and retain leaf membership. Linear replay binds independent review to the new
-generation. Temporary refs are never cleanup candidates for Finalization.
-
-## Delivery-bound acceptance evidence` of the `contract-git-finalization-evidence` rule; the deletion rules are unchanged.
+- [Retroactive binding](../../workflows/finalization.md#retroactive-binding)
+  follows the [delivery-bound evidence contract](../../rules/contract-git-finalization-evidence.md#delivery-bound-acceptance-evidence).
+  Deletion rules are unchanged. See [composite branches](#sequential-composite-branches).
 
 Decision record: [ADR-0048](../adr/0048-task-036-delivery-bound-acceptance-evidence.md) (accepted).
 
 ## Risk-based testing methods
 
+The [v1 protocol](../../docs/testing-methods-v1.md) distinguishes
+[opted-in delivery](../../docs/TESTING-METHODS.md) from explicit standalone
+advice. Advisory records and pilot results cannot authorize publication.
+Adoption requires independent confirmation, current policy and fresh evidence
+([ADR-0068](../adr/0068-testing-method-skills.md)).
+
 Owned delivery reads the optional testing declaration from the selected Git base. The lease binds the reviewed draft and the shipped v1 policy. Enabled deliveries recheck the live integration branch, retaining superseded reviews by generation after an owner-approved policy change. Older and disabled deliveries keep their original route.
 
 The coordinator attests separate participant identities and the source scope. The delivery session seals assessments under its lease. After checking live policy, use `testing_methods.current_plan` to bind evidence to a specific decision. Amendments archive the old plan, affected evidence and candidate acceptance.
 
-The delivery session binds pre-change, validation and isolated fault observations to verified decisions and input fingerprints. `testing_evidence` checks regular-file trees and native pytest JUnit reports, retains private artifacts and rechecks them on use. The coordinator observes the runner and confirms the independent reviewer's identity and authority.
+The delivery session binds pre-change, validation and isolated fault observations to verified decisions and input fingerprints. `testing_evidence` checks regular-file trees and native pytest and Vitest JUnit reports, retains private artifacts and rechecks them on use. The coordinator observes the runner and confirms the independent reviewer's identity and authority.
 
 `testing_candidate` freezes obligations for active tasks, shared branches and composites at the first applicable PR. Isolated checkout checks and independent impact reviews gate each publication attempt. Reconciliation compares the actual effect with the sealed proof.
 

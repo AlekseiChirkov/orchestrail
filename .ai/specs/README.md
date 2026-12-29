@@ -1,6 +1,6 @@
 # Specifications and execution roadmap
 
-Reviewed on 2026-12-28. The [dependency table](#dependency-order) records delivery
+Reviewed on 2026-12-29. The [dependency table](#dependency-order) records delivery
 and outstanding scope. See [task state](../memory/state.md) for active work and
 [progress](../memory/progress.md) for the history of integration and verification.
 A task's phase record establishes finalization. Archive placement alone establishes
@@ -9,6 +9,51 @@ neither full delivery nor deployment.
 Start a selected specification with `/discovery .ai/specs/<file>.md` or use
 `/deliver-spec` for authorized end-to-end delivery. A readiness verdict does not
 authorize a release, deployment or paid comparison.
+
+## Continuous improvement
+
+Fourteen active design specifications, none implemented by this review. See the
+[architecture, audit, authority matrix, scenarios and review](../../docs/analysis/2026-12-29-continuous-improvement.md)
+and [provisional ADR-0070](../adr/0070-task-unknown-bounded-improvement.md).
+Read this table in build order. An offline protocol may precede its experimental inputs.
+Activation is separate. Delivery remains owner-invoked until protected changes are approved.
+The archived workstreams below are historical foundations.
+
+| ID | Active specification | Direct prerequisites |
+|---|---|---|
+| 050 | [Local cost and acceptance report for a delivery](050-delivery-cost-report.md) | None |
+| 051 | [Role and phase obligation coverage](051-role-obligation-coverage.md) | 050 |
+| 054 | [Recoverable events for completed finalizations](054-finalization-event-recovery.md) | 050 |
+| 052 | [Targeted requests for supplemental context](052-targeted-context-requests.md) | 050, 051 |
+| 053 | [Verified recovery and reuse of checks](053-verified-resume-and-reuse.md) | 050, 051 |
+| 058 | [Controlled pilot for workflow economics](058-workflow-economics-pilot.md) | 050, 051 |
+| 055 | [Independent retrospective review of completed work](055-independent-retrospective-review.md) | 050, 054, 058 |
+| 056 | [Cost and quality of roles and task boundaries](056-role-cost-evaluation.md) | 052, 053, 055, 058 |
+| 057 | [Improvement decisions and controlled evidence exchange](057-improvement-decision-registry.md) | 054, 055 |
+| 063 | [Research budgets and lifecycle control](063-research-budget-control.md) | 057, 058 |
+| 059 | [Consent-bound delivery of verified evidence](059-consented-evidence-transfer.md) | 057, 058, 063 |
+| 060 | [Delegated admission and delivery of improvements](060-delegated-improvement-delivery.md) | 053, 063 |
+| 062 | [Scoped recall of verified practices](062-scoped-practice-recall.md) | 052, 063 |
+| 061 | [Isolated rollout and verified release reversal](061-staged-release-rollback.md) | 060 |
+
+### Residual risk checks
+
+The [risk study](../../docs/analysis/2026-12-29-improvement-risk-review.md) supplies the failure cases. Each added acceptance criterion has the same numeric suffix as its requirement. Passing a fixture establishes contract behavior only. Live authorization, host qualification and measured benefit remain separate.
+
+| Decision under review | Acceptance criteria added by the risk review |
+|---|---|
+| Accounting and quality evidence | [050](050-delivery-cost-report.md#acceptance-criteria) AC-19 through AC-21, [051](051-role-obligation-coverage.md#acceptance-criteria) AC-14, [054](054-finalization-event-recovery.md#acceptance-criteria) AC-15 |
+| Triage and independent review | [055](055-independent-retrospective-review.md#acceptance-criteria) AC-17 through AC-18 |
+| Recovery, dispatch and release safety | [053](053-verified-resume-and-reuse.md#acceptance-criteria) AC-14, [060](060-delegated-improvement-delivery.md#acceptance-criteria) AC-10 through AC-12, [061](061-staged-release-rollback.md#acceptance-criteria) AC-10 through AC-12 |
+| Economic and workload comparisons | [056](056-role-cost-evaluation.md#acceptance-criteria) AC-14, [058](058-workflow-economics-pilot.md#acceptance-criteria) AC-22 through AC-29 |
+| Scope, disclosure and recall | [057](057-improvement-decision-registry.md#acceptance-criteria) AC-17 through AC-20, [059](059-consented-evidence-transfer.md#acceptance-criteria) AC-08 through AC-09, [062](062-scoped-practice-recall.md#acceptance-criteria) AC-07 through AC-09 |
+| Research capacity and loss limits | [063](063-research-budget-control.md#acceptance-criteria) AC-09 through AC-14 |
+
+## Testing methodology
+
+| ID | Active specification | Foundations and status |
+|---|---|---|
+| 064 | [Adopt testing methodology 1.0](064-testing-methodology.md) | Design only. Extends 038 and 043, preserves 029 and accounts for partial 008. No dependency on delivery of 050–063. |
 
 ## Current implementation status
 

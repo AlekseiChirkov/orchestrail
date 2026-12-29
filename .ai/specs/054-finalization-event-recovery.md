@@ -18,6 +18,10 @@ First implement idempotent registration and reconciliation. Then add optional no
 
 Start with the binding from [050](050-delivery-cost-report.md). Publish verified events for [055](055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
 
+Delivery order — Verify closure proofs, implement durable registration, exercise leased consumption, then add optional signals and recovery after workspace cleanup.
+
+Build prerequisites — 050.
+
 ## Out of Scope
 
 No writes inside phase-finalize.py, run-log access, archive changes, deployment claims, or automatic replay of finalization.
@@ -42,15 +46,37 @@ Generation denotes a verified closure following initial completion or proven reo
 - REQ-08 | THE SYSTEM SHALL advance generation only on a verified reopening followed by a new finish.
 - REQ-09 | THE SYSTEM SHALL isolate observer failure.
 
+- REQ-10 | IF finish proof is incomplete, THEN THE SYSTEM SHALL keep the candidate unresolved.
+- REQ-11 | WHEN proof changes during a lease, THE SYSTEM SHALL reject acknowledgement of the superseded version.
+- REQ-12 | WHEN a superseded proof is delivered again, THE SYSTEM SHALL preserve the latest verified state.
+
+- REQ-13 | WHEN an assignment outlives its heartbeat, THE SYSTEM SHALL route incomplete evidence separately from finish events.
+- REQ-14 | WHEN a later verified closure arrives, THE SYSTEM SHALL link prior triage without copying its expenses.
+- REQ-15 | WHEN a final notification is lost, THE SYSTEM SHALL recover closure only from verified durable evidence.
+
 ## Data Model
 
 Private project-wide registry outside Git and the log store. Unique (project ID, stable task ID, generation) determines event ID. Keep spec, mode, finish revision (exact journal file digest preserved across relocation), proof references, delivery and parent status, version, pending/leased/done state, lease token, expiry and result reference. Retain evidence beyond the reconciliation and dispute windows. Migrate only after verifying all keys against the original snapshot.
 
 New local records use schema version 1. IDs and references are nonempty strings scoped to the project, event versions and generations are positive integers, times are UTC RFC 3339, counts are nonnegative integers and costs are decimal strings with a unit and basis. Unknown observations require null with a reason. Preserve older inputs without rewriting them.
 
+Use the delivery/v1 key from 050. Derive neither project identity nor task identity from a checkout path. The owner maps known worktrees to a common project and preserves alias history across relocation. Each accepted proof references immutable bytes and a verified task identity. Lease expiry uses a stored UTC instant. Unknown clock validity suspends reassignment until reconciliation.
+
 ## Contracts & Interfaces
 
-Proposed scripts/retro_events.py register, reconcile, claim and acknowledge with transactional uniqueness. scripts/retro_closure.py validates standalone and managed evidence. A nonblocking hint carries a local pointer only. New proof supersedes a leased or done version with a pending successor. Claim pending work with a fresh lease token. Only a matching acknowledgement marks it done. On expiry recover an exact persisted result for that version or return it to pending after checking outstanding effects. Reconcile at observer startup and the owner-configured interval against the authorized list of durable closure proofs, including relocated evidence. Return verified, provisional or unresolved with cause.
+Proposed scripts/retro_events.py register, reconcile, claim and acknowledge with transactional uniqueness. scripts/retro_closure.py validates standalone and managed evidence. A nonblocking hint carries a local pointer only. A verified strict extension of the accepted proof set supersedes a leased or done version with a pending successor. An equal or older subset is a no-op, even after acknowledgement. Incomparable or contradictory evidence requires reconciliation without overwriting the current version. Order by verified proof inclusion, never arrival time. Claim pending work with a fresh lease token. Only a matching acknowledgement marks it done. On expiry recover an exact persisted result for that version or return it to pending after checking outstanding effects. Reconcile at observer startup and the owner-configured interval against the authorized list of durable closure proofs, including relocated evidence. Return verified, provisional or unresolved with cause.
+
+Proposed register(proof) returns the canonical event and version under a unique project/task/generation constraint. claim(event, version) atomically changes pending to leased. acknowledge(event, version, token, result_ref) checks the stored result digest and active token before marking done. Reject stale tokens without mutation. reconcile(proofs) reports gaps and replays only verified input. In managed mode only the parent emits a hint after saving the finalization receipt. Publication updates the same event. Standalone mode signals after verified finish. Without retention or permission keep manual review available.
+
+### Continuous improvement boundary
+
+Add a separate sweep in scripts/delivery_closure.py over authorized assignment metadata only. On an idle wake compare durable producer watermarks with expected phases. Advance the local cursor only after persisting the review key (result_id, attempt, signal revision, kind). Scope the key by project. Use (writer epoch, sequence) for signal revision and phase plus outcome code for kind. For absent heartbeat signals use the reserved synthetic revision (timeout, assignment revision), attempt from inventory or the reserved unstarted marker, and kind expired. Mark expired liveness as interrupted-unconfirmed under the configured deadline. Route negative and late operational signals to provisional triage. Correlate subsequent verified finish by result_id. Keep finish evidence and signal cursors separate.
+
+[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+
+### Residual risk controls
+
+At reconciliation compare the independent assignment roster against both signal cursors and the separate inventory of authorized closure proofs. Keep missing final signals visible even after proof recovery. A timeout alone never advances a terminal cursor. Link corrections by result and proof revision to 050 without minting expenses.
 
 ## Non-Functional Requirements
 
@@ -58,7 +84,9 @@ Compare normalized outputs on identical frozen inputs and policy, excluding obse
 
 ## Edge Cases & Failure Modes
 
-For REQ-01 and every dependent operation, reject empty, malformed, unauthorized or unsupported input before publishing a result. Record unavailable dependencies and timeouts as inconclusive. A single local writer serializes updates by key and revision. Equal retries return the saved result. Conflicting bytes at the same revision require reconciliation. After interruption verify durable state before retrying. Never infer success from a missing reply.
+For all operations, reject empty, malformed, unauthorized or unsupported input before publishing a result. Record unavailable dependencies and timeouts as inconclusive. A single local writer serializes updates by key and revision. Recheck authorization before any replay. Equal retries return the saved result only while its inputs and policy remain valid. Conflicting bytes at the same revision require reconciliation. After interruption verify durable state before retrying. Never infer success from a missing reply.
+
+REQ-01–08 distinguish the completion marker, journal digest and trusted finish response. A crash after journal persistence but before a trusted response leaves an unresolved candidate. Never synthesize the response. A failed publication leaves managed delivery provisional. Abandonment is terminal without delivery success. Expiry does not authorize repeating an experiment whose outcome is uncertain.
 
 ## Acceptance Criteria
 
@@ -72,9 +100,23 @@ For REQ-01 and every dependent operation, reject empty, malformed, unauthorized 
 - [ ] AC-08 | REQ-08 | Invariant. Given a late defect followed later by proven reopening and closure, when evaluated, then the defect updates the old observation and the later closure creates a distinct generation.
 - [ ] AC-09 | REQ-09 | Invariant. Given a full disk, unavailable channel or locked queue, when evaluated, then the delivery result is identical to the disabled case without waiting for the observer.
 
+- [ ] AC-10 | REQ-10 | Invariant. Given a complete marker and a journal without a trusted response, when reconciling, then no event is leased and the gap remains visible.
+- [ ] AC-11 | REQ-11 | Invariant. Given a leased event and later publication evidence, when the old token is submitted, then the successor remains pending under the original event ID.
+- [ ] AC-12 | REQ-12 | Invariant. Given an acknowledged terminal event and a replay of its earlier provisional proof, when reconciled, then the terminal version remains done and no new review is queued.
+
+- [ ] AC-13 | REQ-13 | Invariant. Given a lost session and no archive, when swept twice past expiry, then one provisional triage item exists and no finish is emitted. Sequence one in a new epoch creates a distinct signal while replay in the same epoch does not.
+- [ ] AC-14 | REQ-14 | Invariant. Given an interrupted assignment later finalized, when the cursor is replayed, then one linked finish survives and prior expense IDs are unchanged.
+- [ ] AC-15 | REQ-15 | Invariant. Given a dropped final event and expired heartbeat, when swept twice without proof and twice after a valid finish appears, then the first sweeps record one interruption and zero finishes, the later sweeps recover one finish, and the signal gap and original expenses remain visible.
+
 ## Traceability
 
 REQ-01 → AC-01 · REQ-02 → AC-02 · REQ-03 → AC-03 · REQ-04 → AC-04 · REQ-05 → AC-05 · REQ-06 → AC-06 · REQ-07 → AC-07 · REQ-08 → AC-08 · REQ-09 → AC-09
+
+REQ-10 → AC-10 · REQ-11 → AC-11 · REQ-12 → AC-12
+
+REQ-13 → AC-13 · REQ-14 → AC-14
+
+REQ-15 → AC-15
 
 ## Risks
 
@@ -84,6 +126,10 @@ High impact on coverage, particularly after cleanup. A lost hint is recoverable 
 
 - A-01 | Rollout | Resolved: start with isolated fixtures and explicit local opt-in. Retain existing behavior elsewhere. | Source: R2 pilot boundaries | Reversible: yes
 
+- A-02 | Delivery guarantee | Resolved: allow repeated delivery with one durable result per event version. Surviving proof is a prerequisite for recovery. | Source: reversible design choice for the offline fixtures | Reversible: yes
+
+- A-03 | Integration | Resolved: Prefer recovery scans over relying on transient completion hooks. | Source: continuous improvement brief, 2026-12-29 and reversible architecture proposal | Reversible: yes
+
 ## Decisions
 
 D-01 | Stop the observer and hints, preserve the queue and return to manual binding | Overrides: none | Rationale: preserve the existing recovery path. | Follow-up: verify rollback against the same fixtures.
@@ -92,29 +138,41 @@ D-01 | Stop the observer and hints, preserve the queue and return to manual bind
 
 N/A — the owner authorized specification publication only. Operational approvals remain separate.
 
+### Session 2026-12-29
+
+The owner requested another readiness review of every active specification. No new operating permissions were requested or granted.
+
+### Session 2026-12-29 — Continuous improvement
+
+The owner requested a design only. The new boundary governs optional automation and leaves the original manual route available. No operational grant follows.
+
+### Session 2026-12-29 — Risk review
+
+The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+
 ## Open Questions
 
 None.
 
 ## Notes
 
-Use the cited paths at baseline `0cb2e87b` as starting points. Add failing fixtures before changing behavior. Register new checks in `scripts/validate-contracts.sh` and verify the affected readers, generated references, previous installation and rollback. Save test inputs, observed outcomes, versions and independent review evidence under the approved local retention policy.
+Baseline `58f467d8`. Exercise the verification boundary at `scripts/delivery_closure.py:74–106` with a missing response and with a changed journal digest. Test competing observers and interruption before and after acknowledgement. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
 
 ## Readiness Checklist
 
 READY FOR DEVELOPMENT
 
-1. PASS — Goal defines a single outcome.
-2. PASS — Out of Scope identifies excluded changes.
-3. PASS — 9 numbered requirements use observable SHALL clauses.
-4. PASS — All 9 requirement and acceptance pairs are linked in both directions.
-5. PASS — Each invariant supplies an input and a testable outcome.
-6. PASS — Repeatability and unchanged inputs are checked against frozen fixtures.
-7. PASS — Data Model and Contracts define record identity and outcomes.
-8. PASS — Failure handling covers invalid inputs, interrupted writes and competing updates.
-9. PASS — A-01 records the reversible rollout choice.
-10. PASS — No unresolved question blocks offline implementation.
-11. PASS — Baseline references were checked against the cited sources.
-12. PASS — Terminology identifies the entities used in the criteria.
-13. PASS — The scope separates staging, verification and controlled use within one capability.
-14. PASS — Review: 2 rounds, score 100/100, critic: sub-agent, open: none.
+1. PASS — One outcome covers finish and incident reconciliation.
+2. PASS — Out of Scope names concrete changes excluded from this increment.
+3. PASS — 15 numbered requirements specify observable SHALL behavior.
+4. PASS — All 15 requirement and acceptance pairs map in both directions.
+5. PASS — Invariant fixtures have observable results. For example, a recovered finish does not erase an observed gap.
+6. PASS — Frozen fixtures test repeatability and unchanged baseline inputs.
+7. PASS — Record identity, state changes and interface outcomes are specified.
+8. PASS — Input rejection, concurrency, bounded replay and interruption are covered.
+9. PASS — The assumptions and risk review session distinguish fixture behavior from live policy.
+10. PASS — No open decision prevents fixture-based development. Live grants remain separate.
+11. PASS — Existing path and line references were checked at 58f467d8.
+12. PASS — Domain terms distinguish evidence, authority and outcomes.
+13. PASS — The added checks cover durable closure within the existing feature boundary.
+14. PASS — Review: 1 round, score 100/100, critic: sub-agent, open: none.

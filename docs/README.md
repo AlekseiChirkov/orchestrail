@@ -37,6 +37,12 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 
 ## Analysis (`analysis/`)
 
+- [Parallel implementation prompt](analysis/2026-12-29-parallel-implementation-prompt.md) gives a fresh orchestrator the dependency graph, assignments and verification plan for 050–063.
+
+- [Residual improvement risks](analysis/2026-12-29-improvement-risk-review.md) records offline evidence, remaining uncertainties and recommended activation gates.
+
+- [Continuous improvement](analysis/2026-12-29-continuous-improvement.md) covers the source audit, design alternatives, decision authority, delivery sequence, economic tests and independent review.
+
 - [Standalone suite corrections](analysis/2026-12-27-standalone-suite-corrections.md) records prior expectations and contract changes.
 - [Host limitations](analysis/2026-12-27-standalone-suite-skips.md) lists owner-approved conditional skips by test.
 - [Codex runtime qualification](analysis/2026-12-27-codex-runtime-qualification.md) records cold admission and reuse.
