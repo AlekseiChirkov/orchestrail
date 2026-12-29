@@ -1946,6 +1946,558 @@ class DeliveryReportTests(ReportCase):
             self.assert_rejected(changed)
 
 
+PROVISIONAL = {"status": "provisional", "comparable": False}
+WHOLE, ONE, TWO = "coverage.delivery", "coverage.assignments.0", "coverage.assignments.1"
+ROWS = (WHOLE, ONE, TWO)
+
+
+def edited(report: Json, edits: Json) -> Json:
+    """Copy a report and replace the value at every dotted path, or apply a function to it."""
+    changed = copy.deepcopy(report)
+    for path, replacement in edits.items():
+        *parents, last = [int(part) if part.isdigit() else part for part in path.split(".")]
+        target: Any = changed
+        for part in parents:
+            target = target[part]
+        target[last] = replacement(target[last]) if callable(replacement) else replacement
+    return changed
+
+
+def members(*ids: str) -> Json:
+    return {"ids": list(ids), "count": len(ids)}
+
+
+def population(name: str, *ids: str) -> Json:
+    """Change one population in the whole delivery and in its only group alike."""
+    return {f"{scope}populations.{name}": members(*ids) for scope in ("", "groups.0.")}
+
+
+def priced(*ids: str) -> Json:
+    return {f"{scope}populations.priced.0.{field}": item for scope in ("", "groups.0.")
+            for field, item in members(*ids).items()}
+
+
+def every(paths: tuple[str, ...], field: str, value: Any) -> Json:
+    return {f"{path}.{field}": value for path in paths}
+
+
+def flagged(state: str, *reasons: str) -> Any:
+    """Give a flag or valuation this state and these reasons, and keep its other fields."""
+    return lambda entry: {**entry, "state": state, "reasons": list(reasons)}
+
+
+def gap(kind: str, *ids: str) -> Json:
+    return {"kind": kind, "ids": list(ids)}
+
+
+def withheld(*reasons: str) -> Json:
+    return {"prices.0.price": None, "prices.0.reasons": list(reasons)}
+
+
+class ReportConsistencyTests(ReportCase):
+    """Every row breaks the one rule that its name states, and keeps the other parts consistent."""
+
+    def assert_inconsistent(self, *rows: tuple[str, Json, Json]) -> None:
+        for rule, report, edits in rows:
+            with self.subTest(rule=rule):
+                changed = edited(report, edits)
+                with self.assertRaises(ValueError):
+                    self.call("validate_report", changed)
+
+    def changed_report(self, **fields: Any) -> Json:
+        """Report the fully covered delivery with other envelope fields."""
+        return self.report({**covered_envelope(), **fields})
+
+    def two_group_report(self) -> Json:
+        value = covered_envelope()
+        value["assignments"][1]["planned"] = planned("control")
+        return self.report(value)
+
+    def open_report(self) -> Json:
+        """Report two attempts whose status is unknown."""
+        value = covered_envelope()
+        for item in value["observed_attempts"]:
+            item["status"] = unknown("still-open")
+        return self.report(value)
+
+    def missing_report(self, *more: str) -> Json:
+        """Report one result without any observed attempt."""
+        value = covered_envelope()
+        del value["observed_attempts"][0], value["responses"][0]
+        value["expected_attempts"] += [expected(item, result_id="one") for item in more]
+        return self.report(value)
+
+    def deviating_report(self) -> Json:
+        value = covered_envelope()
+        value["observed_attempts"][0]["model"] = known("model-b")
+        return self.report(value)
+
+    def disputed_report(self) -> Json:
+        """Report two amounts for one response."""
+        value = covered_envelope()
+        value["responses"] += [response("r-3", "a-one", cost(amount)) for amount in "12"]
+        return self.report(value)
+
+    def relinked_report(self) -> Json:
+        """Report an observed attempt whose parent differs from the frozen one."""
+        value = covered_envelope()
+        value["observed_attempts"][0]["parent_attempt_id"] = "a-two"
+        return self.report(value)
+
+    def undecided_report(self) -> Json:
+        return self.changed_report(quality_revisions=[quality("two", 1, "rejected")])
+
+    def nonstart_report(self) -> Json:
+        """Report a proven nonstart as the first assignment."""
+        value = covered_envelope()
+        add_idle_assignment(value, attempt_listed=True)
+        value["coverage_evidence"].append(coverage_claim("no_work", "idle"))
+        return self.report(value)
+
+    def unlisted_report(self) -> Json:
+        value = covered_envelope()
+        value["observed_attempts"].append(observed("extra", result_id="unlisted"))
+        value["responses"].append(response("r-extra", "extra", cost("3")))
+        return self.report(value)
+
+    def test_validator_rejects_malformed_values(self) -> None:
+        report, disputed = self.report(covered_envelope()), self.disputed_report()
+        open_attempts, deviating = self.open_report(), self.deviating_report()
+        bases = ("totals.0", "prices.0", "populations.priced.0", "groups.0.populations.priced.0",
+                 *(f"{row}.valuation.0" for row in ROWS))
+        evidence = "flags.follow_up.evidence"
+        self.assert_inconsistent(
+            ("project is an identifier", report, {"project_id": "a b"}),
+            ("task is an identifier", report, {"task_id": "a b"}),
+            ("source revision is a full object ID", report, {"source_revision": "abc"}),
+            ("delivery revision is a full object ID", report, {"delivery_revision": "abc"}),
+            ("cutoff is a time", report, {"cutoff": "2026-01-03"}),
+            ("an ID is an identifier", report, {"excluded_subtotal_ids": ["a b"]}),
+            ("evidence is a digest", report, {f"{ONE}.{evidence}": ["e" * 63],
+                                              f"{WHOLE}.{evidence}": ["e" * 63, "e" * 64]}),
+            ("a basis is an identifier", report, every(bases, "basis", "a b")),
+            ("a unit is an identifier", report, every(bases, "unit", "a b")),
+            ("an obligation is an identifier", report, {"decisions.0.obligation_id": "a b"}),
+            ("a decided result is an identifier", report, {"decisions.0.result_id": None}),
+            ("a decision state is listed", report, {"decisions.0.state": "invented"}),
+            ("a decision reason is an identifier", report, {"decisions.0.reason": []}),
+            ("a flag reason is listed", deviating,
+             every((WHOLE, ONE), "flags.exposure.reasons", ["invented", "model_deviation"])),
+            ("applicable is a boolean", report, every(ROWS, "flags.exposure.applicable", 1)),
+            ("an actual model has a value or a reason", deviating,
+             {"model_deviations.0.actual.reason": "not-recorded"}),
+            ("an actual model is an identifier", deviating,
+             {"model_deviations.0.actual.value": "a b"}),
+            ("a deviating result is an identifier", deviating,
+             {"model_deviations.0.result_id": []}),
+            ("a conflict kind is listed", disputed, {"conflicts.0.kind": "invented",
+                                                     "gaps.1.ids": ["invented"]}),
+            ("a claim kind is listed", disputed, {"conflicts.0.claims.0.kind": "invented"}),
+            ("a claim reference is an identifier", disputed,
+             {"conflicts.0.claims.0.reference.provider": "a b"}),
+            ("a claim cost has a value or a reason", disputed,
+             {"conflicts.0.claims.0.costs.0.value": None}),
+            ("a resource is an identifier", report, {"resources.0.resource": "a b"}),
+            ("a resource total is an integer", report, {"resources.0.known_total": True}),
+            ("a resource total is not negative", report, {"resources.0.known_total": -1}),
+            ("an unmeasured count is an integer", report,
+             {"resources.0.unmeasured_response_count": None}),
+            ("a wait is an integer", report, {"wait_union_ms.value": True}),
+            ("a wait is not negative", report, {"wait_union_ms.value": -1}),
+            ("an accepted count is an integer", report, {"prices.0.accepted_count": True}),
+            ("a gap kind is listed", open_attempts,
+             {"gaps": lambda gaps: [*gaps, gap("invented")]}))
+
+    def test_validator_rejects_unlisted_fields(self) -> None:
+        report, disputed = self.report(covered_envelope()), self.disputed_report()
+        deviating = self.deviating_report()
+        self.assert_inconsistent(
+            ("attempt sets", report, {"attempts.note": []}),
+            ("flags", report, {f"{ONE}.flags.note": report["coverage"]["assignments"][0][
+                "flags"]["follow_up"]}))
+        records = ((report, "populations"), (report, "populations.cancelled"),
+                   (report, "groups.0"), (report, "groups.0.planned"),
+                   (report, "groups.0.populations.priced.0"),
+                   (report, "coverage"), (report, WHOLE), (report, ONE), (report, "totals.0"),
+                   (report, "resources.0"), (disputed, "gaps.0"),
+                   (disputed, "conflicts.0"), (disputed, "conflicts.0.claims.0"),
+                   (disputed, "conflicts.0.claims.0.reference"), (deviating, "model_deviations.0"))
+        self.assert_inconsistent(*((f"fields of {path}", base,
+                                    {path: lambda record: {**record, "note": "text"}})
+                                   for base, path in records))
+
+    def test_validator_requires_sorted_and_distinct_lists(self) -> None:
+        def backwards(items: list[Any]) -> list[Any]:
+            return items[::-1]
+
+        def twice(items: list[Any]) -> list[Any]:
+            return [item for item in items for _ in range(2)]
+
+        report, disputed = self.report(covered_envelope()), self.disputed_report()
+        relinked = self.relinked_report()
+        self.assert_inconsistent(
+            ("IDs are sorted", report, {"excluded_subtotal_ids": ["s-2", "s-1"]}),
+            ("IDs are distinct", report, {"excluded_subtotal_ids": ["s-1", "s-1"]}),
+            ("digests are distinct", report, {f"{ONE}.flags.follow_up.evidence": twice}),
+            ("decision digests are distinct", report, {"decisions.0.evidence": twice}),
+            ("price bases are distinct", report, {"totals": twice}),
+            ("groups are sorted", self.two_group_report(), {"groups": backwards}),
+            ("assignments are sorted", report, {"coverage.assignments": backwards}),
+            ("flag reasons are distinct", relinked, {f"{ONE}.flags.inventory.reasons": twice}),
+            ("valuation reasons are distinct", disputed, {f"{ONE}.valuation.0.reasons": twice}),
+            ("deviations are distinct", self.deviating_report(), {"model_deviations": twice}),
+            ("decisions are sorted", report, {"decisions": backwards}),
+            ("resources are sorted", report, {"resources": backwards}),
+            ("gaps are distinct", self.changed_report(lint_snapshot=unknown("unavailable")),
+             {"gaps": twice}))
+
+    def test_validator_requires_populations_and_groups_to_agree(self) -> None:
+        def with_empty_group(groups: list[Json]) -> list[Json]:
+            empty = {name: members() for name in groups[0]["populations"] if name != "priced"}
+            rows = [{**row, **members()} for row in groups[0]["populations"]["priced"]]
+            return [*groups, {"planned": planned("later"),
+                              "populations": {**empty, "priced": rows}}]
+
+        report, value = self.report(covered_envelope()), covered_envelope()
+        del value["observed_attempts"][0]
+        self.assert_inconsistent(
+            ("a count equals its IDs", report, {"populations.cancelled.count": 1}),
+            ("a population holds only assignments", report,
+             {"populations.started": members("one", "two", "unlisted")}),
+            ("an observed result has started", report, population("started", "one")),
+            ("a cancelled result was observed", self.report(value),
+             population("cancelled", "one")),
+            ("a nonstart has not started", report, population("nonstart", "one")),
+            ("every assignment has a group", self.two_group_report(),
+             {"groups": lambda groups: groups[1:]}),
+            ("a group has an assignment", report, {"groups": with_empty_group}),
+            ("a group repeats its share", report, {"groups.0.populations.accepted": members()}),
+            ("a group repeats its priced share", report,
+             {f"groups.0.populations.priced.0.{field}": item
+              for field, item in members("one").items()}),
+            ("a group has every price basis", report, {"groups.0.populations.priced": []}),
+            ("priced results have a complete valuation", report, priced()))
+
+    def test_validator_requires_consistent_attempt_sets(self) -> None:
+        report, unlisted = self.report(covered_envelope()), self.unlisted_report()
+        work = ("inventory", "usage", "attribution", "exposure")
+        self.assert_inconsistent(
+            ("an unobserved expected attempt is missing", report,
+             {"attempts.expected_attempt_ids": ["a-one", "a-two", "lost"]}),
+            ("an observed attempt that was not expected is unexpected", report,
+             {"attempts.expected_attempt_ids": ["a-two"]}),
+            ("an unpriced attempt was observed", report, {
+                **PROVISIONAL, "attempts.unpriced_attempt_ids": ["lost"],
+                "gaps": [gap("price_missing", "lost")]}),
+            ("an unlisted result has no assignment", report, {
+                **PROVISIONAL, "attempts.unassigned_result_ids": ["one"],
+                f"{WHOLE}.flags.inventory": flagged("incomplete", "assignment_unlisted"),
+                "gaps": [gap("assignment_unlisted", "one"),
+                         gap("coverage_incomplete", "inventory")]}),
+            ("an unattempted result has an assignment", unlisted, {
+                "attempts.unattempted_result_ids": ["ghost"],
+                f"{WHOLE}.flags.inventory.reasons": lambda reasons: sorted(
+                    [*reasons, "assignment_unattempted"]),
+                **{f"{WHOLE}.flags.{flag}": flagged("incomplete", "assignment_unattempted")
+                   for flag in work[1:]},
+                f"{WHOLE}.valuation.0": flagged("incomplete", "assignment_unattempted"),
+                "gaps": lambda gaps: sorted(
+                    [*(item for item in gaps if not item["kind"].startswith("coverage_")),
+                     gap("assignment_unattempted", "ghost"),
+                     gap("coverage_incomplete", *sorted([*work, "valuation"]))],
+                    key=lambda item: item["kind"])}))
+
+    def test_validator_requires_states_and_evidence_that_match_the_reasons(self) -> None:
+        empty = self.changed_report(assignments=[], expected_attempts=[], observed_attempts=[],
+                                    responses=[], quality_revisions=[], coverage_evidence=[])
+        report = self.report(covered_envelope())
+        self.assert_inconsistent(
+            ("reasons without a stronger one leave a flag unknown", empty, {
+                f"{WHOLE}.flags.follow_up.state": "incomplete",
+                "gaps": lambda gaps: sorted(
+                    [*(dict(item, ids=[name for name in item["ids"] if name != "follow_up"])
+                       for item in gaps), gap("coverage_incomplete", "follow_up")],
+                    key=lambda item: item["kind"])}),
+            ("a complete flag has evidence", report,
+             every(ROWS, "flags.follow_up.evidence", [])),
+            ("usage always applies", report, every(ROWS, "flags.usage.applicable", False)),
+            ("a flag applies to every assignment", report,
+             {f"{ONE}.flags.exposure.applicable": False}),
+            ("an assignment is judged for every price basis", report, {f"{ONE}.valuation": []}))
+
+    def test_validator_requires_a_delivery_row_that_sums_up_its_assignments(self) -> None:
+        def claimed(whole: str, part: str) -> Json:
+            """Let a claim about usage weaken the delivery and one assignment differently."""
+            return {**PROVISIONAL, **withheld("usage_unproven"),
+                    f"{WHOLE}.flags.usage": flagged(whole, "incomplete_source"),
+                    f"{ONE}.flags.usage": flagged(part, "incomplete_source"),
+                    "gaps": [gap(f"coverage_{whole}", "usage")]}
+
+        report, unlisted = self.report(covered_envelope()), self.unlisted_report()
+        milder = claimed("unknown", "incomplete")
+        del milder["gaps"], milder["prices.0.reasons"]
+        self.assert_inconsistent(
+            ("a delivery state is not harder", report, claimed("incomplete", "unknown")),
+            ("a delivery state is not milder", report, claimed("unknown", "incomplete")),
+            ("a delivery state is not milder beside an unlisted result", unlisted, {
+                **milder, "gaps": lambda gaps: [*gaps, gap("coverage_unknown", "usage")],
+                "prices.0.reasons": lambda reasons: sorted([*reasons, "usage_unproven"])}),
+            ("a delivery row shows the evidence of an assignment", report,
+             {f"{ONE}.flags.follow_up.evidence": ["f" * 64]}),
+            ("a delivery row shows no other evidence", report,
+             {f"{WHOLE}.flags.follow_up.evidence": ["e" * 64, "f" * 64]}),
+            ("a delivery valuation shows the reasons of an assignment", report, {
+                f"{ONE}.valuation.0": flagged("incomplete", "price_missing"), **priced("two")}))
+
+    def test_validator_requires_decisions_that_match_the_other_parts(self) -> None:
+        def decided(state: str, reason: str) -> Json:
+            """Replace the acceptance of one result in every part of the report."""
+            return {**PROVISIONAL, "decisions.0.state": state, "decisions.0.reason": reason,
+                    **every((WHOLE, ONE), "flags.decisions", flagged("incomplete", reason)),
+                    **population("accepted"), **population("quality_resolved", "two"),
+                    "gaps": [gap("coverage_incomplete", "decisions"),
+                             gap("decision_unresolved", "one")],
+                    "prices.0.accepted_count": 0,
+                    **withheld(*sorted([reason, "no_accepted_results"]))}
+
+        report, undecided = self.report(covered_envelope()), self.undecided_report()
+        disputed = edited(report, decided("unresolved", "decision_disputed"))
+        self.assertEqual(self.call("validate_report", disputed), disputed)
+        flags = {path: disputed["coverage"]["assignments"][index]["flags"]["decisions"]
+                 for path, index in ((ONE, 1), (TWO, 0))}
+        self.assert_inconsistent(
+            ("a decision reason belongs to its state", report,
+             decided("unresolved", "result_reopened")),
+            ("an absent decision has no evidence", undecided, {
+                "decisions.0.evidence": ["d" * 64],
+                f"{ONE}.flags.decisions.evidence": ["d" * 64]}),
+            ("a decision reason stays with its result", disputed,
+             {f"{path}.flags.decisions": flag for path, flag in flags.items()}),
+            ("decision evidence stays with its result", report, {
+                f"{ONE}.flags.decisions.evidence": ["f" * 64],
+                f"{WHOLE}.flags.decisions.evidence": ["d" * 64, "f" * 64]}),
+            ("a decided result has an assignment", report, {
+                **PROVISIONAL, **withheld("decision_absent"),
+                "gaps": [gap("decision_unresolved", "unlisted")],
+                "decisions": lambda decisions: [*decisions, {
+                    "result_id": "unlisted", "obligation_id": "technical", "evidence": [],
+                    "state": "unresolved", "reason": "decision_absent"}]}),
+            ("accepted results have only acceptances", report, population("accepted", "two")),
+            ("resolved results have no open reason", report,
+             population("quality_resolved", "one")),
+            ("reopened results have a reopened obligation", report,
+             population("reopened", "two")))
+
+    def test_validator_requires_deviations_and_claims_that_match_the_other_parts(self) -> None:
+        deviating, disputed = self.deviating_report(), self.disputed_report()
+        claim = "conflicts.0.claims.0"
+        self.assert_inconsistent(
+            ("a deviation repeats the planned model", deviating,
+             {"model_deviations.0.planned": "model-c"}),
+            ("a deviation names an observed attempt", deviating,
+             {"model_deviations.0.attempt_id": "lost"}),
+            ("a deviation in the coverage is listed", deviating, {"model_deviations": []}),
+            ("a conflict has a claim", disputed, {"conflicts.0.claims": []}),
+            ("a claim has an attempt", disputed, {f"{claim}.attempt_ids": []}),
+            ("a claim names a listed attempt", disputed, {f"{claim}.attempt_ids": ["lost"]}),
+            ("a response belongs to one attempt", disputed,
+             {f"{claim}.attempt_ids": ["a-one", "a-two"]}),
+            ("a claim about an attempt names that attempt", self.relinked_report(),
+             {f"{claim}.attempt_ids": ["a-two"]}),
+            ("a disputed amount has a price row", disputed,
+             {f"{claim}.costs.0.basis": "estimate"}))
+
+    def test_validator_requires_gaps_that_match_the_coverage(self) -> None:
+        report, open_attempts = self.report(covered_envelope()), self.open_report()
+        lint, missing = self.changed_report(lint_snapshot=unknown("unavailable")), (
+            self.missing_report("lost"))
+        work = ("inventory", "usage", "attribution", "exposure")
+        self.assert_inconsistent(
+            ("a gap appears in the coverage", report, {
+                **PROVISIONAL, "gaps": [gap("attempt_status_unknown", "a-one")],
+                **withheld("attempt_status_unknown")}),
+            ("a gap in the coverage is named", open_attempts, {
+                "gaps": lambda gaps: gaps[1:], "prices.0.reasons": [], "prices.0.price": "11"}),
+            ("a gap in the valuation is named", missing, {
+                **every((WHOLE, ONE), "valuation.0", flagged("complete")),
+                "gaps.1.ids": sorted(work), "prices.0.reasons": [], "prices.0.price": "5"}),
+            ("a derived gap names its results", self.undecided_report(),
+             {"gaps.1.ids": ["two"]}),
+            ("every missing attempt is named", missing, {"gaps.0.ids": ["a-one"]}),
+            ("a missing attempt was not observed", self.nonstart_report(), {
+                **PROVISIONAL, **withheld("incomplete_costs"),
+                **{f"{row}.flags.{flag}": flagged("incomplete", "attempt_missing")
+                   for row in (WHOLE, TWO) for flag in work},
+                **every((WHOLE, TWO), "valuation.0", flagged("incomplete", "attempt_missing")),
+                **priced("two"),
+                "gaps": [gap("attempt_missing", "a-one"),
+                         gap("coverage_incomplete", *sorted([*work, "valuation"]))]}),
+            ("an open attempt was observed", open_attempts, {"gaps.0.ids": ["lost"]}),
+            ("a contradicted nonstart has an assignment", report, {
+                **PROVISIONAL, **withheld("nonstart_contradicted"),
+                **every((WHOLE, ONE), "flags.inventory",
+                        flagged("incomplete", "nonstart_contradicted")),
+                "gaps": [gap("coverage_incomplete", "inventory"),
+                         gap("nonstart_contradicted", "unlisted")]}),
+            ("a lint snapshot has one state", lint, {
+                "gaps": [gap("lint_unknown"), gap("lint_unstable")],
+                "prices.0.reasons": ["lint_unknown", "lint_unstable"]}),
+            ("a gap of the whole delivery names no ID", lint, {"gaps.0.ids": ["one"]}),
+            ("a gap has a list of IDs", lint, {"gaps.0.ids": None}))
+
+    def test_validator_requires_prices_and_counters_that_match_the_other_parts(self) -> None:
+        report = self.report(covered_envelope())
+        lint = self.changed_report(lint_snapshot=unknown("unavailable"))
+        extra = {"basis": "estimate", "unit": "USD", "amount": "1"}
+        self.assert_inconsistent(
+            ("a missing price has a reason", report, {
+                "totals": [], "prices.0.known_amount": None, "prices.0.price": None,
+                "comparable": False}),
+            ("a known amount equals its total", lint, {"prices.0.known_amount": "12"}),
+            ("a price row counts the accepted results", lint, {"prices.0.accepted_count": 2}),
+            ("a valuation has a price row", report, {
+                **PROVISIONAL, "prices": [], "gaps": [gap("no_price_basis")]}),
+            ("a total has a price row", report, {"totals": lambda totals: [*totals, extra]}),
+            ("an unmeasured response is a usage gap", report,
+             {"resources.0.unmeasured_response_count": 1}))
+
+
+class ReportDerivationTests(ReportCase):
+    def test_every_conflict_kind_is_reported_with_its_claims(self) -> None:
+        both = {"a-one": "0.5", "a-two": "0.5"}
+        aggregates = [subtotal(name, "a-one", "1", ["r-8", "r-9"]) for name in ("s-1", "s-2")]
+        relinked = observed("a-one", result_id="one", parent="a-two")
+        link = {"attempt_id": "a-one", "result_id": "one"}
+        first, second = {"subtotal_id": "s-1"}, {"subtotal_id": "s-2"}
+        item = response_key("r-one")
+        cases: list[tuple[str, str, list[Json], list[tuple[str, Json]]]] = [
+            ("expense_identity", "shared_expenses",
+             [shared("x-1", amount, **both) for amount in "12"],
+             [("shared_expense", {"expense_id": "x-1"})] * 2),
+            ("expense_shares", "shared_expenses", [shared("x-1", "1", **{**both, "a-one": "0.4"})],
+             [("shared_expense", {"expense_id": "x-1"})]),
+            ("subtotal_breakdown_unknown", "subtotals", [subtotal("s-1", "a-one", "6", None)],
+             [("response", item), ("subtotal", first)]),
+            ("subtotal_identity", "subtotals",
+             [subtotal("s-1", "a-one", amount, ["r-8"]) for amount in "12"],
+             [("subtotal", first)] * 2),
+            ("subtotal_mismatch", "subtotals", [subtotal("s-1", "a-one", "7", ["r-one"])],
+             [("response", item), ("subtotal", first)]),
+            ("subtotal_overlap", "subtotals", aggregates,
+             [("subtotal", first), ("subtotal", second)]),
+            ("subtotal_scope", "subtotals", [subtotal("s-1", "a-two", "6", ["r-one"])],
+             [("response", item), ("subtotal", first)]),
+            ("attempt_identity", "observed_attempts",
+             [relinked, observed("a-two", result_id="two")],
+             [("expected_attempt", link),
+              ("observed_attempt", {**link, "parent_attempt_id": "a-two"})])]
+        for kind, field, records, claims in cases:
+            with self.subTest(kind=kind):
+                report = self.report({**covered_envelope(), field: records})
+                self.assertEqual([conflict["kind"] for conflict in report["conflicts"]], [kind])
+                self.assertCountEqual([(claim["kind"], claim["reference"])
+                                       for claim in report["conflicts"][0]["claims"]], claims)
+                self.assert_gap(report, "expense_conflict", kind)
+                is_attempt = kind == "attempt_identity"
+                self.assert_flag(self.assignment(report, "one"), "attribution", "incomplete",
+                                 "attempt_conflict" if is_attempt else "expense_conflict")
+                self.assertIn("incomplete_costs", report["prices"][0]["reasons"])
+
+    def test_different_latest_decisions_are_a_named_gap(self) -> None:
+        value = covered_envelope()
+        value["quality_revisions"].append(quality("one", 1, "rejected"))
+        report = self.report(value)
+        self.assert_flag(self.assignment(report, "one"), "decisions", "incomplete",
+                         "decision_conflict")
+        self.assert_gap(report, "decision_unresolved", "one")
+
+    def test_every_interrupted_status_counts_as_interrupted(self) -> None:
+        for status in ("owner_interrupted", "quota_stopped", "stopped"):
+            with self.subTest(status=status):
+                value = covered_envelope()
+                value["observed_attempts"][0]["status"] = known(status)
+                self.assertEqual(self.report(value)["populations"]["interrupted"],
+                                 {"ids": ["one"], "count": 1})
+
+    def test_response_without_a_token_count_is_a_usage_gap(self) -> None:
+        for usage in ({}, {"input_tokens": known(1)}):
+            with self.subTest(usage=usage):
+                value = covered_envelope()
+                value["responses"][0]["usage"] = usage
+                report = self.report(value)
+                self.assert_flag(self.assignment(report, "one"), "usage", "incomplete",
+                                 "usage_count_unknown")
+        with self.subTest(usage="nowhere"):
+            value = covered_envelope()
+            for item in value["responses"]:
+                item["usage"] = {}
+            report = self.report(value)
+            self.assert_flag(report["coverage"]["delivery"], "usage", "incomplete",
+                             "usage_count_unknown")
+            self.assertEqual(report["resources"], [])
+
+    def test_attempt_without_any_expense_has_no_complete_valuation(self) -> None:
+        value = covered_envelope()
+        del value["responses"][0]
+        report = self.report(value)
+        self.assertEqual(self.assignment(report, "one")["valuation"][0]["reasons"],
+                         ["price_missing"])
+        self.assertEqual(report["populations"]["priced"][0]["ids"], ["two"])
+
+    def test_claims_are_combined_for_the_delivery(self) -> None:
+        value = without_claim(covered_envelope(), "usage")
+        value["coverage_evidence"] += [coverage_claim("usage", name) for name in ("one", "two")]
+        self.assert_complete(self.report(value))
+        for item in value["coverage_evidence"]:
+            item["observed_at"] = value["cutoff"]
+        self.assert_complete(self.report(value))
+        claim = coverage_claim("usage", state="incomplete", reason="incomplete_source")
+        empty = dict(covered_envelope(), assignments=[], expected_attempts=[],
+                     observed_attempts=[], responses=[], quality_revisions=[],
+                     coverage_evidence=[claim])
+        self.assert_flag(self.report(empty)["coverage"]["delivery"], "usage", "incomplete",
+                         "incomplete_source", "no_assignments")
+
+    def test_unlisted_work_without_any_assignment_keeps_its_valuation(self) -> None:
+        value = dict(covered_envelope(), assignments=[], expected_attempts=[],
+                     quality_revisions=[])
+        report = self.report(value)
+        self.assertEqual(report["coverage"]["delivery"]["valuation"], [
+            {"basis": "billed", "unit": "USD", "state": "complete", "reasons": []}])
+        self.assert_gap(report, "assignment_unlisted", "one", "two")
+
+    def test_unpriced_work_of_an_unlisted_result_weakens_only_the_delivery(self) -> None:
+        value = covered_envelope()
+        value["observed_attempts"].append(observed("extra", result_id="unlisted"))
+        value["responses"].append(response("r-extra", "extra", cost(None, reason="no-bill")))
+        coverage = self.report(value)["coverage"]
+        self.assertEqual([entry["valuation"][0]["reasons"] for entry
+                          in (coverage["delivery"], *coverage["assignments"])],
+                         [["price_missing"], [], []])
+
+    def test_malformed_assignment_or_evidence_is_rejected(self) -> None:
+        def extended(**fields: Any) -> Json:
+            value = covered_envelope()
+            value["assignments"].append({"result_id": "later", "required_obligation_ids": ["seen"],
+                                         **fields})
+            return value
+
+        self.report(extended())
+        claim = coverage_claim("usage", state="invented", reason="incomplete_source")
+        cases = {"result": extended(result_id="a b"),
+                 "obligation": extended(required_obligation_ids=["a b"]),
+                 "no obligation": extended(required_obligation_ids=[]),
+                 "repeated obligation": extended(required_obligation_ids=["seen", "seen"]),
+                 "too many resources": dict(covered_envelope(), responses=[dict(
+                     response("r-one", "a-one", cost("6")),
+                     usage={f"resource-{number}": known(1) for number in range(257)})]),
+                 "clock": dict(covered_envelope(), waits=[wait("w-1", 1, 5, clock="a b")]),
+                 "claim state": dict(covered_envelope(), coverage_evidence=[claim])}
+        for name, value in cases.items():
+            with self.subTest(malformed=name):
+                self.assert_rejected(value)
+
+
 class SuiteRegistrationTests(unittest.TestCase):
     def test_suite_is_registered_once_as_an_isolated_unit(self) -> None:
         source = "scripts/check-delivery-cost.py"
