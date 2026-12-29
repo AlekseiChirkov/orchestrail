@@ -809,6 +809,20 @@ def _model_deviations(envelope: Json) -> list[Json]:
     return sorted(rows, key=lambda item: item["attempt_id"])
 
 
+def _with_ancestors(envelope: Json, attempt_ids: Iterable[str]) -> set[str]:
+    """Add every ancestor that the frozen or the observed attempt list names."""
+    parents: dict[str, set[str]] = defaultdict(set)
+    for item in envelope["expected_attempts"] + envelope["observed_attempts"]:
+        parents[item["attempt_id"]].update({item["parent_attempt_id"]} - {None})
+    found = set(attempt_ids)
+    pending = list(found)
+    while pending:
+        added = parents[pending.pop()] - found
+        found |= added
+        pending += added
+    return found
+
+
 def _collect_facts(envelope: Json, decisions: Json, claims: _Claims) -> _Facts:
     attempts: dict[str, set[str]] = {item["result_id"]: set() for item in envelope["assignments"]}
     assigned = sorted(attempts)
@@ -819,7 +833,10 @@ def _collect_facts(envelope: Json, decisions: Json, claims: _Claims) -> _Facts:
                   for identifier in identifiers)
     proven = {result_id for result_id in assigned if (found := claims.get(("no_work", result_id)))
               and all(claim["state"] == "complete" for claim in found)}
-    refuted = {result_id for result_id in proven if attempts[result_id] & active}
+    accepted = {item["result_id"] for item in decisions["decisions"] if item["state"] == "accepted"}
+    waiting = {item["attempt_id"] for item in envelope.get("waits", [])}
+    traces = _with_ancestors(envelope, active | waiting)
+    refuted = {item for item in proven if item in accepted or attempts[item] & traces}
     return _Facts(envelope, reconcile_expenses(envelope), decisions, claims, assigned, attempts,
                   active, proven - refuted, refuted, _model_deviations(envelope))
 
@@ -1473,6 +1490,8 @@ def _validate_decisions(report: Json) -> None:
              and sets["quality_resolved"] == {item for item in states if not reasons[item]}
              and sets["reopened"] == {item for item in states if "reopened" in states[item]},
              "populations differ from the decisions")
+    _require(not any("accepted" in states[item] for item in sets["nonstart"]),
+             "a nonstart has no accepted decision")
     for row in report["coverage"]["assignments"]:
         flag = row["flags"]["decisions"]
         _require(set(flag["reasons"]) == reasons[row["result_id"]]
