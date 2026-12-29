@@ -319,7 +319,8 @@ def _overlap_groups(subtotals: list[Json]) -> list[list[Json]]:
     return [members for _, members in groups]
 
 
-def _classify_subtotals(subtotals: list[Json], responses: dict[Any, list[Json]]
+def _classify_subtotals(subtotals: list[Json], responses: dict[Any, list[Json]],
+                        parents: Parents
                         ) -> tuple[list[Json], list[Json], list[tuple[str, list[Json]]]]:
     """Split subtotals with a verified breakdown into inclusive, lone and disputed ones."""
     inclusive: list[Json] = []
@@ -331,6 +332,9 @@ def _classify_subtotals(subtotals: list[Json], responses: dict[Any, list[Json]]
             partly_itemized.append(subtotal)
         elif any(len(items) > 1 for items in claims):
             disputes.append(("subtotal_overlap", [subtotal]))
+        elif not all(_is_within(items[0]["attempt_id"], subtotal["attempt_id"], parents)
+                     for items in claims):
+            disputes.append(("subtotal_scope", [subtotal]))
         elif not _explains([items[0] for items in claims], subtotal):
             disputes.append(("subtotal_mismatch", [subtotal]))
         else:
@@ -355,7 +359,8 @@ def _reconcile_itemized(envelope: Json) -> tuple[list[Json], list[Json], list[Js
     counted = {key: claims[0] for key, claims in responses.items() if len(claims) == 1}
     subtotals = [claims[0] for claims in subtotal_claims if len(claims) == 1]
     verified = [item for item in subtotals if item["coverage"]["value"] is not None]
-    inclusive, aggregates, disputes = _classify_subtotals(verified, responses)
+    parents = _parents(envelope["expected_attempts"] + envelope["observed_attempts"])
+    inclusive, aggregates, disputes = _classify_subtotals(verified, responses, parents)
 
     disputed_keys: set[tuple[str, ...]] = set()
     disputed_aggregates: set[str] = set()
@@ -367,7 +372,6 @@ def _reconcile_itemized(envelope: Json) -> tuple[list[Json], list[Json], list[Js
             *(_claim("response", item) for key in keys for item in responses[key])]))
 
     # A subtotal without a breakdown may include any expense at or below its attempt.
-    parents = _parents(envelope["expected_attempts"] + envelope["observed_attempts"])
     for subtotal in subtotals:
         if subtotal["coverage"]["value"] is not None:
             continue
@@ -412,19 +416,22 @@ def _attempt_conflicts(expected: dict[str, Json], observed: dict[str, Json]) -> 
                    for field in _ATTEMPT_FIELDS)]
 
 
-def _unpriced_attempts(observed: Iterable[str], priced: list[tuple[list[str], list[Json]]]
-                       ) -> list[str]:
-    """List attempts without a complete known amount in every price basis in use."""
-    bases = {_basis(cost) for _, costs in priced for cost in costs}
-    known: dict[str, set[Basis]] = {identifier: set() for identifier in observed}
-    unpriced: set[str] = set()
-    for attempt_ids, costs in priced:
-        for identifier in known.keys() & set(attempt_ids):
-            known[identifier] |= _known_bases(costs)
-            if any(cost["value"] is None for cost in costs):
-                unpriced.add(identifier)
-    unpriced |= {identifier for identifier, found in known.items() if not found or found != bases}
-    return sorted(unpriced)
+def _unpriced_attempts(observed: Iterable[str], references: list[Json],
+                       inclusive: list[Json]) -> list[str]:
+    """List attempts without expenses or with one that lacks an amount in a basis in use.
+
+    An inclusive subtotal shows that the expenses of its attempt are itemized. It adds
+    nothing to the totals, so its own amounts create no gap.
+    """
+    bases = {_basis(cost) for item in references for cost in item["costs"]}
+    covered = {item["attempt_id"] for item in inclusive}
+    incomplete: set[str] = set()
+    for item in references:
+        covered.update(item["attempt_ids"])
+        if not bases or _known_bases(item["costs"]) != bases:
+            incomplete.update(item["attempt_ids"])
+    return sorted(identifier for identifier in observed
+                  if identifier in incomplete or identifier not in covered)
 
 
 def reconcile_expenses(envelope: Any) -> Json:
@@ -439,9 +446,7 @@ def reconcile_expenses(envelope: Any) -> Json:
 
     missing = sorted(expected.keys() - observed.keys())
     unexpected = sorted(observed.keys() - expected.keys())
-    unpriced = _unpriced_attempts(observed, [
-        *((item["attempt_ids"], item["costs"]) for item in references),
-        *(([item["attempt_id"]], item["costs"]) for item in inclusive)])
+    unpriced = _unpriced_attempts(observed, references, inclusive)
     totals = _sums(item["costs"] for item in references)
     return {
         "totals": [{"basis": basis, "unit": unit, "amount": outcomes._ratio_text(amount, 1)}
