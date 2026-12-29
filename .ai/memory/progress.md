@@ -714,3 +714,13 @@ review at 03:54:14 UTC verified the final state and archive against `92836eb6`.
 The reviewed state before the later reconciliation had SHA-256
 `7f534379f245d7d4f1afad5d3ea32d63a48f338d021ee3fed505efa10ed04179`.
 This supplemental evidence is separate from the journal's accepted attestations.
+
+## 2026-12-29 — CodeGraph excerpt verification
+
+Reproduced a provider error on long Python symbols with the pinned 1.6.7
+release. The CLI retained the symbol range while truncating the content at
+1500 UTF-16 code units. Verify that representation against the projection and
+return complete lines only. The regression failed before the fix. All 14
+navigation tests passed afterward, including forged prefixes and split
+surrogates. Two live queries each returned five matches on macOS arm64.
+A cold rebuild required permission for the private cache and Git lease.

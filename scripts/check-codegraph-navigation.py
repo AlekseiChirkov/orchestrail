@@ -130,6 +130,12 @@ def provider(base, args):
                 end += 1
             if mode == "wrong-text":
                 body = "value = 'unverified'"
+            if mode in ("truncated", "forged-prefix", "short-prefix"):
+                limit = 2998 if mode == "short-prefix" else 3000
+                body = body.encode("utf-16-le")[:limit].decode("utf-16-le", "surrogatepass")
+                if mode == "forged-prefix":
+                    body = "!" + body[1:]
+                body += "\n... (truncated) ..."
             block = dict(filePath=path, startLine=1, endLine=end, language="python",
                          content=body, nodeName="answer", nodeKind="function")
             node = dict(id="function:" + path, kind="function", name="answer",
@@ -336,6 +342,18 @@ class NavigationContract(unittest.TestCase):
                     fixed = f"value = 'corrected {mode} {operation}'\n"
                     self.source.write_text(fixed)
                     self.evidence({"sample.py": fixed})
+
+    def test_truncated_blocks_require_exact_utf16_prefix_and_return_complete_lines(self):
+        first = "# 🔎\n"
+        self.source.write_text(first + "#" * 1495 + "🔎tail\n")
+        self.mode("truncated")
+        self.evidence({"sample.py": first})
+        for mode in ("forged-prefix", "short-prefix"):
+            self.mode(mode)
+            self.outcome("explore", "unavailable", "provider-error")
+        self.mode("truncated")
+        self.source.write_text("#" * 1600 + "\n")
+        self.outcome("explore", "unavailable", "no-match")
 
     def test_unverified_context_and_source_changes_yield_no_evidence(self):
         self.outcome("ensure", "ready")
