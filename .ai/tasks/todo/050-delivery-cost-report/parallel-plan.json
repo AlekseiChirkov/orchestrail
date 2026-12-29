@@ -1,0 +1,329 @@
+{
+  "contract_revision": "6a65642d9294e26cc2d573ab4ac5267cdbd42b6a826803d1635eb979518c4bdf",
+  "evidence_revision": "5f52c23d8267d2da72b51ff8826b3b6bb69f49cc89074dd67908a1ab76db1663",
+  "gates": [],
+  "leaves": [
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/check-delivery-cost.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "expense-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-delivery-cost.py",
+          "scripts/test-set.json"
+        ],
+        "writes": [
+          "scripts/retro_delivery.py",
+          "scripts/check-delivery-cost.py",
+          "scripts/test-set.json"
+        ]
+      },
+      "criteria": [
+        "AC-03",
+        "AC-04",
+        "AC-10",
+        "AC-12",
+        "AC-18"
+      ],
+      "dependencies": [],
+      "description_digest": "68381e9d3e045b75cd2bdaf40aca5d80a82713859071894cb61c9ea41ee618ba",
+      "id": "T-01",
+      "invariants": [
+        "INV-1",
+        "INV-6",
+        "INV-7"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-03",
+        "REQ-04",
+        "REQ-10",
+        "REQ-12",
+        "REQ-18"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/check-delivery-cost.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "decision-view",
+          "expense-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-delivery-cost.py"
+        ],
+        "writes": [
+          "scripts/retro_delivery.py",
+          "scripts/check-delivery-cost.py"
+        ]
+      },
+      "criteria": [
+        "AC-05",
+        "AC-06",
+        "AC-13",
+        "AC-15",
+        "AC-18",
+        "AC-19",
+        "AC-21"
+      ],
+      "dependencies": [
+        "T-01"
+      ],
+      "description_digest": "54f2d2f39b0256eea344ef6601fc1a66688aa7431a9e58071f3113342362046e",
+      "id": "T-02",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-6",
+        "INV-8"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-05",
+        "REQ-06",
+        "REQ-13",
+        "REQ-15",
+        "REQ-18",
+        "REQ-19",
+        "REQ-21"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/check-delivery-cost.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "decision-view",
+          "delivery-report",
+          "expense-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-delivery-cost.py"
+        ],
+        "writes": [
+          "scripts/retro_delivery.py",
+          "scripts/check-delivery-cost.py"
+        ]
+      },
+      "criteria": [
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-20"
+      ],
+      "dependencies": [
+        "T-02"
+      ],
+      "description_digest": "dc4942419cac48a170a4bdf63a4073255312c25c734b557003983b27161e36b1",
+      "id": "T-03",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-7"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-07",
+        "REQ-08",
+        "REQ-09",
+        "REQ-20"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/check-delivery-cost.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "signal-records"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-delivery-cost.py"
+        ],
+        "writes": [
+          "scripts/usage_telemetry_outcomes.py",
+          "scripts/check-delivery-cost.py"
+        ]
+      },
+      "criteria": [
+        "AC-10",
+        "AC-16",
+        "AC-17"
+      ],
+      "dependencies": [
+        "T-03"
+      ],
+      "description_digest": "578214d1f1d0bf5b1f3c15c64bfe04f07aeeec89a66ae418b4bccf2bfc57d1c9",
+      "id": "T-04",
+      "invariants": [
+        "INV-4",
+        "INV-11"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-10",
+        "REQ-16",
+        "REQ-17"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/check-delivery-cost.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "delivery-report",
+          "report-command"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-delivery-cost.py"
+        ],
+        "writes": [
+          "scripts/retro_delivery_report.py",
+          "scripts/check-delivery-cost.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-06",
+        "AC-13",
+        "AC-14",
+        "AC-21"
+      ],
+      "dependencies": [
+        "T-04"
+      ],
+      "description_digest": "0c6aa557c1c2bdfbc04f1297d07778015e7a7b7cfd319d2632d071a3cb81217d",
+      "id": "T-05",
+      "invariants": [
+        "INV-3",
+        "INV-5",
+        "INV-9"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-06",
+        "REQ-13",
+        "REQ-14",
+        "REQ-21"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/check-delivery-cost.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "delivery-report",
+          "report-command",
+          "signal-records"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-delivery-cost.py"
+        ],
+        "writes": [
+          "workflows/retro.md",
+          "docs/USAGE-TELEMETRY.md",
+          "docs/USAGE.md",
+          "docs/PIPELINE.md",
+          "scripts/check-delivery-cost.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-11"
+      ],
+      "dependencies": [
+        "T-05"
+      ],
+      "description_digest": "36e15339e378b35d796a0c62469e655152af7ac5e952bed8237e95a93341372b",
+      "id": "T-06",
+      "invariants": [
+        "INV-3",
+        "INV-4",
+        "INV-5",
+        "INV-9",
+        "INV-10"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-11"
+      ]
+    }
+  ],
+  "plan_revision": "83121f8f1687b61a0cd220fda7f5002c94256431857e36e4676d37c19b070554",
+  "schema_version": 1
+}

@@ -1,0 +1,163 @@
+spec_path: .ai/specs/050-delivery-cost-report.md
+contract_version: 0.9.0
+flow: full
+branch_model: per-composite
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+→ archived to state-archive.md
+
+### Assumptions
+- Where do itemized responses come from → a frozen private evidence extract listed by digest in the binding. The loader supplies only run records. (source: specification Actors and Contracts, `workflows/retro.md`)
+- How is authority proven → a signed envelope with a separate message domain, verified with the existing trusted key functions. (source: `scripts/usage-telemetry.py`, specification statement that a digest grants no authority)
+- What does partial authority allow → only an authorized isolated corpus, because the loader checks the whole store it is given. (source: AC-02, `workflows/retro.md`)
+- Is the adapter wired into pipelines → no. It stays disabled without consent and no pipeline calls it in this increment. (source: specification A-01 and Out of Scope)
+- Where are checks registered → one standalone suite in `scripts/test-set.json`. (source: `.ai/principles/coding.md`, frozen validator inventory)
+- flow: full — gate: 1<fail> 2<fail> 3<fail> 4<pass>
+
+## Open Questions (batch)
+None
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06
+
+## Solution Design
+
+### Variants
+→ archived to state-archive.md
+
+### Decision
+V1. The specification names the pure transform and forbids changed pricing arithmetic, so the transform composes existing primitives and leaves them unchanged. The loader stays the only log reader. It passes a filtered dataset by standard input to the command after the guard has emitted the authorized exact pairs.
+
+The binding is one private JSON file with the immutable delivery key, frozen assignment and attempt lists, evidence digests, cutoff and scope. The authority is a signed envelope over the binding digest, store scope and allowed operation. It uses its own message domain, so an existing analysis authority cannot be replayed for it. Published revisions form a chain by predecessor digest and are installed without replacement.
+
+The assignment and signal adapter lives beside the outcome functions, is disabled by default and has no caller in this increment.
+
+adr: not triggered — the boundary and rollout rules are already recorded in the provisional decision on bounded continuous improvement, and this design adds no layer or dependency.
+
+### Autonomous Decision
+
+| Lens | V1 | V2 | V3 |
+|---|---|---|---|
+| Fit with the specification | 5 | 2 | 1 |
+| Simplicity | 4 | 3 | 3 |
+| Reversibility | 5 | 2 | 4 |
+| Testability | 5 | 4 | 2 |
+| Risk to existing behavior | 5 | 2 | 3 |
+| Total | 24 | 13 | 13 |
+
+Winner: V1. Anti-overengineering check: no plugin interface, configuration layer or storage abstraction is added. The second module exists because trust and file publication cannot live in a pure transform. Evidence: specification Contracts section, `scripts/usage-report-publish.py`, `workflows/retro.md`.
+
+### Scope
+#### In
+- Expense reconciliation, acceptance decisions, coverage and price per accepted result for one selected closure.
+- Guarded exact selection and linked publication outside the store.
+- An optional disabled adapter for assignments and phase signals.
+- Retrospective workflow integration, guidance and standalone checks.
+#### Out
+- Producer wiring in pipelines, live collection, trials, retention automation and deployment.
+- Independent review, workflow economics and recovery features of later increments.
+
+### Rejected
+→ archived to state-archive.md
+
+### Off-limits
+- No second log reader or additional adapter access to the log store.
+- No live collection activation, provider call or network access.
+- No archive repair, new shared store or change to pricing arithmetic.
+- No change to the frozen validator inventory or to existing usage record bytes.
+- No edit of installed copies and no deployment.
+
+### Invariants
+- Interface expense-view — reconcile_expenses returns plain JSON values with totals per price basis as decimal strings, expected, observed, missing and unexpected attempt IDs, conflicts with every claim and disjoint expense references, all sorted deterministically.
+- Interface decision-view — resolve_decisions returns accepted, rejected, reopened and unresolved result IDs with the deciding revision per obligation, and price_results returns a decimal string or null with a reason per price basis.
+- Interface delivery-report — build_report returns schema version 1 with the immutable delivery key, status provisional or complete, population sets, evidence flags, totals, prices, gaps, comparable and input digest, and validate_report accepts exactly that shape.
+- Interface signal-records — assignment/v1 and signal/v1 are bounded typed JSON values with schema version 1, and the disabled default adapter returns accepted, dropped or disabled without waiting.
+- Interface report-command — retro_delivery_report.py check emits exact project and run pairs after all guards, publish reads the loader dataset from standard input, and both exit 0, 2 or 3.
+- Known spend never decreases because a result is rejected, reopened, stopped or unresolved.
+- One response identity and one expense ID contribute at most once to each price basis.
+- Acceptance comes only from independently verified decisions on the same delivered object and contract.
+- No run, store path or evidence file is read before the argument guard passes, and no run is read before authority is verified.
+- Ordinary retrospective invocations keep byte-identical loader output.
+- Signal capture never waits, retries, reads the log store or changes a task result.
+
+### Acceptance Criteria
+- AC-01 — Given a delivery and a limit, when evaluated, then no store access occurs and an argument error is returned.
+- AC-02 — Given equal task numbers in different projects and authority for only part of a shared store, when evaluated, then the full-store scan is refused unless an authorized isolated corpus is provided.
+- AC-03 — Given child amounts 2 and 3, a duplicate of the first, parent subtotal 5 and failed retry 4 with a distinct response, when evaluated, then the known total is 9 and a separate coordinator response of 1 raises it to 10.
+- AC-04 — Given different amounts for the same response or an unknown parent breakdown, when evaluated, then both claims remain visible and no saving is asserted.
+- AC-05 — Given cost 9 and an accepted flag missing its independent decision or mandatory approval, when evaluated, then cost remains 9, the denominator is zero and the price is undefined.
+- AC-06 — Given a verified acceptance followed by a verified revocation, when evaluated, then the later report removes the result and preserves the earlier report and costs.
+- AC-07 — Given an open parent, unstable lint snapshot, unmatched attempt or missing price, when evaluated, then the report names the gap and is provisional.
+- AC-08 — Given disabled collection or only an authorized aggregate, when evaluated, then no collection is enabled and no role allocation is inferred.
+- AC-09 — Given a subscription without a verified tariff and overlapping waits [1,5) and [3,7) on one clock, when evaluated, then the wait union is 6 and no payment is inferred.
+- AC-10 — Given a stop and resume with only the latest leaf-quality row available, when evaluated, then missing attempts are identified against the inventory and collection failure cannot block delivery.
+- AC-11 — Given ordinary filters and a selected corpus below five runs, when evaluated, then the old mode has identical output and the new findings are labeled weak evidence.
+- AC-12 — Given a frozen list A, B and only a priced A, when the report is built, then B appears in missing attempts, A remains in known cost and comparison is disabled.
+- AC-13 — Given two generations for the same result, when the later decision revokes acceptance, then both reports remain available and the current result contributes zero acceptances.
+- AC-14 — Given a persisted report with a lost acknowledgement, when the same authorized snapshot is submitted again, then the saved revision is returned without adding another report.
+- AC-15 — Given one verified accepted assignment costing 6 and a separate stopped assignment costing 5 in the same complete scope, when priced together, then the denominator is one and the price is 11.
+- AC-16 — Given a blocked run costing 4 and a repeated signal, when projected, then spend is 4 and accepted count is zero until separate verified closure.
+- AC-17 — Given a full queue at design or test time, when the task advances, then ordinary logging continues with zero adapter log reads, no retry delays the task and missing coverage prohibits savings claims.
+- AC-18 — Given cancellation, failed attempts, quota stops, owner intervention, rejection or a late defect, when reconciled, then each retained expense appears once and a reopened result loses current acceptance.
+- AC-19 — Given disjoint costs 10 and 20, the first result accepted and all other checks complete, when the second decision is absent, rejected or accepted, then known spend stays 30 and prices are respectively null, 30 and 15.
+- AC-20 — Given a wholly missing control assignment, a repeated inclusive subtotal and a candidate with measured tokens but no bill, when reconciled, then the control ID appears as missing, the subtotal adds nothing, tokens remain visible and no cash comparison appears.
+- AC-21 — Given two accepted results costing 30 in total, when a verified reopening of the second precedes replay of its older acceptance, then the corrected report retains 30, counts one acceptance and withholds price pending resolution.
+
+## Subtask Progress
+
+T-01 | Expense reconciliation | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/retro_delivery.py, scripts/check-delivery-cost.py, scripts/test-set.json
+  blocker: none
+  notes: context-packet: implementer none — unavailable
+  branch: feat/delivery-expense-reconciliation
+  base_branch: main
+  base_commit: 4f9a67a6f3b79649bd081f433273cf237749a003
+  commits:
+  pr: none
+
+T-02 | Acceptance decisions and price | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/retro_delivery.py, scripts/check-delivery-cost.py
+  blocker: none
+  notes:
+
+T-03 | Coverage and valuation report | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/retro_delivery.py, scripts/check-delivery-cost.py
+  blocker: none
+  notes:
+
+T-04 | Assignment and phase signals | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/usage_telemetry_outcomes.py, scripts/check-delivery-cost.py
+  blocker: none
+  notes:
+
+T-05 | Guarded selection and publication | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: scripts/retro_delivery_report.py, scripts/check-delivery-cost.py
+  blocker: none
+  notes:
+
+T-06 | Retrospective integration | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action:
+  target_files: workflows/retro.md, docs/USAGE-TELEMETRY.md, docs/USAGE.md, docs/PIPELINE.md, scripts/check-delivery-cost.py
+  blocker: none
+  notes:
+
+## Model Selection
+selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","description_sha256":"68381e9d3e045b75cd2bdaf40aca5d80a82713859071894cb61c9ea41ee618ba","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-29","fresh worker dispatched without overrides in this session on 2026-12-29"],"kind":"session-default","model":null,"observation_date":"2026-12-29","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-29","row_sha256":"66fed17739f59cd557b86db5ac377349f010b313852bfdca3cc02ce3160a6fcc","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-02":{"confidence":"preliminary","description_sha256":"54f2d2f39b0256eea344ef6601fc1a66688aa7431a9e58071f3113342362046e","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-29","fresh worker dispatched without overrides in this session on 2026-12-29"],"kind":"session-default","model":null,"observation_date":"2026-12-29","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-29","row_sha256":"60dda08e8b294d261085257f1b87cd3074a279fb65cfa8e124162f1f4e30aa18","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-03":{"confidence":"preliminary","description_sha256":"dc4942419cac48a170a4bdf63a4073255312c25c734b557003983b27161e36b1","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-29","fresh worker dispatched without overrides in this session on 2026-12-29"],"kind":"session-default","model":null,"observation_date":"2026-12-29","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-29","row_sha256":"0694cc90bc16ef070ee2b5019626bc776932083f1e0fdbc872a8015f4f838f2b","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-04":{"confidence":"preliminary","description_sha256":"578214d1f1d0bf5b1f3c15c64bfe04f07aeeec89a66ae418b4bccf2bfc57d1c9","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-29","fresh worker dispatched without overrides in this session on 2026-12-29"],"kind":"session-default","model":null,"observation_date":"2026-12-29","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-29","row_sha256":"ec9148cbafa7765cf037f0d6a4b928b508bea8bc06d9667541d81276b6af977f","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-05":{"confidence":"preliminary","description_sha256":"0c6aa557c1c2bdfbc04f1297d07778015e7a7b7cfd319d2632d071a3cb81217d","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-29","fresh worker dispatched without overrides in this session on 2026-12-29"],"kind":"session-default","model":null,"observation_date":"2026-12-29","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-29","row_sha256":"cebf90b0d0cea4e8e0642613b1df388db2359225d6e9f191c288a2de93c2a22e","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-06":{"confidence":"preliminary","description_sha256":"36e15339e378b35d796a0c62469e655152af7ac5e952bed8237e95a93341372b","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-29","fresh worker dispatched without overrides in this session on 2026-12-29"],"kind":"session-default","model":null,"observation_date":"2026-12-29","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-29","row_sha256":"d3866af9b0dfd20e07f4f0d9c9c4e52c7d90352d217b647e2b3cc465a418b129","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]}},"provider":"anthropic","selection":"complete"}
+
+## Effort Decisions
+- task.arbiter.1 | claude | arbiter/context | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-01.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+
+## Effort Bindings
+grant: T-01.implementer.1 execution_id 09d9d84d82914a60ad9610e5ea175afa
