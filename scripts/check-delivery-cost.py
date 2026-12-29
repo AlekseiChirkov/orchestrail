@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""Offline checks for the local cost and acceptance report of one delivery."""
+from __future__ import annotations
+
+import copy
+from fractions import Fraction
+import importlib.util
+import itertools
+import json
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / "scripts/retro_delivery.py"
+Json = dict[str, Any]
+
+
+def load_module(path: Path) -> ModuleType | None:
+    """Load the module under test, or None while its file does not exist."""
+    if not path.exists():
+        return None
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+delivery = load_module(MODULE)
+
+
+def known(value: Any) -> Json:
+    return {"value": value, "reason": None}
+
+
+def unknown(reason: str) -> Json:
+    return {"value": None, "reason": reason}
+
+
+def cost(value: str | None, *, basis: str = "billed", unit: str = "USD",
+         reason: str | None = None) -> Json:
+    return {"basis": basis, "unit": unit, "value": value, "reason": reason}
+
+
+def expected(attempt_id: str, *, parent: str | None = None, result_id: str = "result-1") -> Json:
+    return {"attempt_id": attempt_id, "result_id": result_id, "parent_attempt_id": parent}
+
+
+def observed(attempt_id: str, *, parent: str | None = None, result_id: str = "result-1",
+             status: str = "completed") -> Json:
+    return {"attempt_id": attempt_id, "result_id": result_id, "parent_attempt_id": parent,
+            "run_id": f"run-{attempt_id}", "role": "implementer", "phase": "execution",
+            "status": known(status), "model": known("model-a")}
+
+
+def response_key(response_id: str, *, provider: str = "provider-a",
+                 scope: str = "account-a") -> Json:
+    return {"provider": provider, "provider_scope": scope, "response_id": response_id}
+
+
+def response(response_id: str, attempt_id: str, *costs: Json, provider: str = "provider-a",
+             scope: str = "account-a") -> Json:
+    return {**response_key(response_id, provider=provider, scope=scope), "attempt_id": attempt_id,
+            "usage": {"input_tokens": known(100), "output_tokens": known(20)},
+            "costs": list(costs)}
+
+
+def subtotal(subtotal_id: str, attempt_id: str, amount: str, covered: list[str] | None) -> Json:
+    """Build a subtotal whose verified coverage is None when its breakdown is unknown."""
+    keys = None if covered is None else [response_key(item) for item in covered]
+    coverage = known(keys) if keys is not None else unknown("breakdown-unavailable")
+    return {"subtotal_id": subtotal_id, "attempt_id": attempt_id, "costs": [cost(amount)],
+            "coverage": coverage}
+
+
+def shared(expense_id: str, amount: str, **shares: str) -> Json:
+    return {"expense_id": expense_id, "costs": [cost(amount)],
+            "coverage": [{"attempt_id": attempt_id, "share": share}
+                         for attempt_id, share in shares.items()]}
+
+
+def envelope(expected_attempts: list[Json], observed_attempts: list[Json],
+             responses: list[Json] | None = None, *, subtotals: list[Json] | None = None,
+             shared_expenses: list[Json] | None = None) -> Json:
+    results = sorted({item["result_id"] for item in expected_attempts} | {"result-1"})
+    return {"schema_version": 1, "kind": "delivery", "project_id": "project-a",
+            "task_id": "task-a", "generation": 1,
+            "source_revision": "a" * 40, "delivery_revision": "b" * 40,
+            "cutoff": "2026-01-03T00:00:00Z", "observation_end": "2026-01-02T00:00:00Z",
+            "assignments": [{"result_id": item, "required_obligation_ids": ["technical"]}
+                            for item in results],
+            "expected_attempts": expected_attempts, "observed_attempts": observed_attempts,
+            "responses": responses or [], "subtotals": subtotals or [],
+            "shared_expenses": shared_expenses or []}
+
+
+def family_envelope(*, coordinator_response: bool = False) -> Json:
+    """Two children under a coordinator, a repeated record, a subtotal and a failed retry."""
+    links = [("coordinator", None), ("child-1", "coordinator"), ("child-2", "coordinator"),
+             ("retry", "coordinator")]
+    responses = [response("r-1", "child-1", cost("2")), response("r-2", "child-2", cost("3")),
+                 response("r-1", "child-1", cost("2")), response("r-3", "retry", cost("4"))]
+    if coordinator_response:
+        responses.append(response("r-4", "coordinator", cost("1")))
+    return envelope(
+        [expected(name, parent=parent) for name, parent in links],
+        [observed(name, parent=parent, status="failed" if name == "retry" else "completed")
+         for name, parent in links],
+        responses, subtotals=[subtotal("s-1", "coordinator", "5", ["r-1", "r-2"])])
+
+
+def single_envelope(*responses: Json) -> Json:
+    return envelope([expected("a")], [observed("a")],
+                    list(responses) or [response("r-1", "a", cost("2"))])
+
+
+class DeliveryCase(unittest.TestCase):
+    """Give every check a readable failure while the module is incomplete."""
+
+    def call(self, name: str, *arguments: Any) -> Any:
+        if delivery is None:
+            self.fail("scripts/retro_delivery.py is not implemented")
+        function = getattr(delivery, name, None)
+        if function is None:
+            self.fail(f"scripts/retro_delivery.py does not define {name}")
+        return function(*arguments)
+
+    def reconcile(self, value: Json) -> Json:
+        return self.call("reconcile_expenses", value)
+
+    def assert_rejected(self, value: Any) -> None:
+        with self.assertRaises(ValueError):
+            self.call("validate_delivery", value)
+        with self.assertRaises(ValueError):
+            self.reconcile(value)
+
+    def assert_totals(self, view: Json, *amounts: tuple[str, str, str]) -> None:
+        self.assertEqual(view["totals"], [{"basis": basis, "unit": unit, "amount": amount}
+                                          for basis, unit, amount in amounts])
+
+    def assert_conflict(self, view: Json, kind: str, *claims: tuple[str, Json]) -> None:
+        """Require one conflict of this kind that retains exactly these source records."""
+        matching = [item for item in view["conflicts"] if item["kind"] == kind]
+        self.assertEqual(len(matching), 1, view["conflicts"])
+        self.assertCountEqual(matching[0]["claims"],
+                              [{"kind": name, "record": record} for name, record in claims])
+        self.assertIs(view["comparable"], False)
+
+
+class ExpenseTotalTests(DeliveryCase):
+    def test_inclusive_subtotal_and_duplicate_add_nothing_to_known_total(self) -> None:
+        view = self.reconcile(family_envelope())
+        self.assert_totals(view, ("billed", "USD", "9"))
+        self.assertEqual(view["conflicts"], [])
+        self.assertEqual(view["excluded_subtotal_ids"], ["s-1"])
+        self.assertIs(view["comparable"], True)
+
+    def test_separate_coordinator_response_raises_known_total(self) -> None:
+        view = self.reconcile(family_envelope(coordinator_response=True))
+        self.assert_totals(view, ("billed", "USD", "10"))
+        self.assertIs(view["comparable"], True)
+
+    def test_repeated_inclusive_subtotals_add_nothing(self) -> None:
+        value = family_envelope()
+        value["subtotals"] += [copy.deepcopy(value["subtotals"][0]),
+                               subtotal("s-2", "coordinator", "5", ["r-2", "r-1"])]
+        view = self.reconcile(value)
+        self.assert_totals(view, ("billed", "USD", "9"))
+        self.assertEqual(view["excluded_subtotal_ids"], ["s-1", "s-2"])
+        self.assertIs(view["comparable"], True)
+
+    def test_unsuccessful_attempts_each_contribute_their_expense_once(self) -> None:
+        amounts = {"cancelled": "1", "failed": "2", "quota_stopped": "4",
+                   "owner_interrupted": "8", "rejected": "16"}
+        records = [response(f"r-{status}", status, cost(amount))
+                   for status, amount in amounts.items()]
+        view = self.reconcile(envelope([expected(status) for status in amounts],
+                                       [observed(status, status=status) for status in amounts],
+                                       records + copy.deepcopy(records)))
+        self.assert_totals(view, ("billed", "USD", "31"))
+        self.assertCountEqual([item["attempt_ids"] for item in view["expense_references"]],
+                              [[status] for status in amounts])
+        self.assertIs(view["comparable"], True)
+
+    def test_price_bases_and_units_keep_separate_totals(self) -> None:
+        view = self.reconcile(single_envelope(
+            response("r-1", "a", cost("2"), cost("7", basis="estimate"), cost("3", unit="EUR")),
+            response("r-2", "a", cost("0.5"), cost("1", basis="estimate"), cost("4", unit="EUR"))))
+        self.assert_totals(view, ("billed", "EUR", "7"), ("billed", "USD", "2.5"),
+                           ("estimate", "USD", "8"))
+
+    def test_same_response_id_in_other_provider_scope_is_a_distinct_expense(self) -> None:
+        view = self.reconcile(single_envelope(
+            response("r-1", "a", cost("2")), response("r-1", "a", cost("3"), scope="account-b"),
+            response("r-1", "a", cost("4"), provider="provider-b")))
+        self.assert_totals(view, ("billed", "USD", "9"))
+        self.assertEqual(view["conflicts"], [])
+
+    def test_decimal_amounts_of_any_length_are_added_exactly(self) -> None:
+        tiny = "0." + "0" * 5000 + "1"
+        cases = [(("0.1", "0.2"), "0.3"), (("9" * 5000, "1"), "1" + "0" * 5000),
+                 (("1", tiny), "1" + tiny[1:]), (("0", "0"), "0")]
+        for (first, second), total in cases:
+            with self.subTest(lengths=(len(first), len(second))):
+                view = self.reconcile(single_envelope(response("r-1", "a", cost(first)),
+                                                      response("r-2", "a", cost(second))))
+                self.assertTrue(view["totals"] == [{"basis": "billed", "unit": "USD",
+                                                    "amount": total}], "inexact total")
+
+
+class ConflictTests(DeliveryCase):
+    def test_different_amounts_for_one_response_are_both_quarantined(self) -> None:
+        first, second = response("r-1", "a", cost("2")), response("r-1", "a", cost("7"))
+        view = self.reconcile(single_envelope(first, second, response("r-2", "a", cost("4"))))
+        self.assert_totals(view, ("billed", "USD", "4"))
+        self.assert_conflict(view, "response_identity", ("response", first), ("response", second))
+
+    def test_one_response_claimed_by_unrelated_attempts_is_quarantined(self) -> None:
+        first, second = response("r-1", "a", cost("2")), response("r-1", "b", cost("2"))
+        view = self.reconcile(envelope(
+            [expected("a"), expected("b")], [observed("a"), observed("b")],
+            [first, second, response("r-2", "a", cost("4")), response("r-3", "b", cost("8"))]))
+        self.assert_totals(view, ("billed", "USD", "12"))
+        self.assert_conflict(view, "response_identity", ("response", first), ("response", second))
+
+    def test_subtotal_without_breakdown_is_quarantined_with_its_possible_items(self) -> None:
+        item, claim = response("r-1", "child", cost("2")), subtotal("s-1", "parent", "5", None)
+        links = [("parent", None), ("child", "parent"), ("other", None)]
+        view = self.reconcile(envelope(
+            [expected(name, parent=parent) for name, parent in links],
+            [observed(name, parent=parent) for name, parent in links],
+            [item, response("r-2", "other", cost("4"))], subtotals=[claim]))
+        self.assert_totals(view, ("billed", "USD", "4"))
+        self.assertEqual(view["excluded_subtotal_ids"], [])
+        self.assert_conflict(view, "subtotal_breakdown_unknown",
+                             ("subtotal", claim), ("response", item))
+
+    def test_partially_overlapping_subtotal_is_quarantined(self) -> None:
+        item, claim = response("r-1", "a", cost("2")), subtotal("s-1", "a", "5", ["r-1", "r-9"])
+        value = single_envelope(item, response("r-2", "a", cost("4")))
+        value["subtotals"] = [claim]
+        view = self.reconcile(value)
+        self.assert_totals(view, ("billed", "USD", "4"))
+        self.assert_conflict(view, "subtotal_overlap", ("subtotal", claim), ("response", item))
+
+    def test_subtotal_that_differs_from_its_items_is_quarantined(self) -> None:
+        item, claim = response("r-1", "a", cost("2")), subtotal("s-1", "a", "5", ["r-1"])
+        value = single_envelope(item, response("r-2", "a", cost("4")))
+        value["subtotals"] = [claim]
+        view = self.reconcile(value)
+        self.assert_totals(view, ("billed", "USD", "4"))
+        self.assert_conflict(view, "subtotal_mismatch", ("subtotal", claim), ("response", item))
+
+    def test_lone_aggregate_counts_once_only_with_verified_disjoint_scope(self) -> None:
+        aggregate = subtotal("s-1", "a", "5", ["r-8", "r-9"])
+        value = envelope([expected("a")], [observed("a")], subtotals=[aggregate, dict(aggregate)])
+        view = self.reconcile(value)
+        self.assert_totals(view, ("billed", "USD", "5"))
+        self.assertIs(view["comparable"], True)
+
+        unverified = subtotal("s-1", "a", "5", None)
+        view = self.reconcile(envelope([expected("a")], [observed("a")], subtotals=[unverified]))
+        self.assertEqual(view["expense_references"], [])
+        self.assert_conflict(view, "subtotal_breakdown_unknown", ("subtotal", unverified))
+
+    def test_aggregates_sharing_a_response_are_both_quarantined(self) -> None:
+        first = subtotal("s-1", "a", "5", ["r-8", "r-9"])
+        second = subtotal("s-2", "a", "6", ["r-9", "r-10"])
+        view = self.reconcile(envelope([expected("a")], [observed("a")],
+                                       subtotals=[first, second]))
+        self.assertEqual(view["expense_references"], [])
+        self.assert_conflict(view, "subtotal_overlap", ("subtotal", first), ("subtotal", second))
+
+    def test_changed_frozen_attempt_link_is_a_conflict_that_keeps_its_cost(self) -> None:
+        for change in ({"parent_attempt_id": "b"}, {"result_id": "result-2"}):
+            with self.subTest(change=change):
+                planned = [expected("a"), expected("b", result_id="result-2")]
+                seen = {**observed("a"), **change}
+                view = self.reconcile(envelope(
+                    planned, [seen, observed("b", result_id="result-2")],
+                    [response("r-1", "a", cost("2")), response("r-2", "b", cost("3"))]))
+                self.assert_totals(view, ("billed", "USD", "5"))
+                self.assert_conflict(view, "attempt_identity",
+                                     ("expected_attempt", planned[0]), ("observed_attempt", seen))
+
+
+class SharedExpenseTests(DeliveryCase):
+    def shared_envelope(self, *expenses: Json) -> Json:
+        names = ("a", "b", "c")
+        return envelope([expected(name) for name in names], [observed(name) for name in names],
+                        [response(f"r-{name}", name, cost("1")) for name in names],
+                        shared_expenses=list(expenses))
+
+    def test_shared_expense_counts_once_for_all_covered_attempts(self) -> None:
+        for shares in ({"a": "1/3", "b": "1/3", "c": "1/3"}, {"a": "0.25", "b": "0.75"},
+                       {"a": "1"}):
+            with self.subTest(shares=shares):
+                record = shared("x-1", "6", **shares)
+                reordered = dict(record, coverage=record["coverage"][::-1])
+                view = self.reconcile(self.shared_envelope(record, reordered))
+                self.assert_totals(view, ("billed", "USD", "9"))
+                references = [item for item in view["expense_references"]
+                              if item["kind"] == "shared_expense"]
+                self.assertEqual([item["attempt_ids"] for item in references], [sorted(shares)])
+                self.assertEqual(view["conflicts"], [])
+                self.assertIs(view["comparable"], True)
+
+    def test_shares_not_adding_up_to_one_are_quarantined(self) -> None:
+        for shares in ({"a": "1/3", "b": "1/3"}, {"a": "0.5", "b": "0.6"}):
+            with self.subTest(shares=shares):
+                record = shared("x-1", "6", **shares)
+                view = self.reconcile(self.shared_envelope(record))
+                self.assert_totals(view, ("billed", "USD", "3"))
+                self.assert_conflict(view, "expense_shares", ("shared_expense", record))
+
+    def test_different_claims_for_one_shared_expense_are_quarantined(self) -> None:
+        first = shared("x-1", "6", a="0.5", b="0.5")
+        for second in (shared("x-1", "7", a="0.5", b="0.5"), shared("x-1", "6", a="0.5", c="0.5")):
+            with self.subTest(second=second):
+                view = self.reconcile(self.shared_envelope(first, second))
+                self.assert_totals(view, ("billed", "USD", "3"))
+                self.assert_conflict(view, "expense_identity",
+                                     ("shared_expense", first), ("shared_expense", second))
+
+
+class AttemptCoverageTests(DeliveryCase):
+    def test_unobserved_expected_attempt_is_missing_and_known_cost_remains(self) -> None:
+        view = self.reconcile(envelope([expected("a"), expected("b")], [observed("a")],
+                                       [response("r-1", "a", cost("2"))]))
+        self.assertEqual(view["expected_attempt_ids"], ["a", "b"])
+        self.assertEqual(view["observed_attempt_ids"], ["a"])
+        self.assertEqual(view["missing_attempt_ids"], ["b"])
+        self.assertEqual(view["unexpected_attempt_ids"], [])
+        self.assert_totals(view, ("billed", "USD", "2"))
+        self.assertIs(view["comparable"], False)
+
+    def test_resumed_work_lists_every_unobserved_earlier_attempt(self) -> None:
+        planned = [expected("first"), expected("second", parent="first"),
+                   expected("latest", parent="second")]
+        view = self.reconcile(envelope(planned, [observed("latest", parent="second")],
+                                       [response("r-1", "latest", cost("2"))]))
+        self.assertEqual(view["missing_attempt_ids"], ["first", "second"])
+        self.assertEqual(view["observed_attempt_ids"], ["latest"])
+        self.assert_totals(view, ("billed", "USD", "2"))
+        self.assertIs(view["comparable"], False)
+
+    def test_unexpected_attempt_is_reported_and_keeps_its_cost(self) -> None:
+        view = self.reconcile(envelope(
+            [expected("a")], [observed("a"), observed("extra")],
+            [response("r-1", "a", cost("2")), response("r-2", "extra", cost("3"))]))
+        self.assertEqual(view["unexpected_attempt_ids"], ["extra"])
+        self.assertEqual(view["missing_attempt_ids"], [])
+        self.assert_totals(view, ("billed", "USD", "5"))
+        self.assertIs(view["comparable"], False)
+
+    def test_attempt_without_a_known_amount_is_unpriced(self) -> None:
+        priced = response("r-1", "a", cost("2"))
+        cases = {"no expense": [], "missing amount": [
+                     response("r-2", "b", cost(None, reason="price-unavailable"))],
+                 "partly missing": [response("r-2", "b", cost("0")),
+                                    response("r-3", "b", cost(None, reason="price-unavailable"))],
+                 "other basis only": [response("r-2", "b", cost("0"), cost("1", basis="estimate"))]}
+        for name, records in cases.items():
+            with self.subTest(name=name):
+                view = self.reconcile(envelope([expected("a"), expected("b")],
+                                               [observed("a"), observed("b")], [priced, *records]))
+                unpriced = ["a"] if name == "other basis only" else ["b"]
+                self.assertEqual(view["unpriced_attempt_ids"], unpriced)
+                self.assertIn({"basis": "billed", "unit": "USD", "amount": "2"}, view["totals"])
+                self.assertIs(view["comparable"], False)
+
+    def test_empty_inventory_never_allows_comparison(self) -> None:
+        view = self.reconcile(envelope([], []))
+        self.assertEqual(view["totals"], [])
+        self.assertEqual(view["missing_attempt_ids"], [])
+        self.assertIs(view["comparable"], False)
+
+
+class ExpenseViewTests(DeliveryCase):
+    def mixed_envelope(self) -> Json:
+        """Combine every expense kind with gaps and conflicts."""
+        value = family_envelope(coordinator_response=True)
+        value["expected_attempts"] += [expected("lost-1"), expected("lost-2"), expected("bulk")]
+        value["observed_attempts"] += [observed("extra-1"), observed("extra-2"), observed("bulk")]
+        value["responses"] += [response("r-5", "extra-1", cost("1")),
+                               response("r-5", "extra-1", cost("2")),
+                               response("r-6", "extra-2", cost("3")),
+                               response("r-6", "extra-2", cost("4"))]
+        value["subtotals"].append(subtotal("s-9", "bulk", "20", ["r-8", "r-9"]))
+        value["shared_expenses"].append(shared("x-1", "0.5", bulk="0.5", retry="0.5"))
+        return value
+
+    def test_view_exposes_disjoint_references_that_explain_the_totals(self) -> None:
+        view = self.reconcile(self.mixed_envelope())
+        self.assertLessEqual({"totals", "expected_attempt_ids", "observed_attempt_ids",
+                              "missing_attempt_ids", "unexpected_attempt_ids",
+                              "unpriced_attempt_ids", "conflicts", "excluded_subtotal_ids",
+                              "expense_references", "comparable"}, set(view))
+        self.assert_totals(view, ("billed", "USD", "30.5"))
+        references = view["expense_references"]
+        identities = [(item["kind"], json.dumps(item["reference"], sort_keys=True))
+                      for item in references]
+        wanted = [("response", response_key(f"r-{number}")) for number in range(1, 5)]
+        wanted += [("aggregate", {"subtotal_id": "s-9"}),
+                   ("shared_expense", {"expense_id": "x-1"})]
+        self.assertCountEqual(identities, [(kind, json.dumps(key, sort_keys=True))
+                                           for kind, key in wanted])
+        self.assertEqual(sum(Fraction(entry["value"]) for item in references
+                             for entry in item["costs"]), Fraction("30.5"))
+        self.assertEqual(json.loads(json.dumps(view, allow_nan=False)), view)
+
+    def test_permuted_input_gives_an_identical_view(self) -> None:
+        value = self.mixed_envelope()
+        original = copy.deepcopy(value)
+        view = self.reconcile(value)
+        self.assertEqual(value, original)
+        self.assertEqual(view["missing_attempt_ids"], ["lost-1", "lost-2"])
+        self.assertEqual(view["unexpected_attempt_ids"], ["extra-1", "extra-2"])
+        self.assertEqual(len(view["conflicts"]), 2)
+        fields = ("assignments", "expected_attempts", "observed_attempts", "responses",
+                  "subtotals", "shared_expenses")
+        serialized = json.dumps(view)
+        for reverse, shift in itertools.product((False, True), range(4)):
+            with self.subTest(reverse=reverse, shift=shift):
+                changed = copy.deepcopy(original)
+                for field in fields:
+                    items = changed[field][::-1] if reverse else changed[field]
+                    changed[field] = items[shift:] + items[:shift]
+                for item in changed["subtotals"]:
+                    item["coverage"]["value"].reverse()
+                for item in changed["shared_expenses"]:
+                    item["coverage"].reverse()
+                self.assertEqual(json.dumps(self.reconcile(changed)), serialized)
+
+
+class DeliveryValidationTests(DeliveryCase):
+    def assert_fields_rejected(self, cases: list[tuple[tuple[str | int, ...], Any]]) -> None:
+        """Replace one value at a time in an accepted envelope."""
+        base = family_envelope()
+        base["shared_expenses"] = [shared("x-1", "6", retry="1")]
+        self.assertEqual(self.call("validate_delivery", copy.deepcopy(base)), base)
+        for path, replacement in cases:
+            with self.subTest(path=path, replacement=repr(replacement)[:60]):
+                changed = copy.deepcopy(base)
+                target: Any = changed
+                for part in path[:-1]:
+                    target = target[part]
+                target[path[-1]] = replacement
+                self.assert_rejected(changed)
+
+    def test_unknown_schema_version_or_kind_is_rejected(self) -> None:
+        self.assert_fields_rejected([(("schema_version",), item) for item in (0, 2, True, "1", None)]
+                                    + [(("kind",), item) for item in ("report", "", None)])
+
+    def test_invalid_delivery_key_is_rejected(self) -> None:
+        self.assert_fields_rejected(
+            [((field,), item) for field in ("project_id", "task_id") for item in ("", " ", 1, None)]
+            + [(("generation",), item) for item in (0, -1, True, "1", None)])
+
+    def test_invalid_revision_or_time_is_rejected(self) -> None:
+        self.assert_fields_rejected(
+            [((field,), item) for field in ("source_revision", "delivery_revision")
+             for item in ("a" * 7, "g" * 40, "a" * 41, "", None)]
+            + [((field,), item) for field in ("cutoff", "observation_end")
+               for item in ("2026-01-02", "2026-01-02T00:00:00", "2026-01-02T00:00:00+01:00",
+                            "2026-13-02T00:00:00Z", "", None)])
+
+    def test_invalid_count_or_amount_is_rejected(self) -> None:
+        count, amount = ("responses", 0, "usage", "input_tokens"), ("responses", 0, "costs", 0)
+        self.assert_fields_rejected(
+            [(count + ("value",), item) for item in (-1, 1.5, True, "1", 2 ** 53)]
+            + [(amount + ("value",), item)
+               for item in ("-1", "1.0", "01", "1e3", "NaN", "", " 1", 1, 1.5)]
+            + [(amount + (field,), item) for field in ("basis", "unit") for item in ("", None)])
+
+    def test_unknown_value_requires_a_reason_and_known_value_forbids_it(self) -> None:
+        paths = [("responses", 0, "usage", "input_tokens"), ("responses", 0, "costs", 0),
+                 ("observed_attempts", 0, "status"), ("observed_attempts", 0, "model"),
+                 ("subtotals", 0, "coverage")]
+        self.assert_fields_rejected([(path + ("value",), None) for path in paths]
+                                    + [(path + ("reason",), "unneeded") for path in paths])
+        value = family_envelope()
+        value["observed_attempts"][0]["model"] = unknown("not-recorded")
+        value["responses"][0]["usage"]["input_tokens"] = unknown("not-recorded")
+        self.assertEqual(self.call("validate_delivery", copy.deepcopy(value)), value)
+
+    def test_empty_or_malformed_structure_is_rejected(self) -> None:
+        self.assert_fields_rejected(
+            [((field,), item) for field in ("expected_attempts", "observed_attempts", "responses",
+                                            "subtotals", "shared_expenses", "assignments")
+             for item in (None, {}, [{}], [None])]
+            + [(("unlisted",), 1), (("responses", 0, "unlisted"), 1),
+               (("observed_attempts", 0, "status", "value"), "invented"),
+               (("shared_expenses", 0, "coverage"), []),
+               (("shared_expenses", 0, "coverage", 0, "share"), "1/0"),
+               (("shared_expenses", 0, "coverage", 0, "share"), "-1")])
+        for value in (None, [], "", {}):
+            with self.subTest(value=value):
+                self.assert_rejected(value)
+        for field in family_envelope():
+            with self.subTest(absent=field):
+                incomplete = family_envelope()
+                del incomplete[field]
+                self.assert_rejected(incomplete)
+
+    def test_repeated_identities_are_rejected(self) -> None:
+        for field in ("expected_attempts", "observed_attempts", "assignments"):
+            with self.subTest(field=field):
+                value = family_envelope()
+                self.assertEqual(self.call("validate_delivery", copy.deepcopy(value)), value)
+                value[field].append(copy.deepcopy(value[field][0]))
+                self.assert_rejected(value)
+        with self.subTest(field="costs"):
+            self.assert_rejected(single_envelope(response("r-1", "a", cost("2"), cost("3"))))
+
+    def test_reference_to_an_unlisted_attempt_or_result_is_rejected(self) -> None:
+        self.assert_fields_rejected([
+            (("responses", 0, "attempt_id"), "absent"), (("subtotals", 0, "attempt_id"), "absent"),
+            (("shared_expenses", 0, "coverage", 0, "attempt_id"), "absent"),
+            (("expected_attempts", 0, "parent_attempt_id"), "absent"),
+            (("observed_attempts", 0, "parent_attempt_id"), "absent"),
+            (("expected_attempts", 0, "result_id"), "absent")])
+
+    def test_cyclic_attempt_parents_are_rejected(self) -> None:
+        for size in (1, 2, 3):
+            names = [f"n-{number}" for number in range(size)]
+            links = list(zip(names, names[1:] + names[:1]))
+            for field, build in (("expected_attempts", expected), ("observed_attempts", observed)):
+                with self.subTest(size=size, field=field):
+                    value = envelope([expected(name) for name in names],
+                                     [observed(name) for name in names])
+                    self.assertEqual(self.call("validate_delivery", copy.deepcopy(value)), value)
+                    value[field] = [build(name, parent=parent) for name, parent in links]
+                    self.assert_rejected(value)
+
+    def test_long_attempt_chain_is_accepted(self) -> None:
+        names = [f"n-{number}" for number in range(3000)]
+        links = list(zip(names, [None, *names]))
+        value = envelope([expected(name, parent=parent) for name, parent in links], [])
+        self.assertEqual(self.reconcile(value)["missing_attempt_ids"], sorted(names))
+
+
+class SuiteRegistrationTests(unittest.TestCase):
+    def test_suite_is_registered_once_as_an_isolated_unit(self) -> None:
+        source = "scripts/check-delivery-cost.py"
+        definition = json.loads((ROOT / "scripts/test-set.json").read_text(encoding="utf-8"))
+        units = [unit for unit in definition["units"] if unit["source"] == source]
+        self.assertEqual([unit["argv"] for unit in units], [["{python}", "-I", source]])
+
+
+if __name__ == "__main__":
+    unittest.main()
