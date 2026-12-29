@@ -12,7 +12,7 @@ Off-limits: No second log reader, live collection activation, provider call, arc
 ## Scope
 - **In scope:** assignment/v1 and signal/v1 validation, consent, a bounded nonblocking queue, loss accounting, expected phase gaps and projection of spend before closure.
 - **Out of scope:** Wiring into any pipeline, persistence, log store access, experimental assignment and acceptance.
-- **Target files:** scripts/usage_telemetry_outcomes.py, tests/fixtures/validator-runtime/inventory-amendment.json, scripts/check-delivery-cost.py
+- **Target files:** scripts/usage_telemetry_outcomes.py, tests/fixtures/validator-runtime/inventory-amendment.json, scripts/check-delivery-cost.py, tests/validator-runtime-oracle.py, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
 
 ## Steps
 1. Add typed assignment/v1 with result, release, root, parent, depth, assignment revision and start status, and signal/v1 with result, attempt, writer epoch, sequence, phase, outcome code, resource and expense IDs, observed time and policy revision.

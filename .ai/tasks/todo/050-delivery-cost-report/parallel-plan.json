@@ -1,6 +1,6 @@
 {
   "contract_revision": "6aa7072a450008732fdcf67dc3228a486d9223630f7f2c1b7bfe0945064c68e8",
-  "evidence_revision": "19fe15243503f23bf4ae370af079eb2666026d9e9fde6c77e4c09ed2a3adf25a",
+  "evidence_revision": "2f697157177c74635ffc43f9f4c3eb4c0265b0c59035aa78d3d359cecd78fa04",
   "gates": [],
   "leaves": [
     {
@@ -185,12 +185,18 @@
         "resources": [],
         "test_writes": [
           "tests/fixtures/validator-runtime/inventory-amendment.json",
-          "scripts/check-delivery-cost.py"
+          "scripts/check-delivery-cost.py",
+          "tests/validator-runtime-oracle.py",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
         ],
         "writes": [
           "scripts/usage_telemetry_outcomes.py",
           "tests/fixtures/validator-runtime/inventory-amendment.json",
-          "scripts/check-delivery-cost.py"
+          "scripts/check-delivery-cost.py",
+          "tests/validator-runtime-oracle.py",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
         ]
       },
       "criteria": [
@@ -201,7 +207,7 @@
       "dependencies": [
         "T-03"
       ],
-      "description_digest": "cef40736647d17ca2c50e22dc4951a9e101d47397a870b3e8d9fefd8dd8f84a8",
+      "description_digest": "a748fa3f9957642220d72517ec0aea6764db496deda0216aa90c010555effff0",
       "id": "T-04",
       "invariants": [
         "INV-4",

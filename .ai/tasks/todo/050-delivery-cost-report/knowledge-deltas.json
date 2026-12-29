@@ -22,7 +22,7 @@
       "source_step": "discovery-design"
     },
     {
-      "after": "| `scripts/retro_delivery.py` | Pure transform for one delivery envelope. It validates the frozen inventory, counts each response, aggregate and shared expense once per price basis, and returns attempt gaps, quarantined claims and comparability. It settles each required obligation by the highest verified quality revision at the cutoff and prices accepted results per basis, or returns null with reasons. It reads no file and grants no authority. The caller supplies the verifier that alone judges independence. `scripts/check-delivery-cost.py` is its standalone suite. |",
+      "after": "| `scripts/retro_delivery.py` | Pure transform for one delivery envelope. It validates the frozen inventory, counts each response, aggregate and shared expense once per price basis, and returns attempt gaps, quarantined claims and comparability. It settles each required obligation by the highest verified quality revision at the cutoff and prices accepted results per basis, or returns null with reasons. `build_report` combines these views into one report with populations, planned groups, coverage flags, named gaps, valuation per price basis, resource counts and the wait union. The report is complete only without any gap, and a price appears only when its expenses are proven complete. `validate_report` checks the closed lists and the consistency of a finished report without its inputs. It reads no file and grants no authority. The caller supplies the verifiers that alone judge independence and evidence. `scripts/check-delivery-cost.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_delivery.py`",
         "section": "### Layer 5 — scripts"
