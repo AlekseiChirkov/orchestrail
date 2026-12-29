@@ -24,7 +24,7 @@ branch_model: per-composite
 - flow: full — gate: 1<fail> 2<fail> 3<fail> 4<pass>
 
 ## Open Questions (batch)
-None
+- Where is the pre-existing validator inventory failure repaired? It predates this task (`b79d163f`), blocks every subtask validation, and Off-limits allows refreshes only for files changed here. Options: (1) separate bugfix from `main`, integrated by the owner before this branch is updated; (2) owner amends Off-limits for one reviewed refresh commit in this stack; (3) hold validation. Arbiter recommends 1.
 
 ## Decomposition
 - decomposition: complete
@@ -128,7 +128,7 @@ T-01 | Expense reconciliation | atomic-tests: green | atomic-execution: complete
   notes: tdd: 5 tests added after RED and observed failing before the module existed — 41 tests pass
   notes: scope extended by the orchestrator: scripts/check-run-tests.py pins the ordered unit list and scripts/README.md indexes the scripts, so both belong to the suite registration
   notes: architecture change recorded in knowledge-deltas.json
-  notes: validator evidence pending before independent validation
+  notes: full validator at 74906eef — 1009 pass, 1 pre-existing inventory failure, 2 private-pattern skips; no file of this task appears in the mismatch; independent validation waits for the open question
   branch: feat/delivery-expense-reconciliation
   base_branch: main
   base_commit: 4f9a67a6f3b79649bd081f433273cf237749a003
