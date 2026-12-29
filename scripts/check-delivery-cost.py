@@ -2671,6 +2671,123 @@ class NonstartContradictionTests(ReportCase):
                 with self.assertRaises(ValueError):
                     self.call("validate_report", edited(report, edits))
 
+    def weaker(self, subject: str, state: str, result_id: str | None = None) -> Json:
+        return coverage_claim(subject, result_id, state=state, reason="incomplete_source")
+
+    def test_weaker_claim_does_not_hide_a_contradicted_proof(self) -> None:
+        def observation(value: Json) -> None:
+            value["observed_attempts"].append(observed("a-idle", result_id="idle"))
+            value["responses"].append(response("r-idle", "a-idle", cost("0")))
+
+        def expense(value: Json) -> None:
+            value["responses"].append(response("r-idle", "a-idle", cost("0")))
+
+        def subtotal_only(value: Json) -> None:
+            value["subtotals"] = [subtotal("s-1", "a-idle", "1", ["r-8"])]
+
+        def shared_expense(value: Json) -> None:
+            value["shared_expenses"] = [shared("x-1", "1", **{"a-idle": "1"})]
+
+        def own_wait(value: Json) -> None:
+            value["waits"] = [dict(wait("w-1", 1, 5), attempt_id="a-idle")]
+
+        def descendant(value: Json) -> None:
+            self.add_descendant(value, "d-1", "a-idle", result_id="one", started=True)
+
+        def acceptance(value: Json) -> None:
+            value["quality_revisions"].append(quality("idle", 2, obligation="check-0"))
+
+        proof = coverage_claim("no_work", "idle")
+        unknown_work, unfinished = (self.weaker("no_work", state, "idle")
+                                    for state in ("unknown", "incomplete"))
+        orders = [order for claims in ((proof, unknown_work), (proof, unfinished),
+                                       (proof, unknown_work, unfinished))
+                  for order in itertools.permutations(claims)]
+        for change, order in itertools.product((observation, expense, subtotal_only,
+                                                shared_expense, own_wait, descendant,
+                                                acceptance), orders):
+            with self.subTest(change=change.__name__, states=[item["state"] for item in order]):
+                value = self.idle_envelope("rejected")
+                change(value)
+                value["coverage_evidence"][-1:] = order
+                self.assert_refuted(value, started=("idle", "one", "two") if change in (
+                    observation, expense, subtotal_only, shared_expense) else ("one", "two"))
+
+    def test_weaker_claim_does_not_reveal_a_price_beside_a_contradicted_proof(self) -> None:
+        for state, decision in itertools.product(("unknown", "incomplete"),
+                                                 ("rejected", "accepted")):
+            with self.subTest(state=state, decision=decision):
+                value = covered_envelope()
+                value["quality_revisions"][1]["decision"] = decision
+                value["coverage_evidence"] += [coverage_claim("no_work", "two"),
+                                               self.weaker("no_work", state, "two")]
+                report = self.report(value)
+                self.assert_gap(report, "nonstart_contradicted", "two")
+                self.assertEqual((report["prices"][0]["price"], report["prices"][0]["reasons"]),
+                                 (None, ["nonstart_contradicted"]))
+
+    def test_only_a_verified_complete_proof_can_be_contradicted(self) -> None:
+        late = "2026-01-03T00:00:01Z"
+        for state in ("unknown", "incomplete"):
+            others: dict[str, list[Json]] = {
+                "alone": [],
+                "unverified proof": [coverage_claim("no_work", "two", authority="worker-a")],
+                "late proof": [coverage_claim("no_work", "two", observed_at=late)]}
+            for name, claims in others.items():
+                with self.subTest(state=state, beside=name):
+                    value = covered_envelope()
+                    value["coverage_evidence"] += [self.weaker("no_work", state, "two"), *claims]
+                    report = self.report(value)
+                    self.assert_complete(report)
+                    self.assert_billed(report, "11", "11")
+            for listed in (False, True):
+                with self.subTest(state=state, listed=listed, beside="proof without any trace"):
+                    value = covered_envelope()
+                    add_idle_assignment(value, attempt_listed=listed)
+                    value["coverage_evidence"] += [coverage_claim("no_work", "idle"),
+                                                   self.weaker("no_work", state, "idle")]
+                    report = self.report(value)
+                    self.assert_gap(report, *(("attempt_missing", "a-idle") if listed
+                                              else ("assignment_unattempted", "idle")))
+                    self.assertNotIn("nonstart_contradicted",
+                                     [item["kind"] for item in report["gaps"]])
+                    self.assertEqual(report["populations"]["nonstart"]["ids"], [])
+                    self.assert_billed(report, "11", None, "incomplete_costs")
+
+    def test_no_weaker_claim_removes_a_gap_or_reveals_a_price(self) -> None:
+        def named(report: Json) -> set[tuple[str, str | None]]:
+            """List every gap with its IDs. A coverage gap may grow from unknown to incomplete."""
+            return {(kind.replace("_unknown", "").replace("_incomplete", "")
+                     if kind.startswith("coverage_") else kind, identifier)
+                    for item in report["gaps"] for kind in (item["kind"],)
+                    for identifier in (None, *item["ids"])}
+
+        contradicted, unproven = covered_envelope(), covered_envelope()
+        contradicted["coverage_evidence"].append(coverage_claim("no_work", "two"))
+        unproven["coverage_evidence"] = []
+        empty = dict(covered_envelope(), assignments=[], expected_attempts=[],
+                     observed_attempts=[], responses=[], quality_revisions=[])
+        bases = {"covered": covered_envelope(), "contradicted": contradicted,
+                 "unproven": unproven, "empty": empty,
+                 "nonstart": self.idle_envelope("rejected"),
+                 "accepted nonstart": self.idle_envelope("accepted"),
+                 "mixed": DeliveryReportTests().mixed_report_envelope()}
+        for name, value in bases.items():
+            before = self.report(value)
+            scopes = [None, *before["populations"]["assigned"]["ids"]]
+            for subject, scope, state in itertools.product(
+                    ("inventory", "usage", "exposure", "follow_up", "no_work"), scopes,
+                    ("unknown", "incomplete")):
+                if subject == "no_work" and scope is None:
+                    continue
+                with self.subTest(base=name, subject=subject, scope=scope, state=state):
+                    after = self.report(dict(value, coverage_evidence=[
+                        *value["coverage_evidence"], self.weaker(subject, state, scope)]))
+                    self.assertLessEqual(named(before), named(after))
+                    for old, new in zip(before["prices"], after["prices"], strict=True):
+                        self.assertIn(new["price"], (None, old["price"]))
+                    self.assertFalse(before["gaps"] and after["status"] == "complete")
+
 
 class SuiteRegistrationTests(unittest.TestCase):
     def test_suite_is_registered_once_as_an_isolated_unit(self) -> None:
