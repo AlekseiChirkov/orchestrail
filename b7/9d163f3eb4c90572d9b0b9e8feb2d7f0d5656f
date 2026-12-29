@@ -1,0 +1,43 @@
+.ai/memory/progress.md
+  s_65cbc7822b0ec3::t_4be08ee09f626c 717-726
+scripts/codegraph_provider.py
+  s_2f22cf72165a2a::t_06ec875cfc2aab 173-187,276-279
+.ai/memory/state.md
+  s_f9bb570fb8e393::t_1d21d1b82a8383 34-35
+docs/CODEGRAPH.md
+  s_f9bb570fb8e393::t_2f803d316b66d2 14-30
+scripts/check-codegraph-navigation.py
+  s_f9bb570fb8e393::t_f74ccefb64a247 133-138,346-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b79d163f3eb4c90572d9b0b9e8feb2d7f0d5656f",
+  "prompts": {},
+  "sessions": {
+    "s_2f22cf72165a2a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b79c-35cc-7ac2-954a-351cc5a21f9f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_65cbc7822b0ec3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eaf-70d3-7dc1-bed3-5caf1384d431",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_f9bb570fb8e393": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b75f-219d-7830-8725-5efe6c913a8a",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
