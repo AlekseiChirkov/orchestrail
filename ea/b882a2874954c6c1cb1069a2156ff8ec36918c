@@ -1,0 +1,27 @@
+.ai/tasks/todo/050-delivery-cost-report/T-04-phase-signals/description.md
+  s_63be9490b4856b::t_5e337130320456 15
+.ai/tasks/todo/050-delivery-cost-report/knowledge-deltas.json
+  s_63be9490b4856b::t_c52c631d2f7d0a 25
+.ai/tasks/todo/050-delivery-cost-report/parallel-plan.json
+  s_63be9490b4856b::t_d0431ea112e763 3,188-191,196-199,210
+.ai/tasks/todo/050-delivery-cost-report/plan.md
+  s_63be9490b4856b::t_2e5699d3e0a326 7
+.ai/tasks/todo/050-delivery-cost-report/state.md
+  s_63be9490b4856b::t_fcc09262cfaf1c 28-29,192,195-197,199-246,250,284-297,299,310-313,318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eab882a2874954c6c1cb1069a2156ff8ec36918c",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
