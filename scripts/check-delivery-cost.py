@@ -3059,6 +3059,17 @@ class SignalRecordTests(SignalCase):
                 self.member("validate_assignment")(intake(**changes))
 
 
+    def test_misnamed_field_and_deep_child_without_a_parent_are_rejected(self) -> None:
+        for name, record in self.records():
+            for field in record:
+                renamed = {key + "x" if key == field else key: item
+                           for key, item in record.items()}
+                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                    self.member(name)(renamed)
+        with self.assertRaises(ValueError):
+            self.member("validate_assignment")(intake(root_result_id="result-2", depth=2))
+
+
 class SignalAdapterTests(SignalCase):
     def test_capture_is_disabled_without_exact_local_consent(self) -> None:
         def failing() -> str:
@@ -3181,6 +3192,13 @@ class SignalAdapterTests(SignalCase):
                 self.assertEqual(adapter.submit(signal(1)), "disabled")
                 self.assert_status(adapter, "disabled", limit=0, disabled=1)
         self.assertEqual(self.adapter(capacity=4096).submit(signal(1)), "accepted")
+
+    def test_default_adapter_is_bounded_and_its_status_can_be_projected(self) -> None:
+        self.assertEqual(self.member("SignalAdapter")().status()["capacity"], 256)
+        unusable = self.adapter(capacity=0).status()
+        self.assertEqual(unusable["capacity"], 0)
+        view = self.project(dict(blocked_run(), captures=[unusable]))
+        self.assert_gaps(view, ("capture_loss", "incomplete", []))
 
     def test_queue_keeps_a_copy_in_order_and_accepts_both_record_kinds(self) -> None:
         adapter = self.adapter(capacity=8)
@@ -3511,6 +3529,30 @@ class SignalProjectionTests(SignalCase):
         self.assertEqual(view["missing_phases"], [{"attempt_id": "a-1", "phases": ["coding"]}])
         self.assert_gaps(view, ("phase_missing", "incomplete", ["a-1"]))
 
+    def test_restarted_phase_is_unfinished_until_it_ends_again(self) -> None:
+        def view(*signals: Json, last: int) -> Json:
+            value = blocked_run()
+            value["signals"] += signals
+            value["watermarks"] = [watermark(last)]
+            return self.project(value)
+
+        restart = signal(3, "coding", "started")
+        open_phase = [{"attempt_id": "a-1", "phases": ["coding"]}]
+        after_restart = view(restart, last=3)
+        self.assertEqual(after_restart["missing_phases"], open_phase)
+        self.assert_gaps(after_restart, ("phase_missing", "incomplete", ["a-1"]))
+        self.assertEqual(view(restart, signal(4, "coding", "failed"), last=4)["gaps"], [])
+        # A contradicted restart may have happened, so it cannot count as an end.
+        for change in ({"phase": "planning"}, {"outcome_code": "completed"},
+                       {"result_id": "result-2"}):
+            with self.subTest(change=change):
+                contradicted = view(restart, {**restart, **change}, last=3)
+                self.assertIn("coding", contradicted["missing_phases"][0]["phases"])
+        later_epoch = blocked_run()
+        later_epoch["signals"].append(signal(1, "coding", "started", writer_epoch=2))
+        later_epoch["watermarks"].append(watermark(1, writer_epoch=2))
+        self.assertEqual(self.project(later_epoch)["missing_phases"], open_phase)
+
     def test_streams_show_the_watermark_of_every_writer_epoch(self) -> None:
         value = blocked_run()
         value["signals"] = [signal(5, "coding", "blocked", expense_ids=["x-1"]),
@@ -3691,6 +3733,42 @@ class SignalProjectionTests(SignalCase):
                 self.assertFalse(after["savings_claims_allowed"]
                                  and not before["savings_claims_allowed"])
 
+    def test_every_contradiction_is_an_observed_gap_with_its_claims(self) -> None:
+        run = blocked_run()
+        marks = [watermark(2), watermark(4)]
+        changes: dict[str, tuple[Json, list[Json] | None]] = {
+            "signal_conflict": ({"signals": [*run["signals"], signal(1, "testing")]},
+                                [run["signals"][0], signal(1, "testing")]),
+            "assignment_conflict": ({"assignments": [intake(), intake(release="release-2")]},
+                                    [intake(), intake(release="release-2")]),
+            "expense_conflict": ({"expenses": [*run["expenses"],
+                                               priced_expense("x-1", cost("5"))]},
+                                 [*run["expenses"], priced_expense("x-1", cost("5"))]),
+            "watermark_conflict": ({"watermarks": marks}, marks),
+            "attempt_conflict": ({"signals": [*run["signals"], signal(3, result_id="result-2")],
+                                  "watermarks": [watermark(3)]}, None)}
+        for kind, (change, claims) in changes.items():
+            with self.subTest(kind=kind):
+                view = self.project(dict(run, **change))
+                self.assertIn((kind, "incomplete"),
+                              [(item["kind"], item["state"]) for item in view["gaps"]])
+                expected_claims = [] if claims is None else [kind]
+                self.assertEqual([item["kind"] for item in view["conflicts"]], expected_claims)
+                if claims is not None:
+                    self.assertCountEqual(view["conflicts"][0]["claims"], claims)
+
+    def test_malformed_input_is_rejected_even_where_it_would_not_be_counted(self) -> None:
+        run = blocked_run()
+        twice = signal_inventory(result_1={"a-1": ["coding"]})
+        twice["assignments"].append({"result_id": "result-1", "attempts": []})
+        cases = [{"inventory": twice},
+                 {"expenses": [priced_expense("x-1", cost(Text("4")))]},
+                 *({"expenses": [*run["expenses"], priced_expense("x-1", cost(amount))]}
+                   for amount in ("NaN", "-1", "9" * 257))]
+        for change in cases:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.project(dict(run, **change))
+
     def test_malformed_projection_input_is_rejected(self) -> None:
         run = blocked_run()
         listed = signal_inventory(result_1={"a-1": ["coding"]}, result_2={"a-1": ["coding"]})
@@ -3725,6 +3803,154 @@ class SignalProjectionTests(SignalCase):
             for value in values:
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     self.project(dict(run, **{field: value}))
+
+
+class AssignmentLineageTests(SignalCase):
+    """Check trees where result-1 and result-4 are roots and result-3 is below result-2."""
+    ROOT, OTHER_ROOT = intake("result-1"), intake("result-4")
+    CHILD = intake("result-2", root_result_id="result-1", parent_result_id="result-1", depth=1)
+    LEAF = intake("result-3", root_result_id="result-1", parent_result_id="result-2", depth=2)
+    FAMILY = (ROOT, CHILD, LEAF, OTHER_ROOT)
+
+    def run_of(self, *assignments: Json) -> Json:
+        """Fully observed work on all four results with these assignment records."""
+        attempts = {number: f"a-{number}" for number in range(1, 5)}
+        return {"signals": [signal(1, attempt_id=attempt, result_id=f"result-{number}",
+                                   expense_ids=["x-1"]) for number, attempt in attempts.items()],
+                "assignments": list(assignments),
+                "inventory": signal_inventory(**{f"result_{number}": {attempt: ["coding"]}
+                                                 for number, attempt in attempts.items()}),
+                "watermarks": [watermark(1, attempt) for attempt in attempts.values()],
+                "captures": [capture_status()], "expenses": [priced_expense("x-1", cost("4"))]}
+
+    def assert_conflicts(self, assignments: tuple[Json, ...], ids: list[str],
+                         *claims: list[Json], missing: tuple[str, ...] = ()) -> None:
+        """Require these conflicts with exactly these groups of claims in every input order.
+
+        A result whose only revision is disputed also has no usable assignment record.
+        """
+        views = [self.project(self.run_of(*order)) for order in
+                 (assignments, assignments[::-1], assignments[2:] + assignments[:2],
+                  assignments + assignments[:1])]
+        without_record = [("assignment_missing", "incomplete", [*missing])] if missing else []
+        self.assert_gaps(views[0], ("assignment_conflict", "incomplete", ids), *without_record)
+        self.assertEqual({item["kind"] for item in views[0]["conflicts"]},
+                         {"assignment_conflict"})
+        order = {"key": lambda record: json.dumps(record, sort_keys=True)}
+        self.assertCountEqual([item["claims"] for item in views[0]["conflicts"]],
+                              [sorted(group, **order) for group in claims])
+        self.assertEqual(len({json.dumps(view) for view in views}), 1)
+
+    def test_consistent_tree_is_complete_after_ordinary_revisions(self) -> None:
+        for change in ({}, {"release": "release-2"}, {"start_status": "not_started"}):
+            for record in self.FAMILY:
+                with self.subTest(change=change, result=record["result_id"]):
+                    later = {**record, **change, "assignment_revision": 2}
+                    view = self.project(self.run_of(*self.FAMILY, later))
+                    self.assertEqual((view["coverage"], view["conflicts"]), ("complete", []))
+
+    def test_result_that_moves_between_its_records_is_a_conflict(self) -> None:
+        for revision in (1, 2, 7):
+            with self.subTest(revision=revision):
+                same = revision == 1
+                raised = {**self.LEAF, "parent_result_id": "result-1", "depth": 1,
+                          "assignment_revision": revision}
+                self.assert_conflicts((*self.FAMILY, raised), ["result-3"], [self.LEAF, raised],
+                                      missing=("result-3",) * same)
+                rooted = intake("result-3", assignment_revision=revision)
+                self.assert_conflicts((*self.FAMILY, rooted), ["result-3"], [self.LEAF, rooted],
+                                      missing=("result-3",) * same)
+                moved = {**self.CHILD, "root_result_id": "result-4",
+                         "parent_result_id": "result-4", "assignment_revision": revision}
+                self.assert_conflicts((*self.FAMILY, moved), ["result-2", "result-3"],
+                                      [self.CHILD, moved], [self.LEAF, moved],
+                                      missing=("result-2",) * same)
+        # The older of three records must not lose its claim to two records that agree.
+        raised = {**self.LEAF, "parent_result_id": "result-1", "depth": 1,
+                  "assignment_revision": 2}
+        again = {**raised, "assignment_revision": 3}
+        self.assert_conflicts((*self.FAMILY, raised, again), ["result-3"],
+                              [self.LEAF, raised, again])
+
+    def test_child_that_contradicts_its_parent_is_a_conflict(self) -> None:
+        for change in ({"root_result_id": "result-4"}, {"depth": 3}):
+            with self.subTest(change=change):
+                leaf = {**self.LEAF, **change}
+                self.assert_conflicts((self.ROOT, self.CHILD, leaf, self.OTHER_ROOT),
+                                      ["result-3"], [leaf, self.CHILD])
+        # The recorded root of the child is itself a child.
+        below = {**self.CHILD, "root_result_id": "result-3", "parent_result_id": "result-3"}
+        leaf = {**self.LEAF, "parent_result_id": "result-1", "depth": 1}
+        self.assert_conflicts((self.ROOT, below, leaf, self.OTHER_ROOT), ["result-2"],
+                              [below, leaf])
+
+    def test_disputed_parent_record_does_not_hide_a_contradiction(self) -> None:
+        leaf = {**self.LEAF, "depth": 3}
+        twin = {**self.CHILD, "release": "release-2"}
+        self.assert_conflicts((self.ROOT, self.CHILD, twin, leaf, self.OTHER_ROOT),
+                              ["result-2", "result-3"], [self.CHILD, twin],
+                              [self.CHILD, twin, leaf], missing=("result-2",))
+        # One fitting parent record does not settle what another parent record contradicts.
+        for revision in (1, 2):
+            with self.subTest(revision=revision):
+                fitting = {**self.CHILD, "parent_result_id": "result-4", "depth": 2,
+                           "assignment_revision": revision}
+                self.assert_conflicts(
+                    (self.ROOT, self.CHILD, fitting, leaf, self.OTHER_ROOT),
+                    ["result-2", "result-3"], [self.CHILD, fitting], [self.CHILD, leaf],
+                    [self.OTHER_ROOT, fitting], missing=("result-2",) * (revision == 1))
+
+    def test_cycle_of_parents_is_a_conflict(self) -> None:
+        for depths in ((2, 2), (2, 3), (3, 2)):
+            with self.subTest(depths=depths):
+                child, leaf = ({**record, "parent_result_id": parent, "depth": depth}
+                               for record, parent, depth in zip(
+                                   (self.CHILD, self.LEAF), ("result-3", "result-2"), depths))
+                broken = [name for name, own, above in (("result-2", *depths),
+                                                        ("result-3", *depths[::-1]))
+                          if own != above + 1]
+                self.assertTrue(broken)
+                self.assert_conflicts((self.ROOT, child, leaf, self.OTHER_ROOT), broken,
+                                      [child, leaf])
+
+    def test_parent_or_root_outside_the_inventory_is_unlisted(self) -> None:
+        for names, change in ((["result-9"], {"root_result_id": "result-9",
+                                              "parent_result_id": "result-9", "depth": 1}),
+                              (["result-8", "result-9"], {"root_result_id": "result-8",
+                                                          "parent_result_id": "result-9",
+                                                          "depth": 2}),
+                              (["result-9"], {"root_result_id": "result-9",
+                                              "parent_result_id": "result-1", "depth": 2})):
+            with self.subTest(change=change):
+                record = {**self.OTHER_ROOT, **change}
+                value = self.run_of(self.ROOT, self.CHILD, self.LEAF, record)
+                view = self.project(value)
+                named = {item["kind"]: item["ids"] for item in view["gaps"]}
+                self.assertEqual(named.get("assignment_unlisted"), names)
+                self.assertIs(view["savings_claims_allowed"], False)
+                absent = self.project(dict(value, inventory=None))
+                self.assertNotIn("assignment_unlisted", [item["kind"] for item in absent["gaps"]])
+                self.assertIn("inventory_absent", [item["kind"] for item in absent["gaps"]])
+        view = self.project(self.run_of(self.ROOT, self.LEAF, self.OTHER_ROOT))
+        self.assert_gaps(view, ("assignment_missing", "incomplete", ["result-2"]))
+
+    def test_no_further_assignment_record_removes_a_lineage_gap(self) -> None:
+        moved = {**self.CHILD, "root_result_id": "result-4", "parent_result_id": "result-4",
+                 "assignment_revision": 2}
+        outside = {**self.OTHER_ROOT, "root_result_id": "result-9",
+                   "parent_result_id": "result-9", "depth": 1}
+        bases = ((*self.FAMILY, moved), (*self.FAMILY[:2], {**self.LEAF, "depth": 3}, outside))
+        records = [*self.FAMILY, moved, outside, intake("result-3"), intake("result-9"),
+                   {**self.LEAF, "depth": 3, "assignment_revision": 2}]
+        records += [{**record, "release": "release-2"} for record in records]
+        for base, record in itertools.product(bases, records):
+            with self.subTest(record=record):
+                before, after = (self.project(self.run_of(*items))
+                                 for items in (base, (*base, record)))
+                self.assertLessEqual(
+                    {(item["kind"], name) for item in before["gaps"] for name in item["ids"]},
+                    {(item["kind"], name) for item in after["gaps"] for name in item["ids"]})
+                self.assertTrue(before["gaps"])
 
 
 class SuiteRegistrationTests(unittest.TestCase):
