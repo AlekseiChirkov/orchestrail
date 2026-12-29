@@ -1,13 +1,16 @@
-"""Reconcile the expenses of one delivery against its frozen attempt inventory.
+"""Reconcile the expenses of one delivery and price its accepted results.
 
 The transform is pure. It reads no file and grants no authority: the caller
 supplies one delivery envelope whose origin it has already verified. Claims
 that contradict each other leave the known totals and stay in the conflict list
 with their amounts, so no observed expense disappears silently.
+
+Independence of a quality decision is judged only by the verifier that the caller
+supplies. This module knows no worker identities and cannot detect a self review.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -35,6 +38,14 @@ _ENVELOPE_FIELDS = {"schema_version", "kind", "project_id", "task_id", "generati
                     "assignments", "expected_attempts", "observed_attempts", "responses",
                     "subtotals", "shared_expenses"}
 _ATTEMPT_FIELDS = {"attempt_id", "result_id", "parent_attempt_id"}
+_QUALITY_FIELDS = {"result_id", "delivery_revision", "contract", "obligation_id", "sequence",
+                   "reviewer", "decision", "authority", "evidence_digest", "observed_at"}
+# Every decision leads to an obligation state and the reason why it withholds a price.
+_DECISION_STATES = {"accepted": ("accepted", None), "rejected": ("rejected", None),
+                    "reopened": ("reopened", "result_reopened"),
+                    "revoked": ("reopened", "result_reopened"),
+                    "defect": ("reopened", "result_reopened"),
+                    "disputed": ("unresolved", "decision_disputed")}
 
 
 # Envelope validation
@@ -96,8 +107,10 @@ def _validate_response_key(value: Json) -> None:
 
 def _validate_assignments(assignments: Any) -> set[str]:
     for assignment in _records(assignments):
-        contract._fields(assignment, {"result_id", "required_obligation_ids"})
+        contract._fields(assignment, {"result_id", "required_obligation_ids"}, {"contract"})
         contract._identifier(assignment["result_id"])
+        if "contract" in assignment:
+            contract._identifier(assignment["contract"])
         obligations = _records(assignment["required_obligation_ids"])
         if not obligations:
             raise ValueError("an assignment requires an obligation")
@@ -201,25 +214,50 @@ def _require_listed(attempt_id: Any, attempt_ids: set[str]) -> None:
         raise ValueError("expense refers to an unlisted attempt")
 
 
+def _validate_positive(value: Any) -> None:
+    if contract.validate_counter(value) < 1:
+        raise ValueError("a generation or sequence must be positive")
+
+
+def _validate_revision(value: Any) -> None:
+    if not isinstance(value, str) or _REVISION.fullmatch(value) is None:
+        raise ValueError("a revision must be a full Git object ID")
+
+
+def _validate_quality(revisions: Any, assignments: list[Json]) -> None:
+    required = {(item["result_id"], obligation) for item in assignments
+                for obligation in item["required_obligation_ids"]}
+    for revision in _records(revisions):
+        contract._fields(revision, _QUALITY_FIELDS)
+        for field in ("result_id", "contract", "obligation_id", "reviewer", "authority"):
+            contract._identifier(revision[field])
+        if _obligation_key(revision) not in required:
+            raise ValueError("quality revision refers to an unlisted obligation")
+        _validate_revision(revision["delivery_revision"])
+        _validate_positive(revision["sequence"])
+        contract._choice(revision["decision"], frozenset(_DECISION_STATES))
+        contract._hash(revision["evidence_digest"])
+        contract._timestamp(revision["observed_at"])
+
+
 def validate_delivery(envelope: Any) -> Json:
     """Return a valid delivery envelope unchanged or raise ValueError."""
     contract._bounded_tree(envelope)
-    contract._fields(envelope, _ENVELOPE_FIELDS)
+    contract._fields(envelope, _ENVELOPE_FIELDS, {"quality_revisions"})
     contract._version(envelope["schema_version"])
     contract._choice(envelope["kind"], frozenset({"delivery"}))
     contract._identifier(envelope["project_id"])
     contract._identifier(envelope["task_id"])
-    if contract.validate_counter(envelope["generation"]) < 1:
-        raise ValueError("generation must be positive")
+    _validate_positive(envelope["generation"])
     for field in ("source_revision", "delivery_revision"):
-        if not isinstance(envelope[field], str) or _REVISION.fullmatch(envelope[field]) is None:
-            raise ValueError("a revision must be a full Git object ID")
+        _validate_revision(envelope[field])
     contract._timestamp(envelope["cutoff"])
     contract._timestamp(envelope["observation_end"])
     results = _validate_assignments(envelope["assignments"])
     attempt_ids = _validate_attempts(envelope["expected_attempts"], envelope["observed_attempts"],
                                      results)
     _validate_expenses(envelope, attempt_ids)
+    _validate_quality(envelope.get("quality_revisions", []), envelope["assignments"])
     return envelope
 
 
@@ -461,3 +499,111 @@ def reconcile_expenses(envelope: Any) -> Json:
         "expense_references": sorted(references, key=contract.canonical_bytes),
         "comparable": bool(expected) and not (missing or unexpected or unpriced or conflicts),
     }
+
+
+# Acceptance decisions
+
+def _obligation_key(revision: Json) -> tuple[str, str]:
+    return revision["result_id"], revision["obligation_id"]
+
+
+def _applies(revision: Json, envelope: Json, contracts: dict[str, str | None]) -> bool:
+    """Tell whether a revision can decide its obligation at the cutoff.
+
+    Acceptance and rejection hold only for the object they examined. A withdrawal or a
+    dispute follows the result to later objects until a higher sequence settles it.
+    """
+    return (contract._instant(revision["observed_at"]) <= contract._instant(envelope["cutoff"])
+            and revision["contract"] == contracts[revision["result_id"]]
+            and (revision["decision"] not in ("accepted", "rejected")
+                 or revision["delivery_revision"] == envelope["delivery_revision"]))
+
+
+def _is_verified(revision: Json, verify_decision: Callable[[Json], bool]) -> bool:
+    verified = verify_decision(dict(revision))
+    if not isinstance(verified, bool):
+        raise ValueError("a decision verifier must return a boolean")
+    return verified
+
+
+def _decide(result_id: str, obligation_id: str, revisions: list[Json]) -> Json:
+    """Settle one obligation by the highest sequence among its verified revisions."""
+    latest = max((item["sequence"] for item in revisions), default=None)
+    deciding = [item for item in revisions if item["sequence"] == latest]
+    if not deciding:
+        state, reason = "unresolved", "decision_absent"
+    elif len(deciding) > 1:
+        state, reason = "unresolved", "decision_conflict"
+    else:
+        state, reason = _DECISION_STATES[deciding[0]["decision"]]
+    return {"result_id": result_id, "obligation_id": obligation_id, "state": state,
+            "reason": reason, "revisions": deciding}
+
+
+def resolve_decisions(envelope: Any, verify_decision: Callable[[Json], bool]) -> Json:
+    """Settle every required obligation and classify each result once.
+
+    The caller's verifier alone judges whether a revision is authentic, authorized and
+    independent of the work. It must return False for a self review, because nothing here
+    can recognize one. Its exceptions propagate: ignoring a reopening that could not be
+    verified would restore an older acceptance.
+    """
+    validate_delivery(envelope)
+    if not callable(verify_decision):
+        raise ValueError("a decision verifier is required")
+    contracts = {item["result_id"]: item.get("contract") for item in envelope["assignments"]}
+    distinct = {contract.canonical_bytes(item): item
+                for item in envelope.get("quality_revisions", [])}
+    verified: dict[tuple[str, str], list[Json]] = {}
+    for _, revision in sorted(distinct.items()):
+        if _applies(revision, envelope, contracts) and _is_verified(revision, verify_decision):
+            verified.setdefault(_obligation_key(revision), []).append(revision)
+
+    results: dict[str, list[str]] = {
+        state: [] for state in ("reopened", "unresolved", "rejected", "accepted")}
+    decisions: list[Json] = []
+    for assignment in sorted(envelope["assignments"], key=lambda item: item["result_id"]):
+        result_id = assignment["result_id"]
+        settled = [_decide(result_id, obligation, verified.get((result_id, obligation), []))
+                   for obligation in sorted(assignment["required_obligation_ids"])]
+        states = {item["state"] for item in settled}
+        # The first state present decides, so acceptance needs every obligation accepted.
+        results[next(state for state in results if state in states)].append(result_id)
+        decisions += settled
+    return {**{f"{state}_result_ids": identifiers for state, identifiers in results.items()},
+            "decisions": decisions}
+
+
+# Price per accepted result
+
+def _has_inventory_gap(expenses: Json) -> bool:
+    """Tell whether expenses of any basis may be missing or disputed."""
+    itemized = {identifier for item in expenses["expense_references"]
+                for identifier in item["attempt_ids"]}
+    return bool(expenses["missing_attempt_ids"] or expenses["unexpected_attempt_ids"]
+                or expenses["conflicts"] or set(expenses["unpriced_attempt_ids"]) - itemized)
+
+
+def price_results(expenses: Json, decisions: Json) -> list[Json]:
+    """Divide each reconciled total by the accepted results or say why no price exists."""
+    totals = {(item["basis"], item["unit"]): item["amount"] for item in expenses["totals"]}
+    cost_lists = [item["costs"] for item in expenses["expense_references"]]
+    accepted_count = len(decisions["accepted_result_ids"])
+    shared_reasons = {item["reason"] for item in decisions["decisions"]} - {None}
+    if not accepted_count:
+        shared_reasons.add("no_accepted_results")
+    if _has_inventory_gap(expenses):
+        shared_reasons.add("incomplete_costs")
+
+    prices = []
+    for basis, unit in sorted({_basis(cost) for costs in cost_lists for cost in costs}):
+        reasons = set(shared_reasons)
+        if any((basis, unit) not in _known_bases(costs) for costs in cost_lists):
+            reasons.add("incomplete_costs")
+        amount = totals.get((basis, unit))
+        prices.append({
+            "basis": basis, "unit": unit, "known_amount": amount,
+            "accepted_count": accepted_count,
+            "price": None if reasons else outcomes._ratio_text(_amount(amount), accepted_count),
+            "reasons": sorted(reasons)})
+    return prices
