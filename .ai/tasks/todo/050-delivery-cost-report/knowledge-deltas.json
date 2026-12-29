@@ -20,6 +20,18 @@
       "operation": "insert-entry",
       "path": ".ai/adr/index.md",
       "source_step": "discovery-design"
+    },
+    {
+      "after": "| `scripts/retro_delivery.py` | Pure transform for one delivery envelope. It validates the frozen inventory, counts each response, aggregate and shared expense once per price basis, and returns attempt gaps, quarantined claims and comparability. It reads no file and grants no authority. `scripts/check-delivery-cost.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/retro_delivery.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "050-delivery-cost-report-reconciliation",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
     }
   ],
   "schema_version": 1

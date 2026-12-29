@@ -116,18 +116,23 @@ Winner: V1. Anti-overengineering check: no plugin interface, configuration layer
 
 ## Subtask Progress
 
-T-01 | Expense reconciliation | atomic-tests: red | atomic-execution: not-started | atomic-validation: not-started
-  last_action: RED reached — 36 failing tests written (unit, contract)
-  target_files: scripts/retro_delivery.py, scripts/check-delivery-cost.py, scripts/test-set.json
+T-01 | Expense reconciliation | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
+  last_action: pae-finalize done — strict delivery envelope validation and expense reconciliation with gaps and quarantined claims
+  target_files: scripts/retro_delivery.py, scripts/check-delivery-cost.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md
   blocker: none
   notes: context-packet: implementer none — unavailable
          tdd: unit, contract — 36 tests, AC coverage 6/6
          tdd: red digest — AC-03 → test_inclusive_subtotal_and_duplicate_add_nothing_to_known_total, test_separate_coordinator_response_raises_known_total, test_repeated_inclusive_subtotals_add_nothing; AC-04 → test_different_amounts_for_one_response_are_both_quarantined, test_subtotal_without_breakdown_is_quarantined_with_its_possible_items, test_one_response_claimed_by_unrelated_attempts_is_quarantined, test_partially_overlapping_subtotal_is_quarantined, test_subtotal_that_differs_from_its_items_is_quarantined, test_aggregates_sharing_a_response_are_both_quarantined, test_lone_aggregate_counts_once_only_with_verified_disjoint_scope; AC-12 → test_unobserved_expected_attempt_is_missing_and_known_cost_remains, test_unexpected_attempt_is_reported_and_keeps_its_cost, test_attempt_without_a_known_amount_is_unpriced; AC-10 → test_resumed_work_lists_every_unobserved_earlier_attempt; AC-18 → test_unsuccessful_attempts_each_contribute_their_expense_once; interface:expense-view → test_view_exposes_disjoint_references_that_explain_the_totals, test_permuted_input_gives_an_identical_view, test_price_bases_and_units_keep_separate_totals, SharedExpenseTests (3), test_changed_frozen_attempt_link_is_a_conflict_that_keeps_its_cost, test_same_response_id_in_other_provider_scope_is_a_distinct_expense; edge → DeliveryValidationTests (10), test_decimal_amounts_of_any_length_are_added_exactly, test_empty_inventory_never_allows_comparison; registration → test_suite_is_registered_once_as_an_isolated_unit
   notes: arbiter: inventory pins, generated references and report location added to later subtasks (ADR-0029, .ai/principles/coding.md, specification Contracts)
+  notes: tdd: test amended — test_aggregates_sharing_a_response_are_both_quarantined — covered response r-10 became r-7, because the fixture listed coverage in an order that the required deterministic view cannot retain. Amounts, overlap and assertions are unchanged.
+  notes: tdd: 5 tests added after RED and observed failing before the module existed — 41 tests pass
+  notes: scope extended by the orchestrator: scripts/check-run-tests.py pins the ordered unit list and scripts/README.md indexes the scripts, so both belong to the suite registration
+  notes: architecture change recorded in knowledge-deltas.json
+  notes: validator evidence pending before independent validation
   branch: feat/delivery-expense-reconciliation
   base_branch: main
   base_commit: 4f9a67a6f3b79649bd081f433273cf237749a003
-  commits: ae595f03ed5f6f1003f830341920fbd18387ebdf test: count delivery expenses once and expose gaps and conflicts
+  commits: ae595f03ed5f6f1003f830341920fbd18387ebdf test: count delivery expenses once and expose gaps and conflicts, 74906eef3280bc2d8ab222a33bdf83fb9d2e9400 feat: reconcile delivery expenses against the frozen attempt inventory
   pr: none
 
 T-02 | Acceptance decisions and price | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
