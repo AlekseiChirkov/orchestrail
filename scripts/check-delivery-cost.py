@@ -679,6 +679,358 @@ class DeliveryValidationTests(DeliveryCase):
         self.assertEqual(self.reconcile(value)["missing_attempt_ids"], sorted(names))
 
 
+def quality(result_id: str, sequence: int, decision: str = "accepted", *,
+            obligation: str = "technical", reviewer: str = "reviewer-a",
+            revision: str = "b" * 40, contract: str = "contract-a",
+            observed_at: str = "2026-01-01T00:00:00Z") -> Json:
+    return {"result_id": result_id, "delivery_revision": revision, "contract": contract,
+            "obligation_id": obligation, "sequence": sequence, "reviewer": reviewer,
+            "decision": decision, "authority": "assignment-7", "evidence_digest": "d" * 64,
+            "observed_at": observed_at}
+
+
+def quality_envelope(amounts: dict[str, str], *revisions: Json,
+                     obligations: tuple[str, ...] = ("technical",)) -> Json:
+    """Give every result one attempt with one response of the stated amount."""
+    value = envelope([expected(f"a-{name}", result_id=name) for name in amounts],
+                     [observed(f"a-{name}", result_id=name) for name in amounts],
+                     [response(f"r-{name}", f"a-{name}", cost(amount))
+                      for name, amount in amounts.items()])
+    value["assignments"] = [{"result_id": name, "contract": "contract-a",
+                             "required_obligation_ids": list(obligations)} for name in amounts]
+    value["quality_revisions"] = list(revisions)
+    return value
+
+
+def verify_reviewer(revision: Json) -> bool:
+    """Stand in for the caller, who knows which reviewers are independent of the work."""
+    return revision["reviewer"] in {"reviewer-a", "reviewer-b"}
+
+
+class QualityCase(DeliveryCase):
+    def resolve(self, value: Json, verify: Any = verify_reviewer) -> Json:
+        return self.call("resolve_decisions", value, verify)
+
+    def prices(self, value: Json) -> list[Json]:
+        decisions = self.resolve(value)
+        return self.call("price_results", self.reconcile(value), decisions)
+
+    def assert_results(self, view: Json, *, accepted: tuple[str, ...] = (),
+                       rejected: tuple[str, ...] = (), reopened: tuple[str, ...] = (),
+                       unresolved: tuple[str, ...] = ()) -> None:
+        self.assertEqual({name: view[f"{name}_result_ids"]
+                          for name in ("accepted", "rejected", "reopened", "unresolved")},
+                         {"accepted": list(accepted), "rejected": list(rejected),
+                          "reopened": list(reopened), "unresolved": list(unresolved)})
+
+    def assert_price(self, value: Json, known_amount: str, accepted_count: int,
+                     price: str | None, *reasons: str) -> None:
+        """Require one billed price whose absence is explained by exactly these reasons."""
+        self.assertEqual(self.prices(value), [
+            {"basis": "billed", "unit": "USD", "known_amount": known_amount,
+             "accepted_count": accepted_count, "price": price, "reasons": list(reasons)}])
+
+
+class DecisionTests(QualityCase):
+    def test_claimed_acceptance_without_independent_decision_counts_nothing(self) -> None:
+        cases = {"no decision": [], "self review": [quality("one", 1, reviewer="worker-a")]}
+        for name, revisions in cases.items():
+            with self.subTest(name=name):
+                value = quality_envelope({"one": "9"}, *revisions)
+                self.assert_results(self.resolve(value), unresolved=("one",))
+                self.assert_price(value, "9", 0, None, "decision_absent", "no_accepted_results")
+
+    def test_missing_mandatory_approval_prevents_acceptance(self) -> None:
+        obligations = ("technical", "approval")
+        value = quality_envelope({"one": "9"}, quality("one", 1), obligations=obligations)
+        self.assert_results(self.resolve(value), unresolved=("one",))
+        self.assert_price(value, "9", 0, None, "decision_absent", "no_accepted_results")
+        value["quality_revisions"].append(quality("one", 1, obligation="approval"))
+        self.assert_results(self.resolve(value), accepted=("one",))
+        self.assert_price(value, "9", 1, "9")
+
+    def test_later_withdrawal_removes_acceptance_only_from_the_later_view(self) -> None:
+        for decision in ("revoked", "reopened", "defect"):
+            with self.subTest(decision=decision):
+                accepted = quality_envelope({"one": "9"}, quality("one", 1))
+                accepted["responses"] *= 2
+                earlier = self.resolve(accepted)
+                self.assert_results(earlier, accepted=("one",))
+                history = copy.deepcopy(accepted)
+                history["quality_revisions"].append(
+                    quality("one", 2, decision, observed_at="2026-01-04T00:00:00Z"))
+                self.assertEqual(self.resolve(history), earlier)
+                later = dict(history, cutoff="2026-01-05T00:00:00Z")
+                self.assert_results(self.resolve(later), reopened=("one",))
+                self.assertEqual(self.reconcile(later), self.reconcile(accepted))
+                self.assert_price(later, "9", 0, None, "no_accepted_results", "result_reopened")
+
+    def test_result_keeps_one_identity_across_closure_generations(self) -> None:
+        first = quality_envelope({"one": "9"}, quality("one", 1))
+        for revoked in ("b" * 40, "c" * 40):
+            with self.subTest(revoked=revoked[0]):
+                second = dict(copy.deepcopy(first), generation=2, delivery_revision="c" * 40)
+                second["quality_revisions"].append(quality("one", 2, "revoked", revision=revoked))
+                self.assert_results(self.resolve(first), accepted=("one",))
+                self.assert_results(self.resolve(second), reopened=("one",))
+                second["quality_revisions"].append(quality("one", 3, revision="c" * 40))
+                self.assert_results(self.resolve(second), accepted=("one",))
+
+    def test_pending_dispute_of_an_earlier_generation_still_blocks_acceptance(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1, revision="c" * 40),
+                                 quality("one", 2, "disputed"))
+        value.update(generation=2, delivery_revision="c" * 40)
+        self.assert_results(self.resolve(value), unresolved=("one",))
+        self.assert_price(value, "9", 0, None, "decision_disputed", "no_accepted_results")
+
+    def test_replayed_older_acceptance_cannot_restore_a_reopened_result(self) -> None:
+        older = quality("two", 1)
+        records = [quality("one", 1), older, quality("two", 2, "reopened"), copy.deepcopy(older),
+                   dict(older, observed_at="2026-01-02T00:00:00Z")]
+        for order in itertools.permutations(records):
+            value = quality_envelope({"one": "10", "two": "20"}, *order)
+            self.assert_results(self.resolve(value), accepted=("one",), reopened=("two",))
+        self.assert_price(value, "30", 1, None, "result_reopened")
+
+    def test_decision_for_another_object_or_contract_does_not_apply(self) -> None:
+        for change in ({"revision": "c" * 40}, {"contract": "contract-b"}):
+            for decision in ("accepted", "rejected"):
+                with self.subTest(change=change, decision=decision):
+                    other = quality("one", 2, decision, **change)
+                    self.assert_results(self.resolve(quality_envelope({"one": "9"}, other)),
+                                        unresolved=("one",))
+                    value = quality_envelope({"one": "9"}, quality("one", 1), other)
+                    self.assert_results(self.resolve(value), accepted=("one",))
+
+    def test_assignment_without_a_frozen_contract_is_never_accepted(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1))
+        del value["assignments"][0]["contract"]
+        self.assert_results(self.resolve(value), unresolved=("one",))
+
+    def test_only_decisions_observed_by_the_cutoff_apply(self) -> None:
+        for observed_at, applies in (("2026-01-03T00:00:00Z", True),
+                                     ("2026-01-03T00:00:00.000Z", True),
+                                     ("2026-01-03T00:00:00.0000001Z", False)):
+            with self.subTest(observed_at=observed_at):
+                value = quality_envelope({"one": "9"}, quality("one", 1, observed_at=observed_at))
+                results = {"accepted" if applies else "unresolved": ("one",)}
+                self.assert_results(self.resolve(value), **results)
+
+    def test_different_decisions_with_the_latest_sequence_block_acceptance(self) -> None:
+        for other in (quality("one", 2, "rejected"), quality("one", 2, reviewer="reviewer-b")):
+            with self.subTest(other=other):
+                value = quality_envelope({"one": "9"}, quality("one", 2), other)
+                view = self.resolve(value)
+                self.assert_results(view, unresolved=("one",))
+                self.assertCountEqual(view["decisions"][0]["revisions"],
+                                      [quality("one", 2), other])
+                self.assert_price(value, "9", 0, None, "decision_conflict", "no_accepted_results")
+                value["quality_revisions"].append(quality("one", 3))
+                self.assert_results(self.resolve(value), accepted=("one",))
+
+    def test_repeated_or_unverified_equal_sequence_is_no_conflict(self) -> None:
+        for other in (quality("one", 1), quality("one", 1, "rejected", reviewer="worker-a")):
+            with self.subTest(other=other):
+                value = quality_envelope({"one": "9"}, quality("one", 1), other)
+                self.assert_results(self.resolve(value), accepted=("one",))
+
+    def test_view_exposes_the_deciding_revision_of_every_obligation(self) -> None:
+        names = ("accepted", "disputed", "rejected", "reopened", "absent")
+        approvals = [quality(name, 1, obligation="approval") for name in names]
+        deciding = {name: quality(name, 2, name) for name in names[:-1]}
+        value = quality_envelope({name: "1" for name in names}, *approvals, *deciding.values(),
+                                 quality("accepted", 1, "rejected"),
+                                 obligations=("technical", "approval"))
+        original = copy.deepcopy(value)
+        view = self.resolve(value)
+        self.assertEqual(value, original)
+        self.assert_results(view, accepted=("accepted",), rejected=("rejected",),
+                            reopened=("reopened",), unresolved=("absent", "disputed"))
+        reasons = {"absent": "decision_absent", "disputed": "decision_disputed",
+                   "reopened": "result_reopened"}
+        states = {"absent": "unresolved", "disputed": "unresolved"}
+        wanted = []
+        for name in sorted(names):
+            wanted += [{"result_id": name, "obligation_id": "approval", "state": "accepted",
+                        "reason": None, "revisions": [quality(name, 1, obligation="approval")]},
+                       {"result_id": name, "obligation_id": "technical",
+                        "state": states.get(name, name), "reason": reasons.get(name),
+                        "revisions": [deciding[name]] if name in deciding else []}]
+        self.assertEqual(view["decisions"], wanted)
+        self.assertEqual(json.loads(json.dumps(view, allow_nan=False)), view)
+        for field in ("assignments", "quality_revisions"):
+            value[field].reverse()
+        for assignment in value["assignments"]:
+            assignment["required_obligation_ids"].reverse()
+        self.assertEqual(json.dumps(self.resolve(value)), json.dumps(view))
+
+    def test_rejection_is_final_only_when_every_obligation_is_resolved(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1, "rejected"),
+                                 obligations=("technical", "approval"))
+        self.assert_results(self.resolve(value), unresolved=("one",))
+        value["quality_revisions"].append(quality("one", 1, obligation="approval"))
+        self.assert_results(self.resolve(value), rejected=("one",))
+
+    def test_empty_delivery_has_no_results_and_no_prices(self) -> None:
+        value = quality_envelope({})
+        self.assert_results(self.resolve(value))
+        self.assertEqual(self.prices(value), [])
+
+
+class DecisionVerifierTests(QualityCase):
+    def test_failed_verification_never_falls_back_to_an_older_acceptance(self) -> None:
+        def unavailable(revision: Json) -> bool:
+            if revision["decision"] == "reopened":
+                raise TimeoutError("evidence unavailable")
+            return True
+
+        value = quality_envelope({"one": "9"}, quality("one", 1), quality("one", 2, "reopened"))
+        self.assert_results(self.resolve(value), reopened=("one",))
+        with self.assertRaises(TimeoutError):
+            self.resolve(value, unavailable)
+
+    def test_verifier_must_be_callable_and_return_a_boolean(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1))
+        self.assert_results(self.resolve(value), accepted=("one",))
+        for verify in (None, True, lambda revision: None, lambda revision: 1,
+                       lambda revision: "accepted"):
+            with self.subTest(verify=verify), self.assertRaises(ValueError):
+                self.resolve(value, verify)
+
+    def test_verifier_cannot_change_the_recorded_decision(self) -> None:
+        def rewrite(revision: Json) -> bool:
+            revision["decision"] = "accepted"
+            return True
+
+        value = quality_envelope({"one": "9"}, quality("one", 1, "rejected"))
+        original = copy.deepcopy(value)
+        self.assert_results(self.resolve(value, rewrite), rejected=("one",))
+        self.assertEqual(value, original)
+
+
+class PriceTests(QualityCase):
+    def test_price_includes_the_cost_of_stopped_work(self) -> None:
+        for status in ("stopped", "failed", "cancelled"):
+            with self.subTest(status=status):
+                value = quality_envelope({"done": "6", "halted": "5"}, quality("done", 1),
+                                         quality("halted", 1, "rejected"))
+                value["observed_attempts"][1]["status"] = known(status)
+                self.assert_results(self.resolve(value), accepted=("done",), rejected=("halted",))
+                self.assert_price(value, "11", 1, "11")
+
+    def test_second_decision_controls_the_price_of_the_same_spend(self) -> None:
+        cases: list[tuple[list[Json], int, str | None, list[str]]] = [
+            ([], 1, None, ["decision_absent"]),
+            ([quality("two", 1, "disputed")], 1, None, ["decision_disputed"]),
+            ([quality("two", 1, "rejected")], 1, "30", []),
+            ([quality("two", 1)], 2, "15", [])]
+        for decision, count, price, reasons in cases:
+            with self.subTest(price=price, reasons=reasons):
+                value = quality_envelope({"one": "10", "two": "20"}, quality("one", 1), *decision)
+                self.assert_price(value, "30", count, price, *reasons)
+
+    def test_complete_delivery_without_accepted_results_has_no_price(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1, "rejected"))
+        self.assert_price(value, "9", 0, None, "no_accepted_results")
+
+    def test_price_divides_reconciled_totals_without_recounting_responses(self) -> None:
+        value = family_envelope(coordinator_response=True)
+        value["assignments"][0]["contract"] = "contract-a"
+        value["quality_revisions"] = [quality("result-1", 1)]
+        self.assert_price(value, "10", 1, "10")
+        decisions, view = self.resolve(value), self.reconcile(value)
+        view["totals"][0]["amount"] = "12"
+        self.assertEqual(self.call("price_results", view, decisions)[0]["price"], "12")
+
+    def test_incomplete_costs_withhold_the_price_and_keep_the_known_amount(self) -> None:
+        priced = response("r-one", "a-one", cost("9"))
+        cases: dict[str, tuple[str, list[Json]]] = {
+            "missing attempt": ("expected_attempts", [expected("lost", result_id="one")]),
+            "unexpected attempt": ("observed_attempts", [observed("extra", result_id="one")]),
+            "conflict": ("responses", [response("r-2", "a-one", cost("1")),
+                                       response("r-2", "a-one", cost("2"))]),
+            "missing amount": ("responses", [response("r-2", "a-one", cost(
+                None, reason="price-unavailable"))])}
+        for name, (field, records) in cases.items():
+            with self.subTest(name=name):
+                value = quality_envelope({"one": "9"}, quality("one", 1))
+                self.assertEqual(value["responses"], [priced])
+                value[field] += records
+                self.assert_price(value, "9", 1, None, "incomplete_costs")
+        with self.subTest(name="attempt without expense"):
+            value = quality_envelope({"one": "9"}, quality("one", 1))
+            value["expected_attempts"].append(expected("idle", result_id="one"))
+            value["observed_attempts"].append(observed("idle", result_id="one"))
+            self.assert_price(value, "9", 1, None, "incomplete_costs")
+
+    def test_each_price_basis_is_judged_by_its_own_amounts(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1))
+        value["responses"] = [
+            response("r-1", "a-one", cost("2"), cost("1", basis="estimate")),
+            response("r-2", "a-one", cost("3"),
+                     cost(None, basis="tariff", reason="price-unavailable"))]
+        gap = {"unit": "USD", "accepted_count": 1, "price": None, "reasons": ["incomplete_costs"]}
+        self.assertEqual(self.prices(value), [
+            {"basis": "billed", "unit": "USD", "known_amount": "5", "accepted_count": 1,
+             "price": "5", "reasons": []},
+            {"basis": "estimate", "known_amount": "1", **gap},
+            {"basis": "tariff", "known_amount": None, **gap}])
+
+    def test_price_is_exact_for_any_amount(self) -> None:
+        long_amount = "1" + "0" * 5000
+        cases = [(("0.1", "0.2"), "0.15"), (("5", "0"), "2.5"), (("0", "0"), "0"),
+                 ((long_amount, long_amount), long_amount)]
+        for (first, second), price in cases:
+            with self.subTest(length=len(first)):
+                value = quality_envelope({"one": first, "two": second},
+                                         quality("one", 1), quality("two", 1))
+                self.assertTrue(self.prices(value)[0]["price"] == price, "inexact price")
+        value = quality_envelope({name: "0" for name in ("one", "two", "three")},
+                                 *(quality(name, 1) for name in ("one", "two", "three")))
+        value["responses"][0]["costs"] = [cost("10")]
+        self.assert_price(value, "10", 3, "10/3")
+
+
+class QualityValidationTests(QualityCase):
+    def test_malformed_quality_revision_is_rejected(self) -> None:
+        base = quality_envelope({"one": "9"}, quality("one", 1))
+        self.assert_results(self.resolve(base), accepted=("one",))
+        self.assertEqual(self.call("validate_delivery", copy.deepcopy(base)), base)
+        cases = [(field, item) for field in ("reviewer", "authority", "contract", "result_id",
+                                             "obligation_id", "decision")
+                 for item in ("", " ", 1, None)]
+        cases += [("sequence", item) for item in (0, -1, True, "1", None)]
+        cases += [("delivery_revision", item) for item in ("a" * 7, "g" * 40, None)]
+        cases += [("evidence_digest", item) for item in ("d" * 63, "D" * 64, "", None)]
+        cases += [("observed_at", item) for item in ("2026-01-01", "2026-01-01T00:00:00+01:00",
+                                                     None)]
+        cases += [("decision", "approved"), ("result_id", "absent"), ("obligation_id", "absent"),
+                  ("unlisted", 1)]
+        for field, item in cases:
+            with self.subTest(field=field, item=item):
+                changed = copy.deepcopy(base)
+                changed["quality_revisions"][0][field] = item
+                self.assert_rejected(changed)
+                with self.assertRaises(ValueError):
+                    self.resolve(changed)
+        for field in quality("one", 1):
+            with self.subTest(absent=field):
+                changed = copy.deepcopy(base)
+                del changed["quality_revisions"][0][field]
+                self.assert_rejected(changed)
+        for item in (None, {}, [None], [{}]):
+            with self.subTest(quality_revisions=item):
+                self.assert_rejected(dict(base, quality_revisions=item))
+        for item in ("", " ", 1, None):
+            with self.subTest(contract=item):
+                changed = copy.deepcopy(base)
+                changed["assignments"][0]["contract"] = item
+                self.assert_rejected(changed)
+
+    def test_envelope_without_quality_evidence_leaves_results_unresolved(self) -> None:
+        self.assert_results(self.resolve(family_envelope()), unresolved=("result-1",))
+
+
 class SuiteRegistrationTests(unittest.TestCase):
     def test_suite_is_registered_once_as_an_isolated_unit(self) -> None:
         source = "scripts/check-delivery-cost.py"
