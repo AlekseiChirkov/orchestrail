@@ -21,10 +21,11 @@ branch_model: per-composite
 - Does the adapter precede proven producer gaps → it has no caller and stays disabled, so no producer field is added in this increment. (source: specification Scope and Continuous improvement boundary)
 - Where do delivery reports live → outside the log store. Ordinary retrospective reports stay in the store root. (source: specification Contracts, `workflows/retro.md`)
 - May pinned digests change → yes, for the edited files only and through the reviewed amendment procedure. (source: ADR-0029, `tests/fixtures/validator-runtime/README.md`)
+- Where is the pre-existing validator inventory failure repaired → in this branch, as a separate reviewed commit limited to the stale entries and dependent digests. (source: user)
 - flow: full — gate: 1<fail> 2<fail> 3<fail> 4<pass>
 
 ## Open Questions (batch)
-- Where is the pre-existing validator inventory failure repaired? It predates this task (`b79d163f`), blocks every subtask validation, and Off-limits allows refreshes only for files changed here. Options: (1) separate bugfix from `main`, integrated by the owner before this branch is updated; (2) owner amends Off-limits for one reviewed refresh commit in this stack; (3) hold validation. Arbiter recommends 1.
+None
 
 ## Decomposition
 - decomposition: complete
@@ -74,7 +75,7 @@ Winner: V1. Anti-overengineering check: no plugin interface, configuration layer
 - No second log reader or additional adapter access to the log store.
 - No live collection activation, provider call or network access.
 - No archive repair, new shared store or change to pricing arithmetic.
-- No change to the frozen validator baseline, check identities or unrelated inventory entries. Reviewed digest refreshes for files changed here are allowed.
+- No change to the frozen validator baseline, check identities or unrelated inventory entries. Reviewed digest refreshes for files changed here are allowed. One exception, approved by the owner on 2026-12-29: refresh the stale entries of `scripts/check-codegraph-navigation.py` and their dependent digests in a separate, independently reviewed commit.
 - No change to existing usage record bytes.
 - No edit of installed copies and no deployment.
 
@@ -128,7 +129,7 @@ T-01 | Expense reconciliation | atomic-tests: green | atomic-execution: complete
   notes: tdd: 5 tests added after RED and observed failing before the module existed — 41 tests pass
   notes: scope extended by the orchestrator: scripts/check-run-tests.py pins the ordered unit list and scripts/README.md indexes the scripts, so both belong to the suite registration
   notes: architecture change recorded in knowledge-deltas.json
-  notes: full validator at 74906eef — 1009 pass, 1 pre-existing inventory failure, 2 private-pattern skips; no file of this task appears in the mismatch; independent validation waits for the open question
+  notes: full validator at 74906eef — 1009 pass, 1 pre-existing inventory failure, 2 private-pattern skips; no file of this task appears in the mismatch; independent validation waits for the approved inventory refresh
   branch: feat/delivery-expense-reconciliation
   base_branch: main
   base_commit: 4f9a67a6f3b79649bd081f433273cf237749a003
