@@ -505,6 +505,46 @@ class AttemptCoverageTests(DeliveryCase):
         self.assertEqual(violations, [])
         self.assertEqual(comparable, 3)
 
+    def test_assignment_without_any_attempt_is_a_named_gap(self) -> None:
+        value = single_envelope()
+        self.assertIs(self.reconcile(value)["comparable"], True)
+        value["assignments"] += [{"result_id": name, "required_obligation_ids": ["technical"]}
+                                 for name in ("result-3", "result-2")]
+        view = self.reconcile(value)
+        self.assertEqual(view.get("unattempted_result_ids"), ["result-2", "result-3"])
+        self.assertEqual(view["missing_attempt_ids"], [])
+        self.assert_totals(view, ("billed", "USD", "2"))
+        self.assertIs(view["comparable"], False)
+
+    def test_assignment_with_any_listed_attempt_is_not_unattempted(self) -> None:
+        planned, seen = expected("b", result_id="result-2"), observed("b", result_id="result-2")
+        cases = {"expected and observed": ([planned], [seen], True),
+                 "only expected": ([planned], [], False), "only observed": ([], [seen], False)}
+        for name, (more_expected, more_observed, comparable) in cases.items():
+            with self.subTest(name=name):
+                value = envelope([expected("a"), *more_expected], [observed("a"), *more_observed],
+                                 [response("r-1", "a", cost("2"))])
+                value["responses"].append(response("r-2", "b", cost("3")))
+                value["assignments"] = [
+                    {"result_id": item, "required_obligation_ids": ["technical"]}
+                    for item in ("result-1", "result-2")]
+                view = self.reconcile(value)
+                self.assertEqual(view.get("unattempted_result_ids"), [])
+                self.assertIs(view["comparable"], comparable)
+
+    def test_inclusive_subtotal_without_an_amount_prices_no_attempt(self) -> None:
+        links = [("parent", None), ("child", "parent")]
+        for costs in ([], [cost(None, reason="price-unavailable")]):
+            with self.subTest(costs=costs):
+                claim = dict(subtotal("s-1", "parent", "0", ["r-1"]), costs=costs)
+                view = self.reconcile(envelope(
+                    [expected(name, parent=parent) for name, parent in links],
+                    [observed(name, parent=parent) for name, parent in links],
+                    [response("r-1", "child", cost("2"))], subtotals=[claim]))
+                self.assertEqual(view["unpriced_attempt_ids"], ["parent"])
+                self.assert_totals(view, ("billed", "USD", "2"))
+                self.assertIs(view["comparable"], False)
+
     def test_empty_inventory_never_allows_comparison(self) -> None:
         view = self.reconcile(envelope([], []))
         self.assertEqual(view["totals"], [])
@@ -962,6 +1002,49 @@ class PriceTests(QualityCase):
             value["expected_attempts"].append(expected("idle", result_id="one"))
             value["observed_attempts"].append(observed("idle", result_id="one"))
             self.assert_price(value, "9", 1, None, "incomplete_costs")
+
+    def test_assignment_of_unknown_cost_withholds_the_price(self) -> None:
+        def unattempted(value: Json) -> None:
+            value["expected_attempts"].pop()
+            value["observed_attempts"].pop()
+
+        def unexpected(value: Json) -> None:
+            value["expected_attempts"].pop()
+
+        def without_amount(value: Json) -> None:
+            for field in ("expected_attempts", "observed_attempts"):
+                value[field][0]["parent_attempt_id"] = "a-two"
+            value["subtotals"] = [dict(subtotal("s-1", "a-two", "0", ["r-one"]), costs=[])]
+
+        for change in (unattempted, unexpected, without_amount):
+            for decision, count in (("accepted", 2), ("rejected", 1)):
+                with self.subTest(change=change.__name__, decision=decision):
+                    value = quality_envelope({"one": "9", "two": "0"}, quality("one", 1),
+                                             quality("two", 1, decision))
+                    value["responses"].pop()
+                    change(value)
+                    self.assert_price(value, "9", count, None, "incomplete_costs")
+
+    def test_basis_known_only_from_conflicting_claims_has_no_price(self) -> None:
+        value = quality_envelope({"one": "9"}, quality("one", 1))
+        value["responses"] = []
+        self.assertEqual(self.prices(value), [])
+        gap = {"unit": "USD", "accepted_count": 1, "price": None, "reasons": ["incomplete_costs"]}
+        claims = [response("r-2", "a-one", cost(amount, basis="estimate")) for amount in "12"]
+        cases: dict[str, tuple[dict[str, list[Json]], list[Json]]] = {
+            "responses": ({"responses": claims},
+                          [{"basis": "estimate", "known_amount": None, **gap}]),
+            "other basis counted": (
+                {"responses": [response("r-1", "a-one", cost("9")), *claims]},
+                [{"basis": "billed", "known_amount": "9", **gap},
+                 {"basis": "estimate", "known_amount": None, **gap}]),
+            "subtotal": ({"subtotals": [subtotal("s-1", "a-one", "5", None)]},
+                         [{"basis": "billed", "known_amount": None, **gap}]),
+            "shared expense": ({"shared_expenses": [shared("x-1", "6", **{"a-one": "0.5"})]},
+                               [{"basis": "billed", "known_amount": None, **gap}])}
+        for name, (records, rows) in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.prices(dict(value, **records)), rows)
 
     def test_each_price_basis_is_judged_by_its_own_amounts(self) -> None:
         value = quality_envelope({"one": "9"}, quality("one", 1))
