@@ -1,0 +1,39 @@
+.ai/tasks/todo/050-delivery-cost-report/T-01-expense-reconciliation/description.md
+  s_63be9490b4856b::t_4b7ea9542d91f9 1-43
+.ai/tasks/todo/050-delivery-cost-report/T-02-acceptance-pricing/description.md
+  s_63be9490b4856b::t_730d7f81b52e7b 1-47
+.ai/tasks/todo/050-delivery-cost-report/T-03-coverage-valuation/description.md
+  s_63be9490b4856b::t_0394ecb97663e4 1-43
+.ai/tasks/todo/050-delivery-cost-report/T-04-phase-signals/description.md
+  s_63be9490b4856b::t_18ece9fe02630d 1-38
+.ai/tasks/todo/050-delivery-cost-report/T-05-guarded-publication/description.md
+  s_63be9490b4856b::t_54d96952efc2e6 1-47
+.ai/tasks/todo/050-delivery-cost-report/T-06-retrospective-integration/description.md
+  s_63be9490b4856b::t_97fabedbd12c99 1-42
+.ai/tasks/todo/050-delivery-cost-report/knowledge-deltas.json
+  s_63be9490b4856b::t_30641c2f8385ba 1-17
+.ai/tasks/todo/050-delivery-cost-report/parallel-plan.json
+  s_63be9490b4856b::t_5c1f94f17fb0bf 1-329
+.ai/tasks/todo/050-delivery-cost-report/plan.md
+  s_63be9490b4856b::t_d1dfdc3816c509 1-73
+.ai/tasks/todo/050-delivery-cost-report/state-archive.md
+  s_63be9490b4856b::t_e34222ce8452a7 1-44
+.ai/tasks/todo/050-delivery-cost-report/state.md
+  s_63be9490b4856b::t_eb14ac83e53cb1 1-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b004bf8c5ca6700d2e99ad9725d159acbe20a787",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
