@@ -2560,6 +2560,18 @@ class NonstartContradictionTests(ReportCase):
                 self.assert_refuted(value, started=("idle", "one", "two") if result_id == "idle"
                                     else ("one", "two"))
 
+    def test_trace_below_unobserved_attempts_of_other_results_refutes_the_proof(self) -> None:
+        for between in (("two",), ("two", "one")):
+            with self.subTest(between=between):
+                value = self.idle_envelope("rejected")
+                parent = "a-idle"
+                for level, result_id in enumerate(between, 1):
+                    self.add_descendant(value, f"d-{level}", parent, result_id=result_id,
+                                        started=False)
+                    parent = f"d-{level}"
+                self.add_descendant(value, "last", parent, result_id="one", started=True)
+                self.assert_refuted(value)
+
     def test_expense_or_wait_of_a_descendant_refutes_the_proof_of_no_work(self) -> None:
         def add_response(value: Json) -> None:
             value["responses"].append(response("r-late", "d-2", cost("0")))
