@@ -3,7 +3,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------| --- |
 | T-01 | Expense reconciliation | validate the delivery envelope → key and collapse responses → exclude subtotals and share expenses → report gaps → register the suite | — | reviewed | @session-default |
-| T-02 | Acceptance decisions and price | validate quality revisions → select the latest verified decision → keep results across generations → price accepted results | T-01 | not-started | @session-default |
+| T-02 | Acceptance decisions and price | validate quality revisions → select the latest verified decision → keep results across generations → price accepted results | T-01 | reviewed | @session-default |
 | T-03 | Coverage and valuation report | build population sets → expose evidence flags → separate valuation bases and waits → assemble the report | T-02 | not-started | @session-default |
 | T-04 | Assignment and phase signals | add typed assignment and signal records → enforce consent and capacity → derive gaps → project spend | T-03 | not-started | @session-default |
 | T-05 | Guarded selection and publication | reject filters first → verify binding and signed authority → select exact runs → publish linked revisions | T-04 | not-started | @session-default |

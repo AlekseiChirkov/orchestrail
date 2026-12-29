@@ -22,7 +22,7 @@
       "source_step": "discovery-design"
     },
     {
-      "after": "| `scripts/retro_delivery.py` | Pure transform for one delivery envelope. It validates the frozen inventory, counts each response, aggregate and shared expense once per price basis, and returns attempt gaps, quarantined claims and comparability. It reads no file and grants no authority. `scripts/check-delivery-cost.py` is its standalone suite. |",
+      "after": "| `scripts/retro_delivery.py` | Pure transform for one delivery envelope. It validates the frozen inventory, counts each response, aggregate and shared expense once per price basis, and returns attempt gaps, quarantined claims and comparability. It settles each required obligation by the highest verified quality revision at the cutoff and prices accepted results per basis, or returns null with reasons. It reads no file and grants no authority. The caller supplies the verifier that alone judges independence. `scripts/check-delivery-cost.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_delivery.py`",
         "section": "### Layer 5 — scripts"
