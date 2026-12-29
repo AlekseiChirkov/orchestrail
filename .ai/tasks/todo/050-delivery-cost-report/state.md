@@ -117,10 +117,10 @@ Winner: V1. Anti-overengineering check: no plugin interface, configuration layer
 
 ## Subtask Progress
 
-T-01 | Expense reconciliation | atomic-tests: green | atomic-execution: complete | atomic-validation: not-started
-  last_action: pae-finalize done — strict delivery envelope validation and expense reconciliation with gaps and quarantined claims
+T-01 | Expense reconciliation | atomic-tests: green | atomic-execution: complete | atomic-validation: failed
+  last_action: verification check NEEDS WORK
   target_files: scripts/retro_delivery.py, scripts/check-delivery-cost.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md
-  blocker: none
+  blocker: needs-work: a counted expense without a known amount in a basis in use is hidden by a priced sibling and comparable stays true
   notes: context-packet: implementer none — unavailable
          tdd: unit, contract — 36 tests, AC coverage 6/6
          tdd: red digest — AC-03 → test_inclusive_subtotal_and_duplicate_add_nothing_to_known_total, test_separate_coordinator_response_raises_known_total, test_repeated_inclusive_subtotals_add_nothing; AC-04 → test_different_amounts_for_one_response_are_both_quarantined, test_subtotal_without_breakdown_is_quarantined_with_its_possible_items, test_one_response_claimed_by_unrelated_attempts_is_quarantined, test_partially_overlapping_subtotal_is_quarantined, test_subtotal_that_differs_from_its_items_is_quarantined, test_aggregates_sharing_a_response_are_both_quarantined, test_lone_aggregate_counts_once_only_with_verified_disjoint_scope; AC-12 → test_unobserved_expected_attempt_is_missing_and_known_cost_remains, test_unexpected_attempt_is_reported_and_keeps_its_cost, test_attempt_without_a_known_amount_is_unpriced; AC-10 → test_resumed_work_lists_every_unobserved_earlier_attempt; AC-18 → test_unsuccessful_attempts_each_contribute_their_expense_once; interface:expense-view → test_view_exposes_disjoint_references_that_explain_the_totals, test_permuted_input_gives_an_identical_view, test_price_bases_and_units_keep_separate_totals, SharedExpenseTests (3), test_changed_frozen_attempt_link_is_a_conflict_that_keeps_its_cost, test_same_response_id_in_other_provider_scope_is_a_distinct_expense; edge → DeliveryValidationTests (10), test_decimal_amounts_of_any_length_are_added_exactly, test_empty_inventory_never_allows_comparison; registration → test_suite_is_registered_once_as_an_isolated_unit
@@ -129,11 +129,16 @@ T-01 | Expense reconciliation | atomic-tests: green | atomic-execution: complete
   notes: tdd: 5 tests added after RED and observed failing before the module existed — 41 tests pass
   notes: scope extended by the orchestrator: scripts/check-run-tests.py pins the ordered unit list and scripts/README.md indexes the scripts, so both belong to the suite registration
   notes: architecture change recorded in knowledge-deltas.json
-  notes: full validator at 74906eef — 1009 pass, 1 pre-existing inventory failure, 2 private-pattern skips; no file of this task appears in the mismatch; independent validation waits for the approved inventory refresh
+  notes: full validator at 74906eef — 1009 pass, 1 pre-existing inventory failure, 2 private-pattern skips; no file of this task appears in the mismatch; owner-approved refresh b5d420d0 is outside this subtask's criteria and passed a separate independent review (DONE, no findings)
+  notes: context-packet: validator none — unavailable
+  notes: full validator at b5d420d0 — 1010 pass, 0 fail, 2 private-pattern skips
+  notes: verification check: all six Acceptance Criteria pass on their stated scenarios; not met: Step 6 (disable comparison on any gap)
+  notes: F1 important — scripts/retro_delivery.py _unpriced_attempts merges known price bases per attempt, so a counted response or shared expense without an amount in a basis in use is hidden by a priced sibling; the attempt is absent from unpriced_attempt_ids and comparable is true
+  notes: verification: review T-01 check none — unavailable
   branch: feat/delivery-expense-reconciliation
   base_branch: main
   base_commit: 4f9a67a6f3b79649bd081f433273cf237749a003
-  commits: ae595f03ed5f6f1003f830341920fbd18387ebdf test: count delivery expenses once and expose gaps and conflicts, 74906eef3280bc2d8ab222a33bdf83fb9d2e9400 feat: reconcile delivery expenses against the frozen attempt inventory
+  commits: ae595f03ed5f6f1003f830341920fbd18387ebdf test: count delivery expenses once and expose gaps and conflicts, 74906eef3280bc2d8ab222a33bdf83fb9d2e9400 feat: reconcile delivery expenses against the frozen attempt inventory, b5d420d0de4c8852c511ac09a56638042a709426 fix: refresh the validator inventory for the navigation suite
   pr: none
 
 T-02 | Acceptance decisions and price | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -172,6 +177,7 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 ## Effort Decisions
 - task.arbiter.1 | claude | arbiter/context | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-01.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-01.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 09d9d84d82914a60ad9610e5ea175afa
