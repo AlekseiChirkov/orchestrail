@@ -1,27 +1,30 @@
-"""Reconcile the expenses of one delivery and price its accepted results.
+"""Reconcile the expenses of one delivery, price its accepted results and report coverage.
 
 The transform is pure. It reads no file and grants no authority: the caller
 supplies one delivery envelope whose origin it has already verified. Claims
 that contradict each other leave the known totals and stay in the conflict list
 with their amounts, so no observed expense disappears silently.
 
-Independence of a quality decision is judged only by the verifier that the caller
-supplies. This module knows no worker identities and cannot detect a self review.
+Independence of a quality decision or a coverage claim is judged only by the verifier
+that the caller supplies. This module knows no worker identities and cannot detect a
+self review. Completeness that nobody proved is reported as unknown.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 import re
 import sys
-from typing import Any
+from typing import Any, NamedTuple
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import usage_telemetry_contract as contract
+import usage_telemetry_duration as duration
 import usage_telemetry_outcomes as outcomes
 
 Json = dict[str, Any]
@@ -46,6 +49,71 @@ _DECISION_STATES = {"accepted": ("accepted", None), "rejected": ("rejected", Non
                     "revoked": ("reopened", "result_reopened"),
                     "defect": ("reopened", "result_reopened"),
                     "disputed": ("unresolved", "decision_disputed")}
+_DECISION_REASONS = {
+    "accepted": frozenset({None}), "rejected": frozenset({None}),
+    "reopened": frozenset({"result_reopened"}),
+    "unresolved": frozenset({"decision_absent", "decision_conflict", "decision_disputed"})}
+_COVERAGE_INPUTS = {"lint_snapshot", "waits", "inapplicable_flags", "coverage_evidence"}
+_CLAIM_FIELDS = {"subject", "state", "reason", "authority", "evidence_digest", "observed_at"}
+_WAIT_FIELDS = {"wait_id", "attempt_id", "clock", "start_ms", "end_ms"}
+_PLAN_FIELDS = ("arm", "phase", "class", "model")
+_INTERRUPTED = frozenset({"owner_interrupted", "quota_stopped", "stopped"})
+
+# Closed lists of the report. Every derived reason has one fixed state in its flag.
+# A claim flag also shows the measurement reasons of verified claims that are not complete.
+_SEVERITY = {"complete": 0, "unknown": 1, "incomplete": 2}
+_WORK_GAPS = {"assignment_unattempted": "incomplete", "attempt_missing": "incomplete"}
+_FLAG_REASONS: dict[str, dict[str, str]] = {
+    "inventory": {**_WORK_GAPS, "assignment_unlisted": "incomplete",
+                  "attempt_conflict": "incomplete", "attempt_unexpected": "incomplete",
+                  "nonstart_contradicted": "incomplete", "attempt_status_unknown": "unknown",
+                  "inventory_unproven": "unknown", "no_assignments": "unknown"},
+    "usage": {**_WORK_GAPS, "expense_conflict": "incomplete", "usage_count_unknown": "incomplete",
+              "usage_not_itemized": "incomplete", "shared_expense_only": "unknown",
+              "usage_unproven": "unknown", "no_assignments": "unknown"},
+    "attribution": {**_WORK_GAPS, "attempt_conflict": "incomplete",
+                    "expense_conflict": "incomplete", "aggregate_only": "unknown",
+                    "expense_absent": "unknown", "no_assignments": "unknown"},
+    "decisions": {"decision_absent": "incomplete", "decision_conflict": "incomplete",
+                  "decision_disputed": "incomplete", "result_reopened": "incomplete",
+                  "no_assignments": "unknown"},
+    "exposure": {**_WORK_GAPS, "model_deviation": "incomplete", "model_unknown": "unknown",
+                 "exposure_unproven": "unknown", "no_assignments": "unknown"},
+    "follow_up": {"follow_up_unproven": "unknown", "no_assignments": "unknown"}}
+_VALUATION_REASONS = {**_WORK_GAPS, "expense_conflict": "incomplete",
+                      "price_missing": "incomplete"}
+_CLAIM_FLAGS = ("inventory", "usage", "exposure", "follow_up")
+_OPTIONAL_FLAGS = frozenset({"exposure", "follow_up"})
+# Only the inputs show these gaps. All others follow from the other parts of the report.
+_INPUT_GAPS = ("attempt_missing", "attempt_status_unknown", "observation_after_cutoff",
+               "lint_unstable", "lint_unknown", "nonstart_contradicted")
+_REPORT_GAPS = ("no_assignments", "assignment_unattempted", "assignment_unlisted",
+                "attempt_unexpected", "expense_conflict", "price_missing", "no_price_basis",
+                "decision_unresolved", "coverage_incomplete", "coverage_unknown")
+# These input gaps leave open whether every expense up to the cutoff is known.
+_PRICE_GAPS = frozenset(_INPUT_GAPS) - {"attempt_missing"}
+# These gaps withhold every price even where the valuation of a basis is complete.
+_COST_GAPS = frozenset({"attempt_unexpected", "expense_conflict"})
+_WAIT_REASONS = frozenset({"waits_not_recorded", "clock_unknown", "clock_mismatch",
+                           "wait_conflict"})
+_CONFLICT_KINDS = frozenset({
+    "attempt_identity", "expense_identity", "expense_shares", "response_identity",
+    "subtotal_breakdown_unknown", "subtotal_identity", "subtotal_mismatch", "subtotal_overlap",
+    "subtotal_scope"})
+_LINK = ("attempt_id", "result_id", "parent_attempt_id")
+_CLAIM_REFERENCES = {"response": _RESPONSE_KEY, "subtotal": ("subtotal_id",),
+                     "shared_expense": ("expense_id",), "expected_attempt": _LINK,
+                     "observed_attempt": _LINK}
+_MEMBER_SETS = ("assigned", "started", "observed", "quality_resolved", "accepted", "cancelled",
+                "interrupted", "reopened", "nonstart")
+_ATTEMPT_SETS = ("expected_attempt_ids", "observed_attempt_ids", "missing_attempt_ids",
+                 "unexpected_attempt_ids", "unpriced_attempt_ids", "unattempted_result_ids")
+_KEY_FIELDS = ("project_id", "task_id", "generation", "source_revision", "delivery_revision",
+               "cutoff")
+_REPORT_FIELDS = {"schema_version", "kind", *_KEY_FIELDS, "input_digest", "status", "comparable",
+                  "gaps", "populations", "groups", "model_deviations", "coverage", "attempts",
+                  "totals", "prices", "conflicts", "excluded_subtotal_ids", "resources",
+                  "wait_union_ms", "decisions"}
 
 
 # Envelope validation
@@ -107,10 +175,13 @@ def _validate_response_key(value: Json) -> None:
 
 def _validate_assignments(assignments: Any) -> set[str]:
     for assignment in _records(assignments):
-        contract._fields(assignment, {"result_id", "required_obligation_ids"}, {"contract"})
+        contract._fields(assignment, {"result_id", "required_obligation_ids"},
+                         {"contract", "planned"})
         contract._identifier(assignment["result_id"])
         if "contract" in assignment:
             contract._identifier(assignment["contract"])
+        if "planned" in assignment:
+            _validate_plan(assignment["planned"])
         obligations = _records(assignment["required_obligation_ids"])
         if not obligations:
             raise ValueError("an assignment requires an obligation")
@@ -118,6 +189,13 @@ def _validate_assignments(assignments: Any) -> set[str]:
             contract._identifier(obligation)
         _unique(obligations, "repeated obligation")
     return _unique((item["result_id"] for item in assignments), "repeated assignment")
+
+
+def _validate_plan(plan: Any) -> None:
+    contract._fields(plan, set(_PLAN_FIELDS))
+    for value in plan.values():
+        if _is_known_observation(value):
+            contract._identifier(value["value"])
 
 
 def _validate_attempt_link(attempt: Json) -> None:
@@ -240,10 +318,50 @@ def _validate_quality(revisions: Any, assignments: list[Json]) -> None:
         contract._timestamp(revision["observed_at"])
 
 
+def _validate_waits(waits: Any, attempt_ids: set[str]) -> None:
+    for item in _records(waits):
+        contract._fields(item, _WAIT_FIELDS)
+        contract._identifier(item["wait_id"])
+        _require_listed(item["attempt_id"], attempt_ids)
+        if _is_known_observation(item["clock"]):
+            contract._identifier(item["clock"]["value"])
+        if contract.validate_counter(item["start_ms"]) > contract.validate_counter(item["end_ms"]):
+            raise ValueError("a wait must not end before it starts")
+
+
+def _validate_claims(claims: Any, results: set[str]) -> None:
+    """Validate coverage claims. A claim without a result ID covers the whole delivery."""
+    for claim in _records(claims):
+        contract._fields(claim, _CLAIM_FIELDS, {"result_id"})
+        contract._choice(claim["subject"], frozenset({*_CLAIM_FLAGS, "no_work"}))
+        contract._choice(claim["state"], frozenset(_SEVERITY))
+        if claim["state"] != "complete":
+            contract._choice(claim["reason"], contract.MEASUREMENT_REASONS)
+        elif claim["reason"] is not None:
+            raise ValueError("a complete claim forbids a reason")
+        contract._identifier(claim["authority"])
+        contract._hash(claim["evidence_digest"])
+        contract._timestamp(claim["observed_at"])
+        if "result_id" in claim or claim["subject"] == "no_work":
+            contract._identifier(claim.get("result_id"))
+            if claim["result_id"] not in results:
+                raise ValueError("coverage claim refers to an unlisted assignment")
+
+
+def _validate_coverage_inputs(envelope: Json, results: set[str], attempt_ids: set[str]) -> None:
+    if "lint_snapshot" in envelope and _is_known_observation(envelope["lint_snapshot"]):
+        contract._choice(envelope["lint_snapshot"]["value"], frozenset({"stable", "unstable"}))
+    _validate_waits(envelope.get("waits", []), attempt_ids)
+    for flag in _records(envelope.get("inapplicable_flags", [])):
+        contract._choice(flag, _OPTIONAL_FLAGS)
+    _unique(envelope.get("inapplicable_flags", []), "repeated flag")
+    _validate_claims(envelope.get("coverage_evidence", []), results)
+
+
 def validate_delivery(envelope: Any) -> Json:
     """Return a valid delivery envelope unchanged or raise ValueError."""
     contract._bounded_tree(envelope)
-    contract._fields(envelope, _ENVELOPE_FIELDS, {"quality_revisions"})
+    contract._fields(envelope, _ENVELOPE_FIELDS, {"quality_revisions", *_COVERAGE_INPUTS})
     contract._version(envelope["schema_version"])
     contract._choice(envelope["kind"], frozenset({"delivery"}))
     contract._identifier(envelope["project_id"])
@@ -258,6 +376,7 @@ def validate_delivery(envelope: Any) -> Json:
                                      results)
     _validate_expenses(envelope, attempt_ids)
     _validate_quality(envelope.get("quality_revisions", []), envelope["assignments"])
+    _validate_coverage_inputs(envelope, results, attempt_ids)
     return envelope
 
 
@@ -523,10 +642,10 @@ def _applies(revision: Json, envelope: Json, contracts: dict[str, str | None]) -
                  or revision["delivery_revision"] == envelope["delivery_revision"]))
 
 
-def _is_verified(revision: Json, verify_decision: Callable[[Json], bool]) -> bool:
-    verified = verify_decision(dict(revision))
+def _is_verified(record: Json, verify: Callable[[Json], bool]) -> bool:
+    verified = verify(dict(record))
     if not isinstance(verified, bool):
-        raise ValueError("a decision verifier must return a boolean")
+        raise ValueError("a verifier must return a boolean")
     return verified
 
 
@@ -615,3 +734,897 @@ def price_results(expenses: Json, decisions: Json) -> list[Json]:
             "price": None if reasons else outcomes._ratio_text(_amount(amount), accepted_count),
             "reasons": sorted(reasons)})
     return prices
+
+
+# Coverage of the frozen inventory
+
+class _Finding(NamedTuple):
+    """States, reasons and evidence digests found for one flag. An empty one is complete."""
+    states: frozenset[str] = frozenset()
+    reasons: frozenset[str] = frozenset()
+    evidence: frozenset[str] = frozenset()
+
+
+_Claims = dict[tuple[str, str | None], list[Json]]
+
+
+class _Facts(NamedTuple):
+    """Everything that the parts of one report are derived from."""
+    envelope: Json
+    expenses: Json
+    decisions: Json
+    claims: _Claims
+    assigned: list[str]
+    attempts: dict[str, set[str]]
+    active_attempts: set[str]
+    nonstarts: set[str]
+    refuted_nonstarts: set[str]
+    deviations: list[Json]
+
+
+def _verified_claims(envelope: Json, verify_evidence: Callable[[Json], bool] | None) -> _Claims:
+    """Group the claims observed by the cutoff that the caller's verifier confirms.
+
+    The key is the subject and the result ID, or None for a claim about the whole delivery.
+    """
+    claims: _Claims = {}
+    if verify_evidence is None:
+        return claims
+    if not callable(verify_evidence):
+        raise ValueError("an evidence verifier must be callable")
+    distinct = {contract.canonical_bytes(item): item
+                for item in envelope.get("coverage_evidence", [])}
+    cutoff = contract._instant(envelope["cutoff"])
+    for _, claim in sorted(distinct.items()):
+        if (contract._instant(claim["observed_at"]) <= cutoff
+                and _is_verified(claim, verify_evidence)):
+            claims.setdefault((claim["subject"], claim.get("result_id")), []).append(claim)
+    return claims
+
+
+def _expense_records(envelope: Json) -> list[tuple[str, list[str]]]:
+    """List the kind and the attempts of every recorded expense, disputed ones included."""
+    return [*(("response", [item["attempt_id"]]) for item in envelope["responses"]),
+            *(("subtotal", [item["attempt_id"]]) for item in envelope["subtotals"]),
+            *(("shared_expense", _covered_attempts(item)) for item in envelope["shared_expenses"])]
+
+
+def _plan(assignment: Json) -> Json:
+    missing = {"value": None, "reason": "plan_not_recorded"}
+    plan = assignment.get("planned", {})
+    return {field: _observation(plan.get(field, missing)) for field in _PLAN_FIELDS}
+
+
+def _observation(value: Json) -> Json:
+    return {"value": value["value"], "reason": value["reason"]}
+
+
+def _model_deviations(envelope: Json) -> list[Json]:
+    """List attempts whose actual model is unknown or differs from the known planned one."""
+    plans = {item["result_id"]: _plan(item)["model"]["value"] for item in envelope["assignments"]}
+    rows = [{"attempt_id": item["attempt_id"], "result_id": item["result_id"],
+             "planned": plans[item["result_id"]], "actual": _observation(item["model"])}
+            for item in envelope["observed_attempts"] if plans.get(item["result_id"]) is not None
+            and item["model"]["value"] != plans[item["result_id"]]]
+    return sorted(rows, key=lambda item: item["attempt_id"])
+
+
+def _collect_facts(envelope: Json, decisions: Json, claims: _Claims) -> _Facts:
+    attempts: dict[str, set[str]] = {item["result_id"]: set() for item in envelope["assignments"]}
+    assigned = sorted(attempts)
+    for item in envelope["expected_attempts"] + envelope["observed_attempts"]:
+        attempts.setdefault(item["result_id"], set()).add(item["attempt_id"])
+    active = {item["attempt_id"] for item in envelope["observed_attempts"]}
+    active.update(identifier for _, identifiers in _expense_records(envelope)
+                  for identifier in identifiers)
+    proven = {result_id for result_id in assigned if (found := claims.get(("no_work", result_id)))
+              and all(claim["state"] == "complete" for claim in found)}
+    refuted = {result_id for result_id in proven if attempts[result_id] & active}
+    return _Facts(envelope, reconcile_expenses(envelope), decisions, claims, assigned, attempts,
+                  active, proven - refuted, refuted, _model_deviations(envelope))
+
+
+def _unexplained_missing(facts: _Facts) -> list[str]:
+    explained = {identifier for result_id in facts.nonstarts
+                 for identifier in facts.attempts[result_id]}
+    return [item for item in facts.expenses["missing_attempt_ids"] if item not in explained]
+
+
+def _single_claim_responses(envelope: Json) -> tuple[list[Json], int]:
+    """Return every undisputed response once and the number of disputed response IDs."""
+    groups = _distinct_claims(envelope["responses"], _RESPONSE_KEY).values()
+    single = [claims[0] for claims in groups if len(claims) == 1]
+    return single, len(groups) - len(single)
+
+
+def _resource_names(envelope: Json) -> set[str]:
+    return {name for item in envelope["responses"] for name in item["usage"]}
+
+
+def _is_measured(response: Json, name: str) -> bool:
+    return name in response["usage"] and response["usage"][name]["value"] is not None
+
+
+def _attempt_marks(facts: _Facts) -> Iterable[tuple[str, str, Iterable[str]]]:
+    """Yield a flag and a reason with the attempts that they concern."""
+    view, envelope = facts.expenses, facts.envelope
+    for flag in ("inventory", "usage", "attribution", "exposure"):
+        yield flag, "attempt_missing", _unexplained_missing(facts)
+    yield "inventory", "attempt_unexpected", view["unexpected_attempt_ids"]
+    yield "inventory", "attempt_status_unknown", _open_attempts(envelope)
+    for conflict in view["conflicts"]:
+        reason, flags = (("attempt_conflict", ("inventory", "attribution"))
+                         if conflict["kind"] == "attempt_identity"
+                         else ("expense_conflict", ("usage", "attribution")))
+        for flag in flags:
+            yield flag, reason, _conflict_attempts(conflict)
+    names = _resource_names(envelope)
+    for item in envelope["responses"]:
+        if not item["usage"] or not all(_is_measured(item, name) for name in names):
+            yield "usage", "usage_count_unknown", [item["attempt_id"]]
+    for item in view["expense_references"]:
+        if item["kind"] == "aggregate":
+            yield "usage", "usage_not_itemized", item["attempt_ids"]
+            yield "attribution", "aggregate_only", item["attempt_ids"]
+    kinds: dict[str, set[str]] = defaultdict(set)
+    for kind, identifiers in _expense_records(envelope):
+        for identifier in identifiers:
+            kinds[identifier].add(kind)
+    observed = view["observed_attempt_ids"]
+    yield "usage", "shared_expense_only", [
+        item for item in observed if kinds[item] == {"shared_expense"}]
+    yield "attribution", "expense_absent", [item for item in observed if not kinds[item]]
+
+
+def _open_attempts(envelope: Json) -> list[str]:
+    return sorted(item["attempt_id"] for item in envelope["observed_attempts"]
+                  if item["status"]["value"] is None)
+
+
+def _claim_attempts(claim: Json) -> list[str]:
+    record = claim["record"]
+    return _covered_attempts(record) if claim["kind"] == "shared_expense" else [
+        record["attempt_id"]]
+
+
+def _conflict_attempts(conflict: Json) -> list[str]:
+    return [item for claim in conflict["claims"] for item in _claim_attempts(claim)]
+
+
+def _finding(table: dict[str, str], reasons: Iterable[str]) -> _Finding:
+    found = frozenset(reasons)
+    return _Finding(frozenset(table[reason] for reason in found), found)
+
+
+def _merged(findings: Iterable[_Finding]) -> _Finding:
+    items = list(findings)
+    return _Finding(*(frozenset().union(*(item[index] for item in items)) for index in range(3)))
+
+
+def _claim_finding(claims: _Claims, subject: str, result_id: str | None) -> _Finding:
+    """Combine the claims for one assignment, or only delivery-wide ones without an ID."""
+    applicable = [item for key in {None, result_id} for item in claims.get((subject, key), [])]
+    if not applicable:
+        return _finding(_FLAG_REASONS[subject], [f"{subject}_unproven"])
+    return _Finding(frozenset(item["state"] for item in applicable),
+                    frozenset(item["reason"] for item in applicable) - {None},
+                    frozenset(item["evidence_digest"] for item in applicable))
+
+
+def _result_reasons(facts: _Facts) -> dict[tuple[str, str], set[str]]:
+    """Collect the derived reasons of every flag, keyed by result ID and flag."""
+    marks: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for flag, reason, identifiers in _attempt_marks(facts):
+        for identifier in identifiers:
+            marks[identifier, flag].add(reason)
+    reasons: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for result_id, identifiers in facts.attempts.items():
+        for flag in _FLAG_REASONS:
+            reasons[result_id, flag].update(*(marks[item, flag] for item in identifiers))
+    for result_id in set(facts.expenses["unattempted_result_ids"]) - facts.nonstarts:
+        for flag in ("inventory", "usage", "attribution", "exposure"):
+            reasons[result_id, flag].add("assignment_unattempted")
+    for result_id in facts.refuted_nonstarts:
+        reasons[result_id, "inventory"].add("nonstart_contradicted")
+    for item in facts.deviations:
+        reasons[item["result_id"], "exposure"].add(
+            "model_unknown" if item["actual"]["value"] is None else "model_deviation")
+    return reasons
+
+
+def _result_findings(facts: _Facts) -> dict[str, dict[str, _Finding]]:
+    """Judge every flag for each result, unlisted ones included."""
+    reasons = _result_reasons(facts)
+    evidence: dict[str, set[str]] = defaultdict(set)
+    for item in facts.decisions["decisions"]:
+        reasons[item["result_id"], "decisions"].update({item["reason"]} - {None})
+        evidence[item["result_id"]].update(_decision_evidence(item))
+    findings: dict[str, dict[str, _Finding]] = {}
+    for result_id in facts.attempts:
+        flags = {}
+        for flag, table in _FLAG_REASONS.items():
+            found = reasons[result_id, flag]
+            claimed = _Finding(evidence=frozenset(evidence[result_id] if flag == "decisions"
+                                                  else ()))
+            if flag in _CLAIM_FLAGS:
+                claimed = _claim_finding(facts.claims, flag, result_id)
+                if claimed.states == {"complete"}:
+                    # A verified claim settles whether such an attempt had own responses.
+                    found = found - {"shared_expense_only"}
+            flags[flag] = _merged([_finding(table, found), claimed])
+        findings[result_id] = flags
+    return findings
+
+
+def _decision_evidence(decision: Json) -> list[str]:
+    return sorted({item["evidence_digest"] for item in decision["revisions"]})
+
+
+def _delivery_findings(facts: _Facts, findings: dict[str, dict[str, _Finding]]
+                       ) -> dict[str, _Finding]:
+    """Combine all results. Only a delivery-wide claim proves the assignment list itself."""
+    combined = {}
+    for flag, table in _FLAG_REASONS.items():
+        parts = [flags[flag] for flags in findings.values()]
+        if flag == "inventory" or (flag in _CLAIM_FLAGS and not findings):
+            parts.append(_claim_finding(facts.claims, flag, None))
+        if flag == "inventory" and len(findings) > len(facts.assigned):
+            parts.append(_finding(table, ["assignment_unlisted"]))
+        if not facts.assigned:
+            parts.append(_finding(table, ["no_assignments"]))
+        combined[flag] = _merged(parts)
+    return combined
+
+
+def _valuation_findings(facts: _Facts, bases: list[Basis]) -> dict[str, dict[Basis, _Finding]]:
+    """Judge for each result and price basis whether every expense has an amount."""
+    view = facts.expenses
+    shared: dict[str, set[str]] = defaultdict(set)
+    for identifier in _unexplained_missing(facts):
+        shared[identifier].add("attempt_missing")
+    for conflict in view["conflicts"]:
+        if conflict["kind"] != "attempt_identity":
+            for identifier in _conflict_attempts(conflict):
+                shared[identifier].add("expense_conflict")
+    itemized = {item for reference in view["expense_references"]
+                for item in reference["attempt_ids"]}
+    for identifier in set(view["unpriced_attempt_ids"]) - itemized:
+        shared[identifier].add("price_missing")
+    unpriced: dict[Basis, set[str]] = {
+        basis: {item for reference in view["expense_references"]
+                if basis not in _known_bases(reference["costs"])
+                for item in reference["attempt_ids"]} for basis in bases}
+    unattempted = set(view["unattempted_result_ids"]) - facts.nonstarts
+    findings: dict[str, dict[Basis, _Finding]] = {}
+    for result_id, identifiers in facts.attempts.items():
+        common = set().union(*(shared[item] for item in identifiers))
+        common |= {"assignment_unattempted"} if result_id in unattempted else set()
+        findings[result_id] = {
+            basis: _finding(_VALUATION_REASONS, common | (
+                {"price_missing"} if identifiers & unpriced[basis] else set()))
+            for basis in bases}
+    return findings
+
+
+def _state(finding: _Finding) -> str:
+    return max(finding.states, key=_SEVERITY.__getitem__, default="complete")
+
+
+def _coverage_entry(facts: _Facts, flags: dict[str, _Finding],
+                    valuation: dict[Basis, _Finding]) -> Json:
+    inapplicable = facts.envelope.get("inapplicable_flags", [])
+    return {"flags": {flag: {"state": _state(item), "applicable": flag not in inapplicable,
+                             "reasons": sorted(item.reasons), "evidence": sorted(item.evidence)}
+                      for flag, item in flags.items()},
+            "valuation": [{"basis": basis, "unit": unit, "state": _state(item),
+                           "reasons": sorted(item.reasons)}
+                          for (basis, unit), item in valuation.items()]}
+
+
+def _coverage(facts: _Facts, bases: list[Basis]) -> Json:
+    flags, valuation = _result_findings(facts), _valuation_findings(facts, bases)
+    combined = {basis: _merged(item[basis] for item in valuation.values()) for basis in bases}
+    return {"delivery": _coverage_entry(facts, _delivery_findings(facts, flags), combined),
+            "assignments": [{"result_id": item, **_coverage_entry(facts, flags[item],
+                                                                  valuation[item])}
+                            for item in facts.assigned]}
+
+
+# Parts of the report
+
+def _members(identifiers: Iterable[str]) -> Json:
+    found = sorted(identifiers)
+    return {"ids": found, "count": len(found)}
+
+
+def _result_sets(facts: _Facts) -> dict[str, set[str]]:
+    statuses: dict[str, set[str | None]] = defaultdict(set)
+    for item in facts.envelope["observed_attempts"]:
+        statuses[item["result_id"]].add(item["status"]["value"])
+    view = facts.decisions
+    return {"assigned": set(facts.assigned),
+            "started": {item for item in facts.assigned
+                        if facts.attempts[item] & facts.active_attempts},
+            "observed": {item for item in facts.assigned if item in statuses},
+            "quality_resolved": {*view["accepted_result_ids"], *view["rejected_result_ids"]},
+            "accepted": set(view["accepted_result_ids"]),
+            "cancelled": {item for item in facts.assigned
+                          if "cancelled" in statuses.get(item, ())},
+            "interrupted": {item for item in facts.assigned
+                            if _INTERRUPTED & statuses.get(item, set())},
+            "reopened": set(view["reopened_result_ids"]), "nonstart": facts.nonstarts}
+
+
+def _priced_sets(coverage: Json, observed: Iterable[str]) -> list[tuple[Basis, set[str]]]:
+    """List for each price basis the observed results whose expenses all have an amount."""
+    seen = set(observed)
+    return [(_basis(row), {item["result_id"] for item in coverage["assignments"]
+                           if item["valuation"][index]["state"] == "complete"} & seen)
+            for index, row in enumerate(coverage["delivery"]["valuation"])]
+
+
+def _populations(sets: dict[str, set[str]], priced: list[tuple[Basis, set[str]]],
+                 group: set[str]) -> Json:
+    return {**{name: _members(sets[name] & group) for name in _MEMBER_SETS},
+            "priced": [{"basis": basis, "unit": unit, **_members(found & group)}
+                       for (basis, unit), found in priced]}
+
+
+def _groups(facts: _Facts, sets: dict[str, set[str]],
+            priced: list[tuple[Basis, set[str]]]) -> list[Json]:
+    plans: dict[bytes, tuple[Json, set[str]]] = {}
+    for item in facts.envelope["assignments"]:
+        plan = _plan(item)
+        plans.setdefault(contract.canonical_bytes(plan), (plan, set()))[1].add(item["result_id"])
+    return [{"planned": plan, "populations": _populations(sets, priced, group)}
+            for _, (plan, group) in sorted(plans.items(), key=lambda item: item[0])]
+
+
+def _public_conflict(conflict: Json) -> Json:
+    """Show the identity, attempts and amounts of every claim without its other content."""
+    return {"kind": conflict["kind"], "claims": [
+        {"kind": item["kind"],
+         "reference": {field: item["record"][field] for field in _CLAIM_REFERENCES[item["kind"]]
+                       if item["record"][field] is not None},
+         "attempt_ids": _claim_attempts(item),
+         "costs": [{field: cost[field] for field in ("basis", "unit", "value", "reason")}
+                   for cost in item["record"].get("costs", [])]} for item in conflict["claims"]]}
+
+
+def _resources(envelope: Json) -> list[Json]:
+    responses, disputed = _single_claim_responses(envelope)
+    rows = []
+    for name in sorted(_resource_names(envelope)):
+        counts = [item["usage"][name]["value"] for item in responses if _is_measured(item, name)]
+        rows.append({"resource": name, "known_total": sum(counts),
+                     "unmeasured_response_count": len(responses) - len(counts) + disputed})
+    return rows
+
+
+def _wait_union(waits: list[Json] | None) -> Json:
+    """Measure the time covered by waits, only when one known clock measured all of them."""
+    def unknown(reason: str) -> Json:
+        return {"value": None, "reason": reason}
+
+    if waits is None:
+        return unknown("waits_not_recorded")
+    if not waits:
+        return {"value": 0, "reason": None}
+    clocks = {item["clock"]["value"] for item in waits}
+    if None in clocks:
+        return unknown("clock_unknown")
+    if len(clocks) > 1:
+        return unknown("clock_mismatch")
+    # No wait can have this ID, because an identifier contains no space.
+    window = {"id": "all waits", "clock": clocks.pop(),
+              "start_ms": min(item["start_ms"] for item in waits),
+              "end_ms": max(item["end_ms"] for item in waits)}
+    union = duration.analyze_intervals(window, [
+        {**item, "id": item["wait_id"], "parent_id": window["id"], "clock": window["clock"]}
+        for item in waits], complete=True)["coverage_ms"]
+    return unknown("wait_conflict") if union is None else {"value": union, "reason": None}
+
+
+def _sorted_lists(value: Any) -> Any:
+    """Sort every list, because no list of the envelope has a meaningful order."""
+    if isinstance(value, dict):
+        return {key: _sorted_lists(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return sorted(map(_sorted_lists, value), key=contract.canonical_bytes)
+    return value
+
+
+# Rules that the report builder and its validator share
+
+def _input_gaps(facts: _Facts) -> dict[str, list[str] | None]:
+    """Name the gaps that only the inputs show. None means that the gap is absent."""
+    envelope = facts.envelope
+    lint = envelope.get("lint_snapshot", {"value": None})["value"]
+    late = contract._instant(envelope["observation_end"]) > contract._instant(envelope["cutoff"])
+    return {"attempt_missing": _unexplained_missing(facts) or None,
+            "attempt_status_unknown": _open_attempts(envelope) or None,
+            "observation_after_cutoff": [] if late else None,
+            "lint_unstable": [] if lint == "unstable" else None,
+            "lint_unknown": [] if lint is None else None,
+            "nonstart_contradicted": sorted(facts.refuted_nonstarts) or None}
+
+
+def _report_gaps(report: Json) -> dict[str, list[str] | None]:
+    """Name the gaps that the other parts of a report show."""
+    populations, attempts = report["populations"], report["attempts"]
+    delivery = report["coverage"]["delivery"]
+    states = {flag: item["state"] for flag, item in delivery["flags"].items()
+              if item["applicable"]}
+    states["valuation"] = max((item["state"] for item in delivery["valuation"]),
+                              key=_SEVERITY.__getitem__, default="complete")
+    nonstarts = set(populations["nonstart"]["ids"])
+    return {
+        "no_assignments": None if populations["assigned"]["ids"] else [],
+        "assignment_unattempted": [item for item in attempts["unattempted_result_ids"]
+                                   if item not in nonstarts] or None,
+        "assignment_unlisted": attempts["unassigned_result_ids"] or None,
+        "attempt_unexpected": attempts["unexpected_attempt_ids"] or None,
+        "expense_conflict": sorted({item["kind"] for item in report["conflicts"]}) or None,
+        "price_missing": attempts["unpriced_attempt_ids"] or None,
+        "no_price_basis": None if report["prices"] else [],
+        "decision_unresolved": sorted({item["result_id"] for item in report["decisions"]
+                                       if item["reason"] is not None}) or None,
+        **{f"coverage_{state}": sorted(flag for flag, found in states.items()
+                                       if found == state) or None
+           for state in ("incomplete", "unknown")}}
+
+
+def _coverage_price_reasons(gaps: Iterable[str], flags: Json) -> set[str]:
+    """Tell why the known expenses are not proven to be all expenses up to the cutoff."""
+    reasons = set(_PRICE_GAPS.intersection(gaps))
+    for flag in ("inventory", "usage"):
+        if not (contract.MEASUREMENT_REASONS | {f"{flag}_unproven"}).isdisjoint(
+                flags[flag]["reasons"]):
+            reasons.add(f"{flag}_unproven")
+    return reasons
+
+
+def _is_comparable(status: str, prices: list[Json]) -> bool:
+    return (status == "complete" and bool(prices)
+            and all(item["price"] is not None for item in prices))
+
+
+# Report
+
+def _report_prices(facts: _Facts) -> list[Json]:
+    """Price the results with every proven nonstart counted as zero."""
+    view = dict(facts.expenses, missing_attempt_ids=_unexplained_missing(facts),
+                unattempted_result_ids=[item for item in facts.expenses["unattempted_result_ids"]
+                                        if item not in facts.nonstarts])
+    return price_results(view, facts.decisions)
+
+
+def _withhold(row: Json, reasons: set[str]) -> Json:
+    combined = sorted({*row["reasons"], *reasons})
+    return dict(row, price=None if combined else row["price"], reasons=combined)
+
+
+def _describe(facts: _Facts) -> Json:
+    """Build every part of the report that does not depend on its gaps."""
+    envelope, view = facts.envelope, facts.expenses
+    prices = _report_prices(facts)
+    coverage = _coverage(facts, [_basis(item) for item in prices])
+    sets = _result_sets(facts)
+    priced = _priced_sets(coverage, sets["observed"])
+    return {
+        "schema_version": 1, "kind": "delivery_report",
+        **{field: envelope[field] for field in _KEY_FIELDS},
+        "input_digest": contract.content_id(_sorted_lists(envelope)),
+        "populations": _populations(sets, priced, sets["assigned"]),
+        "groups": _groups(facts, sets, priced), "model_deviations": facts.deviations,
+        "coverage": coverage,
+        "attempts": {**{name: view[name] for name in _ATTEMPT_SETS},
+                     "unassigned_result_ids": sorted(facts.attempts.keys() - sets["assigned"])},
+        "totals": view["totals"], "prices": prices,
+        "conflicts": [_public_conflict(item) for item in view["conflicts"]],
+        "excluded_subtotal_ids": view["excluded_subtotal_ids"],
+        "resources": _resources(envelope), "wait_union_ms": _wait_union(envelope.get("waits")),
+        "decisions": [{**{field: item[field] for field in
+                          ("result_id", "obligation_id", "state", "reason")},
+                       "evidence": _decision_evidence(item)}
+                      for item in facts.decisions["decisions"]]}
+
+
+def build_report(envelope: Any, verify_decision: Callable[[Json], bool],
+                 verify_evidence: Callable[[Json], bool] | None = None) -> Json:
+    """Report the coverage, known costs and prices of one delivery.
+
+    The status is complete only without any named gap. A price is given only when its
+    expenses are proven complete. The verifiers alone judge authenticity, authority and
+    independence, and their exceptions propagate. Without an evidence verifier every
+    coverage claim is ignored. The report shows no observation time, reviewer or role.
+    """
+    decisions = resolve_decisions(envelope, verify_decision)
+    facts = _collect_facts(envelope, decisions, _verified_claims(envelope, verify_evidence))
+    report = _describe(facts)
+    gaps = {**_input_gaps(facts), **_report_gaps(report)}
+    report["gaps"] = [{"kind": kind, "ids": list(identifiers)}
+                      for kind, identifiers in sorted(gaps.items()) if identifiers is not None]
+    kinds = [item["kind"] for item in report["gaps"]]
+    reasons = _coverage_price_reasons(kinds, report["coverage"]["delivery"]["flags"])
+    report["prices"] = [_withhold(item, reasons) for item in report["prices"]]
+    report["status"] = "provisional" if kinds else "complete"
+    report["comparable"] = _is_comparable(report["status"], report["prices"])
+    return report
+
+
+# Report validation
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def _validate_ids(value: Any) -> set[str]:
+    for item in _records(value):
+        contract._identifier(item)
+    _require(value == sorted(set(value)), "IDs must be sorted and distinct")
+    return set(value)
+
+
+def _validate_digests(value: Any) -> None:
+    for item in _records(value):
+        contract._hash(item)
+    _require(value == sorted(set(value)), "digests must be sorted and distinct")
+
+
+def _validate_members(value: Json) -> set[str]:
+    found = _validate_ids(value["ids"])
+    _require(contract.validate_counter(value["count"]) == len(found), "wrong number of IDs")
+    return found
+
+
+def _validate_bases(rows: Any, fields: set[str]) -> list[Basis]:
+    for row in _records(rows):
+        contract._fields(row, {"basis", "unit", *fields})
+        contract._identifier(row["basis"])
+        contract._identifier(row["unit"])
+    bases = [_basis(row) for row in rows]
+    _require(bases == sorted(set(bases)), "price bases must be sorted and distinct")
+    return bases
+
+
+def _validate_population(value: Any) -> dict[Any, set[str]]:
+    """Return the validated ID sets by name and, for priced results, by price basis."""
+    contract._fields(value, {*_MEMBER_SETS, "priced"})
+    sets: dict[Any, set[str]] = {}
+    for name in _MEMBER_SETS:
+        contract._fields(value[name], {"ids", "count"})
+        sets[name] = _validate_members(value[name])
+    _validate_bases(value["priced"], {"ids", "count"})
+    sets.update({_basis(row): _validate_members(row) for row in value["priced"]})
+    return sets
+
+
+def _validate_populations(report: Json) -> None:
+    sets = _validate_population(report["populations"])
+    _require(all(found <= sets["assigned"] for found in sets.values())
+             and sets["observed"] <= sets["started"]
+             and sets["cancelled"] | sets["interrupted"] <= sets["observed"]
+             and not sets["nonstart"] & sets["started"], "inconsistent populations")
+    grouped: list[str] = []
+    plans = []
+    for group in _records(report["groups"]):
+        contract._fields(group, {"planned", "populations"})
+        _validate_plan(group["planned"])
+        plans.append(contract.canonical_bytes(group["planned"]))
+        found = _validate_population(group["populations"])
+        _require(found.keys() == sets.keys() and bool(found["assigned"])
+                 and all(found[name] == sets[name] & found["assigned"] for name in sets),
+                 "a group differs from the population")
+        grouped += found["assigned"]
+    _require(plans == sorted(set(plans)) and sorted(grouped) == sorted(sets["assigned"]),
+             "groups must divide the assignments")
+
+
+def _validate_attempts_section(report: Json) -> None:
+    attempts, assigned = report["attempts"], set(report["populations"]["assigned"]["ids"])
+    contract._fields(attempts, {*_ATTEMPT_SETS, "unassigned_result_ids"})
+    sets = {name: _validate_ids(value) for name, value in attempts.items()}
+    planned, seen = sets["expected_attempt_ids"], sets["observed_attempt_ids"]
+    _require(sets["missing_attempt_ids"] == planned - seen
+             and sets["unexpected_attempt_ids"] == seen - planned
+             and sets["unpriced_attempt_ids"] <= seen
+             and sets["unattempted_result_ids"] <= assigned
+             and not sets["unassigned_result_ids"] & assigned, "inconsistent attempts")
+    _validate_deviations(report)
+
+
+def _validate_deviations(report: Json) -> None:
+    models = {result_id: group["planned"]["model"]["value"] for group in report["groups"]
+              for result_id in group["populations"]["assigned"]["ids"]}
+    rows = _records(report["model_deviations"])
+    for row in rows:
+        contract._fields(row, {"attempt_id", "result_id", "planned", "actual"})
+        contract._identifier(row["planned"])
+        if _is_known_observation(row["actual"]):
+            contract._identifier(row["actual"]["value"])
+        contract._identifier(row["result_id"])
+        _require(models.get(row["result_id"]) == row["planned"] != row["actual"]["value"],
+                 "not a model deviation")
+    _require(_validate_ids([row["attempt_id"] for row in rows])
+             <= set(report["attempts"]["observed_attempt_ids"]), "unobserved deviation")
+
+
+def _validate_state(row: Json, table: dict[str, str], other_reasons: frozenset[str]) -> None:
+    """Require the state that the reasons imply. Other reasons allow both weaker states."""
+    reasons = _records(row["reasons"])
+    for reason in reasons:
+        contract._choice(reason, table.keys() | other_reasons)
+    _require(reasons == sorted(set(reasons)), "reasons must be sorted and distinct")
+    fixed = {table[reason] for reason in reasons if reason in table}
+    if not reasons:
+        allowed = {"complete"}
+    elif "incomplete" in fixed:
+        allowed = {"incomplete"}
+    else:
+        # The reason of a claim does not show whether the claim was unknown or incomplete.
+        allowed = {"unknown"} if set(reasons) <= table.keys() else {"unknown", "incomplete"}
+    contract._choice(row["state"], frozenset(allowed))
+
+
+def _validate_entry(entry: Json, bases: list[Basis]) -> None:
+    contract._fields(entry["flags"], set(_FLAG_REASONS))
+    for flag, item in entry["flags"].items():
+        contract._fields(item, {"state", "applicable", "reasons", "evidence"})
+        _validate_state(item, _FLAG_REASONS[flag],
+                        contract.MEASUREMENT_REASONS if flag in _CLAIM_FLAGS else frozenset())
+        _validate_digests(item["evidence"])
+        _require(type(item["applicable"]) is bool
+                 and (item["applicable"] or flag in _OPTIONAL_FLAGS), "flag always applies")
+        _require(item["state"] != "complete" or bool(item["evidence"]) or flag == "attribution",
+                 "a complete flag requires evidence")
+    _require(_validate_bases(entry["valuation"], {"state", "reasons"}) == bases,
+             "a valuation requires every price basis")
+    for item in entry["valuation"]:
+        _validate_state(item, _VALUATION_REASONS, frozenset())
+
+
+def _validate_rollup(total: Json, parts: list[Json], extras: set[str] | None) -> None:
+    """Require that a delivery-wide row hides nothing that its assignments show.
+
+    Expenses of unlisted results may weaken the row further. Then extras is None. Otherwise
+    only the given reasons may add to those of the assignments.
+    """
+    for field in ("reasons", "evidence"):
+        shown = {item for part in parts for item in part.get(field, [])}
+        added = set(total.get(field, [])) - shown
+        _require(shown <= set(total.get(field, [])), "a delivery row hides an assignment")
+        _require(extras is None or added <= extras, "a delivery row shows an unexplained entry")
+        if field == "reasons":
+            worst = max([_SEVERITY[part["state"]] for part in parts]
+                        + [_SEVERITY["unknown"]] * bool(added), default=0)
+            _require(_SEVERITY[total["state"]] == worst
+                     or extras is None and _SEVERITY[total["state"]] > worst,
+                     "a delivery state differs from its assignments")
+
+
+def _validate_coverage(report: Json) -> None:
+    coverage = report["coverage"]
+    contract._fields(coverage, {"delivery", "assignments"})
+    bases = _validate_bases(report["populations"]["priced"], {"ids", "count"})
+    delivery, rows = coverage["delivery"], _records(coverage["assignments"])
+    contract._fields(delivery, {"flags", "valuation"})
+    _validate_entry(delivery, bases)
+    for row in rows:
+        contract._fields(row, {"result_id", "flags", "valuation"})
+        _validate_entry(row, bases)
+    assigned = report["populations"]["assigned"]["ids"]
+    _require([row["result_id"] for row in rows] == assigned, "coverage requires every assignment")
+    is_open = not assigned or bool(report["attempts"]["unassigned_result_ids"])
+    for flag, total in delivery["flags"].items():
+        parts = [row["flags"][flag] for row in rows]
+        _require(all(part["applicable"] == total["applicable"] for part in parts),
+                 "a flag applies to all assignments or to none")
+        extras = {"inventory_unproven"} if flag == "inventory" else set()
+        _validate_rollup(total, parts, None if is_open else extras)
+    for index, total in enumerate(delivery["valuation"]):
+        _validate_rollup(total, [row["valuation"][index] for row in rows],
+                         None if is_open else set())
+    _validate_coverage_links(report)
+
+
+def _validate_coverage_links(report: Json) -> None:
+    """Require that priced results and model deviations match the coverage."""
+    coverage = report["coverage"]
+    priced = _priced_sets(coverage, report["populations"]["observed"]["ids"])
+    _require([(_basis(row), set(row["ids"])) for row in report["populations"]["priced"]]
+             == priced, "priced results differ from their valuation")
+    for reason, is_known in (("model_deviation", True), ("model_unknown", False)):
+        shown = {row["result_id"] for row in coverage["assignments"]
+                 if reason in row["flags"]["exposure"]["reasons"]}
+        _require(shown == {row["result_id"] for row in report["model_deviations"]
+                           if (row["actual"]["value"] is not None) == is_known},
+                 "exposure differs from the model deviations")
+
+
+def _validate_decision(row: Any) -> None:
+    contract._fields(row, {"result_id", "obligation_id", "state", "reason", "evidence"})
+    contract._identifier(row["result_id"])
+    contract._identifier(row["obligation_id"])
+    contract._choice(row["state"], frozenset(_DECISION_REASONS))
+    if row["reason"] is not None:
+        contract._identifier(row["reason"])
+    _require(row["reason"] in _DECISION_REASONS[row["state"]], "reason differs from state")
+    _validate_digests(row["evidence"])
+    _require(bool(row["evidence"]) == (row["reason"] != "decision_absent"),
+             "a decision requires evidence")
+
+
+def _validate_decisions(report: Json) -> None:
+    states: dict[str, set[str]] = defaultdict(set)
+    reasons: dict[str, set[str]] = defaultdict(set)
+    evidence: dict[str, set[str]] = defaultdict(set)
+    for row in _records(report["decisions"]):
+        _validate_decision(row)
+        states[row["result_id"]].add(row["state"])
+        reasons[row["result_id"]].update({row["reason"]} - {None})
+        evidence[row["result_id"]].update(row["evidence"])
+    keys = [_obligation_key(row) for row in report["decisions"]]
+    _require(keys == sorted(set(keys)), "decisions must be sorted and distinct")
+    sets = {name: set(report["populations"][name]["ids"]) for name in _MEMBER_SETS}
+    _require(sets["assigned"] == states.keys()
+             and sets["accepted"] == {item for item in states if states[item] == {"accepted"}}
+             and sets["quality_resolved"] == {item for item in states if not reasons[item]}
+             and sets["reopened"] == {item for item in states if "reopened" in states[item]},
+             "populations differ from the decisions")
+    for row in report["coverage"]["assignments"]:
+        flag = row["flags"]["decisions"]
+        _require(set(flag["reasons"]) == reasons[row["result_id"]]
+                 and set(flag["evidence"]) == evidence[row["result_id"]],
+                 "coverage differs from the decisions")
+
+
+def _validate_conflicts(report: Json) -> None:
+    listed = {*report["attempts"]["expected_attempt_ids"],
+              *report["attempts"]["observed_attempt_ids"]}
+    for conflict in _records(report["conflicts"]):
+        contract._fields(conflict, {"kind", "claims"})
+        contract._choice(conflict["kind"], _CONFLICT_KINDS)
+        _require(bool(_records(conflict["claims"])), "a conflict requires a claim")
+        for claim in conflict["claims"]:
+            contract._fields(claim, {"kind", "reference", "attempt_ids", "costs"})
+            contract._choice(claim["kind"], frozenset(_CLAIM_REFERENCES))
+            fields = set(_CLAIM_REFERENCES[claim["kind"]])
+            contract._fields(claim["reference"], fields - {"parent_attempt_id"},
+                             fields & {"parent_attempt_id"})
+            for identifier in claim["reference"].values():
+                contract._identifier(identifier)
+            attempts = _validate_ids(claim["attempt_ids"])
+            _require(bool(attempts) and attempts <= listed
+                     and claim["reference"].get("attempt_id", claim["attempt_ids"][0]) in attempts
+                     and (claim["kind"] == "shared_expense" or len(attempts) == 1),
+                     "a claim requires its listed attempts")
+            _validate_costs(claim["costs"])
+
+
+def _validate_measures(report: Json) -> None:
+    names = []
+    for row in _records(report["resources"]):
+        contract._fields(row, {"resource", "known_total", "unmeasured_response_count"})
+        contract._identifier(row["resource"])
+        _require(type(row["known_total"]) is int and row["known_total"] >= 0, "invalid total")
+        contract.validate_counter(row["unmeasured_response_count"])
+        names.append(row["resource"])
+    _require(names == sorted(set(names)), "resources must be sorted and distinct")
+    usage = report["coverage"]["delivery"]["flags"]["usage"]["reasons"]
+    _require(not {"usage_count_unknown", "expense_conflict"}.isdisjoint(usage)
+             or not any(row["unmeasured_response_count"] for row in report["resources"]),
+             "an unmeasured response requires a usage gap")
+    if _is_known_observation(report["wait_union_ms"]):
+        value = report["wait_union_ms"]["value"]
+        _require(type(value) is int and value >= 0, "invalid wait union")
+    else:
+        contract._choice(report["wait_union_ms"]["reason"], _WAIT_REASONS)
+
+
+def _validate_gaps(report: Json) -> dict[str, list[str]]:
+    """Require exactly the gaps that the other parts show and valid input gaps."""
+    gaps: dict[str, list[str]] = {}
+    for item in _records(report["gaps"]):
+        contract._fields(item, {"kind", "ids"})
+        contract._choice(item["kind"], frozenset(_INPUT_GAPS + _REPORT_GAPS))
+        _validate_ids(item["ids"])
+        gaps[item["kind"]] = item["ids"]
+    _require([item["kind"] for item in report["gaps"]] == sorted(gaps),
+             "gaps must be sorted and distinct")
+    shown = {kind: found for kind, found in _report_gaps(report).items() if found is not None}
+    _require({kind: found for kind, found in gaps.items() if kind in _REPORT_GAPS} == shown,
+             "gaps differ from the other parts of the report")
+    attempts, nonstarts = report["attempts"], report["populations"]["nonstart"]["ids"]
+    missing = set(attempts["missing_attempt_ids"])
+    assigned = set(report["populations"]["assigned"]["ids"])
+    _require(set(gaps.get("attempt_missing", [])) <= missing
+             and (bool(nonstarts) or set(gaps.get("attempt_missing", [])) == missing)
+             and set(gaps.get("attempt_status_unknown", []))
+             <= set(attempts["observed_attempt_ids"])
+             and set(gaps.get("nonstart_contradicted", [])) <= assigned - set(nonstarts)
+             and not {"lint_unstable", "lint_unknown"} <= gaps.keys(), "invalid input gap")
+    for kind in _INPUT_GAPS:
+        _require(kind not in gaps or bool(gaps[kind]) == (kind in _FLAG_REASONS["inventory"]),
+                 "a gap names IDs exactly when it concerns single records")
+    _validate_gap_reasons(gaps, report["coverage"]["delivery"])
+    return gaps
+
+
+def _validate_gap_reasons(gaps: dict[str, list[str]], delivery: Json) -> None:
+    """Require that every delivery-wide row names each gap that concerns it, and no other."""
+    conflicts = set(gaps.get("expense_conflict", []))
+    present = gaps.keys() - {"expense_conflict"}
+    present |= {"attempt_conflict"} if "attempt_identity" in conflicts else set()
+    present |= {"expense_conflict"} if conflicts - {"attempt_identity"} else set()
+    checked = {*_INPUT_GAPS, *_REPORT_GAPS, "attempt_conflict"} - {"price_missing"}
+    rows = [(_FLAG_REASONS[flag], row) for flag, row in delivery["flags"].items()]
+    rows += [(_VALUATION_REASONS, row) for row in delivery["valuation"]]
+    for table, row in rows:
+        # Amounts are missing for single price bases, so this gap does not concern every row.
+        concerned = present & table.keys() - {"price_missing"}
+        _require(concerned == checked & set(row["reasons"]),
+                 "a gap differs from the coverage")
+
+
+def _validate_prices(report: Json, gaps: dict[str, list[str]]) -> None:
+    _validate_bases(report["totals"], {"amount"})
+    totals = {_basis(row): contract.validate_decimal(row["amount"]) for row in report["totals"]}
+    bases = _validate_bases(report["prices"],
+                            {"known_amount", "accepted_count", "price", "reasons"})
+    delivery = report["coverage"]["delivery"]
+    valuation = {_basis(row): row["state"] for row in delivery["valuation"]}
+    disputed = {_basis(cost) for conflict in report["conflicts"]
+                for claim in conflict["claims"] for cost in claim["costs"]}
+    _require(bases == list(valuation) and totals.keys() | disputed <= valuation.keys(),
+             "every price basis requires a price row")
+    accepted_count = report["populations"]["accepted"]["count"]
+    shared = _coverage_price_reasons(gaps, delivery["flags"])
+    shared |= {row["reason"] for row in report["decisions"]} - {None}
+    shared |= set() if accepted_count else {"no_accepted_results"}
+    if _COST_GAPS & gaps.keys():
+        shared.add("incomplete_costs")
+    for row in report["prices"]:
+        reasons = shared | ({"incomplete_costs"} if valuation[_basis(row)] != "complete"
+                            else set())
+        _require(row["reasons"] == sorted(reasons), "price reasons differ from the gaps")
+        _require(type(row["accepted_count"]) is int and row["accepted_count"] == accepted_count,
+                 "wrong accepted count")
+        amount = totals.get(_basis(row))
+        _require(row["known_amount"] == amount, "a price row differs from the totals")
+        _require(bool(reasons) or amount is not None, "a missing price requires a reason")
+        _require(row["price"] == (None if reasons else outcomes._ratio_text(
+            _amount(amount), accepted_count)), "a price differs from its amount and reasons")
+
+
+def _validate_report_header(report: Any) -> None:
+    contract._bounded_tree(report)
+    contract._fields(report, _REPORT_FIELDS)
+    contract._version(report["schema_version"])
+    contract._choice(report["kind"], frozenset({"delivery_report"}))
+    contract._identifier(report["project_id"])
+    contract._identifier(report["task_id"])
+    _validate_positive(report["generation"])
+    _validate_revision(report["source_revision"])
+    _validate_revision(report["delivery_revision"])
+    contract._timestamp(report["cutoff"])
+    contract._hash(report["input_digest"])
+
+
+def validate_report(report: Any) -> Json:
+    """Return a consistent delivery report unchanged or raise ValueError."""
+    _validate_report_header(report)
+    _validate_populations(report)
+    _validate_attempts_section(report)
+    _validate_conflicts(report)
+    _validate_coverage(report)
+    _validate_decisions(report)
+    _validate_measures(report)
+    _validate_ids(report["excluded_subtotal_ids"])
+    _validate_prices(report, _validate_gaps(report))
+    _require(report["status"] == ("provisional" if report["gaps"] else "complete"),
+             "the status differs from the gaps")
+    _require(report["comparable"] is _is_comparable(report["status"], report["prices"]),
+             "the comparability differs from the status and prices")
+    return report
