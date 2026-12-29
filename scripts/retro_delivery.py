@@ -831,12 +831,15 @@ def _collect_facts(envelope: Json, decisions: Json, claims: _Claims) -> _Facts:
     active = {item["attempt_id"] for item in envelope["observed_attempts"]}
     active.update(identifier for _, identifiers in _expense_records(envelope)
                   for identifier in identifiers)
-    proven = {result_id for result_id in assigned if (found := claims.get(("no_work", result_id)))
-              and all(claim["state"] == "complete" for claim in found)}
+    states = {result_id: {claim["state"] for claim in claims.get(("no_work", result_id), [])}
+              for result_id in assigned}
     accepted = {item["result_id"] for item in decisions["decisions"] if item["state"] == "accepted"}
     waiting = {item["attempt_id"] for item in envelope.get("waits", [])}
     traces = _with_ancestors(envelope, active | waiting)
-    refuted = {item for item in proven if item in accepted or attempts[item] & traces}
+    # One complete claim can be refuted, but only undisputed ones prove a nonstart.
+    refuted = {item for item in assigned if "complete" in states[item]
+               and (item in accepted or attempts[item] & traces)}
+    proven = {item for item in assigned if states[item] == {"complete"}}
     return _Facts(envelope, reconcile_expenses(envelope), decisions, claims, assigned, attempts,
                   active, proven - refuted, refuted, _model_deviations(envelope))
 
