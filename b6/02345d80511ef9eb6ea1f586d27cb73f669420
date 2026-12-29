@@ -1,0 +1,21 @@
+scripts/README.md
+  s_63be9490b4856b::t_c80d002fd17e8b 12
+scripts/retro_delivery.py
+  s_63be9490b4856b::t_c6a5fb18c8b7ea 1,7-9,13,41-48,110,112-113,217-242,246,251,253,260,502-609
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b602345d80511ef9eb6ea1f586d27cb73f669420",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
