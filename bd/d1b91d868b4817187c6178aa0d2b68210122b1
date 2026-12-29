@@ -1,0 +1,29 @@
+.ai/adr/0071-task-050-delivery-report-authority.md
+  s_63be9490b4856b::t_8142b42a4a0b73 1-95
+.ai/tasks/todo/050-delivery-cost-report/T-04-phase-signals/description.md
+  s_63be9490b4856b::t_e42f5fb9e9e279 15,24
+.ai/tasks/todo/050-delivery-cost-report/T-06-retrospective-integration/description.md
+  s_63be9490b4856b::t_5933bdeffc3e79 14-15,21,24
+.ai/tasks/todo/050-delivery-cost-report/knowledge-deltas.json
+  s_63be9490b4856b::t_8c93be9456a9e4 14-22
+.ai/tasks/todo/050-delivery-cost-report/parallel-plan.json
+  s_63be9490b4856b::t_6970c17be9599d 2-3,187,192,204,293-295,303-307,319
+.ai/tasks/todo/050-delivery-cost-report/state.md
+  s_63be9490b4856b::t_9d6564061f3e42 20-23,45,77-78,119-120,124-126,130,147,159,164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bdd1b91d868b4817187c6178aa0d2b68210122b1",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
