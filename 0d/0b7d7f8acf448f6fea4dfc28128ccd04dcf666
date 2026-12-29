@@ -1,0 +1,21 @@
+.ai/tasks/todo/050-delivery-cost-report/plan.md
+  s_63be9490b4856b::t_5a6da22c5ea8c0 5
+.ai/tasks/todo/050-delivery-cost-report/state.md
+  s_63be9490b4856b::t_6f669e0b1e10aa 25-26,122-123,125,140-150,154,187-196,204-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d0b7d7f8acf448f6fea4dfc28128ccd04dcf666",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
