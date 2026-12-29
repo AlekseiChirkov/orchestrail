@@ -458,11 +458,11 @@ def _unpriced_attempts(observed: Iterable[str], references: list[Json],
                        inclusive: list[Json]) -> list[str]:
     """List attempts without expenses or with one that lacks an amount in a basis in use.
 
-    An inclusive subtotal shows that the expenses of its attempt are itemized. It adds
-    nothing to the totals, so its own amounts create no gap.
+    An inclusive subtotal with a known amount shows that the expenses of its attempt are
+    itemized. It adds nothing to the totals, so its own amounts create no gap.
     """
     bases = {_basis(cost) for item in references for cost in item["costs"]}
-    covered = {item["attempt_id"] for item in inclusive}
+    covered = {item["attempt_id"] for item in inclusive if _known_bases(item["costs"])}
     incomplete: set[str] = set()
     for item in references:
         covered.update(item["attempt_ids"])
@@ -485,6 +485,8 @@ def reconcile_expenses(envelope: Any) -> Json:
     missing = sorted(expected.keys() - observed.keys())
     unexpected = sorted(observed.keys() - expected.keys())
     unpriced = _unpriced_attempts(observed, references, inclusive)
+    attempted = {item["result_id"] for item in [*expected.values(), *observed.values()]}
+    unattempted = sorted({item["result_id"] for item in envelope["assignments"]} - attempted)
     totals = _sums(item["costs"] for item in references)
     return {
         "totals": [{"basis": basis, "unit": unit, "amount": outcomes._ratio_text(amount, 1)}
@@ -494,10 +496,12 @@ def reconcile_expenses(envelope: Any) -> Json:
         "missing_attempt_ids": missing,
         "unexpected_attempt_ids": unexpected,
         "unpriced_attempt_ids": unpriced,
+        "unattempted_result_ids": unattempted,
         "conflicts": sorted(conflicts, key=contract.canonical_bytes),
         "excluded_subtotal_ids": sorted(item["subtotal_id"] for item in inclusive),
         "expense_references": sorted(references, key=contract.canonical_bytes),
-        "comparable": bool(expected) and not (missing or unexpected or unpriced or conflicts),
+        "comparable": bool(expected) and not (missing or unexpected or unpriced or unattempted
+                                              or conflicts),
     }
 
 
@@ -581,13 +585,16 @@ def _has_inventory_gap(expenses: Json) -> bool:
     itemized = {identifier for item in expenses["expense_references"]
                 for identifier in item["attempt_ids"]}
     return bool(expenses["missing_attempt_ids"] or expenses["unexpected_attempt_ids"]
-                or expenses["conflicts"] or set(expenses["unpriced_attempt_ids"]) - itemized)
+                or expenses["unattempted_result_ids"] or expenses["conflicts"]
+                or set(expenses["unpriced_attempt_ids"]) - itemized)
 
 
 def price_results(expenses: Json, decisions: Json) -> list[Json]:
     """Divide each reconciled total by the accepted results or say why no price exists."""
     totals = {(item["basis"], item["unit"]): item["amount"] for item in expenses["totals"]}
     cost_lists = [item["costs"] for item in expenses["expense_references"]]
+    conflicting = [claim["record"].get("costs", []) for item in expenses["conflicts"]
+                   for claim in item["claims"]]
     accepted_count = len(decisions["accepted_result_ids"])
     shared_reasons = {item["reason"] for item in decisions["decisions"]} - {None}
     if not accepted_count:
@@ -596,7 +603,8 @@ def price_results(expenses: Json, decisions: Json) -> list[Json]:
         shared_reasons.add("incomplete_costs")
 
     prices = []
-    for basis, unit in sorted({_basis(cost) for costs in cost_lists for cost in costs}):
+    for basis, unit in sorted({_basis(cost) for costs in cost_lists + conflicting
+                               for cost in costs}):
         reasons = set(shared_reasons)
         if any((basis, unit) not in _known_bases(costs) for costs in cost_lists):
             reasons.add("incomplete_costs")
