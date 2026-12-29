@@ -2498,6 +2498,168 @@ class ReportDerivationTests(ReportCase):
                 self.assert_rejected(value)
 
 
+class NonstartContradictionTests(ReportCase):
+    """No proof of no work stands beside an acceptance or any trace of the work itself."""
+
+    def idle_envelope(self, *decisions: str) -> Json:
+        """Add an idle assignment with a listed attempt, one obligation per decision and a proof."""
+        value = covered_envelope()
+        obligations = [f"check-{number}" for number in range(len(decisions))]
+        value["assignments"].append({"result_id": "idle", "contract": "contract-a",
+                                     "required_obligation_ids": obligations,
+                                     "planned": planned()})
+        value["quality_revisions"] += [quality("idle", 1, decision, obligation=obligation)
+                                       for obligation, decision in zip(obligations, decisions)
+                                       if decision != "absent"]
+        value["expected_attempts"].append(expected("a-idle", result_id="idle"))
+        value["coverage_evidence"].append(coverage_claim("no_work", "idle"))
+        return value
+
+    def add_descendant(self, value: Json, attempt_id: str, parent: str, *, result_id: str,
+                       started: bool) -> None:
+        """Add a frozen attempt below another one, observed with an expense or not observed."""
+        value["expected_attempts"].append(expected(attempt_id, parent=parent, result_id=result_id))
+        if started:
+            value["observed_attempts"].append(
+                observed(attempt_id, parent=parent, result_id=result_id))
+            value["responses"].append(response(f"r-{attempt_id}", attempt_id, cost("0")))
+
+    def assert_refuted(self, value: Json, *, started: tuple[str, ...] = ("one", "two")) -> None:
+        report = self.report(value)
+        self.assert_gap(report, "nonstart_contradicted", "idle")
+        self.assertEqual(report["populations"]["nonstart"]["ids"], [])
+        self.assertEqual(report["populations"]["started"]["ids"], list(started))
+        self.assertEqual([item["price"] for item in report["prices"]], [None])
+        self.assertIn("nonstart_contradicted", report["prices"][0]["reasons"])
+
+    def assert_nonstart(self, value: Json, *results: str) -> None:
+        report = self.report(value)
+        self.assert_complete(report)
+        self.assertEqual(report["populations"]["nonstart"]["ids"], list(results))
+        self.assert_billed(report, "11", "11")
+
+    def test_accepted_obligation_refutes_the_proof_of_no_work(self) -> None:
+        for decisions in (("accepted",), ("accepted", "accepted"), ("accepted", "rejected"),
+                          ("rejected", "accepted"), ("accepted", "absent")):
+            for listed in (True, False):
+                with self.subTest(decisions=decisions, listed=listed):
+                    value = self.idle_envelope(*decisions)
+                    if not listed:
+                        value["expected_attempts"].pop()
+                    self.assert_refuted(value)
+
+    def test_observed_descendant_refutes_the_proof_of_no_work(self) -> None:
+        for result_id, depth in itertools.product(("idle", "one"), (1, 2, 3)):
+            with self.subTest(result_id=result_id, depth=depth):
+                value = self.idle_envelope("rejected")
+                parent = "a-idle"
+                for level in range(1, depth + 1):
+                    self.add_descendant(value, f"d-{level}", parent, started=level == depth,
+                                        result_id=result_id if level == depth else "idle")
+                    parent = f"d-{level}"
+                self.assert_refuted(value, started=("idle", "one", "two") if result_id == "idle"
+                                    else ("one", "two"))
+
+    def test_expense_or_wait_of_a_descendant_refutes_the_proof_of_no_work(self) -> None:
+        def add_response(value: Json) -> None:
+            value["responses"].append(response("r-late", "d-2", cost("0")))
+
+        def add_subtotal(value: Json) -> None:
+            value["subtotals"] = [subtotal("s-1", "d-2", "1", ["r-8"])]
+
+        def add_shared_expense(value: Json) -> None:
+            value["shared_expenses"] = [shared("x-1", "1", **{"d-2": "1"})]
+
+        def add_wait(value: Json) -> None:
+            value["waits"] = [dict(wait("w-1", 1, 5), attempt_id="d-2")]
+
+        for change in (add_response, add_subtotal, add_shared_expense, add_wait):
+            with self.subTest(change=change.__name__):
+                value = self.idle_envelope("rejected")
+                self.add_descendant(value, "d-1", "a-idle", result_id="idle", started=False)
+                self.add_descendant(value, "d-2", "d-1", result_id="two", started=False)
+                change(value)
+                self.assert_refuted(value)
+
+    def test_wait_refutes_the_proof_of_no_work_but_starts_no_result(self) -> None:
+        for clock in ("clock-a", None):
+            with self.subTest(clock=clock):
+                value = self.idle_envelope("rejected")
+                value["waits"] = [dict(wait("w-1", 1, 5, clock=clock), attempt_id="a-idle")]
+                self.assert_refuted(value)
+
+    def test_parent_from_either_attempt_list_refutes_the_proof_of_no_work(self) -> None:
+        for name in ("expected_attempts", "observed_attempts"):
+            with self.subTest(parent_known_from=name):
+                value = self.idle_envelope("rejected")
+                value[name][0]["parent_attempt_id"] = "a-idle"
+                self.assert_refuted(value)
+        with self.subTest(parent_known_from="an unexpected attempt"):
+            value = self.idle_envelope("rejected")
+            value["observed_attempts"].append(observed("extra", parent="a-idle", result_id="one"))
+            value["responses"].append(response("r-extra", "extra", cost("0")))
+            self.assert_refuted(value)
+
+    def test_proof_of_no_work_stands_without_any_trace_of_work(self) -> None:
+        def nothing(value: Json) -> None:
+            """Keep the rejected assignment as it is."""
+
+        def unlisted_attempt(value: Json) -> None:
+            value["expected_attempts"].pop()
+
+        def unverified_acceptance(value: Json) -> None:
+            value["quality_revisions"].append(
+                quality("idle", 2, obligation="check-0", reviewer="worker-a"))
+
+        def late_acceptance(value: Json) -> None:
+            value["quality_revisions"].append(
+                quality("idle", 2, obligation="check-0", observed_at="2026-01-03T00:00:01Z"))
+
+        def unstarted_descendants(value: Json) -> None:
+            self.add_descendant(value, "d-1", "a-idle", result_id="idle", started=False)
+            self.add_descendant(value, "d-2", "d-1", result_id="idle", started=False)
+
+        def started_parent(value: Json) -> None:
+            value["expected_attempts"][-1]["parent_attempt_id"] = "a-one"
+            value["waits"] = [wait("w-1", 1, 5)]
+
+        def started_sibling(value: Json) -> None:
+            value["expected_attempts"][-1]["parent_attempt_id"] = "a-one"
+            self.add_descendant(value, "sibling", "a-one", result_id="two", started=True)
+
+        for change in (nothing, unlisted_attempt, unverified_acceptance, late_acceptance,
+                       unstarted_descendants, started_parent, started_sibling):
+            with self.subTest(change=change.__name__):
+                value = self.idle_envelope("rejected", "rejected")
+                change(value)
+                self.assert_nonstart(value, "idle")
+        with self.subTest(change="descendant of another proven nonstart"):
+            value = self.idle_envelope("rejected")
+            value["assignments"].append({"result_id": "later", "contract": "contract-a",
+                                         "required_obligation_ids": ["technical"],
+                                         "planned": planned()})
+            value["quality_revisions"].append(quality("later", 1, "rejected"))
+            value["coverage_evidence"].append(coverage_claim("no_work", "later"))
+            self.add_descendant(value, "d-1", "a-idle", result_id="later", started=False)
+            self.assert_nonstart(value, "idle", "later")
+
+    def test_validator_rejects_a_nonstart_with_an_accepted_decision(self) -> None:
+        rejected = self.report(self.idle_envelope("rejected"))
+        partly = self.report(self.idle_envelope("rejected", "rejected"))
+        accepted = {f"{scope}populations.accepted": members("idle", "one")
+                    for scope in ("", "groups.0.")}
+        cases = (("accepted result", rejected, {
+            **accepted, "decisions.0.state": "accepted", "prices.0.accepted_count": 2,
+            "prices.0.price": "5.5"}),
+                 ("one accepted obligation", partly, {"decisions.0.state": "accepted"}))
+        for name, report, edits in cases:
+            with self.subTest(name=name):
+                self.assertEqual(report["populations"]["nonstart"]["ids"], ["idle"])
+                self.assertEqual(report["decisions"][0]["result_id"], "idle")
+                with self.assertRaises(ValueError):
+                    self.call("validate_report", edited(report, edits))
+
+
 class SuiteRegistrationTests(unittest.TestCase):
     def test_suite_is_registered_once_as_an_isolated_unit(self) -> None:
         source = "scripts/check-delivery-cost.py"
