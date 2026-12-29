@@ -170,6 +170,21 @@ def check_status(status: dict[str, Any], projection: Path, snapshot: scope.Snaps
     require(status["fileCount"] == len(snapshot.paths), "index-unavailable")
 
 
+def verified_lines(lines: list[str], content: str) -> list[str]:
+    source = "\n".join(lines)
+    if content == source:
+        return lines
+    # The pinned CLI keeps the full symbol range but slices long blocks at
+    # 1500 JavaScript UTF-16 code units, possibly splitting a surrogate pair.
+    encoded = source.encode("utf-16-le")
+    limit = 1500 * 2
+    require(len(encoded) > limit)
+    prefix = encoded[:limit].decode("utf-16-le", "surrogatepass")
+    require(content == prefix + "\n... (truncated) ...")
+    # Never publish a partial line or the provider's synthetic marker.
+    return lines[:prefix.count("\n")]
+
+
 class Provider:
     def __init__(self, launcher: Path, snapshot: scope.Snapshot, deadline: float) -> None:
         self.launcher = str(launcher)
@@ -258,8 +273,10 @@ class Provider:
             except UnicodeError:
                 raise ProviderError("provider-error") from None
             require(end <= len(lines))
-            excerpt = lines[start - 1:end]
-            require("\n".join(excerpt) == block["content"])
+            excerpt = verified_lines(lines[start - 1:end], block["content"])
+            if not excerpt:
+                continue
+            end = start + len(excerpt) - 1
             text = "\n".join(f"{number}\t{line}" for number, line in enumerate(excerpt, start))
             matches.append(Match(path=path, start_line=start, end_line=end, text=text))
         return matches

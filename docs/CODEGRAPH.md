@@ -11,6 +11,23 @@ python3 -IB "$helper" explore --root "$root" -- 'Which function calls prepare_re
 
 Use `explore` first for a new relationship question. If evidence is incomplete, report the affected root and missing fact before verifying it directly in source. Use AST-Grep for exact syntax, ripgrep for literal text and a source read for a known location. If setup or exploration fails, report the affected root and reason before continuing with the applicable direct search. Retry an unavailable root on the next eligible turn.
 
+## Troubleshoot navigation
+
+- Check `python3 --version` from the affected worktree. A version manager can
+  select a different interpreter outside the main checkout. Use a trusted
+  Python 3.11 or newer on PATH for both commands.
+- Use the helper's `ensure` result to check readiness. A standalone
+  `codegraph status` can report an uninitialized checkout because the managed
+  index belongs to a private projection. Leave the checkout uninitialized.
+- On `permission-denied`, check the session's write permissions for the private
+  cache and the Git common directory used for the writer lease. A refresh
+  needs both. Use the host's approval mechanism for the scoped helper call
+  when available. Preserve the scope declaration and Git controls.
+- Long symbols can end early in a match. The helper verifies the pinned CLI's
+  exact truncation marker and prefix against the source, then returns only
+  complete lines with their actual line numbers. A mismatch still rejects
+  the response.
+
 ## Verify with pinned release bundles
 
 Use Python 3.11 or newer and ripgrep. Collect evidence into a private directory outside project checkouts. Supply the corresponding official archive on each platform. The collector verifies the archive against the product pin and exercises the same navigation helper using a newly created two-file project and isolated cache. The four supported pairs and their pins are defined by the [release module](../scripts/codegraph_release.py).

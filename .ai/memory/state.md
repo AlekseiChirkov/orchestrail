@@ -31,6 +31,8 @@ Runtime work was closed by owner decision; remaining roadmap scope is not automa
 
 ## Done
 
+- CodeGraph navigation now verifies truncated provider blocks and returns complete source lines. See [troubleshooting](../../docs/CODEGRAPH.md#troubleshoot-navigation).
+
 - [Integrated specification archive](progress.md#2026-12-28--integrated-specification-archive) | recorded: 2026-12-28 | Source integration through `81eb279e`. Eight specifications and one task moved. Deployment and release remain separate.
 
 - [Persisted composite bindings](../specs/completed/037-persisted-composite-bindings.md) | integrated: 2026-12-16 | PR #363 merged at `9695d44d`. Seven targeted regression tests passed on 2026-12-27.
