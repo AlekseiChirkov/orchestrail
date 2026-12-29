@@ -278,6 +278,21 @@ class ConflictTests(DeliveryCase):
                 self.assert_conflict(view, kind, ("subtotal", claim), ("response", clean),
                                      *(("response", record) for record in records))
 
+    def test_subtotal_covering_a_response_outside_its_attempt_is_quarantined(self) -> None:
+        cases = {"unrelated attempt": (None, "a", "b"), "parent attempt": ("a", "a", "b")}
+        for name, (parent, owner, claimant) in cases.items():
+            with self.subTest(name=name):
+                item = response("r-1", owner, cost("2"))
+                claim = subtotal("s-1", claimant, "2", ["r-1"])
+                view = self.reconcile(envelope(
+                    [expected("a"), expected("b", parent=parent)],
+                    [observed("a"), observed("b", parent=parent)],
+                    [item, response("r-2", "a", cost("4"))], subtotals=[claim]))
+                self.assert_totals(view, ("billed", "USD", "4"))
+                self.assertEqual(view["excluded_subtotal_ids"], [])
+                self.assert_conflict(view, "subtotal_scope",
+                                     ("subtotal", claim), ("response", item))
+
     def test_different_claims_for_one_subtotal_are_quarantined(self) -> None:
         first, second = (subtotal("s-1", "a", amount, ["r-8", "r-9"]) for amount in ("5", "6"))
         value = single_envelope()
@@ -426,6 +441,69 @@ class AttemptCoverageTests(DeliveryCase):
                 self.assertEqual(view["unpriced_attempt_ids"], unpriced)
                 self.assertIn({"basis": "billed", "unit": "USD", "amount": "2"}, view["totals"])
                 self.assertIs(view["comparable"], False)
+
+    def test_unpriced_response_is_not_hidden_by_a_priced_sibling(self) -> None:
+        both = (cost("2"), cost("1", basis="estimate"))
+        cases = {"no amount at all": ([cost("2")], []),
+                 "one basis absent": (both, [cost("3")])}
+        for name, (first, second) in cases.items():
+            with self.subTest(name=name):
+                view = self.reconcile(single_envelope(response("r-1", "a", *first),
+                                                      response("r-2", "a", *second)))
+                self.assertEqual(view["unpriced_attempt_ids"], ["a"])
+                self.assertEqual(view["conflicts"], [])
+                self.assertEqual(len(view["expense_references"]), 2)
+                self.assertIs(view["comparable"], False)
+
+    def test_other_counted_expense_without_a_used_basis_is_unpriced(self) -> None:
+        both = (cost("2"), cost("1", basis="estimate"))
+        split = shared("x-1", "6", a="0.5", b="0.5")
+        aggregate = subtotal("s-1", "b", "5", ["r-8", "r-9"])
+        cases = {"shared": ({"shared_expenses": [split]}, ["a", "b"]),
+                 "aggregate": ({"subtotals": [aggregate]}, ["b"])}
+        for name, (expenses, unpriced) in cases.items():
+            with self.subTest(name=name):
+                view = self.reconcile(envelope(
+                    [expected("a"), expected("b")], [observed("a"), observed("b")],
+                    [response("r-1", "a", *both), response("r-2", "b", *both)], **expenses))
+                self.assertEqual(view["unpriced_attempt_ids"], unpriced)
+                self.assertEqual(len(view["expense_references"]), 3)
+                self.assertIs(view["comparable"], False)
+
+    def test_inclusive_subtotal_creates_no_price_gap_of_its_own(self) -> None:
+        estimate = cost("1", basis="estimate")
+        links = [("parent", None), ("child", "parent")]
+        for extra in ([], [cost(None, basis="estimate", reason="price-unavailable")]):
+            with self.subTest(extra=extra):
+                claim = subtotal("s-1", "parent", "2", ["r-1"])
+                claim["costs"] += extra
+                view = self.reconcile(envelope(
+                    [expected(name, parent=parent) for name, parent in links],
+                    [observed(name, parent=parent) for name, parent in links],
+                    [response("r-1", "child", cost("2"), estimate)], subtotals=[claim]))
+                self.assertEqual(view["excluded_subtotal_ids"], ["s-1"])
+                self.assertEqual(view["unpriced_attempt_ids"], [])
+                self.assertIs(view["comparable"], True)
+
+    def test_comparable_view_prices_every_counted_expense_in_every_used_basis(self) -> None:
+        estimate, absent = cost("1", basis="estimate"), cost(None, reason="price-unavailable")
+        options = ([], [cost("2")], [estimate], [cost("2"), estimate], [absent])
+        violations, comparable = [], 0
+        for first, second, third in itertools.product(options, repeat=3):
+            value = envelope([expected("a"), expected("b")], [observed("a"), observed("b")],
+                             [response("r-1", "a", *first), response("r-2", "b", *second)],
+                             subtotals=[dict(subtotal("s-1", "a", "0", ["r-9"]), costs=third)],
+                             shared_expenses=[dict(shared("x-1", "0", a="0.5", b="0.5"),
+                                                   costs=second)])
+            view = self.reconcile(value)
+            priced = [{(item["basis"], item["unit"]) for item in reference["costs"]
+                       if item["value"] is not None} for reference in view["expense_references"]]
+            if view["comparable"]:
+                comparable += 1
+                if not all(priced) or any(bases != priced[0] for bases in priced):
+                    violations.append((first, second, third))
+        self.assertEqual(violations, [])
+        self.assertEqual(comparable, 3)
 
     def test_empty_inventory_never_allows_comparison(self) -> None:
         view = self.reconcile(envelope([], []))
