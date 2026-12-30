@@ -768,3 +768,7 @@ and [contract policy](../principles/coding.md#changing-a-contract).
 - **2026-12-30 — Role and phase obligation coverage.** The `coverage` operation of the instruction meter compares the obligations of each role and phase with current reading receipts and independent evidence, expands them from the actual change and compares two arms against one sealed list. It writes no file and no workflow calls it. Verified with synthetic data on macOS. Five optional findings are deferred. No live use or deployment.
 
 - **2026-12-30 — Specification 051 archived.** Moved the [role and phase obligation coverage](../specs/completed/051-role-obligation-coverage.md) to the completed archive after integration at `79359532` and corrected its references. The five optional findings stay deferred in the task record.
+
+- **2026-12-30 — Targeted context requests.** The instruction meter returns one exact section or captured output range in pages under a grant, and any change of the source ends the continuation. Two commands of the packet helper check a boundary and find repeated optional reads. They write no file and no workflow requires them. Verified with synthetic data on macOS. One optional finding is deferred. No saving was measured. No live use or deployment.
+
+- **2026-12-30 — Specification 052 archived.** Moved the [targeted context requests](../specs/completed/052-targeted-context-requests.md) to the completed archive after integration at `deabc96a` and corrected its references. One optional finding stays deferred in the task record.

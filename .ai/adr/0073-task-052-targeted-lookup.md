@@ -12,7 +12,7 @@ Accepted
 
 - Task: 052-targeted-context-requests
 - Related pull request: none
-- Related files: [specification](../specs/052-targeted-context-requests.md)
+- Related files: [specification](../specs/completed/052-targeted-context-requests.md)
 
 ## Summary
 

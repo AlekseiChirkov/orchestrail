@@ -21,7 +21,7 @@ Retrieve exact additional material on demand while preserving mandatory reading,
 
 Implement bounded section lookup first, then integrate validity checks at issue, role handoff, resume and decision.
 
-Requires the coverage checks in [051](completed/051-role-obligation-coverage.md) and measurement from [050](completed/050-delivery-cost-report.md). Evaluate adoption through [058](058-workflow-economics-pilot.md).
+Requires the coverage checks in [051](051-role-obligation-coverage.md) and measurement from [050](050-delivery-cost-report.md). Evaluate adoption through [058](../058-workflow-economics-pilot.md).
 
 Delivery order — Resolve authorized ranges, add continuation, then revalidate on handoff and resume. Compare against ordinary section reading before considering an index.
 
@@ -75,7 +75,7 @@ Proposed measure-context.py evidence query --input FILE returns JSON with status
 
 Add diagnostic read pairs in scripts/context-pack.py using actual receipts for the same worker, epoch, authority, digest, range, purpose and dependencies. Exclude required full reads, changed interfaces, direct-read duties, independent assessments, successor bootstrap, compaction and resume. Count missing reasons as unknown. Supply 055 with verified excess bytes and elapsed time only. For 062 allow one optional bounded lookup after mandatory loads and outside blind assessment.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ## Non-Functional Requirements
 
