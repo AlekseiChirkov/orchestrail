@@ -1,0 +1,25 @@
+docs/CONTEXT-REQUESTS.md
+  s_63be9490b4856b::t_47e284c1427dbe 73,75,81-85,110-112,117,147,151,172-176,180-181
+scripts/context-pack.py
+  s_63be9490b4856b::t_aa27986bf0b04e 13,28,96-100,120-121,123-124,1500-1501,1510,1543-1569,1601-1604
+scripts/measure-context.py
+  s_63be9490b4856b::t_a95c84f6a29278 7,19,2394-2397,2472-2498,2519
+workflows/context-pack.md
+  s_63be9490b4856b::t_f33ffa08bedbb4 68-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf54e768cb4196de139fdd7b21f22edaaf76696c",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
