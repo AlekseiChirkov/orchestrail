@@ -24,6 +24,7 @@ Off-limits: No trial, model call, paid run, network access, live data, deploymen
 7. Recompute estimate, interval, noise, H and net for lower volume, added maintenance, changed cache mix and a costly rollback. Report missing scenarios, sign reversals and losing cells, and keep the booked investment unchanged.
 8. Implement exact one-sided binomial limits, the exact comparison with a margin, the required count of zero-event units, the correction for several safeguards and the comparative limit.
 9. Implement `realized_net` with the recorded entry, result and order of reasons. Count each entry once and return no amount when one reason applies.
+10. Read the four frozen fields `multiplicity`, `look`, `interval_method` and `minimum_units` of a safeguard. Refuse another value than the literals of the parent design. A selected size meets `minimum_units` of every safeguard, and `check_precision` is not passed below it.
 
 ## Acceptance Criteria
 - Ordinary pairs (10,9), (12,14), (8,8) and (11,10) give median gap 1, quartiles 0 and 1, and with seed 7 and 40 draws noise 5/4. Noise is null below the minimum of independent blocks and when that minimum is missing. (covers: AC-02)

@@ -22,7 +22,7 @@
       "source_step": "discovery-design"
     },
     {
-      "after": "| `scripts/economics_protocol.py` | (planned) Pure checks of one frozen economic plan. It derives the assignment register, strata and balanced order and returns gates for controls, reading modes, exposure, contrast admission and one repeat. |",
+      "after": "| `scripts/economics_protocol.py` | Pure checks of one frozen economic plan. It derives the assignment register, strata and balanced order and returns gates for controls, reading modes, exposure, contrast admission and one repeat. |",
       "anchor": {
         "key": "`scripts/economics_protocol.py`",
         "section": "### Layer 5 — scripts"
