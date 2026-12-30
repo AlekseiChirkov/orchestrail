@@ -26,8 +26,9 @@ Limits, because the records cannot show it:
 - The totals of a row do not show an expense without shares. Read `complete` or the arm.
 - The purpose of an expense that is not verified is taken as stated. Its gap is
   `expense_unverified`.
-- A digest proves no origin. In a delivery report the parts that a verifier decides are only
-  checked for consistency. Everything else must follow from the envelope.
+- A delivery report counts when some verifier could have produced it from its envelope. It is
+  not visible whether the real verifier would refuse evidence that the report calls confirmed,
+  or whether it confirmed a record that the report leaves out.
 - The ledger does not know which arm is the control, so it states no difference or saving.
 """
 from __future__ import annotations
@@ -71,20 +72,6 @@ _MEASURE_FIELDS = {"measure_id", "assignment_id", "measure", "unit", "quantity",
                    "observed_at"}
 _DECISION_FIELDS = {"result_id", "kind", "state", "sequence", "evidence_digest", "observed_at"}
 _NONSTART_FIELDS = {"assignment_id", "evidence_digest", "observed_at"}
-# A verifier decides these parts of a delivery report. Every other part follows from the envelope.
-_JUDGED_FIELDS = frozenset({"status", "comparable"})
-_JUDGED_DECISION = frozenset({"state", "reason", "evidence"})
-_JUDGED_PRICE = frozenset({"accepted_count", "price", "reasons"})
-_JUDGED_COVERAGE = frozenset({"state", "evidence"})
-_JUDGED_RESULTS = frozenset({"accepted", "quality_resolved", "reopened", "nonstart"})
-_JUDGED_GAPS = frozenset({"assignment_unattempted", "attempt_missing", "coverage_incomplete",
-                          "coverage_unknown", "decision_unresolved", "nonstart_contradicted"})
-_JUDGED_REASONS = contract.MEASUREMENT_REASONS | {
-    "assignment_unattempted", "attempt_missing", "nonstart_contradicted", "shared_expense_only",
-    *delivery._FLAG_REASONS["decisions"], *(f"{flag}_unproven" for flag in delivery._CLAIM_FLAGS)
-} - {"no_assignments"}
-
-
 # Validation
 
 def _refuse(condition: bool, reason: str) -> None:
@@ -661,50 +648,74 @@ def _report_flags(report: Json) -> list[Json]:
           for attempt in report["attempts"]["unpriced_attempt_ids"])]
 
 
-def _without(record: Json, fields: frozenset[str]) -> Json:
-    return {field: value for field, value in record.items() if field not in fields}
+def _shows(row: Json | None, claim: Json) -> bool:
+    """Tell whether one flag of a report has everything that a confirmed claim adds to it."""
+    return (row is not None and claim["evidence_digest"] in row["evidence"]
+            and delivery._SEVERITY[claim["state"]] <= delivery._SEVERITY[row["state"]]
+            and claim["reason"] in (None, *row["reasons"])
+            and f"{claim['subject']}_unproven" not in row["reasons"])
 
 
-def _coverage_facts(entry: Json) -> Json:
-    """Keep the flags and the valuation of one row without what a verifier decides."""
-    def facts(item: Json) -> Json:
-        return dict(_without(item, _JUDGED_COVERAGE), reasons=[
-            reason for reason in item["reasons"] if reason not in _JUDGED_REASONS])
+def _confirmed_claims(envelope: Json, report: Json) -> list[Json]:
+    """Return every timely claim that the report can have counted.
 
-    return dict(entry, flags={name: facts(flag) for name, flag in entry["flags"].items()},
-                valuation=[facts(item) for item in entry["valuation"]])
-
-
-def _envelope_facts(report: Json) -> Json:
-    """Return everything in a report that no verifier can change.
-
-    It leaves out only what is named as decided, so an unknown part is always compared.
+    A claim counts when its file, state and reason show in every row that it concerns: the row
+    of its assignment, or all rows for a claim about the whole delivery. One file has one answer
+    for all claims of one flag and one assignment. The report cites no file for a claim of no
+    work, so the complete ones of the reported nonstarts count.
     """
-    coverage = report["coverage"]
-    return dict(
-        _without(report, _JUDGED_FIELDS),
-        gaps=[gap for gap in report["gaps"] if gap["kind"] not in _JUDGED_GAPS],
-        decisions=[_without(row, _JUDGED_DECISION) for row in report["decisions"]],
-        prices=[_without(row, _JUDGED_PRICE) for row in report["prices"]],
-        populations=_without(report["populations"], _JUDGED_RESULTS),
-        groups=[dict(group, populations=_without(group["populations"], _JUDGED_RESULTS))
-                for group in report["groups"]],
-        coverage=dict(coverage, delivery=_coverage_facts(coverage["delivery"]),
-                      assignments=[_coverage_facts(row) for row in coverage["assignments"]]))
+    total = report["coverage"]["delivery"]["flags"]
+    rows = {row["result_id"]: row["flags"] for row in report["coverage"]["assignments"]}
+    claimed_nonstarts = {*report["populations"]["nonstart"]["ids"], *(
+        result for gap in report["gaps"] if gap["kind"] == "nonstart_contradicted"
+        for result in gap["ids"])}
+    confirmed: list[Json] = []
+    timely = delivery._verified_claims(envelope, lambda _: True)
+    for (subject, result), claims in timely.items():
+        if subject == "no_work":
+            confirmed += [claim for claim in claims
+                          if claim["state"] == "complete" and result in claimed_nonstarts]
+            continue
+        concerned = [total, *rows.values()] if result is None else [rows.get(result, {})]
+        files: dict[str, list[Json]] = defaultdict(list)
+        for claim in claims:
+            files[claim["evidence_digest"]].append(claim)
+        for same_file in files.values():
+            if all(_shows(flags.get(subject), claim)
+                   for flags in concerned for claim in same_file):
+                confirmed += same_file
+    return confirmed
+
+
+def _is_reproducible(envelope: Json, report: Json) -> bool:
+    """Tell whether some verifier produces exactly this report from the envelope."""
+    cited = {(row["result_id"], row["obligation_id"]): row["evidence"]
+             for row in report["decisions"]}
+    claims = _confirmed_claims(envelope, report)
+    # Two reports are rebuilt, because a refused doubt about the whole delivery looks confirmed
+    # when every assignment has an equal one. Only an unlisted result can show the difference.
+    hidden = [claim for claim in claims if "result_id" in claim or claim["state"] == "complete"]
+
+    def rebuilt(confirmed: list[Json]) -> Json:
+        known = set(map(contract.canonical_bytes, confirmed))
+        return delivery.build_report(
+            envelope, lambda item: item["evidence_digest"] in cited.get(
+                (item["result_id"], item["obligation_id"]), ()),
+            lambda item: contract.canonical_bytes(item) in known)
+
+    return report in (rebuilt(claims), rebuilt(hidden))
 
 
 def delivery_expenses(envelope: Any, report: Any) -> Json:
     """Return the disjoint expenses of one delivery and every flag that is not complete.
 
     The caller adds purpose, category and allocation. The report must belong to exactly this
-    envelope, so everything in it that no verifier decides is compared with a report built
-    again from the envelope.
+    envelope, so it is compared with a report built again from the envelope and from the
+    evidence that it cites as confirmed.
     """
     delivery.validate_delivery(envelope)
     delivery.validate_report(report)
-    rebuilt = delivery.build_report(envelope, lambda _: False)
-    _refuse(_envelope_facts(report) != _envelope_facts(rebuilt),
-            "the report belongs to another envelope")
+    _refuse(not _is_reproducible(envelope, report), "the report belongs to another envelope")
     project = envelope["project_id"]
     expenses = [{"expense_id": _expense_id(item["kind"], project, item["reference"]),
                  **{field: item[field] for field in ("kind", "reference", "attempt_ids", "costs")}}
