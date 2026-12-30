@@ -23,6 +23,11 @@ Limits, because the records cannot show it:
 - A record that the caller leaves out is not discovered, except that an assignment without
   any expense or proof is unknown.
 - One expense that two projects report under different references is not recognized.
+- The totals of a row do not show an expense without shares. Read `complete` or the arm.
+- The purpose of an expense that is not verified is taken as stated. Its gap is
+  `expense_unverified`.
+- A digest proves no origin. In a delivery report the parts that a verifier decides are only
+  checked for consistency. Everything else must follow from the envelope.
 - The ledger does not know which arm is the control, so it states no difference or saving.
 """
 from __future__ import annotations
@@ -53,6 +58,8 @@ PURPOSES = ("recurring", "one_time", "unresolved")
 COST_STATES = ("known", "verified_zero", "unknown")
 DECISION_KINDS = ("technical", "procedural")
 DECISION_STATES = tuple(delivery._DECISION_REASONS)
+# A run that never started can be rejected, but it cannot be accepted or reopened.
+WORK_STATES = ("accepted", "reopened")
 MEASURES = ("tokens", "human_time", "wait_time", "elapsed_time", "infrastructure_time", "quota")
 BILLED_BASIS = "billed"
 
@@ -64,9 +71,18 @@ _MEASURE_FIELDS = {"measure_id", "assignment_id", "measure", "unit", "quantity",
                    "observed_at"}
 _DECISION_FIELDS = {"result_id", "kind", "state", "sequence", "evidence_digest", "observed_at"}
 _NONSTART_FIELDS = {"assignment_id", "evidence_digest", "observed_at"}
-# Parts of a delivery report that no verifier can change
-_REPORT_FACTS = (*delivery._KEY_FIELDS, "input_digest", "attempts", "totals", "conflicts",
-                 "excluded_subtotal_ids", "model_deviations", "resources", "wait_union_ms")
+# A verifier decides these parts of a delivery report. Every other part follows from the envelope.
+_JUDGED_FIELDS = frozenset({"status", "comparable"})
+_JUDGED_DECISION = frozenset({"state", "reason", "evidence"})
+_JUDGED_PRICE = frozenset({"accepted_count", "price", "reasons"})
+_JUDGED_COVERAGE = frozenset({"state", "evidence"})
+_JUDGED_RESULTS = frozenset({"accepted", "quality_resolved", "reopened", "nonstart"})
+_JUDGED_GAPS = frozenset({"assignment_unattempted", "attempt_missing", "coverage_incomplete",
+                          "coverage_unknown", "decision_unresolved", "nonstart_contradicted"})
+_JUDGED_REASONS = contract.MEASUREMENT_REASONS | {
+    "assignment_unattempted", "attempt_missing", "nonstart_contradicted", "shared_expense_only",
+    *delivery._FLAG_REASONS["decisions"], *(f"{flag}_unproven" for flag in delivery._CLAIM_FLAGS)
+} - {"no_assignments"}
 
 
 # Validation
@@ -421,8 +437,11 @@ def _settle(decisions: list[Json], evidence: _Evidence) -> Json:
 
 
 def _settle_all(assignments: list[Json], decisions: list[Json],
-                evidence: _Evidence) -> dict[str, Json]:
-    """Settle the technical and the procedural acceptance of every result."""
+                evidence: _Evidence) -> tuple[dict[str, Json], set[str]]:
+    """Settle both kinds of acceptance of every result and name the results that show work.
+
+    Any timely record of an acceptance or a withdrawal shows work, whatever became of it.
+    """
     timely: dict[tuple[str, str], list[Json]] = defaultdict(list)
     results = {item["result_id"] for item in assignments}
     for decision in _distinct(decisions):
@@ -432,8 +451,10 @@ def _settle_all(assignments: list[Json], decisions: list[Json],
             evidence.gaps.add(_code("decision", "after_cutoff"), decision["result_id"])
         else:
             timely[decision["result_id"], decision["kind"]].append(decision)
+    worked = {result for (result, _), found in timely.items()
+              if any(item["state"] in WORK_STATES for item in found)}
     return {result: {kind: _settle(timely[result, kind], evidence) for kind in DECISION_KINDS}
-            for result in sorted(results)}
+            for result in sorted(results)}, worked
 
 
 # Measures
@@ -572,17 +593,16 @@ def build_ledger(ledger_input: Any, verify: Verifier) -> Json:
     expenses = evidence.sources("expense", list(map(_normalized, ledger_input["expenses"])),
                                 _expense_facts)
     measures = evidence.sources("measure", ledger_input["measures"], _measure_facts)
-    decisions = _settle_all(assignments, ledger_input["decisions"], evidence)
+    decisions, worked = _settle_all(assignments, ledger_input["decisions"], evidence)
 
     spend = _Spend({item["assignment_id"] for item in assignments}, _bases(ledger_input), gaps)
     for source in expenses:
         spend.add(source)
     quantities = _measure(measures, spend)
     keys = sorted({_quantity_key(item) for item in ledger_input["measures"]})
-    judged = {item["assignment_id"] for item in assignments
-              if any(found["state"] == "accepted"
-                     for found in decisions[item["result_id"]].values())}
-    nonstarts = _proven_nonstarts(ledger_input["nonstarts"], spend.touched | judged,
+    spend.touched |= {item["assignment_id"] for item in assignments
+                      if item["result_id"] in worked}
+    nonstarts = _proven_nonstarts(ledger_input["nonstarts"], spend.touched,
                                   spend.assigned, evidence)
     recurring = spend.accounts["recurring"]
     for assignment in _close(recurring, spend.bases, nonstarts, _UNOBSERVED):
@@ -641,16 +661,49 @@ def _report_flags(report: Json) -> list[Json]:
           for attempt in report["attempts"]["unpriced_attempt_ids"])]
 
 
+def _without(record: Json, fields: frozenset[str]) -> Json:
+    return {field: value for field, value in record.items() if field not in fields}
+
+
+def _coverage_facts(entry: Json) -> Json:
+    """Keep the flags and the valuation of one row without what a verifier decides."""
+    def facts(item: Json) -> Json:
+        return dict(_without(item, _JUDGED_COVERAGE), reasons=[
+            reason for reason in item["reasons"] if reason not in _JUDGED_REASONS])
+
+    return dict(entry, flags={name: facts(flag) for name, flag in entry["flags"].items()},
+                valuation=[facts(item) for item in entry["valuation"]])
+
+
+def _envelope_facts(report: Json) -> Json:
+    """Return everything in a report that no verifier can change.
+
+    It leaves out only what is named as decided, so an unknown part is always compared.
+    """
+    coverage = report["coverage"]
+    return dict(
+        _without(report, _JUDGED_FIELDS),
+        gaps=[gap for gap in report["gaps"] if gap["kind"] not in _JUDGED_GAPS],
+        decisions=[_without(row, _JUDGED_DECISION) for row in report["decisions"]],
+        prices=[_without(row, _JUDGED_PRICE) for row in report["prices"]],
+        populations=_without(report["populations"], _JUDGED_RESULTS),
+        groups=[dict(group, populations=_without(group["populations"], _JUDGED_RESULTS))
+                for group in report["groups"]],
+        coverage=dict(coverage, delivery=_coverage_facts(coverage["delivery"]),
+                      assignments=[_coverage_facts(row) for row in coverage["assignments"]]))
+
+
 def delivery_expenses(envelope: Any, report: Any) -> Json:
     """Return the disjoint expenses of one delivery and every flag that is not complete.
 
     The caller adds purpose, category and allocation. The report must belong to exactly this
-    envelope, so its facts are compared with a report built again from the envelope.
+    envelope, so everything in it that no verifier decides is compared with a report built
+    again from the envelope.
     """
     delivery.validate_delivery(envelope)
     delivery.validate_report(report)
     rebuilt = delivery.build_report(envelope, lambda _: False)
-    _refuse(any(report[field] != rebuilt[field] for field in _REPORT_FACTS),
+    _refuse(_envelope_facts(report) != _envelope_facts(rebuilt),
             "the report belongs to another envelope")
     project = envelope["project_id"]
     expenses = [{"expense_id": _expense_id(item["kind"], project, item["reference"]),
