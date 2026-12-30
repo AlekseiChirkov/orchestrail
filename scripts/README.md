@@ -43,6 +43,8 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `measure-context.sh` | Run the read-only instruction meter with the adjacent Python engine. |
 | `measure-context.py` | Check instruction loads and budgets, measure or compare workflow closures, and check a baseline-bound obligation map. Uses Python 3.11+ and the standard library. |
 | `check-context-tiering.py` | Run standalone instruction meter, report, obligation and isolated deployment acceptance tests. |
+| `obligation_coverage.py` | Pure validation of a coverage input and the map that gives every expected obligation one live source, role, phase and condition result. It opens no file and needs a source reader and a condition evaluator from its caller. Imported by other scripts, no command line. |
+| `check-obligation-coverage.py` | Standalone offline suite for the obligation map. Run it with `python3 -I scripts/check-obligation-coverage.py`. |
 | `context-pack.sh` | Launch the optional Python 3.11+ context engine for `check`, `build`, `packet`, `verify` and `basis`. |
 | `context-pack.py` | Build verbatim stable packs and immutable role packets, verify content hashes by part, and print design-basis records. Uses the standard library. [Command reference](../docs/USAGE.md#context-packs-and-role-packets) |
 | `check-context-pack.py` | Run standalone offline packet acceptance and documentation checks in isolated fixtures. Run the repository validator and deployment separately. |
