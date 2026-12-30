@@ -1,0 +1,19 @@
+scripts/economics_ledger.py
+  s_63be9490b4856b::t_62396bb75c042c 29-31,651-656,659-660,662-665,667-706,713-714,718
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "34de8a012b63bf752dfee83df7cb9d12f5936053",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
