@@ -11,6 +11,8 @@ Three optional commands support a role that needs a little more than its mandato
 The commands are off by default. No workflow, rule or hook calls them. They read files and
 print one JSON record. They write no file, keep no state and use no network. None of them
 replaces a mandatory load, a full context packet or the direct reading of a changed file.
+There is one special case: if the section of a query covers a whole file and one page delivers
+it, the role received all bytes. The receipt may then name the whole file, with `heading` null.
 
 ## Ask for one section
 
@@ -110,7 +112,9 @@ the boundary (`entry`, `worker_start`, `continuation` or `decision`), the caller
 reading, the receipts with their transfers, the finished
 [coverage record](OBLIGATION-COVERAGE.md), and optionally a handoff and one lookup. Without the
 coverage record the decision is always `incomplete`, even if every row is current.
-[The boundary module](../scripts/context_boundary.py) defines all fields.
+[The boundary module](../scripts/context_boundary.py) defines the fields of the input, and
+[the coverage module](../scripts/obligation_coverage.py) those of a receipt and a transfer.
+[The example](#example-with-two-pages) builds one input.
 
 | Field of the result | Meaning |
 |---|---|
@@ -122,8 +126,12 @@ coverage record the decision is always `incomplete`, even if every row is curren
 | `withheld` | The items that the reviewer does not see, for the coordinator only |
 | `charges`, `discounts` | Every delivery with its bytes. A cache discount is separate and lowers nothing |
 
-The coordinator runs the command and gives a reviewer only `reviewer_view`. The other fields
-tell that something was withheld. Until the first verdict is saved, the reviewer sees facts
+Only the coordinator runs the command. It has no grant, and its result tells whether a named
+file exists below a base: an absent file gives `source_missing`, and a wrong digest of a present
+file gives `source_changed`. A run log always gives `source_missing`. Never offer the command to a
+role with restricted reading.
+
+A reviewer gets only `reviewer_view`. The other fields tell that something was withheld. Until the first verdict is saved, the reviewer sees facts
 with a source, versions, links and open questions.
 
 ## Find repeated reads
@@ -136,6 +144,77 @@ bash scripts/context-pack.sh reads --input /absolute/reads.json
 equal optional reads, `excluded` and `unknown` reads with a reason, and `replay` data to compare
 a run with and without the repeats. It suppresses no read, and a pair is a candidate and not
 a proven saving.
+
+## Example with two pages
+
+The [request above](#ask-for-one-section) returns two pages. Save them in the task directory, next
+to `grant.json`, as `page-1.json` and `page-2.json`. Save this script there as `build.py`:
+
+```python
+import hashlib
+import json
+from pathlib import Path
+
+folder = Path(__file__).parent
+pages = [json.loads(path.read_bytes()) for path in sorted(folder.glob("page-*.json"))]
+transfers = [page["transfer"] for page in pages]  # Copy them without a change
+first, last = pages[0], transfers[-1]
+section = "".join(page["content"] for page in pages).encode()
+grant = hashlib.sha256((folder / "grant.json").read_bytes()).hexdigest()
+reader = {name: last[name] for name in ("role", "attempt_id", "epoch")}
+record = {"schema_version": 1, "project_id": "example", "task_id": "example-task",
+          "record_id": "example-1", "revision": 1, "transfers": transfers}
+
+
+def known(value):
+    return {"value": value, "reason": None}
+
+
+def unknown(reason):
+    return {"value": None, "reason": reason}
+
+
+receipt = {**reader, "receipt_id": "section-1", "phase": "implementation",
+           "source": {"path": last["path"], "heading": "### Context packs and role packets",
+                      "digest": hashlib.sha256(section).hexdigest()},
+           "transfer_id": last["transfer_id"], "observed_at": last["observed_at"]}
+boundary = {
+    **record, "kind": "context_boundary", "boundary": "continuation", "strategy": "targeted",
+    "scope": {**reader, "caller": "worker-1", "phase": "implementation"}, "assessment": "none",
+    "coverage": unknown("Not part of this example"), "required": [], "discounts": [],
+    "handoff": None, "lookup": None,
+    "receipts": [{"receipt": receipt, "transfer_ids": [item["transfer_id"] for item in transfers],
+                  "start": first["section_start"], "end": first["section_end"],
+                  "file_digest": first["content_digest"], "dependencies": [], "rules": []}]}
+reads = {
+    **record, "kind": "context_reads", "receipts": [receipt],
+    "measurements": {"reason": "Example", "coverage": unknown("Not measured"),
+                     "duration_ms": unknown("Not measured"), "expense_ids": []},
+    "reads": [{**item, "read_id": f"read-{number}", "receipt_id": "section-1",
+               "worker": "worker-1", "authority": {"path": "task:grant.json", "digest": grant},
+               "purpose": "Find the packet rules", "dependencies": known([]),
+               "interface": known("unchanged"), "necessity": known("optional"),
+               "elapsed_ms": unknown("Not measured")}
+              for number, item in enumerate(transfers, 1)]}
+for name, value in (("boundary", boundary), ("reads", reads)):
+    (folder / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
+```
+
+Run it and both commands from the checkout:
+
+```bash
+python3 -I /absolute/task-directory/build.py  # exit code 0
+bash scripts/context-pack.sh boundary --root . \
+  --input /absolute/task-directory/boundary.json  # exit code 1
+bash scripts/context-pack.sh reads --input /absolute/task-directory/reads.json  # exit code 0
+```
+
+- `boundary` lists `section-1` in `accepted`. The decision is `incomplete` only because the
+  example has no coverage record.
+- `reads` lists nothing in `pairs`, because the two reads have different ranges.
+- If the request has `dependencies` or `rules`, copy their lists to the receipt row. The reads
+  take the dependencies too.
+- `observed_at` of a real receipt is the time when the reading ended.
 
 ## Exit codes of both packet commands
 
@@ -177,6 +256,8 @@ Query:
 
 Boundary:
 
+- A run log is recognized as in the query, with the same limits. It is never read, and its receipt
+  is always rejected.
 - A file behind a link and a file above 16 MiB count as `source_missing`, also if the reading is
   mandatory. Name the real path, and split a larger file.
 - Only the form of a handoff item is checked. A conclusion in the text of a fact, or a link to
@@ -216,4 +297,5 @@ The boundary suite needs Bash 5.1 or later and Python 3.11 or later first on `PA
 
 Stop calling the commands. They leave no state behind. `ORCHESTRAIL_CONTEXT_PACKETS=off` also
 disables `boundary` and `reads`, together with the packets. Without a grant every query is
-denied. The other operations of both helpers do not need the three modules.
+denied. The other operations of both helpers do not need the three modules. `boundary` also needs
+`scripts/measure-context.py`, which knows the places of run logs. Without it the exit code is 3.

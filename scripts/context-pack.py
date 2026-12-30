@@ -1497,17 +1497,28 @@ def live_digest(bases: Mapping[str, str | Path | None]) -> Callable[[str], str |
     """Return a function that gives the digest of a whole present file, or null.
 
     The bases are `root`, `work`, `task` and `packet`. The function raises nothing and gives null
-    for a missing base, a link, anything but a regular file, a file above 16 MiB and a path
-    outside its base.
+    for a missing base, a link, a run log, anything but a regular file, a file above 16 MiB and a
+    path outside its base.
+
+    The instruction meter decides what a run log is. Without it there is no function at all.
     """
-    real = {name: os.path.realpath(base) for name, base in bases.items() if base is not None}
+    meter = adjacent_module("measure-context")
+    try:
+        # The meter knows no packet base, so each base is the root of a source of its own.
+        sources = {name: meter.LiveSource(base, None, None)
+                   for name, base in bases.items() if base is not None}
+    except Exception as error:
+        raise ContextError("module-unavailable", 3, type(error).__name__) from error
 
     def digest_of(path: str) -> str | None:
         try:
             name, _, relative = path.partition(":")
-            if name not in real or {"", ".", ".."} & set(relative.split("/")):
+            if name not in sources or {"", ".", ".."} & set(relative.split("/")):
                 return None
-            data = read_regular(f"{real[name]}/{relative}", MODULE_INPUT_LIMIT)
+            place = sources[name].locate(f"root:{relative}")
+            if place is None:
+                return None
+            data = read_regular(f"{place[0]}/{relative}", MODULE_INPUT_LIMIT)
         except (AttributeError, ContextError, OSError, ValueError):
             return None
         return None if data is None else digest(data)
