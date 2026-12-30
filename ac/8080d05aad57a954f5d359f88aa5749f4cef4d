@@ -1,0 +1,21 @@
+.ai/tasks/todo/058-workflow-economics-pilot/plan.md
+  s_63be9490b4856b::t_ca979770e85fea 8
+.ai/tasks/todo/058-workflow-economics-pilot/state.md
+  s_63be9490b4856b::t_c4f62e00f2f53a 276-290,382,404,644-645,648-681,726,796-807,809,819,826
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac8080d05aad57a954f5d359f88aa5749f4cef4d",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
