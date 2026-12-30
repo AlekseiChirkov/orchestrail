@@ -1703,6 +1703,16 @@ class DeliveryTest(LedgerCase):
 
                 self.assertIs(ledger.delivery_expenses(envelope, report)["complete"], False)
 
+    def test_one_file_has_no_second_answer_for_a_doubt_about_usage(self) -> None:
+        envelope = unlisted_envelope()
+        doubt = dict(envelope["coverage_evidence"][1], state="unknown",
+                     reason="source_unavailable")
+        self.assertEqual(doubt["subject"], "usage")
+        envelope["coverage_evidence"] += [doubt, dict(doubt, result_id="result-1")]
+        self.assertIs(self.expenses(envelope)["complete"], False)
+
+        self.assertReportRefused(envelope, report_of(envelope, lambda record: record != doubt))
+
     def test_report_of_any_verifier_of_any_evidence_is_accepted(self) -> None:
         source = random.Random(11)
         for case in range(150):
