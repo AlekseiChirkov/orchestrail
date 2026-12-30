@@ -1464,6 +1464,64 @@ class DefaultProbeTests(RuntimeCase):
                 gc.collect()
                 self.assertEqual([str(warning.message) for warning in caught], [])
 
+    def ask_with_late_end(self, body: str, seconds: float, *, limit: float = 10) -> Any:
+        """Ask while the signal is refused and the system hands the ended program over late."""
+        wait, signal_group, first = os.waitpid, os.killpg, []
+
+        def refuse(group: int, number: int) -> None:
+            with contextlib.suppress(PermissionError):
+                signal_group(group, signal.SIGKILL)
+            raise PermissionError
+
+        def wait_late(child: int, options: int) -> tuple[int, int]:
+            first.append(time.monotonic())
+            if len(first) == 1 or time.monotonic() < first[0] + seconds:
+                return 0, 0
+            return wait(child, 0)
+
+        def reap() -> None:
+            with contextlib.suppress(ChildProcessError):
+                while True:
+                    wait(-1, 0)
+
+        self.addCleanup(reap)
+        with mock.patch.object(os, "killpg", refuse), mock.patch.object(
+                os, "waitpid", wait_late), warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            answer = self.ask(body, limit=limit)
+            gc.collect()
+        self.assertEqual([str(warning.message) for warning in caught], [])
+        with self.assertRaises(ChildProcessError, msg="the program was not reaped"):
+            wait(-1, os.WNOHANG)
+        return answer
+
+    def test_ended_program_that_is_handed_over_late_keeps_its_answer(self) -> None:
+        for seconds in (0, 0.3):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(self.ask_with_late_end("echo 1.0", seconds), known("1.0"))
+
+    def test_failed_program_that_is_handed_over_late_is_unknown(self) -> None:
+        self.assertEqual(self.ask_with_late_end("echo 1.0; exit 3", 0), unknown("program failed"))
+
+    def test_program_that_ends_while_its_signal_is_refused_is_reaped(self) -> None:
+        self.assert_silent(self.ask_with_late_end("exec sleep 30", 0, limit=0.1))
+
+    def test_lost_program_is_not_looked_for_later(self) -> None:
+        def collect_first(group: int, number: int) -> None:
+            os.waitpid(group, 0)
+            raise ProcessLookupError
+
+        def signal_and_collect(group: int, number: int) -> None:
+            os.waitpid(group, 0)
+
+        for collect in (collect_first, signal_and_collect):
+            with self.subTest(collect.__name__), mock.patch.object(
+                    os, "killpg", collect), warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                self.assert_silent(self.ask("echo 1.0"))
+                gc.collect()
+                self.assertEqual([str(warning.message) for warning in caught], [])
+
     def test_program_that_may_not_be_stopped_is_not_awaited(self) -> None:
         signal_group, refused = os.killpg, []
 
