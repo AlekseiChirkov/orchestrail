@@ -1,0 +1,23 @@
+.ai/tasks/todo/050-delivery-cost-report/knowledge-deltas.json
+  s_63be9490b4856b::t_ae0673896b3d07 47-58
+.ai/tasks/todo/050-delivery-cost-report/plan.md
+  s_63be9490b4856b::t_07081d270053f8 9
+.ai/tasks/todo/050-delivery-cost-report/state.md
+  s_63be9490b4856b::t_5ca8352d0c063a 32-37,282,285-287,289-338,391-401,420-422,429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c15895d45cbccc21eb869fd31d1a2f3f186f7e3a",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
