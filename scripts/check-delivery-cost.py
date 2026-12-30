@@ -14,9 +14,11 @@ import os
 from pathlib import Path
 import re
 import runpy
+import select
 import shlex
 import shutil
-from signal import SIGKILL
+from signal import SIG_DFL, SIGHUP, SIGINT, SIGKILL, SIGTERM
+from signal import signal as set_signal
 import stat
 import subprocess
 import sys
@@ -6611,6 +6613,147 @@ class DeliveryRouteTests(RetroCase):
         self.assertEqual(self.load(self.corpus), ordinary)
         self.assertEqual(self.contents(*inputs), before)
         self.assertEqual(self.contents(self.reports), saved)
+
+
+class RouteSafetyTests(RetroCase):
+    """Keep odd values and temporary extracts of the documented route harmless."""
+    route = DeliveryRouteTests.route
+    routed_document = DeliveryRouteTests.routed_document
+
+    def test_odd_values_stay_single_values(self) -> None:
+        odd = "- $(touch injected) `touch injected` ' \" * \\"
+        for text in (odd, "-x"):
+            self.write_private(self.base / f"{text}.json", self.request.binding.read_bytes())
+            (self.base / f"{text}.sh").write_bytes(self.loader.read_bytes())
+            self.reports = self.base / text
+            self.reports.mkdir(mode=0o700)
+            # The script runs in this directory, so these names really start with a dash.
+            self.routed_document(DELIVERY=f"{text}.json", LOADER=f"{text}.sh")
+        for name in ("DELIVERY", "PROJECT", "AUTHORITY", "STORE", "SINCE", "PIPELINE", "LIMIT"):
+            with self.subTest(name):
+                self.assertEqual(self.route(**{name: odd}).code, 2)
+                self.assertEqual(self.steps(), ["check"])
+        self.assertFalse((self.base / "injected").exists())
+
+    def test_only_one_authorized_answer_is_a_selection(self) -> None:
+        path = Path(SelectedLoaderTests.select(self, (ALPHA, FIRST)))
+        answer = path.read_bytes()
+        self.assertEqual(self.load(self.corpus, SELECTION=str(path)).code, 0)
+        self.trace.unlink()
+        for name, data in {"two answers": answer * 2, "other status": encoded(
+                {**json.loads(answer), "status": "invalid"})}.items():
+            with self.subTest(name):
+                self.write_private(path, data)
+                self.assertEqual(self.load(self.corpus, SELECTION=str(path)).code, 2)
+                self.assertEqual(self.steps(), [])
+
+    def test_first_start_decides_which_run_a_file_holds(self) -> None:
+        first, second = (self.records(project, FIRST)[0] for project in (ALPHA, BETA))
+        path = self.write_lines(self.corpus, FIRST, first, {**second, "seq": 1})
+        selection = SelectedLoaderTests.select(self, (ALPHA, FIRST), (BETA, FIRST))
+        self.assertEqual(self.load(self.corpus, SELECTION=selection).answer()["delivery_runs"],
+                         [{"file": str(path), "project": ALPHA, "run_id": FIRST}])
+
+    def test_extract_never_lies_in_a_store_or_repository(self) -> None:
+        def move(place: Path) -> None:
+            place.mkdir(mode=0o700)
+            self.extracts.rmdir()
+            self.extracts.symlink_to(place)
+
+        cases = {"requested store": self.corpus / "place", "log store": self.shared / "place",
+                 "repository": self.private / "place"}
+        (self.private / ".git").write_text("gitdir: elsewhere")
+        for name, place in cases.items():
+            with self.subTest(name):
+                move(place)
+                self.assertEqual(self.route().code, 2)
+                self.assertEqual(self.steps(), ["check"])
+                self.extracts.unlink()
+                self.extracts.mkdir()
+        self.assertEqual(self.report_files(), set())
+
+    def system_mktemp(self) -> Path:
+        """Use the real tool of the system and record every directory that it makes."""
+        made = self.base / "made"
+        self.write_tool("mktemp", "path=$(/usr/bin/mktemp \"$@\") || exit\n"
+                        f"printf '%s\\n' \"$path\" | tee -a {shlex.quote(str(made))}\n")
+        return made
+
+    def test_copies_of_the_loader_stay_in_the_extract(self) -> None:
+        # Only the tool of macOS ignores TMPDIR without a template. Others hide that mistake.
+        made = self.system_mktemp()
+        for name in ("plain", "with space"):
+            with self.subTest(name):
+                place = self.base / name
+                place.mkdir(mode=0o700)
+                made.unlink(missing_ok=True)
+                self.assertEqual(self.route(TMPDIR=place).code, 0)
+                extract, *copies = map(Path, made.read_text().splitlines())
+                self.assertEqual(extract.parent, place)
+                self.assertEqual([path.parent for path in copies], [extract])
+                self.assertEqual(list(place.iterdir()), [])
+
+    def test_loader_needs_a_usable_temporary_directory(self) -> None:
+        self.system_mktemp()
+        usable, file = self.base / "with space", self.base / "file"
+        usable.mkdir(mode=0o700)
+        file.write_text("")
+        outcome = self.load(self.corpus, TMPDIR=str(usable))
+        self.assertEqual((outcome.code, outcome.errors), (0, ""))
+        self.assertEqual(outcome.output, self.load(self.corpus).output)
+        self.trace.unlink()
+        for name, place in {"absent": self.base / "absent", "file": file}.items():
+            with self.subTest(name):
+                outcome = self.load(self.corpus, TMPDIR=str(place))
+                self.assertNotEqual(outcome.code, 0)
+                self.assertEqual((outcome.output, self.steps()), (b"", []))
+
+    def test_extract_is_private_and_removed_after_an_interruption(self) -> None:
+        ready, blocked = self.base / "ready", self.base / "blocked"
+        for path in (ready, blocked):
+            os.mkfifo(path, 0o600)
+        # The loader writes a part of the dataset, reports that it runs and then waits.
+        place = self.base / "place"
+        self.loader.write_text(f"echo part\nprintf %s \"$TMPDIR\" > {shlex.quote(str(place))}\n"
+                               f"echo ready > {shlex.quote(str(ready))}\n"
+                               f"read -r _ < {shlex.quote(str(blocked))}\n")
+        modes: list[int] = []
+
+        def interrupt(number: int) -> Any:
+            def execute(script: str, **variables: str) -> Outcome:
+                # A background job or nohup would otherwise pass on an ignored signal.
+                process = subprocess.Popen(
+                    ["bash", "-c", script], cwd=self.base, start_new_session=True,
+                    env={**os.environ, **variables,
+                         "PATH": f"{self.tools / 'bin'}:{os.environ['PATH']}"},
+                    preexec_fn=lambda: set_signal(number, SIG_DFL),
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                started = os.open(ready, os.O_RDWR)
+                try:
+                    self.assertTrue(select.select([started], [], [], 30)[0], "no loader started")
+                    os.read(started, 64)
+                    (extract,) = self.extracts.iterdir()
+                    self.assertEqual({path.name for path in extract.iterdir()},
+                                     {"selection", "dataset"})
+                    # The copies of the runs that the loader makes stay in there too.
+                    self.assertEqual(place.read_text(), str(extract))
+                    modes.append(stat.S_IMODE(extract.stat().st_mode))
+                    os.killpg(process.pid, number)
+                    output, errors = process.communicate(timeout=30)
+                finally:
+                    os.close(started)
+                    if process.poll() is None:
+                        os.killpg(process.pid, SIGKILL)
+                        process.communicate()
+                return Outcome(process.returncode, output, errors.decode())
+            return execute
+
+        for number in (SIGINT, SIGTERM, SIGHUP):
+            with self.subTest(number.name), mock.patch.object(self, "execute", interrupt(number)):
+                # The route itself requires that no extract is left.
+                self.assertNotIn(self.route().code, (0, 2))
+        self.assertEqual(modes, [0o700] * 3)
+        self.assertEqual(self.report_files(), set())
 
 
 class DeliveryGuidanceTests(CommandCase):

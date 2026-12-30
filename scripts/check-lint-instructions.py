@@ -2176,6 +2176,11 @@ class RuleSourceMigration(unittest.TestCase):
                 'On absent, stale or failed verification **stop** with `replay-verification-required`,',
                 'recheck immediately before each push. If any ready PR would change base, **stop**',
             ),
+            "workflows/retro.md": (
+                '- Exit 2 → **stop**: "Delivery report rejected: `<reason>`." The owner corrects the input or',
+                '  before. A second failure → **stop** and report the reason.',
+                'then **stop**.',
+            ),
             "workflows/spec-run.md": (
                 'If declined or unavailable, **stop**, report pending verification and leave all refs',
                 'On failure or movement **stop**, report the evidence and keep the old remote generation.',
@@ -3037,6 +3042,8 @@ class MigrationEvidenceContract(unittest.TestCase):
             "rules/contract-orchestration.md": core,
             "rules/contract-run-log.md": core,
             "rules/contract-tdd.md": core,
+            "rules/contract-git-commits.md": (".ai/memory/architecture.md",),
+            "rules/contract-git-finalization.md": (".ai/memory/architecture.md",),
             "rules/contract-model-selection.md": (".ai/memory/architecture.md",),
             "rules/bootstrap-atomic-execution.md": repair,
             "rules/contract-tdd-tests.md": repair,
