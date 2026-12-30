@@ -9,13 +9,18 @@ records can also forge them.
 What the caller has to ensure, because the facts cannot show it:
 
 - The receipt in a request is the one of the launch that the record describes. A usable
-  receipt of an earlier launch beside an open record would count as its evidence.
+  receipt of an earlier launch beside an open record would count as its evidence. A receipt
+  that is not usable is supplied with its state, because a counted launch without a record
+  and without any receipt may have started and stops the check.
 - The record is the latest attempt of its operation, and the counters and used grants cover
   all earlier attempts.
 - `map_reference` gets only the records that may be reconciled. Two attempts of one request
   share their external reference, so together they are ambiguous.
 - Evidence is observed after the last step of the record was saved. An earlier observation
   may precede the request itself and is refused.
+
+The rows of a runtime measurement are checked for their fields, their component, its state
+and the reason. What was measured or pinned there is neither checked nor used.
 """
 from __future__ import annotations
 
@@ -40,6 +45,8 @@ SETTLED_STATES = ("applied", "verified-unapplied")
 PURPOSES = ("ordinary", "research", "protective")
 RECEIPT_STATES = ("usable", "damaged", "conflicting", "refused")
 RUNTIME_STATES = ("unchanged", "changed", "unknown")
+DIFFERENCE_REASONS = ("target_moved", "loaded_elsewhere", "bytes_changed", "version_changed",
+                      "target_missing", "unreadable", "unmeasured")
 SNAPSHOT_FIELDS = ("inputs", "dependencies", "requirements", "policy", "command",
                    "environment", "runtime")
 IDENTITY_FIELDS = ("project_id", "task_id", "assignment_id", "role", "attempt_id", "operation_id")
@@ -79,7 +86,8 @@ def _text(value: Any) -> None:
 
 
 def _choice(value: Any, choices: tuple[str, ...]) -> None:
-    _require(isinstance(value, str) and value in choices, f"unsupported value: {value!r}")
+    _require(isinstance(value, str) and value in choices,
+             f"expected one of {choices}")
 
 
 def _boolean(value: Any) -> None:
@@ -236,13 +244,17 @@ def _proves(evidence: Json, operation: Json) -> bool:
 
 
 def _settlement(record: Json) -> None:
-    """A settled record needs its proof, and an open one has none."""
-    evidence = record["evidence"]
+    """The state, the evidence and the observed effect of a record have to agree."""
+    evidence, effect = record["evidence"], record["observed_effect"]["value"]
+    _require(record["state"] == "applied" or effect is None,
+             "only an applied operation has an observed effect")
     if record["state"] in OPEN_STATES:
         _require(evidence is None, "an open operation has no evidence")
         return
     _evidence(evidence)
     _require(_proves(evidence, record["operation"]), "the evidence does not prove this operation")
+    _require(record["state"] != "applied" or effect == evidence["digest"],
+             "the observed effect is not the one of the evidence")
     _require(_time(record["prepared_at"]) < _time(evidence["observed_at"])
              <= _time(record["updated_at"]), "the evidence was not observed after the preparation")
 
@@ -286,12 +298,12 @@ def operation_key(identity: Any) -> str:
 def prepare(fields: Any) -> Json:
     """Return the first revision of a record in state prepared."""
     _fields(fields, _PREPARED_FIELDS)
-    record = {**copy.deepcopy(fields), "schema_version": SCHEMA_VERSION,
+    record = {**fields, "schema_version": SCHEMA_VERSION,
               "kind": "recovery_operation", "revision": 1, "state": "prepared",
               "observed_effect": {"value": None, "reason": "not_observed"}, "evidence": None,
               "updated_at": fields["prepared_at"]}
     validate_record(record)
-    return record
+    return copy.deepcopy(record)
 
 
 def transition(record: Any, expected_revision: Any, state: Any, evidence: Any, now: Any) -> Json:
@@ -351,6 +363,18 @@ def _validate_grant(value: Any) -> None:
     _reference(value["authority"])
 
 
+def _component(value: Any) -> None:
+    _fields(value, ("component_id", "state", "resolved", "digest", "version"))
+    _text(value["component_id"])
+    _choice(value["state"], RUNTIME_STATES)
+
+
+def _difference(value: Any) -> None:
+    _fields(value, ("component_id", "reason", "pinned", "effective"))
+    _text(value["component_id"])
+    _choice(value["reason"], DIFFERENCE_REASONS)
+
+
 def _validate_runtime(value: Any) -> None:
     if value is None:
         return
@@ -360,11 +384,12 @@ def _validate_runtime(value: Any) -> None:
     for name, validate in (("reason", _text), ("pin_digest", _digest), ("release", _text)):
         if value[name] is not None:
             validate(value[name])
-    for name in ("components", "differences"):
-        _require(isinstance(value[name], list), "expected a list")
-    _require(value["state"] != "unchanged"
-             or value["pin_digest"] is not None and not value["differences"],
-             "an unchanged runtime names its pin and no difference")
+    states = {row["state"] for row in _list(value["components"], _component)}
+    _list(value["differences"], _difference)
+    if value["state"] == "unchanged":
+        _require(value["pin_digest"] is not None and not value["differences"]
+                 and states <= {"unchanged"},
+                 "an unchanged runtime names its pin and no difference")
 
 
 def _validate_receipt(value: Any, kind: str) -> None:
@@ -527,15 +552,22 @@ def _permission_stop(request: Json) -> Verdict | None:
     return None
 
 
+def _is_launch_uncertain(request: Json) -> bool:
+    """Return whether a check may have started and left no usable evidence."""
+    if _is_open(request):
+        return _receipt_problem(request) is not None
+    return (request["counters"]["launches"] > 0 and request["record"] is None
+            and request["receipt"] is None)
+
+
 def _judge(request: Json, readable: bool) -> Verdict:
     """Return the first verdict that applies. An unknown outcome comes before everything else."""
     kind, record = request["operation"]["type"], request["record"]
-    if _is_open(request):
-        if kind != "check":
-            return "stop", "effect_unknown", (
-                "read_back" if readable or kind == "worker" else "obtain_read_back_grant")
-        if _receipt_problem(request):
-            return "stop", "launch_uncertain", "record_blocker"
+    if kind != "check" and _is_open(request):
+        return "stop", "effect_unknown", (
+            "read_back" if readable or kind == "worker" else "obtain_read_back_grant")
+    if kind == "check" and _is_launch_uncertain(request):
+        return "stop", "launch_uncertain", "record_blocker"
     runtime = _runtime_state(request)
     if runtime != "unchanged":
         return "stop", f"runtime_{runtime}", "restore_runtime"
