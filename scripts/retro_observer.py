@@ -192,11 +192,18 @@ def _is_other_spelling(path: Path) -> bool:
 
 
 def _is_misnamed(checkout: str | Path) -> bool:
-    """Tell whether an existing checkout has another physical path. One that does not exist has none."""
+    """Tell whether an existing checkout has another physical path. This raises no error.
+
+    A path that does not exist or cannot be reached has none, and its own reader says why.
+    """
     path = Path(checkout)
-    if not path.exists():
+    if not os.path.exists(path):
         return False
-    return os.path.realpath(path) != str(path) or any(map(_is_other_spelling, (path, *path.parents[:-1])))
+    try:
+        physical = os.path.realpath(path, strict=True)
+    except OSError:  # The path can be reached, so only a link in it can fail to be read.
+        return True
+    return physical != str(path) or any(map(_is_other_spelling, (path, *path.parents[:-1])))
 
 
 def _named_checkouts(candidate: Json) -> set[Path]:
@@ -207,11 +214,16 @@ def _named_checkouts(candidate: Json) -> set[Path]:
 
 
 def _verify(candidate: Any, evidence: Evidence) -> Json:
-    """Verify a candidate, and refuse one that names a checkout by another path than its physical one."""
-    answer = verify_candidate(candidate, evidence.read)
-    if any(map(_is_misnamed, _named_checkouts(candidate))):
-        return {"status": "unresolved", "reasons": [NOT_PHYSICAL], "proof": None}
-    return answer
+    """Verify a candidate, and refuse one that names a checkout by another path than its physical one.
+
+    Only a malformed candidate raises an error. Evidence that cannot be read is the answer for this candidate.
+    """
+    try:
+        answer = verify_candidate(candidate, evidence.read)
+        reason = NOT_PHYSICAL if any(map(_is_misnamed, _named_checkouts(candidate))) else None
+    except OSError:
+        reason = Reason.EVIDENCE_UNAVAILABLE
+    return answer if reason is None else {"status": "unresolved", "reasons": [reason], "proof": None}
 
 
 # Policy
@@ -349,18 +361,22 @@ class Entry:
     def refuse(self, reason: str) -> None:
         self.reason = reason
 
+    def cause(self) -> str | None:
+        """Tell why the closure is unresolved. Without a proof there is always a cause."""
+        return self.reason or (None if self.proof else "not_reached")
+
     def row(self) -> Json:
         """Describe the closure. The reasons explain every field that is null."""
-        candidate = self.candidate if isinstance(self.candidate, dict) else {}
+        candidate, cause = self.candidate if isinstance(self.candidate, dict) else {}, self.cause()
         proof = self.proof or {
             "task_id": candidate.get("task_id"), "mode": candidate.get("mode"),
             "finish": {"closure_id": None, "revision": None},
-            "delivery": {"status": None, "reason": self.reason},
-            "parent_run": {"status": None, "reason": self.reason}}
+            "delivery": {"status": None, "reason": cause},
+            "parent_run": {"status": None, "reason": cause}}
         delivery = self.delivery or proof["delivery"]
-        status = "unresolved" if self.reason else (
+        status = "unresolved" if cause else (
             "provisional" if delivery["status"] == "provisional" else "verified")
-        reasons = [self.reason or delivery["reason"]]
+        reasons = [cause or delivery["reason"]]
         return {"sources": self.sources, "task_id": proof["task_id"], "mode": proof["mode"],
                 "status": status, "reasons": [reason for reason in reasons if reason],
                 "closure_id": proof["finish"]["closure_id"],
@@ -659,7 +675,7 @@ class Pass:
 
     def open_reasons(self) -> set[str]:
         reasons = _open_reasons(self.stored, self.coverage, self.triage)
-        if any(entry.reason is not None for entry in self.entries):
+        if any(entry.cause() is not None for entry in self.entries):
             reasons.add("closures_unresolved")
         return reasons
 

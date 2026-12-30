@@ -193,10 +193,14 @@ If the task was finished again before its reopening was registered:
 
 1. Wait until the cleanup removed the worktree of the second finish. While its journal is in place, the
    first finish gives `journal_changed`. Keep the archives of both cleanups.
-2. Get a checkout of the first closure. The first command lists the closures of the task with the
-   latest one first. Take the commit of the closure that belongs to the first finish.
-   `<completed-task>` is the relative path of the archived task, and `<closure-checkout>` a new
-   physical path outside every other checkout:
+2. Get a checkout of the first closure. The first command lists every commit that changed the archived
+   state file, with the latest one first. These are the closures and also each commit that moved the task
+   back. A closure contains the file, so
+   `git -C <checkout> show <commit>:<completed-task>/state.md` prints it. For a commit that moved the task
+   back this command fails. Take the closure that belongs to the first finish. With another commit
+   the pass gives `state_changed`, or `state_missing` if the file is not there. `<completed-task>` is the
+   relative path of the archived task, and `<closure-checkout>` a new physical path outside every other
+   checkout:
 
    ```bash
    git -C <checkout> log --format='%H %cI %s' -- <completed-task>/state.md
