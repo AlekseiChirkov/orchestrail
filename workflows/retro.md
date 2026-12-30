@@ -60,8 +60,9 @@ findings. Read-only analysis excludes historical repair, active-run metadata and
 
 Resolve `HELPER` to `<workflow-source>/scripts/log-step.sh` and `STORE` to the store
 from the guard. Set `SINCE`, `PIPELINE`, `PROJECT`, and `LIMIT` from the invocation,
-using empty strings for absent filters. Expand `~` in the requested project path;
-compare the resulting project and pipeline strings exactly. `--since` includes the
+using empty strings for absent filters. Set `SELECTION` to an empty string too, because an
+exported value would start the delivery mode of the loader. Expand `~` in the requested
+project path; compare the resulting project and pipeline strings exactly. `--since` includes the
 start date. Apply all filters before taking the newest `N` filenames for `--limit`;
 without a limit select all matches. Require a positive integer limit and a valid
 `YYYY-MM-DD` date when supplied.
@@ -528,30 +529,45 @@ Only for `--delivery`. Steps 1–4 do not apply.
 Set `DELIVERY`, `PROJECT`, `AUTHORITY`, `AUTHORITY_KEY`, `STORE` and `REPORTS` from the
 invocation, and `SINCE`, `PIPELINE` and `LIMIT` to the given filters or to empty strings, so
 that the check rejects a filter. Set `HELPER` as in Step 1. Save the loader block of Step 1
-unchanged to a private temporary file and set `LOADER` to its path. Then run:
+unchanged to a private temporary file and set `LOADER` to its path. Save these assignments
+with the following block to a second private file and run it with Bash 5.1 or later, never in
+the calling shell:
 
 ```bash
 # Guarded delivery route.
 set -euo pipefail
-command="$(dirname -- "$HELPER")/retro_delivery_report.py"
+unknown() { printf 'delivery route: %s\n' "$1" >&2; exit 3; }
+trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+tools=$(dirname -- "$HELPER")
+command="$tools/retro_delivery_report.py"
+[[ -r $command ]] && command -v python3 >/dev/null || unknown "python3 and $command are required"
 inputs=(--delivery="$DELIVERY" --project="$PROJECT" --authority="$AUTHORITY"
         --authority-key="$AUTHORITY_KEY" --store="$STORE")
 [[ -z $SINCE ]] || inputs+=(--since="$SINCE")
 [[ -z $PIPELINE ]] || inputs+=(--pipeline="$PIPELINE")
 [[ -z $LIMIT ]] || inputs+=(--limit="$LIMIT")
 selection=$(python3 -I -- "$command" check "${inputs[@]}")
-extract=$(mktemp -d "${TMPDIR:-/tmp}/delivery.XXXXXX")
-trap 'rm -rf -- "$extract"' EXIT
+command -v jq >/dev/null || unknown 'jq is required'
+extract=''
+trap '[[ -z $extract ]] || rm -rf -- "$extract"' EXIT
+extract=$(mktemp -d "${TMPDIR:-/tmp}/delivery.XXXXXX") || unknown 'TMPDIR is not usable'
 place=$(cd -- "$extract" && pwd -P)
 while [[ -n $place ]]; do
-  if [[ -e "$place/.git" || "$place" -ef "$STORE" || "$place" -ef "${ORCHESTRAIL_LOG_ROOT:-}" ]]; then
-    printf '%s\n' 'Set TMPDIR to a directory outside every store and repository' >&2; exit 2
-  fi
+  for store in "$STORE" "${ORCHESTRAIL_LOG_ROOT:-$STORE}" "$tools/../logs"; do
+    # The parent of a linked runs directory is protected like the store itself.
+    if [[ -e "$place/.git" || "$place" -ef "$store" || "$place" -ef "$store/runs/.." ]]; then
+      printf '%s\n' 'Set TMPDIR to a directory outside every store and repository' >&2; exit 2
+    fi
+  done
   place=${place%/*}
 done
-printf '%s\n' "$selection" > "$extract/selection"
+printf '%s\n' "$selection" > "$extract/selection" || unknown 'TMPDIR is not usable'
+code=0
 SELECTION="$extract/selection" STORE="$STORE" HELPER="$HELPER" TMPDIR="$extract" \
-  SINCE='' PIPELINE='' PROJECT='' LIMIT='' bash -- "$LOADER" > "$extract/dataset"
+  SINCE='' PIPELINE='' PROJECT='' LIMIT='' bash -- "$LOADER" > "$extract/dataset" || code=$?
+[[ $code -lt 128 ]] || exit "$code"
+[[ $code -eq 0 ]] && jq -es 'length == 1 and (.[0].status | . == "ok" or . == "partial")' \
+  "$extract/dataset" >/dev/null 2>&1 || unknown 'the loader failed and nothing was published'
 python3 -I -- "$command" publish "${inputs[@]}" --reports="$REPORTS" < "$extract/dataset"
 ```
 
@@ -560,7 +576,9 @@ to explain a refusal. `docs/USAGE-TELEMETRY.md → ## Delivery reports` explains
 exit codes, corrections, limits and rollback.
 
 - Exit 2 → **stop**: "Delivery report rejected: `<reason>`." The owner corrects the input or
-  signs a new authority.
+  signs a new authority. If the message asks for another `TMPDIR`, set only that.
+- `delivery route: <message>` with exit 3 → a tool is missing or the loader failed, and this
+  attempt saved nothing. Remove the cause before the repetition.
 - Any other nonzero exit → the outcome is unknown and a report may already be saved. Repeat
   the same route once with the same inputs. `existing` means that the report was saved
   before. A second failure → **stop** and report the reason.
@@ -568,7 +586,7 @@ exit codes, corrections, limits and rollback.
   accepted results and withheld prices with their reasons. If `runs.selected_count` is below
   **5**, label every finding `weak evidence`.
 
-Claim a saving only by comparing reports that are both `comparable`. Delete the loader file,
+Claim a saving only by comparing reports that are both `comparable`. Delete both private files,
 then **stop**.
 
 ---

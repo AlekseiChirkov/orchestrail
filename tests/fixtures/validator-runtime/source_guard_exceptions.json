@@ -5972,7 +5972,7 @@
     "reason": "Executes only the pinned retrospective corpus loader with a private log store and the pinned log helper.",
     "inventory_sha256": "b9c56178fc44344b581e090204c5c10f1c09cd502431132ea368becad89fce56",
     "dependencies": {
-      "workflows/retro.md": "2e7c91f7a3040fded561838bb7ca21eb41c0ceea9f6186888e79d0094baaac8b",
+      "workflows/retro.md": "bb742eeca326f4cf127aa096caed0b2898db0a08c8a66ab272d2c473695a0ff2",
       "scripts/log-step.sh": "76531294c5e1f3368431e7db7419bbd8a337cced5f04220656d630da3fdfab38",
       "scripts/run-log-timing.py": "a9d0549bf1b0bf9a28e8ecdf744d51015145b657fcb9adbc5c57aa48f10b66a5"
     }

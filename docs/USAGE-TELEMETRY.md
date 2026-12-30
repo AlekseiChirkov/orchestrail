@@ -141,7 +141,7 @@ Owner delivery also requires standard output to be a pipe or socket before any s
 
 ### Prepare the private inputs
 
-Prepare one binding, one to 64 evidence files and one authority. The command applies these rules:
+The route needs Bash 5.1 or later, `jq`, Python 3.11 or later and the other [required tools](USAGE.md#4-initial-setup-new-machine--standalone-project). Prepare one binding, one to 64 evidence files and one authority. The command applies these rules:
 
 - Every input is a regular file of the current user with mode `0600`, exactly one name and at most 1 MiB. Name it by its absolute physical path: a symbolic link anywhere in the path is rejected, `/tmp` on macOS included.
 - Keep the inputs outside every log store. The default store `logs/` of the checkout and the store in `ORCHESTRAIL_LOG_ROOT` are always protected, and so is the directory that a linked `runs` leads to. Put nothing beside that directory either.
@@ -283,16 +283,20 @@ An authority has no expiry. The registered key is read at every call, and to rev
 
 ### Publish and recover
 
-`check` writes the authorized project and run pairs to standard output. `publish` reads the dataset of the loader from standard input and answers with the status, the digest and the file names of the report. A refusal writes one fixed reason code to standard error and never a private value. The route passes on the exit code of the command that failed:
+`check` writes the authorized project and run pairs to standard output. `publish` reads the dataset of the loader from standard input and answers with the status, the digest and the file names of the report. A refusal writes one fixed reason code to standard error and never a private value. The route passes on the exit code of `check`, of `publish` and of an interruption. Any failure of the loader ends with 3:
 
 | Exit code | Meaning | Next step |
 |---|---|---|
 | 0 | Success. `published` is a new report. `existing` means that the same report was saved before. | Read the report. |
-| 2 | Input was rejected and no new report was saved. | Correct the input, or have a new authority signed. |
-| 3 | A read, a write or the answer failed. The outcome is unknown. | Repeat the same route once with the same inputs. If it answers `input_unavailable` again, an input or the registered key is missing or unreadable. |
+| 2 | Input was rejected and no new report was saved. | Correct the input, or have a new authority signed. If the message asks for another `TMPDIR`, change only that. |
+| 3 | A read, a write or the answer failed. The outcome is unknown. A message that starts with `delivery route:` means that a tool is missing or the loader failed, and that this attempt saved nothing. | Remove a named cause first. Repeat the same route once with the same inputs. If it answers `input_unavailable` again, an input or the registered key is missing or unreadable. |
 | 130 | The command was interrupted. The outcome is unknown. | As for 3. |
 
-Treat every other nonzero exit code like 3. A repeated route with the same dataset finds a saved report and adds no second one. The dataset differs if a selected run was changed in the meantime, or if the linter failed or the store changed during only one of the attempts. The repetition then ends with `revision_conflict` and the saved report stays valid. In a store with scope `full`, other work can add records at any time. Nothing locks an isolated corpus either, so leave it unchanged until the route has succeeded.
+Treat every other nonzero exit code like 3. An interruption by another signal has a code above 128, such as 143.
+
+`dataset_rejected` means that the run files do not fit the binding. Typical causes are two files for one run, a second start record that names another project, and a record with another run ID. The command never repairs a run file.
+
+A repeated route with the same dataset finds a saved report and adds no second one. The dataset differs if a selected run was changed in the meantime, or if the store changed during only one of the attempts. The repetition then ends with `revision_conflict` and the saved report stays valid. In a store with scope `full`, other work can add records at any time. Nothing locks an isolated corpus either, so leave it unchanged until the route has succeeded.
 
 The JSON report is the commit point, and the text summary next to it follows. File names contain a digest instead of the project and task.
 
@@ -335,6 +339,6 @@ The adapter for assignments and phase signals in `scripts/usage_telemetry_outcom
 
 ### Retention and rollback
 
-Keep the binding, evidence, authority and originals through the agreed dispute period, and keep the whole chain of reports together. The route removes its temporary extract on success, failure and interruption. After a forced kill or a power loss, delete the remaining private directory in the temporary directory yourself. Delete an isolated corpus after the review unless it is needed for a retry.
+Keep the binding, evidence, authority and originals through the agreed dispute period, and keep the whole chain of reports together. In Bash 5.1 or later the route removes its temporary extract on success, on failure and after the signals INT, TERM and HUP. There is no such promise for other shells, a forced kill or a power loss. If it remains, delete the private directory `delivery.*` in the temporary directory yourself. Delete an isolated corpus after the review unless it is needed for a retry.
 
 To roll back, stop using `--delivery` and supply no consent for signals. The ordinary retrospective mode needs no change and gives the same output as before. Leave stored reports where they are: rollback neither reads nor changes them.
