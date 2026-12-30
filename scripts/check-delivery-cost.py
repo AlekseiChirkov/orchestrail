@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from fractions import Fraction
+import functools
 import hashlib
 import importlib.util
 import io
@@ -6754,6 +6755,160 @@ class RouteSafetyTests(RetroCase):
                 self.assertNotIn(self.route().code, (0, 2))
         self.assertEqual(modes, [0o700] * 3)
         self.assertEqual(self.report_files(), set())
+
+
+class RouteFailureTests(RetroCase):
+    """Tell a failure of the environment and an interruption from a rejected input."""
+    route = DeliveryRouteTests.route
+    routed_document = DeliveryRouteTests.routed_document
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reports = self.base / "saved"
+        self.reports.mkdir(mode=0o700)
+
+    def assert_inconclusive(self, message: str, **values: Any) -> None:
+        outcome = self.route(**values)
+        self.assertEqual(outcome.code, 3, outcome.errors)
+        self.assertRegex(outcome.errors, rf"(?m)^delivery route: .*{message}")
+        self.assertNotIn("publish", self.steps())
+        self.assertEqual(self.report_files(), set())
+
+    def test_failed_loader_is_inconclusive(self) -> None:
+        for name, body in {
+                "refusal": "exit 2", "failure": "exit 1", "no answer": "", "text": "echo text",
+                "no metrics": "echo '{\"status\":\"unavailable\"}'",
+                "no status": "echo '{}'", "list": "echo '[]'",
+                "two answers": "echo '{\"status\":\"ok\"}{\"status\":\"ok\"}'",
+                "partial answer": "echo '{\"status\":\"ok\"'"}.items():
+            with self.subTest(name):
+                self.loader.write_text(body + "\n")
+                self.assert_inconclusive("loader")
+
+    def test_failed_write_and_failed_linter_are_inconclusive(self) -> None:
+        with self.subTest("full volume"):
+            self.write_tool("jq", "case \"$*\" in *'--slurpfile before'*)\n"
+                            "echo 'jq: error: writing output failed: No space left' >&2; exit 2;;\n"
+                            f"esac\nexec {shlex.quote(str(shutil.which('jq')))} \"$@\"\n")
+            self.assert_inconclusive("loader")
+        (self.tools / "bin" / "jq").unlink()
+        with self.subTest("linter"):
+            self.helper.write_text("exit 1\n")
+            self.assert_inconclusive("loader")
+
+    def test_missing_dependency_is_named_and_inconclusive(self) -> None:
+        path = self.without_jq()
+        with self.subTest("jq"):
+            self.assert_inconclusive("jq", path=path)
+        with self.subTest("python3"):
+            self.assert_inconclusive("python3", path=path.split(":")[1])
+        with self.subTest("command"):
+            self.assert_inconclusive("retro_delivery_report.py", HELPER=self.base / "log-step.sh")
+
+    def test_unusable_temporary_directory_is_inconclusive(self) -> None:
+        for name, body in {"no directory": "exit 1", "read-only directory":
+                           "path=$(/usr/bin/mktemp -d \"$1/x.XXXXXX\"); chmod 500 \"$path\"; "
+                           "echo \"$path\""}.items():
+            with self.subTest(name):
+                self.write_tool("mktemp", f"set -- {shlex.quote(str(self.extracts))}\n{body}\n")
+                self.assert_inconclusive("TMPDIR")
+                self.assertEqual(self.steps(), ["check"])
+
+    def test_partial_answer_is_published_as_a_gap(self) -> None:
+        other = self.write_run(self.corpus, BETA, FOREIGN)
+        self.helper.write_text(f"echo >> {shlex.quote(str(other))}\n{self.helper.read_text()}")
+        document = self.routed_document()
+        self.assertEqual(json.loads((self.base / "dataset.json").read_bytes())["status"], "partial")
+        self.assertEqual(document["report"]["status"], "provisional")
+
+    def test_interruption_keeps_its_code_and_publishes_nothing(self) -> None:
+        answer = "echo '{\"status\":\"ok\"}'\n"
+        for number in (SIGINT, SIGTERM, SIGHUP):
+            # A background job would otherwise pass on an ignored signal.
+            self.addCleanup(set_signal, number, set_signal(number, lambda *_: None))
+            for name, body in {
+                    "loader": f"kill -{int(number)} $$\nsleep 1\n",
+                    "code": f"exit {128 + number}\n",
+                    "route": f"kill -{int(number)} $PPID\nsleep 0.2\n{answer}"}.items():
+                with self.subTest(number.name, target=name):
+                    self.loader.write_text(body)
+                    self.assertIn(self.route().code, (128 + number, -number))
+                    self.assertNotIn("publish", self.steps())
+
+    def test_extract_never_lies_in_a_default_store_or_beside_linked_runs(self) -> None:
+        self.write_tool("mktemp", 'exec /usr/bin/mktemp -d "$PLACE/extract.XXXXXX"\n')
+        linked = self.base / "linked"
+        linked.mkdir()
+        (self.shared / "runs").rename(linked / "runs")
+        (self.shared / "runs").symlink_to(linked / "runs")
+        for name, place in {"default store": self.tools.parent / "logs",
+                            "linked runs": linked / "runs", "beside them": linked}.items():
+            with self.subTest(name):
+                place = place / "place"
+                place.mkdir(mode=0o700, parents=True)
+                self.extracts = self.base / f"extracts of {name}"
+                self.extracts.symlink_to(place)
+                with mock.patch.object(self, "execute", functools.partial(
+                        self.execute, PLACE=str(place))):
+                    self.assertEqual(self.route().code, 2)
+                self.assertEqual(self.steps(), ["check"])
+
+    def test_exported_values_never_filter_the_selected_runs(self) -> None:
+        self.write_run(self.corpus, BETA, SECOND)
+        runs = [{"project": ALPHA, "run_id": FIRST}, {"project": BETA, "run_id": SECOND}]
+        request = self.prepare(self.request.value, binding={"runs": runs})
+        execute = functools.partial(self.execute, PROJECT=ALPHA, SINCE="2099-01-01",
+                                    PIPELINE="other", LIMIT="1")
+        with mock.patch.object(self, "execute", execute):
+            document = self.routed_document(request)
+        self.assertEqual(document["runs"], {"selected_count": 2, "missing_run_ids": []})
+
+    def test_command_ignores_the_python_settings_of_the_user(self) -> None:
+        planted = self.base / "planted"
+        planted.mkdir()
+        (planted / "sitecustomize.py").write_text(
+            "import sys\nif any('retro_delivery_report' in item for item in sys.orig_argv):\n"
+            f"    open({str(self.base / 'loaded')!r}, 'a').write(sys.orig_argv[-1])\n")
+        with mock.patch.object(self, "execute", functools.partial(
+                self.execute, PYTHONPATH=str(planted))):
+            self.routed_document()
+        self.assertFalse((self.base / "loaded").exists())
+
+    def test_project_path_may_contain_a_space(self) -> None:
+        project = "/projects/with space *"
+        self.write_run(self.corpus, project, FIRST)
+        self.write_run(self.corpus, project, SECOND)
+        request = self.prepare(self.request.value, binding={"project_root": project, "runs": [
+            {"project": project, "run_id": run_id} for run_id in (FIRST, SECOND)]})
+        document = self.routed_document(request, PROJECT=project)
+        self.assertEqual(document["runs"], {"selected_count": 2, "missing_run_ids": []})
+
+    def test_ambiguous_run_files_are_rejected(self) -> None:
+        start, *rest = self.records(ALPHA, FIRST)
+        foreign = {**start, "project": BETA}
+        cases = {"two files": ("copy", (start, *rest)), "second start": (FIRST, (start, foreign))}
+        for name, (file, records) in cases.items():
+            with self.subTest(name):
+                path = self.write_lines(self.corpus, file, *records)
+                outcome = self.route()
+                self.assertEqual((outcome.code, outcome.errors),
+                                 (2, "delivery report: dataset_rejected\n"))
+                path.unlink()
+                self.write_run(self.corpus, ALPHA, FIRST)
+
+    def test_conditions_of_both_modes_are_stated(self) -> None:
+        text = re.sub(r"\s+", " ", RETRO.read_text(encoding="utf-8"))
+        guide = GUIDE.read_text(encoding="utf-8").split("\n## Delivery reports\n")[1]
+        stated = {
+            "ordinary mode": (text.split("## Step 1 ")[1].split(LOADER_TITLE)[0],
+                              r"`SELECTION` [^.]*empty"),
+            "shell": (text.split("## Delivery report ")[1].split(ROUTE_TITLE)[0],
+                      r"(?i)bash 5\.1 or later"),
+            "tools": (guide, r"(?i)bash 5\.1 or later[^.]*`jq`"),
+            "ambiguous runs": (guide, r"`dataset_rejected`[^|]*two files[^|]*start record")}
+        for name, (part, pattern) in stated.items():
+            with self.subTest(name):
+                self.assertRegex(part, pattern)
 
 
 class DeliveryGuidanceTests(CommandCase):
