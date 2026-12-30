@@ -10,9 +10,10 @@ A digest proves equal bytes and never who wrote them.
 Nested simulation uses `compact`, `draw_indices` and `draw_prices`. `draw_prices` returns the
 numerator and the denominator of the price of every required arm in one draw, in ascending
 order of the arm IDs, or None if one of them is undefined. It runs once for each draw and does
-not check index ranges: an index at or above the number of blocks raises IndexError, and a
-negative one silently counts from the end. Pass only indices that `draw_indices` returned, or
-such indices looked up in each other.
+not check index ranges or index types: an index at or above the number of blocks raises
+IndexError, a negative one silently counts from the end, and one that is no integer raises
+TypeError or counts as 0 or 1 if it is a boolean. Pass only indices that `draw_indices`
+returned, or such indices looked up in each other.
 """
 from __future__ import annotations
 
@@ -129,6 +130,13 @@ def validate_table(table: Any) -> Json:
     return table
 
 
+def _check_strata(blocks: Any) -> None:
+    _require(isinstance(blocks, Mapping), "the strata must be a mapping")
+    _require(all(isinstance(stratum, str) and stratum for stratum in blocks), "invalid stratum ID")
+    for value in blocks.values():
+        _count(value, 1)
+
+
 def _index(message: str, size: int) -> int:
     return int.from_bytes(hashlib.sha256(message.encode("ascii")).digest()[:8], "big") % size
 
@@ -144,9 +152,9 @@ def draw_indices(seed: int, stream: str, sources: Mapping[str, int], draws: int,
     _count(draws, 1)
     _require(isinstance(stream, str) and _STREAM.match(stream) is not None, "unknown stream")
     taken = sources if taken is None else taken
+    for blocks in (sources, taken):
+        _check_strata(blocks)
     _require(set(taken) == set(sources), "the strata differ")
-    for value in (*sources.values(), *taken.values()):
-        _count(value, 1)
     return [[[_index(f"{seed}:{stream}:{number}:{draw}:{position}", sources[stratum])
               for position in range(taken[stratum])]
              for number, stratum in enumerate(sorted(sources))]
@@ -222,7 +230,7 @@ def _prices(rows: Iterable[Sequence[int]], scaled: Json) -> list[Ratio | str]:
 def draw_prices(compacted: Json, draw: Draw) -> list[list[int]] | None:
     """Return numerator and denominator of every price in one draw, or None if undefined.
 
-    The index ranges are not checked.
+    The ranges and types of the indices are not checked.
     """
     prices = _prices((stratum["rows"][index] for stratum, positions
                       in zip(compacted["strata"], draw, strict=True)
