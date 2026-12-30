@@ -1616,6 +1616,40 @@ class SourceTests(ObserverCase):
                 self.reconcile()
                 path.unlink()
 
+    def test_only_an_empty_staging_file_is_no_entry(self) -> None:
+        staged = f".report-{'c' * 32}.tmp"
+        for name, data in ((staged, b"x"), (f"{staged}.old", b""), (".report-1.tmp", b""), ("report.tmp", b"")):
+            with self.subTest(name=name, size=len(data)):
+                path = self.write(self.registry / "hints" / name, data)
+                result = self.reconcile("incomplete", "closures_unresolved")
+                self.assertEqual(self.rows(result), [("verified", []), ("unresolved", ["hint_invalid"])])
+                path.unlink()
+
+    def test_staging_name_of_another_file_type_is_reported(self) -> None:
+        folder = self.registry / "hints"
+        folder.mkdir(mode=0o700)
+        os.mkfifo(folder / f".report-{'c' * 32}.tmp", 0o600)
+        result = self.reconcile("incomplete", "closures_unresolved")
+        self.assertEqual(self.rows(result), [("verified", []), ("unresolved", ["hint_invalid"])])
+
+    def test_staging_file_that_vanishes_hides_no_other_entry(self) -> None:
+        self.place("managed hint of another task")
+        names = os.listdir
+
+        def listed(path: Any) -> list[str]:
+            return [*names(path), *([f".report-{'c' * 32}.tmp"] if Path(path).name == "hints" else [])]
+
+        with mock.patch.object(os, "listdir", listed):
+            result = self.reconcile("incomplete", "closures_unresolved")
+        self.assertEqual(self.rows(result), [("verified", []), ("unresolved", ["identity_mismatch"])])
+
+    def test_hint_to_a_damaged_response_has_the_cause_of_the_response(self) -> None:
+        self.policy["closures"] = []
+        self.save_named("responses", b"{")
+        self.save_hint(response_digest=digest(b"{"))
+        self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
+                         [("unresolved", ["response_invalid"])] * 2)
+
 
 class LimitTests(ObserverCase):
     """What the registry refuses about one candidate is the answer for that candidate only."""
@@ -1768,6 +1802,22 @@ class OpenItemTests(ObserverCase):
                     self.assertLessEqual(set(shown["reasons"]), set(result["reasons"]))
                     self.assertEqual((result["status"], shown["status"]), ("incomplete", "incomplete"))
 
+    def test_dropped_roster_is_named_for_a_cursor_and_for_a_finding_alone(self) -> None:
+        rosters: dict[str, tuple[list[Json], list[Json], tuple[int, int]]] = {
+            "cursor": ([self.assignment(closed=True)], [self.signal(1), self.signal(2, "completed")], (1, 0)),
+            "finding": ([self.assignment(attempts={})], [], (0, 1))}
+        for name, (roster, signals, stored) in rosters.items():
+            with self.subTest(name):
+                self.setUp()
+                self.clock = Clock(61)
+                self.write_roster(roster, signals)
+                self.reconcile_any()
+                document = self.document()
+                self.assertEqual((len(document["cursors"]), len(document["triage"])), stored)
+                self.policy["roster"] = None
+                self.assertIn("roster_incomplete", self.reconcile_any()["reasons"])
+                self.assertIn("roster_incomplete", self.status(1)["reasons"])
+
     def test_settled_effect_is_open_for_neither(self) -> None:
         self.superseded_effect()
         self.operate("settle-effect", status="settled", event=event_key(), effect="effect-1",
@@ -1846,6 +1896,22 @@ class AuthorityTests(ObserverCase):
                     code, result = self.answer(command, **options)
                 self.assertEqual((code, result.get("reasons")), (1, ["policy_changed"]))
                 self.assertEqual(path.read_bytes() if path.exists() else None, before)
+
+    def test_policy_withdrawn_after_the_lock_is_taken_prevents_the_first_file(self) -> None:
+        for command in ("reconcile", "save-result"):
+            with self.subTest(command):
+                self.setUp()
+                options, seen, lock = self.writing(command), [], fcntl.flock
+
+                def withdraw(*arguments: Any) -> None:
+                    lock(*arguments)
+                    self.write_policy(**self.WITHDRAWN)
+                    seen.append(files(self.private))
+
+                with mock.patch.object(fcntl, "flock", withdraw):
+                    code, result = self.answer(command, **options)
+                self.assertEqual((code, result.get("reasons")), (1, ["policy_changed"]))
+                self.assertEqual((len(seen), files(self.private)), (1, seen[0]))
 
     def test_no_command_uses_the_registry_of_another_project(self) -> None:
         for command in ("reconcile", "status", *WRITERS):
