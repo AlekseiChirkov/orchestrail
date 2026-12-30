@@ -12,11 +12,13 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import sys
 import tempfile
 import time
 from typing import Any
 import unittest
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -536,6 +538,19 @@ class DifferenceTests(RuntimeCase):
                 (self.release / name).unlink()
                 (self.root / "aside").rename(self.release / name)
 
+    def test_file_above_the_size_limit_is_unreadable(self) -> None:
+        longest = max(len(path.read_bytes()) for path in self.release.rglob("*") if path.is_file())
+        self.assertGreaterEqual(runtime.MAXIMUM_FILE_BYTES, 512 * 1024 ** 2)
+        with mock.patch.object(runtime, "MAXIMUM_FILE_BYTES", longest):
+            self.assert_found(self.measure(self.pin))
+            for name, file in (("helper", "helper"), ("rules", "rules/first.md")):
+                with self.subTest(name):
+                    path = self.release / file
+                    data = path.read_bytes()
+                    path.write_bytes(b"x" * (longest + 1))
+                    self.assert_found(self.measure(self.pin), (name, "unreadable"))
+                    path.write_bytes(data)
+
     @unittest.skipIf(os.geteuid() == 0, "permissions do not bind this user")
     def test_target_without_permission_is_unknown_and_never_missing(self) -> None:
         for name, protected in (("helper", "helper"), ("rules", "rules/first.md"),
@@ -701,6 +716,17 @@ class DirectoryTests(RuntimeCase):
             with self.subTest(name):
                 self.assert_change(change)
 
+    def test_link_to_another_file_with_equal_bytes_is_found(self) -> None:
+        rules = self.release / "rules"
+        (rules / "copy.md").write_bytes((rules / "first.md").read_bytes())
+        (rules / "link").symlink_to("first.md")
+
+        def redirect(rules: Path) -> None:
+            (rules / "link").unlink()
+            (rules / "link").symlink_to("copy.md")
+
+        self.assert_change(redirect)
+
     def test_link_that_leaves_the_directory_is_unreadable(self) -> None:
         outside = self.release / "rules-extra"
         outside.mkdir()
@@ -787,6 +813,32 @@ class ExchangeTests(RuntimeCase):
                 self.assertIsNone(OpenTrigger.armed, "the file was never opened")
                 self.assertNotEqual(result["state"], "unchanged")
                 self.assertEqual({row["component_id"] for row in result["differences"]}, {component})
+
+    def test_file_that_becomes_a_pipe_when_it_is_opened_is_unreadable(self) -> None:
+        def give_up(number: int, frame: object) -> None:
+            raise AssertionError("the measurement waits for the pipe")
+
+        previous = signal.signal(signal.SIGALRM, give_up)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        self.addCleanup(signal.alarm, 0)
+        for component, name in (("helper", "helper"), ("rules", "rules/first.md")):
+            with self.subTest(component):
+                path = self.release / name
+                pin = self.create()
+
+                def exchange() -> None:
+                    path.unlink()
+                    os.mkfifo(path)
+
+                OpenTrigger.arm(path.name, exchange)
+                signal.alarm(5)
+                result = self.measure(pin)
+                signal.alarm(0)
+
+                self.assertIsNone(OpenTrigger.armed, "the file was never opened")
+                self.assert_found(result, (component, "unreadable"))
+                path.unlink()
+                path.write_text("present", encoding="utf-8")
 
     def test_pin_of_a_changing_file_is_refused_or_describes_the_present_file(self) -> None:
         for case in self.exchanges():
