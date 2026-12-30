@@ -218,6 +218,10 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("public-readiness", "check", ("{python}", "scripts/check-public-readiness.py"), ()),
     ("delivery-cost", "unittest", ("{python}", "-I", "scripts/check-delivery-cost.py"), ()),
     ("obligation-coverage", "unittest", ("{python}", "-I", "scripts/check-obligation-coverage.py"), ()),
+    ("retro-closure", "unittest", ("{python}", "-I", "scripts/check-retro-closure.py"), ()),
+    ("retro-events", "unittest", ("{python}", "-I", "scripts/check-retro-events.py"), ()),
+    ("retro-sweep", "unittest", ("{python}", "-I", "scripts/check-retro-sweep.py"), ()),
+    ("retro-observer", "unittest", ("{python}", "-I", "scripts/check-retro-observer.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -865,6 +869,8 @@ class DeliveredDefinitionTest(unittest.TestCase):
                         "delivery-locks", "delivery-workspace", "delivery-numbers", "delivery-integration",
                         "delivery-knowledge", "delivery-cost", "obligation-coverage"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
+        for unit_id, seconds in (("retro-closure", 40), ("retro-events", 5), ("retro-sweep", 5), ("retro-observer", 45)):
+            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
         starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}

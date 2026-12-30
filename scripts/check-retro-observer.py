@@ -2,6 +2,7 @@
 """Offline checks for the pass that joins closure proofs, the event registry and the sweep."""
 from __future__ import annotations
 
+import ast
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import copy
@@ -14,18 +15,21 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
-from signal import SIGKILL
+from signal import SIGHUP, SIGINT, SIGKILL, SIGTERM
 import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 from types import ModuleType
 from typing import Any
 import unittest
 from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
+ROOT = SCRIPTS.parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
@@ -1459,6 +1463,29 @@ class RetainedEvidenceTests(ObserverCase):
         self.assertEqual((row["event"]["version"], row["delivery"]["status"]), (2, "complete"))
         self.assertEqual(row["event"]["event_id"], event_key(task="real-task"))
 
+    def test_parent_hint_is_enough_from_the_receipt_to_the_publication(self) -> None:
+        self.assertTrue(HINT_SCRIPT.is_file(), "scripts/retro_hint.py does not exist")
+        self.policy.update(closures=[], hints=True)
+        policy = self.write_policy()
+        published = self.record.read_bytes()
+        self.record.write_bytes(self.unpublished)
+        command = HintCommandCase.script("managed", "--checkout", str(self.root), "--spec", ".ai/specs/change.md")
+        evidence = files(self.root)
+        for _ in range(5):
+            child = subprocess.run(command, env={**os.environ, VARIABLE: str(policy)}, capture_output=True,
+                                   timeout=PROCESS_LIMIT)
+            self.assertEqual((child.returncode, child.stdout, child.stderr), (0, b"", b""))
+            if (self.registry / "hints").is_dir() and any((self.registry / "hints").glob("*.json")):
+                break
+        self.assertEqual(files(self.root), evidence)
+        [row] = self.reconcile("incomplete", "closures_provisional")["closures"]
+        self.assertEqual((row["mode"], row["event"]["version"], row["delivery"]["status"]),
+                         ("managed", 1, "provisional"))
+        self.record.write_bytes(published)
+        [again] = self.reconcile()["closures"]
+        self.assertEqual((again["event"]["event_id"], again["event"]["version"], again["delivery"]["status"]),
+                         (row["event"]["event_id"], 2, "complete"))
+
     def test_cost_report_stays_available_and_its_records_do_not_change(self) -> None:
         costs = load_module("check-delivery-cost")
         report = costs.CommandCase()
@@ -2216,6 +2243,699 @@ class ProcessTests(ObserverCase):
         self.assertEqual((len(document["events"]), document["triage"], document["cursors"]), (2, [], []))
         self.pass_without_policy("incomplete", "signal_gaps", clock=Clock(61))
         self.assert_whole()
+
+
+HINT_SCRIPT = SCRIPTS / "retro_hint.py"
+VARIABLE = "ORCHESTRAIL_OBSERVER_POLICY"
+# The first command stands for the finish. Its exit code is 99 if somebody closed its output early.
+PIPELINE = 'set -o pipefail; { cat "$1" || exit 99; exit "$2"; } | "${@:3}"'
+FAULTY = """
+import json, os, runpy, signal, sys, time
+script, place, action, note, output, *arguments = sys.argv[1:]
+policy, real, count = os.environ["ORCHESTRAIL_OBSERVER_POLICY"], {}, 0
+
+def is_place(name, values):
+    global count
+    if name == "write" and values[0] <= 2 or name == "fork" and place != "fork":
+        return False
+    if name == "open" and not count and values[0] != policy:
+        return False
+    count += 1
+    return place in (name, str(count)) or place == "policy" and values[0] == policy
+
+def act():
+    descriptor = real["open"](note, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    real["write"](descriptor, b"%d\\n" % os.stat(output).st_size if output else b"met\\n")
+    os.close(descriptor)
+    if action == "kill":
+        os.kill(os.getpid(), signal.SIGKILL)
+    end = time.monotonic() + 60  # longer than every limit of a test, but not forever
+    while action == "hang" and time.monotonic() < end:
+        try:
+            time.sleep(1)
+        except BaseException:
+            pass
+    raise {"full": OSError(28, "no space"), "memory": MemoryError(), "exit": SystemExit(3),
+           "interrupt": KeyboardInterrupt()}[action]
+
+def patched(name):
+    def call(*values, **options):
+        if is_place(name, values):
+            act()
+        return real[name](*values, **options)
+    return call
+
+for name in ("open", "write", "fsync", "mkdir", "fork"):
+    real[name] = getattr(os, name)
+    setattr(os, name, patched(name))
+sys.argv = [script, *arguments]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+class HintCommandCase(ObserverCase):
+    """Real processes, because the promise is about output, exit codes and interrupted processes."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertTrue(HINT_SCRIPT.is_file(), "scripts/retro_hint.py does not exist")
+        self.policy.update(closures=[], hints=True)
+        self.answer_bytes = self.project.response.read_bytes()
+        self.spec, self.task = closures.ARCHIVED_SPEC, ".ai/tasks/todo/007-sample"
+
+    def start(self, command: list[str], policy: Path | str | None, **options: Any) -> subprocess.Popen[bytes]:
+        environment = {name: value for name, value in os.environ.items() if name != VARIABLE}
+        if policy is not None:
+            environment[VARIABLE] = str(policy)
+        options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **options}
+        child = subprocess.Popen(command, env=environment, **options)
+        self.addCleanup(self.end, child)
+        return child
+
+    @staticmethod
+    def end(child: subprocess.Popen[bytes]) -> None:
+        if child.poll() is None:
+            child.kill()
+        for stream in (child.stdin, child.stdout, child.stderr):
+            if stream is not None:
+                stream.close()
+        child.wait()
+
+    @staticmethod
+    def script(*arguments: str, fault: tuple[str, str, Path] | None = None, output: Path | str = "") -> list[str]:
+        python = [sys.executable, "-I", "-B"]
+        if fault is None:
+            return [*python, str(HINT_SCRIPT), *arguments]
+        return [*python, "-c", FAULTY, str(HINT_SCRIPT), *map(str, fault), str(output), *arguments]
+
+    def pipeline(self, policy: Path | str | None, code: int = 0, data: bytes | None = None,
+                 relay: list[str] | None = None, **options: Any) -> subprocess.Popen[bytes]:
+        """Start a finish that prints the data and ends with the code, piped through the relay."""
+        data = self.answer_bytes if data is None else data
+        source = self.private / f"output-{digest(data)}"
+        if not source.exists():  # A finish that was started before may still read it.
+            self.write(source, data)
+        return self.start(["bash", "-c", PIPELINE, "finish", str(source), str(code),
+                           *(relay or self.script("relay"))], policy, **options)
+
+    def assert_passed_on(self, child: subprocess.Popen[bytes], code: int = 0, data: bytes | None = None) -> None:
+        output, errors = child.communicate(timeout=PROCESS_LIMIT)
+        self.assertEqual((child.returncode, errors), (code, b""))
+        self.assertTrue(output == (self.answer_bytes if data is None else data), "the output differs")
+
+    def place(self, name: str, change: Callable[[Path, Json], Any] | None = None) -> Path:
+        """Make a private directory with a registry of its own and return the path of its policy."""
+        case = self.private / name.replace(" ", "-")
+        (case / "registry").mkdir(parents=True, mode=0o700)
+        case.chmod(0o700)
+        policy = {**copy.deepcopy(self.policy), "registry": str(case / "registry")}
+        data = change(case, policy) if change is not None else None
+        path = case / "policy.json"
+        if not os.path.lexists(path):
+            self.write(path, data if isinstance(data, bytes) else as_bytes(policy))
+        return path
+
+    @staticmethod
+    def saved(registry: Path) -> list[str]:
+        """List the files without the rest of an interrupted save.
+
+        The pass reads only the two folders, so such a rest may have contents beside them, but not in them.
+        """
+        return sorted(str(path.relative_to(registry)) for path in registry.rglob("*") if not path.is_dir()
+                      and not (observer._STAGED.fullmatch(path.name)
+                               and (path.parent == registry or path.lstat().st_size == 0)))
+
+    def until_saved(self, run: Callable[[], Any], registry: Path, count: int) -> list[str]:
+        """Repeat an equal save on a busy machine, because the deadline permits it to be cut off."""
+        for _ in range(5):
+            run()
+            if len(found := self.saved(registry)) >= count:
+                break
+        self.assertEqual(len(found), count, found)
+        return found
+
+    def relay(self) -> tuple[str, str]:
+        """Pass a finish on and return the references of its response and its hint."""
+        path = self.write_policy()
+        hint, response = self.until_saved(lambda: self.assert_passed_on(self.pipeline(path)), self.registry, 2)
+        return response, hint
+
+    def managed(self, checkout: Path, spec: str, policy: Path | None = None) -> None:
+        child = self.start(self.script("managed", "--checkout", str(checkout), "--spec", spec),
+                           policy or self.private / "policy.json")
+        self.assertEqual((child.communicate(timeout=PROCESS_LIMIT), child.returncode), ((b"", b""), 0))
+
+
+def _no_registry(case: Path, policy: Json) -> None:
+    (case / "registry").rmdir()
+
+
+def _linked_registry(case: Path, policy: Json) -> None:
+    (case / "registry").rename(case / "real")
+    (case / "registry").symlink_to(case / "real")
+
+
+def _linked_policy(case: Path, policy: Json) -> None:
+    (case / "real.json").write_bytes(as_bytes(policy))
+    (case / "real.json").chmod(0o600)
+    (case / "policy.json").symlink_to(case / "real.json")
+
+
+def _public_policy(case: Path, policy: Json) -> None:
+    (case / "policy.json").write_bytes(as_bytes(policy))
+    (case / "policy.json").chmod(0o644)
+
+
+def _linked_folder(case: Path, policy: Json) -> None:
+    (case / "real").mkdir(mode=0o700)
+    (case / "registry/responses").symlink_to(case / "real")
+
+
+def _changed(**changes: Any) -> Callable[[Path, Json], None]:
+    return lambda case, policy: policy.update(changes)
+
+
+# Faults and refusals of the owner's side. Each of them must leave every file as it is.
+SILENT: dict[str, Callable[[Path, Json], Any]] = {
+    "missing registry": _no_registry, "linked registry": _linked_registry,
+    "public registry": lambda case, policy: (case / "registry").chmod(0o755),
+    "read-only registry": lambda case, policy: (case / "registry").chmod(0o500),
+    "file as registry": lambda case, policy: ((case / "registry").rmdir(), (case / "registry").write_bytes(b""), None)[2],
+    "linked policy": _linked_policy, "public policy": _public_policy,
+    "pipe as policy": lambda case, policy: os.mkfifo(case / "policy.json", 0o600),
+    "directory as policy": lambda case, policy: (case / "policy.json").mkdir(mode=0o700),
+    "file as folder": lambda case, policy: (case / "registry/responses").write_bytes(b""),
+    "public folder": lambda case, policy: (case / "registry/responses").mkdir(mode=0o755),
+    "linked folder": _linked_folder,
+    "empty policy": lambda case, policy: b"", "no JSON": lambda case, policy: b"{",
+    "list": lambda case, policy: as_bytes([policy]),
+    "nested policy": lambda case, policy: b"[" * 100_000,
+    "repeated field": lambda case, policy: as_bytes({**policy, "enabled": False})[:-1] + b', "enabled": true}',
+    "disabled": _changed(enabled=False), "enabled as number": _changed(enabled=1),
+    "hints disabled": _changed(hints=False), "hints as text": _changed(hints="true"),
+    "retention unconfirmed": _changed(retention={"confirmed": False, "reference": None}),
+    "retention as text": _changed(retention="confirmed"),
+    "unknown field": _changed(note=1), "other version": _changed(schema_version=2),
+    "version as truth value": _changed(schema_version=True), "other kind": _changed(kind="policy"),
+    "relative registry": _changed(registry="registry"),
+    "missing field": lambda case, policy: policy.pop("interval_seconds") and None,
+    "unmapped checkout": lambda case, policy: policy["checkouts"].pop(0) and None,
+    "checkouts as text": lambda case, policy: policy.update(checkouts=" ".join(policy["checkouts"]))}
+
+
+class RelayTests(HintCommandCase):
+    def test_saved_response_and_hint_have_the_paths_and_shapes_of_the_registry(self) -> None:
+        response, hint = self.relay()
+        self.assertEqual((self.registry / response).read_bytes(), self.answer_bytes)
+        self.assertEqual(response, f"responses/{digest(self.answer_bytes)}.json")
+        data = (self.registry / hint).read_bytes()
+        self.assertEqual(hint, f"hints/{digest(data)}.json")
+        self.assertEqual(json.loads(data), {
+            "schema_version": 1, "kind": "finalization_hint", "mode": "standalone",
+            "checkout": str(self.project.root), "spec_path": self.spec, "task_path": self.task,
+            "response_digest": digest(self.answer_bytes)})
+        for name, mode in ((response, 0o600), (hint, 0o600), ("responses", 0o700), ("hints", 0o700)):
+            self.assertEqual(stat.S_IMODE((self.registry / name).stat().st_mode), mode, name)
+        self.assertEqual({path.name for path in self.registry.iterdir()}, {"responses", "hints"})
+        with self.subTest("an equal finish adds and replaces nothing"), self.assert_no_write():
+            self.assert_passed_on(self.pipeline(self.private / "policy.json"))
+        with self.subTest("an equal finish restores a lost hint"):
+            (self.registry / hint).unlink()
+            self.assertEqual(self.relay(), (response, hint))
+        with self.subTest("the pass reads both"):
+            [row] = self.reconcile()["closures"]
+            self.assertEqual((row["status"], row["task_id"], row["event"]["event_id"]), ("verified", TASK, event_key()))
+            self.assertCountEqual([source["reference"] for source in row["sources"]], [response, hint])
+
+    def test_a_hint_costs_nothing_when_it_is_lost_and_proves_nothing_alone(self) -> None:
+        response, hint = self.relay()
+        self.policy["closures"] = [self.project.candidate(corrections=[self.project.correction()])]
+        [row] = self.reconcile()["closures"]
+        self.assertEqual(len(row["sources"]), 3)
+        events = self.document()["events"]
+        removed = (self.registry / hint).rename(self.private / "removed.json")
+        with self.assert_no_write():
+            [again] = self.reconcile()["closures"]
+            self.assertEqual({**again, "sources": [], "event": None}, {**row, "sources": [], "event": None})
+            self.policy["closures"] = []
+            [alone] = self.reconcile()["closures"]
+            self.assertEqual((alone["status"], alone["event"]["event_id"]), ("verified", event_key()))
+        self.assertEqual(self.document()["events"], events)
+        with self.subTest("a hint without its response"):
+            for name in ("registry.json", "lock"):
+                (self.registry / name).unlink()
+            for folder in ("responses", "proofs"):
+                shutil.rmtree(self.registry / folder)
+            removed.rename(self.registry / hint)
+            result = self.reconcile("incomplete", "closures_unresolved")
+            self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"])])
+            self.assertEqual(self.document()["events"], [])
+
+    def test_every_fault_of_the_owner_leaves_the_finish_and_the_files_as_they_are(self) -> None:
+        cases: dict[str, Path | str | None] = {name: self.place(name, change) for name, change in SILENT.items()}
+        cases.update({"unset variable": None, "empty variable": "", "missing policy": self.private / "absent.json",
+                      "relative policy": "policy.json"})
+        self.write_policy()
+        source = self.write(self.private / f"output-{digest(self.answer_bytes)}", self.answer_bytes)
+        before = files(*self.private.iterdir())
+        children = [(name, number % 2 * 3, self.pipeline(path, number % 2 * 3, cwd=self.private))
+                    for number, (name, path) in enumerate(cases.items())]
+        for name, code, child in children:
+            with self.subTest(name):
+                self.assert_passed_on(child, code)
+        after = files(*self.private.iterdir())
+        for found in (before, after):
+            found.pop(str(source))
+        self.assertEqual(after, before)
+
+    def test_only_a_complete_finish_response_is_saved(self) -> None:
+        answer = json.loads(self.answer_bytes)
+        elsewhere = str(self.base / "elsewhere/state")
+
+        def changed(**changes: Any) -> bytes:
+            return closures.encoded({**answer, **changes})
+
+        def resolved(**changes: Any) -> bytes:
+            return changed(resolution={**answer["resolution"], **changes})
+
+        outputs = {
+            "dry run": closures.encoded(self.project.answer(status="ready")),
+            "inspection": closures.encoded(self.project.answer("inspect", "ready")),
+            "archival": closures.encoded(self.project.answer("archive", "archived")),
+            "other command": changed(command="archive"), "other status": changed(status="recorded"),
+            "blocked": as_bytes({"schema_version": 1, "command": "finish", "status": "blocked", "complete": False,
+                                 "failures": [{"check": "journal-locked", "reason": "held"}]}),
+            "not complete": changed(complete=False), "complete as number": changed(complete=1),
+            "other version": changed(schema_version=2), "empty": b"", "text": b"Traceback\n", "list": b"[1]",
+            "no UTF-8": b"\xff\xfe\x00", "cut off": self.answer_bytes[:-40],
+            "second document": self.answer_bytes * 2, "text before": b"warning\n" + self.answer_bytes,
+            "nested": b"[" * 100_000, "long number": b'{"schema_version": ' + b"1" * 10_000 + b"}",
+            "repeated field": self.answer_bytes.rstrip()[:-1] + b', "complete": true}',
+            "no resolution": changed(resolution=None), "number as path": changed(journal_path=7),
+            "relative journal": changed(journal_path="journal.json"), "short journal": changed(journal_path="/a/b"),
+            "unencodable path": changed(journal_path=answer["journal_path"].replace("journal", "\ud800")),
+            "specification elsewhere": resolved(spec_path=elsewhere),
+            "task elsewhere": resolved(original_task_path=elsewhere),
+            "parent in a path": resolved(spec_path=f"{self.project.root}/../spec.md"),
+            "above the size limit": self.answer_bytes + b" " * (observer.FILE_LIMIT + 1 - len(self.answer_bytes))}
+        policy = self.write_policy()
+        children = [(name, number % 2, data, self.pipeline(policy, number % 2, data))
+                    for number, (name, data) in enumerate(outputs.items())]
+        for name, code, data, child in children:
+            with self.subTest(name):
+                self.assert_passed_on(child, code, data)
+        self.assertEqual(self.saved(self.registry), [])
+        with self.subTest("a large response is saved"):
+            large = self.answer_bytes + b" " * 1024 * 1024
+            self.until_saved(lambda: self.assert_passed_on(self.pipeline(policy, 0, large), 0, large),
+                             self.registry, 2)
+
+    def test_wrong_arguments_cost_no_output(self) -> None:
+        policy = self.write_policy()
+        children = [(arguments, self.pipeline(policy, 3, relay=self.script(*arguments)))
+                    for arguments in ([], ["relay", "--note"], ["other"], ["--help"])]
+        for arguments, child in children:
+            with self.subTest(arguments):
+                self.assert_passed_on(child, 3)
+        self.assertEqual(self.saved(self.registry), [])
+
+    def test_held_lock_is_neither_taken_nor_waited_for(self) -> None:
+        self.policy["closures"] = [self.project.candidate()]
+        self.reconcile()
+        count = len(self.saved(self.registry))
+        held = files(self.registry / "lock", self.registry / "registry.json")
+        with open(self.registry / "lock", "r+b") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            path = self.write_policy()
+            self.until_saved(lambda: self.assert_passed_on(self.pipeline(path, 3), 3), self.registry, count + 2)
+            self.until_saved(lambda: self.managed(self.project.root, self.spec), self.registry, count + 3)
+        self.assertEqual(files(self.registry / "lock", self.registry / "registry.json"), held)
+
+    def test_existing_file_is_kept_and_a_link_is_not_followed(self) -> None:
+        response, hint = self.relay()
+        outside = self.write(self.private / "outside", b"outside")
+        blocks: dict[str, Callable[[Path], Any]] = {
+            "other bytes": lambda path: self.write(path, b"other"),
+            "link": lambda path: path.symlink_to(outside),
+            "link to nothing": lambda path: path.symlink_to(self.private / "nothing"),
+            "public file": lambda path: self.write(path, self.answer_bytes).chmod(0o644),
+            "pipe": lambda path: os.mkfifo(path, 0o600), "directory": lambda path: path.mkdir(mode=0o700)}
+        cases = []
+        for name, block in blocks.items():
+            for reference in (response, hint):
+                def change(case: Path, policy: Json) -> None:
+                    (case / "registry" / reference).parent.mkdir(mode=0o700)
+                    block(case / "registry" / reference)
+                path = self.place(f"{name} {reference[:4]}", change)
+                blocked = path.parent / "registry" / reference
+                cases.append((name, reference, blocked, files(blocked), self.pipeline(path, 3)))
+        for name, reference, blocked, before, child in cases:
+            with self.subTest(name, blocked=reference):
+                self.assert_passed_on(child, 3)
+                self.assertEqual(files(blocked), before)
+                if reference == response:
+                    self.assertFalse((blocked.parents[1] / hint).exists(), "a hint names a response that is not saved")
+        self.assertEqual(outside.read_bytes(), b"outside")
+        self.assertFalse((self.private / "nothing").exists())
+
+    def test_fault_during_the_save_changes_neither_the_output_nor_the_exit_code(self) -> None:
+        """Every fault is met, and it is met only after the whole output was written."""
+        cases = [(place, action) for place in ("policy", "write", "fsync", "mkdir")
+                 for action in ("full", "kill", "hang")]
+        cases += [("policy", action) for action in ("memory", "exit", "interrupt")] + [("fork", "full")]
+        children = []
+        for number, (place, action) in enumerate(cases):
+            path = self.place(f"{place} {action}")
+            note, output = path.parent / "note", path.parent / "output"
+            with open(output, "xb") as stream:
+                child = self.pipeline(path, number % 2 * 3, stdout=stream,
+                                      relay=self.script("relay", fault=(place, action, note)))
+            children.append((place, action, path.parent, number % 2 * 3, child))
+        for place, action, case, code, child in children:
+            with self.subTest(place, action=action):
+                _, errors = child.communicate(timeout=PROCESS_LIMIT)
+                self.assertEqual((child.returncode, errors), (code, b""))
+                self.assertEqual((case / "output").read_bytes(), self.answer_bytes)
+                self.assertEqual(self.saved(case / "registry"), [])
+                if place != "fork":
+                    self.assertTrue((case / "note").exists(), "the fault was not met")
+
+    def test_output_is_complete_before_the_save_starts(self) -> None:
+        output, note = self.private / "copied", self.private / "note"
+        data = self.answer_bytes + b" " * 3 * 1024 * 1024
+        source = self.write(self.private / "input", data)
+        with open(source, "rb") as given, open(output, "xb") as stream:
+            relay = self.start(self.script("relay", fault=("1", "full", note), output=output), self.write_policy(),
+                               stdin=given, stdout=stream)
+        self.assertEqual(relay.wait(PROCESS_LIMIT), 0)
+        self.assertTrue(output.read_bytes() == data, "the output differs")
+        self.assertEqual(note.read_text(), f"{len(data)}\n", "the save started before the end of the output")
+
+    def test_save_that_is_killed_at_any_step_leaves_only_whole_files(self) -> None:
+        done, first = False, 1
+        while not done and first < 100:
+            batch = []
+            for step in range(first, first + 12):
+                path = self.place(f"step {step}")
+                batch.append((step, path.parent, self.pipeline(
+                    path, relay=self.script("relay", fault=(str(step), "kill", path.parent / "note")))))
+            for step, case, child in batch:
+                with self.subTest(step):
+                    self.assert_passed_on(child)
+                    kept = self.saved(case / "registry")
+                    for name in kept:
+                        self.assertEqual(Path(name).stem, digest((case / "registry" / name).read_bytes()))
+                    self.assertIn([Path(name).parts[0] for name in kept],
+                                  ([], ["responses"], ["hints", "responses"]))
+                    done = done or len(kept) == 2 and not (case / "note").exists()
+            first += 12
+        self.assertTrue(done, "no save was complete")
+
+    def test_save_ends_at_its_deadline_and_a_signal_does_not_end_the_relay(self) -> None:
+        hint = load_module("retro_hint")
+        self.assertEqual(hint.DEADLINE_SECONDS, 1)
+        children = []
+        for number in (None, SIGHUP, SIGINT, SIGTERM):
+            path = self.place(f"signal {number}")
+            relay = self.start(self.script("relay", fault=("policy", "hang", path.parent / "note")), path,
+                               stdin=subprocess.PIPE)
+            assert relay.stdin is not None and relay.stdout is not None
+            relay.stdin.write(self.answer_bytes[:100])
+            relay.stdin.flush()
+            with self.subTest("a part is passed on before the end of the input", signal=number):
+                self.assertEqual(relay.stdout.read(100), self.answer_bytes[:100])
+            if number is not None:
+                relay.send_signal(number)
+            children.append((number, path, relay))
+        started = monotonic()
+        for _, _, relay in children:
+            relay.stdin.write(self.answer_bytes[100:])
+            relay.stdin.close()
+            relay.stdin = None
+        for number, path, relay in children:
+            with self.subTest(signal=number):
+                rest, errors = relay.communicate(timeout=PROCESS_LIMIT)
+                self.assertEqual((relay.returncode, errors), (0, b""))
+                self.assertEqual(rest, self.answer_bytes[100:])
+                self.assertLess(monotonic() - started, 10)
+                self.assertTrue((path.parent / "note").exists(), "the save did not start")
+
+    def test_closed_or_slow_output_never_reaches_the_finish(self) -> None:
+        data = self.answer_bytes + b" " * 1024 * 1024
+        policy = self.write_policy()
+        with self.subTest("closed before the start"):
+            relay = ["bash", "-c", '"$@" >&-', "closed", *self.script("relay")]
+            child = self.pipeline(policy, 3, data, relay)
+            self.assertEqual((child.communicate(timeout=PROCESS_LIMIT), child.returncode), ((b"", b""), 3))
+        with self.subTest("reader is gone"):
+            reader, writer = os.pipe()
+            os.close(reader)
+            child = self.pipeline(policy, 3, data, stdout=writer)
+            os.close(writer)
+            self.assertEqual((child.communicate(timeout=PROCESS_LIMIT)[1], child.returncode), (b"", 3))
+        self.assertEqual(self.saved(self.registry), [], "an output that nobody received was saved")
+        with self.subTest("full pipe that does not block"):
+            reader, writer = os.pipe()
+            os.set_blocking(writer, False)
+            child = self.pipeline(policy, 3, data, stdout=writer)
+            os.close(writer)
+            with open(reader, "rb") as stream:
+                self.assertTrue(stream.read() == data, "the output differs")
+            self.assertEqual(child.wait(PROCESS_LIMIT), 3)
+        with self.subTest("empty input that does not block"):
+            reader, writer = os.pipe()
+            os.set_blocking(reader, False)
+            child = self.start(self.script("relay"), policy, stdin=reader)
+            os.close(reader)
+            for part in (self.answer_bytes[:9], self.answer_bytes[9:]):
+                os.write(writer, part)
+                assert child.stdout is not None
+                self.assertEqual(child.stdout.read(len(part)), part)
+            os.close(writer)
+            self.assertEqual(child.wait(PROCESS_LIMIT), 0)
+
+    def test_copy_needs_no_other_file_of_the_repository(self) -> None:
+        alone = self.write(self.private / "alone/retro_hint.py", HINT_SCRIPT.read_bytes())
+        policy = self.write_policy()
+        self.assert_passed_on(self.pipeline(policy, 3, relay=[sys.executable, "-I", "-B", str(alone), "relay"]), 3)
+        tree = ast.parse(HINT_SCRIPT.read_text(encoding="utf-8"))
+        imported = {name.split(".")[0] for node in ast.walk(tree) for name in (
+            [alias.name for alias in node.names] if isinstance(node, ast.Import)
+            else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])}
+        self.assertLessEqual(imported, sys.stdlib_module_names)
+
+
+class ManagedHintTests(HintCommandCase):
+    def test_hint_is_one_pointer_without_a_receipt(self) -> None:
+        self.provisional_record()
+        self.write_policy()
+        evidence = files(*self.evidence)
+        [hint] = self.until_saved(lambda: self.managed(self.project.root, closures.SPEC), self.registry, 1)
+        self.assertEqual(json.loads((self.registry / hint).read_bytes()), {
+            "schema_version": 1, "kind": "finalization_hint", "mode": "managed",
+            "checkout": str(self.project.root), "spec_path": closures.SPEC, "task_path": None,
+            "response_digest": None})
+        self.assertEqual(hint, f"hints/{digest((self.registry / hint).read_bytes())}.json")
+        self.assertEqual({path.name for path in self.registry.iterdir()}, {"hints"})
+        self.assertEqual(files(*self.evidence), evidence)
+        with self.assert_no_write():
+            self.managed(self.project.root, closures.SPEC)
+
+    def test_nothing_is_saved_without_a_grant_or_with_wrong_arguments(self) -> None:
+        cases = {name: self.place(name, change) for name, change in SILENT.items()
+                 if name not in ("file as folder", "public folder", "linked folder")}
+        policy = self.write_policy()
+        valid = ["--checkout", str(self.project.root), "--spec", closures.SPEC]
+        before = files(*self.private.iterdir())
+        children = [(name, self.start(self.script("managed", *valid), path)) for name, path in cases.items()]
+        children.append(("unset variable", self.start(self.script("managed", *valid), None)))
+        children += [(str(arguments), self.start(self.script("managed", *arguments), policy))
+                     for arguments in (
+                         [], valid[:2], [*valid, "--note"], ["--help"],
+                         ["--checkout", "work", "--spec", closures.SPEC],
+                         ["--checkout", str(self.base / "elsewhere"), "--spec", closures.SPEC],
+                         *(["--checkout", str(self.project.root), "--spec", spec]
+                           for spec in ("", "../spec.md", "/spec.md", "a//b", str(self.project.root / closures.SPEC))))]
+        for name, child in children:
+            with self.subTest(name):
+                self.assertEqual((child.communicate(timeout=PROCESS_LIMIT), child.returncode), ((b"", b""), 0))
+        self.assertEqual(files(*self.private.iterdir()), before)
+
+    def test_command_ends_at_its_deadline_and_never_reads_its_input(self) -> None:
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, writer)
+        path = self.place("blocked")
+        note = path.parent / "note"
+        child = self.start(self.script("managed", "--checkout", str(self.project.root), "--spec", closures.SPEC,
+                                       fault=("policy", "hang", note)), path, stdin=reader)
+        os.close(reader)
+        self.assertEqual((child.communicate(timeout=PROCESS_LIMIT), child.returncode), ((b"", b""), 0))
+        self.assertTrue(note.exists(), "the save did not start")
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+class WorkflowStepTests(unittest.TestCase):
+    """The optional step of each workflow, its condition and its place."""
+
+    def setUp(self) -> None:
+        self.finalization = (ROOT / "workflows/finalization.md").read_text(encoding="utf-8")
+        self.delivery = (ROOT / "workflows/deliver-spec.md").read_text(encoding="utf-8")
+
+    def step(self, text: str) -> tuple[str, str]:
+        """Return the only optional step with its command: the paragraphs around one code block."""
+        found = re.findall(r"\n\n((?:(?!\n\n).)+)\n\n *```bash\n((?:(?!```).)*retro_hint\.py(?:(?!```).)*)```"
+                           r"\n\n?((?:(?!\n\n).)+)\n\n", text, re.S)
+        self.assertEqual(len(found), 1, "the workflow has no optional step with a command")
+        before, command, after = found[0]
+        for name in (VARIABLE, "retro_hint"):
+            self.assertEqual(text.count(name), (before + command + after).count(name), name)
+        return flat(f"{before} {after}"), command
+
+    def test_finalization_uses_the_relay_only_under_its_condition(self) -> None:
+        prose, command = self.step(self.finalization)
+        self.assertRegex(prose, rf"(?i)only (when|if) `{VARIABLE}` is set")
+        self.assertIn("standalone invocation", prose)
+        self.assertRegex(prose, r"(?i)(a |`--)dry.run`?[^.]*(delivery parent|managed)[^.]*never use")
+        self.assertRegex(prose, r"(?i)without the variable[^.]*`finish`[^.]*unchanged")
+        self.assertRegex(flat(command.replace("\\\n", " ")),
+                         r'^set -o pipefail python3 -B "\$SOURCE_ROOT/scripts/phase-finalize\.py" finish [^|;&]+'
+                         r'\| python3 -I -B "\$SOURCE_ROOT/scripts/retro_hint\.py" relay$')
+
+    def test_delivery_leaves_one_hint_after_the_saved_receipt(self) -> None:
+        prose, command = self.step(self.delivery)
+        self.assertRegex(prose, rf"(?i)only (when|if) `{VARIABLE}` is set")
+        self.assertRegex(prose, r"(?i)\bonce after\b[^.]*`accept-finalization`[^.]*receipt")
+        self.assertRegex(prose, r"(?i)ignore its result")
+        self.assertRegex(prose, r"(?i)publication needs no (further|other) hint")
+        self.assertRegex(flat(command), r'^python3 -I -B "[^"]+/scripts/retro_hint\.py" managed '
+                                        r'--checkout "?<[^>]+>"? --spec "?<[^>]+>"?$')
+
+    def test_optional_step_adds_no_stop_and_keeps_its_place(self) -> None:
+        for text, start, end in (
+                (self.finalization, "Call internal `finish` only after", "After archival, independently audit"),
+                (self.delivery, "## Stage 4 — Finalization", "## Stage 5 — Closure publication")):
+            prose, command = self.step(text)
+            self.assertNotRegex(prose, r"(?i)\*\*|\bstops?\b|\bblock|\bwait|\bretry|\brequire|\bapproval")
+            self.assertLess(text.index(start), text.index(command))
+            self.assertLess(text.index(command), text.index(end))
+        self.assertLess(self.delivery.index("transferring ownership back"), self.delivery.index(VARIABLE))
+
+    def test_order_of_steps_and_stages_is_unchanged(self) -> None:
+        self.assertEqual(re.findall(r"^\d\. \*\*(.+?)\*\*", self.finalization.split("## Execution\n")[1].split("\n## ")[0], re.M),
+                         ["Inspect delivery.", "Prepare durable recovery.", "Execute and record attempts.",
+                          "Verify and reconcile knowledge.", "Archive and finish."])
+        self.assertEqual(re.findall(r"^## (Stage .+|Terminal report)$", self.delivery, re.M),
+                         ["Stage 1 — Draft", "Stage 2 — Development", "Stage 3 — Integration",
+                          "Stage 4 — Finalization", "Stage 5 — Closure publication", "Terminal report"])
+
+    def test_no_other_instruction_knows_the_variable(self) -> None:
+        found = {path.name for folder in ("workflows", "rules", "harness", "hooks", "templates")
+                 for path in (ROOT / folder).rglob("*") if path.is_file()
+                 and re.search(rb"ORCHESTRAIL_OBSERVER_POLICY|retro_hint", path.read_bytes())}
+        self.assertEqual(found, {"finalization.md", "deliver-spec.md"})
+
+
+class WorkflowCommandTests(HintCommandCase):
+    """The commands exactly as the workflows give them."""
+
+    def run_step(self, text: str, **places: str) -> subprocess.CompletedProcess[bytes]:
+        _, command = WorkflowStepTests.step(self, text)  # type: ignore[arg-type]
+        source, tools = self.private / "source", self.private / "tools"
+        self.write(source / "scripts/retro_hint.py", HINT_SCRIPT.read_bytes())
+        self.write(source / "scripts/phase-finalize.py", (
+            "import pathlib, sys\nassert sys.argv[1] == 'finish'\n"
+            f"sys.stdout.buffer.write(pathlib.Path({str(self.project.response)!r}).read_bytes())\n"
+            "sys.exit(int(pathlib.Path(__file__).with_name('code').read_text()))\n").encode())
+        self.write(source / "scripts/code", places.pop("code", "0").encode())
+        self.write(tools / "python3", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n'.encode()).chmod(0o700)
+        for name, value in {"<verified-source>": str(source), **places}.items():
+            command = command.replace(name, value)
+        command = re.sub(r"<[^<>\n]+>", "value", command)
+        return subprocess.run(["bash", "-c", command], capture_output=True, timeout=PROCESS_LIMIT, env={
+            **os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "SOURCE_ROOT": str(source),
+            VARIABLE: str(self.write_policy())})
+
+    def write(self, path: Path, data: bytes) -> Path:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return super().write(path, data)
+
+    def test_relay_step_keeps_the_output_and_the_exit_code(self) -> None:
+        text = (ROOT / "workflows/finalization.md").read_text(encoding="utf-8")
+        for code in ("0", "1"):
+            with self.subTest(code):
+                def run() -> None:
+                    child = self.run_step(text, code=code)
+                    self.assertEqual((child.returncode, child.stdout, child.stderr), (int(code), self.answer_bytes, b""))
+                self.until_saved(run, self.registry, 2)
+
+    def test_parent_step_leaves_a_hint_that_the_pass_reads(self) -> None:
+        self.provisional_record()
+        text = (ROOT / "workflows/deliver-spec.md").read_text(encoding="utf-8")
+
+        def run() -> None:
+            child = self.run_step(text, **{"<root>": str(self.project.root), "<spec-path>": closures.SPEC})
+            self.assertEqual((child.returncode, child.stdout, child.stderr), (0, b"", b""))
+
+        self.until_saved(run, self.registry, 1)
+        [row] = self.reconcile("incomplete", "closures_provisional")["closures"]
+        self.assertEqual((row["mode"], row["event"]["status"]), ("managed", "created"))
+
+
+class GuideTests(ObserverCase):
+    SENTENCES = (
+        "A finished project keeps its entries in the roster, marked `closed`. The registry does not store that an "
+        "assignment was closed, so without the roster its interruptions are open again and every pass reports "
+        "`roster_incomplete`.",
+        "Other names in `hints` and `responses` are reported as invalid, except an empty staging file "
+        "`.report-<32 hex digits>.tmp`.")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.path = ROOT / "docs/FINALIZATION-EVENTS.md"
+        self.assertTrue(self.path.is_file(), "docs/FINALIZATION-EVENTS.md does not exist")
+        self.text = self.path.read_text(encoding="utf-8")
+
+    def test_guide_covers_the_operation_from_start_to_rollback(self) -> None:
+        headings = " ".join(re.findall(r"^##+ (.+)$", self.text, re.M)).lower()
+        for topic in ("policy", "start", "status", "claim", "triage", "retention", "repair", "clock", "limits",
+                      "approval", "rollback"):
+            with self.subTest(topic):
+                self.assertIn(topic, headings)
+        for name in (*observer._OPTIONS, *sorted(observer._POLICY_FIELDS), VARIABLE, "relay", "managed", "--token",
+                     "finish_response_missing", "facts_incomparable", "registry_damaged", "busy", "event ID",
+                     "check-delivery-cleanup.py", "check-delivery-integration.py", "check-finalization-safety.py",
+                     "check-finalization-worktree.py"):
+            with self.subTest(name):
+                self.assertIn(name, self.text)
+        for sentence in self.SENTENCES:
+            with self.subTest(sentence[:40]):
+                self.assertIn(sentence, flat(self.text))
+
+    def test_example_policy_is_valid_and_disabled(self) -> None:
+        examples = [text for text in re.findall(r"```json\n(.*?)```", self.text, re.S) if "observer_policy" in text]
+        self.assertEqual(len(examples), 1)
+        path = self.write(self.private / "example.json", examples[0].encode())
+        policy = observer.Policy(str(path))
+        self.assertIs(policy["enabled"], False)
+
+    def test_guide_is_linked_and_names_no_planning_identifier(self) -> None:
+        self.assertIn("(FINALIZATION-EVENTS.md)", (ROOT / "docs/README.md").read_text(encoding="utf-8"))
+        self.assertNotRegex(self.text, r"\b(T-\d+|(AC|REQ|ADR)-?\d+|\d{3}-[a-z]+-[a-z-]+)\b|(?i:\b(task|spec|specification) \d+)")
+        for target in re.findall(r"\]\(([^)#]+)[^)]*\)", self.text):
+            with self.subTest(target):
+                self.assertTrue((self.path.parent / target).exists())
+
+
+class ScriptTableTests(unittest.TestCase):
+    def test_every_script_of_the_observer_has_one_row(self) -> None:
+        table = (SCRIPTS / "README.md").read_text(encoding="utf-8")
+        for name in ("retro_closure", "retro_events", "retro_observer", "retro_hint", "check-retro-closure",
+                     "check-retro-events", "check-retro-sweep", "check-retro-observer"):
+            with self.subTest(name):
+                self.assertEqual(len(re.findall(rf"^\| `{name}\.py` \| .+ \|$", table, re.M)), 1)
 
 
 if __name__ == "__main__":
