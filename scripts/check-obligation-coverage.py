@@ -2617,6 +2617,26 @@ class CoverageRecordTests(OutcomeCase):
 
                 self.assert_invalid(sealed(record))
 
+    def test_current_reading_with_an_unread_dependency_is_rejected(self) -> None:
+        item = obligation(depends_on=[reference(STYLE, "## Names")])
+        record = self.prove(evidence(item), obligation_=item, receipts=[
+            *map(receipt, WORK), receipt(obligation("keep-names", path=STYLE,
+                                                    heading="## Names"))])
+        self.assert_complete(record)
+        self.row(record)["dependencies"][0].update(reading="missing", reason="receipt_missing")
+
+        self.assert_invalid(sealed(record))
+
+    def test_unread_section_with_a_range_and_action_without_a_scope_are_rejected(self) -> None:
+        unread = self.after(proven_input(), MemoryReader(READING_FILES, unavailable=[STYLE]))
+        self.row(unread, "write-tests", "tester")["start"] = 0
+        unscoped = self.after(proven_input())
+        unscoped["scopes"] = [row for row in unscoped["scopes"] if row["role"] != "reviewer"]
+
+        for name, record in (("range", unread), ("scope", unscoped)):
+            with self.subTest(name):
+                self.assert_invalid(sealed(record))
+
     def test_record_without_obligations_cannot_claim_to_be_complete(self) -> None:
         record = self.after(self.records()["nothing"])
         record.update(gaps=[], decision="complete")

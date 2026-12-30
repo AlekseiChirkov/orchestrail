@@ -1,17 +1,25 @@
-"""Map every expected obligation of one task and check its reading receipts before an action.
+"""Check the reading receipts and the evidence of every expected obligation of one task.
+
+The check before an action requires current receipts. The check after it also requires
+passing evidence and an independent list. Two finished records can be compared.
 
 The transform is pure. It opens no file and uses no clock or network: the caller
 supplies the record, a reader for the live sources and a condition evaluator. A
 matching digest proves equal bytes and never who wrote them, so a result grants no
 authority. Whatever cannot be resolved stays expected and is reported with a reason.
+
+The lists `interfaces` and `changes` of an input are not evaluated yet. They have no
+effect on a decision, so `complete` says nothing about changes, and the `interfaces` and
+`routes` of a record stay empty.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable, Mapping
 import copy
 from datetime import datetime
 import functools
+import hashlib
 import json
 import re
 from typing import Any, NamedTuple, Protocol, runtime_checkable
@@ -29,6 +37,11 @@ BOUNDARIES = ("entry", "worker_start", "continuation", "decision")
 PURPOSES = ("ordinary", "research", "protective")
 PROOFS = ("reading", "check", "decision", "approval")
 LOAD_PREFIX = "load:"
+EVIDENCE_KINDS = ("check", "decision", "approval", "carried")
+VERDICTS = ("pass", "fail", "inconclusive")
+CHECKS = ("before", "after")
+_LIST_STATES = ("independent", "absent", "changed", "empty", "dependent", "late")
+ARMS = ("control", "candidate")
 
 _PATH = re.compile(r"(?:root|work|task):(?P<relative>[^\x00-\x1f\x7f]+)")
 _HEADING = re.compile(r"#{1,6} [^\x00-\x1f\x7f]+")
@@ -39,17 +52,34 @@ _CONDITION_RESULTS = {True: "true", False: "false", None: "unknown"}
 _SECTION_REASONS = {"found": None, "missing": "source_missing", "repeated": "source_repeated",
                     "unavailable": "source_unavailable"}
 _CHANGED_SOURCE = "source_changed"
+_OLD_EPOCH = "epoch_old"
+_REVOKED_SOURCE = "source_revoked"
 _CONFLICTING_TRANSFER = "transfer_conflict"
+_CONFLICTING_EVIDENCE = "evidence_conflict"
+_DISPUTED_READINGS = (_CONFLICTING_TRANSFER, "dependency_conflicting")
 # The worst state of its sections decides an item, the best receipt decides a section.
 _WORST_FIRST = ("conflicting", "missing", "stale", "current")
 _BEST_FIRST = ("current", "conflicting", "stale", "missing")
 
+# Every proof except reading needs evidence, which is either technical or procedural.
+_SIDES = ("technical", "procedural")
+_PROOF_SIDES = {"check": "technical", "decision": "procedural", "approval": "procedural"}
+_VERDICT_STATES = {"pass": "passed", "fail": "failed", "inconclusive": "inconclusive"}
+# A negative or disputed result outweighs a pass, and a pass outweighs what no longer counts.
+_STRONGEST_FIRST = ("failed", "inconclusive", "conflicting", "passed", "stale", "missing",
+                    "not_required")
+_UNPROVEN = {"failed": "missing", "inconclusive": "missing", "conflicting": "conflicting",
+             "stale": "stale", "missing": "missing"}
+# Evidence of these states counts against an item whatever proof the item needs.
+_WITHHOLDING = ("failed", "inconclusive", "conflicting")
+_WORKING_PHASES = ("implementation", "repair")
+
 # Only the presence of these fields and the outer shape of these lists are checked here.
-_LATER_LISTS = {"interfaces", "changes", "evidence"}
+_LATER_LISTS = {"interfaces", "changes"}
 _RECORD_FIELDS = {"schema_version", "kind", "project_id", "task_id", "record_id", "revision",
                   "cutoff", "delivered_revision", "action", "scopes", "features", "author",
-                  "review", "receipts", "transfer_observation", "transfers", "waivers",
-                  "measurements", *_LATER_LISTS}
+                  "review", "receipts", "transfer_observation", "transfers", "evidence",
+                  "waivers", "measurements", *_LATER_LISTS}
 _ACTION_FIELDS = {"action_id", "boundary", "role", "phase", "purpose", "authority",
                   "remaining_reservation"}
 _SCOPE_FIELDS = {"role", "phase", "attempt_id", "epoch", "actor", "workflow", "harness",
@@ -65,6 +95,29 @@ _RECEIPT_FIELDS = {"receipt_id", "role", "phase", "attempt_id", "epoch", "source
 _TRANSFER_FIELDS = {"transfer_id", "role", "attempt_id", "epoch", "path", "start", "end", "digest",
                     "observed_at"}
 _WAIVER_FIELDS = {"waiver_id", "role", "phase", "obligation_id", "nonapplicability", "authority"}
+_EVIDENCE_FIELDS = {"evidence_id", "revision", "role", "phase", "obligation_id", "attempt_id",
+                    "epoch", "actor", "kind", "verdict", "delivered_revision", "inputs",
+                    "authority", "observed_at"}
+_AMOUNTS = ("token_count", "byte_size", "duration_ms")
+_MEASUREMENT_FIELDS = {"reason", "expense_ids", *_AMOUNTS}
+
+# Fields of a finished record
+_COPIED_FIELDS = ("schema_version", "project_id", "task_id", "record_id", "revision", "cutoff",
+                  "delivered_revision", "action", "measurements")
+_SETS = ("covered", "missing", "conflicting", "stale", "pending")
+_COVERAGE_FIELDS = {*_COPIED_FIELDS, *_SETS, "kind", "check", "decision", "expected", "observed",
+                    "excluded", "gaps", "for_review", "independent_list", "review_digest",
+                    "scopes", "interfaces", "routes", "transfers", "protective_action_allowed",
+                    "input_digest", "record_digest"}
+_KEY_FIELDS = {"role", "phase", "obligation_id"}
+_SET_ROW_FIELDS = {*_KEY_FIELDS, "source", "reasons"}
+_MAP_ROW_FIELDS = {*_KEY_FIELDS, "source", "condition", "proof", "origins"}
+_READING_FIELDS = {"reading", "receipt", "reason"}
+_EXPECTED_FIELDS = {*_MAP_ROW_FIELDS, *_READING_FIELDS, "condition_result", "interfaces",
+                    "depends_on", "surfaces", "digest", "start", "end", "dependencies",
+                    "technical", "procedural", "evidence", "evidence_reason"}
+_COMPARISON_FIELDS = {"schema_version", "kind", "baseline", "arms", "treatment_differences",
+                      "resources"}
 
 
 @runtime_checkable
@@ -101,6 +154,33 @@ class _Claim(NamedTuple):
     proof: str
     origin: str
     links: Json
+
+
+class _Input(NamedTuple):
+    """One source that evidence names, with its live section or the reason why it has none."""
+
+    source: Json
+    section: Json
+    reason: str | None
+
+
+class _Proof(NamedTuple):
+    """The state that one side of an item has, with the evidence and reason that decided it."""
+
+    state: str
+    evidence: str | None
+    reason: str | None
+
+
+class _Rules(NamedTuple):
+    """What every piece of evidence of one record is judged against."""
+
+    scopes: dict[tuple[str, str], Json]
+    delivered: str | None
+    implementing: set[str]
+    disputed: list[str]
+    revoked: list[Json]
+    resolve: Resolver
 
 
 class _Reading(NamedTuple):
@@ -296,8 +376,42 @@ def _validate_transfer(transfer: Any) -> None:
     _digest(transfer["digest"])
 
 
+def _validate_evidence(evidence: Any) -> None:
+    _fields(evidence, _EVIDENCE_FIELDS)
+    for field in ("evidence_id", "obligation_id", "attempt_id", "actor", "delivered_revision"):
+        _text(evidence[field])
+    _role_and_phase(evidence)
+    _positive(evidence["revision"])
+    _positive(evidence["epoch"])
+    _choice(evidence["kind"], EVIDENCE_KINDS)
+    _choice(evidence["verdict"], VERDICTS)
+    _unique(map(_place, _list(evidence["inputs"], _pinned_reference)))
+    if evidence["authority"] is not None:
+        _pinned_reference(evidence["authority"])
+
+
+def _validate_count(observation: Any) -> None:
+    _observation(observation)
+    value = observation["value"]
+    if value is not None and (type(value) is not int or value < 0):
+        raise ValueError("expected a nonnegative count")
+
+
+def _validate_measurements(measurements: Any) -> None:
+    """Check the optional measurements, which are shown and never decide anything."""
+    _object(measurements)
+    if not measurements.keys() <= _MEASUREMENT_FIELDS:
+        raise ValueError(f"expected only the measurements {sorted(_MEASUREMENT_FIELDS)}")
+    if "reason" in measurements:
+        _text(measurements["reason"])
+    _unique(_list(measurements.get("expense_ids", []), _text))
+    for name in _AMOUNTS:
+        if name in measurements:
+            _validate_count(measurements[name])
+
+
 def _validate_deliveries(record: Json) -> None:
-    """Check receipts and transfers. One transfer may be recorded more than once."""
+    """Check receipts, transfers and evidence. Only receipts may not be recorded twice."""
     _observation(record["transfer_observation"])
     observed = record["transfer_observation"]["value"]
     if observed is not None and observed is not True:
@@ -305,22 +419,36 @@ def _validate_deliveries(record: Json) -> None:
     receipts = _list(record["receipts"], _validate_receipt)
     _unique(receipt["receipt_id"] for receipt in receipts)
     cutoff = _time(record["cutoff"])
-    for item in receipts + _list(record["transfers"], _validate_transfer):
+    for item in (receipts + _list(record["transfers"], _validate_transfer)
+                 + _list(record["evidence"], _validate_evidence)):
         if _time(item["observed_at"]) > cutoff:
             raise ValueError("observed after the cutoff")
 
 
-def validate_input(record: Any) -> None:
-    """Raise ValueError unless the record is a supported coverage input."""
-    _fields(record, _RECORD_FIELDS)
+def _validate_version(record: Json, kind: str) -> None:
     if type(record["schema_version"]) is not int or record["schema_version"] != SCHEMA_VERSION:
         raise ValueError("unsupported schema version")
-    _choice(record["kind"], ("coverage_input",))
+    _choice(record["kind"], (kind,))
+
+
+def _validate_copied(record: Json) -> None:
+    """Check the fields that an input and its finished record share."""
     for field in ("project_id", "task_id", "record_id"):
         _text(record[field])
     _positive(record["revision"])
     _time(record["cutoff"])
     _observation(record["delivered_revision"])
+    if record["delivered_revision"]["value"] is not None:
+        _text(record["delivered_revision"]["value"])
+    _validate_action(record["action"])
+    _validate_measurements(record["measurements"])
+
+
+def validate_input(record: Any) -> None:
+    """Raise ValueError unless the record is a supported coverage input."""
+    _fields(record, _RECORD_FIELDS)
+    _validate_version(record, "coverage_input")
+    _validate_copied(record)
     _validate_deliveries(record)
     for field in _LATER_LISTS:
         _list(record[field], _object)
@@ -332,7 +460,6 @@ def validate_input(record: Any) -> None:
         if observation["value"] is not None:
             _text(observation["value"])
 
-    _validate_action(record["action"])
     scopes = [_scope_key(scope) for scope in _list(record["scopes"], _validate_scope)]
     _unique(scopes)
     if _scope_key(record["action"]) not in scopes:
@@ -345,6 +472,7 @@ def validate_input(record: Any) -> None:
     if record["review"] is not None:
         _validate_review(record["review"])
     _unique(waiver["waiver_id"] for waiver in _list(record["waivers"], _validate_waiver))
+    _sha256(record)
 
 
 def _validate_review(review: Any) -> None:
@@ -362,6 +490,27 @@ def _validate_review(review: Any) -> None:
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _normalized(value: Any) -> Any:
+    """Return a copy in which the order of every list is fixed, because no order has a meaning."""
+    if isinstance(value, dict):
+        return {name: _normalized(item) for name, item in value.items()}
+    if isinstance(value, list):
+        return sorted(map(_normalized, value), key=_canonical)
+    return value
+
+
+def _sha256(value: Any) -> str:
+    """Return the digest of a JSON value, or raise ValueError when it has no UTF-8 form."""
+    try:
+        return hashlib.sha256(_canonical(value).encode()).hexdigest()
+    except (TypeError, UnicodeEncodeError) as error:
+        raise ValueError("expected JSON values with text that UTF-8 can encode") from error
+
+
+def _obligations_digest(obligations: list[Json]) -> str:
+    return _sha256(sorted(obligations, key=_canonical))
 
 
 def _scope_key(item: Json) -> tuple[str, str]:
@@ -514,10 +663,13 @@ def _obligation_map(record: Json, reader: SourceReader, evaluate: Evaluator,
     waivers: dict[Key, list[Json]] = defaultdict(list)
     for waiver in sorted(record["waivers"], key=lambda item: item["waiver_id"]):
         waivers[_key(waiver)].append(waiver)
+    revoked = _revoked_references(record["scopes"])
 
     def is_current(waiver: Json) -> bool:
-        section, reason = resolve(waiver, waiver["authority"])
-        return reason is None and section["digest"] == waiver["authority"]["digest"]
+        return _authority_reason(waiver, waiver["authority"], resolve, []) is None
+
+    def is_revoked(waiver: Json) -> bool:
+        return _is_revoked(waiver["authority"], revoked)
 
     result: dict[str, list[Json]] = {
         "expected": [],
@@ -528,7 +680,8 @@ def _obligation_map(record: Json, reader: SourceReader, evaluate: Evaluator,
         row = {**_merged(group), "condition_result": _condition_result(group)}
         waiver = None
         if row["condition_result"] != "false":
-            waiver = next(filter(is_current, waivers[key]), None)
+            # A revoked waiver is the last choice. It still excludes, and the pin blocks it.
+            waiver = min(filter(is_current, waivers[key]), key=is_revoked, default=None)
             if waiver is None:
                 section, reason = resolve(row, row["source"])
                 result["expected"].append({**row, **_links(group), **section})
@@ -572,7 +725,7 @@ def _judge(receipt: Json, epoch: int, section: Json, deliveries: Deliveries,
            reader: SourceReader) -> tuple[str, str | None]:
     """Return the state that one receipt gives to a live section, and the reason."""
     if receipt["epoch"] < epoch:
-        return "stale", "epoch_old"
+        return "stale", _OLD_EPOCH
     if receipt["source"]["digest"] != section["digest"]:
         return "stale", _CHANGED_SOURCE
     if receipt["transfer_id"] is None:
@@ -614,12 +767,16 @@ def _receipt_lookup(record: Json, reader: SourceReader, resolve: Resolver,
     return read
 
 
-def _postponement(item: Json, action: Json) -> str | None:
-    """Return why an action does not require an item, or null when it does."""
+def _postponement(item: Json, action: Json, check: str) -> str | None:
+    """Return why a check does not require an item, or null when it does.
+
+    Only the check before an action leaves out the other roles of the same phase.
+    """
     distance = PHASES.index(item["phase"]) - PHASES.index(action["phase"])
     if distance > 0:
         return "phase_later"
-    return "other_role" if distance == 0 and item["role"] != action["role"] else None
+    return ("other_role" if check == "before" and distance == 0
+            and item["role"] != action["role"] else None)
 
 
 def _reading_columns(reading: _Reading) -> Json:
@@ -628,7 +785,7 @@ def _reading_columns(reading: _Reading) -> Json:
     return {"reading": state, "receipt": reading.receipt, "reason": reading.reason}
 
 
-def _item_reading(item: Json, action: Json, read: Read) -> tuple[_Reading, list[Json]]:
+def _item_reading(item: Json, postponed: str | None, read: Read) -> tuple[_Reading, list[Json]]:
     """Return the reading of an item and of each section that it depends on."""
     owner = read(item, item["source"])
     others = [(source, read(item, source)) for source in item["depends_on"]]
@@ -636,7 +793,6 @@ def _item_reading(item: Json, action: Json, read: Read) -> tuple[_Reading, list[
                 key=lambda reading: _WORST_FIRST.index(reading.state))
     if worst is not owner:
         worst = _Reading(worst.state, owner.receipt, f"dependency_{worst.state}")
-    postponed = _postponement(item, action)
     if postponed == "phase_later" or (postponed and worst.state in ("missing", "stale")):
         worst = _Reading("pending", None, postponed)
     return worst, [{"source": source, **_reading_columns(reading)} for source, reading in others]
@@ -646,24 +802,171 @@ def _sections(item: Json) -> list[Json]:
     return [item["source"], *item["depends_on"]]
 
 
-def _reading_sets(built: Json, action: Json, read: Read,
-                  resolve: Resolver) -> dict[str, list[Json]]:
-    """Return the reading view and put each expected item into exactly one set."""
-    sets: dict[str, list[Json]] = {"expected": [], "current": [], "missing": [], "stale": [],
-                                   "conflicting": list(built["conflicting"]), "pending": []}
+def _proof_set(state: str) -> str:
+    """Return how a technical or procedural state counts next to a reading state."""
+    return _UNPROVEN.get(state, "current")
+
+
+def _placement(row: Json) -> tuple[str, list[str]]:
+    """Return the set of an expected row and its reasons, which follow from its states."""
+    reasons = [reason for reason in (row["reason"], row["evidence_reason"]) if reason is not None]
+    if row["reading"] == "pending":
+        return "pending", reasons
+    reading = "conflicting" if row["reason"] in _DISPUTED_READINGS else row["reading"]
+    states = [reading, *(_proof_set(row[side]) for side in _SIDES)]
+    worst = min(states, key=_WORST_FIRST.index)
+    return "covered" if worst == "current" else worst, reasons
+
+
+def _sets(built: Json, action: Json, check: str, read: Read,
+          prove: Callable[[Json], Json], resolve: Resolver) -> dict[str, list[Json]]:
+    """Return the states of every expected item and put each item into exactly one set."""
+    sets: dict[str, list[Json]] = {"expected": [], **{name: [] for name in _SETS},
+                                   "conflicting": list(built["conflicting"])}
     for item in built["expected"]:
-        reading, dependencies = _item_reading(item, action, read)
-        sets["expected"].append({**item, **_reading_columns(reading),
-                                 "dependencies": dependencies})
-        reasons = [] if reading.reason is None else [reading.reason]
-        if reading.state == "pending":
+        reading, dependencies = _item_reading(item, _postponement(item, action, check), read)
+        judged = check == "after" and reading.state != "pending"
+        row = {**item, **_reading_columns(reading), "dependencies": dependencies,
+               **(prove(item) if judged else _unjudged(item))}
+        sets["expected"].append(row)
+        name, reasons = _placement(row)
+        if name == "pending":
             reasons += sorted({reason for source in _sections(item)
                                if (reason := resolve(item, source)[1]) is not None})
-        sets[reading.state].append({**_identity(_key(item)), "source": item["source"],
-                                    "reasons": reasons})
+        sets[name].append({**_identity(_key(item)), "source": item["source"], "reasons": reasons})
     sets["conflicting"].sort(key=_order)
-    sets["covered"] = sets.pop("current")
     return sets
+
+
+# Evidence
+
+def _implementing_actors(record: Json) -> set[str]:
+    """Return who cannot judge the work: its author and the workers that change it."""
+    return {record["author"]["actor"], *(scope["actor"] for scope in record["scopes"]
+                                         if scope["phase"] in _WORKING_PHASES)}
+
+
+def _unjudged(item: Json) -> Json:
+    """Return the evidence columns of an item whose evidence this check does not require."""
+    required = _PROOF_SIDES.get(item["proof"])
+    return {**{side: "pending" if side == required else "not_required"
+               for side in _SIDES}, "evidence": None, "evidence_reason": None}
+
+
+def _latest_evidence(evidence: list[Json]) -> tuple[list[Json], list[str]]:
+    """Return the highest revision of each evidence ID and every ID in conflict.
+
+    An ID is in conflict when its highest revision has different contents, or when any of
+    its revisions belongs to another obligation. All records of such an ID are returned.
+    """
+    records: dict[str, dict[str, Json]] = defaultdict(dict)
+    for item in map(_normalized, evidence):
+        records[item["evidence_id"]][_canonical(item)] = item
+    latest, disputed = [], []
+    for evidence_id, distinct in sorted(records.items()):
+        items = [distinct[text] for text in sorted(distinct)]
+        highest = max(item["revision"] for item in items)
+        current = [item for item in items if item["revision"] == highest]
+        if len(current) > 1 or len(set(map(_key, items))) > 1:
+            disputed.append(evidence_id)
+            current = items
+        latest += current
+    return latest, disputed
+
+
+def _outdated(evidence: Json, scope: Json, inputs: list[_Input], rules: _Rules) -> str | None:
+    """Return why evidence is known to be about an older state, or null."""
+    if evidence["epoch"] < scope["epoch"]:
+        return _OLD_EPOCH
+    if rules.delivered is not None and evidence["delivered_revision"] != rules.delivered:
+        return "revision_other"
+    if any(item.reason is None and item.section["digest"] != item.source["digest"]
+           for item in inputs):
+        return "input_changed"
+    return None
+
+
+def _input_reason(item: Json, inputs: list[_Input], rules: _Rules) -> str | None:
+    """Return why the inputs of evidence cannot support an item, or null when they do."""
+    unread = next((entry.reason for entry in inputs if entry.reason is not None), None)
+    if unread is not None:
+        return unread
+    if any(_is_revoked(entry.source, rules.revoked) for entry in inputs):
+        return _REVOKED_SOURCE
+    named = {_place(entry.source) for entry in inputs}
+    return None if named.issuperset(map(_place, _sections(item))) else "inputs_incomplete"
+
+
+def _lacking(evidence: Json, item: Json, scope: Json, inputs: list[_Input],
+             rules: _Rules) -> str | None:
+    """Return what a pass lacks although nothing shows that it is outdated."""
+    if evidence["epoch"] > scope["epoch"]:
+        return "epoch_later"
+    if rules.delivered is None:
+        return "revision_unknown"
+    reason = _input_reason(item, inputs, rules)
+    if reason is not None:
+        return reason
+    if item["proof"] == "decision" and evidence["actor"] in rules.implementing:
+        return "decision_dependent"
+    if evidence["kind"] in ("approval", "carried"):
+        return _authority_reason(item, evidence["authority"], rules.resolve, rules.revoked)
+    return None
+
+
+def _judge_evidence(evidence: Json, item: Json, scope: Json,
+                    rules: _Rules) -> tuple[str, str | None]:
+    """Return the state that one piece of evidence gives to an item, and the reason.
+
+    A negative verdict needs none of the rules for a pass. It stops counting only when
+    it is known to be outdated, so nobody can dismiss it by doubting its form.
+    """
+    if evidence["evidence_id"] in rules.disputed:
+        return "conflicting", _CONFLICTING_EVIDENCE
+    inputs = [_Input(source, *rules.resolve(item, source)) for source in evidence["inputs"]]
+    outdated = _outdated(evidence, scope, inputs, rules)
+    if evidence["verdict"] != "pass" and outdated is None:
+        return _VERDICT_STATES[evidence["verdict"]], f"verdict_{evidence['verdict']}"
+    if evidence["kind"] not in (item["proof"], "carried"):
+        return "missing", "proof_mismatch"
+    if outdated is not None:
+        return "stale", outdated
+    reason = _lacking(evidence, item, scope, inputs, rules)
+    return ("passed", None) if reason is None else ("missing", reason)
+
+
+def _decisive(proofs: list[_Proof], order: Callable[[_Proof], int]) -> _Proof:
+    """Return the first proof in an order and prefer one that names its evidence."""
+    return min(proofs, key=lambda proof: (order(proof), proof.evidence is None))
+
+
+def _proof_columns(item: Json, evidence: list[Json], rules: _Rules) -> Json:
+    """Return the evidence columns of an item from the latest evidence that names it."""
+    required = _PROOF_SIDES.get(item["proof"])
+    scope = rules.scopes.get(_scope_key(item))
+    proofs = {side: [_Proof("missing", None, "evidence_missing") if side == required
+                     else _Proof("not_required", None, None)] for side in _SIDES}
+    for entry in evidence:
+        if scope is None or entry["attempt_id"] != scope["attempt_id"]:
+            continue
+        state, reason = _judge_evidence(entry, item, scope, rules)
+        side = _PROOF_SIDES.get(entry["kind"], required or "technical")
+        if side == required or state in _WITHHOLDING:
+            proofs[side].append(_Proof(state, entry["evidence_id"], reason))
+    best = {side: _decisive(found, lambda proof: _STRONGEST_FIRST.index(proof.state))
+            for side, found in proofs.items()}
+    worst = _decisive(list(best.values()),
+                      lambda proof: _WORST_FIRST.index(_proof_set(proof.state)))
+    return {**{side: proof.state for side, proof in best.items()},
+            "evidence": worst.evidence, "evidence_reason": worst.reason}
+
+
+def _evidence_lookup(latest: list[Json], rules: _Rules) -> Callable[[Json], Json]:
+    """Return a lookup that gives the evidence columns of an item."""
+    found: dict[Key, list[Json]] = defaultdict(list)
+    for evidence in latest:
+        found[_key(evidence)].append(evidence)
+    return lambda item: _proof_columns(item, found.get(_key(item), []), rules)
 
 
 # Task pin
@@ -719,7 +1022,7 @@ def _compare_pin(scope: Json, built: Json, resolve: Resolver, revoked: list[Json
     differences = [_difference(f"{field}_changed", None, pin[field], effective[field])
                    for field in _RELEASE_FIELDS if pin[field] != effective[field]]
     used = _used_paths(scope, built)
-    differences += [_difference("source_revoked", source, None, None)
+    differences += [_difference(_REVOKED_SOURCE, source, None, None)
                     for source in revoked if source["path"] in used]
     changed, eligible = _compare_sources(scope, resolve, revoked)
     differences += changed
@@ -763,7 +1066,7 @@ def _static_size(items: list[Json], resolve: Resolver) -> Json:
     return {"value": sum(end - start for _, start, end in ranges), "reason": None}
 
 
-# Decision before an action
+# Decision
 
 def _gap(reason: str, role: str | None = None, phase: str | None = None,
          subject: str | None = None) -> Json:
@@ -786,14 +1089,14 @@ def _map_gaps(built: Json, action: Json) -> list[Json]:
     return gaps
 
 
-def _authority_reason(action: Json, resolve: Resolver, revoked: list[Json]) -> str | None:
-    """Return why the action has no current authority document, or null when it has one."""
-    authority = action["authority"]
+def _authority_reason(item: Json, authority: Json | None, resolve: Resolver,
+                      revoked: list[Json]) -> str | None:
+    """Return why an item's scope has no current authority document, or null when it has one."""
     if authority is None:
         return "authority_missing"
     if _is_revoked(authority, revoked):
         return "authority_revoked"
-    section, reason = resolve(action, authority)
+    section, reason = resolve(item, authority)
     if reason is None and section["digest"] != authority["digest"]:
         return "authority_changed"
     return reason
@@ -805,14 +1108,110 @@ def _reservation_reason(remaining: str | None) -> str | None:
     return None if remaining.strip("0.") else "reservation_exhausted"
 
 
-def _purpose_reasons(action: Json, resolve: Resolver, revoked: list[Json]) -> list[str]:
-    """Return what a research or protective action lacks in addition to its receipts."""
+def _purpose_reasons(action: Json, check: str, resolve: Resolver,
+                     revoked: list[Json]) -> list[str]:
+    """Return what a research or protective action lacks in addition to its receipts.
+
+    Only the check before an action needs a remaining reservation, because the action
+    itself may use up the last of it.
+    """
     if action["purpose"] == "ordinary":
         return []
-    reasons = [_authority_reason(action, resolve, revoked)]
-    if action["purpose"] == "research":
+    reasons = [_authority_reason(action, action["authority"], resolve, revoked)]
+    if action["purpose"] == "research" and check == "before":
         reasons.append(_reservation_reason(action["remaining_reservation"]))
     return [reason for reason in reasons if reason is not None]
+
+
+def _review_problems(record: Json) -> list[str]:
+    """Return why the review list is no independent list, with the most basic reason first."""
+    review = record["review"]
+    if review is None:
+        return ["absent"]
+    problems = {
+        "changed": review["digest"] != _obligations_digest(review["obligations"]),
+        "empty": not review["obligations"],
+        "dependent": review["actor"] in _implementing_actors(record),
+        "late": _time(review["sealed_at"]) > _time(record["author"]["shared_at"])}
+    return [problem for problem, applies in problems.items() if applies]
+
+
+def _review_gap(problem: str) -> Json:
+    return _gap(f"review_{problem}")
+
+
+def _pin_gaps(scopes: list[Json]) -> list[Json]:
+    return [_gap("pin_changed", *_scope_key(scope)) for scope in scopes if scope["differences"]]
+
+
+def _observed(expected: list[Json], evidence: list[Json]) -> list[Json]:
+    """Return each key with the receipt that decided it and all evidence that names it."""
+    found = {_key(row): {**_identity(_key(row)), "receipt": row["receipt"], "evidence": []}
+             for row in expected if row["receipt"] is not None}
+    for item in evidence:
+        row = found.setdefault(_key(item), {**_identity(_key(item)), "receipt": None,
+                                            "evidence": []})
+        row["evidence"] = sorted({*row["evidence"], item["evidence_id"]})
+    return [found[key] for key in sorted(found)]
+
+
+def _review_ids(record: Json) -> list[Json]:
+    """Return every missing or contradictory key once, for an independent review."""
+    return [_identity(key) for key in sorted(
+        {_key(row) for name in ("missing", "conflicting") for row in record[name]})]
+
+
+def _decision(record: Json) -> str:
+    return ("gaps" if any(record[name] for name in ("gaps", "missing", "stale", "conflicting"))
+            else "complete")
+
+
+def _record_digest(record: Json) -> str:
+    return _sha256({name: value for name, value in record.items() if name != "record_digest"})
+
+
+def _check(record: Json, check: str, reader: SourceReader, evaluate: Evaluator) -> Json:
+    """Return the finished record of one check."""
+    validate_input(record)
+    record = copy.deepcopy(record)
+    action = record["action"]
+    resolve = _resolver(record["scopes"], reader)
+    built = _obligation_map(record, reader, evaluate, resolve)
+    deliveries = _deliveries(record["transfers"])
+    read = _receipt_lookup(record, reader, resolve, deliveries)
+    revoked = _revoked_references(record["scopes"])
+    latest, disputed = _latest_evidence(record["evidence"])
+    prove = _evidence_lookup(latest, _Rules(
+        {_scope_key(scope): scope for scope in record["scopes"]},
+        record["delivered_revision"]["value"], _implementing_actors(record), disputed, revoked,
+        resolve))
+    sets = _sets(built, action, check, read, prove, resolve)
+    scopes = [_compare_pin(scope, built, resolve, revoked)
+              for scope in sorted(record["scopes"], key=_scope_key)]
+    lacking = _purpose_reasons(action, check, resolve, revoked)
+    problems = _review_problems(record)
+
+    gaps = _map_gaps(built, action) + _pin_gaps(scopes)
+    gaps += [_gap(_CONFLICTING_TRANSFER, subject=transfer_id)
+             for transfer_id in sorted(deliveries) if deliveries[transfer_id] is None]
+    gaps += [_gap(reason, *_scope_key(action)) for reason in lacking]
+    if check == "after":
+        gaps += [_gap(_CONFLICTING_EVIDENCE, subject=evidence_id)
+                 for evidence_id in disputed]
+        gaps += map(_review_gap, problems)
+    result = {
+        **{name: record[name] for name in _COPIED_FIELDS}, "kind": "coverage", "check": check,
+        **sets, "observed": _observed(sets["expected"], record["evidence"]),
+        "excluded": built["excluded"], "gaps": gaps,
+        "independent_list": problems[0] if problems else "independent",
+        "review_digest": None if record["review"] is None
+        else _sha256(_normalized(record["review"])),
+        "scopes": scopes, "interfaces": [], "routes": [],
+        "transfers": _transfer_summary(record, built["expected"], resolve, deliveries),
+        "protective_action_allowed": action["purpose"] == "protective" and not lacking,
+        "input_digest": _sha256(_normalized(record))}
+    result.update(for_review=_review_ids(result), decision=_decision(result))
+    return {**result, "record_digest": _record_digest(result)}
 
 
 def check_before(record: Json, reader: SourceReader, evaluate: Evaluator) -> Json:
@@ -821,31 +1220,375 @@ def check_before(record: Json, reader: SourceReader, evaluate: Evaluator) -> Jso
     An action requires the items of its own role and phase and of every role in earlier
     phases. The decision is complete only when none of them is missing, stale or
     conflicting and no gap remains. A protective action may be allowed by its own
-    authority while the decision still reports the gaps.
+    authority while the decision still reports the gaps. Evidence is not judged yet.
     """
-    validate_input(record)
-    record = copy.deepcopy(record)
-    action = record["action"]
-    resolve = _resolver(record["scopes"], reader)
-    built = _obligation_map(record, reader, evaluate, resolve)
-    deliveries = _deliveries(record["transfers"])
-    read = _receipt_lookup(record, reader, resolve, deliveries)
-    sets = _reading_sets(built, action, read, resolve)
-    revoked = _revoked_references(record["scopes"])
-    scopes = [_compare_pin(scope, built, resolve, revoked)
-              for scope in sorted(record["scopes"], key=_scope_key)]
-    lacking = _purpose_reasons(action, resolve, revoked)
+    return _check(record, "before", reader, evaluate)
 
-    gaps = _map_gaps(built, action)
-    gaps += [_gap("pin_changed", *_scope_key(scope)) for scope in scopes if scope["differences"]]
-    gaps += [_gap(_CONFLICTING_TRANSFER, subject=transfer_id)
-             for transfer_id in sorted(deliveries) if deliveries[transfer_id] is None]
-    gaps += [_gap(reason, *_scope_key(action)) for reason in lacking]
-    blocked = gaps or sets["missing"] or sets["stale"] or sets["conflicting"]
+
+def check_after(record: Json, reader: SourceReader, evaluate: Evaluator) -> Json:
+    """Decide whether every obligation up to the phase of an action is read and proven.
+
+    Every role of the phase counts. In addition to a current receipt, each item needs the
+    passing evidence that its proof kind names, and the record needs a review list that
+    was sealed independently of the author list.
+    """
+    return _check(record, "after", reader, evaluate)
+
+
+# Finished records
+
+def _optional_text(value: Any) -> None:
+    if value is not None:
+        _text(value)
+
+
+def _boolean(value: Any) -> None:
+    if type(value) is not bool:
+        raise ValueError("expected true or false")
+
+
+def _require(holds: bool, message: str) -> None:
+    if not holds:
+        raise ValueError(message)
+
+
+def _validate_map_row(row: Json) -> None:
+    _role_and_phase(row)
+    _text(row["obligation_id"])
+    _reference(row["source"])
+    _optional_text(row["condition"])
+    _choice(row["proof"], PROOFS)
+    _require(bool(_list(row["origins"], lambda origin: _choice(
+        origin, ("author", "derived", "review")))), "an item has an origin")
+
+
+def _validate_reading(row: Json) -> None:
+    _choice(row["reading"], ("current", "missing", "stale", "pending"))
+    _optional_text(row["receipt"])
+    _optional_text(row["reason"])
+    _require((row["reading"] == "current") == (row["reason"] is None),
+             "only a current reading has no reason")
+    _require(row["reading"] != "current" or row["receipt"] is not None,
+             "a current reading names its receipt")
+
+
+def _validate_dependency(row: Any) -> None:
+    _fields(row, {"source", *_READING_FIELDS})
+    _reference(row["source"])
+    _validate_reading(row)
+
+
+def _validate_proof(row: Json, check: str) -> None:
+    """Check the evidence columns of an expected row against its proof kind."""
+    _optional_text(row["evidence"])
+    _optional_text(row["evidence_reason"])
+    required = _PROOF_SIDES.get(row["proof"])
+    unjudged = check == "before" or row["reading"] == "pending"
+    for side in _SIDES:
+        allowed = () if unjudged else _WITHHOLDING
+        if side != required:
+            allowed += ("not_required",)
+        else:
+            allowed += ("pending",) if unjudged else ("passed", "stale", "missing")
+        _choice(row[side], allowed)
+    states = {row["technical"], row["procedural"]}
+    _require(bool(states & _UNPROVEN.keys()) == (row["evidence_reason"] is not None),
+             "only unproven evidence has a reason")
+    _require("passed" not in states or row["evidence"] is not None,
+             "a pass names its evidence")
+
+
+def _validate_expected(row: Any, check: str) -> None:
+    _fields(row, _EXPECTED_FIELDS)
+    _validate_map_row(row)
+    _choice(row["condition_result"], ("true", "unknown"))
+    _list(row["interfaces"], _text)
+    _list(row["depends_on"], _reference)
+    _list(row["surfaces"], _object)
+    _validate_reading(row)
+    _list(row["dependencies"], _validate_dependency)
+    _require([item["source"] for item in row["dependencies"]] == row["depends_on"],
+             "every dependency has one reading")
+    if row["digest"] is None:
+        _require(row["start"] is None and row["end"] is None, "an unread section has no range")
+    else:
+        _digest(row["digest"])
+        _range(row["start"], row["end"])
+    if row["reading"] == "current":
+        _digest(row["digest"])
+        _require(all(item["reading"] == "current" for item in row["dependencies"]),
+                 "a current reading includes every dependency")
+    _validate_proof(row, check)
+
+
+def _validate_excluded(row: Any) -> None:
+    _fields(row, {*_MAP_ROW_FIELDS, "condition_result", "reason", "waiver"})
+    _validate_map_row(row)
+    _choice(row["condition_result"], _CONDITION_RESULTS.values())
+    waived = row["waiver"] is not None
+    if waived:
+        _validate_waiver(row["waiver"])
+        _require(_key(row["waiver"]) == _key(row), "a waiver excludes its own obligation")
+    _require(waived == (row["condition_result"] != "false")
+             and row["reason"] == ("waived" if waived else "condition_false"),
+             "an exclusion needs a false condition or a waiver")
+
+
+def _validate_set_row(row: Any) -> None:
+    _fields(row, _SET_ROW_FIELDS)
+    _role_and_phase(row)
+    _text(row["obligation_id"])
+    _reference(row["source"])
+    _list(row["reasons"], _text)
+
+
+def _validate_conflict(row: Any) -> None:
+    """Check a contradictory claim of the map, which keeps its whole row."""
+    _fields(row, {*_MAP_ROW_FIELDS, "reasons"})
+    _validate_map_row(row)
+    _require(bool(_list(row["reasons"], _text)), "a conflict has a reason")
+
+
+def _validate_difference(row: Any) -> None:
+    _fields(row, {"reason", "source", "pinned", "effective"})
+    _text(row["reason"])
+    if row["source"] is not None:
+        _reference(row["source"])
+    _optional_text(row["pinned"])
+    _optional_text(row["effective"])
+
+
+def _validate_scope_row(row: Any) -> None:
+    _fields(row, {"role", "phase", "attempt_id", "epoch", "pin_state", "differences",
+                  "eligible_sources"})
+    _role_and_phase(row)
+    _text(row["attempt_id"])
+    _positive(row["epoch"])
+    _list(row["eligible_sources"], _pinned_reference)
+    changed = bool(_list(row["differences"], _validate_difference))
+    _require(row["pin_state"] == ("changed" if changed else "unchanged"),
+             "the pin state follows from the differences")
+
+
+def _validate_gap(gap: Any) -> None:
+    _fields(gap, {"reason", "role", "phase", "subject"})
+    _text(gap["reason"])
+    for field in ("role", "phase", "subject"):
+        _optional_text(gap[field])
+
+
+def _validate_observed(row: Any) -> None:
+    _fields(row, {*_KEY_FIELDS, "receipt", "evidence"})
+    _role_and_phase(row)
+    _text(row["obligation_id"])
+    _optional_text(row["receipt"])
+    _unique(_list(row["evidence"], _text))
+    _require(row["receipt"] is not None or bool(row["evidence"]), "an observation is not empty")
+
+
+def _validate_transfers(summary: Any) -> None:
+    _fields(summary, {"deliveries", "repeats", "transmitted_bytes", "static_bytes"})
+    for observation in summary.values():
+        _validate_count(observation)
+    deliveries, repeats = summary["deliveries"]["value"], summary["repeats"]["value"]
+    _require((deliveries is None) == (repeats is None)
+             and (deliveries is None or repeats <= max(deliveries - 1, 0)),
+             "a repeat needs an earlier delivery")
+
+
+def _validate_sets(record: Json) -> None:
+    """Check that each expected row is in the one set that its own states name."""
+    check, action = record["check"], record["action"]
+    _list(record["expected"], lambda row: _validate_expected(row, check))
+    _list(record["excluded"], _validate_excluded)
+    sets: dict[str, list[Json]] = {name: [] for name in _SETS}
+    for row in _list(record["conflicting"], _object):
+        if row.keys() != _SET_ROW_FIELDS:
+            _validate_conflict(row)
+            sets["conflicting"].append(row)
+    claims = Counter(row["obligation_id"] for row in sets["conflicting"])
+    _require(1 not in claims.values(), "a contradiction needs two claims")
+    claimed = {_key(row) for row in sets["conflicting"]}
+    _unique([*map(_key, record["expected"]), *map(_key, record["excluded"]), *claimed])
+
+    unresolved = {reason for reason in (*_SECTION_REASONS.values(), "source_unauthorized",
+                                        "scope_missing") if reason is not None}
+    postponed = {_key(row): row for row in _list(record["pending"], _validate_set_row)}
+    for row in record["expected"]:
+        name, reasons = _placement(row)
+        reason = _postponement(row, action, check)
+        _require(name == "pending" if reason == "phase_later"
+                 else name != "pending" or reason is not None, "only a later item is pending")
+        if name == "pending":
+            _require(row["reason"] == reason, "a pending item names why it is not required")
+            _require(_key(row) in postponed, "a pending item is not listed")
+            extra = postponed[_key(row)]["reasons"][1:]
+            _require(extra == sorted(set(extra)) and set(extra) <= unresolved,
+                     "a pending item adds only the reasons of its sources")
+            reasons = [*reasons, *extra]
+        sets[name].append({**_identity(_key(row)), "source": row["source"], "reasons": reasons})
+    for name in _SETS:
+        _require(record[name] == sorted(sets[name], key=_order), f"contradictory set: {name}")
+    for name in ("expected", "excluded"):
+        _require(record[name] == sorted(record[name], key=_order), f"unsorted rows: {name}")
+
+
+def _validate_observations(record: Json) -> None:
+    """Check that the observed set holds whatever decided an expected row."""
+    observed = {_key(row): row for row in _list(record["observed"], _validate_observed)}
+    _require(record["observed"] == [observed[key] for key in sorted(observed)],
+             "the observed keys are unique and sorted")
+    for row in record["expected"]:
+        seen = observed.get(_key(row), {"receipt": None, "evidence": []})
+        _require(seen["receipt"] == row["receipt"]
+                 and (row["evidence"] is None or row["evidence"] in seen["evidence"]),
+                 "the observed set names every deciding receipt and evidence")
+
+
+def _validate_decision(record: Json) -> None:
+    """Check that no gap which follows from the record is absent from its decision."""
+    gaps = _list(record["gaps"], _validate_gap)
+    needed = _map_gaps(record, record["action"]) + _pin_gaps(record["scopes"])
+    _choice(record["independent_list"], _LIST_STATES)
+    listed = record["independent_list"]
+    _require((record["review_digest"] is None) == (listed == "absent"),
+             "only an absent review list has no digest")
+    if record["review_digest"] is not None:
+        _digest(record["review_digest"])
+    if record["check"] == "after" and listed != "independent":
+        needed.append(_review_gap(listed))
+    _require(all(gap in gaps for gap in needed), "a gap of the record is not listed")
+    _require(record["for_review"] == _review_ids(record), "contradictory keys for review")
+    _require(record["decision"] == _decision(record), "contradictory decision")
+    _boolean(record["protective_action_allowed"])
+    _require(not record["protective_action_allowed"]
+             or record["action"]["purpose"] == "protective", "the action is not protective")
+
+
+def validate_coverage(record: Any) -> None:
+    """Raise ValueError unless the record is a finished coverage record without contradiction.
+
+    The digest of the record shows an accidental change. It does not prove who wrote it.
+    """
+    _fields(record, _COVERAGE_FIELDS)
+    _validate_version(record, "coverage")
+    _validate_copied(record)
+    _choice(record["check"], CHECKS)
+    scopes = [_scope_key(scope) for scope in _list(record["scopes"], _validate_scope_row)]
+    _unique(scopes)
+    _require(_scope_key(record["action"]) in scopes, "the action has no scope")
+    _validate_sets(record)
+    _validate_observations(record)
+    _validate_transfers(record["transfers"])
+    _list(record["interfaces"], _object)
+    _list(record["routes"], _object)
+    _validate_decision(record)
+    _digest(record["input_digest"])
+    _require(record["record_digest"] == _record_digest(record), "the record was changed")
+
+
+# Comparison of two arms
+
+def _validate_treatment(difference: Any) -> None:
+    _fields(difference, {"name", *ARMS})
+    for value in difference.values():
+        _text(value)
+
+
+def _validate_comparison(record: Any) -> None:
+    _fields(record, _COMPARISON_FIELDS)
+    _validate_version(record, "coverage_comparison")
+    if record["baseline"] is not None:
+        _validate_review(record["baseline"])
+    for name in ("arms", "resources"):
+        _fields(record[name], set(ARMS))
+    for arm in ARMS:
+        validate_coverage(record["arms"][arm])
+        _choice(record["arms"][arm]["check"], ("after",))
+        _validate_measurements(record["resources"][arm])
+    _unique(item["name"] for item in _list(record["treatment_differences"], _validate_treatment))
+    _sha256(record)
+
+
+def _baseline_reasons(baseline: Json | None) -> list[str]:
+    """Return why a baseline cannot judge the arms."""
+    if baseline is None:
+        return ["baseline_missing"]
+    checks = {
+        "baseline_changed": baseline["digest"] != _obligations_digest(baseline["obligations"]),
+        "baseline_empty": not baseline["obligations"],
+        "baseline_late": _time(baseline["sealed_at"]) > _time(baseline["work_started_at"])}
+    return [reason for reason, applies in checks.items() if applies]
+
+
+def _pair_reasons(control: Json, candidate: Json) -> list[str]:
+    """Return why two records do not describe two arms of one comparison."""
+    def differ(select: Callable[[Json], Any]) -> bool:
+        return select(control) != select(candidate)
+
+    checks = {
+        "task_differs": differ(lambda arm: (arm["project_id"], arm["task_id"])),
+        "action_differs": differ(lambda arm: _scope_key(arm["action"])),
+        "cutoff_differs": differ(lambda arm: _time(arm["cutoff"])),
+        "arm_repeated": not differ(lambda arm: (arm["record_id"], arm["revision"]))}
+    return [reason for reason, applies in checks.items() if applies]
+
+
+def _keys(record: Json, *names: str) -> set[Key]:
+    return {_key(row) for name in names for row in record[name]}
+
+
+def _arm_view(arm: Json, baseline: Json | None) -> Json:
+    """Return the missing, extra, disputed and stale keys of one arm.
+
+    Extra keys are null without a baseline, because nothing shows what is extra then.
+    """
+    required = set() if baseline is None else {_key(item) for item in baseline["obligations"]}
+    settled = _keys(arm, "covered", "excluded", "conflicting", "stale")
+    keys = {"missing": _keys(arm, "missing") | (required - settled),
+            "extra": None if baseline is None
+            else _keys(arm, "expected", "conflicting", "excluded") - required,
+            "disputed": _keys(arm, "conflicting"), "stale": _keys(arm, "stale")}
+    return {"record_digest": arm["record_digest"], "decision": arm["decision"],
+            **{name: None if found is None else [_identity(key) for key in sorted(found)]
+               for name, found in keys.items()}}
+
+
+def compare_arms(record: Json) -> Json:
+    """Decide whether two arms fulfil one sealed baseline in the same way.
+
+    The result is unknown when the baseline or the pair cannot support a comparison, and
+    denied when an arm has a gap or leaves out what the other arm requires. Treatment
+    differences and resources are shown and never decide anything.
+    """
+    _validate_comparison(record)
+    record = copy.deepcopy(record)
+    baseline, arms = record["baseline"], record["arms"]
+    views = {name: _arm_view(arms[name], baseline) for name in ARMS}
+
+    def reason(code: str, arm: str | None = None) -> Json:
+        return {"reason": code, "arm": arm}
+
+    unknown = [reason(code) for code in (*_baseline_reasons(baseline),
+                                         *_pair_reasons(*(arms[name] for name in ARMS)))]
+    if baseline is not None:
+        digest = _sha256(_normalized(baseline))
+        unknown += [reason("baseline_not_used", name) for name in ARMS
+                    if arms[name]["review_digest"] != digest]
+    denied = []
+    for name, other in zip(ARMS, reversed(ARMS)):
+        if views[name]["missing"]:
+            denied.append(reason("obligation_missing", name))
+        if arms[name]["decision"] != "complete":
+            denied.append(reason("arm_incomplete", name))
+        if _keys(arms[name], "excluded") & _keys(arms[other], "expected", "conflicting"):
+            denied.append(reason("exclusion_differs", name))
     return {
-        **{name: record[name] for name in ("schema_version", "project_id", "task_id", "record_id",
-                                           "revision", "cutoff", "delivered_revision", "action")},
-        "kind": "coverage", "check": "before", "decision": "gaps" if blocked else "complete",
-        **sets, "excluded": built["excluded"], "gaps": gaps, "scopes": scopes,
-        "transfers": _transfer_summary(record, built["expected"], resolve, deliveries),
-        "protective_action_allowed": action["purpose"] == "protective" and not lacking}
+        "schema_version": SCHEMA_VERSION, "kind": "coverage_comparison_result",
+        "equivalence": "unknown" if unknown else "denied" if denied else "equal",
+        "reasons": unknown + denied,
+        "baseline": None if baseline is None else {
+            name: value for name, value in baseline.items() if name != "obligations"},
+        "arms": views,
+        "treatment_differences": sorted(record["treatment_differences"], key=_canonical),
+        "resources": record["resources"]}
