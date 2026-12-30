@@ -63,6 +63,8 @@ PASS_FIELDS = {"schema_version", "kind", "status", "reasons", "policy", "closure
 ROW_FIELDS = {"sources", "task_id", "mode", "status", "reasons", "closure_id", "finish_revision",
               "delivery", "parent_run", "cost_status", "event"}
 PROCESS_LIMIT = 30
+VARIANTS = 12  # enough file names to find both orders of two sources
+WRITERS = ("claim", "save-result", "acknowledge", "start-effect", "settle-effect", "confirm-clock")
 
 
 def at(seconds: float) -> str:
@@ -227,6 +229,14 @@ class ObserverCase(unittest.TestCase):
         self.assertEqual(found, code, text)
         self.assertEqual((text.count("\n"), text[-1:]), (1, "\n"))
         return json.loads(text)
+
+    def answer(self, command: str, *, clock: Clock | None = None, **options: Any) -> tuple[int, Json]:
+        """Run a command with the policy, whatever its exit code is."""
+        output = io.StringIO()
+        arguments = [command, "--policy", str(self.private / "policy.json"), *(
+            str(part) for name, value in options.items() for part in (f"--{name.replace('_', '-')}", value))]
+        code = observer.main(arguments, output, clock=clock or self.clock, token_source=lambda: next(self.tokens))
+        return code, json.loads(output.getvalue())
 
     def operate(self, command: str, code: int = 0, status: str | None = None, *,
                 clock: Clock | None = None, **options: Any) -> Json:
@@ -1457,6 +1467,424 @@ class RetainedEvidenceTests(ObserverCase):
         self.assertTrue((self.registry / "registry.json").exists())
         self.assertEqual(report.check(), before)
         self.assertEqual(files(report.private, report.corpus, report.shared), records)
+
+
+class SourceTests(ObserverCase):
+    """Each pointer to a finish gets the answer that it would get alone."""
+
+    STALE_STATE = "/nowhere/state.md"
+    REFUSED = ("policy with a stale place", "policy with a long text", "response of a dry run",
+               "hint against its response", "hint to a dry run", "managed policy with a stale place",
+               "managed hint of another task")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.record = self.project.delivered()
+        self.finish = self.project.response.read_bytes()
+        self.dry_run = closures.encoded(self.project.answer(status="ready"))
+        self.policy["hints"] = True
+        self.alone: dict[tuple[str, int], Json] = {}
+
+    def place(self, name: str, variant: int = 0) -> str | None:
+        """Add one source and return its file name, or None for an entry of the policy.
+
+        A variant has the same content under another name, because spaces change its digest.
+        """
+        padding = b" " * variant
+        if name in ("saved response", "response of a dry run"):
+            return self.save_named("responses", (self.finish if name == "saved response" else self.dry_run) + padding)
+        hints: dict[str, tuple[bytes | None, Json]] = {
+            "hint to a response": (self.finish, {}), "hint to a dry run": (self.dry_run, {}),
+            "hint against its response": (self.finish, {"task_path": ".ai/tasks/todo/008-other"}),
+            "managed hint": (None, {"mode": "managed"}),
+            "managed hint of another task": (None, {"mode": "managed", "task_path": ".ai/tasks/todo/008-other"})}
+        if name in hints:
+            data, changes = hints[name]
+            if data is not None:
+                self.save_named("responses", data)
+                changes = {**changes, "response_digest": digest(data)}
+            before = files(self.registry)
+            path = self.registry / self.save_hint(**changes)
+            data = path.read_bytes()
+            if str(path) not in before:
+                path.unlink()
+            return self.save_named("hints", data + padding)
+        response = str(self.registry / self.save_named("responses", self.finish))
+        self.policy["closures"].append({
+            "policy": lambda: self.project.candidate(response=response),
+            "policy with a stale place": lambda: self.project.candidate(response=response, state=self.STALE_STATE),
+            "policy with a long text": lambda: self.project.candidate(
+                response=response, corrections=[self.project.correction(authority="a" * 4097)]),
+            "managed policy": lambda: self.project.managed(self.record),
+            "managed policy with a stale place": lambda: self.project.managed(self.record, state=self.STALE_STATE),
+        }[name]())
+        return None
+
+    def clear(self) -> None:
+        shutil.rmtree(self.registry)
+        self.registry.mkdir(mode=0o700)
+        self.policy["closures"] = []
+
+    def answers(self) -> dict[str, tuple[str, tuple[str, ...]]]:
+        """Run a pass, check its rows and return what it says about each source."""
+        self.write_policy()
+        _, result = self.answer("reconcile")
+        self.assertIn("closures", result, result)
+        found, accepted = {}, []
+        for row in result["closures"]:
+            references = [source["reference"] for source in row["sources"]]
+            for reference in references:
+                self.assertNotIn(reference, found, "a source has two rows")
+                name = reference
+                if reference.startswith("closures/"):
+                    name = json.dumps(self.policy["closures"][int(reference.partition("/")[2])], sort_keys=True)
+                found[name] = (row["status"], tuple(row["reasons"]))
+            if row["status"] == "unresolved":
+                self.assertEqual(len(references), 1, "a refused source is joined")
+            elif row["sources"][0]["kind"] != "policy":
+                accepted.append(row["mode"])
+        self.assertEqual(len(set(accepted)), len(accepted), "one finish has several rows")
+        is_open = any(status == "unresolved" for status, _ in found.values())
+        self.assertEqual(result["reasons"], ["closures_unresolved"] if is_open else [])
+        events = [] if not found or not any(status == "verified" for status, _ in found.values()) else [event_key()]
+        self.assertEqual([event["event_id"] for event in self.document()["events"]], events)
+        return found
+
+    def test_each_source_keeps_its_answer_beside_every_other_one_in_both_orders(self) -> None:
+        names = ("policy", "saved response", "hint to a response", "managed policy", "managed hint", *self.REFUSED)
+        for name in names:
+            with self.subTest(alone=name):
+                statuses = {status for status, _ in self.answer_alone(name, 0).values()}
+                self.assertEqual("unresolved" in statuses, name in self.REFUSED)
+        for first, second in itertools.combinations_with_replacement(names, 2):
+            for is_reversed in (False, True):
+                with self.subTest(first=first, second=second, reversed=is_reversed):
+                    self.check_pair(*((second, first) if is_reversed else (first, second)))
+
+    def answer_alone(self, name: str, variant: int) -> Json:
+        if (name, variant) not in self.alone:
+            self.clear()
+            self.place(name, variant)
+            self.alone[name, variant] = self.answers()
+        return self.alone[name, variant]
+
+    def check_pair(self, first: str, second: str) -> None:
+        """Compare a pair with its members. The file of the first one sorts before the other one."""
+        for variants in itertools.product(range(VARIANTS), repeat=2):
+            self.clear()
+            names = [self.place(name, variant) for name, variant in zip((first, second), variants)]
+            if None in names or names[0] < names[1] or names[0].split("/")[0] != names[1].split("/")[0]:
+                break
+        else:
+            self.fail("no variant gives this order")
+        found = self.answers()
+        with self.assert_no_write():
+            self.assertEqual(self.answers(), found)
+        self.assertEqual(found, {**self.answer_alone(first, variants[0]), **self.answer_alone(second, variants[1])})
+
+    def test_dry_run_stays_unresolved_after_its_finish_is_registered(self) -> None:
+        self.reconcile()
+        self.place("response of a dry run")
+        for _ in range(2):
+            result = self.reconcile("incomplete", "closures_unresolved")
+            self.assertEqual(self.rows(result), [("verified", []), ("unresolved", ["dry_run_response"])])
+
+    def test_hint_for_the_record_of_another_checkout_finds_none(self) -> None:
+        self.policy["closures"] = []
+        self.save_hint(mode="managed", checkout=str(self.project.second))
+        self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
+                         [("unresolved", ["receipt_missing"])])
+
+    def test_unreadable_delivery_record_is_named_as_unavailable(self) -> None:
+        self.policy["closures"] = []
+        self.save_hint(mode="managed")
+        self.project.write(self.record, b"{")
+        self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
+                         [("unresolved", ["evidence_unavailable"])])
+
+    def test_entry_with_another_name_is_reported(self) -> None:
+        for folder, reason in (("hints", "hint_invalid"), ("responses", "response_invalid")):
+            for name in ("a" * 64, "notes.txt", "b" * 64 + ".json.bak", ".hidden"):
+                with self.subTest(folder, name=name):
+                    path = self.write(self.registry / folder / name, b"x")
+                    result = self.reconcile("incomplete", "closures_unresolved")
+                    self.assertEqual(self.rows(result), [("verified", []), ("unresolved", [reason])])
+                    self.assertEqual(result["closures"][1]["sources"][0]["reference"], f"{folder}/{name}")
+                    path.unlink()
+            with self.subTest(folder, name="rest of an interrupted save"):
+                path = self.write(self.registry / folder / f".report-{'c' * 32}.tmp", b"")
+                self.reconcile()
+                path.unlink()
+
+
+class LimitTests(ObserverCase):
+    """What the registry refuses about one candidate is the answer for that candidate only."""
+
+    def check_refused(self, candidate: Json, reason: str) -> None:
+        for order in (1, -1):
+            shutil.rmtree(self.registry)
+            self.registry.mkdir(mode=0o700)
+            self.policy["closures"] = [candidate, self.candidate_of_other()][::order]
+            result = self.reconcile("incomplete", "closures_unresolved")
+            self.assertEqual(self.rows(result), [("unresolved", [reason]), ("verified", [])][::order])
+            self.assertEqual([event["task_id"] for event in self.document()["events"]], [OTHER_TASK])
+
+    def test_every_field_of_a_proof_has_the_limit_of_the_registry(self) -> None:
+        correct = self.project.correction
+        after = closures.AFTER_FINISH.rstrip("Z").partition(".")[0]
+        cases: dict[str, tuple[Callable[[int], Json], int]] = {
+            "correction": (lambda size: {"corrections": [correct(correction_id="c" * size)]}, 4096),
+            "authority": (lambda size: {"corrections": [correct(authority="a" * size)]}, 4096),
+            "time": (lambda size: {"corrections": [correct(
+                recorded_at=f"{after}.{'1' * (size - len(after) - 2)}Z")]}, 256),
+            "parent run": (lambda size: {"parent_run": {"status": None, "reason": "r" * size}}, 4096)}
+        for name, (changes, limit) in cases.items():
+            with self.subTest(name, size="limit"):
+                self.policy["closures"] = [self.project.candidate(**changes(limit))]
+                self.assertEqual(self.rows(self.reconcile()), [("verified", [])])
+            with self.subTest(name, size="beyond"):
+                self.check_refused(self.project.candidate(**changes(limit + 1)), "proof_beyond_limits")
+
+    def test_long_specification_path_ends_at_the_verifier(self) -> None:
+        path = f".ai/specs/completed/{'s' * 4100}.md"
+        spec = f"{self.project.root}/{path}"
+        state = closures.edit_current_state(closures.ORIGINAL_STATE, spec=path, phase="complete")
+        for root in (self.project.root, self.project.second):
+            self.project.write(root / closures.ARCHIVED_TASK / "state.md", state)
+        self.project.write_journal(spec_current=spec, spec_original=spec.replace("completed/", ""))
+        self.check_refused(self.project.candidate(), "evidence_unavailable")
+
+    def test_size_of_a_proof_and_of_the_registry_is_the_answer_of_its_candidate(self) -> None:
+        self.policy["closures"] = [self.candidate_of_other()]
+        self.reconcile()
+        [proof] = (self.registry / "proofs").iterdir()
+        sizes = {"FILE_LIMIT": (proof.stat().st_size, "proof_beyond_limits"),
+                 "REGISTRY_LIMIT": ((self.registry / "registry.json").stat().st_size, "registry_full")}
+        many = [self.project.correction(correction_id=f"correction-{number}") for number in range(20)]
+        for name, (size, reason) in sizes.items():
+            with self.subTest(name), mock.patch.object(sys.modules["retro_events"], name, size + 100):
+                self.check_refused(self.project.candidate(corrections=many), reason)
+
+    def test_duration_that_no_time_can_hold_is_no_policy(self) -> None:
+        original = copy.deepcopy(self.policy)
+        for field, value in itertools.product(("lease_seconds", "deadline_seconds"), (10**12, 10**30)):
+            with self.subTest(field, value=value):
+                self.policy = {**original, field: value}
+                self.reconcile("invalid", "policy_invalid")
+                self.operate("claim", 2, "invalid", event=event_key(), version=1)
+        self.assertEqual(list(self.registry.iterdir()), [])
+
+
+class OpenItemTests(ObserverCase):
+    """A pass and the status name the same stored items, whatever the policy still lists."""
+
+    def leased_effect(self) -> None:
+        self.reconcile_any()
+        token = self.claim()
+        self.operate("start-effect", status="saved", event=event_key(), version=1, token=token, effect="effect-1")
+
+    def reconcile_any(self, seconds: float | None = None) -> Json:
+        self.write_policy()
+        code, result = self.answer("reconcile", clock=None if seconds is None else Clock(seconds))
+        self.assertIn(code, (0, 1), result)
+        return result
+
+    def provisional(self) -> None:
+        self.policy["closures"] = [self.project.managed(self.provisional_record())]
+        self.reconcile_any()
+
+    def provisional_hint(self) -> None:
+        self.provisional_record()
+        self.policy.update(closures=[], hints=True)
+        reference = self.save_hint(mode="managed", task_path=None)
+        self.reconcile_any()
+        (self.registry / reference).unlink()
+
+    def expired_effect(self) -> None:
+        self.leased_effect()
+        self.clock = Clock(LEASE)
+
+    def superseded_effect(self) -> None:
+        self.policy["closures"] = [self.project.managed(self.provisional_record())]
+        self.leased_effect()
+        self.project.delivered()
+        self.reconcile_any()
+
+    def interruption(self) -> None:
+        self.write_roster([self.assignment(attempts={})])
+        self.policy["closures"] = []
+        self.clock = Clock(61)
+        self.reconcile_any()
+
+    def interruption_without_an_item(self) -> None:
+        self.interruption()
+        self.write_roster([])
+
+    def contradiction(self) -> None:
+        self.reconcile_any()
+        self.project.write_journal(command_attempts=[closures.attempt(number) for number in (1, 3)])
+        self.reconcile_any()
+
+    def uncertain_clock(self) -> None:
+        self.reconcile_any(1000)
+        self.policy["closures"].append(self.candidate_of_other())
+        self.clock = Clock(500)
+        self.reconcile_any()
+
+    def missing_result(self) -> None:
+        self.write_roster([self.assignment(closed=True)], [self.signal(1, "failed")])
+        self.reconcile_any()
+        self.write_roster([])
+        self.policy["tasks"][0]["result_ids"] = []
+
+    KINDS = {
+        "provisional finish": (provisional, "closures_provisional"),
+        "provisional finish of a lost hint": (provisional_hint, "closures_provisional"),
+        "effect of a live lease": (leased_effect, "effects_outstanding"),
+        "effect of an expired lease": (expired_effect, "effects_outstanding"),
+        "effect of a replaced version": (superseded_effect, "effects_outstanding"),
+        "interruption": (interruption, "interruptions_open"),
+        "interruption without an item": (interruption_without_an_item, "interruptions_open"),
+        "contradiction": (contradiction, "reconciliation_required"),
+        "uncertain clock": (uncertain_clock, "clock_uncertain"),
+        "result without an item": (missing_result, "roster_incomplete")}
+
+    def test_every_open_item_is_named_by_the_pass_and_by_the_status(self) -> None:
+        policies: dict[str, Json] = {
+            "same": {}, "no closures": {"closures": []}, "no hints": {"hints": False}, "no roster": {"roster": None},
+            "nothing listed": {"closures": [], "hints": False, "roster": None}}
+        for kind, (prepare, reason) in self.KINDS.items():
+            self.doCleanups()
+            self.setUp()
+            prepare(self)
+            original = copy.deepcopy(self.policy)
+            for name, changes in policies.items():
+                with self.subTest(kind, policy=name):
+                    self.policy = {**original, **changes}
+                    result = self.reconcile_any()
+                    shown = self.status(1)
+                    self.assertIn(reason, result["reasons"])
+                    self.assertIn(reason, shown["reasons"])
+                    self.assertLessEqual(set(shown["reasons"]), set(result["reasons"]))
+                    self.assertEqual((result["status"], shown["status"]), ("incomplete", "incomplete"))
+
+    def test_settled_effect_is_open_for_neither(self) -> None:
+        self.superseded_effect()
+        self.operate("settle-effect", status="settled", event=event_key(), effect="effect-1",
+                     evidence_digest=digest(b"settled"))
+        self.reconcile()
+        self.assertEqual(self.status()["reasons"], [])
+
+
+class AuthorityTests(ObserverCase):
+    """No command changes a file for a policy that was withdrawn or belongs to another project."""
+
+    WITHDRAWN = {"enabled": False, "retention": {"confirmed": False, "reference": None}}
+
+    def writing(self, command: str) -> Json:
+        """Prepare a registry in which this command has something to write, and return its options."""
+        if command == "reconcile":
+            self.write_roster([self.assignment()], [self.signal(1, "failed")])
+            self.policy["closures"].append(self.candidate_of_other())
+            self.write_policy()
+            return {}
+        self.reconcile(clock=Clock(100))
+        if command == "status":
+            return {}
+        event = {"event": event_key(), "version": 1}
+        if command == "claim":
+            return event
+        if command == "confirm-clock":
+            self.policy["closures"].append(self.candidate_of_other())
+            self.reconcile("incomplete", "clock_uncertain")
+            return {"revision": self.document()["revision"]}
+        self.clock = Clock(100)
+        held = {**event, "token": self.claim()}
+        if command == "save-result":
+            return {**held, "result": self.result_file()}
+        if command == "acknowledge":
+            self.operate("save-result", status="saved", **held, result=self.result_file())
+            return {**held, "result_digest": digest(RESULT)}
+        if command == "settle-effect":
+            self.operate("start-effect", status="saved", **held, effect="effect-1")
+            return {"event": event_key(), "effect": "effect-1", "evidence_digest": digest(b"settled")}
+        return {**held, "effect": "effect-1"}
+
+    def test_withdrawn_policy_leaves_the_whole_directory_as_it_is(self) -> None:
+        commands = {"reconcile": 5, **dict.fromkeys(WRITERS, 1)}
+        for command, calls in commands.items():
+            for call in range(2 if command == "reconcile" else 1, calls + 1):
+                with self.subTest(command, call=call):
+                    self.setUp()
+                    options, seen = self.writing(command), []
+
+                    def withdraw() -> None:
+                        self.write_policy(**self.WITHDRAWN)
+                        seen.append(files(self.private))
+
+                    clock = Clock(self.clock.seconds)
+                    clock.actions[call] = withdraw
+                    code, result = self.answer(command, clock=clock, **options)
+                    self.assertEqual((code, result["status"], result.get("reasons")),
+                                     (1, "inconclusive", ["policy_changed"]))
+                    self.assertEqual(files(self.private), seen[0])
+
+    def test_policy_is_read_again_between_a_saved_file_and_the_registry(self) -> None:
+        for command in ("reconcile", "save-result"):
+            with self.subTest(command):
+                self.setUp()
+                options, path = self.writing(command), self.registry / "registry.json"
+                before = path.read_bytes() if path.exists() else None
+                reports = sys.modules["retro_delivery_report"]
+                install = reports._install_new
+
+                def withdraw(*arguments: Any) -> None:
+                    install(*arguments)
+                    self.write_policy(**self.WITHDRAWN)
+
+                with mock.patch.object(reports, "_install_new", withdraw):
+                    code, result = self.answer(command, **options)
+                self.assertEqual((code, result.get("reasons")), (1, ["policy_changed"]))
+                self.assertEqual(path.read_bytes() if path.exists() else None, before)
+
+    def test_no_command_uses_the_registry_of_another_project(self) -> None:
+        for command in ("reconcile", "status", *WRITERS):
+            with self.subTest(command):
+                self.setUp()
+                options = self.writing(command)
+                if command == "reconcile":
+                    self.assertIn(self.answer("reconcile")[0], (0, 1))
+                self.policy.update(project_id="project-b", closures=[], roster=None)
+                self.write_policy()
+                before = files(self.private)
+                code, result = self.answer(command, **options)
+                self.assertEqual((code, result["status"], result.get("reasons")), (2, "invalid", ["registry_unmapped"]))
+                self.assertNotIn("token", result)
+                self.assertEqual(files(self.private), before)
+
+    def test_one_cause_has_one_exit_code_for_every_command(self) -> None:
+        self.reconcile()
+        shutil.copytree(self.registry, self.private / "whole")
+        held = {"event": event_key(), "version": 1, "token": "token-1"}
+        commands: dict[str, Json] = {
+            "reconcile": {}, "status": {}, "claim": {"event": event_key(), "version": 1},
+            "save-result": {**held, "result": self.result_file()}, "acknowledge": {**held, "result_digest": "0" * 64},
+            "start-effect": {**held, "effect": "effect-1"}, "confirm-clock": {"revision": 1},
+            "settle-effect": {"event": event_key(), "effect": "effect-1", "evidence_digest": "0" * 64}}
+        original = copy.deepcopy(self.policy)
+        causes: dict[str, tuple[Json, Callable[[], Any], int]] = {
+            "malformed policy": ({"revision": 0}, lambda: None, 2),
+            "public registry": ({}, lambda: self.registry.chmod(0o755), 3),
+            "damaged registry": ({}, lambda: (self.registry / "registry.json").write_bytes(b"{"), 3)}
+        self.assertEqual(commands.keys(), {"reconcile", "status", *WRITERS})
+        for (cause, (changes, damage, code)), command in itertools.product(causes.items(), commands):
+            with self.subTest(command, cause=cause):
+                shutil.rmtree(self.registry)
+                shutil.copytree(self.private / "whole", self.registry)
+                self.policy = {**original, **changes}
+                self.write_policy()
+                damage()
+                self.assertEqual(self.answer(command, **commands[command])[0], code)
 
 
 CHILD = """
