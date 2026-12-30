@@ -13,6 +13,7 @@ from fractions import Fraction
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 import random
 import sys
@@ -293,6 +294,12 @@ def slow_successes(table: Json, frozen: Json, size: Json, effect: Fraction,
         if len(defined) == len(savings):
             successes += sorted(defined)[bench.slow_rank(25, frozen["draws"]) - 1] > h
     return successes, undefined
+
+
+def direct_tail(events: int, units: int, margin: Fraction) -> Fraction:
+    """Sum the probability of at most `events` events term by term."""
+    return sum((math.comb(units, number) * margin ** number * (1 - margin) ** (units - number)
+                for number in range(events + 1)), Fraction(0))
 
 
 class PlanningCase(unittest.TestCase):
@@ -701,6 +708,52 @@ class LimitTests(PlanningCase):
         with mock.patch.object(planning, "ARCHIVE_LIMIT", (10 + 40) * 6 - 1):
             self.refused(lambda: self.simulate(ordinary(), make_statistics()))
 
+    def test_time_of_a_simulation_is_limited_by_its_draws_blocks_and_cells(self) -> None:
+        self.assertEqual(planning.STEP_LIMIT, 2_500_000_000)
+        wide = ordinary()
+        wide["weights"] = {"c1": "1/2", "c2": "1/2"}
+        for name, table, steps in (("one cell", ordinary(), 10 * 40 * (6 + 2 * 20) * (1 + 3)),
+                                   ("two cells", wide, 10 * 40 * (6 + 2 * 20) * (2 + 3))):
+            with self.subTest(name):
+                with mock.patch.object(planning, "STEP_LIMIT", steps):
+                    record = self.simulate(table, make_statistics())
+                    # What was simulated within the limit can also be selected within it.
+                    self.assertEqual(self.select(make_statistics(), record)["gate"]["passed"],
+                                     record["gate"]["passed"])
+                with mock.patch.object(planning, "STEP_LIMIT", steps - 1):
+                    self.refused(lambda: self.simulate(table, make_statistics()))
+
+    def test_few_blocks_do_not_hide_a_long_simulation(self) -> None:
+        frozen = make_statistics(make_size("1", 1), draws=60_000, simulations=500)
+        self.refused(lambda: self.simulate(ordinary(), frozen))
+
+    def test_units_that_cannot_be_judged_are_never_required(self) -> None:
+        comparative = make_safeguard("s2", margin="0.00017", claim="comparative")
+        for name, safeguards in {
+                "fine margin": [make_safeguard(margin="0.0001")],
+                "comparison": [make_safeguard(margin="0.00015", claim="comparative")],
+                "two claims": [make_safeguard(margin="0.00015"), make_safeguard("s2")],
+                "comparison beside a claim": [make_safeguard(), comparative],
+                "minimum": [make_safeguard(minimum_units=24_391)],
+                "minimum beside a long margin": [make_safeguard(
+                    margin="0.5" + "0" * 60 + "1", minimum_units=20_000)]}.items():
+            with self.subTest(name):
+                self.refused(lambda: planning.required_units(safeguards))
+        result = planning.required_units([make_safeguard(minimum_units=24_390)])
+        self.assertEqual(result["safeguards"][0]["units"], known(24_390))
+
+    def test_size_that_cannot_be_judged_is_never_selected(self) -> None:
+        frozen = make_statistics(make_size("10", 10), make_size("20", 20))
+        record, judged = simulated_record(frozen, 7, 9), 100 * 20 * 41
+
+        with mock.patch.object(planning, "BINOMIAL_LIMIT", judged):
+            self.assertEqual(self.select(frozen, record)["selected"], known("20"))
+        with mock.patch.object(planning, "BINOMIAL_LIMIT", judged - 1):
+            with self.assertRaisesRegex(ValueError, r"\Awork_limit\Z"):
+                self.select(frozen, record)
+            smaller = self.select(frozen, simulated_record(frozen, 9, 9))
+            self.assertEqual(smaller["selected"], known("10"))
+
     def test_real_limit_refuses_one_unit_of_work_too_many(self) -> None:
         frozen = make_statistics(make_size("1", 1), draws=1000, simulations=200_001)
 
@@ -941,6 +994,79 @@ class SelectionTests(PlanningCase):
                 "failed without a reason": {**record, "gate": failed()}}.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 self.select(frozen, value)
+
+    def test_simulation_that_contradicts_itself_is_refused(self) -> None:
+        frozen = make_statistics(*self.sizes())
+        record = simulated_record(frozen, 9, 9)
+        absent_rows = [{**row, "successes": absent("undefined_draw")} for row in record["sizes"]]
+        undrawn = [{**row, "successes": absent("threshold_missing"), "undefined_draws": None}
+                   for row in record["sizes"]]
+        empty = sealed({**record, "archive": {**record["archive"], "sizes": []}})
+        costly = [{**row, "successes": absent("budget_exceeded"), "undefined_draws": None}
+                  for row in record["sizes"]]
+        other_strata = sealed({**empty, "archive": {**empty["archive"], "strata": []}})
+        for name, value in {
+                "unknown threshold": {**record, "h": absent("minimum_missing")},
+                "effect equal to the threshold": {**record, "effect": "1"},
+                "effect below the threshold": {**record, "h": known("3.5")},
+                "unknown threshold with counts": {**record, "h": absent("gone"),
+                                                  "gate": failed("threshold_missing")},
+                "low effect with counts": {**record, "effect": "1",
+                                           "gate": failed("effect_not_above_threshold")},
+                "known threshold as a fault": {**empty, "sizes": undrawn,
+                                               "gate": failed("threshold_missing")},
+                "sufficient effect as a fault": {**record,
+                                                 "gate": failed("effect_not_above_threshold")},
+                "equal strata as a fault": {**record, "gate": failed("strata_differ")},
+                "other strata without the fault": {**other_strata, "sizes": costly,
+                                                   "gate": failed("budget_exceeded")},
+                "negative cost with counts": {**record,
+                                              "gate": failed("negative_synthetic_cost")},
+                "unknown fault": {**record, "gate": failed("weather")},
+                "no undefined draw behind the reason": {**record, "sizes": absent_rows,
+                                                        "gate": failed("undefined_draw")},
+                "more undefined draws than draws": {
+                    **record, "gate": failed("undefined_draw"),
+                    "sizes": [{**row, "undefined_draws": 401} for row in absent_rows]},
+                "count beside an undefined draw": {
+                    **record, "gate": failed("undefined_draw"),
+                    "sizes": [{**absent_rows[0], "undefined_draws": 1}, record["sizes"][1]]},
+                "undefined draw behind another fault": {
+                    **record, "gate": failed("negative_synthetic_cost"),
+                    "sizes": [{**row, "successes": absent("negative_synthetic_cost"),
+                               "undefined_draws": 1} for row in absent_rows]},
+                "affordable size without a budget": {**record,
+                                                     "gate": failed("budget_exceeded")},
+                "costly sizes in a passed simulation": {**empty, "sizes": costly},
+                "reason of a size that the gate lacks": {
+                    **empty, "gate": failed("negative_synthetic_cost"),
+                    "sizes": [{**undrawn[0], "successes": absent("strata_differ")},
+                              {**undrawn[1], "successes": absent("negative_synthetic_cost")}]},
+                "drawn size without a budget": {
+                    **record, "sizes": [record["sizes"][0], {**costly[1], "undefined_draws": 0}]},
+                "count with an unknown number of undefined draws": replaced(
+                    record, ("sizes", 0, "undefined_draws"), None),
+                "count without draws": {**empty, "sizes": [
+                    {**row, "undefined_draws": None} for row in record["sizes"]]}}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.select(frozen, value)
+
+    def test_every_simulated_fault_is_accepted_as_it_is(self) -> None:
+        frozen = make_statistics(make_size("1", 1), make_size("2", 2, "5"))
+        cases = {
+            "all faults": (ordinary((1, 1)), {"h": absent("gone")}),
+            "low effect and cost": (ordinary((1, 1)), {"h": known("3")}),
+            "undefined": (ordinary((10, 9), (10, 9), accepted=(1, 0)), {}),
+            "strata": (bench.make_table({}, minimum={}), {}), "none": (ordinary(), {})}
+        for name, (table, options) in cases.items():
+            for budget in ("10", "4", "0"):
+                for sizes in (frozen, make_statistics(make_size("1", 1, "1"),
+                                                      make_size("2", 2, "5"))):
+                    with self.subTest(name=name, budget=budget):
+                        record = self.simulate(table, sizes, budget=budget, **options)
+                        result = self.select(sizes, record)
+                        self.assertLessEqual(set(record["gate"]["reasons"]),
+                                             set(result["gate"]["reasons"]))
 
     def test_flag_in_place_of_an_index_is_refused_under_the_right_digest(self) -> None:
         frozen = make_statistics(make_size("2", 2))
@@ -1503,6 +1629,78 @@ class PrecisionTests(PlanningCase):
         self.assertEqual(self.precision(harms(0, 4), half("0.5"))["gate"], passed())
         self.assertEqual(self.reasons(harms(0, 4), half("0.4999999999999999")),
                          ["limit_above_margin"])
+
+    def test_no_harm_is_allowed_by_a_margin_of_zero(self) -> None:
+        for units in range(1, 13):
+            for events in range(units + 1):
+                with self.subTest(events=events, units=units):
+                    self.assertEqual(self.reasons(harms(events, units),
+                                                  make_safeguard(margin="0")),
+                                     ["limit_above_margin"])
+
+    def test_probability_itself_is_exact_for_certain_and_other_rates(self) -> None:
+        # The gate also compares the shown limit, which would hide a wrong probability.
+        for units in range(13):
+            for events in range(units + 1):
+                for harm in range(6):
+                    with self.subTest(events=events, units=units, harm=harm):
+                        part, total = planning._tail(events, units, harm, 5)
+
+                        self.assertGreater(total, 0)
+                        self.assertEqual(Fraction(part, total),
+                                         direct_tail(events, units, Fraction(harm, 5)))
+
+    def test_every_count_of_events_equals_the_direct_sum(self) -> None:
+        margins = ("0", "0.000000000001", "0.05", "0.5", "0.7", "0.999999999999")
+        for units in range(1, 31):
+            for events in range(units + 1):
+                # One call judges all margins, and each of them keeps an error of 0.05.
+                result = self.precision(
+                    [{**row, "safeguard_id": f"s{number}"} for row in harms(events, units)
+                     for number in range(len(margins))],
+                    *(make_safeguard(f"s{number}", margin=margin, confidence="0.7")
+                      for number, margin in enumerate(margins)))
+                for margin, row in zip(margins, result["safeguards"], strict=True):
+                    with self.subTest(events=events, units=units, margin=margin):
+                        within = direct_tail(events, units, Fraction(margin)) <= Fraction(1, 20)
+
+                        self.assertEqual(row["alpha"], "0.05")
+                        self.assertIs(row["gate"]["passed"], within)
+                        self.assertIs(Fraction(row["limit"]["value"]) <= Fraction(margin), within)
+
+    def test_comparison_holds_for_every_count_of_events(self) -> None:
+        for units in (1, 2, 5, 9):
+            limits = [slow_limits(events, units, Fraction(1, 40)) for events in range(units + 1)]
+            for events in range(units + 1):
+                for control in range(units + 1):
+                    limit = limits[events][1] - limits[control][0]
+                    for margin in ("0", "0.3", "0.999999999999"):
+                        with self.subTest(events=events, control=control, units=units):
+                            row = self.precision(
+                                harms(events, units) + harms(control, units, "A"),
+                                make_safeguard(margin=margin, claim="comparative"))
+                            shown = row["safeguards"][0]["limit"]["value"]
+                            self.assertEqual(Fraction(shown), limit)
+                            self.assertIs(row["gate"]["passed"], limit <= Fraction(margin))
+
+    def test_limit_that_is_shown_above_the_margin_never_passes(self) -> None:
+        # The exact limit is 0.2, which is no step of the grid and is rounded up.
+        row = self.precision(harms(0, 1), make_safeguard(margin="0.2", confidence="0.2"))
+        self.assertGreater(Fraction(row["safeguards"][0]["limit"]["value"]), Fraction(1, 5))
+        self.assertEqual(row["gate"], failed("limit_above_margin"))
+
+    def test_required_units_without_an_event_are_always_proven(self) -> None:
+        for margin in ("0.01", "0.013", "0.2", "0.5", "0.9"):
+            for confidence in ("0.2", "0.36", "0.95", "0.999"):
+                for claim in ("absolute", "comparative"):
+                    safeguard = make_safeguard(margin=margin, confidence=confidence, claim=claim)
+                    units = planning.required_units([safeguard])["safeguards"][0]["units"]["value"]
+                    with self.subTest(margin=margin, confidence=confidence, claim=claim):
+                        for count, within in ((units, True), (units - 1, False)):
+                            if count:
+                                result = self.precision(harms(0, count) + harms(0, count, "A"),
+                                                        safeguard)
+                                self.assertIs(result["gate"]["passed"], within)
 
     def test_several_safeguards_share_the_error(self) -> None:
         pair = [make_safeguard("s1", margin="0.01"), make_safeguard("s2", margin="0.9")]
