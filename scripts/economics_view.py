@@ -20,16 +20,60 @@ How records count:
   record counts as unknown, not as rejected.
 - An executed repeat has a request in `repeats`. Its rows come from the plan, and its costs
   stay in the block of the original assignments.
+- A missing or unknown count of harm is neither harm nor its absence. The flag `harm_unknown`
+  withholds support, and `diagnostics.unknown_harm` names each safeguard and arm. A confirmed
+  harm still is a failure.
+- An outcome contradicts the ledger with another acceptance, or with any sign of work beside
+  a verified nonstart or an outcome that says "not started". The flag is `outcome_differs`.
+- The follow-up has its longest frozen length after the frozen plan and after the last record
+  that names a started assignment. Without such a record it is incomplete.
+- An unknown outcome of an arm that no safeguard compares has the flag `outcome_unknown`, and
+  a refused repeat has the flag `repeat_refused`.
 - Recomputed values count only for the same `input_digest`. An analyst takes it from a first
   report without a recomputation.
+
+Statements: `verify` is asked about every ledger record, repeat, earlier trial, replication,
+realized entry, channel statement and recomputation, and about the authority of the plan. The
+records of eight groups have no evidence of their own. Each group is asked about once, also
+when it is empty, with this closed record:
+
+    {"schema_version": 1, "kind": "economics_statement", "plan_digest": <digest of the plan>,
+     "group": <name>, "content": <exact value of the request>}
+
+The names are `outcomes`, `deliveries`, `events` and `critical_failures` for the four parts of
+`outcomes`, `exposure`, `controls` for the controls of the plan, `comparisons` for those of the
+coverage records, and `audit`. A refused group withholds support with the flag
+`<name>_unverified`, a refused authority with `authority_unverified`. The report keeps the
+values as stated, and a confirmed harm or failure still counts, so a refusal never improves a
+verdict.
 
 Limits:
 
 - `work_limit` is a `ValueError` for more than `MAX_ARMS` arms, more than `MAX_CELLS` cells
-  or more draws than an archive holds. The planning part has further limits with the same
-  code. There is no smaller result for a request that is too large.
-- A finished report shows that its parts fit each other. It proves neither the origin of a
-  value nor the resampling. Only a new call with the same request proves them.
+  or more draws than an archive holds, and for the limits of the planning part. They apply
+  before `verify` is asked. Only the limits of a judgement depend on the records, on the count
+  of harmed blocks and on the selected size, so they can also end a call later. There is no
+  smaller result for a request that is too large.
+- A record that the caller leaves out is not discovered, except where an assignment has none.
+- The check of a finished report derives every gate, sum and rate again that the report has
+  the inputs for. These values it takes as stated, because no other part shows them:
+  - digests of the inputs, evidence and authorities, `revision`, IDs of results, controls,
+    safeguards, tasks, effects, realized expenses and audit levels, basis and unit of the audit
+  - draws, and what only they give: bounds, noise and the successes of a size
+  - terms of the plan: minimum of blocks and units, margin, error, delay limit, reserve,
+    forecast, effect, cost and budget of a size, target power
+  - gaps of the calibration beside its quantiles, and whether its table has all minima
+  - position and assigned cache of an exposure, and equal mandatory inputs of the arms
+  - rates of a cell except the acceptance, and between its cells a rate per seeded defect or
+    per start
+  - gaps and conflicts of the ledger, a one-time expense that two arms share, critical events,
+    missing assignments, joint keys of the cells, and an arm with unknown harm that no limit uses
+  - reasons of an unknown amount, an exclusion, a comparison or a control, and the number of
+    repeats, safeguards, tasks, levels and realized entries
+  - the gates `admission`, `release` and `holdout`, verification of a replication, and the
+    flags of refused statements, of other contradictions and of a follow-up that is too short
+- So a finished report proves neither the origin of a value nor the resampling. Only a new
+  call with the same request proves them.
 - A replication whose verification is lost is excluded, so the register must keep every
   failed trial. A later revision must not replace a finished replication report by null or
   drop an adverse reason, also when the adverse value became unknown. One request cannot
@@ -43,6 +87,7 @@ from collections.abc import Callable, Iterable
 import copy
 from datetime import datetime, timedelta
 from fractions import Fraction
+from itertools import permutations
 from math import ceil
 from pathlib import Path
 import sys
@@ -88,6 +133,9 @@ _LISTED_FIELDS = ("assignment_id", "result_id", "arm_id")
 _PLACE_FIELDS = ("arm_id", "cell_id", "block_id")
 # The ledger gives this reason for a missing price although the costs are known.
 _NO_RESULTS = "no_accepted_results"
+# Measured values that show work beside a start. A seeded defect belongs to the task.
+_SIGNS_OF_WORK = (*decision._WORK, "required_approvals", "unscheduled_help")
+_EPOCH = datetime(1970, 1, 1)
 _PLANNING_GATES = ("threshold", "sizing", "sensitivity", "precision")
 
 
@@ -135,6 +183,68 @@ def _total(rows: list[Json], basis: tuple[str, str]) -> Json:
     return _withheld(_cost_reasons(row)[0]) if row["total"] is None else _known(row["total"])
 
 
+class _Amounts:
+    """Results and costs of any assignments, added from the rows of a finished ledger."""
+
+    def __init__(self, finished: Json) -> None:
+        self.basis = finished["basis"], finished["unit"]
+        self.entries = {row["assignment_id"]: row for row in finished["rows"]}
+        self.costs = {name: _total(row["costs"], self.basis)
+                      for name, row in self.entries.items()}
+        self.totals = {arm["arm_id"]: _total(arm["prices"], self.basis)
+                       for arm in finished["arms"]}
+        # The reason that withholds the table, or None
+        self.unknown = min((total["reason"] for total in self.totals.values()
+                            if total["value"] is None), default=None)
+        open_arms = {row["arm_id"] for name, row in self.entries.items()
+                     if self.costs[name]["value"] is None}
+        # An expense without shares withholds an arm although all its rows are known.
+        self.hidden = {arm: total["reason"] for arm, total in self.totals.items()
+                       if total["value"] is None and arm not in open_arms}
+
+    def sums(self, arm: str, names: Iterable[str]) -> Json:
+        """Add the results and the costs of some assignments of one arm."""
+        members = list(names)
+        costs = [self.costs[name] for name in members]
+        reasons = [cost["reason"] for cost in costs if cost["value"] is None]
+        if arm in self.hidden:
+            reasons = [self.hidden[arm]]
+        total = sum((statistics._amount(cost["value"]) for cost in costs
+                     if cost["value"] is not None), Fraction())
+        return {"assigned": len(members),
+                "accepted": sum(self.entries[name]["accepted"] for name in members),
+                "cost": _withheld(min(reasons)) if reasons
+                else _known(statistics.amount_text(total))}
+
+    def group(self, roles: list[Json], names: Iterable[str]) -> Json:
+        """Show the assignments of a population with the sums of every arm."""
+        members = sorted(names)
+        return {"assignment_ids": members, "arms": [
+            {**role, **self.sums(role["arm_id"], [
+                name for name in members if self.entries[name]["arm_id"] == role["arm_id"]])}
+            for role in roles]}
+
+
+def _table_of(blocks: list[Json], arms: list[str], weights: Json, minimum: Json) -> Json:
+    """Return the table of the statistics from blocks whose costs are all known."""
+    shown = [{**block, "rows": [{**row, "cost": row["cost"]["value"]} for row in block["rows"]]}
+             for block in blocks]
+    return {"schema_version": 1, "kind": "economics_table", "arms": arms, "required_arms": arms,
+            "weights": weights, "minimum_blocks": minimum, "blocks": shown}
+
+
+def _withheld_estimate(arms: list[str], cells: Iterable[str], blocks: int, reason: str) -> Json:
+    """Return the estimate of a series with an unknown cost. No part of it has an amount."""
+    unknown = _withheld(reason)
+    prices = dict.fromkeys(arms, unknown)
+    return {"schema_version": 1, "kind": "savings_estimate", "prices": prices,
+            "savings": unknown, "interval": unknown, "undefined_draws": None,
+            "independent_blocks": blocks, "undersized_strata": [],
+            "diagnostics": {"shadow_overhead": unknown, "difference_to_shadow": unknown},
+            "cells": {cell: {"prices": prices, "savings": unknown} for cell in cells},
+            "leave_one_out": {"block_id": None, "savings": unknown}, "archive": None}
+
+
 def _bound(estimate: Json, name: str) -> Json:
     interval = estimate["interval"]
     return _withheld(interval["reason"]) if interval["value"] is None else _known(
@@ -164,6 +274,21 @@ def _pairs_gate(pairs: list[Json]) -> Json:
     return _gate(_applying({
         "obligations_unknown": "unknown" in states, "obligations_denied": "denied" in states,
         "comparison_missing": "missing" in states or states <= {"not_compared"}}))
+
+
+def _sizing_gate(selection: Json, allocations: dict[str, Json], blocks: list[Json]) -> Json:
+    """Require a selected size and at least its blocks in every stratum."""
+    needed = allocations.get(selection["selected"]["value"], {})
+    present = Counter(block["stratum_id"] for block in blocks)
+    is_short = any(present[stratum] < count for stratum, count in needed.items())
+    return _gate([*selection["gate"]["reasons"], *(["blocks_below_size"] if is_short else [])])
+
+
+def _has_unknown_outcome(arms: list[Json], compared: Iterable[str]) -> bool:
+    """Tell whether an arm that no safeguard compares has an unknown outcome."""
+    measured = (*decision._COMPARED, decision._DELAY)
+    return any(arm["rates"][name]["reason"] == "measure_unknown" for arm in arms
+               if arm["arm_id"] not in set(compared) for name in measured)
 
 
 def _losing_cells(sensitivity: Json, comparison: Json) -> list[str]:
@@ -201,10 +326,26 @@ def _check_rows(rows: Any, fields: set[str], name: str = "assignment_id") -> set
     return delivery._unique((row[name] for row in rows), "repeated ID")
 
 
-def _check_limits(plan: Json) -> None:
-    """Bound the work of every estimate before the first one draws."""
+def _check_size(plan: Json) -> None:
+    """Bound the plan before its register and its orders are listed."""
     _require(len(plan["arms"]) <= MAX_ARMS and len(plan["cells"]) <= MAX_CELLS, "work_limit")
-    planning._bound(plan["statistics"]["draws"] * len(plan["blocks"]), planning.ARCHIVE_LIMIT)
+
+
+def _budget(plan: Json) -> str:
+    """Return the smaller budget of the plan and of its authority."""
+    return min(plan["limits"]["budget"], plan["authority"]["budget"], key=statistics._amount)
+
+
+def _check_limits(plan: Json, calibration: Json | None) -> None:
+    """Bound every estimate, every simulation and every safeguard before the first one runs."""
+    frozen, limit = plan["statistics"], statistics._amount(_budget(plan))
+    blocks = max(len(plan["blocks"]), len(calibration["blocks"]) if calibration else 0)
+    planning._bound(frozen["draws"] * blocks, planning.ARCHIVE_LIMIT)
+    planning._check_frozen(frozen)
+    planning._bound_sizing(frozen, [size for size in frozen["sizes"]
+                                    if planning._cost(size) <= limit], len(plan["cells"]))
+    for claim in planning._claims(plan["safeguards"]):
+        planning._needed_units(claim)
 
 
 def _amounts(weights: Json) -> dict[str, Fraction]:
@@ -329,11 +470,12 @@ def _check_request(request: Any, verify: Any) -> None:
     _check_kind(request, _REQUEST_FIELDS, "economics_request")
     _require(callable(verify), "a verifier is required")
     plan = protocol.validate_plan(request["plan"])
-    _check_limits(plan)
+    _check_size(plan)
     contract._hash(request["register_digest"])
     _require(request["register_digest"] == contract.content_id(protocol.build_register(plan)),
              "the register is not that of the plan")
     _check_calibration(request["calibration"], plan)
+    _check_limits(plan, request["calibration"])
     _check_ledger_input(request["ledger_input"], plan)
     _check_outcomes(request["outcomes"], plan)
     listed = _check_rows(request["exposure"],
@@ -350,6 +492,52 @@ def _check_request(request: Any, verify: Any) -> None:
     planning.realized_net(request["realized"], basis=plan["contrast"]["basis"],
                           unit=plan["contrast"]["unit"])
     _check_recomputation(request["recomputation"])
+
+
+# Time
+
+def _moment(timestamp: str) -> Fraction:
+    """Return the exact seconds of a timestamp, however many places its fraction has."""
+    whole, fraction = contract._instant(timestamp)
+    seconds = (datetime.fromisoformat(whole) - _EPOCH) // timedelta(seconds=1)
+    return seconds + Fraction(f"0.{fraction or 0}")
+
+
+def _follow_up_length(plan: Json) -> Fraction:
+    """Return the longest frozen follow-up in seconds."""
+    lengths = [plan["follow_up"]["duration_ms"],
+               *(item["follow_up_ms"] for item in plan["safeguards"])]
+    return Fraction(max(lengths), 1000)
+
+
+# Statements about groups of records
+
+_GROUPS = ("outcomes", "deliveries", "events", "critical_failures", "exposure", "controls",
+           "comparisons", "audit")
+# Every reason beside missing and extra IDs that makes the evidence incomplete
+_FLAGS = {"ledger_incomplete", "outcome_differs", "outcome_unknown", "harm_unknown",
+          "repeat_refused", "follow_up_incomplete", "authority_unverified",
+          *(f"{name}_unverified" for name in _GROUPS)}
+
+
+def _statements(request: Json) -> Json:
+    """Return the exact content of every group whose records have no evidence of their own."""
+    given = request["outcomes"]
+    return dict(zip(_GROUPS, (
+        given["rows"], given["deliveries"], given["events"], given["critical_failures"],
+        request["exposure"], request["plan"]["controls"], request["coverage"]["comparisons"],
+        request["audit"])))
+
+
+def _unverified(request: Json, verify: Verifier) -> list[str]:
+    """Ask once about the authority and every group. Return a flag for each refused one."""
+    plan = request["plan"]
+    digest = protocol.plan_digest(plan)
+    asked = {name: {"schema_version": 1, "kind": "economics_statement", "plan_digest": digest,
+                    "group": name, "content": content}
+             for name, content in _statements(request).items()}
+    return [f"{name}_unverified" for name, record in {
+        **asked, "authority": plan["authority"]}.items() if not verify(record)]
 
 
 # Assignments of the plan
@@ -426,11 +614,18 @@ class _Evidence:
                           for name, row in self._join(given["deliveries"]).items()}
         self.events = self._events(given["events"])
         self.failures = self._failures(given["critical_failures"])
+        # Assignments whose work shows in a delivery, a harm or a critical failure
+        self.active = {
+            *(name for name, revision in self.delivered.items() if revision is not None),
+            *(row["assignment_id"] for row in given["events"] if row["events"]["value"]),
+            *(row["assignment_id"] for row in given["critical_failures"])}
         self.records = {name: row["record"]
                         for name, row in self._join(request["coverage"]["records"]).items()}
         self.proofs = self._proofs()
         self.ledger = self._ledger(request["ledger_input"])
-        self.entries = {row["assignment_id"]: row for row in self.ledger["rows"]}
+        self.amounts = _Amounts(self.ledger)
+        self.entries = self.amounts.entries
+        self.ends = self._ends_of_work(request["ledger_input"])
         self.pairs = self._pairs(request["coverage"]["comparisons"])
         self.exclusions += [_exclusion("assignment", name, ["not_registered"])
                             for name in sorted(self.extra)]
@@ -524,6 +719,23 @@ class _Evidence:
             conflict["claims"] = [distinct[key] for key in sorted(distinct)]
         return finished
 
+    def _ends_of_work(self, given: Json) -> list[str | None]:
+        """Return the last known time of every started assignment, or None without any.
+
+        Every record that names an assignment can be about its work, so the last one counts.
+        """
+        names = {row["result_id"]: name for name, row in self.trial.rows.items()}
+        times: dict[str, list[str]] = defaultdict(list)
+        for row in given["decisions"]:
+            times[names.get(row["result_id"], "")].append(row["observed_at"])
+        for row in given["measures"]:
+            times[row["assignment_id"]].append(row["observed_at"])
+        for row in given["expenses"]:
+            for share in row["allocations"]["value"] or []:
+                times[share["assignment_id"]].append(row["observed_at"])
+        return [max(times[name], key=contract._instant, default=None)
+                for name, entry in self.entries.items() if entry["cost_state"] != "verified_zero"]
+
     # Obligations
 
     def _matched(self) -> list[tuple[str, str]]:
@@ -566,25 +778,46 @@ class _Evidence:
     # Completeness and harm
 
     def flags(self, follow_up: Json) -> list[str]:
-        """Name every incomplete part of the evidence beside missing and extra IDs."""
+        """Name every incomplete part of the joined records beside missing and extra IDs."""
         return _applying({
             "ledger_incomplete": not self.ledger["complete"],
-            "outcome_differs": any(
-                row["accepted"]["value"] not in (
-                    None, self.entries[row["assignment_id"]]["accepted"])
-                for row in self.outcomes),
+            "outcome_differs": any(map(self._differs, self.outcomes)),
+            "harm_unknown": bool(self.unknown_harm()),
+            "repeat_refused": bool(self.trial.refused),
             "follow_up_incomplete": not self._is_followed(follow_up["value"])})
 
-    def _is_followed(self, end: str | None) -> bool:
-        """Tell whether the common follow-up can have its frozen length before the cutoff."""
-        if end is None:
+    def _differs(self, row: Json) -> bool:
+        """Tell whether an outcome contradicts the ledger or shows work without a start."""
+        name = row["assignment_id"]
+        entry, is_started = self.entries[name], row["started"]["value"]
+        if row["accepted"]["value"] not in (None, entry["accepted"]):
+            return True
+        if is_started is not False and entry["cost_state"] != "verified_zero":
             return False
-        plan = self.trial.plan
-        length = max(plan["follow_up"]["duration_ms"],
-                     *(item["follow_up_ms"] for item in plan["safeguards"]))
-        begin, last = map(datetime.fromisoformat, (plan["frozen_at"], end))
-        return (contract._instant(end) <= contract._instant(self.cutoff)
-                and (last - begin) // timedelta(milliseconds=1) >= length)
+        amounts = {item["known_amount"] for item in (*entry["costs"], *entry["measures"])}
+        states = {item["state"] for item in entry["decisions"].values()}
+        return bool(is_started or name in self.active or amounts - {None, "0"}
+                    or states & set(ledger.WORK_STATES)
+                    or any(row[field]["value"] for field in _SIGNS_OF_WORK))
+
+    def _is_followed(self, end: str | None) -> bool:
+        """Tell whether the common follow-up has its frozen length after all work.
+
+        It starts with the frozen plan or with the last work, whichever is later, and it ends
+        before the cutoff. Work without a known time leaves it incomplete.
+        """
+        if end is None or _moment(end) > _moment(self.cutoff):
+            return False
+        ends = [time for time in self.ends if time is not None]
+        begin = max(map(_moment, (self.trial.plan["frozen_at"], *ends)))
+        return len(ends) == len(self.ends) and (
+            _moment(end) - begin >= _follow_up_length(self.trial.plan))
+
+    def unknown_harm(self) -> list[Json]:
+        """Name every safeguard and arm with a missing or unknown count of harm."""
+        found = {(row["safeguard_id"], row["arm_id"]) for row in self.events
+                 if row["events"]["value"] is None}
+        return [{"safeguard_id": safeguard, "arm_id": arm} for safeguard, arm in sorted(found)]
 
     def _harmed(self, safeguard: str, arm: str, *, unknown: bool) -> Fraction:
         """Return the share of harmed blocks. `unknown` says how an unknown count is read."""
@@ -599,7 +832,8 @@ class _Evidence:
         """Name every arm with a confirmed loss under a hard safeguard.
 
         An absolute claim permits no harm. A comparative one permits the share that the
-        control may have at most, so it can never blame the control.
+        control may have at most, so it can never blame the control. An unknown count is no
+        loss here, but `unknown_harm` names it and it withholds support.
         """
         losses = []
         for item in self.trial.plan["safeguards"]:
@@ -618,36 +852,15 @@ class _Results:
 
     def __init__(self, trial: _Trial, evidence: _Evidence, calibration: Json | None) -> None:
         self.trial, self.evidence = trial, evidence
-        self.totals = {arm["arm_id"]: _total(arm["prices"], trial.basis)
-                       for arm in evidence.ledger["arms"]}
+        self.amounts = evidence.amounts
+        self.unknown = self.amounts.unknown
         self.investment = _total(evidence.ledger["investment"]["costs"], trial.basis)
         self.blocks = self._blocks()
-        # The reason that withholds the table, or None
-        self.unknown = min((total["reason"] for total in self.totals.values()
-                            if total["value"] is None), default=None)
-        self.table = self._table() if self.unknown is None else None
+        self.table = _table_of(self.blocks, list(trial.roles), trial.weights,
+                               trial.plan["minimum_blocks"]) if self.unknown is None else None
         self.estimate = self._estimate()
         self.ordinary = self.table if calibration is None else calibration
         self.planning = self._planning()
-
-    def sums(self, arm: str, names: list[str]) -> Json:
-        """Add the results and the costs of some assignments of one arm."""
-        entries = [self.evidence.entries[name] for name in names]
-        costs = [_total(entry["costs"], self.trial.basis) for entry in entries]
-        reasons = [cost["reason"] for cost in costs if cost["value"] is None]
-        if not reasons and self._has_hidden_cost(arm):
-            reasons = [self.totals[arm]["reason"]]
-        total = sum((statistics._amount(cost["value"]) for cost in costs
-                     if cost["value"] is not None), Fraction())
-        return {"assigned": len(names), "accepted": sum(entry["accepted"] for entry in entries),
-                "cost": _withheld(min(reasons)) if reasons
-                else _known(statistics.amount_text(total))}
-
-    def _has_hidden_cost(self, arm: str) -> bool:
-        """Tell whether an expense without shares withholds an arm although its rows are known."""
-        return self.totals[arm]["value"] is None and all(
-            _total(row["costs"], self.trial.basis)["value"] is not None
-            for row in self.evidence.ledger["rows"] if row["arm_id"] == arm)
 
     def _blocks(self) -> list[Json]:
         """Sum assignments, acceptances and costs of every block, arm and cell."""
@@ -658,16 +871,8 @@ class _Results:
             groups[row["block_id"]][row["arm_id"], row["cell_id"]].append(name)
             strata[row["block_id"]] = row["stratum_id"]
         return [{"block_id": block, "stratum_id": strata[block], "rows": [
-            {"arm_id": arm, "cell_id": cell, **self.sums(arm, names)}
+            {"arm_id": arm, "cell_id": cell, **self.amounts.sums(arm, names)}
             for (arm, cell), names in sorted(groups[block].items())]} for block in sorted(groups)]
-
-    def _table(self) -> Json:
-        required = list(self.trial.roles)
-        blocks = [{**block, "rows": [{**row, "cost": row["cost"]["value"]}
-                                     for row in block["rows"]]} for block in self.blocks]
-        return {"schema_version": 1, "kind": "economics_table", "arms": required,
-                "required_arms": required, "weights": self.trial.weights,
-                "minimum_blocks": self.trial.plan["minimum_blocks"], "blocks": blocks}
 
     def _estimate(self) -> Json:
         roles = self.trial.roles
@@ -675,15 +880,8 @@ class _Results:
         if self.table is not None:
             return cast(Json, statistics.estimate_savings(
                 self.table, **self.trial.compared, **self.trial.resampling, shadow=shadow))
-        unknown = _withheld(cast(str, self.unknown))
-        prices = dict.fromkeys(roles, unknown)
-        return {"schema_version": 1, "kind": "savings_estimate", "prices": prices,
-                "savings": unknown, "interval": unknown, "undefined_draws": None,
-                "independent_blocks": len(self.blocks), "undersized_strata": [],
-                "diagnostics": {"shadow_overhead": unknown, "difference_to_shadow": unknown},
-                "cells": {cell: {"prices": prices, "savings": unknown}
-                          for cell in self.trial.weights},
-                "leave_one_out": {"block_id": None, "savings": unknown}, "archive": None}
+        return _withheld_estimate(list(roles), self.trial.weights, len(self.blocks),
+                                  cast(str, self.unknown))
 
     def _planning(self) -> Json:
         plan, estimate = self.trial.plan, self.estimate
@@ -720,19 +918,15 @@ class _Results:
                     "gate": _gate([cast(str, self.unknown)])}
         plan = self.trial.plan
         frozen, effect = plan["statistics"], plan["contrast"]["effect"]
-        budget = min(plan["limits"]["budget"], plan["authority"]["budget"], key=statistics._amount)
+        budget = _budget(plan)
         simulated = planning.simulate_sizes(self.ordinary, frozen, **pair, effect=effect, h=h,
                                             budget=budget)
         selection = planning.select_size(frozen, simulated, budget=budget,
                                          minimum_blocks=plan["minimum_blocks"],
                                          safeguards=plan["safeguards"])
-        needed = next((size["allocation"] for size in frozen["sizes"]
-                       if size["size_id"] == selection["selected"]["value"]), {})
-        present = Counter(block["stratum_id"] for block in self.blocks)
-        is_short = any(present[stratum] < count for stratum, count in needed.items())
+        allocations = {size["size_id"]: size["allocation"] for size in frozen["sizes"]}
         return {"simulated": simulated, "selection": selection,
-                "gate": _gate([*selection["gate"]["reasons"],
-                               *(["blocks_below_size"] if is_short else [])])}
+                "gate": _sizing_gate(selection, allocations, self.blocks)}
 
 
 # Input digest and recomputation
@@ -746,14 +940,21 @@ def _without_order(value: Any) -> Any:
     return value
 
 
-def _without_times(value: Any, cutoff: Any) -> Any:
-    """Keep of an observation time only what decides: whether it is after the cutoff."""
+def _without_times(value: Any, cutoff: Fraction, deadlines: list[Fraction]) -> Any:
+    """Keep of an observation time only what decides.
+
+    That is whether it is after the cutoff and how many follow-ups still fit after it.
+    """
     if isinstance(value, dict):
-        return {key: contract._instant(item) > cutoff if key == "observed_at"
-                else _without_times(item, cutoff) for key, item in value.items()}
+        return {key: _deciding(_moment(item), cutoff, deadlines) if key == "observed_at"
+                else _without_times(item, cutoff, deadlines) for key, item in value.items()}
     if isinstance(value, list):
-        return [_without_times(item, cutoff) for item in value]
+        return [_without_times(item, cutoff, deadlines) for item in value]
     return value
+
+
+def _deciding(moment: Fraction, cutoff: Fraction, deadlines: list[Fraction]) -> Json:
+    return {"is_late": moment > cutoff, "follow_ups": sum(moment <= item for item in deadlines)}
 
 
 def _input_digest(request: Json) -> str:
@@ -773,12 +974,15 @@ def _input_digest(request: Json) -> str:
     replications = [{**item, "plan": _digested(item["plan"], protocol.plan_digest),
                      "report": _digested(item["report"], contract.content_id)}
                     for item in request["replications"]]
+    length = _follow_up_length(request["plan"])
+    ends = {row["follow_up_end"]["value"] for row in request["outcomes"]["rows"]} - {None}
+    deadlines = [_moment(end) - length for end in ends]
     # The register digest covers the plan, and the plan binds the calibration table.
     return cast(str, contract.content_id({
         **_without_order({**whole, "records": records, "comparisons": comparisons,
                           "replications": replications,
-                          "ledger_input": _without_times(given, contract._instant(
-                              given["cutoff"]))}),
+                          "ledger_input": _without_times(given, _moment(given["cutoff"]),
+                                                         deadlines)}),
         "channel": request["channel"]}))
 
 
@@ -841,22 +1045,14 @@ def _channel(channel: Json, cutoff: str, verify: Verifier) -> Json:
 
 # Report
 
-def _group(trial: _Trial, results: _Results, names: Iterable[str]) -> Json:
-    """Show the assignments of a population with the sums of every arm."""
-    members = sorted(names)
-    return {"assignment_ids": members, "arms": [
-        {**arm, **results.sums(arm["arm_id"], [
-            name for name in members if trial.rows[name]["arm_id"] == arm["arm_id"]])}
-        for arm in trial.role_rows()]}
-
-
 def _populations(trial: _Trial, results: _Results) -> Json:
     tasks: dict[str, set[str]] = defaultdict(set)
     for row in trial.rows.values():
         tasks[row["block_id"]].add(row["task_id"])
     repeats = [{name: row[name] for name in ("assignment_id", "repeat_of")}
                for row in trial.repeats]
-    return {**trial.compared, "primary": _group(trial, results, trial.rows),
+    return {**trial.compared, 
+            "primary": results.amounts.group(trial.role_rows(), trial.rows),
             "repeats": sorted(repeats, key=lambda row: row["assignment_id"]),
             "blocks": [{"block_id": block, "task_ids": sorted(tasks[block])}
                        for block in sorted(tasks)]}
@@ -866,6 +1062,7 @@ def _denominators(trial: _Trial, evidence: _Evidence, results: _Results) -> Json
     return {"assigned": len(trial.rows),
             "accepted": sum(row["accepted"] for row in evidence.entries.values()),
             "independent_blocks": len(results.blocks), "draws": trial.resampling["draws"],
+            "weights": trial.weights, "minimum_blocks": trial.plan["minimum_blocks"],
             "blocks": results.blocks}
 
 
@@ -873,14 +1070,20 @@ def _judgements(trial: _Trial, evidence: _Evidence, results: _Results, request: 
                 verify: Verifier) -> Json:
     """Ask the parts for every judgement beside the amounts."""
     plan, digest = trial.plan, _input_digest(request)
+    comparison = decision.compare_safeguards(
+        evidence.outcomes, trial.weights, **trial.compared,
+        max_mean_delay_ms=plan["limits"]["max_mean_delay_ms"])
+    measured = decision.measure_outcomes(evidence.outcomes, trial.weights)
+    is_unknown = _has_unknown_outcome(measured["arms"], trial.compared.values())
     return {
         "controls": protocol.check_controls(plan), "order": protocol.check_order(plan),
         "reading_modes": protocol.check_reading_modes(plan),
         "exposure": protocol.classify_exposure(plan, evidence.exposure, trial.repeats),
         "admitted": protocol.admit_contrast(plan, request["history"], verify),
-        "safeguards": decision.compare_safeguards(
-            evidence.outcomes, trial.weights, **trial.compared,
-            max_mean_delay_ms=plan["limits"]["max_mean_delay_ms"]),
+        "safeguards": comparison, "outcomes": measured,
+        "flags": sorted([*evidence.flags(comparison["follow_up_end"]),
+                         *(["outcome_unknown"] if is_unknown else []),
+                         *_unverified(request, verify)]),
         "input_digest": digest,
         "recomputation": _recomputation(request["recomputation"], digest, results, verify),
         "channel": _channel(request["channel"], evidence.cutoff, verify),
@@ -904,7 +1107,7 @@ def _facts(trial: _Trial, evidence: _Evidence, results: _Results, judged: Json) 
     sensitivity, comparison = results.planning["sensitivity"], judged["safeguards"]
     return {
         "stage": trial.plan["stage"],
-        "evidence": {"complete": not evidence.flags(comparison["follow_up_end"]),
+        "evidence": {"complete": not judged["flags"],
                      "missing_ids": sorted(evidence.missing),
                      "extra_ids": sorted(evidence.extra)},
         "accepted": [{**arm, "count": accepted[arm["arm_id"]]} for arm in trial.role_rows()],
@@ -919,7 +1122,7 @@ def _facts(trial: _Trial, evidence: _Evidence, results: _Results, judged: Json) 
 def _diagnostics(evidence: _Evidence, judged: Json) -> Json:
     names = ("controls", "order", "reading_modes", "recomputation")
     return {**{name: judged[name] for name in names}, "exposure": judged["exposure"]["rows"],
-            "evidence_flags": evidence.flags(judged["safeguards"]["follow_up_end"])}
+            "evidence_flags": judged["flags"], "unknown_harm": evidence.unknown_harm()}
 
 
 def build_report(request: Any, verify: Any) -> Json:
@@ -943,11 +1146,12 @@ def build_report(request: Any, verify: Any) -> Json:
         "register_digest": request["register_digest"], "input_digest": judged["input_digest"],
         "cutoff": evidence.cutoff, "basis": trial.basis[0], "unit": trial.basis[1],
         "populations": _populations(trial, results),
-        "exposure_groups": {name: _group(trial, results, judged["exposure"]["groups"][name])
-                            for name in EXPOSURES},
+        "exposure_groups": {
+            name: results.amounts.group(trial.role_rows(), judged["exposure"]["groups"][name])
+            for name in EXPOSURES},
         "ledger": evidence.ledger, "estimate": results.estimate, "planning": results.planning,
         "safeguards": {
-            "outcomes": decision.measure_outcomes(evidence.outcomes, trial.weights),
+            "outcomes": judged["outcomes"],
             "comparison": judged["safeguards"], "obligations": obligations},
         "diagnostics": _diagnostics(evidence, judged),
         "feedback": decision.feedback_value(request["audit"]),
@@ -1163,7 +1367,8 @@ def _diagnostics_shape() -> Schema:
             "assignment_id": _ID, "arm_id": _ID, "group": _choice(*EXPOSURES),
             "cache": _maybe(_choice(*protocol.CACHE_STATES)), "reading_mode": _maybe(modes),
             "position": _COUNTED, "reasons": _IDS}),
-        "recomputation": {"differences": _CODES, "gate": _GATE}, "evidence_flags": _CODES}
+        "recomputation": {"differences": _CODES, "gate": _GATE}, "evidence_flags": _CODES,
+        "unknown_harm": _Array({"safeguard_id": _ID, "arm_id": _ID})}
 
 
 def _feedback_shape() -> Schema:
@@ -1199,7 +1404,8 @@ def _report_shape() -> dict[str, Schema]:
         "facts": _DERIVED, **dict.fromkeys(_VERDICT_FIELDS, _DERIVED),
         "denominators": {
             "assigned": _POSITIVE, "accepted": _COUNT, "independent_blocks": _POSITIVE,
-            "draws": _POSITIVE, "blocks": _Array({
+            "draws": _POSITIVE, "weights": _by_id(_rule(statistics._amount)),
+            "minimum_blocks": _by_id(_POSITIVE), "blocks": _Array({
                 "block_id": _ID, "stratum_id": _ID,
                 "rows": _Array({"arm_id": _ID, "cell_id": _ID, **sums})})},
         "exclusions": _Array({"kind": _choice("assignment", "coverage", "repeat"), "id": _ID,
@@ -1216,221 +1422,749 @@ def _same(first: Any, second: Any, message: str) -> None:
     _require(canonical_json(first) == canonical_json(second), message)
 
 
-def _sum(costs: list[Json]) -> Fraction | None:
-    values = [_read(cost) for cost in costs]
-    return sum((value for value in values if value is not None), Fraction()) if (
-        None not in values) else None
+class _Shown:
+    """A finished report with the values that several relations derive from it."""
+
+    def __init__(self, report: Json) -> None:
+        populations, denominators = report["populations"], report["denominators"]
+        self.report = report
+        self.roles = [{name: row[name] for name in ("arm_id", "role")}
+                      for row in report["facts"]["accepted"]]
+        self.arms = [row["arm_id"] for row in self.roles]
+        self.compared = {name: populations[name] for name in ("control", "candidate")}
+        self.weights, self.minimum = denominators["weights"], denominators["minimum_blocks"]
+        self.blocks, self.draws = denominators["blocks"], denominators["draws"]
+        self.strata = Counter(block["stratum_id"] for block in self.blocks)
+        self.amounts = _Amounts(report["ledger"])
+        self.names = sorted(self.amounts.entries)
+        self.flags = set(report["diagnostics"]["evidence_flags"])
+        self.table = None if self.amounts.unknown is not None else _table_of(
+            self.blocks, self.arms, self.weights, self.minimum)
+
+    def estimate(self, table: Json) -> Json:
+        """Return the estimate of a table. One draw is enough for all values without draws."""
+        shadow = next((row["arm_id"] for row in self.roles if row["role"] == "shadow"), None)
+        found: Json = statistics.estimate_savings(table, **self.compared, seed=0, draws=1,
+                                                  shadow=shadow)
+        return {name: value for name, value in found.items()
+                if name not in ("interval", "undefined_draws", "archive")}
 
 
-def _check_verdict(report: Json) -> None:
-    facts, flags = report["facts"], report["diagnostics"]["evidence_flags"]
-    _same({name: report[name] for name in _VERDICT_FIELDS}, decision.decide(facts),
-          "the verdict contradicts the facts")
-    _require(facts["gates"].keys() == set(decision.GATES), "a gate is missing")
+def _check_series(shown: _Shown) -> None:
+    """Require one series, one set of arms, cells, strata and blocks in all parts."""
+    report, roles = shown.report, {row["arm_id"]: row["role"] for row in shown.roles}
+    facts, denominators, finished = report["facts"], report["denominators"], report["ledger"]
     _require((report["stage"], report["project_id"])
              == (facts["stage"], facts["subject"]["project_id"]),
              "the facts belong to another series")
-    _require(facts["channel_qualified"] is (not report["channel"]["reasons"]),
-             "the channel contradicts its reasons")
-    _require(facts["evidence"]["complete"] is (not flags), "the evidence contradicts its flags")
-    _require(("ledger_incomplete" in flags) is (not report["ledger"]["complete"]),
-             "the evidence contradicts the ledger")
-
-
-def _check_assignments(report: Json) -> None:
-    """Require the same assignments in the ledger, the groups and the blocks."""
-    finished, denominators = report["ledger"], report["denominators"]
-    fields = ("series_id", "cutoff", "basis", "unit")
-    _same([finished[name] for name in fields], [report[name] for name in fields],
+    _same([finished[name] for name in ("series_id", "cutoff", "basis", "unit")],
+          [report[name] for name in ("series_id", "cutoff", "basis", "unit")],
           "the ledger belongs to another series")
-    names = sorted(row["assignment_id"] for row in finished["rows"])
-    _same(report["populations"]["primary"]["assignment_ids"], names,
-          "the population differs from the ledger")
-    grouped = [name for group in report["exposure_groups"].values()
-               for name in group["assignment_ids"]]
-    _same(sorted(grouped), names, "the exposure groups differ from the ledger")
-    _same([block["block_id"] for block in report["populations"]["blocks"]],
-          [block["block_id"] for block in denominators["blocks"]], "the blocks differ")
-    _same([denominators[name] for name in ("assigned", "accepted", "independent_blocks")],
-          [len(names), sum(arm["accepted"] for arm in finished["arms"]),
-           len(denominators["blocks"])], "the denominators differ")
-
-
-def _check_arms(report: Json) -> None:
-    """Require the same roles, results and costs of every arm in all parts."""
-    basis = report["basis"], report["unit"]
-    arms = {arm["arm_id"]: arm for arm in report["ledger"]["arms"]}
-    shown = {row["arm_id"]: row for row in report["populations"]["primary"]["arms"]}
-    counts = {row["arm_id"]: row for row in report["facts"]["accepted"]}
-    _require(shown.keys() == arms.keys() == counts.keys(), "the arms differ")
-    populations = report["populations"]
-    _require(all(arm["accepted"] == counts[name]["count"] for name, arm in arms.items()),
-             "the accepted results differ")
-    _require(populations["control"] in counts and populations["candidate"] in counts
-             and counts[populations["control"]]["role"] == "control"
-             and counts[populations["candidate"]]["role"] in ("candidate", "ordinary_repeat"),
+    _require(shown.arms == sorted(roles), "a repeated arm")
+    _same([[row["arm_id"], row["count"]] for row in facts["accepted"]],
+          [[arm["arm_id"], arm["accepted"]] for arm in finished["arms"]],
+          "the accepted results differ")
+    _require(roles.get(shown.compared["control"]) == "control"
+             and roles.get(shown.compared["candidate"]) in ("candidate", "ordinary_repeat"),
              "the compared arms have other roles")
-    for name, arm in arms.items():
-        parts = [row for block in report["denominators"]["blocks"] for row in block["rows"]
-                 if row["arm_id"] == name]
-        total = _read(_total(arm["prices"], basis))
-        expected = {"role": counts[name]["role"], "assigned": arm["assigned"],
-                    "accepted": arm["accepted"]}
-        _same({field: shown[name][field] for field in expected}, expected, "an arm differs")
+    decision._read_weights(shown.weights)
+    cells = shown.weights.keys()
+    _require(len(cells) == len(facts["subject"]["cells"]) and cells >= {
+        row["cell_id"] for block in shown.blocks for row in block["rows"]}, "the cells differ")
+    blocks = [block["block_id"] for block in shown.blocks]
+    _require(blocks == sorted(set(blocks))
+             == [block["block_id"] for block in report["populations"]["blocks"]],
+             "the blocks differ")
+    _same([denominators[name] for name in ("assigned", "accepted", "independent_blocks")],
+          [len(finished["rows"]), sum(row["accepted"] for row in finished["rows"]), len(blocks)],
+          "the denominators differ")
+    losses = [*facts["hard_losses"], *facts["critical_failures"]]
+    _require(all(roles.get(row["arm_id"]) == row["role"] for row in losses),
+             "a loss of an unknown arm")
+
+
+# Relations of the evidence
+
+def _check_evidence(shown: _Shown) -> None:
+    """Require every flag that the report itself can show."""
+    report, flags = shown.report, shown.flags
+    evidence, outcomes = report["facts"]["evidence"], report["safeguards"]["outcomes"]
+    exclusions: dict[str, list[str]] = defaultdict(list)
+    for row in report["exclusions"]:
+        exclusions[row["kind"]].append(row["id"])
+        _require((row["kind"] == "assignment") is (row["reasons"] == ["not_registered"]),
+                 "an exclusion with another reason")
+    _require(evidence["complete"] is (not flags) and flags <= _FLAGS,
+             "the evidence contradicts its flags")
+    derived = {
+        "ledger_incomplete": not report["ledger"]["complete"],
+        "harm_unknown": bool(report["diagnostics"]["unknown_harm"]),
+        "repeat_refused": bool(exclusions["repeat"]),
+        "outcome_unknown": _has_unknown_outcome(outcomes["arms"], shown.compared.values())}
+    _require(all((name in flags) is applies for name, applies in derived.items()),
+             "a flag contradicts the records")
+    end = outcomes["follow_up_end"]["value"]
+    _require("follow_up_incomplete" in flags
+             or end is not None and _moment(end) <= _moment(report["cutoff"]),
+             "a follow-up without its end")
+    names, extra = set(shown.names), sorted(evidence["extra_ids"])
+    _require(set(evidence["missing_ids"]) <= names and not names & set(extra)
+             and sorted(exclusions["assignment"]) == extra, "the IDs contradict the exclusions")
+    _require(all(name in names and not shown.amounts.entries[name]["accepted"]
+                 for name in exclusions["coverage"]), "an accepted result without its proof")
+    _require(set(exclusions["repeat"]) <= {block["block_id"] for block in shown.blocks}
+             and names >= {row[name] for row in report["populations"]["repeats"]
+                           for name in ("assignment_id", "repeat_of")}, "an unknown repeat")
+
+
+def _check_harm(shown: _Shown) -> None:
+    """Require the same unknown and confirmed harm in the flags, the losses and the limits."""
+    report = shown.report
+    safeguards = {row["safeguard_id"]: row
+                  for row in report["planning"]["precision"]["safeguards"]}
+    unknown = [(row["safeguard_id"], row["arm_id"])
+               for row in report["diagnostics"]["unknown_harm"]]
+    _require(unknown == sorted(set(unknown)) and all(
+        name in safeguards and arm in shown.arms for name, arm in unknown), "an unknown safeguard")
+    _require(all((count["value"] is None) is ((name, arm) in unknown)
+                 for name, row in safeguards.items() for arm, count in row["events"].items()),
+             "a harm count contradicts its flag")
+    for loss in report["facts"]["hard_losses"]:
+        _require(loss["safeguard_id"] in safeguards, "a loss of an unknown safeguard")
+        events = {arm: count["value"]
+                  for arm, count in safeguards[loss["safeguard_id"]]["events"].items()}
+        own = events.get(loss["arm_id"])
+        permitted = events.get(shown.compared["control"]) or 0
+        _require(own is None or own > permitted, "a loss without its harm")
+
+
+# Relations of the ledger
+
+def _added(parts: list[Json]) -> Json:
+    """Add amounts of one basis as the ledger does. A known part stays beside a reason."""
+    known = [statistics._amount(part["known_amount"]) for part in parts
+             if part["known_amount"] is not None]
+    reasons = sorted({reason for part in parts for reason in part["reasons"]})
+    text = None if reasons and not known else statistics.amount_text(sum(known, Fraction()))
+    return {"known_amount": text, "total": None if reasons else text, "reasons": reasons}
+
+
+def _known_sum(parts: Iterable[Json]) -> Fraction:
+    return statistics._amount(_added([{**part, "reasons": []} for part in parts])["known_amount"])
+
+
+def _check_total(row: Json) -> None:
+    """Require a total exactly without a reason, and then the known amount."""
+    reasons = _cost_reasons(row)
+    _require(row["total"] == (None if reasons else row["known_amount"])
+             and (bool(reasons) or row["known_amount"] is not None),
+             "a total contradicts its parts")
+
+
+def _check_price(row: Json, accepted: int) -> None:
+    _check_total(row)
+    price = (None if row["total"] is None or not accepted else
+             statistics.amount_text(statistics._amount(row["total"]) / accepted))
+    _require(row["price"] == price and (_NO_RESULTS in row["reasons"]) is (not accepted),
+             "a price contradicts its total")
+
+
+def _check_entry(row: Json, basis: tuple[str, str]) -> None:
+    """Check the acceptance, the cost state and the totals of one assignment."""
+    for settled in row["decisions"].values():
+        _require((settled["state"] == "unresolved") is (settled["reason"] is not None)
+                 and (settled["reason"] == ledger._ABSENT) is (not settled["evidence"]),
+                 "a decision contradicts its reason")
+    _require(row["accepted"] is ledger._is_accepted(row["decisions"]),
+             "an acceptance contradicts its decisions")
+    for amount in (*row["costs"], *row["measures"]):
+        _check_total(amount)
+    is_idle = not row["expense_ids"] and all(cost["total"] == "0" for cost in row["costs"])
+    works = any(settled["state"] in ledger.WORK_STATES for settled in row["decisions"].values())
+    expected = ("unknown" if _in_basis(row["costs"], basis)["total"] is None
+                else "verified_zero" if is_idle else "known")
+    _require(row["cost_state"] == expected and not (is_idle and works),
+             "a cost state contradicts its costs")
+    _require(expected != "known" or bool(row["expense_ids"]), "a known cost without an expense")
+
+
+def _check_ledger(shown: _Shown) -> None:
+    """Derive every sum, price and state of the ledger again from its rows."""
+    finished = shown.report["ledger"]
+    rows, arms, invested = finished["rows"], finished["arms"], finished["investment"]
+    names = [row["assignment_id"] for row in rows]
+    _require(names == shown.names and len({row["result_id"] for row in rows}) == len(rows),
+             "a repeated assignment")
+    for row in rows:
+        _check_entry(row, shown.amounts.basis)
+    keys = [(cost["basis"], cost["unit"]) for cost in invested["costs"]]
+    _require(keys == sorted(set(keys)) and all(
+        [(cost["basis"], cost["unit"]) for cost in costs] == keys for costs in (
+            invested["pilot_spend"], *(row["costs"] for row in rows),
+            *(arm[name] for arm in arms for name in ("prices", "full_prices")))),
+        "the bases differ")
+    for arm in arms:
+        _check_arm(arm, [row for row in rows if row["arm_id"] == arm["arm_id"]])
+    _check_investment(finished, len(keys))
+    _check_measures(finished)
+    open_items = ("unresolved_expense_ids", "unallocated_expense_ids", "conflicts", "gaps")
+    _require(finished["complete"] is not any(finished[name] for name in open_items),
+             "a complete ledger with open items")
+    _same(finished["cash_savings"], ledger._cash_savings(arms), "another reason for no cash")
+
+
+def _check_arm(arm: Json, rows: list[Json]) -> None:
+    accepted = sum(row["accepted"] for row in rows)
+    expected = {"assigned": len(rows), "accepted": accepted,
+                "acceptance": statistics.amount_text(Fraction(accepted, max(len(rows), 1))),
+                "expense_ids": sorted({name for row in rows for name in row["expense_ids"]})}
+    _same({name: arm[name] for name in expected}, expected, "an arm contradicts its rows")
+    _require(not set(arm["one_time_expense_ids"]) & set(arm["expense_ids"]),
+             "an expense with two purposes")
+    for number, (price, full) in enumerate(zip(arm["prices"], arm["full_prices"])):
+        _check_price(price, accepted)
+        _check_price(full, accepted)
+        added = _added([row["costs"][number] for row in rows])
+        # An expense without shares adds its reason to an arm but to no row.
+        reasons = set(_cost_reasons(price))
+        _require(_known_sum([price]) == _known_sum([added]) and set(added["reasons"]) <= reasons
+                 and reasons <= {*added["reasons"], *ledger._WITHHELD.values()},
+                 "a price contradicts the rows")
+        _require(_known_sum([full]) >= _known_sum([price]) and reasons <= set(full["reasons"]),
+                 "a full price below the regular one")
+
+
+def _check_investment(finished: Json, bases: int) -> None:
+    """Require the allocated one-time costs in the full prices and in the pilot spend."""
+    arms, invested = finished["arms"], finished["investment"]
+    _require(sorted({name for arm in arms for name in arm["one_time_expense_ids"]})
+             == invested["expense_ids"], "the investment has other expenses")
+    is_placed = not (finished["unresolved_expense_ids"] or finished["unallocated_expense_ids"])
+    for number in range(bases):
+        cost, spend = (invested[name][number] for name in ("costs", "pilot_spend"))
+        _check_total(cost)
+        _check_total(spend)
+        regular, full = (_known_sum(arm[name][number] for arm in arms)
+                         for name in ("prices", "full_prices"))
+        spent = _known_sum([spend])
+        _require(full - regular == _known_sum([cost]), "the investment contradicts the prices")
+        _require(spent == full if is_placed else spent >= full, "the spend contradicts the costs")
+
+
+def _check_measures(finished: Json) -> None:
+    expected = []
+    for arm in finished["arms"]:
+        rows = [row["measures"] for row in finished["rows"] if row["arm_id"] == arm["arm_id"]]
+        _require(len(set(map(len, rows))) == 1, "a measure is missing")
+        expected += [{"arm_id": arm["arm_id"], "measure": parts[0]["measure"],
+                      "unit": parts[0]["unit"], **_added(list(parts))} for parts in zip(*rows)]
+    _same(finished["measures"], expected, "the measures contradict the rows")
+
+
+def _check_populations(shown: _Shown) -> None:
+    """Derive every population from the ledger, and compare the blocks with their sum."""
+    report, rows = shown.report, shown.report["diagnostics"]["exposure"]
+    primary = report["populations"]["primary"]
+    _same(primary, shown.amounts.group(shown.roles, shown.names),
+          "the population differs from the ledger")
+    arms = {name: row["arm_id"] for name, row in shown.amounts.entries.items()}
+    _require(sorted(row["assignment_id"] for row in rows) == shown.names
+             and all(arms[row["assignment_id"]] == row["arm_id"] for row in rows),
+             "the exposure differs from the ledger")
+    for name in EXPOSURES:
+        members = [row["assignment_id"] for row in rows if row["group"] == name]
+        _same(report["exposure_groups"][name], shown.amounts.group(shown.roles, members),
+              "an exposure group differs from its rows")
+    for arm in primary["arms"]:
+        parts = [row for block in shown.blocks for row in block["rows"]
+                 if row["arm_id"] == arm["arm_id"]]
         _same([sum(row[field] for row in parts) for field in ("assigned", "accepted")],
               [arm["assigned"], arm["accepted"]], "the blocks differ from an arm")
-        _require(_read(shown[name]["cost"]) == total == _sum([row["cost"] for row in parts]),
-                 "the costs of an arm differ")
+        costs = [_read(row["cost"]) for row in parts]
+        total = None if None in costs else sum(filter(None, costs), Fraction())
+        _require(_read(arm["cost"]) == total, "the costs of an arm differ")
 
 
-def _check_names(report: Json) -> None:
-    """Require every object with IDs as keys to name all arms, cells or strata."""
-    populations, estimate = report["populations"], report["estimate"]
-    sensitivity, sizing = (report["planning"][name] for name in ("sensitivity", "sizing"))
-    blocks = report["denominators"]["blocks"]
-    arms = {row["arm_id"] for row in report["facts"]["accepted"]}
-    cells, strata = estimate["cells"].keys(), {block["stratum_id"] for block in blocks}
-    judged = {"absolute": {populations["candidate"]},
-              "comparative": {populations["control"], populations["candidate"]}}
-    named = [(report["diagnostics"]["reading_modes"]["modes"], arms), (estimate["prices"], arms)]
-    named += [(cell["prices"], arms) for cell in estimate["cells"].values()]
-    named += [(part["cells"], cells) for part in _parts(sensitivity)]
-    named += [(row[name], judged[row["claim"]]) for name in ("units", "events")
-              for row in report["planning"]["precision"]["safeguards"]]
-    named += [(size["allocation"], strata)
-              for size in (sizing["simulated"] or {"sizes": []})["sizes"]]
-    _require(all(value.keys() == names for value, names in named), "an object names other IDs")
-    _require(len(cells) == len(report["facts"]["subject"]["cells"])
-             and cells >= {row["cell_id"] for block in blocks for row in block["rows"]},
-             "the cells differ")
+# Relations of the statistics and the planning
+
+def _check_estimate(shown: _Shown) -> None:
+    """Derive all prices and savings again. Only the bounds depend on the resampling."""
+    estimate = shown.report["estimate"]
+    if shown.table is None:
+        _same(estimate, _withheld_estimate(shown.arms, shown.weights, len(shown.blocks),
+                                           cast(str, shown.amounts.unknown)),
+              "an estimate in spite of an unknown cost")
+        return
+    _require(estimate["archive"] is not None and estimate["undefined_draws"] is not None,
+             "an estimate without its draws")
+    expected = shown.estimate(shown.table)
+    _same({name: estimate[name] for name in expected}, expected,
+          "the estimate contradicts the blocks")
+    _check_interval(shown, estimate)
 
 
-def _check_gates(report: Json) -> None:
-    """Require every gate of the verdict to be the gate of its part."""
-    shown, diagnostics = report["planning"], report["diagnostics"]
-    gates, safeguards = report["facts"]["gates"], report["safeguards"]
-    obligations, recomputation = safeguards["obligations"], diagnostics["recomputation"]
-    expected = {
-        **{name: diagnostics[name]["gate"] for name in ("controls", "order", "reading_modes")},
-        **{name: shown[name]["gate"] for name in _PLANNING_GATES},
-        "interval": _interval_gate(report["estimate"]), "cost_basis": _cost_gate(report["ledger"]),
-        "safeguards": safeguards["comparison"]["gate"], "recomputation": recomputation["gate"],
-        "obligations": _pairs_gate(obligations["pairs"])}
-    _same({name: gates[name] for name in expected}, expected, "a gate contradicts the values")
-    _same(obligations["gate"], expected["obligations"], "a gate contradicts the pairs")
-    reasons = {reason for row in diagnostics["exposure"] for reason in row["reasons"]}
-    _require(set(gates["exposure"]["reasons"]) == reasons, "a gate contradicts the exposure")
-    _same(shown["precision"]["gate"],
-          _gate(reason for row in shown["precision"]["safeguards"]
-                for reason in row["gate"]["reasons"]), "a gate contradicts the safeguards")
-    _require(("recomputation_conflict" in recomputation["gate"]["reasons"])
-             is bool(recomputation["differences"]), "a gate contradicts the recomputation")
-
-
-def _check_savings(report: Json) -> None:
-    """Require savings that follow from the prices, and the ranks of the frozen draws."""
-    estimate, arms = report["estimate"], report["populations"]
-    for part in (estimate, *estimate["cells"].values()):
-        prices = [part["prices"][arms[name]] for name in ("control", "candidate")]
-        control, candidate = map(_read, prices)
-        expected = (_withheld(prices[0]["reason"] or prices[1]["reason"])
-                    if control is None or candidate is None
-                    else _known(statistics.amount_text(control - candidate)))
-        _same(part["savings"], expected, "savings contradict the prices")
-    interval, draws = estimate["interval"]["value"], report["denominators"]["draws"]
+def _check_interval(shown: _Shown, part: Json) -> None:
+    """Require an interval of the frozen ranks exactly when no reason withholds it."""
+    interval, reason = part["interval"]["value"], part["interval"]["reason"]
+    short = any(shown.strata[name] < least for name, least in shown.minimum.items())
+    faults = [name for name, applies in (
+        ("undefined_draw", part["undefined_draws"] > 0), ("stratum_undersized", short),
+        ("minimum_missing", not shown.strata.keys() <= shown.minimum.keys())) if applies]
+    _require(reason == (faults[0] if faults else None)
+             and part["undefined_draws"] <= shown.draws, "an interval contradicts its gate")
     if interval is not None:
-        _require(estimate["undefined_draws"] == 0 and not estimate["undersized_strata"],
-                 "an interval in spite of its gate")
         _same([interval[name] for name in ("draws", "lower_rank", "upper_rank")],
-              [draws, ceil(Fraction(1, 40) * draws), ceil(Fraction(39, 40) * draws)],
-              "an interval of other ranks")
+              [shown.draws, ceil(Fraction(1, 40) * shown.draws),
+               ceil(Fraction(39, 40) * shown.draws)], "an interval of other ranks")
         _require(planning._signed(interval["lower"]) <= planning._signed(interval["upper"]),
                  "the lower bound is above the upper one")
 
 
-def _check_threshold(shown: Json, noise: Json, part: Json) -> None:
+def _check_archives(shown: _Shown) -> None:
+    """Require the same seed, draws and blocks in every archive."""
+    report, shown_planning = shown.report, shown.report["planning"]
+    estimate, calibration = report["estimate"], shown_planning["calibration"]
+    simulated = shown_planning["sizing"]["simulated"]
+    noise = calibration and calibration["archive"]
+    is_drawn = estimate["archive"] is not None and calibration is not None
+    _same(shown_planning["sensitivity"]["archives"],
+          {"interval": estimate["archive"], "noise": noise} if is_drawn else {},
+          "the adverse cases have other draws")
+    archives = [item for item in (estimate["archive"], noise, simulated and simulated["archive"])
+                if item]
+    _require(all(item["draws"] == shown.draws and item["seed"] == archives[0]["seed"]
+                 for item in archives), "an archive has other draws")
+    blocks: dict[str, list[str]] = defaultdict(list)
+    for block in shown.blocks:
+        blocks[block["stratum_id"]].append(block["block_id"])
+    if estimate["archive"] is not None:
+        _require(estimate["archive"]["stream"] == "interval", "an archive of another use")
+        _same(estimate["archive"]["strata"], [
+            {"stratum_id": name, "block_ids": blocks[name]} for name in sorted(blocks)],
+            "an archive has other blocks")
+    if calibration is not None:
+        listed = [name for stratum in noise["strata"] for name in stratum["block_ids"]]
+        _require(noise["stream"] == "noise"
+                 and sorted(listed) == [row["block_id"] for row in calibration["gaps"]],
+                 "the noise has other blocks")
+        _same(simulated and simulated["archive"]["strata"], noise["strata"],
+              "the sizing has other blocks")
+
+
+def _check_calibration_rows(shown: _Shown) -> None:
+    """Derive the quantiles of the gaps. The noise itself depends on the resampling."""
+    calibration = shown.report["planning"]["calibration"]
+    if calibration is None:
+        _require(shown.table is None, "known costs without a calibration")
+        return
+    _require(all(gap["reason"] == (None if gap["value"] is not None else "undefined_price")
+                 for gap in calibration["gaps"]), "a gap contradicts its reason")
+    gaps = Counter(planning._signed(gap["value"]) for gap in calibration["gaps"]
+                   if gap["value"] is not None)
+    quantiles = {"lower_quartile": Fraction(1, 4), "median": Fraction(1, 2),
+                 "upper_quartile": Fraction(3, 4)}
+    undefined = calibration["undefined_draws"]
+    expected = {
+        **{name: planning._observed(planning._nearest(gaps, share) if gaps
+                                    else "no_defined_pairs") for name, share in quantiles.items()},
+        "undefined_pairs": len(calibration["gaps"]) - sum(gaps.values()),
+        "independent_blocks": len(calibration["gaps"]),
+        "rank": planning._rank(planning._TAIL, shown.draws)}
+    _same({name: calibration[name] for name in expected}, expected,
+          "the calibration contradicts its gaps")
+    # The minima of the ordinary pairs are no part of the report, so that fault is as stated.
+    stated = calibration["gate"]["reasons"]
+    reasons = [name for name, applies in (
+        ("undefined_draw", undefined > 0),
+        ("stratum_undersized", bool(calibration["undersized_strata"])),
+        ("minimum_missing", "minimum_missing" in stated)) if applies]
+    _require(set(stated) == set(reasons)
+             and calibration["noise"]["reason"] == (reasons[0] if reasons else None)
+             and undefined <= shown.draws
+             and all(row["blocks"] < row["minimum"] for row in calibration["undersized_strata"]),
+             "the noise contradicts its gate")
+
+
+def _check_threshold(shown: Json, part: Json, noise: Json, booked: Json) -> None:
     """Derive H, net, volume and gate again from the terms that the report shows."""
-    expected = planning.threshold(
-        noise=noise, investment=shown["investment"], reserve=shown["reserve"],
-        forecast=shown["forecast"], savings=part["savings"], lower=_bound(part, "lower"))
+    expected = planning.threshold(noise=noise, savings=part["savings"],
+                                  lower=_bound(part, "lower"), **booked)
     _same(shown, expected, "a threshold contradicts its terms")
 
 
-def _parts(sensitivity: Json) -> list[Json]:
-    """Return the base and all cases. There is no base without a table."""
-    return [part for part in (sensitivity["base"], *sensitivity["cases"]) if part is not None]
+def _shown_safeguards(shown: _Shown) -> list[Json]:
+    """Return the frozen safeguards. The confidence follows from the shared error."""
+    rows = shown.report["planning"]["precision"]["safeguards"]
+    return [{**planning._METHOD, "safeguard_id": row["safeguard_id"], "claim": row["claim"],
+             "margin": row["margin"], "minimum_units": row["minimum_units"],
+             "outcome": "not_shown", "unit": "not_shown", "hard": True, "follow_up_ms": 1,
+             "confidence": statistics.amount_text(1 - planning._signed(row["alpha"]) * len(rows)
+                                                  * (2 if row["claim"] == "comparative" else 1))}
+            for row in rows]
 
 
-def _check_planning(report: Json) -> None:
-    shown, estimate = report["planning"], report["estimate"]
-    threshold, calibration = shown["threshold"], shown["calibration"]
-    investment = _total(report["ledger"]["investment"]["costs"], (report["basis"], report["unit"]))
-    _same([threshold["investment"], shown["sensitivity"]["investment"]], [investment] * 2,
-          "the investment differs")
-    _require(calibration is not None or threshold["noise"]["value"] is None,
-             "a noise without its draws")
-    _check_threshold(threshold, calibration["noise"] if calibration else threshold["noise"],
-                     estimate)
-    for row in shown["precision"]["safeguards"]:
-        limit = _read(row["limit"])
-        _same(row["limit_percent"],
-              row["limit"] if limit is None else _known(planning._percent(limit)),
-              "a shown limit differs")
+def _check_precision(shown: _Shown) -> None:
+    """Derive every limit again from the harmed blocks of each arm."""
+    precision = shown.report["planning"]["precision"]
+    numbers = range(len(shown.blocks))
+    observed = [{"safeguard_id": row["safeguard_id"], "arm_id": arm, "block_id": f"b{number}",
+                 "events": count if count["value"] is None
+                 else _known(int(number < count["value"]))}
+                for row in precision["safeguards"] for arm, count in row["events"].items()
+                for number in numbers]
+    expected = planning.check_precision(_shown_safeguards(shown), observed, **shown.compared)
+    _same(precision, expected, "a limit contradicts the harm")
 
 
-def _check_sensitivity(report: Json) -> None:
-    shown, facts = report["planning"]["sensitivity"], report["facts"]
-    base, cases, parts = shown["base"], shown["cases"], _parts(shown)
-    for part in parts:
-        _check_threshold(part["threshold"], part["noise"], part)
+def _check_sizing(shown: _Shown) -> None:
+    """Select the size again from the simulated successes."""
+    report = shown.report["planning"]
+    simulated, selection = report["sizing"]["simulated"], report["sizing"]["selection"]
+    _require((simulated is None) is (selection is None) is (report["calibration"] is None),
+             "a sizing without its draws")
+    if simulated is None or selection is None:
+        _same(report["sizing"]["gate"], _gate([cast(str, shown.amounts.unknown)]),
+              "a sizing in spite of an unknown cost")
+        return
+    _require(len(simulated["sizes"]) == len(selection["sizes"]), "the sizes differ")
+    archive = simulated["archive"]
+    frozen = {name: archive[name] for name in ("seed", "draws", "simulations")}
+    frozen |= {"target_power": selection["target_power"], "calibration_digest": None, "sizes": [
+        {"size_id": row["size_id"], "allocation": row["allocation"],
+         "contrast_cost": judged["cost"], "shadow_cost": "0", "safeguard_cost": "0"}
+        for row, judged in zip(simulated["sizes"], selection["sizes"])]}
+    _same(simulated["h"], report["threshold"]["h"], "the sizing has another threshold")
+    _same(selection, planning.select_size(
+        frozen, simulated, budget=selection["budget"], minimum_blocks=shown.minimum,
+        safeguards=_shown_safeguards(shown)), "the selection contradicts the simulation")
+    allocations = {row["size_id"]: row["allocation"] for row in simulated["sizes"]}
+    _same(report["sizing"]["gate"], _sizing_gate(selection, allocations, shown.blocks),
+          "the sizing contradicts the blocks")
+
+
+def _booked(shown: _Shown) -> Json:
+    """Return the terms of the threshold beside noise and savings."""
+    threshold = shown.report["planning"]["threshold"]
+    costs = shown.report["ledger"]["investment"]["costs"]
+    return {"investment": _total(costs, shown.amounts.basis), "reserve": threshold["reserve"],
+            "forecast": threshold["forecast"]}
+
+
+def _check_planning(shown: _Shown) -> None:
+    report = shown.report["planning"]
+    threshold, calibration = report["threshold"], report["calibration"]
+    noise = calibration["noise"] if calibration else _withheld(cast(str, shown.amounts.unknown))
+    _check_threshold(threshold, shown.report["estimate"], noise, _booked(shown))
+
+
+def _case_terms(case: Json, booked: Json, shown: _Shown) -> tuple[Json, Json]:
+    """Return the table and the booked terms that one adverse case changes."""
+    kind, value, table = case["kind"], case["value"], cast(Json, shown.table)
+    if kind == planning._VOLUME:
+        return table, {**booked, "forecast": _known(value)}
+    if kind == planning._ROLLBACK:
+        invested = _read(booked["investment"])
+        return table, booked if invested is None else {**booked, "investment": _known(
+            statistics.amount_text(invested + statistics._amount(value)))}
+    if kind == planning._MAINTENANCE:
+        return planning._maintained(table, shown.compared["candidate"],
+                                    statistics._amount(value)), booked
+    return {**table, "weights": value}, booked
+
+
+def _check_part(part: Json, table: Json, booked: Json, shown: _Shown) -> None:
+    """Derive the savings, the losing cells and the threshold of the base or of a case."""
+    expected = shown.estimate(table)
+    cells = {name: cell["savings"] for name, cell in expected["cells"].items()}
+    losing = [name for name in sorted(cells)
+              if (_read(cells[name]) is None or cast(Fraction, _read(cells[name])) < 0)]
+    _same([part[name] for name in ("savings", "cells", "losing_cells")],
+          [expected["savings"], cells, losing], "an adverse case contradicts its table")
+    _require(part["undefined_noise_draws"] <= shown.draws
+             and (part["undefined_noise_draws"] == 0 or part["noise"]["value"] is None),
+             "a noise in spite of an undefined draw")
+    _check_interval(shown, part)
+    _check_threshold(part["threshold"], part, part["noise"], booked)
+
+
+def _check_sensitivity(shown: _Shown) -> None:
+    report, facts = shown.report, shown.report["facts"]
+    sensitivity, booked = report["planning"]["sensitivity"], _booked(shown)
+    base, cases = sensitivity["base"], sensitivity["cases"]
+    _same(sensitivity["investment"], booked["investment"], "the investment differs")
+    _require((base is None) is (shown.table is None) and (base is not None or not cases),
+             "adverse cases without a table")
+    _same([case["kind"] for case in cases], [kind for kind in planning.ADVERSE_KINDS
+                                             if kind not in sensitivity["missing"]],
+          "an adverse case is missing")
     if base is not None:
-        _same([base[name] for name in ("savings", "interval", "threshold")],
-              [report["estimate"]["savings"], report["estimate"]["interval"],
-               report["planning"]["threshold"]], "the adverse cases start elsewhere")
-    _require(sorted([*(case["kind"] for case in cases), *shown["missing"]])
-             == sorted(planning.ADVERSE_KINDS), "an adverse case is missing")
+        _check_cases(shown, base, cases, booked)
+    parts = [part for part in (base, *cases) if part is not None]
     reasons = {reason for case in cases for reason in case["threshold"]["gate"]["reasons"]}
-    _same(shown["gate"], _gate(_applying({
-        "sensitivity_missing": bool(shown["missing"]) or "threshold_missing" in reasons,
+    _same(sensitivity["gate"], _gate(_applying({
+        "sensitivity_missing": bool(sensitivity["missing"]) or "threshold_missing" in reasons,
         "sensitivity_failed": "savings_not_above_threshold" in reasons})),
         "the adverse cases contradict their gate")
-    losing = ({cell for part in parts for cell in part["losing_cells"]} if parts
-              else set(report["estimate"]["cells"]))
-    _require(set(shown["losing_cells"]) == losing, "the losing cells differ")
-    _same(facts["losing_cells"], _losing_cells(shown, report["safeguards"]["comparison"]),
+    losing = {cell for part in parts for cell in part["losing_cells"]} if parts else shown.weights
+    _same(sensitivity["losing_cells"], sorted(losing), "the losing cells differ")
+    _same(facts["losing_cells"], _losing_cells(sensitivity, report["safeguards"]["comparison"]),
           "the facts name other losing cells")
     is_reversed = any(case["sign_reversed"] for case in cases)
-    _require(shown["sign_reversed"] is is_reversed is facts["sign_reversed"],
+    _require(sensitivity["sign_reversed"] is is_reversed is facts["sign_reversed"],
              "the reversals differ")
-    is_broad = shown["gate"]["passed"] and not (shown["losing_cells"] or is_reversed)
-    _require((shown["broad_claim"] == "allowed") is is_broad, "a contradictory broad claim")
+    is_broad = sensitivity["gate"]["passed"] and not (losing or is_reversed)
+    _require((sensitivity["broad_claim"] == "allowed") is is_broad, "a contradictory broad claim")
 
 
-def _check_realized(report: Json) -> None:
-    shown = report["realized"]
-    credited, charged, net = amounts = [shown[name] for name in ("credited", "charged", "net")]
-    _require((shown["basis"], shown["unit"]) == (report["basis"], report["unit"]),
+def _check_cases(shown: _Shown, base: Json, cases: list[Json], booked: Json) -> None:
+    """Compare the base with the results, and every case with its own change of the base."""
+    report, table = shown.report, cast(Json, shown.table)
+    calibration = report["planning"]["calibration"]
+    _same([base[name] for name in ("interval", "undefined_draws", "noise",
+                                   "undefined_noise_draws")],
+          [report["estimate"]["interval"], report["estimate"]["undefined_draws"],
+           calibration["noise"], calibration["undefined_draws"]],
+          "the adverse cases start elsewhere")
+    _check_part(base, table, booked, shown)
+    planning._read_adverse([{"kind": case["kind"], "value": case["value"]} for case in cases],
+                           planning._read(booked["forecast"], planning._count),
+                           set(shown.weights))
+    for case in cases:
+        _check_part(case, *_case_terms(case, booked, shown), shown)
+        kept = [] if case["kind"] == planning._MIX else ["noise", "undefined_noise_draws"]
+        if case["kind"] in (planning._VOLUME, planning._ROLLBACK):
+            kept += ["interval", "undefined_draws"]
+        _same([case[name] for name in kept], [base[name] for name in kept],
+              "an adverse case changes more than its value")
+        signs = planning._sign(base), planning._sign(case)
+        _require(case["sign_reversed"] is (None not in signs and signs[0] != signs[1]),
+                 "a reversal contradicts the savings")
+
+
+# Relations of the safeguards and the diagnostics
+
+def _rate(observation: Json) -> Any:
+    """Return a rate as the decision part has it: an exact amount or a reason."""
+    return observation["reason"] if observation["value"] is None else _read(observation)
+
+
+def _check_outcomes_shown(shown: _Shown) -> None:
+    """Compare the rates of every arm with its cells and its accepted results."""
+    arms = shown.report["safeguards"]["outcomes"]["arms"]
+    counts: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for block in shown.blocks:
+        for row in block["rows"]:
+            counts[row["arm_id"], row["cell_id"]].update(
+                assigned=row["assigned"], accepted=row["accepted"])
+    _same([[arm["arm_id"], arm["assigned"], [[cell["cell_id"], cell["assigned"]]
+                                             for cell in arm["cells"]]] for arm in arms],
+          [[name, sum(counts[name, cell]["assigned"] for cell in shown.weights),
+            [[cell, counts[name, cell]["assigned"]] for cell in sorted(shown.weights)]]
+           for name in shown.arms], "the outcomes have other assignments")
+    for arm in arms:
+        for name in decision._RATES:
+            _check_rate(name, _rate(arm["rates"][name]), {
+                cell["cell_id"]: _rate(cell["rates"][name]) for cell in arm["cells"]},
+                shown.weights)
+        for cell in arm["cells"]:
+            count, rate = counts[arm["arm_id"], cell["cell_id"]], cell["rates"]["acceptance"]
+            _require(rate["value"] is None or "outcome_differs" in shown.flags
+                     or _read(rate) == Fraction(count["accepted"], count["assigned"]),
+                     "an acceptance contradicts the ledger without a flag")
+
+
+def _check_rate(name: str, whole: Any, cells: dict[str, Any], weights: Json) -> None:
+    """Require the weighted mean of the cells, or a value between them if their base is open."""
+    known = {cell: rate for cell, rate in cells.items() if isinstance(rate, Fraction)}
+    reasons, empty = set(cells.values()) - set(known.values()), decision._RATES[name].empty
+    _require(reasons <= {"measure_unknown", empty} - {""}, "a rate has another reason")
+    if "measure_unknown" in reasons:
+        _require(whole == "measure_unknown", "a rate hides an unknown cell")
+    elif not known:
+        _require(whole == empty, "a rate without its cells")
+    elif not empty:
+        _require(whole == sum(statistics._amount(weights[cell]) * rate
+                              for cell, rate in known.items()), "a rate contradicts its cells")
+    else:
+        _require(isinstance(whole, Fraction)
+                 and min(known.values()) <= whole <= max(known.values()),
+                 "a rate contradicts its cells")
+
+
+def _check_comparison(shown: _Shown) -> None:
+    """Judge every safeguard again from the rates of both arms."""
+    safeguards = shown.report["safeguards"]
+    comparison, outcomes = safeguards["comparison"], safeguards["outcomes"]
+    arms = {arm["arm_id"]: arm for arm in outcomes["arms"]}
+    before, after = (arms[shown.compared[name]] for name in ("control", "candidate"))
+    limit = comparison["max_mean_delay_ms"]["value"]
+    rows = [{"measure": name, "control": before["rates"][name], "candidate": after["rates"][name],
+             "state": decision._state(name, _rate(before["rates"][name]),
+                                      _rate(after["rates"][name]), limit)}
+            for name in (*decision._COMPARED, decision._DELAY)]
+    losing = [first["cell_id"] for first, second in zip(before["cells"], after["cells"])
+              if any(decision._state(name, _rate(first["rates"][name]),
+                                     _rate(second["rates"][name])) == decision._WORSE
+                     for name in decision._COMPARED)]
+    end = outcomes["follow_up_end"]
+    _same(comparison, {
+        "gate": _gate(decision._safeguard_reasons(rows, limit, end)), "comparisons": rows,
+        "max_mean_delay_ms": comparison["max_mean_delay_ms"], "follow_up_end": end,
+        "losing_cells": losing}, "a safeguard contradicts its rates")
+
+
+def _check_pairs(shown: _Shown) -> None:
+    """Require every assignment of both compared arms in exactly one pair."""
+    entries, compared = shown.amounts.entries, tuple(shown.compared.values())
+    pairs = shown.report["safeguards"]["obligations"]["pairs"]
+    used = [pair[name] for pair in pairs for name in ("control_id", "candidate_id")]
+    _require(sorted(used) == [name for name in shown.names if entries[name]["arm_id"] in compared],
+             "a pair is missing or unknown")
+    for pair in pairs:
+        names = pair["control_id"], pair["candidate_id"]
+        _require(tuple(entries[name]["arm_id"] for name in names) == compared,
+                 "a pair has other arms")
+        _require((pair["state"] == "not_compared")
+                 is not all(entries[name]["accepted"] for name in names),
+                 "a pair contradicts the accepted results")
+
+
+def _check_exposure(shown: _Shown) -> None:
+    """Derive the group of every assignment and all reasons that the report can show."""
+    diagnostics = shown.report["diagnostics"]
+    modes = diagnostics["reading_modes"]["modes"]
+    for row in diagnostics["exposure"]:
+        seen = {name: row[name]["value"] for name in ("cache", "reading_mode", "position")}
+        reasons = set(row["reasons"])
+        differs = seen["reading_mode"] not in (None, modes[row["arm_id"]])
+        unknown = reasons & {"exposure_missing", "exposure_unknown"}
+        group = ("mode_violation" if differs else
+                 "unknown" if None in (seen["cache"], seen["reading_mode"]) else seen["cache"])
+        # The assigned cache and position are no part of the report.
+        _require(("mode_violation" in reasons) is differs and row["group"] == group
+                 and len(unknown) == int(None in seen.values())
+                 and ("exposure_missing" not in reasons or set(seen.values()) == {None})
+                 and not ("cache_differs" in reasons and seen["cache"] is None)
+                 and not ("order_differs" in reasons and seen["position"] is None)
+                 and reasons <= {*unknown, "mode_violation", "cache_differs", "order_differs"},
+                 "an exposure contradicts its reasons")
+
+
+def _orders(shown: _Shown) -> Json:
+    """Return the uses of every order. The blocks of a stratum take the orders in turn."""
+    orders = list(permutations(shown.arms))
+    uses = [{"stratum_id": stratum, "arm_ids": list(order),
+             "count": blocks // len(orders) + (number < blocks % len(orders))}
+            for stratum, blocks in sorted(shown.strata.items())
+            for number, order in enumerate(orders)]
+    return {"gate": _gate(["order_unbalanced"] if any(not use["count"] for use in uses) else []),
+            "uses": uses}
+
+
+def _check_diagnostics(shown: _Shown) -> None:
+    diagnostics = shown.report["diagnostics"]
+    controls, modes = diagnostics["controls"], diagnostics["reading_modes"]
+    rows = controls["controls"]
+    _require({row["class"] for row in rows} == set(protocol.CONTROL_CLASSES)
+             and all((row["control_id"] is None) is ("control_missing" in row["reasons"])
+                     for row in rows), "a class of faults without its control")
+    _same(controls["gate"], _gate(reason for row in rows for reason in row["reasons"]),
+          "a gate contradicts the controls")
+    _same(diagnostics["order"], _orders(shown), "the orders contradict the blocks")
+    _require(modes["modes"].keys() == set(shown.arms), "the arms differ")
+    ordinary = "ordinary" if "ordinary" in modes["modes"].values() else "full"
+    _require(("ordinary_control_missing" in modes["gate"]["reasons"])
+             is (modes["modes"][shown.compared["control"]] != ordinary),
+             "a gate contradicts the reading modes")
+    recomputation = diagnostics["recomputation"]
+    _require(("recomputation_conflict" in recomputation["gate"]["reasons"])
+             is bool(recomputation["differences"]), "a gate contradicts the recomputation")
+
+
+def _check_gates(shown: _Shown) -> None:
+    """Require every gate of the verdict to be the gate of its part."""
+    report, diagnostics = shown.report, shown.report["diagnostics"]
+    gates, safeguards = report["facts"]["gates"], report["safeguards"]
+    pairs = _pairs_gate(safeguards["obligations"]["pairs"])
+    expected = {
+        **{name: diagnostics[name]["gate"]
+           for name in ("controls", "order", "reading_modes", "recomputation")},
+        **{name: report["planning"][name]["gate"] for name in _PLANNING_GATES},
+        "exposure": _gate(reason for row in diagnostics["exposure"] for reason in row["reasons"]),
+        "interval": _interval_gate(report["estimate"]), "cost_basis": _cost_gate(report["ledger"]),
+        "safeguards": safeguards["comparison"]["gate"], "obligations": pairs}
+    _require(gates.keys() == set(decision.GATES), "a gate is missing")
+    _require(all(gates[name]["passed"] is gate["passed"]
+                 and set(gates[name]["reasons"]) == set(gate["reasons"])
+                 for name, gate in expected.items()), "a gate contradicts the values")
+    _same(safeguards["obligations"]["gate"], pairs, "a gate contradicts the pairs")
+
+
+# Relations of the values beside the verdict
+
+def _check_feedback(shown: _Shown) -> None:
+    """Divide the counts and costs of the audit again."""
+    feedback = shown.report["feedback"]
+    shares, levels = [feedback[name] for name in decision._FEEDBACK_RATES], feedback["level_costs"]
+    for row in (*shares, *levels):
+        parts = row["numerator"], row["denominator"]
+        _same({name: row[name] for name in ("value", "reason", "numerator", "denominator")},
+              decision._ratio(*parts), "a rate contradicts its parts")
+    _require(all(None in (row["numerator"], row["denominator"])
+                 or row["numerator"] <= row["denominator"] for row in shares),
+             "a part is larger than its whole")
+    names = [row["level"] for row in levels]
+    _require(names == sorted(set(names)), "a repeated level")
+
+
+def _check_channel(shown: _Shown) -> None:
+    channel, cutoff = shown.report["channel"], shown.report["cutoff"]
+    reasons, digest, end = (channel[name] for name in ("reasons", "qualification_digest",
+                                                       "valid_until"))
+    _require(shown.report["facts"]["channel_qualified"] is (not reasons),
+             "the channel contradicts its reasons")
+    if digest["value"] is None:
+        _require(end == digest and reasons == [f"channel_{digest['reason']}"],
+                 "an absent channel contradicts its reason")
+        return
+    _require(end["value"] is not None and ("channel_expired" in reasons)
+             is (_moment(end["value"]) <= _moment(cutoff)), "the validity contradicts the reasons")
+
+
+def _check_realized(shown: _Shown) -> None:
+    realized = shown.report["realized"]
+    credited, charged, net = amounts = [realized[name] for name in ("credited", "charged", "net")]
+    _require((realized["basis"], realized["unit"]) == shown.amounts.basis,
              "the realized net has another basis")
-    reasons = shown["gate"]["reasons"]
+    reasons = realized["gate"]["reasons"]
     if reasons:
         _same(amounts, [_withheld(reasons[0])] * 3, "a withheld net shows an amount")
+        _require(not (realized["effect_ids"] or realized["expense_ids"]), "a withheld net has IDs")
         return
     _require(None not in map(_read, amounts), "a net has no amount")
     gain, cost = (statistics._amount(item["value"]) for item in (credited, charged))
     _require(gain - cost == _read(net), "a net contradicts its sums")
 
 
-_RELATIONS = (_check_verdict, _check_assignments, _check_arms, _check_names, _check_gates,
-              _check_savings, _check_planning, _check_sensitivity, _check_realized)
+_RELATIONS = (
+    _check_series, _check_evidence, _check_ledger, _check_populations, _check_estimate,
+    _check_precision, _check_harm, _check_calibration_rows, _check_planning, _check_archives,
+    _check_sizing, _check_sensitivity, _check_outcomes_shown, _check_comparison, _check_pairs,
+    _check_diagnostics, _check_exposure, _check_gates, _check_feedback, _check_channel,
+    _check_realized)
 
 
 def validate_report(report: Any) -> Json:
     """Return a finished `economics_report` unchanged or raise `ValueError`.
 
-    The shape is closed, and the parts must fit each other.
+    The shape is closed. Every value that the report has the inputs for is derived again, and
+    the module text names all others.
     """
     _check_json(report)
     _validate(report, _REPORT, "$", set())
+    _same({name: report[name] for name in _VERDICT_FIELDS}, decision.decide(report["facts"]),
+          "the verdict contradicts the facts")
+    shown = _Shown(report)
     for check in _RELATIONS:
-        check(report)
+        check(shown)
     return cast(Json, report)
