@@ -5,7 +5,7 @@
 | T-01 | Obligation map and source ownership | validate the input → add the source reader → derive loads and conditions → merge the author and review lists → reject conflicting owners → register the suite | — | reviewed | @session-default |
 | T-02 | Reading receipts, task pin and transfers | match receipts to scope and live bytes → check earlier phases → verify the pin → count transfers → return the before decision | T-01 | reviewed | @session-default |
 | T-03 | Acceptance evidence and arm comparison | validate evidence → require independent proof for each obligation → reconcile the review list → build the coverage record → compare two arms with the sealed baseline | T-02 | reviewed | @session-default |
-| T-04 | Change expansion and separate routes | link changes to interfaces → expand consumer restrictions → apply the documentation and code tables → recheck after a finding | T-03 | not-started | @session-default |
+| T-04 | Change expansion and separate routes | link changes to interfaces → expand consumer restrictions → apply the documentation and code tables → recheck after a finding | T-03 | reviewed | @session-default |
 | T-05 | Coverage command and guidance | pin existing operations → add the command with a live reader → map exit codes → document use and rollback → verify end to end | T-04 | not-started | @session-default |
 
 ## Execution Strategy

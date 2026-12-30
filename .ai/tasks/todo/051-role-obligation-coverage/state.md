@@ -38,6 +38,19 @@ branch_model: per-composite
 - Which outcome wins in a comparison with several faults → `unknown` before `denied`, and every reason is listed. (source: acceptance evidence leaf, Step 7)
 - Whether a higher evidence revision may change more than the verdict → no. Obligation, role, phase, attempt, epoch, delivered revision, kind and actor stay the same, and the observation time does not go back. Otherwise the ID is in conflict, so that nobody replaces the fail of a reviewer with an own pass. New work gets a new evidence ID. (source: check of the acceptance evidence leaf, REQ-13)
 - Whether a sealed baseline must list derived loads → yes, this is the duty of its verifier, because the comparison reconciles each arm against that inventory alone. An obligation that only one arm knows is shown as `extra` and does not decide. The guidance states this. (source: REQ-14, comparison Step 7)
+- How a surface of a deleted file is closed → only through a recorded exclusion, which is a verified waiver or an obligation whose condition is known to be false, because an obligation for a surface depends on the changed file and a deleted one cannot be read. This is a known limit that the guidance names. (source: change expansion leaf)
+- Whether two arms with different changes are comparable → yes. Two ways of one task may change different files. The sealed baseline decides, and items of one arm alone are shown as `extra`. (source: change expansion leaf, REQ-14)
+- When publication of a repair may be absent → only through a verified waiver, and never if the change requires publication. A false condition is not enough. (source: change expansion leaf, Step 5)
+- Whether a waiver closes publication while it is unknown if the change requires it → no. Unknown counts as required. (source: review of the change expansion, INV on unknown conditions)
+- What a change means that names reuse sites without a finding → the input contradicts itself and is refused. An unknown finding can be stated, needs every repair surface and stays a gap. (source: review of the change expansion, AC-07)
+- What happens when a change touches a contract file of a recorded interface that it does not name → a visible gap that names the interface. Only naming the interface closes it. The input has no place that records an interface as unaffected, which is a known limit. (source: review of the change expansion, AC-03)
+- What an obligation means that names a surface or site its change does not need → a visible gap in every phase, because otherwise a dropped finding or site would hide a contradiction. (source: repair of the change expansion, AC-07)
+- When a code change needs a publication obligation → whenever its publication requirement is not known to be false, as on the documentation route. (source: second check of the change expansion, REQ-04)
+- What an obligation means that names an interface → for a surface of a change, that change must name the interface too, and an interface that is not recorded is a gap. An obligation that names an interface which no party lists stays a named limit, because an ordinary reading obligation can do so correctly. (source: second check of the change expansion, AC-03)
+- How far a finished record is checked → its rows, routes, interfaces, gaps and decision must follow from each other. It is no protection against a deliberate edit with a new digest that stays consistent, because the record does not hold the input. (source: second check of the change expansion, interface coverage-record)
+- Which statements about a change stay limits of the expansion → a waiver for an obligation that nobody recorded, one change with a finding on only one route, a repair phase without a finding, and a change of the file that holds a restriction but not the contract. Each occurs in correct records, so a refusal would block ordinary work. The module text names them. (source: second repair of the change expansion)
+- Which condition a load has for a role that does not load it itself but whose interface party lists it → the role must read it if any recorded condition is true, the result is unknown if none is true and one is unknown, and the role is free only if all are false. (source: third check of the change expansion, interface obligation-map)
+- What it means that a party lists an obligation for a surface of a change that does not name the interface → the gap `interface_unnamed`. (source: third repair of the change expansion)
 
 ## Open Questions (batch)
 None
@@ -285,14 +298,105 @@ T-03 | Acceptance evidence and arm comparison | atomic-tests: green | atomic-exe
   branch: feat/obligation-acceptance-evidence
   base_branch: feat/obligation-reading-receipts
   base_commit: d40adab39fc2756dd80bc973beb925bcce7a6160
-  commits: 367076c2b997dfe877703872eafc27463423e9a9 test: accept an obligation only with independent passing evidence, 246b69292a6af237a31bb57bb80abb5441002c3d feat: judge acceptance evidence and compare two arms
+  commits: 367076c2b997dfe877703872eafc27463423e9a9 test: accept an obligation only with independent passing evidence, 246b69292a6af237a31bb57bb80abb5441002c3d feat: judge acceptance evidence and compare two arms, 8b0ac8325ac3d35e7420afeee30aa7a7f871a87b chore: update task records
   pr: none
 
-T-04 | Change expansion and separate routes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
-  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py
+T-04 | Change expansion and separate routes | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — all 7 criteria met, no critical or important finding, 4 new proposals recorded, none applied
+  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py, scripts/README.md
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  notes: accepted follow-ups: evidence revisions keep their identity; plain JSON check before sorting; two revisions of one record are not two arms; two validator tests; tighter cross-checks; compare_arms docstring
+  notes: tdd: unit, contract — 58 failing new tests, AC coverage 7/7, plus 2 pins of existing behaviour
+         tdd: red digest — AC-03 → InterfaceExpansionTests test_contract_and_restriction_of_a_consumer_are_missing_before_implementation; AC-04 → SurfaceTests test_command_example_with_new_behavior_brings_every_surface_into_review; AC-07 → RepairTests test_changed_source_after_a_finding_needs_new_evidence_for_every_surface; obligation-map → InterfaceExpansionTests (15 with AC-03 and the rows); reading-view → InterfaceExpansionTests test_expanded_items_have_the_reading_states_of_listed_items; coverage-record → ChangeRecordTests (6); change-expansion → InterfaceExpansionTests test_record_has_one_row_for_each_changed_interface, SurfaceTests (13 with AC-04); reuse sites, findings and dependencies → RepairTests (12); invalid interfaces, changes and surfaces → ChangeInputTests (5); evidence revisions → EvidenceIdentityTests (2); finished record → FinishedRecordTests (4 failing); two revisions of one record → RepeatedArmTests (1), all in scripts/check-obligation-coverage.py
+         tdd: characterize — FinishedRecordTests test_pass_must_name_its_evidence and test_current_reading_must_name_its_receipt pass on unchanged code, and each fails for the mutant that removes its own rule
+         tdd: test amended — ComparisonTests test_one_record_cannot_stand_for_both_arms — two revisions of one record gave equal, now unknown with arm_repeated, because the accepted follow-up decides that they are not two arms
+         tdd: red output — OUTPUT 3c65f04127ed7c5760794692c70a1fd9 | sha256:c9b5d90664be0667ac63fa493943f729962d9b9bab8b1153c7eb8560179c5508 | exit:1 | capture:complete
+  notes: context-packet: implementer successor none — no-packet
+  notes: tdd: green output — OUTPUT e584c0df690b70dfdd46176265bc42cf | sha256:11349883755c9a88a6d59f95bdc9710e095bf63cf85376b484ee9f9cfd65aa77 | exit:0 | capture:complete
+         verification: 281 of 281 pass on Python 3.13 and 3.12, frozen test file unchanged since its commit, DeliveredDefinitionTest 5 of 5, 67 of 67 mutants detected; validator, lint and the deferred suites not run
+         verification: 30000 random records and 30000 pairs without interfaces and changes against the module at the base commit — every difference comes from the evidence identity, two revisions of one record or change_unknown, and none opens a gap less
+         verification: 28000 random records, most of them with changes and interfaces, against an independent decision for both checks — equal in every case; one changed node raises only ValueError
+         rows: routes holds {route, decision, changes} for code and documentation, or [] without a change; the decision is complete, gaps, pending or no_change; a change keeps its input fields without route and adds surfaces with {surface, site, state, reason, obligations}; interfaces holds the input fields and changes with {change_id, route}
+         input: an obligation surface is {change_id, route, surface, site}; a change is identified by change_id and route; after_finding is a text, null or the reserved value unknown; the parties of an interface are exactly producer, consumers and verification owner
+         reasons of gaps: interface_unknown, interface_unnamed, change_unknown, surface_unexpected, finding_unknown, surface_missing, surface_shared, publication_excluded, reuse_sites_unknown; the subject joins change, route, surface and site with an arrow; reason of an item: obligation_unlisted; origin of an expanded item: change; ID of a contract: contract:<path> → <heading>
+         expansion: each scope from the implementation on reads the contracts and restrictions of changed interfaces; a surface obligation depends on the whole changed file, and with a recorded change dependencies are followed through the owners of their sections
+         open: a surface of a deleted file closes only through a waiver or a condition known to be false; the route decision covers surfaces only; validate_coverage cannot notice an absent interface_unnamed gap about an interface that no change names; no input records an interface as unaffected
+         architecture: delta returned, not applied
+  notes: context-packet: validator none — unavailable
+  notes: check: all 7 criteria met, no critical and 3 important findings, each with a wrong complete
+         important: publication_required unknown with a waiver closes the publication surface, while the same record with true has the gap publication_excluded
+         important: named reuse sites of a change without a finding are dropped without a gap
+         important: a change of the file that holds a recorded contract, with an empty list of interfaces, drops the contracts and restrictions without a gap
+         verification: 281 of 281 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, 41 of 42 mutants detected, 12000 random records equal to an independent decision in both checks; validator, lint and the deferred suites not run
+         verification: review T-04 check none — unavailable
+  notes: repair: findings 1 to 3 of the review, then the exclusion surfaces, the text on deleted files, the missing test, sections of a whole file and the separator in paths
+         tdd: repair red — unit, contract — 11 of 15 new tests and 1 amended test fail, 4 new tests pin existing behaviour; 296 of 296 pass with a repaired copy outside the repository
+         tdd: repair red digest — finding 1 → SurfaceTests test_publication_is_absent_only_with_a_recorded_reason, VagueChangeTests test_waiver_does_not_close_a_publication_that_may_be_required; finding 2 → VagueChangeTests test_reuse_sites_without_a_finding_are_refused, test_unknown_finding_needs_every_repair_surface_and_stays_a_gap; finding 3 → VagueChangeTests test_change_of_a_contract_file_must_name_every_interface_of_it, test_interface_that_another_change_names_is_still_unnamed; class → VagueChangeTests test_no_vaguer_value_of_any_field_turns_a_gap_into_complete, test_obligation_for_a_surface_that_its_change_does_not_need_is_a_gap; exclusion surfaces → ExcludedSurfaceTests (2); sections → ReferenceTests test_dependency_on_a_file_or_section_reaches_the_owners_inside_it; separator → ReferenceTests test_contract_path_that_holds_the_separator_of_an_id_is_refused, all in scripts/check-obligation-coverage.py
+         tdd: test amended — SurfaceTests test_publication_is_absent_only_with_a_recorded_reason — a waived publication with an unknown requirement gave complete, now the gap publication_excluded, because unknown counts as required
+         tdd: repair red output — OUTPUT bb15459e00e5a491c961749f59a13edd | sha256:5672b10b81eee3ae2a69fa3800d6f6b01891ff6a856102f20ade04b2c342b2ca | exit:1 | capture:complete
+         tdd: repair green output — OUTPUT f107d640875653184e9a8ebdca3f3bd9 | sha256:e89bb29c60a851789fa0ed428664b7208dea4b183a8f28f4d8b6a8d87d2d4121 | exit:0 | capture:complete
+         verification: 296 of 296 pass on Python 3.13 and 3.12, frozen test file unchanged since its commit, DeliveredDefinitionTest 5 of 5, 91 of 91 mutants detected; validator, lint and the deferred suites not run
+         verification: 12000 random records with the new rules, 265 of them refused for sites without a finding, the others equal to an independent decision in both checks; no record with gaps before the repair is complete after it, and each new gap has one of the reasons finding_unknown, interface_unnamed, publication_excluded or surface_unexpected
+         verification: 30000 random records and 30000 pairs without interfaces and changes against the module at the base commit — apart from the surfaces field of excluded rows and its digest, every difference comes from the evidence identity, two revisions of one record or change_unknown
+         rows: an excluded row also holds surfaces and interfaces
+         architecture: corrected delta returned, not applied
+  notes: context-packet: validator none — unavailable (second check)
+  notes: second check: verdict NEEDS WORK, the 7 written criteria pass their scenarios, no critical and 3 important findings
+         important: publication_required is ignored for a change on the code route without a finding; true or unknown gives complete without a publication obligation, and an obligation for that publication gives surface_unexpected, so the correct record cannot be complete
+         important: the interfaces that an obligation names are never compared with the changes and parties; a surface obligation that names report-format next to a change with interfaces [] gives complete, while naming the interface gives missing contracts or restrictions; the module docstring promises a gap here
+         important: validate_coverage accepts edited records that contradict themselves: all changes removed while rows of origin change stay, another path in a change than its surface rows depend on, and a surface row without the changed file as dependency; each turned gaps into complete
+         verification: 296 of 296 pass on Python 3.13 and 3.12; 41 of 42 mutants detected, the other shows a test gap for the changes of an interface row; 6000 random results without changes equal the module at the base commit apart from surfaces of excluded rows and its digest; 3464 malformed values raise only ValueError; validator, lint and the deferred suites not run
+         verification: no frozen test removed or weakened; both amendments are recorded and right
+         verification: review T-04 check none — unavailable
+  notes: second repair: publication on the code route, interfaces that an obligation names, finished records that contradict themselves, the changes of an interface row, and contradictions between two statements as one class
+         tdd: second repair red — unit, contract — 15 of 18 new tests fail, 3 pin existing behaviour: one of them detects the surviving mutant and one states a named limit; 314 of 314 pass with a repaired copy outside the repository
+         tdd: second repair red digest — publication → StatementTests test_code_change_needs_a_publication_unless_none_is_required; interfaces of an obligation → StatementTests test_change_must_name_every_interface_of_the_items_for_its_surfaces, test_each_change_of_an_item_must_name_its_interfaces, test_item_that_names_an_unrecorded_interface_is_a_gap, test_surface_item_that_names_an_unrecorded_interface_has_both_gaps; finished records → FinishedChangeTests (8 failing); class → StatementTests test_no_statement_changes_alone_without_a_gap; correct records → StatementTests test_correct_record_of_every_kind_of_change_is_complete, all in scripts/check-obligation-coverage.py
+         tdd: characterize — FinishedChangeTests test_interface_row_lists_only_the_changes_that_name_it fails for the mutant that lists every change; StatementTests test_code_change_that_needs_no_publication_cannot_have_one and test_interface_that_no_party_connects_with_an_item_is_not_noticed pass before and after
+         tdd: test amended — none; the section lookup of the test reader is cached, without a change of any assertion
+         tdd: second repair red output — OUTPUT 26cb1ea66f9a3e570e6d52777c10a12f | sha256:dcaff9c22c1dd38a437d63db810658899597c8898953da524f02965c21848384 | exit:1 | capture:complete
+         tdd: second repair green output — OUTPUT 834b6abe8a3ae6979501d77f4b3e1cde | sha256:324b91f9a09c4a67f9f6a57be69e026a725cc98b7f8eae8994c794f446224669 | exit:0 | capture:complete
+         verification: 314 of 314 pass on Python 3.13 and 3.12, frozen test file unchanged since its commit, DeliveredDefinitionTest 5 of 5, 140 of 140 mutants detected; validator, lint and the deferred suites not run
+         verification: 12000 random records, 228 of them refused for sites without a finding, the others equal to an independent decision in both checks; from the first repair to this one a check changes from gaps to complete only where surface_unexpected for a code publication was its only problem, and from complete to gaps only with interface_unknown, interface_unnamed or surface_missing
+         verification: 30000 random records and 30000 pairs without interfaces and changes against the module at the base commit — apart from the new fields of excluded rows and the digest, every difference comes from the evidence identity, two revisions of one record or change_unknown
+         limits: listed in one place in the module text
+         architecture: corrected delta returned, not applied
+  notes: context-packet: validator none — unavailable (third check)
+  notes: third check: verdict NEEDS WORK, interface:coverage-record and interface:obligation-map are met only in part, no critical and 2 important findings
+         important: _check compares interfaces and surfaces for each claim, while the finished row unites both lists; when one list names the interface of an obligation and the other its surface, both checks give complete with unread contracts and no interface_unnamed, and validate_coverage and compare_arms refuse that own result
+         important: a load that a party names as restriction and that two workflows load under different conditions gets condition_conflict for every role, because _restriction_claims gives a role without an own record both conditions; the same record without the interface is complete, and only an additional listed load obligation for each later role avoids it, which no text names
+         verification: 314 of 314 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, 31 of 31 mutants detected, frozen tests not weakened; validator, lint and the deferred suites not run
+         verification: 1908 checks of complete records and single removals for every kind of change without a deviation; 6000 random records without interfaces and changes equal the base commit apart from the new fields of excluded rows and the digest; 7500 malformed values raise only ValueError; 62 of 6000 random records with two different lists give a result that validate_coverage refuses, 0 after a trial merge of the claims of one key outside the repository
+         verification: review T-04 check none — unavailable
+  notes: third repair: the united obligation is judged in the check and in the validator by one function, the condition of a load that a party lists, and a party that lists an obligation for a surface
+         tdd: third repair red — unit, contract — 7 of 9 new tests fail, 2 pin existing behaviour; 323 of 323 pass with a repaired copy outside the repository; test file sha256:f2dd812a8d63d1e745f325159419a47a1d29e97787b257ac5cda28c536ff0b05
+         tdd: third repair red digest — united obligation → TwoListTests test_two_lists_that_each_record_a_half_are_judged_together, test_arms_whose_lists_each_record_a_half_can_be_compared, test_every_result_fits_itself_when_two_lists_differ_in_any_field; load as restriction → LoadRestrictionTests test_loads_with_other_conditions_in_two_workflows_do_not_conflict, test_role_without_the_load_reads_it_unless_every_condition_is_false, test_role_with_the_load_keeps_its_own_condition; party → TwoListTests test_party_that_lists_an_item_for_a_surface_needs_the_named_interface
+         tdd: characterize — TwoListTests test_conflicting_item_still_shows_what_it_names and LoadRestrictionTests test_other_restriction_with_two_conditions_is_still_a_conflict pass before and after
+         tdd: test amended — none
+         tdd: third repair red output — OUTPUT daeb0a757093200564b23fc9837de8c8 | sha256:f0429275a42692c3fb837c6780209077fd5f83210f0d3e985d1eeb9b8efe836f | exit:1 | capture:complete
+         tdd: third repair green output — OUTPUT 7b15c0e5fe6401f47a91a968344e416a | sha256:80207aa1ee6178cda09ea53acad94e13843b50df281e9c82690fc0148de3d044 | exit:0 | capture:complete
+         verification: 323 of 323 pass on Python 3.13 and 3.12, test file unchanged since the red run, DeliveredDefinitionTest 5 of 5; 152 of 153 mutants detected, the other leaves the joined condition text unsorted and is detected in 7 of 12 runs with different hash seeds; validator, lint and the deferred suites not run
+         verification: 12000 random records with two different lists and loads as restrictions, 244 of them refused for sites without a finding, the others equal to an independent decision in both checks and accepted by validate_coverage; the generator of the third check gives 0 of 6000 refused own results
+         verification: from the second repair to this one a check changes from gaps to complete only where the false conflict of a load was the cause, and from complete to gaps only with interface_unnamed
+         verification: 30000 random records and 30000 pairs without interfaces and changes against the module at the base commit — the kinds of difference are the same as after the second repair
+         decision: a role without a load that a party lists must read it if any recorded condition is true, has the result unknown if none is true and any is unknown, and is free only if all are false; its row shows the joined conditions as text, which no evaluator reads
+         architecture: corrected delta returned, not applied
+  notes: context-packet: validator none — unavailable (fourth check)
+  notes: fourth check: verdict DONE, all 7 criteria met, no critical or important finding; the two findings of the third check are closed
+         verification: 323 of 323 pass on Python 3.13 (8.7 s) and 3.12, DeliveredDefinitionTest 5 of 5; validator, lint and the deferred suites not run
+         verification: 7500 random records with two different lists, loads as restrictions and both routes against an independent decision for both checks (4 refused as input) — equal in every case, and validate_coverage accepts every own result; 800 permuted records give identical results
+         verification: 36 kinds of change with a finding, publication and promise in every value — the full record is complete, and 954 single removals of an item, evidence, receipt, restriction or interface record are gaps; waivers complete except for a publication that may be required
+         verification: 1500 random records without interfaces and changes equal the module at the base commit apart from the new fields of excluded rows, the digest and the gap interface_unknown for an obligation that names an unrecorded interface
+         verification: 5600 malformed inputs and finished records raise only ValueError; 55 of 56 mutants detected, the other leaves the joined condition text unsorted and its detection depends on the hash seed
+         verification: no frozen test removed or weakened; the last repair changed no test after its red commit
+         Do Later: guidance for T-05 on specific restriction IDs, on loads that a party lists and on authorized contract files
+         Optional: one deterministic test for the order of joined conditions
+  notes: verification: review T-04 check none — unavailable
+  branch: feat/obligation-change-expansion
+  base_branch: feat/obligation-acceptance-evidence
+  base_commit: 8b0ac8325ac3d35e7420afeee30aa7a7f871a87b
+  commits: 4e1ba54d7b6007a8eaea3d697711be2a155e17a5 test: expand obligations from the actual changes, d204e55854086128b632e9ca4c805eabf715b03b feat: expand obligations from the actual changes, 727862beff0ca2707e8537c4b04c3cedc80ecc97 test: refuse vaguer descriptions of a change, e17ddfa7fae3fb09c1c3d5969caf787e7492abb0 fix: keep gaps visible when a change is described vaguely, 0993e3427179c4ec2a077f63b1b5e17fcc512d14 test: compare every statement about a change with the others, f730f910b076ff51729eb60013c8cb452693fbb3 fix: hold a change to the obligations and interfaces of its record, 162deb8a26949d2bcabb707f300fb291d55c0ca8 test: judge the lists of the author and the reviewer together, 582e98fcf24c9c6a629d2bbef3a93bc8851a0155 fix: judge united obligations and loads that a party lists
+  pr: none
 
 T-05 | Coverage command and guidance | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
@@ -311,6 +415,11 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 - T-02.validator.2 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-03.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-03.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-04.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-04.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-04.validator.2 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-04.validator.3 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-04.validator.4 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 487f3cd1d8d4472f8bfae8f1fbcae793
@@ -347,3 +456,25 @@ grant: T-03.implementer.1 execution_id 8372372ffad34fe0a05439365a6eb23a
 - Add tests for two validator rules whose loss no test detects: a pass names its evidence, and a current reading names its receipt. Accepted for T-04.
 - Tighten validate_coverage for records with a recomputed digest: judged rows need a scope row, and passed evidence needs a known delivered revision. Accepted for T-04.
 - Decide whether two revisions of one record, or exclusions for different reasons, may count as equal arms. Two revisions of one record are not two arms, accepted for T-04. Different reasons of an exclusion stay allowed.
+grant: T-04.implementer.1 execution_id c46d151999b143c3bb8dc1fdbbfdbf77
+
+## Improvement Proposals (T-04)
+### Do Now
+- Settled by the second repair: a test in which one change names an interface and another does not detects a row that lists every change.
+- Settled by the third repair: tests in which the two lists of a record make different statements about one obligation.
+### Do Later
+- State in the guidance that a role without a scope is not expanded, so a record without the implementer and its obligations can be complete although nobody of that role read the contracts. For T-05.
+- State in the guidance that one obligation may close several surfaces or sites of one route, that a surface planned for a later phase leaves its route pending while the decision is complete, and that a waiver can exclude any surface except a required publication. For T-05.
+- Resolve one file named through two bases before the comparison of a change with contract files, together with the revocation of such a file. For T-05.
+- Validate each own result in the command before it is printed, so that a result that contradicts itself is never shown as complete. For T-05.
+- State in the guidance that a party needs a specific ID for each restriction. A general ID such as run-tests, which an obligation for a surface also uses, makes every such change name the interface and read its contracts. For T-05.
+- State in the guidance that a load which a party lists but no workflow of the record declares stays obligation_unlisted until a list names it, and that the joined condition of such a load is text for display, not an expression for an evaluator. For T-05.
+- State in the guidance that every role from the implementation on needs the contract files of the changed interfaces in its authorized paths. For T-05.
+### Optional
+- Add a test that compares the joined condition of at least three loads with its sorted text, because the loss of the sorting is now detected only with some hash seeds.
+- Settled as a limit in the module text: a change of the file that owns a listed restriction need not name the interface of that restriction.
+- Settled as a limit in the module text: a repair phase needs no change after a finding.
+- Settled by the third repair: a party that lists an obligation for a surface of a change which does not name the interface gives the gap interface_unnamed.
+- Settled by the third repair: the text of validate_coverage names the gaps of a conflicting obligation that it cannot notice.
+- Refuse other spellings of the reserved finding value unknown, such as Unknown, which now count as a known finding.
+- State that finished records with excluded rows from before this leaf are refused, because the rows now need surfaces while the schema version stays 1.
