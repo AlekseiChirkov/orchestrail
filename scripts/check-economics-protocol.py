@@ -400,6 +400,18 @@ class PlanTest(ProtocolCase):
             with self.subTest(wrong):
                 self.assertRefused(replaced(plan, ("economics", "adverse"), wrong))
 
+    def test_margin_that_allows_every_harm_is_refused(self) -> None:
+        for number in (0, 1):
+            for margin in ("1", "1.01", "2"):
+                with self.subTest(number, margin=margin):
+                    self.assertRefused(replaced(make_plan(), ("safeguards", number, "margin"),
+                                                margin))
+        for margin in ("0", "0.99"):
+            with self.subTest(margin):
+                plan = replaced(make_plan(), ("safeguards", 0, "margin"), margin)
+
+                self.assertIs(protocol.validate_plan(plan), plan)
+
     def test_plan_without_safeguards_is_refused(self) -> None:
         self.assertRefused(replaced(make_plan(), ("safeguards",), []))
 
