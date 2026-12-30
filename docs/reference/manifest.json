@@ -712,7 +712,7 @@
     {
       "hash_scope": "extract",
       "path": "workflows/retro.md",
-      "sha256": "088201de7a391660201123bc6e341b748d971acea2be0f9db93fc89fa2ea79b2"
+      "sha256": "44379c58fcf05446f09bafaa31fb8a766221cd0e56fdd130de006afa7a5811f7"
     },
     {
       "hash_scope": "extract",
@@ -831,7 +831,7 @@
     },
     {
       "path": "docs/reference/commands.md",
-      "sha256": "88d0705df302cdc3d9aee32be3660c2f27bc34eb4919c59568a2c7c8166d9d16"
+      "sha256": "3a8fa4b023dea091682ed8117f6f3596d78ea6e668e684e2e3bd0fa4675464d7"
     },
     {
       "path": "docs/reference/rules.md",

@@ -25,11 +25,12 @@ loads:
 ---
 Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
-Invocation: `/retro [--since <YYYY-MM-DD>] [--pipeline <name>] [--project <path>] [--limit <N>]`
+Invocation: `/retro [--since <YYYY-MM-DD>] [--pipeline <name>] [--project <path>] [--limit <N>] | /retro --delivery <binding> --project <root> --authority <file> --authority-key <key> --store <store> --reports <directory>`
 Examples:
 - `/retro` — everything in the store
 - `/retro --since 2026-08-01 --pipeline spec-run` — one pipeline, one month
 - `/retro --project ~/projects/acme-platform` — one repository
+- `/retro --delivery …` — cost and acceptance of one closed delivery, under signed authority
 
 Use `contract-phases → ## Capabilities` for the declared mechanisms and their fallback paths.
 
@@ -41,14 +42,16 @@ findings. Read-only analysis excludes historical repair, active-run metadata and
 
 ## Guard
 
-1. Resolve the store: `$ORCHESTRAIL_LOG_ROOT`, else the script-relative store reported by `bash <workflow-source>/scripts/log-step.sh path`. If absent →
+1. With `--delivery` → follow only `## Delivery report`. Neither resolve nor list a store
+   yourself: the route there checks the arguments, the binding and the authority first.
+2. Resolve the store: `$ORCHESTRAIL_LOG_ROOT`, else the script-relative store reported by `bash <workflow-source>/scripts/log-step.sh path`. If absent →
    **stop**: "No run log at `<path>`. Pipelines write it via `scripts/log-step.sh`; nothing has been
    recorded yet."
-2. Require access to list the runs directory. If unavailable, report the corpus as not
+3. Require access to list the runs directory. If unavailable, report the corpus as not
    measurable rather than empty. Validate filters in Step 1 before analysis.
-3. Use the filtered loader count, not a separate unfiltered scan. Fewer than **5** selected
+4. Use the filtered loader count, not a separate unfiltered scan. Fewer than **5** selected
    runs → label every finding `weak evidence` and show the actual denominator.
-4. Preserve an existing report at the chosen output path; use a timestamp suffix unless
+5. Preserve an existing report at the chosen output path; use a timestamp suffix unless
    updating that report was explicitly requested.
 
 ---
@@ -87,7 +90,16 @@ if [[ -n $SINCE ]] && { [[ ! $SINCE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
   ! jq -en --arg since "$SINCE" '($since|strptime("%Y-%m-%d")|mktime|strftime("%Y-%m-%d")) == $since' >/dev/null 2>&1; }; then
   printf '%s\n' 'Invalid --since: use a valid YYYY-MM-DD' >&2; exit 1
 fi
-scratch=$(mktemp -d)
+if [[ -n ${SELECTION:-} ]]; then  # Only the delivery route sets the saved answer of its check.
+  if [[ -n $SINCE$PIPELINE$LIMIT ]]; then
+    printf '%s\n' 'Invalid selection: filters cannot be combined with a delivery' >&2; exit 2
+  fi
+  STORE=$(jq -ers 'select(length == 1) | .[0]
+    | select(.status == "authorized" and (.runs|type) == "array") | .store.path
+  ' < "$SELECTION" 2>/dev/null) || {
+    printf '%s\n' 'Invalid selection: no authorized answer of the check' >&2; exit 2; }
+fi
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/retro.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 snapshot() {
   local file
@@ -115,15 +127,19 @@ if ! jq -s 'if (map(select(.kind == "summary"))|length) == 1
   printf '%s\n' '[{"kind":"summary","status":"unavailable","files":0,"lines":0,"invalid_lines":0,"violations":0}]' > "$scratch/diagnostics"
 fi
 jq -n --slurpfile before "$scratch/before" --slurpfile after "$scratch/after" \
-  --slurpfile lint "$scratch/diagnostics" --arg since "$SINCE" --arg pipeline "$PIPELINE" \
+  --slurpfile lint "$scratch/diagnostics" --slurpfile selection "${SELECTION:-/dev/null}" \
+  --arg since "$SINCE" --arg pipeline "$PIPELINE" \
   --arg project "$PROJECT" --arg limit "$LIMIT" --argjson lint_exit "$lint_exit" '
   $before[0] as $all | $lint[0] as $diagnostics | $diagnostics[-1] as $summary
+  | $selection[0].runs as $pairs
   | ($diagnostics | map(select(.kind == "violation"))) as $global_bad
   | ($all | map(. as $run
       | ([.rows[].record | objects | select(.event == "run-start")][0] // {}) as $start
       | select(($since == "" or (($start.ts|type) == "string" and $start.ts[0:10] >= $since))
            and ($pipeline == "" or $start.pipeline == $pipeline)
-           and ($project == "" or $start.project == $project)))
+           and ($project == "" or $start.project == $project)
+           and ($pairs == null
+             or any($pairs[]; .project == $start.project and .run_id == $start.run_id))))
       | sort_by(.file) | reverse
       | if $limit == "" then . else .[:($limit|tonumber)] end) as $selected
   | ($selected | map(.file)) as $files
@@ -181,6 +197,9 @@ jq -n --slurpfile before "$scratch/before" --slurpfile after "$scratch/after" \
            or ($project != "" and ($start.project|type) != "string"))]|length),
      limitations:(if $verified then [] else
        ["Lint coverage is incomplete or the store changed: examined selected lines are not measurable; known invalid counts are lower bounds; no unverified records enter metrics"] end)}
+  + if $pairs == null then {} else {delivery_runs:[$selected[] | .file as $file
+      | ([.rows[].record | objects | select(.event == "run-start")][0])
+      | {file:$file, project, run_id}]} end
 '
 ```
 
@@ -499,6 +518,58 @@ Then report to the user: the corpus including lint coverage and exclusions, the 
 findings (or fewer when supported), and the report path.
 
 Then **stop** without applying recommendations.
+
+---
+
+## Delivery report
+
+Only for `--delivery`. Steps 1–4 do not apply.
+
+Set `DELIVERY`, `PROJECT`, `AUTHORITY`, `AUTHORITY_KEY`, `STORE` and `REPORTS` from the
+invocation, and `SINCE`, `PIPELINE` and `LIMIT` to the given filters or to empty strings, so
+that the check rejects a filter. Set `HELPER` as in Step 1. Save the loader block of Step 1
+unchanged to a private temporary file and set `LOADER` to its path. Then run:
+
+```bash
+# Guarded delivery route.
+set -euo pipefail
+command="$(dirname -- "$HELPER")/retro_delivery_report.py"
+inputs=(--delivery="$DELIVERY" --project="$PROJECT" --authority="$AUTHORITY"
+        --authority-key="$AUTHORITY_KEY" --store="$STORE")
+[[ -z $SINCE ]] || inputs+=(--since="$SINCE")
+[[ -z $PIPELINE ]] || inputs+=(--pipeline="$PIPELINE")
+[[ -z $LIMIT ]] || inputs+=(--limit="$LIMIT")
+selection=$(python3 -I -- "$command" check "${inputs[@]}")
+extract=$(mktemp -d "${TMPDIR:-/tmp}/delivery.XXXXXX")
+trap 'rm -rf -- "$extract"' EXIT
+place=$(cd -- "$extract" && pwd -P)
+while [[ -n $place ]]; do
+  if [[ -e "$place/.git" || "$place" -ef "$STORE" || "$place" -ef "${ORCHESTRAIL_LOG_ROOT:-}" ]]; then
+    printf '%s\n' 'Set TMPDIR to a directory outside every store and repository' >&2; exit 2
+  fi
+  place=${place%/*}
+done
+printf '%s\n' "$selection" > "$extract/selection"
+SELECTION="$extract/selection" STORE="$STORE" HELPER="$HELPER" TMPDIR="$extract" \
+  SINCE='' PIPELINE='' PROJECT='' LIMIT='' bash -- "$LOADER" > "$extract/dataset"
+python3 -I -- "$command" publish "${inputs[@]}" --reports="$REPORTS" < "$extract/dataset"
+```
+
+The route ends at the first command that fails. Never continue by hand, and never read a run
+to explain a refusal. `docs/USAGE-TELEMETRY.md → ## Delivery reports` explains the inputs,
+exit codes, corrections, limits and rollback.
+
+- Exit 2 → **stop**: "Delivery report rejected: `<reason>`." The owner corrects the input or
+  signs a new authority.
+- Any other nonzero exit → the outcome is unknown and a report may already be saved. Repeat
+  the same route once with the same inputs. `existing` means that the report was saved
+  before. A second failure → **stop** and report the reason.
+- Exit 0 → read the saved report that the answer names. Report its status, gaps, known cost,
+  accepted results and withheld prices with their reasons. If `runs.selected_count` is below
+  **5**, label every finding `weak evidence`.
+
+Claim a saving only by comparing reports that are both `comparable`. Delete the loader file,
+then **stop**.
 
 ---
 

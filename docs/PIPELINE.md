@@ -243,7 +243,9 @@ Role packets add the Task Contract and an Execution View captured at dispatch.
 Workers verify the required parts and read canonical sources when more context is needed.
 See the [context helper reference](USAGE.md#context-packs-and-role-packets) for commands,
 receipts, fallback and worktree handling. `/retro` is the only run-log reader and
-recommends workflow changes without applying them.
+recommends workflow changes without applying them. Its optional `--delivery` mode
+reports the cost and acceptance of one closed delivery under signed authority. See
+[delivery reports](USAGE-TELEMETRY.md#delivery-reports).
 
 ## Full Cycle Example
 

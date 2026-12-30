@@ -868,7 +868,7 @@ and legacy steps remain approximate without invented intervals; explicit notes m
 exactly `approximate` or the case-sensitive prefix `approximate; `. Retrospectives
 label source approximation, invalid observations, gaps and partial or unavailable
 lint/graph coverage. See [script usage](../scripts/README.md#exact-run-timing) and
-[the retrospective workflow](../workflows/retro.md) for output and denominator details.
+[the retrospective workflow](../workflows/retro.md) for output and denominator details, and [delivery reports](USAGE-TELEMETRY.md#delivery-reports) for one closed delivery.
 
 ---
 

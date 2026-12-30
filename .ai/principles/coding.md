@@ -112,6 +112,7 @@ Every document that is *about* the project rather than *part of* the pipeline go
 | Analysis, comparison, research, review of the system | `docs/analysis/` | `YYYY-MM-DD-<slug>.md` (`.ru.md` suffix for a Russian original) |
 | Audit prompts, audit reports, audit fix specs | `docs/audits/` | prompts by name (`AUDIT-PROMPT.md`); reports and fix specs `YYYY-MM-DD-<slug>.md` |
 | Retro reports produced by `/retro` | `logs/` (untracked, per `contract-run-log`) — copy a report to `docs/retros/YYYY-MM-DD-retro.md` only when it drives a spec |
+| Delivery reports published by `/retro --delivery` | a private directory outside the log store and outside the repository | names set by the command; linked revisions that are never edited, moved or deleted |
 | Operating manuals, quickstarts, harness matrices, guides | `docs/` root | descriptive upper-case names (`USAGE.md`, `SPEC-RUN-QUICKSTART.md`) |
 | Worked examples of finished tasks | `docs/examples/<slug>/` | — |
 
