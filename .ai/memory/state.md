@@ -2,23 +2,23 @@
 
 ## Active Tasks
 
-No task directory in `tasks/todo/` at the 2026-12-29 review of `b8876d78`.
+Reviewed on 2026-12-30 after the integration of specification 050. Check
+`tasks/todo/` for tasks that started later.
 [044](../tasks/completed/task-044-parallel-spec-worktrees/state.md) is archived
 with Execution complete and Validation in progress. Formal Validation,
 Finalization and rollout remain open. Preserve its [manifest](../context/2026-12-28-archive-manifest.json).
 Check live worktrees before starting work. A branch name does not establish delivery.
 
-**Build blocker.** The [validator baseline](progress.md#validator-baseline)
-records a frozen resource mismatch following the CodeGraph regression test.
-Reconcile it under the inventory review procedure and rerun the validator
-before deployment. Private-pattern checks require local configuration.
+**Validator baseline.** The earlier [resource mismatch](progress.md#validator-baseline)
+is reconciled and the contract validator passed on macOS on 2026-12-30.
+Deployment still needs a fresh validation and separate approval.
+Private-pattern checks require local configuration.
 
-**Next work.** [050–063](../specs/README.md#continuous-improvement) are designs
-starting with 050. Before Discovery reconcile the 050 worktree at
-`0c2ae4b7` (30 commits behind `b8876d78` at review) with the
-[current draft](../specs/050-delivery-cost-report.md). ADR-0070 is provisional. [064](../specs/064-testing-methodology.md)
-is a separate candidate with distribution and pilot decisions outstanding.
-No implementation acceptance was found for these designs. Follow
+**Next work.** Specification 050 of [050–063](../specs/README.md#continuous-improvement)
+is implemented, validated and integrated. The others are designs without
+implementation acceptance at this review, starting with 051. ADR-0070 is provisional.
+[064](../specs/064-testing-methodology.md) is a separate candidate with
+distribution and pilot decisions outstanding. Follow
 [prerequisites and operating limits](../roadmap.md) before selecting work.
 
 ## Deferred
