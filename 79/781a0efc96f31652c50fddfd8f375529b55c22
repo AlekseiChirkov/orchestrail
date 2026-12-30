@@ -1,0 +1,21 @@
+scripts/check-recovery-provider.py
+  s_63be9490b4856b::t_57302cd5e20a00 1-1963
+scripts/recovery_provider_fixture.py
+  s_63be9490b4856b::t_6d0077d709f85f 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79781a0efc96f31652c50fddfd8f375529b55c22",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
