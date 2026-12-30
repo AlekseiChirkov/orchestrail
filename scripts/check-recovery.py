@@ -978,6 +978,20 @@ class CollectionTests(CommandCase):
                 self.assertTrue(holds)
                 self.assertIsNone(holds[0]["role"])
 
+    @unittest.skipIf(os.geteuid() == 0, "permissions do not bind this user")
+    def test_closed_directory_deep_in_the_task_is_never_an_empty_one(self) -> None:
+        for name in ("repairs/bookkeeping/T-01", "verification/reviews/T-01", "T-01-alpha"):
+            with self.subTest(directory=name):
+                directory = self.task / name
+                directory.mkdir(parents=True)
+                directory.chmod(0)
+                try:
+                    reasons = self.reasons(self.resume())
+                finally:
+                    directory.chmod(0o700)
+                    directory.rmdir()
+                self.assertLessEqual({"checkpoint_refused", "repair_refused"}, set(reasons))
+
     def test_unreadable_state_is_no_task_without_leaves(self) -> None:
         for data in (b"\xff", b""):
             (self.task / "state.md").write_bytes(data)
@@ -1433,6 +1447,32 @@ class DeliveryChoiceTests(DeliveryCase):
                 self.name_specification(*values)
                 self.assert_unusable()
 
+    def test_name_that_leads_through_a_link_is_never_a_task_without_delivery(self) -> None:
+        specs = self.work / ".ai/specs"
+        links = {specs / "link.md": Path(self.spec).name, self.work / "specs": ".ai/specs",
+                 specs / "dead.md": "nothing.md"}
+        for link, target in links.items():
+            link.symlink_to(target)
+            self.addCleanup(link.unlink)
+        above = self.runtime / "above"
+        above.symlink_to(self.work.parent)
+        through = above / self.work.name
+        for value in (".ai/specs/link.md", f"specs/{Path(self.spec).name}", ".ai/specs/dead.md",
+                      "specs/../../" + f"{self.work.name}/{self.spec}", str(self.work / ".ai/specs/link.md"),
+                      str(through / ".ai/specs/link.md")):
+            with self.subTest(path=value):
+                self.name_specification(value)
+                self.assert_unusable()
+
+    def test_link_above_the_repository_and_another_letter_case_keep_the_delivery(self) -> None:
+        above = self.runtime / "above"
+        above.symlink_to(self.work.parent)
+        self.name_specification(str(above / self.work.name / self.spec))
+        self.assert_shown()
+        if (self.work / self.spec.upper()).exists():
+            self.name_specification(self.spec.upper())
+            self.assert_shown()
+
     def test_other_specification_has_no_delivery(self) -> None:
         other = write(self.work / ".ai/specs/unrelated-change.md", "# Another change\n")
         self.addCleanup(other.unlink)
@@ -1698,6 +1738,8 @@ class InstructionTests(unittest.TestCase):
         first = self.cases()["No earlier action"]
         self.assertTrue(first.startswith("nothing saved or known names an earlier action on this target"))
         self.assert_statement(first, "unavailable helper alone", "no reason to stop")
+        self.assert_statement(first, "Another kind of action after an applied one", "merge after a retarget",
+                              "is a first action")
 
     def test_repetition_needs_proof_and_a_current_grant(self) -> None:
         self.assertTrue(self.cases()["Not applied"].startswith("authoritative evidence proves"))
@@ -1800,7 +1842,7 @@ class GuideTests(CommandCase):
                       "`policy` and one `requirements` path the inputs count as unknown and nothing is reused",
                       "shows `checkpoint_absent` or `delivery_missing`", "settles workers only",
                       "Only `pin` creates the pin", "Repeat `settle` with the same evidence",
-                      "`pin` returns 3 with `not-saved`"):
+                      "`pin` returns 3 with `not-saved`", "leads through a link inside the repository"):
             self.assertIn(words, text)
 
     def test_guide_is_linked_and_its_links_exist(self) -> None:
