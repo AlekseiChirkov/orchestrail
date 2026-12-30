@@ -13,11 +13,17 @@ A proof does not show:
 - that a recorded commit, tree, branch or changed file exists in Git, that one commit contains
   another, or that the recorded knowledge index had the content of its commit;
 - that the target branch was where a receipt observed it before or after a merge;
-- that the state file has the exact bytes of the finish, because only its normalized text is bound;
+- in standalone mode, that the state file has the exact bytes of the finish, because only its normalized
+  text is bound. In managed mode the receipt holds the exact digest, and only line endings can differ;
 - that the answer repeats every other field of its journal: the proof takes them from the journal;
-- that a value is genuine which only one place records, such as the readiness report, the
-  admitted paths, the time of a merge or an additional field;
+- that a value is genuine which only one place records, such as the admitted paths, the time of a
+  merge, the earlier tips of a plan or an additional field;
+- that the testing policy was met: the `testing_*` fields and each `candidate_digest` are not compared;
 - that the reviewer of a rebuilt closure recorded none of its changes.
+
+Two genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
+far behind the local one that its merge seems older than its review. A delivery whose draft was revised
+without a recorded write is, because only the first version of the controller accepted that.
 """
 from __future__ import annotations
 
@@ -51,6 +57,7 @@ Json = dict[str, Any]
 Reader = Callable[[str], bytes]
 
 NESTING_LIMIT = 64
+PAST = "2000-01-01T00:00:00Z"  # earlier than every review, so that `check_review` does not depend on the clock
 SHA256 = re.compile(r"[0-9a-f]{64}")
 MODES = ("standalone", "managed")
 DECISIONS = ("defect", "reopened")
@@ -444,8 +451,12 @@ def _has_active_marker(text: str) -> bool:
     return marker is not None and lines[marker].strip() == "- finalization: complete"
 
 
-def _bound_state(read_bytes: Reader, path: str | None, journal: Journal) -> Evidence:
-    """Bind the state file of any checkout to the bytes that the journal recorded for the task."""
+def _bound_state(read_bytes: Reader, path: str | None, journal: Journal, final: Any) -> Evidence:
+    """Bind the state file of any checkout to the bytes that the journal recorded for the task.
+
+    A delivery also recorded the digest of the finished file as `final`. Only a checkout that translates
+    line endings gives other bytes.
+    """
     _need(path is None or path.endswith(f"/{journal.task_path}/state.md"), Reason.IDENTITY_MISMATCH)
     state = _read(read_bytes, "state", path, Reason.STATE_MISSING)
     try:
@@ -455,6 +466,7 @@ def _bound_state(read_bytes: Reader, path: str | None, journal: Journal) -> Evid
         raise Unresolved(Reason.STATE_CHANGED) from error
     _need(_has_active_marker(text), Reason.MARKER_INCOMPLETE)
     _need(digest(normalized_state(text)) == journal.document["original_state_sha256"], Reason.STATE_CHANGED)
+    _need(final is None or final in (state.digest, digest(text.encode())), Reason.STATE_CHANGED)
     return state
 
 
@@ -513,6 +525,39 @@ def _is_ready(pull: Pull) -> bool:
     return type(pull.number) is int and pull.number > 0 and _is_text(pull.branch) and _is_oid(pull.head)
 
 
+def _pull_fields(receipt: Json) -> Json:
+    return {field.name: receipt[field.name] for field in fields(Pull)}
+
+
+def _readiness_values(development: Json, binding: Binding, stack: tuple[Entry, ...]) -> Iterator[tuple[Any, Json]]:
+    """Name what the accepted readiness repeats from the stack."""
+    readiness = development["readiness"]
+    yield readiness, {"command": "pre-review", "status": "ready", "resolution": {
+        "task_path": development["task"], "spec_path": str(binding.root / binding.spec)}}
+    repository, = readiness["repositories"]
+    yield repository, {"path": str(binding.root), "base_branch": binding.base}
+    entries = {entry.pull.number: entry for entry in stack}
+    numbers = []
+    for candidate in repository["candidates"]:
+        prefix, _, number = candidate["pr"].rpartition("/")
+        entry = entries[int(number)]
+        numbers.append(entry.pull.number)
+        yield {"url": f"{prefix}/{number}".casefold()}, {
+            "url": f"https://github.com/{binding.origin}/pull/{entry.pull.number}".casefold()}
+        yield candidate, {"branch": entry.pull.branch, "original_tip": entry.pull.head, "base_commit": entry.point}
+        yield candidate["pr_receipt"], {"state": "OPEN", "base_ref": entry.pull.base, "head_sha": entry.pull.head}
+    # Several parts of a task can name one pull request.
+    yield {"order": list(dict.fromkeys(numbers))}, {"order": list(entries)}
+
+
+def _operation_values(record: Json, stage: str, known: dict[int, Json], base: str) -> Iterator[tuple[Any, Json]]:
+    """Name what the requests that the provider refused repeat from their pull requests."""
+    for row in record.get("recovered_errors", []):
+        operation = row.get("operation")
+        if operation is not None and (operation["stage"] == "closure") is (stage == "closure"):
+            yield operation, {"stage": stage, **known[operation["number"]], "target": base}
+
+
 def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...]) -> Iterator[tuple[Any, Json]]:
     """Name every repeated value up to the finalization: a document and what it must repeat."""
     binding, begun = delivery.binding, cast(RetainedLease, delivery.lease).begun
@@ -523,11 +568,15 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
     yield draft["intent"], begun["draft"]
     yield review, {"spec": binding.spec, "original_digest": binding.original_digest,
                    "verdict": "READY FOR DEVELOPMENT"}
+    # Without a revision the draft keeps its original bytes.
+    write = draft["intent"].get("write", {"after": binding.original_digest})
+    yield write, {"after": review["reviewed_digest"]}
     yield development["intent"], {"spec": binding.spec, "base": binding.base,
                                   "reviewed_digest": review["reviewed_digest"],
                                   "draft_receipt": review["review_evidence"]}
     yield record, {"starting_tip": stack[0].point,
                    "spec_current": os.path.relpath(final["evidence"]["resolution"]["spec_path"], binding.root)}
+    yield from _readiness_values(development["evidence"], binding, stack)
     parent, earlier = binding.base, []
     for entry, row in zip(stack, merges, strict=True):
         pull, merge = entry.pull, row["evidence"]
@@ -538,12 +587,64 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
                               "destination": binding.base}
         yield merge, {**same, "base": binding.base, "state": "merged", "draft": False,
                       "accepted_target": merge["merge_commit"]}
+        yield merge, {"retarget": row["intent"].get("retarget")}
+        if "merged" in row["intent"]:
+            yield row["intent"]["merged"], _pull_fields(merge)
         # Only a merge outside the delivery needs no receipt for its new base.
         if merge["retarget"] is not None or pull.base != binding.base and merge.get("external") is not True:
             yield merge["retarget"], {**same, "base": binding.base, "state": "open", "draft": False}
         parent = pull.branch
         earlier.append((pull.number, pull.head))
     yield final["intent"], begun["finalization"]
+    rows = {row["intent"]["number"]: row["intent"] for row in merges}
+    for plan in record.get("superseded_plans", []):
+        if "publication" not in plan:
+            # Only the tip and its tree change with a new plan. A retarget can follow the plan.
+            fixed = {name for name in plan if name not in ("target_tip", "expected_tree")}
+            yield plan, {name: rows[plan["number"]][name] for name in fixed | {"head", "original_base", "destination"}}
+    yield from _operation_values(record, "integration", {
+        entry.pull.number: {"repository": entry.pull.repository, "branch": entry.pull.branch,
+                            "head": entry.pull.head, "original_base": entry.pull.base}
+        for entry in stack}, binding.base)
+
+
+def _plan_values(plan: Json, target: Json) -> Iterator[tuple[Any, Json]]:
+    """Name what one closure plan repeats within itself."""
+    publication = plan["publication"]
+    yield publication, target
+    if "merge" in plan:
+        yield plan["merge"], {"head": plan["head"]}
+        if plan["merge"]["tip"] == publication["parent"]:
+            yield plan["merge"], {"tree": publication["tree"]}
+
+
+def _attempt_values(record: Json, intent: Json, target: Json) -> Iterator[tuple[Any, Json]]:
+    """Name what the attempts, the earlier plans and the refused requests repeat of the closures."""
+    publication, base = intent["publication"], target["base"]
+    names = ("branch", "parent", "tree")
+    last = {"state": "published", **intent["merge"], **{name: publication[name] for name in names}}
+    del last["tip"]
+    # The record of an earlier controller lists no attempts.
+    attempts = record.get("closure_attempts", [last])
+    *earlier, current = attempts
+    yield current, last
+    yield from ((attempt, {"state": "superseded"}) for attempt in earlier)
+    if earlier:
+        yield intent, {"tip": publication["parent"]}
+    branches = {attempt["branch"]: attempt for attempt in attempts}
+    for plan in record.get("superseded_plans", []):
+        if "publication" not in plan:
+            continue
+        attempt = branches[plan["publication"]["branch"]]
+        yield from _plan_values(plan, target)
+        yield plan["publication"], {name: attempt[name] for name in names}
+        yield attempt, {name: plan[name] for name in ("head",) if name in plan}
+        yield attempt, {name: plan["merge"][name] for name in ("number",) if "merge" in plan}
+        if attempt is current:
+            yield plan, {"tip": intent["tip"], "delta": intent["delta"]}
+    yield from _operation_values(record, "closure", {
+        attempt["number"]: {"repository": target["repository"], "branch": attempt["branch"],
+                            "head": attempt["head"], "original_base": base} for attempt in attempts}, base)
 
 
 def _closure_values(record: Json, delivery: Checkpoints) -> Iterator[tuple[Any, Json]]:
@@ -553,17 +654,12 @@ def _closure_values(record: Json, delivery: Checkpoints) -> Iterator[tuple[Any, 
         yield intent, {"tip": closure["tip"], "delta": []}
         return
     target = {"repository": delivery.binding.origin, "base": delivery.binding.base}
-    publication = intent["publication"]
     yield closure, {**target, "outcome": "published", "state": "merged", "draft": False}
-    yield publication, target
     yield intent["merge"], {"number": closure["number"], "head": closure["head"]}
-    if "closure_attempts" in record:
-        # The record of an earlier controller lists no attempts.
-        *earlier, last = record["closure_attempts"]
-        yield from ((attempt, {"state": "superseded"}) for attempt in earlier)
-        yield last, {
-            "state": "published", "number": closure["number"], "head": closure["head"],
-            **{name: publication[name] for name in ("branch", "parent", "tree")}}
+    if "merged" in intent:
+        yield intent["merged"], _pull_fields(closure)
+    yield from _plan_values(intent, target)
+    yield from _attempt_values(record, intent, target)
 
 
 def _has_whole_receipts(record: Json, delivery: Checkpoints) -> bool:
@@ -575,8 +671,10 @@ def _has_whole_receipts(record: Json, delivery: Checkpoints) -> bool:
     stack = delivery.frozen_stack()
     return (all(_agrees(document, expected) for document, expected in _receipt_values(record, delivery, stack))
             and _is_text(record["receipts"][0]["evidence"]["reviewed_digest"])
-            and all(_is_ready(entry.pull) for entry in stack)
+            and bool(record["receipts"][0]["evidence"]["review_evidence"].strip())
+            and all(_is_ready(entry.pull) and _is_oid(entry.point) and entry.changes for entry in stack)
             and len({entry.pull.number for entry in stack}) == len(stack)
+            and len({delivery.binding.base, *(entry.pull.branch for entry in stack)}) == len(stack) + 1
             and all(map(_is_merge, _stage_evidence(record, "integration"))))
 
 
@@ -587,15 +685,33 @@ def _is_confirmed(record: Json, delivery: Checkpoints) -> bool:
         return False
     if closure["outcome"] == "verified-no-op":
         return _is_oid(closure["tip"])
-    pull = Pull(**{field.name: closure[field.name] for field in fields(Pull)})
+    pull = Pull(**_pull_fields(closure))
     delivery.check_closure_pull(intent, pull)
+    return (bool(intent["delta"]) and _is_ready(pull) and _is_merge(closure)
+            and _are_distinct(record, delivery) and _is_reviewed(record, delivery))
+
+
+def _are_distinct(record: Json, delivery: Checkpoints) -> bool:
+    """Tell whether no closure attempt reuses a branch or a pull request of the delivery."""
+    pulls = [entry.pull for entry in delivery.frozen_stack()]
+    # The last attempt repeats the closure. An earlier controller recorded only this one.
+    rows = [*record.get("closure_attempts", [])[:-1], record["receipts"][-1]["evidence"]]
+    branches = [delivery.binding.base, *(pull.branch for pull in pulls), *(row["branch"] for row in rows)]
+    numbers = [*(pull.number for pull in pulls), *(row["number"] for row in rows if row["number"] is not None)]
+    return len(set(branches)) == len(branches) and len(set(numbers)) == len(numbers)
+
+
+def _is_reviewed(record: Json, delivery: Checkpoints) -> bool:
+    """Tell whether a rebuilt closure has the review that the delivery required before its commit."""
     attempts = record.get("closure_attempts", [])
     if delivery.needs_review(attempts):
         return False
     if len(attempts) > 1:
-        # Only Git names the authors of the changes, so their own review is not recognized here.
-        check_review(attempts[-1]["review"], attempts[-1]["tree"], set())
-    return bool(intent["delta"]) and _is_ready(pull) and _is_merge(closure)
+        review, merged_at = attempts[-1]["review"], record["receipts"][-1]["evidence"]["merged_at"]
+        # The recorded merge bounds the time of the review. Only Git names the authors of the changes.
+        check_review({**review, "observed_at": PAST}, attempts[-1]["tree"], set())
+        return _aware(review["observed_at"]) <= _aware(merged_at)
+    return True
 
 
 def _holds(check: Callable[[], bool]) -> bool:
@@ -695,7 +811,8 @@ def _prove(candidate: Json, read_bytes: Reader) -> Json:
     if finish.record is not None:
         _check_record_identity(finish.record, journal)
         _check_receipt(finish.answer, journal)
-    state = _bound_state(read_bytes, candidate["state"], journal)
+    final = None if finish.record is None else str(finish.answer.get("final_state_sha256"))
+    state = _bound_state(read_bytes, candidate["state"], journal, final)
     corrections = _bound_corrections(candidate["corrections"], journal)
     evidence = [item.reference() for item in (finish.source, source, state, *manifests)]
     return {
