@@ -155,7 +155,7 @@ def shared_status(command: Any, **settings: Any) -> Any:
             or "--task" not in command:
         return START(command, **settings)
     task = Path(command[command.index("--task") + 1])
-    return status_answer(tuple(command), repr(sorted(
+    return status_answer(tuple(command), repr(os.environ.get("XDG_CONFIG_HOME")) + repr(sorted(
         (str(path), path.read_bytes()) for path in task.rglob("*") if path.is_file())))
 
 
@@ -569,10 +569,13 @@ class PinTests(CommandCase):
         self.assertIn("runtime_unknown", self.reasons(self.resume()))
         self.assertFalse(self.pin_file.exists())
         target = write(self.root / "elsewhere.json", json.dumps({"kind": "runtime_pin"}))
+        valid = self.root / "valid.json"
+        self.done(self.call("pin", self.pin_request(self.root / "runtime"), "--pin", valid))
         for name, make in {"damaged": lambda: write(self.pin_file, "{"),
                            "another form": lambda: shutil.copy(target, self.pin_file),
                            "directory": self.pin_file.mkdir,
-                           "link": lambda: self.pin_file.symlink_to(target)}.items():
+                           "link": lambda: self.pin_file.symlink_to(target),
+                           "link to a valid pin": lambda: self.pin_file.symlink_to(valid)}.items():
             with self.subTest(pin=name):
                 make()
                 self.refused(self.check(), 2, "invalid-input")
@@ -581,6 +584,25 @@ class PinTests(CommandCase):
                 shutil.rmtree(self.pin_file) if self.pin_file.is_dir() and not \
                     self.pin_file.is_symlink() else self.pin_file.unlink()
         self.assertEqual((self.launches(), self.operations()), ([], []))
+
+    def test_pin_that_another_call_saved_first_is_kept(self) -> None:
+        other, run = b'{"saved": "by another call"}', recovery_runtime._run
+
+        def measured_beside_another_call(path: str, limit: float) -> str:
+            self.pin_file.write_bytes(other)
+            return run(path, limit)
+
+        with mock.patch.object(recovery_runtime, "_run", measured_beside_another_call):
+            self.refused(self.make(), 3, "busy")
+        self.assertEqual(self.pin_file.read_bytes(), other)
+
+    def test_pin_of_another_helper_is_a_mistake_in_the_call(self) -> None:
+        rows = [row for row in self.pin_request(self.root / "runtime")["components"]
+                if row["component_id"] != "check-helper"]
+        write(self.pin_file, json.dumps(recovery_runtime.create_pin(
+            rows, release="release-1", now=now(), probe=PROBE)))
+        self.refused(self.check(), 2, "helper-not-pinned")
+        self.assertEqual(self.launches(), [])
 
     def test_pin_that_cannot_be_saved_is_reported(self) -> None:
         self.pin_file = self.root / "absent/run.pin.json"
@@ -629,6 +651,12 @@ class CheckTests(CommandCase):
 
         self.assertEqual(self.stopped(self.check(), "launch_limit")["blocker"], "launch_limit")
         self.assertEqual(self.launches(), ["test", "test"])
+
+    def test_result_with_a_blocker_never_gives_exit_zero(self) -> None:
+        """The journal gives no current evidence beside a blocker now, and the command relies on neither."""
+        result = {**self.done(self.check()), "blocker": "launch_limit"}
+        with mock.patch.object(recovery_records, "run_check", return_value=result):
+            self.assertEqual(self.check(), (1, result))
 
     def test_check_above_the_time_limit_stays_open(self) -> None:
         self.act("sleep 30")
@@ -912,6 +940,82 @@ class ResumeTests(CommandCase):
                 make()
                 hold, = (hold for hold in self.resume()["holds"] if hold["source"] == "delivery")
                 self.assertEqual((hold["reason"], hold["role"]), ("delivery_refused", None))
+
+
+class CollectionTests(CommandCase):
+    """What cannot be read, or is written in another way, is never shown as something that never was."""
+
+    def holds(self, *options: Any) -> list[tuple[str, str | None]]:
+        return [(hold["reason"], hold["leaf_id"]) for hold in self.resume(*options)["holds"]]
+
+    def test_place_that_cannot_be_read_is_never_an_absent_one(self) -> None:
+        def file_in_place(path: Path) -> None:
+            write(path, "a file")
+
+        def closed(path: Path) -> None:
+            path.mkdir(parents=True)
+            path.chmod(0)
+
+        def link_to_nothing(path: Path) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(self.root / "nothing")
+
+        places = {"checkpoints": (self.task, "checkpoint_refused"),
+                  "checkpoints/attempts": (self.task, "checkpoint_refused"),
+                  "repairs": (self.task, "repair_refused"),
+                  "orchestrail-delivery": (self.common, "delivery_refused"),
+                  JOURNAL.STORE: (self.common, "journal_missing")}
+        makers = [file_in_place, link_to_nothing] + ([] if os.geteuid() == 0 else [closed])
+        for (name, (folder, reason)), make in itertools.product(places.items(), makers):
+            with self.subTest(place=name, made=make.__name__):
+                self.begin()
+                make(folder / name)
+                try:
+                    holds = [hold for hold in self.resume()["holds"] if hold["reason"] == reason]
+                finally:
+                    if (folder / name).exists():
+                        (folder / name).chmod(0o700)
+                self.assertTrue(holds)
+                self.assertIsNone(holds[0]["role"])
+
+    def test_unreadable_state_is_no_task_without_leaves(self) -> None:
+        for data in (b"\xff", b""):
+            (self.task / "state.md").write_bytes(data)
+            self.assertIn(("repair_missing", None), self.holds())
+
+    def test_leaf_is_found_in_every_form_and_in_the_checkpoints(self) -> None:
+        state = STATE.format(spec=".ai/specs/change.md")
+        for head in ("- T-01 | alpha", "* T-01 | alpha", "  T-01 | alpha", "T-01| alpha", "`T-01` | alpha",
+                     "- [composite] T-01 | alpha"):
+            with self.subTest(head=head):
+                write(self.task / "state.md", state.replace("T-01 | alpha", head))
+                documents, _ = self.supplied_to_the_projection()
+                self.assertEqual([row["leaf_id"] for row in documents["repair"]], ["T-01"])
+        write(self.task / "state.md", state)
+        write(self.task / "checkpoints/attempts/T-02.implementer.1.json", "damaged")
+        documents, _ = self.supplied_to_the_projection()
+        self.assertEqual([row["leaf_id"] for row in documents["repair"]], ["T-01", "T-02"])
+
+    def test_repair_policy_of_the_user_counts_unless_it_is_excluded(self) -> None:
+        write(self.root / "config/orchestrail/repair-policy.json", "damaged")
+        os.environ["XDG_CONFIG_HOME"] = str(self.root / "config")
+        self.assertNotIn(("repair_refused", "T-01"), self.holds("--no-policy"))
+        answer = self.done(self.call("resume", self.resume_request(), *self.places(), "--task",
+                                     self.task, "--harness", "claude"))
+        self.assertIn("repair_refused", self.reasons(answer))
+
+    def test_attempt_that_was_lost_is_counted(self) -> None:
+        for number in (1, 2):
+            name = f"T-01.implementer.{number}"
+            self.done(self.dispatch(name))
+            self.done(self.settle_worker(1, "verified-unapplied", name))
+        first, _ = self.operations()
+        shutil.rmtree(self.folder(first))
+
+        documents, printed = self.supplied_to_the_projection()
+
+        self.assertEqual([row["counters"]["attempts"] for row in documents["requests"]], [2])
+        self.assertEqual(self.reasons(printed), ["attempt_missing"])
 
 
 # Parts that are not available
@@ -1270,6 +1374,106 @@ class ProviderTests(DeliveryCase):
         self.assertEqual(self.tracked(), before)
 
 
+class DeliveryChoiceTests(DeliveryCase):
+    """Which delivery record belongs to the task."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.request("lost_reply")
+        self.spec = self.world.binding.spec
+
+    def name_specification(self, *values: str) -> None:
+        write(self.task_directory / "state.md", STATE.format(spec="\nspec_path: ".join(values)))
+
+    def file_beside(self, abandoned: bool = False, base: str = "another-base", **changes: Any) -> Json:
+        """File one more delivery record, and return it."""
+        record = {**self.world.record(), **changes}
+        record["identity"] = {**record["identity"], "base": base}
+        if abandoned:
+            proof = {"record_digest": PROVIDER.delivery_state.record_digest(record), "reason": "given up"}
+            record["abandonment"] = {
+                "schema_version": 1, "identity": record["identity"], **proof,
+                "abandoned_at": "2026-01-31T10:00:00Z", "confirmation": {"action": "abandon", **proof},
+                "evidence": {"references": [], "gaps": []}}
+        name = hashlib.sha256(json.dumps(record["identity"], sort_keys=True,
+                                         separators=(",", ":")).encode()).hexdigest()
+        path = write(self.world.path.with_name(f"{name}.json"), json.dumps(record))
+        self.addCleanup(path.unlink, missing_ok=True)
+        return record
+
+    def assert_shown(self) -> None:
+        result = self.resume()
+        self.assert_open(result, self.latest(), "effect_unknown")
+        self.assertTrue(result["delivery"]["open_intent"])
+        self.assertNotIn("delivery", {hold["source"] for hold in result["holds"]})
+
+    def assert_unusable(self) -> None:
+        """Expect a hold for every role, because the open request may be the one of this task."""
+        found, = (hold for hold in self.resume()["holds"] if hold["source"] == "delivery")
+        self.assertEqual((found["reason"], found["role"]), ("delivery_refused", None))
+
+    def test_specification_is_found_under_every_name_of_its_path(self) -> None:
+        name = Path(self.spec).name
+        for value in (self.spec, f"./{self.spec}", self.spec.replace("/", "//"), str(self.work / self.spec),
+                      f"docs/../{self.spec}", f".ai/specs/completed/{name}"):
+            with self.subTest(path=value):
+                self.name_specification(value)
+                self.assert_shown()
+
+    def test_specification_that_moved_is_found_by_its_present_path(self) -> None:
+        record = self.world.record()
+        self.world.write({**record, "spec_current": ".ai/specs/renamed.md"})
+        self.name_specification(".ai/specs/renamed.md")
+        self.assert_shown()
+
+    def test_name_that_leads_to_no_specification_is_never_a_task_without_delivery(self) -> None:
+        for values in ((f"`{self.spec}`",), (f"[spec]({self.spec})",), (f"other/{self.spec}",),
+                       (str(self.runtime / "spec.md"),), ("",), (self.spec, ".ai/specs/other.md")):
+            with self.subTest(values=values):
+                self.name_specification(*values)
+                self.assert_unusable()
+
+    def test_other_specification_has_no_delivery(self) -> None:
+        other = write(self.work / ".ai/specs/unrelated-change.md", "# Another change\n")
+        self.addCleanup(other.unlink)
+        self.name_specification(".ai/specs/unrelated-change.md")
+        self.assertIn(("delivery_missing", "provider"),
+                      [(hold["reason"], hold["role"]) for hold in self.resume()["holds"]])
+
+    def test_abandoned_delivery_does_not_hide_the_present_one(self) -> None:
+        self.file_beside(abandoned=True)
+        self.assert_shown()
+
+    def test_two_deliveries_of_one_specification_are_not_told_apart(self) -> None:
+        for base in ("another-base", "base-b", "base-c"):
+            self.file_beside(base=base)
+            self.assert_unusable()
+
+    def test_unreadable_place_or_record_is_never_a_missing_delivery(self) -> None:
+        place = self.world.path.parent
+        mode = place.stat().st_mode & 0o777
+        self.addCleanup(place.chmod, mode)
+        if os.geteuid() != 0:
+            for closed in (0, 0o100, 0o400):
+                with self.subTest(mode=oct(closed)):
+                    place.chmod(closed)
+                    self.assert_unusable()
+                    place.chmod(mode)
+        saved = place.with_name("saved-delivery")
+        place.rename(saved)
+        try:
+            place.write_text("a file")
+            self.assert_unusable()
+            place.unlink()
+            place.symlink_to(saved)
+            self.assert_unusable()
+            place.unlink()
+        finally:
+            place.unlink(missing_ok=True)
+            saved.rename(place)
+        self.assert_shown()
+
+
 class ComparisonTests(DeliveryCase):
     make_world = staticmethod(PROVIDER.closure_world)
 
@@ -1343,6 +1547,28 @@ class QuotaTests(DeliveryCase):
         ledger.save(ledger.outcome("--worker", "reported"))
         ledger.replace("## Task Analysis", f"spec_path: {self.world.binding.spec}\n\n## Task Analysis")
         return ledger
+
+    def test_newest_classification_counts_and_an_unreadable_one_is_no_missing_one(self) -> None:
+        ledger = self.repair_with_one_slot_left()
+        self.work = ledger.repo
+        first = next((ledger.task / "repairs/classifications").glob("T-01.E1.C*.json"))
+
+        def look() -> tuple[Json, list[str]]:
+            with mock.patch.object(recovery_resume, "project", wraps=recovery_resume.project) as joined:
+                result = self.resume("--policy", ledger.policy, task=ledger.task)
+            (documents,), _ = joined.call_args
+            entry = next(row for row in documents["repair"] if row["leaf_id"] == "T-01")
+            return entry["classification"]["document"], self.reasons(result)
+
+        self.assertEqual(look()[0], json.loads(first.read_text()))
+        for number in (2, 10):
+            write(first.with_name(f"T-01.E1.C{number}.json"), json.dumps({"number": number}))
+        self.assertEqual(look()[0], {"number": 10})
+        write(first.with_name("T-01.E1.C11.json"), "damaged")
+        document, reasons = look()
+        self.assertIsNotNone(document)
+        self.assertIn("classification_refused", reasons)
+        self.assertNotIn("classification_missing", reasons)
 
     def test_lost_merge_is_settled_after_the_quota_with_one_repair_left(self) -> None:
         ledger = self.repair_with_one_slot_left()
@@ -1444,22 +1670,63 @@ class InstructionTests(unittest.TestCase):
         self.assertIn("contract-checkpoint-manual \u2192 ## External effects", route)
         self.assert_statement(route, "External effects` holds with every value")
 
-    def test_guard_stops_an_ambiguous_action_and_names_it(self) -> None:
+    def cases(self) -> dict[str, str]:
+        """Return what the guard says for each case."""
+        found = re.findall(r"^- \*\*([^*]+):\*\* (.*?)(?=^- |^$)", self.guard(), re.MULTILINE | re.DOTALL)
+        return {name: plain(text) for name, text in found}
+
+    def test_guard_holds_on_every_route_for_every_external_effect(self) -> None:
         guard = self.guard()
         self.assert_statement(guard, "push", "pull request creation", "merge", "any other action outside")
         self.assert_statement(guard, "every route", f"every value of `{SWITCH}`")
         self.assert_statement(guard, "Before each external effect", "saved intent", "live state")
-        ambiguous = plain(guard).partition("Ambiguous:")[2]
-        for words in ("helper is unavailable", "Issue nothing", "no push and no pull request creation",
-                      "keep the saved intent", "**stop**", "<operation>"):
-            self.assertIn(words, ambiguous)
+        self.assert_statement(guard, "adds no permission", "changes no limit")
+
+    def test_guard_has_one_outcome_for_each_case(self) -> None:
+        cases = self.cases()
+        self.assertEqual(list(cases), ["No earlier action", "Applied", "Not applied", "Ambiguous"])
+        outcomes = {"No earlier action": "Proceed under the present authorization",
+                    "Applied": "do not repeat it", "Not applied": "only with a current grant",
+                    "Ambiguous": "Issue nothing"}
+        for case, text in cases.items():
+            with self.subTest(case=case):
+                self.assertEqual([outcome for outcome in outcomes.values() if outcome in text],
+                                 [outcomes[case]])
+                self.assertEqual("**stop**" in text, case == "Ambiguous")
+
+    def test_first_action_needs_no_helper(self) -> None:
+        first = self.cases()["No earlier action"]
+        self.assertTrue(first.startswith("nothing saved or known names an earlier action on this target"))
+        self.assert_statement(first, "unavailable helper alone", "no reason to stop")
+
+    def test_repetition_needs_proof_and_a_current_grant(self) -> None:
+        self.assertTrue(self.cases()["Not applied"].startswith("authoritative evidence proves"))
+
+    def test_ambiguous_action_stops_push_and_pull_request_creation(self) -> None:
+        ambiguous = self.cases()["Ambiguous"]
+        self.assertTrue(ambiguous.startswith("an earlier action is saved or known"))
+        self.assert_statement(ambiguous, "live state does not settle its outcome",
+                              "also when the helper is unavailable")
+        self.assert_statement(ambiguous, "saved intent that cannot be read", "is ambiguous")
+        self.assert_statement(ambiguous, "no push and no pull request creation", "keep the saved intent")
+        self.assertIn("<operation>", ambiguous)
+
+    def test_current_grant_is_defined_once(self) -> None:
+        guard = self.guard()
+        self.assertEqual(guard.count("Current grant:"), 1)
+        grant = plain(guard.partition("Current grant:")[2])
+        for words in ("live authorization of the running delivery within its attempt limits",
+                      "owner's present invocation with its publication flag",
+                      "explicit approval of the owner for this repetition"):
+            self.assertIn(words, grant)
+        self.assert_statement(grant, "only after proven nonapplication", "exact target")
+        self.assert_statement(grant, "earlier run, a report or the output of a helper is no current grant")
+        self.assert_statement(grant, "delivery controller", "own submit grant")
 
     def test_guard_keeps_the_limits_of_the_helper(self) -> None:
         guard = self.guard()
         self.assert_statement(guard, "check at most twice")
         self.assert_statement(guard, "no slot is spent twice")
-        self.assert_statement(guard, "Repeat the action only with a current grant")
-        self.assert_statement(guard, "output of a helper is no current grant")
 
 
 class GuideTests(CommandCase):
@@ -1474,8 +1741,10 @@ class GuideTests(CommandCase):
         self.pin_file.unlink()
         environment = {name: value for name, value in os.environ.items()
                        if not name.startswith("ORCHESTRAIL_")}
+        blocks = self.blocks("bash")
+        repeated, = (block for block in blocks if '"$RECOVERY" settle' in block)
         done = subprocess.run(
-            ["bash", "-euo", "pipefail", "-c", "\n".join(self.blocks("bash"))], cwd=self.repo,
+            ["bash", "-euo", "pipefail", "-c", "\n".join([*blocks, repeated])], cwd=self.repo,
             env={**environment, "ORCHESTRAIL_HOME": str(installed("guide")),
                  "HARNESS": str(self.programs / "harness")}, capture_output=True, timeout=60)
 
@@ -1483,8 +1752,9 @@ class GuideTests(CommandCase):
         printed = [json.loads(line) for line in done.stdout.splitlines()]
         self.assertEqual([document["kind"] for document in printed],
                          ["runtime_pin", "recovery_preparation", "recovery_operation", "recovery_check",
-                          "recovery_resume", "recovery_decision"])
-        _, prepared, settled, check, resumed, decision = printed
+                          "recovery_resume", "recovery_decision", "recovery_operation"])
+        _, prepared, settled, check, resumed, decision, again = printed
+        self.assertEqual(again, settled)
         self.assertTrue(prepared["decision"]["submission_allowed"])
         self.assertEqual((settled["state"], check["evidence"], decision["decision"]),
                          ("applied", "current", "stop"))
@@ -1529,7 +1799,8 @@ class GuideTests(CommandCase):
                       "An open effect stays pending", "Whoever can write the local records",
                       "`policy` and one `requirements` path the inputs count as unknown and nothing is reused",
                       "shows `checkpoint_absent` or `delivery_missing`", "settles workers only",
-                      "Only `pin` creates the pin"):
+                      "Only `pin` creates the pin", "Repeat `settle` with the same evidence",
+                      "`pin` returns 3 with `not-saved`"):
             self.assertIn(words, text)
 
     def test_guide_is_linked_and_its_links_exist(self) -> None:
