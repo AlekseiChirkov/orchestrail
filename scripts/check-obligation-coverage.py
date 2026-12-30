@@ -324,6 +324,15 @@ class ConditionTests(CoverageCase):
                 self.assertEqual(self.ids(result, "expected"), ["keep-evidence"])
                 self.assertEqual(result["excluded"], [])
 
+    def test_second_waiver_counts_when_the_first_is_not_current(self) -> None:
+        old = waiver(content=b"# Waiver\n\nWithdrawn.\n")
+
+        result = self.build(coverage_input(
+            obligation(), waivers=[old, {**waiver(), "waiver_id": "waiver-2"}]))
+
+        self.assertEqual(self.only(result, "excluded")["waiver"]["waiver_id"], "waiver-2")
+        self.assertEqual(result["expected"], [])
+
     def test_waiver_of_another_role_removes_nothing(self) -> None:
         foreign = {**waiver(), "role": "reviewer", "phase": "review"}
 
@@ -590,6 +599,21 @@ class InputValidationTests(CoverageCase):
                          ("scopes", 0, "effective"), ("author",), ("review",), item,
                          (*item, "source"), ("waivers", 0), ("waivers", 0, "authority"),
                          ("features", "task.tests"), ("delivered_revision",))})
+
+    def test_text_that_cannot_be_encoded_is_rejected_everywhere(self) -> None:
+        item = ("author", "obligations", 0)
+        broken = "x\ud800"
+        self.assert_rejected({
+            **{"/".join(map(str, keys)): changed(*keys, value=broken) for keys in (
+                ("project_id",), ("action", "role"), ("scopes", 0, "actor"),
+                (*item, "obligation_id"), (*item, "condition"),
+                ("features", "task.tests", "value"), ("waivers", 0, "nonapplicability"))},
+            "path": changed("scopes", 0, "authorized_paths", 0, value=f"root:{broken}"),
+            "heading": changed(*item, "source", "heading", value=f"## {broken}"),
+            "feature name": changed("features", broken, value=known("required")),
+            "surface": changed(*item, "surfaces", value=[{"site": broken}]),
+            "interface": changed("interfaces", value=[{"interface_id": broken}]),
+            "change": changed("changes", value=[{broken: "x"}])})
 
     def test_unsupported_versions_and_kinds_are_rejected(self) -> None:
         self.assert_rejected({
@@ -947,6 +971,39 @@ class ReceiptTests(ReadingCase):
                          [(second, "missing"), (first, "current")])
 
 
+    def test_gap_in_the_last_of_several_dependencies_is_found(self) -> None:
+        first, last = reference(TESTING, "## Limits"), reference(STYLE, "## Names")
+        item = obligation(depends_on=[first, last])
+        read = obligation("keep-limits", heading="## Limits")
+
+        result = self.before(reading_input(*map(receipt, (PLANNED, TESTED, item, read)),
+                                           obligations=(PLANNED, TESTED, item)))
+
+        self.assertEqual([(row["source"], row["reading"])
+                          for row in self.row(result)["dependencies"]],
+                         [(first, "current"), (last, "missing")])
+        self.assertEqual(self.view(result)[::2], ("missing", "dependency_missing"))
+
+    def test_missing_section_decides_before_a_stale_one(self) -> None:
+        names = reference(STYLE, "## Names")
+        item = obligation(depends_on=[names])
+        old = {"digest": "0" * 64}
+        read = obligation("keep-names", path=STYLE, heading="## Names")
+        cases = {"owner stale": ([receipt(item, source={**item["source"], **old})],
+                                 "dependency_missing"),
+                 "dependency stale": ([receipt(read, source={**names, **old})],
+                                      "receipt_missing")}
+        for name, (receipts, reason) in cases.items():
+            with self.subTest(name):
+                result = self.before(reading_input(
+                    receipt(PLANNED), receipt(TESTED), *receipts,
+                    obligations=(PLANNED, TESTED, item)))
+
+                self.assertEqual(self.view(result)[::2], ("missing", reason))
+                self.assertEqual((self.ids(result, "missing"), result["stale"]),
+                                 (["keep-evidence"], []))
+
+
 class ReceiptTransferTests(ReadingCase):
     def delivered(self, *transfers: Json, reader: MemoryReader | None = None,
                   **changes: Any) -> Json:
@@ -1042,6 +1099,29 @@ class ReceiptTransferTests(ReadingCase):
             receipt(IMPLEMENTED, receipt_id="receipt-a", transfer_id="transfer-9")))
 
         self.assertEqual(self.view(result), ("stale", "receipt-z", "source_changed"))
+
+    def test_named_transfer_of_another_file_with_the_same_range_does_not_count(self) -> None:
+        sent = transfer()
+        content = b"x" * sent["end"]
+        reader = MemoryReader({**READING_FILES, GRANT: content})
+
+        result = self.delivered({**sent, "path": GRANT, "digest": sha256(
+            content[sent["start"]:sent["end"]])}, reader=reader)
+
+        self.assertEqual(self.view(result)[::2], ("missing", "transfer_mismatch"))
+        self.assertEqual(result["decision"], "gaps")
+
+    def test_disputed_receipt_is_named_before_a_stale_one(self) -> None:
+        old = receipt(IMPLEMENTED, receipt_id="receipt-0",
+                      source={**IMPLEMENTED["source"], "digest": "0" * 64})
+
+        result = self.before(reading_input(
+            receipt(PLANNED), receipt(TESTED), old, receipt(IMPLEMENTED, transfer_id="transfer-1"),
+            transfer_observation=known(True),
+            transfers=[transfer(), transfer(digest="0" * 64)]))
+
+        self.assertEqual(self.only(result, "conflicting")["reasons"], ["transfer_conflict"])
+        self.assertEqual(result["stale"], [])
 
     def test_receipt_from_before_its_transfer_does_not_count(self) -> None:
         for time in ("2026-01-02T00:00:00.5Z", "2026-01-02T06:00:00Z"):
@@ -1514,6 +1594,24 @@ class PinTests(ReadingCase):
         self.assertEqual(self.ids(result, "excluded"), ["write-tests"])
         self.assert_only_gap(result, gap("pin_changed", "tester", "tests"))
 
+    def test_current_waiver_is_enough_next_to_one_with_a_revoked_authority(self) -> None:
+        grant = waiver(path=GRANT, content=READING_FILES[GRANT])
+        for name, first, second in (("revoked first", waiver(), grant),
+                                    ("revoked last", grant, waiver())):
+            for revoking in ("planner", "implementer"):
+                with self.subTest(name, revoking=revoking):
+                    scopes = chain_scopes()
+                    for item in scopes:
+                        if item["role"] == revoking:
+                            item["effective"]["revoked"] = [reference(WAIVER)]
+
+                    result = self.before(complete_input(scopes=scopes, waivers=[
+                        first, {**second, "waiver_id": "waiver-2"}]))
+
+                    self.assert_complete(result)
+                    self.assertEqual(self.only(result, "excluded")["waiver"]["authority"],
+                                     grant["authority"])
+
     def test_revoked_reference_that_the_scope_does_not_use_changes_nothing(self) -> None:
         result, state = self.resume(revoked=[reference(REVIEWING)])
 
@@ -1535,6 +1633,17 @@ class PinTests(ReadingCase):
             self.assert_blocked(result, "load_unpinned", reference(STYLE), None,
                                 live(STYLE)["digest"])
         self.assert_complete(allowed)
+
+    def test_load_that_the_author_also_lists_must_be_pinned(self) -> None:
+        load = obligation(f"load:{STYLE}", path=STYLE, heading=None, proof="reading")
+        record = reading_input(*map(receipt, (*CHAIN, load)), obligations=(*CHAIN, load))
+        reader = MemoryReader(READING_FILES, loads={"implementation": [(STYLE, None)]})
+
+        result, _ = self.resume(reader, record=record, sources=[pinned_source(TESTING)])
+
+        self.assertEqual(self.row(result, load["obligation_id"])["origins"], ["author", "derived"])
+        self.assert_blocked(result, "load_unpinned", reference(STYLE), None,
+                            live(STYLE)["digest"])
 
     def test_changed_pin_of_another_scope_blocks_too(self) -> None:
         scopes = [reading_scope("planner", "planning", release="release-2"), *chain_scopes()[1:]]
@@ -1769,6 +1878,1139 @@ class ReadingInputTests(CoverageCase):
 
         self.assert_rejected({"other digest": second("0" * 64),
                               "same digest": second(PinTests.SOURCES[0]["digest"])})
+
+
+VERDICT = obligation("give-verdict", role="reviewer", phase="review", heading="## Review",
+                     proof="decision")
+WORK = (*CHAIN, VERDICT)
+DELIVERED = "commit-1"
+
+
+def evidence(item: Json, **changes: Any) -> Json:
+    """Build the passing evidence that an obligation needs, with changed fields."""
+    role, phase = item["role"], item["phase"]
+    return {"evidence_id": f"evidence-{role}-{item['obligation_id']}", "revision": 1,
+            "role": role, "phase": phase, "obligation_id": item["obligation_id"],
+            "attempt_id": f"{role}-{phase}-1", "epoch": 1, "actor": f"{role}-a",
+            "kind": item["proof"], "verdict": "pass", "delivered_revision": DELIVERED,
+            "inputs": [pinned_source(**source) for source in (item["source"],
+                                                              *item["depends_on"])],
+            "authority": None, "observed_at": "2026-01-02T12:00:00Z", **changes}
+
+
+def outcome_input(*items: Json, obligations: Iterable[Json] = WORK, **changes: Any) -> Json:
+    """Build an input after a review, with current receipts and the given evidence."""
+    listed = list(obligations)
+    return coverage_input(*listed, **{
+        "review": review(*listed), "receipts": list(map(receipt, listed)),
+        "evidence": list(items), "scopes": chain_scopes(), "delivered_revision": known(DELIVERED),
+        "action": acting("reviewer", "review"), **changes})
+
+
+def proven_input(**changes: Any) -> Json:
+    return outcome_input(*map(evidence, (TESTED, IMPLEMENTED, VERDICT)), **changes)
+
+
+def key(item: Json) -> Json:
+    return {name: item[name] for name in ("role", "phase", "obligation_id")}
+
+
+def sealed(record: Json) -> Json:
+    """Return a record whose own digest fits its contents again."""
+    content = {name: value for name, value in record.items() if name != "record_digest"}
+    text = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return {**content, "record_digest": sha256(text.encode())}
+
+
+class OutcomeCase(ReadingCase):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("check_after", "validate_coverage", "compare_arms"):
+            if not hasattr(coverage, name):
+                self.fail(f"{name} does not exist")
+
+    def after(self, record: Json, reader: MemoryReader | None = None) -> Json:
+        """Check a record after its action and require a valid result."""
+        result = coverage.check_after(record, reader or MemoryReader(READING_FILES),
+                                      engine.evaluate_condition)
+        coverage.validate_coverage(result)
+        return result
+
+    def prove(self, *items: Json, obligation_: Json = IMPLEMENTED,
+              reader: MemoryReader | None = None, **changes: Any) -> Json:
+        """Check a complete record in which only these items prove one obligation."""
+        others = [item for item in (TESTED, IMPLEMENTED, VERDICT) if key(item) != key(obligation_)]
+        listed = [obligation_ if key(item) == key(obligation_) else item for item in WORK]
+        return self.after(outcome_input(*map(evidence, others), *items, **{
+            "obligations": listed, **changes}), reader)
+
+    def states(self, result: Json, item: Json = IMPLEMENTED) -> tuple[str, ...]:
+        """Return the reading, technical and procedural state and the reason of the evidence."""
+        row = self.row(result, item["obligation_id"], item["role"])
+        return row["reading"], row["technical"], row["procedural"], row["evidence_reason"]
+
+    def assert_open(self, result: Json, name: str, *reasons: str,
+                    item: Json = IMPLEMENTED) -> None:
+        """Require that one obligation alone is open, in one set and for these reasons."""
+        self.assertEqual(result["decision"], "gaps")
+        self.assertEqual({other: result[other] for other in ("missing", "stale", "conflicting")}, {
+            "missing": [], "stale": [], "conflicting": [],
+            name: [{**key(item), "source": item["source"], "reasons": list(reasons)}]})
+
+
+class EvidenceTests(OutcomeCase):
+    def test_current_receipts_and_passing_evidence_are_complete(self) -> None:
+        result = self.after(proven_input())
+
+        self.assert_complete(result)
+        self.assertEqual({item["obligation_id"]: self.states(result, item) for item in WORK}, {
+            "plan-limits": ("current", "not_required", "not_required", None),
+            "write-tests": ("current", "passed", "not_required", None),
+            "keep-evidence": ("current", "passed", "not_required", None),
+            "give-verdict": ("current", "not_required", "passed", None)})
+        self.assertEqual(self.row(result)["evidence"], "evidence-implementer-keep-evidence")
+
+    def test_receipt_never_replaces_evidence(self) -> None:
+        for item, states in ((IMPLEMENTED, ("current", "missing", "not_required")),
+                             (VERDICT, ("current", "not_required", "missing"))):
+            with self.subTest(item["obligation_id"]):
+                result = self.prove(obligation_=item)
+
+                self.assert_open(result, "missing", "evidence_missing", item=item)
+                self.assertEqual(self.states(result, item), (*states, "evidence_missing"))
+
+    def test_evidence_never_replaces_a_missing_or_stale_receipt(self) -> None:
+        old = receipt(IMPLEMENTED, source={**IMPLEMENTED["source"], "digest": "0" * 64})
+        for state, receipts, reason in (("missing", [], "receipt_missing"),
+                                        ("stale", [old], "source_changed")):
+            with self.subTest(state):
+                result = self.after(proven_input(receipts=[
+                    *map(receipt, (PLANNED, TESTED, VERDICT)), *receipts]))
+
+                self.assert_open(result, state, reason)
+                self.assertEqual(self.states(result), (state, "passed", "not_required", None))
+
+    def test_worse_state_decides_and_both_reasons_are_named(self) -> None:
+        old = receipt(IMPLEMENTED, source={**IMPLEMENTED["source"], "digest": "0" * 64})
+
+        result = self.after(outcome_input(
+            *map(evidence, (TESTED, VERDICT)),
+            receipts=[*map(receipt, (PLANNED, TESTED, VERDICT)), old]))
+
+        self.assert_open(result, "missing", "source_changed", "evidence_missing")
+
+    def test_reading_obligation_needs_no_evidence_but_a_failure_withholds_it(self) -> None:
+        planned = evidence(PLANNED, kind="check", verdict="fail")
+
+        result = self.after(outcome_input(
+            *map(evidence, (TESTED, IMPLEMENTED, VERDICT)), planned))
+
+        self.assert_open(result, "missing", "verdict_fail", item=PLANNED)
+        self.assertEqual(self.states(result, PLANNED),
+                         ("current", "failed", "not_required", "verdict_fail"))
+
+    def test_current_negative_verdict_withholds_coverage_next_to_a_pass(self) -> None:
+        for verdict, state in (("fail", "failed"), ("inconclusive", "inconclusive")):
+            for time in ("2026-01-02T06:00:00Z", "2026-01-02T18:00:00Z"):
+                for name in ("evidence-0", "evidence-z"):
+                    with self.subTest(verdict, time=time, name=name):
+                        result = self.prove(evidence(IMPLEMENTED), evidence(
+                            IMPLEMENTED, evidence_id=name, verdict=verdict, observed_at=time))
+
+                        self.assert_open(result, "missing", f"verdict_{verdict}")
+                        self.assertEqual(self.states(result)[1], state)
+                        self.assertEqual(self.row(result)["evidence"], name)
+
+    def test_negative_verdict_withholds_coverage_without_the_rules_for_a_pass(self) -> None:
+        cases = {"kind": {"kind": "decision"}, "approval": {"kind": "approval"},
+                 "carried": {"kind": "carried"}, "no inputs": {"inputs": []},
+                 "later epoch": {"epoch": 2},
+                 "unreadable input": {"inputs": [pinned_source(OUTSIDE)]}}
+        for name, changes in cases.items():
+            with self.subTest(name):
+                result = self.prove(evidence(IMPLEMENTED), evidence(
+                    IMPLEMENTED, evidence_id="evidence-2", verdict="fail", **changes))
+
+                self.assert_open(result, "missing", "verdict_fail")
+
+    def test_author_can_withhold_but_not_give_a_decision(self) -> None:
+        own = evidence(VERDICT, evidence_id="evidence-2", actor="implementer-a")
+        failed = self.prove(evidence(VERDICT), {**own, "verdict": "fail"}, obligation_=VERDICT)
+        passed = self.prove(own, obligation_=VERDICT)
+
+        self.assert_open(failed, "missing", "verdict_fail", item=VERDICT)
+        self.assert_open(passed, "missing", "decision_dependent", item=VERDICT)
+
+    def test_decision_needs_an_actor_outside_the_implementation(self) -> None:
+        scopes = [*chain_scopes(), reading_scope("writer", "implementation"),
+                  reading_scope("fixer", "repair")]
+        changed_author = {**author(*WORK), "actor": "author-b"}
+        for actor in ("author-b", "implementer-a", "writer-a", "fixer-a"):
+            for kind in ("decision", "carried"):
+                with self.subTest(actor, kind=kind):
+                    result = self.prove(
+                        evidence(VERDICT, actor=actor, kind=kind, authority=pinned_source(GRANT)),
+                        obligation_=VERDICT, scopes=scopes, author=changed_author)
+
+                    self.assert_open(result, "missing", "decision_dependent", item=VERDICT)
+
+        self.assert_complete(self.prove(evidence(VERDICT, actor="tester-a"), obligation_=VERDICT,
+                                        scopes=scopes, author=changed_author))
+
+    def test_worker_may_prove_its_own_check(self) -> None:
+        self.assertEqual(evidence(IMPLEMENTED)["actor"], author()["actor"])
+        self.assert_complete(self.prove(evidence(IMPLEMENTED)))
+
+    def test_only_the_named_proof_kind_or_carried_evidence_proves(self) -> None:
+        grant = pinned_source(GRANT)
+        for proof in ("check", "decision", "approval"):
+            for kind in ("check", "decision", "approval", "carried"):
+                with self.subTest(proof, kind=kind):
+                    item = {**VERDICT, "proof": proof}
+
+                    result = self.prove(evidence(item, kind=kind, authority=grant),
+                                        obligation_=item)
+
+                    if kind in (proof, "carried"):
+                        self.assert_complete(result)
+                    else:
+                        self.assertEqual(self.ids(result, "missing"), ["give-verdict"])
+                        self.assertIn(self.states(result, item)[3],
+                                      ("proof_mismatch", "evidence_missing"))
+
+    def test_approval_and_carried_evidence_need_a_current_authority(self) -> None:
+        absent = {path: text for path, text in READING_FILES.items() if path != GRANT}
+        grant = pinned_source(GRANT)
+        cases = {"authority_missing": (None, None),
+                 "authority_changed": ({**grant, "digest": "0" * 64}, None),
+                 "source_missing": (grant, MemoryReader(absent)),
+                 "source_unavailable": (grant, MemoryReader(READING_FILES, unavailable=[GRANT])),
+                 "source_unauthorized": (pinned_source(OUTSIDE), None)}
+        for kind in ("approval", "carried"):
+            item = {**VERDICT, "proof": "approval"}
+            for reason, (authority, reader) in cases.items():
+                with self.subTest(kind, reason=reason):
+                    result = self.prove(evidence(item, kind=kind, authority=authority),
+                                        obligation_=item, reader=reader)
+
+                    self.assert_open(result, "missing", reason, item=item)
+
+    def test_authority_revoked_in_any_scope_proves_nothing(self) -> None:
+        item = {**VERDICT, "proof": "approval"}
+        for kind in ("approval", "carried"):
+            for index in range(4):
+                with self.subTest(kind, scope=index):
+                    scopes = chain_scopes()
+                    scopes[index]["effective"]["revoked"] = [reference(GRANT)]
+
+                    result = self.prove(evidence(item, kind=kind, authority=pinned_source(GRANT)),
+                                        obligation_=item, scopes=scopes)
+
+                    self.assert_open(result, "missing", "authority_revoked", item=item)
+
+    def test_pass_of_another_scope_or_state_does_not_count(self) -> None:
+        old_input = {**pinned_source(STYLE), "digest": "0" * 64}
+        own = evidence(IMPLEMENTED)["inputs"]
+        cases = {"attempt": ({"attempt_id": "implementer-implementation-2"}, "missing",
+                             "evidence_missing"),
+                 "later epoch": ({"epoch": 2}, "missing", "epoch_later"),
+                 "revision": ({"delivered_revision": "commit-0"}, "stale", "revision_other"),
+                 "input": ({"inputs": [*own, old_input]}, "stale", "input_changed")}
+        for name, (changes, state, reason) in cases.items():
+            with self.subTest(name):
+                result = self.prove(evidence(IMPLEMENTED, **changes))
+
+                self.assert_open(result, state, reason)
+                self.assertEqual(self.states(result), ("current", state, "not_required", reason))
+
+    def test_pass_for_another_obligation_role_or_phase_does_not_count(self) -> None:
+        for name, value in (("obligation_id", "keep-names"), ("role", "tester"),
+                            ("phase", "repair")):
+            with self.subTest(name):
+                result = self.prove(evidence(IMPLEMENTED, **{name: value}))
+
+                self.assert_open(result, "missing", "evidence_missing")
+
+    def test_evidence_of_an_older_epoch_is_stale(self) -> None:
+        scopes = chain_scopes()
+        scopes[2]["epoch"] = 2
+        receipts = [*map(receipt, (PLANNED, TESTED, VERDICT)), receipt(IMPLEMENTED, epoch=2)]
+
+        old = self.prove(evidence(IMPLEMENTED), scopes=scopes, receipts=receipts)
+        new = self.prove(evidence(IMPLEMENTED, epoch=2), scopes=scopes, receipts=receipts)
+
+        self.assert_open(old, "stale", "epoch_old")
+        self.assert_complete(new)
+
+    def test_outdated_failure_does_not_withhold_a_current_pass(self) -> None:
+        old_input = {**pinned_source(STYLE), "digest": "0" * 64}
+        for name, changes in (("revision", {"delivered_revision": "commit-0"}),
+                              ("input", {"inputs": [old_input]}),
+                              ("attempt", {"attempt_id": "implementer-implementation-0"})):
+            with self.subTest(name):
+                failed = evidence(IMPLEMENTED, evidence_id="evidence-0", verdict="fail", **changes)
+
+                self.assert_complete(self.prove(failed, evidence(IMPLEMENTED)))
+                self.assertEqual(self.prove(failed)["decision"], "gaps")
+
+    def test_unknown_delivered_revision_is_proven_by_no_evidence(self) -> None:
+        result = self.after(proven_input(delivered_revision=unknown()))
+
+        self.assertEqual(self.ids(result, "missing"),
+                         ["keep-evidence", "give-verdict", "write-tests"])
+        self.assertEqual(self.states(result)[3], "revision_unknown")
+
+    def test_evidence_with_an_unusable_input_does_not_count(self) -> None:
+        own = evidence(IMPLEMENTED)["inputs"]
+        cases = {"source_unavailable": (pinned_source(WAIVER),
+                                        MemoryReader(READING_FILES, unavailable=[WAIVER])),
+                 "source_unauthorized": (pinned_source(OUTSIDE), MemoryReader(READING_FILES)),
+                 "source_missing": ({**reference(TESTING, "## Proof"), "digest": "0" * 64},
+                                    MemoryReader(READING_FILES))}
+        for reason, (source, reader) in cases.items():
+            with self.subTest(reason):
+                result = self.prove(evidence(IMPLEMENTED, inputs=[*own, source]), reader=reader)
+
+                self.assert_open(result, "missing", reason)
+                self.assertNotIn(OUTSIDE, {path for path, _ in reader.section_calls})
+
+    def test_evidence_with_a_revoked_input_does_not_count(self) -> None:
+        scopes = chain_scopes()
+        scopes[0]["effective"]["revoked"] = [reference(WAIVER)]
+        inputs = [*evidence(IMPLEMENTED)["inputs"], pinned_source(WAIVER)]
+
+        result = self.prove(evidence(IMPLEMENTED, inputs=inputs), scopes=scopes)
+
+        self.assert_open(result, "missing", "source_revoked")
+
+    def test_evidence_must_name_the_owner_section_and_every_dependency(self) -> None:
+        item = obligation(depends_on=[reference(STYLE, "## Names")])
+        names = obligation("keep-names", path=STYLE, heading="## Names")
+        complete = evidence(item)["inputs"]
+        for name, inputs in (("none", []), ("owner only", complete[:1]),
+                             ("dependency only", complete[1:])):
+            with self.subTest(name):
+                result = self.prove(evidence(item, inputs=inputs), obligation_=item, receipts=[
+                    *map(receipt, WORK), receipt(names)])
+
+                self.assert_open(result, "missing", "inputs_incomplete")
+
+        self.assert_complete(self.prove(evidence(item), obligation_=item, receipts=[
+            *map(receipt, WORK), receipt(names)]))
+
+
+class EvidenceRevisionTests(OutcomeCase):
+    def test_highest_revision_replaces_the_earlier_verdict(self) -> None:
+        for first, second in (("fail", "pass"), ("pass", "fail"), ("pass", "inconclusive")):
+            with self.subTest(second):
+                items = [evidence(IMPLEMENTED, revision=9, verdict=first),
+                         evidence(IMPLEMENTED, revision=10, verdict=second)]
+
+                for result in (self.prove(*items), self.prove(*reversed(items))):
+                    if second == "pass":
+                        self.assert_complete(result)
+                    else:
+                        self.assert_open(result, "missing", f"verdict_{second}")
+
+    def test_repeated_record_is_one_revision(self) -> None:
+        item = evidence(IMPLEMENTED, inputs=[*evidence(IMPLEMENTED)["inputs"],
+                                             pinned_source(STYLE)])
+        replayed = {**item, "inputs": item["inputs"][::-1]}
+
+        self.assert_complete(self.prove(item, copy.deepcopy(item), replayed))
+
+    def test_different_records_of_one_revision_are_a_conflict(self) -> None:
+        for change in ({"verdict": "fail"}, {"observed_at": "2026-01-02T13:00:00Z"},
+                       {"actor": "tester-a"}, {"delivered_revision": "commit-0"}):
+            with self.subTest(*change):
+                items = [evidence(IMPLEMENTED), evidence(IMPLEMENTED, **change),
+                         evidence(IMPLEMENTED, evidence_id="evidence-0")]
+
+                result = self.prove(*items)
+
+                self.assert_open(result, "conflicting", "evidence_conflict")
+                self.assertEqual(self.states(result)[1], "conflicting")
+                self.assertEqual(result["gaps"], [gap(
+                    "evidence_conflict", subject="evidence-implementer-keep-evidence")])
+
+    def test_higher_revision_settles_an_earlier_conflict(self) -> None:
+        self.assert_complete(self.prove(
+            evidence(IMPLEMENTED), evidence(IMPLEMENTED, verdict="fail"),
+            evidence(IMPLEMENTED, revision=2)))
+
+    def test_evidence_id_cannot_move_to_another_obligation(self) -> None:
+        failed = evidence(IMPLEMENTED, verdict="fail")
+        moved = evidence(TESTED, evidence_id=failed["evidence_id"], revision=2)
+
+        result = self.prove(failed, moved, evidence(IMPLEMENTED, evidence_id="evidence-2"))
+
+        self.assertEqual(self.ids(result, "conflicting"), ["keep-evidence", "write-tests"])
+        self.assertEqual(self.only(result, "gaps")["reason"], "evidence_conflict")
+
+    def test_conflict_about_no_expected_obligation_is_a_gap(self) -> None:
+        stray = evidence(SHARED)
+
+        result = self.after(proven_input(evidence=[
+            *proven_input()["evidence"], stray, {**stray, "verdict": "fail"}]))
+
+        self.assert_only_gap(result, gap("evidence_conflict", subject=stray["evidence_id"]))
+
+
+class AfterDecisionTests(OutcomeCase):
+    def test_requirement_that_the_author_omits_is_open_until_it_is_proven(self) -> None:
+        short = author(*CHAIN)
+        open_ = self.after(proven_input(author=short, receipts=list(map(receipt, CHAIN)),
+                                        evidence=list(map(evidence, (TESTED, IMPLEMENTED)))))
+        read = self.after(proven_input(author=short,
+                                       evidence=list(map(evidence, (TESTED, IMPLEMENTED)))))
+        closed = self.after(proven_input(author=short))
+
+        self.assert_open(open_, "missing", "receipt_missing", "evidence_missing", item=VERDICT)
+        self.assertEqual(self.row(open_, "give-verdict", "reviewer")["origins"], ["review"])
+        self.assertEqual(open_["for_review"], [key(VERDICT)])
+        self.assert_open(read, "missing", "evidence_missing", item=VERDICT)
+        self.assert_complete(closed)
+
+    def test_renamed_owner_heading_is_open_until_it_resolves(self) -> None:
+        renamed = READING_FILES[TESTING].replace(b"## Evidence", b"## Proof")
+        reader = MemoryReader({**READING_FILES, TESTING: renamed})
+
+        result = self.after(proven_input(), reader)
+
+        self.assert_open(result, "missing", "source_missing", "source_missing")
+        self.assert_complete(self.after(proven_input()))
+
+    def test_obligation_of_the_review_list_alone_closes_with_a_verified_exclusion(self) -> None:
+        extra = obligation("publish-page", role="reviewer", phase="review", path=STYLE,
+                           heading=None)
+        waived = {**waiver("publish-page"), "role": "reviewer", "phase": "review"}
+        lists = {"author": author(*WORK), "review": review(*WORK, extra)}
+
+        open_ = self.after(proven_input(**lists))
+        unverified = self.after(proven_input(**lists, waivers=[
+            {**waived, "authority": {**waived["authority"], "digest": "0" * 64}}]))
+        closed = self.after(proven_input(**lists, waivers=[waived]))
+
+        for result in (open_, unverified):
+            self.assert_open(result, "missing", "receipt_missing", "evidence_missing", item=extra)
+        self.assert_complete(closed)
+        self.assertEqual(self.ids(closed, "excluded"), ["publish-page"])
+
+    def test_waiver_with_an_authority_revoked_in_any_scope_leaves_a_gap(self) -> None:
+        for index in range(4):
+            with self.subTest(index):
+                scopes = chain_scopes()
+                scopes[index]["effective"]["revoked"] = [reference(WAIVER)]
+
+                revoked = self.after(proven_input(waivers=[waiver()], scopes=scopes))
+                replaced = self.after(proven_input(scopes=scopes, waivers=[waiver(), {
+                    **waiver(path=GRANT, content=READING_FILES[GRANT]), "waiver_id": "waiver-2"}]))
+
+                self.assert_only_gap(revoked, gap("pin_changed", "implementer", "implementation"))
+                self.assert_complete(replaced)
+
+    def test_every_role_of_the_phase_is_required(self) -> None:
+        scopes = [*chain_scopes(), reading_scope("writer", "implementation")]
+        listed = (*CHAIN, SHARED)
+        proofs = list(map(evidence, (TESTED, IMPLEMENTED)))
+
+        unread = self.after(outcome_input(*proofs, obligations=listed, scopes=scopes,
+                                          action=acting(), receipts=list(map(receipt, CHAIN))))
+        unproven = self.after(outcome_input(*proofs, obligations=listed, scopes=scopes,
+                                            action=acting()))
+        closed = self.after(outcome_input(*proofs, evidence(SHARED), obligations=listed,
+                                          scopes=scopes, action=acting()))
+
+        self.assert_open(unread, "missing", "receipt_missing", "evidence_missing", item=SHARED)
+        self.assert_open(unproven, "missing", "evidence_missing", item=SHARED)
+        self.assert_complete(closed)
+        for result in (unread, unproven, closed):
+            self.assertEqual(result["pending"], [])
+
+    def test_only_an_item_of_a_later_phase_is_pending(self) -> None:
+        result = self.after(outcome_input(
+            *map(evidence, (TESTED, IMPLEMENTED)), evidence(VERDICT, verdict="fail"),
+            action=acting(), receipts=list(map(receipt, CHAIN))))
+
+        self.assert_complete(result)
+        self.assertEqual(result["pending"], [{**key(VERDICT), "source": VERDICT["source"],
+                                              "reasons": ["phase_later"]}])
+        self.assertEqual(self.states(result, VERDICT),
+                         ("pending", "not_required", "pending", None))
+
+    def test_list_that_is_not_independent_is_a_named_gap(self) -> None:
+        listed = review(*WORK)
+        cases = {"absent": None, "dependent": {**listed, "actor": "implementer-a"},
+                 "late": {**listed, "sealed_at": "2026-01-02T00:00:00.1Z"},
+                 "changed": {**listed, "digest": "0" * 64}}
+        for state, value in cases.items():
+            with self.subTest(state):
+                result = self.after(proven_input(review=value))
+
+                self.assert_only_gap(result, gap(f"review_{state}"))
+                self.assertEqual(result["independent_list"], state)
+
+    def test_empty_review_list_is_a_gap(self) -> None:
+        result = self.after(proven_input(review=review()))
+
+        self.assert_only_gap(result, gap("review_empty"))
+        self.assertEqual(result["independent_list"], "empty")
+
+    def test_worker_of_the_implementation_cannot_write_the_review_list(self) -> None:
+        scopes = [*chain_scopes(), reading_scope("writer", "implementation")]
+
+        result = self.after(proven_input(scopes=scopes,
+                                         review={**review(*WORK), "actor": "writer-a"}))
+
+        self.assert_only_gap(result, gap("review_dependent"))
+
+    def test_every_problem_of_a_review_list_is_named(self) -> None:
+        result = self.after(proven_input(review={
+            **review(*WORK), "actor": "implementer-a", "digest": "0" * 64,
+            "sealed_at": "2026-01-02T12:00:00Z"}))
+
+        self.assert_only_gap(result, gap("review_changed"), gap("review_dependent"),
+                             gap("review_late"))
+
+    def test_list_sealed_at_the_time_of_sharing_is_not_late(self) -> None:
+        result = self.after(proven_input(review={
+            **review(*WORK), "sealed_at": author()["shared_at"]}))
+
+        self.assert_complete(result)
+        self.assertEqual(result["independent_list"], "independent")
+
+    def test_empty_map_is_never_complete(self) -> None:
+        for listed in (None, review()):
+            with self.subTest(listed is None):
+                result = self.after(outcome_input(obligations=(), review=listed))
+
+                self.assertEqual((result["expected"], result["decision"]), ([], "gaps"))
+                self.assertIn(gap("obligations_missing", "reviewer", "review"), result["gaps"])
+
+    def test_phase_pin_and_transfer_gaps_stay_after_the_action(self) -> None:
+        scopes = chain_scopes(implementer(release="release-2"))
+        untested = tuple(item for item in WORK if item is not TESTED)
+        sent = transfer()
+        cases = {"pin": (proven_input(scopes=scopes),
+                         gap("pin_changed", "implementer", "implementation")),
+                 "phase": (outcome_input(*map(evidence, (IMPLEMENTED, VERDICT)),
+                                         obligations=untested),
+                           gap("phase_missing", phase="tests")),
+                 "transfer": (proven_input(transfers=[sent, {**sent, "digest": "0" * 64}]),
+                              gap("transfer_conflict", subject="transfer-1"))}
+        for name, (record, expected) in cases.items():
+            with self.subTest(name):
+                self.assert_only_gap(self.after(record), expected)
+
+    def test_revoked_owner_source_leaves_a_gap_after_the_action(self) -> None:
+        scopes = chain_scopes()
+        scopes[0]["effective"]["revoked"] = [reference(STYLE)]
+
+        result = self.after(proven_input(scopes=scopes))
+
+        self.assertIn(gap("pin_changed", "tester", "tests"), result["gaps"])
+        self.assertEqual(result["decision"], "gaps")
+
+    def test_grant_is_still_needed_but_a_spent_reservation_is_no_gap(self) -> None:
+        def act(purpose: str, authority: Json | None) -> Json:
+            return self.after(proven_input(action=acting(
+                "reviewer", "review", purpose=purpose, authority=authority,
+                remaining_reservation="0")))
+
+        self.assert_complete(act("research", pinned_source(GRANT)))
+        for purpose in ("research", "protective"):
+            with self.subTest(purpose):
+                self.assert_only_gap(act(purpose, None),
+                                     gap("authority_missing", "reviewer", "review"))
+        self.assertIs(act("protective", pinned_source(GRANT))["protective_action_allowed"], True)
+
+
+class CoverageRecordTests(OutcomeCase):
+    def records(self) -> dict[str, Json]:
+        """Return inputs whose results use every set and both shapes of a conflict."""
+        rival = obligation("keep-names", path=STYLE, heading="## Names")
+        dependent = obligation("keep-limits", heading="## Limits",
+                               depends_on=[reference(STYLE), reference(TESTING)])
+        later = obligation("keep-memory", role="keeper", phase="memory", path=OUTSIDE)
+        waived = obligation("publish-page")
+        sent = transfer()
+        listed = [*WORK, rival, {**rival, "source": reference(STYLE)}, dependent, later, waived]
+        return {
+            "complete": proven_input(),
+            "nothing": outcome_input(obligations=(), review=None),
+            "unread": proven_input(receipts=[]), "unproven": outcome_input(),
+            "stale": proven_input(delivered_revision=known("commit-2")),
+            "mixed": proven_input(
+                author=author(*listed), review=review(*listed), waivers=[waiver("publish-page")],
+                receipts=[*map(receipt, (PLANNED, TESTED, VERDICT, dependent)),
+                          receipt(IMPLEMENTED, transfer_id="transfer-1")],
+                transfer_observation=known(True), transfers=[sent, {**sent, "digest": "0" * 64}],
+                scopes=[*chain_scopes(implementer(sources=PinTests.SOURCES, release="release-2")),
+                        reading_scope("keeper", "memory")])}
+
+    def mixed(self) -> Json:
+        return self.after(self.records()["mixed"])
+
+    def assert_invalid(self, record: Any) -> None:
+        with self.assertRaises(ValueError):
+            coverage.validate_coverage(record)
+
+    def test_every_built_record_is_valid_for_both_checks(self) -> None:
+        for name, record in self.records().items():
+            for check in (self.before, self.after):
+                with self.subTest(name, check=check.__name__):
+                    result = check(record)
+
+                    coverage.validate_coverage(result)
+                    coverage.validate_coverage(json.loads(json.dumps(result)))
+                    self.assertEqual(result, sealed(result))
+
+    def test_mixed_record_holds_both_shapes_of_a_conflict(self) -> None:
+        result = self.mixed()
+
+        self.assertEqual({row["obligation_id"]: set(row) - {*key(row), "source", "reasons"}
+                          for row in result["conflicting"]},
+                         {"keep-evidence": set(), "keep-names": {"condition", "proof", "origins"}})
+        for name in ("covered", "missing", "pending", "excluded", "gaps"):
+            self.assertTrue(result[name], msg=name)
+
+    def test_record_without_changes_has_empty_interfaces_and_routes(self) -> None:
+        for check in (self.before, self.after):
+            result = check(proven_input())
+
+            self.assertEqual((result["interfaces"], result["routes"]), ([], []))
+
+    def test_missing_and_contradictory_keys_go_to_review(self) -> None:
+        result = self.mixed()
+
+        expected = {(row["role"], row["phase"], row["obligation_id"])
+                    for name in ("missing", "conflicting") for row in result[name]}
+        self.assertEqual([tuple(row.values()) for row in result["for_review"]], sorted(expected))
+        self.assertEqual(self.after(self.records()["stale"])["for_review"], [])
+
+    def test_observed_set_names_receipts_and_evidence_of_any_key(self) -> None:
+        stray = evidence(SHARED)
+
+        result = self.after(proven_input(
+            receipts=list(map(receipt, (PLANNED, TESTED, IMPLEMENTED))),
+            evidence=[*proven_input()["evidence"], stray]))
+
+        self.assertEqual(result["observed"], [
+            {**key(IMPLEMENTED), "receipt": "receipt-implementer-keep-evidence",
+             "evidence": ["evidence-implementer-keep-evidence"]},
+            {**key(PLANNED), "receipt": "receipt-planner-plan-limits", "evidence": []},
+            {**key(VERDICT), "receipt": None, "evidence": ["evidence-reviewer-give-verdict"]},
+            {**key(TESTED), "receipt": "receipt-tester-write-tests",
+             "evidence": ["evidence-tester-write-tests"]},
+            {**key(SHARED), "receipt": None, "evidence": [stray["evidence_id"]]}])
+
+    def test_check_before_an_action_does_not_judge_evidence_or_the_review_list(self) -> None:
+        failed = evidence(IMPLEMENTED, verdict="fail")
+        for name, items in (("none", []), ("fail", [failed]),
+                            ("conflict", [failed, evidence(IMPLEMENTED)])):
+            with self.subTest(name):
+                result = self.before(outcome_input(*items, review=None))
+
+                self.assert_complete(result)
+                self.assertEqual(self.states(result), ("current", "pending", "not_required", None))
+                self.assertEqual((result["independent_list"], result["review_digest"]),
+                                 ("absent", None))
+
+    def test_measurements_are_shown_and_never_decide(self) -> None:
+        measured = {"reason": "Two loads were removed.", "token_count": known(12),
+                    "byte_size": known(0), "duration_ms": unknown("no_clock"),
+                    "expense_ids": ["expense-1", "expense-2"]}
+        sets = ("decision", "covered", "missing", "gaps")
+        for record in (proven_input(), outcome_input()):
+            plain, shown = self.after(record), self.after({**record, "measurements": measured})
+
+            self.assertEqual((plain["measurements"], shown["measurements"]), ({}, measured))
+            self.assertEqual([plain[name] for name in sets], [shown[name] for name in sets])
+
+    def test_input_digest_follows_the_contents_and_not_the_order(self) -> None:
+        record = self.records()["mixed"]
+        permuted = copy.deepcopy(record)
+        for items in (permuted["receipts"], permuted["transfers"], permuted["scopes"],
+                      permuted["evidence"], permuted["author"]["obligations"],
+                      permuted["review"]["obligations"], permuted["scopes"][1]["pin"]["sources"]):
+            items.reverse()
+
+        first, second = self.after(record), self.after(permuted)
+        later = self.after({**record, "record_id": "record-b"})
+
+        self.assertEqual(json.dumps(first), json.dumps(second))
+        self.assertNotEqual(first["input_digest"], later["input_digest"])
+
+    def test_check_opens_no_file_and_leaves_its_input_unchanged(self) -> None:
+        record = self.records()["mixed"]
+        original = copy.deepcopy(record)
+        blocked = AssertionError("the transform opened a file")
+
+        with (mock.patch("builtins.open", side_effect=blocked),
+              mock.patch("io.open", side_effect=blocked),
+              mock.patch("os.open", side_effect=blocked)):
+            self.after(record)
+
+        self.assertEqual(record, original)
+
+    def test_moved_changed_or_unsupported_record_is_rejected(self) -> None:
+        def move(record: Json) -> None:
+            record["covered"].append(record["missing"].pop())
+
+        mutations = {"moved id": move, "version": changed("schema_version", value=2),
+                     "count": changed("transfers", "static_bytes", "value", value=1),
+                     "cutoff": changed("cutoff", value="2026-01-04T00:00:00Z"),
+                     "review": changed("review_digest", value="0" * 64),
+                     "decision": changed("decision", value="complete"),
+                     "kind": changed("kind", value="coverage_input")}
+        for name, mutate in mutations.items():
+            with self.subTest(name):
+                record = self.after(self.records()["unread"])
+                mutate(record)
+
+                self.assert_invalid(record)
+
+    def test_contradiction_is_rejected_although_the_digest_fits(self) -> None:
+        def drop(name: str) -> Callable[[Json], None]:
+            return lambda record: record[name].pop()
+
+        def reverse(name: str) -> Callable[[Json], None]:
+            return lambda record: record[name].reverse()
+
+        def cover(record: Json) -> None:
+            record["covered"] = sorted(record["covered"] + record["missing"],
+                                       key=lambda row: tuple(key(row).values()))
+            record.update(missing=[], for_review=[], gaps=[], conflicting=[], stale=[],
+                          decision="complete")
+
+        def read(record: Json) -> None:
+            record["expected"][0].update(reading="current", reason=None)
+
+        def exclude(record: Json) -> None:
+            row, taken = record["excluded"][0], key(record["expected"][0])
+            row.update(taken, waiver={**row["waiver"], **taken})
+
+        repeats = {"deliveries": known(1), "repeats": known(1), "transmitted_bytes": known(1),
+                   "static_bytes": known(1)}
+        mutations = {
+            "covered": cover, "state only": read,
+            "decision": changed("decision", value="complete"),
+            "check": changed("check", value="before"), "gap": lambda record: record["gaps"].pop(0),
+            "later action": changed("action", "phase", value="planning"),
+            "for review": drop("for_review"), "observed": changed("observed", value=[]),
+            "review list": changed("independent_list", value="late"),
+            "review digest": changed("review_digest", value=None),
+            "unsorted": reverse("expected"), "expected": drop("expected"),
+            "missing": drop("missing"), "conflicting": drop("conflicting"),
+            "pending": drop("pending"), "pending reason": changed(
+                "pending", 0, "reasons", value=["phase_later", "unlisted"]),
+            "excluded": changed("excluded", 0, "waiver", value=None),
+            "both": exclude,
+            "pin": changed("scopes", 0, "pin_state", value="unchanged"),
+            "repeat": changed("transfers", value=repeats),
+            "protective": changed("protective_action_allowed", value=True),
+            "version": changed("schema_version", value=2)}
+        for name, mutate in mutations.items():
+            with self.subTest(name):
+                record = self.mixed()
+                mutate(record)
+
+                self.assert_invalid(sealed(record))
+
+    def test_record_without_obligations_cannot_claim_to_be_complete(self) -> None:
+        record = self.after(self.records()["nothing"])
+        record.update(gaps=[], decision="complete")
+
+        self.assert_invalid(sealed(record))
+
+    def test_any_changed_value_is_rejected_with_a_value_error(self) -> None:
+        original = self.mixed()
+
+        def places(value: Any, path: tuple[Any, ...] = ()) -> Iterable[tuple[Any, ...]]:
+            items = (value.items() if isinstance(value, dict)
+                     else enumerate(value) if isinstance(value, list) else ())
+            for name, item in items:
+                yield (*path, name)
+                yield from places(item, (*path, name))
+
+        for path in list(places(original)):
+            for value in (None, [], {}, 7, "x"):
+                record = copy.deepcopy(original)
+                changed(*path, value=value)(record)
+                if record == original:
+                    continue
+                with self.subTest(path, value=value):
+                    self.assert_invalid(record)
+                    if path != ("record_digest",):
+                        try:
+                            coverage.validate_coverage(sealed(record))
+                        except ValueError:
+                            pass
+
+    def test_value_that_is_no_record_is_rejected(self) -> None:
+        for value in (None, {}, [], "", 1):
+            with self.subTest(repr(value)):
+                self.assert_invalid(value)
+
+
+class EvidenceInputTests(CoverageCase):
+    """Evidence and measurements are checked before any source is read."""
+
+    def assert_rejected(self, mutations: Mapping[str, Callable[[Json], None]]) -> None:
+        self.build(proven_input())
+        for name, mutate in mutations.items():
+            with self.subTest(name):
+                record, reader = proven_input(), MemoryReader(READING_FILES)
+                mutate(record)
+
+                with self.assertRaises(ValueError):
+                    self.build(record, reader)
+                self.assertEqual((reader.section_calls, reader.load_calls), ([], []))
+
+    def test_fields_of_evidence_are_exact(self) -> None:
+        self.assert_rejected({
+            "extra": changed("evidence", 0, "extra", value="x"),
+            **{field: lambda record, field=field: record["evidence"][0].pop(field)
+               for field in evidence(TESTED)}})
+
+    def test_malformed_values_of_evidence_are_rejected(self) -> None:
+        source = evidence(TESTED)["inputs"][0]
+        cases = [("evidence_id", ""), ("revision", 0), ("revision", True), ("role", ""),
+                 ("phase", "deployment"), ("obligation_id", None), ("attempt_id", ""),
+                 ("epoch", 0), ("actor", None), ("kind", "reading"), ("kind", "promise"),
+                 ("verdict", "passed"), ("verdict", None), ("delivered_revision", None),
+                 ("inputs", None), ("inputs", [reference(TESTING)]),
+                 ("inputs", [source, {**source, "digest": "0" * 64}]),
+                 ("authority", reference(GRANT)), ("observed_at", "2026-01-02"),
+                 ("observed_at", "2026-01-03T00:00:00.5Z")]
+        self.assert_rejected({f"{field}={value!r}": changed("evidence", 0, field, value=value)
+                              for field, value in cases})
+
+    def test_delivered_revision_other_than_text_is_rejected(self) -> None:
+        self.assert_rejected({repr(value): changed("delivered_revision", value=known(value))
+                              for value in (1, "", True, [])})
+
+    def test_malformed_measurements_are_rejected(self) -> None:
+        cases = {"field": {"cost": "1"}, "reason": {"reason": ""}, "no list": {"expense_ids": "x"},
+                 "repeated expense": {"expense_ids": ["expense-1", "expense-1"]},
+                 "plain count": {"token_count": 4}, "negative": {"token_count": known(-1)},
+                 "fraction": {"byte_size": known(1.5)}, "boolean": {"duration_ms": known(True)},
+                 "no object": []}
+        self.assert_rejected({name: changed("measurements", value=value)
+                              for name, value in cases.items()})
+
+
+class ComparisonTests(OutcomeCase):
+    BASELINE = review(*WORK)
+    # The author list of both arms leaves out what only the independent list requires.
+    SHORT = author(*CHAIN)
+
+    def arm(self, name: str, reader: MemoryReader | None = None, **changes: Any) -> Json:
+        return self.after(proven_input(**{"record_id": name, "review": self.BASELINE, **changes}),
+                          reader)
+
+    def unproven(self, name: str) -> Json:
+        """Return an arm that covers its own list and read the review without a verdict."""
+        return self.arm(name, author=self.SHORT,
+                        evidence=list(map(evidence, (TESTED, IMPLEMENTED))))
+
+    def comparison(self, control: Json | None = None, candidate: Json | None = None,
+                   **changes: Any) -> Json:
+        return {"schema_version": 1, "kind": "coverage_comparison", "baseline": self.BASELINE,
+                "arms": {"control": control or self.arm("control"),
+                         "candidate": candidate or self.arm("candidate")},
+                "treatment_differences": [], "resources": {"control": {}, "candidate": {}},
+                **changes}
+
+    def compare(self, control: Json | None = None, candidate: Json | None = None,
+                **changes: Any) -> Json:
+        return coverage.compare_arms(self.comparison(control, candidate, **changes))
+
+    def assert_result(self, result: Json, equivalence: str,
+                      *reasons: tuple[str, str | None]) -> None:
+        self.assertEqual((result["equivalence"], [(row["reason"], row["arm"])
+                                                  for row in result["reasons"]]),
+                         (equivalence, list(reasons)))
+
+    def test_two_complete_arms_of_one_baseline_are_equal(self) -> None:
+        control, candidate = self.arm("control"), self.arm("candidate", author=self.SHORT)
+
+        result = self.compare(control, candidate)
+
+        self.assert_result(result, "equal")
+        self.assertEqual((result["schema_version"], result["kind"]),
+                         (1, "coverage_comparison_result"))
+        for name, record in (("control", control), ("candidate", candidate)):
+            self.assertEqual(result["arms"][name], {
+                "record_digest": record["record_digest"], "decision": "complete",
+                "missing": [], "extra": [], "disputed": [], "stale": []})
+        self.assertEqual(result["baseline"], {
+            name: value for name, value in self.BASELINE.items() if name != "obligations"})
+
+    def test_cheaper_arm_without_verifier_evidence_is_denied(self) -> None:
+        candidate = self.unproven("candidate")
+
+        result = self.compare(candidate=candidate, resources={
+            "control": {"token_count": known(9000)}, "candidate": {"token_count": known(10)}})
+
+        own = {item["obligation_id"] for item in self.SHORT["obligations"]}
+        self.assertLessEqual(own, set(self.ids(candidate, "covered")))
+        self.assert_result(result, "denied", ("obligation_missing", "candidate"),
+                           ("arm_incomplete", "candidate"))
+        self.assertEqual(result["arms"]["candidate"]["missing"], [key(VERDICT)])
+        self.assertEqual(result["arms"]["control"]["missing"], [])
+        self.assertEqual(result["resources"]["candidate"], {"token_count": known(10)})
+
+    def test_verdict_that_both_arms_omit_is_missing_in_both(self) -> None:
+        arms = self.unproven("control"), self.unproven("candidate")
+
+        result = self.compare(*arms)
+
+        self.assert_result(result, "denied", *((reason, arm) for arm in ("control", "candidate")
+                                               for reason in ("obligation_missing",
+                                                              "arm_incomplete")))
+        for name in ("control", "candidate"):
+            self.assertEqual(result["arms"][name]["missing"], [key(VERDICT)])
+        self.assertEqual(self.compare(*arms, baseline=None)["equivalence"], "unknown")
+
+    def test_comparison_without_a_baseline_is_unknown(self) -> None:
+        result = self.compare(baseline=None)
+
+        self.assert_result(result, "unknown", ("baseline_missing", None))
+        self.assertIsNone(result["baseline"])
+        self.assertIsNone(result["arms"]["control"]["extra"])
+
+    def used(self, baseline: Json) -> Json:
+        """Compare two arms that both used the given baseline."""
+        return self.compare(*(self.arm(name, review=baseline)
+                              for name in ("control", "candidate")), baseline=baseline)
+
+    def test_baseline_sealed_after_the_start_of_work_is_unknown(self) -> None:
+        late = {**self.BASELINE, "sealed_at": "2026-01-01T12:00:00.1Z"}
+        equal = {**self.BASELINE, "sealed_at": self.BASELINE["work_started_at"]}
+
+        self.assert_result(self.used(late), "unknown", ("baseline_late", None))
+        self.assert_result(self.used(equal), "equal")
+
+    def test_changed_or_empty_baseline_is_unknown(self) -> None:
+        for reason, baseline in (("baseline_changed", {**self.BASELINE, "digest": "0" * 64}),
+                                 ("baseline_empty", review())):
+            with self.subTest(reason):
+                result = self.used(baseline)
+
+                self.assertEqual(result["equivalence"], "unknown")
+                self.assertEqual(result["reasons"][0], {"reason": reason, "arm": None})
+
+    def test_baseline_that_an_arm_did_not_use_is_unknown(self) -> None:
+        extra = obligation("keep-names", path=STYLE, heading="## Names")
+        others = {"shorter": review(*CHAIN), "longer": review(*WORK, extra),
+                  "sealed earlier": {**self.BASELINE, "sealed_at": "2025-12-31T00:00:00Z"},
+                  "other verifier": {**self.BASELINE, "actor": "reviewer-b"},
+                  "other assignment": {**self.BASELINE, "assignment_id": "assignment-2"}}
+        for name, baseline in others.items():
+            with self.subTest(name):
+                both = self.compare(baseline=baseline)
+                one = self.compare(self.arm("control", review=baseline), baseline=baseline)
+
+                for result, arms in ((both, ("control", "candidate")), (one, ("candidate",))):
+                    self.assertEqual(result["equivalence"], "unknown")
+                    self.assertEqual([row["arm"] for row in result["reasons"]
+                                      if row["reason"] == "baseline_not_used"], list(arms))
+
+    def test_arm_without_a_review_list_is_unknown(self) -> None:
+        result = self.compare(candidate=self.arm("candidate", review=None))
+
+        self.assertEqual(result["equivalence"], "unknown")
+        self.assertIn({"reason": "baseline_not_used", "arm": "candidate"}, result["reasons"])
+
+    def test_different_cutoffs_are_unknown(self) -> None:
+        later = self.arm("candidate", cutoff="2026-01-04T00:00:00Z")
+        same = self.arm("candidate", cutoff="2026-01-03T00:00:00.000Z")
+
+        self.assert_result(self.compare(candidate=later), "unknown", ("cutoff_differs", None))
+        self.assert_result(self.compare(candidate=same), "equal")
+
+    def test_records_of_different_work_are_unknown(self) -> None:
+        keeper = obligation("keep-memory", role="reviewer", phase="memory")
+        cases = {"project": ({"project_id": "project-b"}, "task_differs"),
+                 "task": ({"task_id": "task-b"}, "task_differs"),
+                 "phase": ({"action": acting("reviewer", "memory"),
+                            "scopes": [*chain_scopes(), reading_scope("reviewer", "memory")],
+                            "author": author(*WORK, keeper),
+                            "receipts": list(map(receipt, (*WORK, keeper))),
+                            "evidence": list(map(evidence, (TESTED, IMPLEMENTED, VERDICT,
+                                                            keeper)))}, "action_differs")}
+        for name, (changes, reason) in cases.items():
+            with self.subTest(name):
+                self.assert_result(self.compare(candidate=self.arm("candidate", **changes)),
+                                   "unknown", (reason, None))
+
+    def test_one_record_cannot_stand_for_both_arms(self) -> None:
+        for candidate in (self.arm("control"), self.arm("control", author=self.SHORT)):
+            self.assert_result(self.compare(candidate=candidate), "unknown",
+                               ("arm_repeated", None))
+
+        self.assert_result(self.compare(candidate=self.arm("control", revision=2)), "equal")
+
+    def test_unknown_outweighs_denied_and_both_are_named(self) -> None:
+        candidate = self.arm("candidate", cutoff="2026-01-04T00:00:00Z", evidence=[])
+
+        self.assert_result(self.compare(candidate=candidate), "unknown", ("cutoff_differs", None),
+                           ("obligation_missing", "candidate"), ("arm_incomplete", "candidate"))
+
+    def test_extra_covered_obligation_of_one_arm_is_shown(self) -> None:
+        extra = obligation("keep-names", path=STYLE, heading="## Names")
+        proofs = [*map(evidence, (TESTED, IMPLEMENTED, VERDICT))]
+
+        covered = self.compare(candidate=self.arm(
+            "candidate", author=author(*WORK, extra), receipts=[*map(receipt, (*WORK, extra))],
+            evidence=[*proofs, evidence(extra)]))
+        open_ = self.compare(candidate=self.arm("candidate", author=author(*WORK, extra)))
+
+        self.assert_result(covered, "equal")
+        self.assertEqual(covered["arms"]["candidate"]["extra"], [key(extra)])
+        self.assertEqual(covered["arms"]["control"]["extra"], [])
+        self.assertEqual(open_["equivalence"], "denied")
+
+    def test_obligation_that_one_arm_alone_excludes_is_denied(self) -> None:
+        waived = {"waivers": [waiver()]}
+
+        result = self.compare(candidate=self.arm("candidate", **waived))
+        both = self.compare(self.arm("control", **waived), self.arm("candidate", **waived))
+
+        self.assert_result(result, "denied", ("exclusion_differs", "candidate"))
+        self.assert_result(both, "equal")
+
+    def test_load_that_one_arm_alone_excludes_is_denied(self) -> None:
+        load = obligation(f"load:{STYLE}", path=STYLE, heading=None, proof="reading")
+        reader = MemoryReader(READING_FILES, loads={"implementation": [(STYLE, CONDITION)]})
+        arms = [self.arm(name, reader, features={"task.tests": known(value)},
+                         receipts=[*map(receipt, WORK), receipt(load)],
+                         scopes=chain_scopes(implementer(sources=PinTests.SOURCES)))
+                for name, value in (("control", "required"), ("candidate", "absent"))]
+
+        result = self.compare(*arms)
+
+        self.assertEqual([arm["decision"] for arm in arms], ["complete", "complete"])
+        self.assert_result(result, "denied", ("exclusion_differs", "candidate"))
+        for name in ("control", "candidate"):
+            self.assertEqual(result["arms"][name]["extra"], [key(load)])
+
+    def test_exclusion_that_the_other_arm_does_not_know_is_only_shown(self) -> None:
+        extra = obligation("publish-page")
+
+        result = self.compare(candidate=self.arm("candidate", author=author(*WORK, extra),
+                                                 waivers=[waiver("publish-page")]))
+
+        self.assert_result(result, "equal")
+        self.assertEqual(result["arms"]["candidate"]["extra"], [key(extra)])
+
+    def test_baseline_obligation_of_a_later_phase_is_missing(self) -> None:
+        arms = [self.arm(name, action=acting()) for name in ("control", "candidate")]
+
+        result = self.compare(*arms)
+
+        self.assertEqual([arm["decision"] for arm in arms], ["complete", "complete"])
+        self.assert_result(result, "denied", ("obligation_missing", "control"),
+                           ("obligation_missing", "candidate"))
+        self.assertEqual(result["arms"]["candidate"]["missing"], [key(VERDICT)])
+
+    def test_baseline_obligation_that_a_record_lacks_is_missing(self) -> None:
+        candidate = self.arm("candidate")
+        for name in ("expected", "covered", "observed"):
+            candidate[name] = [row for row in candidate[name]
+                               if row["obligation_id"] != "write-tests"]
+        candidate["gaps"] = [gap("phase_missing", phase="tests")]
+        candidate["decision"] = "gaps"
+
+        result = self.compare(candidate=sealed(candidate))
+
+        self.assert_result(result, "denied", ("obligation_missing", "candidate"),
+                           ("arm_incomplete", "candidate"))
+        self.assertEqual(result["arms"]["candidate"]["missing"], [key(TESTED)])
+
+    def test_disputed_and_stale_keys_are_shown_for_each_arm(self) -> None:
+        rival = obligation(path=STYLE, heading="## Names")
+        disputed = self.arm("control", author=author(*WORK, rival))
+        stale = self.arm("candidate", evidence=[
+            *map(evidence, (TESTED, VERDICT)),
+            evidence(IMPLEMENTED, delivered_revision="commit-0")])
+
+        result = self.compare(disputed, stale)
+
+        self.assert_result(result, "denied", ("arm_incomplete", "control"),
+                           ("arm_incomplete", "candidate"))
+        empty = {"missing": [], "extra": [], "disputed": [], "stale": []}
+        for name, record, found in (("control", disputed, {"disputed": [key(IMPLEMENTED)]}),
+                                    ("candidate", stale, {"stale": [key(IMPLEMENTED)]})):
+            self.assertEqual(result["arms"][name], {
+                **empty, "record_digest": record["record_digest"], "decision": "gaps", **found})
+
+    def test_treatment_differences_and_resources_never_decide(self) -> None:
+        differences = [{"name": "release", "control": "release-1", "candidate": "release-2"},
+                       {"name": "effort", "control": "high", "candidate": "low"}]
+        resources = {"control": {"token_count": known(1), "expense_ids": ["expense-1"]},
+                     "candidate": {"token_count": unknown(), "duration_ms": known(5)}}
+        for control, equivalence in ((None, "equal"), (self.unproven("control"), "denied")):
+            result = self.compare(control, treatment_differences=differences, resources=resources)
+
+            self.assertEqual(result["equivalence"], equivalence)
+            self.assertCountEqual(result["treatment_differences"], differences)
+            self.assertEqual(result["resources"], resources)
+
+    def test_record_changed_after_it_was_built_is_rejected(self) -> None:
+        later = self.arm("candidate", cutoff="2026-01-04T00:00:00Z")
+        later["cutoff"] = "2026-01-03T00:00:00Z"
+        other = self.arm("candidate", review=review(*CHAIN))
+        other["review_digest"] = self.arm("control")["review_digest"]
+        unproven = self.unproven("candidate")
+        unproven["decision"] = "complete"
+        for name, candidate in (("cutoff", later), ("baseline", other), ("decision", unproven)):
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.compare(candidate=candidate)
+
+    def test_record_of_the_check_before_an_action_is_no_arm(self) -> None:
+        record = self.before(proven_input(record_id="candidate", review=self.BASELINE))
+
+        self.assertEqual(record["decision"], "complete")
+        with self.assertRaises(ValueError):
+            self.compare(candidate=record)
+
+    def test_malformed_comparison_is_rejected(self) -> None:
+        difference = {"name": "release", "control": "a", "candidate": "b"}
+        mutations = {
+            **{name: lambda record, name=name: record.pop(name) for name in self.comparison()},
+            "extra": changed("extra", value="x"), "version": changed("schema_version", value=2),
+            "other kind": changed("kind", value="coverage"),
+            "one arm": lambda record: record["arms"].pop("control"),
+            "third arm": changed("arms", "other", value=self.arm("other")),
+            "no record": changed("arms", "control", value=None),
+            "no baseline fields": changed("baseline", value={}),
+            "difference": changed("treatment_differences", value=["release"]),
+            "repeated difference": changed("treatment_differences",
+                                           value=[difference, difference]),
+            "resource": changed("resources", "control", value={"token_count": 5}),
+            "resources": changed("resources", value={"control": {}})}
+        for name, mutate in mutations.items():
+            with self.subTest(name):
+                record = self.comparison()
+                mutate(record)
+
+                with self.assertRaises(ValueError):
+                    coverage.compare_arms(record)
+
+    def test_comparison_is_repeatable_and_leaves_its_input_unchanged(self) -> None:
+        differences = [{"name": name, "control": "a", "candidate": "b"} for name in ("x", "y")]
+        record = self.comparison(treatment_differences=differences)
+        original = copy.deepcopy(record)
+        permuted = {**record, "treatment_differences": differences[::-1],
+                    "baseline": {**self.BASELINE,
+                                 "obligations": self.BASELINE["obligations"][::-1]}}
+
+        first, second = coverage.compare_arms(record), coverage.compare_arms(permuted)
+
+        self.assertEqual(json.dumps(first), json.dumps(second))
+        self.assertEqual(record, original)
 
 
 if __name__ == "__main__":
