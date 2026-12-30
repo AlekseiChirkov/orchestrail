@@ -12,6 +12,7 @@ import copy
 from fractions import Fraction
 import hashlib
 import importlib.util
+import itertools
 import json
 import math
 from pathlib import Path
@@ -742,6 +743,68 @@ class LimitTests(PlanningCase):
         result = planning.required_units([make_safeguard(minimum_units=24_390)])
         self.assertEqual(result["safeguards"][0]["units"], known(24_390))
 
+    def few_comparisons(self) -> Any:
+        """Stop a search that compares far more probabilities than a bisection needs."""
+        real, calls = planning._unlikely, itertools.count(1)
+
+        def counted(*arguments: Any) -> bool:
+            if next(calls) > 200:
+                raise AssertionError("too many comparisons")
+            return real(*arguments)
+
+        return mock.patch.object(planning, "_unlikely", counted)
+
+    def test_margin_that_no_judgement_can_show_is_refused_at_once(self) -> None:
+        # No limit is shown below 0.000000000001, whatever the count of units.
+        for margin, confidence in (("0.0000000000001", "0.0000000000001"),
+                                   ("0.0000000000009", "0.5"),
+                                   ("0.000000000001", "0.0000001"), ("0.0001", "0.95")):
+            for claim in ("absolute", "comparative"):
+                safeguard = make_safeguard(margin=margin, confidence=confidence, claim=claim)
+                with self.subTest(margin=margin, claim=claim), self.few_comparisons():
+                    self.refused(lambda: planning.required_units([safeguard]))
+
+    def test_very_fine_margin_has_its_smallest_count_after_few_comparisons(self) -> None:
+        for margin, confidence in (("0.0000000000019", "0.00000001"),
+                                   ("0.000000000001", "0.000000001"),
+                                   ("0.0000000000025", "0.00000001"),
+                                   ("0.2", "0.2"), ("0.5", "0.5")):
+            with self.subTest(margin=margin, confidence=confidence):
+                with self.few_comparisons():
+                    row = planning.required_units([make_safeguard(
+                        margin=margin, confidence=confidence)])["safeguards"][0]
+                units, alpha = row["units"]["value"], row["alpha"]
+                shown = [Fraction(planning.binomial_limits(0, count, alpha)["upper"])
+                         for count in (units, units - 1) if count]
+                self.assertEqual([limit <= Fraction(margin) for limit in shown],
+                                 [True, False][:len(shown)])
+
+    def test_search_ends_exactly_at_the_largest_count_that_can_be_judged(self) -> None:
+        for most, answered in ((299, True), (300, True), (512, True), (298, False),
+                               (256, False), (1, False), (0, False)):
+            with self.subTest(most=most):
+                with mock.patch.object(planning, "BINOMIAL_LIMIT", 100 * 41 * most):
+                    if answered:
+                        result = planning.required_units([make_safeguard(margin="0.01")])
+                        self.assertEqual(result["safeguards"][0]["units"], known(299))
+                    else:
+                        self.refused(lambda: planning.required_units(
+                            [make_safeguard(margin="0.01")]))
+
+    def test_every_claim_must_be_judgeable_at_the_selected_size(self) -> None:
+        frozen = make_statistics(make_size("20", 20))
+        record, long = simulated_record(frozen, 9), "0.9" + "0" * 29 + "1"
+        judged = 100 * 20 * Fraction(long).denominator.bit_length()
+        # The claims are sorted by ID, so the long margin is once the first and once the last.
+        for name in ("a", "z"):
+            safeguards = [make_safeguard(), make_safeguard(name, margin=long)]
+            with mock.patch.object(planning, "BINOMIAL_LIMIT", judged):
+                self.assertEqual(self.select(frozen, record, safeguards=safeguards)["selected"],
+                                 known("20"))
+            with mock.patch.object(planning, "BINOMIAL_LIMIT", judged - 1):
+                with self.assertRaisesRegex(ValueError, r"\Awork_limit\Z"):
+                    self.select(frozen, record, safeguards=safeguards)
+
     def test_size_that_cannot_be_judged_is_never_selected(self) -> None:
         frozen = make_statistics(make_size("10", 10), make_size("20", 20))
         record, judged = simulated_record(frozen, 7, 9), 100 * 20 * 41
@@ -1050,6 +1113,49 @@ class SelectionTests(PlanningCase):
                     {**row, "undefined_draws": None} for row in record["sizes"]]}}.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 self.select(frozen, value)
+
+    def test_costly_size_beside_an_affordable_one_of_its_cost_is_refused(self) -> None:
+        for low, high, valid in (("2", "2", False), ("3", "2", True), ("2", "3", False)):
+            frozen = make_statistics(make_size("1", 1, low), make_size("2", 2, high))
+            whole = simulated_record(frozen, 9, 9)
+            for name, fault in (("drawn", None), ("not drawn", "negative_synthetic_cost")):
+                drawn = (dict(whole["sizes"][1]) if fault is None else
+                         {**whole["sizes"][1], "successes": absent(fault),
+                          "undefined_draws": None})
+                archive = {**whole["archive"],
+                           "sizes": [] if fault else whole["archive"]["sizes"][1:]}
+                record = sealed({**whole, "archive": archive, "sizes": [
+                    {**whole["sizes"][0], "successes": absent("budget_exceeded"),
+                     "undefined_draws": None}, drawn],
+                    "gate": failed(fault) if fault else passed()})
+                with self.subTest(name=name, low=low, high=high):
+                    if valid:
+                        self.assertEqual(self.select(frozen, record)["exploratory"], bool(fault))
+                    else:
+                        with self.assertRaises(ValueError):
+                            self.select(frozen, record)
+
+    def test_every_costly_size_is_above_every_affordable_one(self) -> None:
+        # The first letter of a size says whether it is costly or drawn.
+        for costs, valid in (({"c1": "1", "c2": "5", "d1": "3"}, False),
+                             ({"c1": "3", "d1": "1", "d2": "4"}, False),
+                             ({"c1": "4", "c2": "5", "d1": "3"}, True),
+                             ({"c1": "3", "d1": "1", "d2": "2"}, True)):
+            frozen = make_statistics(*(make_size(name, number, cost) for number, (name, cost)
+                                       in enumerate(costs.items(), 1)))
+            whole = simulated_record(frozen, *[9] * len(costs))
+            rows = [row if row["size_id"].startswith("d") else
+                    {**row, "successes": absent("budget_exceeded"), "undefined_draws": None}
+                    for row in whole["sizes"]]
+            record = sealed({**whole, "sizes": rows, "archive": {
+                **whole["archive"], "sizes": [size for size in whole["archive"]["sizes"]
+                                              if size["size_id"].startswith("d")]}})
+            with self.subTest(costs=costs):
+                if valid:
+                    self.assertEqual(self.select(frozen, record)["selected"], known("d1"))
+                else:
+                    with self.assertRaises(ValueError):
+                        self.select(frozen, record)
 
     def test_every_simulated_fault_is_accepted_as_it_is(self) -> None:
         frozen = make_statistics(make_size("1", 1), make_size("2", 2, "5"))
