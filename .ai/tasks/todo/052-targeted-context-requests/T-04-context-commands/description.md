@@ -25,6 +25,8 @@ Off-limits: No change to mandatory loads, full packet consumption or direct read
 8. Add the section `## Supplemental lookup` to `workflows/context-pack.md` between Sources and Step 1, without a stop line, table row, front matter or invocation change, and end it with the fixed last line of the decision. Say that the coordinator runs `boundary` and gives a reviewer only `reviewer_view`. Write `docs/CONTEXT-REQUESTS.md` and link it. In `docs/USAGE.md` add lines only below the pinned identity line 289, in the packet section and after the paragraph about `coverage`.
 9. Run `scripts/gen-docs.py --check`. Only if it reports a difference, regenerate the two reference files with `--write`.
 10. Compare full reading, targeted reading and `ORCHESTRAIL_CONTEXT_PACKETS=off` on the same fixture, and compare the digests of all inputs before and after.
+11. Add one case to `test_damaged_grant_denies` in `scripts/check-context-query.py`: a grant that lists an unsafe path beside the needed ones is denied. It passes on the present code. Prove it by removing the check in a copy.
+12. State three limits in the guide: outcome and capture status come from the reference that the caller gives and are not compared with the manifest; a cursor with a deliberately replaced file digest equals a genuine cursor of the new file; the cursor holds the digest of the whole file even when the grant does not list `content_digest`. Turn an exception of the live source into exit code 3 without standard output.
 
 ## Acceptance Criteria
 - A run with one optional lookup and a run without it print the same mandatory rows for the same packet and direct reads. (covers: AC-01)

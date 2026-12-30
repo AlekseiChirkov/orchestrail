@@ -2,7 +2,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------| --- |
-| T-01 | Targeted query and continuation | validate the request → authorize before any source read → resolve one heading → cut safe pages → bind and check the cursor → describe captured output | — | in-progress | @session-default |
+| T-01 | Targeted query and continuation | validate the request → authorize before any source read → resolve one heading → cut safe pages → bind and check the cursor → describe captured output | — | reviewed | @session-default |
 | T-02 | Boundary checks and first assessment | keep the mandatory set → revalidate receipts at four boundaries → filter a blind handoff → admit one optional lookup → charge transfers | — | not-started | @session-default |
 | T-03 | Diagnostic read pairs | validate actual reads → group by the full key → exclude required and ambiguous reads → build the replay fixture → total excess bytes and time | — | not-started | @session-default |
 | T-04 | Commands, guidance and rollback | pin existing operations → add the live source and `evidence query` → add the boundary and reads commands → register suites → document use → compare with full reading | T-01, T-02, T-03 | not-started | @session-default |
