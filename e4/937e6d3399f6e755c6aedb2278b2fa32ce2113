@@ -1,0 +1,19 @@
+scripts/check-obligation-coverage.py
+  s_63be9490b4856b::t_6a64606304d5b7 5146-5168,5224-5253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4937e6d3399f6e755c6aedb2278b2fa32ce2113",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
