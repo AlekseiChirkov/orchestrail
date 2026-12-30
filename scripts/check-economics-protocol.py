@@ -1413,6 +1413,16 @@ class ExposureTest(ProtocolCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 protocol.classify_exposure(plan, observed(plan), wrong)
 
+    def test_block_of_a_repeat_that_is_no_text_is_refused(self) -> None:
+        plan = make_plan()
+        repeat = protocol.plan_repeat(plan, repeat_request(plan), accept)["rows"]
+        for value in (None, 1, True, ""):
+            wrong = [{**repeat[0], "block_id": value}, *repeat[1:]]
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                protocol.classify_exposure(plan, observed(plan), wrong)
+            with self.subTest("request", value=value), self.assertRaises(ValueError):
+                protocol.plan_repeat(plan, repeat_request(plan), accept, wrong)
+
 
 def trial(*factors: str, stage: str = "single_factor", component: str = "supported",
           **changes: Any) -> Json:
