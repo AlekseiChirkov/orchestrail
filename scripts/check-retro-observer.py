@@ -755,6 +755,32 @@ class TriageTests(ObserverCase):
         self.assertEqual(result["coverage"]["roster"]["value"]["missing"], [RESULT_ID])
         self.assertEqual(len(self.document()["triage"]), 1)
 
+    def pass_with_policy(self, code: int = 1, *, clock: Clock) -> Json:
+        self.write_policy()
+        return self.operate("reconcile", code, clock=clock)
+
+    def assert_named_after_leaving(self) -> None:
+        self.write_roster([])
+        self.policy["tasks"][0]["result_ids"] = []
+        result = self.pass_with_policy(clock=Clock(61))
+        self.assertEqual(result["coverage"]["roster"]["value"]["missing"], [RESULT_ID])
+
+    def test_result_that_only_a_stored_cursor_names_is_missed(self) -> None:
+        self.policy["closures"] = []
+        self.write_roster([self.assignment(closed=True)], [self.signal(1), self.signal(2, "completed")])
+        self.pass_with_policy(0, clock=Clock(1))
+        document = self.document()
+        self.assertEqual((len(document["cursors"]), document["triage"]), (1, []))
+        self.assert_named_after_leaving()
+
+    def test_result_that_only_a_stored_finding_names_is_missed(self) -> None:
+        self.policy["closures"] = []
+        self.write_roster([self.assignment(attempts={})])
+        self.pass_with_policy(clock=Clock(61))
+        document = self.document()
+        self.assertEqual((document["cursors"], len(document["triage"])), ([], 1))
+        self.assert_named_after_leaving()
+
     def test_roster_that_cannot_be_used_stops_only_the_sweep(self) -> None:
         good = self.assignment(closed=True)
         path = self.write_roster([good], [self.signal(1, "failed")])
@@ -940,6 +966,19 @@ class FailureTests(ObserverCase):
                 repeated = run(registries.Disk(), "incomplete", "signal_gaps")
                 self.assertEqual(self.document(), after)
                 self.assertEqual((repeated["triage"], repeated["gaps"]), (expected["triage"], expected["gaps"]))
+
+    def test_registry_damaged_before_the_last_look_ends_the_pass_as_unavailable(self) -> None:
+        self.write_policy()
+        snapshot, calls = observer.Registry.snapshot, itertools.count(1)
+
+        def damage(registry: Any) -> Json:
+            if next(calls) == 2:
+                self.write(self.registry / "registry.json", b"{")
+            return snapshot(registry)
+
+        with mock.patch.object(observer.Registry, "snapshot", damage):
+            result = self.pass_without_policy("unavailable", "registry_damaged")
+        self.assertEqual((self.rows(result), result["registry"]), ([("verified", [])], None))
 
     def test_second_pass_at_any_moment_of_the_first_adds_nothing(self) -> None:
         self.prepare()
@@ -1303,6 +1342,14 @@ class CommandTests(ObserverCase):
         self.assertEqual(self.run_command("check", 2, candidate=self.private / "absent")["reasons"],
                          ["candidate_unavailable"])
         self.assertEqual(list(self.registry.iterdir()), [])
+
+    def test_too_deeply_nested_input_is_invalid(self) -> None:
+        path = self.write(self.private / "nested.json", b"[" * 100_000 + b"]" * 100_000)
+        for command, option, reason in (("check", "candidate", "candidate_invalid"),
+                                        ("reconcile", "policy", "policy_invalid")):
+            with self.subTest(command):
+                answer = self.run_command(command, 2, **{option: path})
+                self.assertEqual((answer["status"], answer["reasons"]), ("invalid", [reason]))
 
     def test_script_prints_one_answer_and_returns_the_exit_code(self) -> None:
         self.write_policy()

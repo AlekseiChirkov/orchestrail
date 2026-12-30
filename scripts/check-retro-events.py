@@ -1087,6 +1087,19 @@ class StorageTests(RegistryFixture):
         self.assert_status(self.register(*MORE, finish="finish-2"), "superseded")
         self.assertTrue((self.directory / "tmpabandoned").exists())
 
+    def test_lost_or_damaged_proof_is_a_failed_read(self) -> None:
+        self.register(*FIRST)
+        [event] = self.document()["events"]
+        digest = event["versions"][0]["proof_digest"]
+        path = self.directory / "proofs" / digest
+        self.assertEqual(self.registry.proof(digest), json.loads(path.read_bytes()))
+        path.write_bytes(b"{}")
+        with self.assertRaises(OSError):
+            self.registry.proof(digest)
+        path.unlink()
+        with self.assertRaises(OSError):
+            self.registry.proof(digest)
+
 
 class DurabilityTests(RegistryFixture):
     """Interrupt every step. Only the replacement of the registry file commits a change."""
