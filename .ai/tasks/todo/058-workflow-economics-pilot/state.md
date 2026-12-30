@@ -556,6 +556,8 @@ design-basis: v1 local:adr/index.md=8e6f31f96ab2c40237ca51883ddace922a8e49b8e1dd
 - 2026-12-30 The request of the view gets the field `repeats`, a list of `economics_repeat_request`, because executed repeats cannot be derived from the other fields. The view derives their rows with `plan_repeat` in the order of `requested_at`.
 - Original: The request has no field for repeats.
 - Amended: The request has the field `repeats`, an empty list without repeats.
+- T-07, linked revisions: beside a removed replication ID, a new revision is refused when a replication report that was finished in its predecessor became null, or lost an adverse finding, also when an adverse value became unknown. The reason is one code of the command, and the saved revision stays unchanged. Reason: a claimed failure must stay visible in the series. No criterion changed.
+- T-07, saved views: `validate_savings_view` derives the task lists and counts of `populations.blocks` from the report, or its module text names the field as taken as stated if it cannot be derived. `scripts/economics_view.py` is added to the target files for this only. The guide says that a coverage cutoff at the end of the study leaves no follow-up. Reason: findings of the check of T-06. No criterion changed.
 
 ## Subtask Progress
 
@@ -790,7 +792,7 @@ T-06 | Absolute savings view and end-to-end evaluation | atomic-tests: green | a
   branch: feat/absolute-savings-view
   base_branch: feat/economics-trial-planning
   base_commit: ac8080d05aad57a954f5d359f88aa5749f4cef4d
-  commits: b647be6b9772cf4c0ffe828486581a6389a448a8 test: require complete evidence for a savings report, c656a46ccb990ec58b18ee987abef4adf7a7b95d test: refuse a finished savings report without its basis row, eddfcf60500387912656c99918ce93493b87fecb feat: join a frozen plan and its records to one savings report, 3b87ee773f250361ba52301e4a008fea4723df2e test: withhold savings while harm or evidence is unknown, 56171c7cecb22b24c9a87f559d6946a9ccf5af98 fix: withhold savings while harm or evidence is unknown, 577e2a0851fdc38abb8f61a01f24054a8e8d6063 test: report on teams with different tasks and find every sign of work, 137004f953da19fc6864833a7aca192a23da4623 fix: report on teams with different tasks and find every sign of work
+  commits: b647be6b9772cf4c0ffe828486581a6389a448a8 test: require complete evidence for a savings report, c656a46ccb990ec58b18ee987abef4adf7a7b95d test: refuse a finished savings report without its basis row, eddfcf60500387912656c99918ce93493b87fecb feat: join a frozen plan and its records to one savings report, 3b87ee773f250361ba52301e4a008fea4723df2e test: withhold savings while harm or evidence is unknown, 56171c7cecb22b24c9a87f559d6946a9ccf5af98 fix: withhold savings while harm or evidence is unknown, 577e2a0851fdc38abb8f61a01f24054a8e8d6063 test: report on teams with different tasks and find every sign of work, 137004f953da19fc6864833a7aca192a23da4623 fix: report on teams with different tasks and find every sign of work, 2f9e723f3c76b62735ddfbeb48bc580594e0b6bc chore: update task records
   pr: none
 
 T-07 | Private command, guidance and registration | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -798,6 +800,11 @@ T-07 | Private command, guidance and registration | atomic-tests: not-started | 
   target_files: scripts/workflow-economics.py, scripts/check-economics-report.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md, docs/WORKFLOW-ECONOMICS.md, docs/README.md, docs/GOLDEN-RUNS.md, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
   blocker: none
   notes:
+  branch: feat/workflow-economics-command
+  base_branch: feat/absolute-savings-view
+  base_commit: 2f9e723f3c76b62735ddfbeb48bc580594e0b6bc
+  commits:
+  pr: none
 
 ## Improvement Proposals (T-03)
 
@@ -892,6 +899,7 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 - T-05.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-04.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-06.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-07.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id c73d33dbbfaf442c97af2d76cfffc1e3
@@ -900,3 +908,4 @@ grant: T-02.implementer.1 execution_id 32b7a4d0eb1744a2ba78f13b65c1a88a
 grant: T-05.implementer.1 execution_id caa3c28d71504801885298b87f9cabb2
 grant: T-04.implementer.1 execution_id 918019de14dd451e878308d2beb55b8a
 grant: T-06.implementer.1 execution_id 76bcae83327d41a6ae799ef92ec85394
+grant: T-07.implementer.1 execution_id 76e3ad18e0d84981a3dbc87e8bde5aca
