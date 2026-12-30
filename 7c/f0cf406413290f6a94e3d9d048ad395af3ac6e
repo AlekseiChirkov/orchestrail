@@ -1,0 +1,95 @@
+.ai/adr/0073-task-052-targeted-lookup.md
+  s_63be9490b4856b::t_f2cc0c406417ad 1-138
+.ai/adr/index.md
+  s_63be9490b4856b::t_2e82920793e4b6 85
+.ai/finalization-records/052-targeted-context-requests.json
+  s_63be9490b4856b::t_42ba91c3ec2b11 1-9
+.ai/memory/architecture.md
+  s_63be9490b4856b::t_19d645d5853e85 24,132,157-159
+.ai/memory/progress.md
+  s_63be9490b4856b::t_2f7f1201574a92 771-774
+.ai/memory/state.md
+  s_63be9490b4856b::t_078a64baa2272e 5,17,19,123-124
+.ai/roadmap.md
+  s_63be9490b4856b::t_1dbef6a46e9e41 12,17,23
+.ai/specs/053-verified-resume-and-reuse.md
+  s_63be9490b4856b::t_823ca49a2fcb0a 19
+.ai/specs/056-role-cost-evaluation.md
+  s_63be9490b4856b::t_559e7b7fe215c9 19
+.ai/specs/058-workflow-economics-pilot.md
+  s_63be9490b4856b::t_ae1e0162a71445 19
+.ai/specs/README.md
+  s_63be9490b4856b::t_568b4e8a8a29ee 15,28,61
+.ai/specs/completed/051-role-obligation-coverage.md
+  s_63be9490b4856b::t_b98c06c21e4cda 24
+.ai/specs/completed/052-targeted-context-requests.md
+  s_63be9490b4856b::t_8a91becfc6d69f 1-5,24,72,78,152-155
+.ai/tasks/completed/052-targeted-context-requests/T-01-targeted-query/description.md
+  s_63be9490b4856b::t_5eeeebb780f250 1-55
+.ai/tasks/completed/052-targeted-context-requests/T-02-boundary-checks/description.md
+  s_63be9490b4856b::t_af45f249259922 1-46
+.ai/tasks/completed/052-targeted-context-requests/T-03-read-pairs/description.md
+  s_63be9490b4856b::t_9c9e10c1ce3610 1-41
+.ai/tasks/completed/052-targeted-context-requests/T-04-context-commands/description.md
+  s_63be9490b4856b::t_25d84f748a0b9e 1-66
+.ai/tasks/completed/052-targeted-context-requests/T-05-fix-boundary-sources/description.md
+  s_63be9490b4856b::t_1e63c56d5b4f12 1-39
+.ai/tasks/completed/052-targeted-context-requests/knowledge-deltas.json
+  s_63be9490b4856b::t_caa7f1b442ab80 1-92
+.ai/tasks/completed/052-targeted-context-requests/parallel-plan.json
+  s_63be9490b4856b::t_e0a268c6901673 1-283
+.ai/tasks/completed/052-targeted-context-requests/plan.md
+  s_63be9490b4856b::t_929aa259c92aab 1-62
+.ai/tasks/completed/052-targeted-context-requests/state-archive.md
+  s_63be9490b4856b::t_a6bb6470368c41 1-44
+.ai/tasks/completed/052-targeted-context-requests/state.md
+  s_63be9490b4856b::t_e42bea0876789a 1-675
+docs/CONTEXT-REQUESTS.md
+  s_63be9490b4856b::t_9c7ab4975ad6da 1-301
+docs/README.md
+  s_63be9490b4856b::t_2ecff7d772a399 24
+docs/USAGE.md
+  s_63be9490b4856b::t_ed4fbaff5297dc 674-676,931-933
+scripts/README.md
+  s_63be9490b4856b::t_9009ad17b5e0b3 44,56-63
+scripts/check-context-boundary.py
+  s_63be9490b4856b::t_601ab23bfa362c 1-2615
+scripts/check-context-query.py
+  s_63be9490b4856b::t_fbc6cb04d8784c 1-2050
+scripts/check-context-reads.py
+  s_63be9490b4856b::t_d865f45341f1d5 1-1293
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_3b89d33efef7f0 221-223,873-874
+scripts/context-pack.py
+  s_63be9490b4856b::t_8d736f7daf00e5 4-7,13-14,17-18,27-28,96-100,120-121,123-124,1429-1580,1588-1589,1594-1600,1612-1615
+scripts/context-pack.sh
+  s_63be9490b4856b::t_eb623f3e6a7293 3
+scripts/context_boundary.py
+  s_63be9490b4856b::t_abeb1fb24c00e4 1-537
+scripts/context_query.py
+  s_63be9490b4856b::t_6b57349a6421ea 1-569
+scripts/context_reads.py
+  s_63be9490b4856b::t_0fcb982656317a 1-379
+scripts/measure-context.py
+  s_63be9490b4856b::t_f91a25a730ddfb 7,19,2266-2267,2270,2283-2286,2357-2521,2560-2564,2595-2596
+scripts/test-set.json
+  s_63be9490b4856b::t_dd4ad65e208c25 1624-1698
+workflows/context-pack.md
+  s_63be9490b4856b::t_51c2b6deca7b7f 63-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7cf0cf406413290f6a94e3d9d048ad395af3ac6e",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
