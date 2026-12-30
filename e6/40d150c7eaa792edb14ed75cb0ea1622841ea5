@@ -1,0 +1,25 @@
+.ai/tasks/todo/054-finalization-event-recovery/T-05-optional-hints-and-guide/description.md
+  s_63be9490b4856b::t_59a8f57f444e08 15,24,27-30,42
+.ai/tasks/todo/054-finalization-event-recovery/knowledge-deltas.json
+  s_63be9490b4856b::t_71f76c37a149e8 37,69-80
+.ai/tasks/todo/054-finalization-event-recovery/plan.md
+  s_63be9490b4856b::t_b82a7f95b29b6c 8
+.ai/tasks/todo/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_be21d6cb2a9ecb 45-48,80,85,95,143,145,424,427-429,432-477,524-567
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e640d150c7eaa792edb14ed75cb0ea1622841ea5",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
