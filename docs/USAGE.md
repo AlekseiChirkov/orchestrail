@@ -922,6 +922,9 @@ measure each clean checkout with the same engine and pass `--deployed-manifest` 
 manifest from its isolated deployment. `check` also runs before provider writes in normal
 sync and staging. The fixture suite is a separate command.
 
+The optional `coverage` operation checks whether the obligations of one task are read and
+proven. No workflow calls it. See [Obligation coverage](OBLIGATION-COVERAGE.md).
+
 ### Run all tests
 
 ```bash

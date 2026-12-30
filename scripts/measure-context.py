@@ -14,6 +14,7 @@ import re
 import stat
 import subprocess
 import sys
+from types import ModuleType
 from typing import TypedDict
 
 
@@ -2064,6 +2065,248 @@ def obligations_record(graph: InstructionGraph, baseline: SourceInputs, record: 
             "changed_sections": len(changed), "findings": findings}
 
 
+COVERAGE_INPUT_LIMIT = 16 * 1024 * 1024
+# After these findings the load is still known, so its own source shows the problem.
+KNOWN_LOAD_FINDINGS = {"target-missing", "section-missing", "section-ambiguous"}
+
+
+def load_conditions(graph: InstructionGraph, origins: set[str]) -> dict[str, set[frozenset[str]]]:
+    """Return the smallest sets of conditions that load each source when all of a set hold.
+
+    The empty set stands for a source that is always loaded.
+    """
+    found: dict[str, set[frozenset[str]]] = {path: {frozenset()} for path in origins}
+    pending = sorted(origins)
+    while pending:
+        owner = pending.pop()
+        for edge in graph.edges.get(owner, []):
+            condition = edge.entry.condition
+            own = frozenset() if condition is None else frozenset({condition})
+            known = found.get(edge.entry.path, set())
+            candidates = known | {conditions | own for conditions in found[owner]}
+            smallest = {item for item in candidates if not any(other < item for other in candidates)}
+            if smallest != known:
+                found[edge.entry.path] = smallest
+                pending.append(edge.entry.path)
+    return found
+
+
+class LiveReader:
+    """Read the sources of a coverage check below their bases, each file once."""
+
+    def __init__(self, root: Path, work: Path | None = None, task: Path | None = None) -> None:
+        self.graph = InstructionGraph(SourceInputs(instruction_root(root)))
+        self.bases = {"root": self.graph.root}
+        for name, base in (("work", work), ("task", task)):
+            if base is None:
+                continue
+            if not base.is_dir():
+                raise ValueError(f"The {name} base must be an existing directory.")
+            self.bases[name] = base.resolve()
+        self.contents: dict[str, bytes | str] = {}
+        self.states: dict[str, tuple[Path, tuple[int, ...]] | None] = {}
+
+    def split(self, path: str) -> tuple[Path, str]:
+        name, _, relative = path.partition(":")
+        if name not in self.bases:
+            raise ValueError(f"The path {path} needs the option --{name}.")
+        return self.bases[name], relative
+
+    def state(self, path: str) -> tuple[Path, tuple[int, ...]] | None:
+        """Return the file that a path leads to now and its state, or null without a file."""
+        base, relative = self.split(path)
+        try:
+            owner = (base / relative).resolve()
+            return owner, SourceInputs.file_state(owner.stat())
+        except (OSError, RuntimeError):
+            return None
+
+    def content(self, path: str) -> bytes | str:
+        """Return the bytes of a file, or the status that says why there are none."""
+        if path not in self.contents:
+            self.states[path] = self.state(path)
+            self.contents[path] = self.read(path)
+        return self.contents[path]
+
+    def read(self, path: str) -> bytes | str:
+        base, relative = self.split(path)
+        try:
+            raw = evidence_scope("work:" + relative, "file", base, None)
+        except EvidenceError as error:
+            return "missing" if error.code == "file-missing" else "unavailable"
+        except (OSError, RuntimeError):
+            return "unavailable"
+        # A source that also declares loads must have the bytes that the graph was built from.
+        state = self.states[path]
+        if state is None or self.graph.sources.raw.get(state[0], raw) != raw:
+            return "unavailable"
+        return raw
+
+    def section(self, path: str, heading: str | None) -> dict:
+        content = self.content(path)
+        status = content if isinstance(content, str) else "found"
+        start = 0
+        if heading is not None and isinstance(content, bytes):
+            matches = resolve_sections(content.decode("utf-8"), heading)
+            if len(matches) == 1:
+                start = len(region_bytes(content, (1, matches[0].start - 1)))
+                content = region_bytes(content, (matches[0].start, matches[0].end))
+            else:
+                status = "repeated" if matches else "missing"
+        if status != "found":
+            return {"status": status, "digest": None, "start": None, "end": None}
+        return {"status": status, "digest": hashlib.sha256(content).hexdigest(),
+                "start": start, "end": start + len(content)}
+
+    def range_digest(self, path: str, start: int, end: int) -> str | None:
+        content = self.content(path)
+        if isinstance(content, str) or not 0 <= start <= end <= len(content):
+            return None
+        return hashlib.sha256(content[start:end]).hexdigest()
+
+    def loads(self, workflow: str, harness: str, features: Mapping[str, str]) -> list[dict]:
+        """Return the workflow itself, the sources of its harness and everything they load."""
+        graph, relative = self.graph, f"workflows/{workflow}.md"
+        if re.fullmatch(STEM, workflow) is None or relative not in graph.sources.names:
+            raise ValueError("Unknown workflow: " + workflow)
+        if harness not in graph.sources.harnesses:
+            raise ValueError("Unknown harness: " + harness)
+        for name, value in features.items():
+            if value not in graph.registry.get(name, set()):
+                raise ValueError(f"Unknown feature or value: {name}={value}")
+        origins = {graph.sources.identity(path) for path in graph.always_origins(harness) | {relative}}
+        found = load_conditions(graph, origins)
+        for row in graph.graph_findings(set(found), [harness]):
+            if row["code"] not in KNOWN_LOAD_FINDINGS:
+                raise ValueError(f"Unusable load declaration: {row['path']}: {row['code']}")
+        return [self.load_row(path, found[path], features) for path in sorted(found)]
+
+    @staticmethod
+    def load_row(path: str, alternatives: set[frozenset[str]], features: Mapping[str, str]) -> dict:
+        terms = sorted(" and ".join(sorted(conditions)) for conditions in alternatives)
+        row = {"path": "root:" + path, "condition": None, "result": True}
+        if terms == [""]:
+            return row
+        results = {evaluate_condition(term, features) for term in terms}
+        return {**row, "condition": terms[0] if len(terms) == 1 else " or ".join(f"({term})" for term in terms),
+                "result": True if True in results else None if None in results else False}
+
+    def identities(self, path: str) -> list[object]:
+        """Return what identifies a file and each directory above it, whatever its name is."""
+        base, relative = self.split(path)
+        try:
+            owner = (base / relative).resolve()
+        except (OSError, RuntimeError):
+            owner = base / relative
+        found: list[object] = []
+        for place in (owner, *owner.parents):
+            try:
+                info = place.stat()
+                found.append((info.st_dev, info.st_ino))
+            except OSError:
+                found.append(str(place))
+        return found
+
+    def refuse_second_names(self, names: set[str]) -> None:
+        """Raise ValueError when two names lead to one file or one of them into the other."""
+        chains = {name: self.identities(name) for name in sorted(names)}
+        owners: dict[object, str] = {}
+        for name, chain in chains.items():
+            if owners.setdefault(chain[0], name) != name:
+                raise ValueError(f"Two names for one file: {owners[chain[0]]} and {name}")
+        for name, chain in chains.items():
+            for owner in (owners[place] for place in chain[1:] if place in owners):
+                if not name.startswith(owner + "/"):
+                    raise ValueError(f"Two names for one directory: {name} is inside {owner}")
+
+    def withdraw_changed(self) -> bool:
+        """Make each file that changed since it was read unavailable and return whether any did."""
+        changed = [path for path, state in self.states.items() if self.state(path) != state]
+        for path in changed:
+            self.contents[path] = "unavailable"
+            del self.states[path]
+        return bool(changed)
+
+
+def coverage_transform() -> ModuleType:
+    """Load the adjacent transform. No other operation needs it or pays for its import."""
+    import importlib.util
+
+    path = Path(__file__).resolve().with_name("obligation_coverage.py")
+    loaded = sys.modules.get(path.stem)
+    if loaded is not None and getattr(loaded, "__file__", None) == str(path):
+        return loaded
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[path.stem] = module
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_coverage_input(path: Path) -> object:
+    try:
+        if path.stat().st_size > COVERAGE_INPUT_LIMIT:
+            raise ValueError("Input is larger than 16 MiB.")
+        raw = read_regular_bytes(path)
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f"Cannot read the input: {error}") from error
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=strict_object, parse_constant=invalid_constant)
+
+
+def named_paths(value: object) -> set[str]:
+    """Return every path that a valid coverage input names."""
+    if isinstance(value, list):
+        return set().union(*map(named_paths, value))
+    if not isinstance(value, dict):
+        return set()
+    own = {value["path"]} if "path" in value else set()
+    return own.union(value.get("authorized_paths", ()), *map(named_paths, value.values()))
+
+
+def coverage_record(transform: ModuleType, record: dict, args: argparse.Namespace) -> dict:
+    """Return the checked record of one input and its live sources."""
+    transform.validate_input(record)
+    reader = LiveReader(args.root, args.work, args.task)
+    features = {name: item["value"] for name, item in record["features"].items() if item["value"] is not None}
+    reader.refuse_second_names(named_paths(record) | {
+        row["path"] for scope in record["scopes"]
+        for row in reader.loads(scope["workflow"], scope["harness"], features)})
+    check = transform.check_before if args.phase == "before" else transform.check_after
+    result = check(record, reader, evaluate_condition)
+    while reader.withdraw_changed():
+        result = check(record, reader, evaluate_condition)
+    if result["decision"] == "complete":
+        reader.graph.sources.verify_stable()
+    try:
+        transform.validate_coverage(result)
+    except ValueError as error:
+        raise EvidenceError("result-invalid", f"The result contradicts itself: {error}", 3) from error
+    return result
+
+
+def coverage_command(args: argparse.Namespace) -> int:
+    """Print one coverage record or comparison result and return the exit code of its decision."""
+    record = read_coverage_input(args.input)
+    try:
+        transform = coverage_transform()
+        if isinstance(record, dict) and record.get("kind") == "coverage_comparison":
+            if args.phase != "after":
+                raise ValueError("A comparison needs the phase after.")
+            result = transform.compare_arms(record)
+            passed = result["equivalence"] == "equal"
+        else:
+            result = coverage_record(transform, record, args)
+            passed = result["decision"] == "complete"
+    except (ValueError, OSError, RuntimeError):
+        raise
+    except Exception as error:
+        raise EvidenceError("internal-error", type(error).__name__, 3) from error
+    render(result, "json")
+    return 0 if passed else 1
+
+
 def instruction_root(path: Path) -> Path:
     root = path.resolve()
     if not all((root / name).resolve().is_relative_to(root) and (root / name).is_dir()
@@ -2102,6 +2345,12 @@ def argument_parser() -> argparse.ArgumentParser:
             operation.add_argument("--section")
         else:
             operation.add_argument("reference")
+    coverage = subcommands.add_parser("coverage", allow_abbrev=False)
+    coverage.add_argument("--input", type=Path, required=True)
+    coverage.add_argument("--phase", choices=("before", "after"), required=True)
+    coverage.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    coverage.add_argument("--work", type=Path)
+    coverage.add_argument("--task", type=Path)
     return parser
 
 
@@ -2129,6 +2378,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "evidence":
             evidence_command(args)
             return 0
+        if args.command == "coverage":
+            return coverage_command(args)
         if args.command == "compare":
             record = compare_records(read_record(args.before), read_record(args.after))
             passed = record["target_met"] is True
