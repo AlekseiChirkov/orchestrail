@@ -1,0 +1,23 @@
+.ai/tasks/todo/058-workflow-economics-pilot/knowledge-deltas.json
+  s_63be9490b4856b::t_76900e6c9a819f 37,49,61,73,84-95,109
+.ai/tasks/todo/058-workflow-economics-pilot/plan.md
+  s_63be9490b4856b::t_6ccf0d722e27c6 10
+.ai/tasks/todo/058-workflow-economics-pilot/state.md
+  s_63be9490b4856b::t_ebe1291ed5741b 305-312,552-559,696,745-747,749-794,869-881,894,902
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f9e723f3c76b62735ddfbeb48bc580594e0b6bc",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
