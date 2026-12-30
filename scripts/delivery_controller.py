@@ -3,6 +3,10 @@
 A request with a recovery part is guarded over sessions: every attempt is saved with its effect
 before the request is returned, and the next one needs proof of nonapplication, an unused grant
 and the pinned runtime. The recovery modules are loaded only for such a delivery.
+
+The runtime is measured directly before the first write, inside the short lock that all deliveries
+of the repository share for provider effects. While a version probe is slow, another delivery can
+therefore be refused because this lock is busy. It sends nothing and can ask again.
 """
 
 from __future__ import annotations
@@ -56,6 +60,7 @@ UNNUMBERED_ACTIONS = ("push", "create")
 PART_FIELDS = {"schema_version", "kind", "project_id", "task_id", "policy_generation", "pin", "grant", "purpose",
                "remaining_reservation", "snapshot", "artifact", "obligations", "repair_budget", "review",
                "cost_reference", "measurements"}
+PART_BYTES = 64 * 1024  # In canonical JSON. A part names facts by reference and digest, so it stays small.
 COPIED_FIELDS = ("policy_generation", "artifact", "obligations", "repair_budget", "review", "cost_reference",
                  "measurements")
 
@@ -1231,7 +1236,9 @@ class Checkpoints:
         decision._unique((row["obligation_id"], row["role"])
                          for row in decision._list(part["obligations"], decision._obligation))
         decision._measurements(part["measurements"])
-        json.dumps(part, ensure_ascii=False).encode()  # Text that the record could not hold.
+        # Encoding also refuses text that the record could not hold.
+        if len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode()) > PART_BYTES:
+            raise ValueError(f"a recovery part has at most {PART_BYTES} bytes in canonical JSON")
 
     def recovery_time(self) -> str:
         return datetime.fromtimestamp(self.wall_clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")

@@ -42,7 +42,9 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if recovering and request["action"] not in RECOVERY_ACTIONS:
         raise Blocked("this action is not available in a recovery session")
     record = controller.lease.read()
-    if (not recovering and isinstance(record.get("testing_policy"), dict)
+    # The controller stops a guarded request beside a pending effect itself and names the operation.
+    guarded = request["action"] == "begin-publication" and request.get("recovery") is not None
+    if (not recovering and not guarded and isinstance(record.get("testing_policy"), dict)
             and record.get("pending_provider_effects")
             and request["action"] not in {"status", "report", "blockers", "reconcile-publication",
                                           "confirm-unapplied", "schedule-poll", "poll-pending"}):

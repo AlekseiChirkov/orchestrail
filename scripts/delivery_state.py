@@ -21,6 +21,7 @@ from finalization_support import Refusal, field, safe_path, text
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
 STARTING_STAGES = ("draft", "development")
 RECORD_LIMIT = 4 * 1024 * 1024
+SETTLEMENT_BYTES = 32 * 1024
 REASON_LIMIT = 1000
 RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
@@ -426,6 +427,25 @@ def load_record(path: Path) -> dict[str, Any]:
         except (Blocked, TypeError, ValueError) as error:
             raise Blocked(f"invalid delivery record: {path.name}") from error
     return value
+
+
+def settlement_room(record: dict[str, Any]) -> int:
+    """Return how many bytes the writes that settle an open guarded request can still add.
+
+    They add values of a fixed length and copies of what is measured here: the intent once, and every
+    other value a few times. A record without an open guarded request needs no room.
+    """
+    operations, effects = record.get("recovery_operations"), record.get("pending_provider_effects")
+    if not effects or not isinstance(operations, dict):
+        return 0
+    waiting = [row.get("operation") for row in operations.values()
+               if isinstance(row, dict) and row.get("evidence") is None]
+    if not waiting:
+        return 0
+    pulls = [entry["pull"] for row in record["receipts"] if row.get("stage") == "development"
+             for entry in row["evidence"].get("stack", ())]
+    return (SETTLEMENT_BYTES + 2 * len(json.dumps(record["intent"]))
+            + 8 * len(json.dumps([record["identity"], effects, waiting, pulls])))
 
 
 def record_digest(record: dict[str, Any]) -> str:
@@ -1010,12 +1030,16 @@ class Lease(SessionLease):
             raise Blocked("delivery identity or checkout changed")
         return value
 
-    def write(self, value: dict[str, Any]) -> None:
+    def write(self, value: dict[str, Any], *, settling: bool = False) -> None:
+        """Replace the record. Only a write that settles a guarded request may use the room kept for it."""
         if self.descriptor is None:
             raise Blocked("delivery lease is not active")
         if self.path.exists() and "abandonment" in load_record(self.path):
             raise Blocked("an abandoned delivery is terminal and cannot be overwritten")
         data = (json.dumps(value, allow_nan=False, sort_keys=True) + "\n").encode()
+        room = 0 if settling else settlement_room(value)
+        if room and len(data) + room > RECORD_LIMIT:
+            raise Blocked("the delivery record has no room left to settle a guarded provider request")
         if len(data) > RECORD_LIMIT:
             raise Blocked("delivery record exceeds byte limit")
         replace_durably(self.path, data)
@@ -1044,7 +1068,7 @@ class Lease(SessionLease):
         if current["stage"] != stage or current["intent"] != verified or verified.keys() & additions.keys():
             raise Blocked("intent changed before the verified checkpoint extension")
         current["intent"] = {**verified, **additions}
-        self.write(current)
+        self.write(current, settling=True)
 
     @staticmethod
     def provider_key(operation: dict[str, Any]) -> str:
@@ -1097,6 +1121,7 @@ class Lease(SessionLease):
         if pending is None:
             return key in effects
         deadlines = current.setdefault("provider_retry_deadlines", {})
+        repeated = False
         if pending:
             repeated = bool(recovery) and list(effects) == [key]
             if current["stage"] != operation.get("stage") or current["intent"] is None or effects and not repeated:
@@ -1115,7 +1140,7 @@ class Lease(SessionLease):
                     raise Blocked("the confirmed provider delay lacks a pending operation")
                 deadlines[key] = retry_not_before
             effects.pop(key, None)
-        self.write(current)
+        self.write(current, settling=repeated)
         return pending
 
     def accept(
