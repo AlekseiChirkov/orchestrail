@@ -6,6 +6,7 @@
 | T-02 | Boundary checks and first assessment | keep the mandatory set → revalidate receipts at four boundaries → filter a blind handoff → admit one optional lookup → charge transfers | — | reviewed | @session-default |
 | T-03 | Diagnostic read pairs | validate actual reads → group by the full key → exclude required and ambiguous reads → build the replay fixture → total excess bytes and time | — | reviewed | @session-default |
 | T-04 | Commands, guidance and rollback | pin existing operations → add the live source and `evidence query` → add the boundary and reads commands → register suites → document use → compare with full reading | T-01, T-02, T-03 | reviewed | @session-default |
+| T-05-fix-boundary-sources | Run logs closed to the boundary check and a complete guide | reproduce the different answers for a run log → use the existing rule → correct the guide → test one example from pages to a read | T-04 | reviewed | @session-default |
 
 ## Execution Strategy
 

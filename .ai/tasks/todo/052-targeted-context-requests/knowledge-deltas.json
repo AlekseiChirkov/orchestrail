@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "after": "052-targeted-context-requests | phase: execution | status: complete | note: all 4 subtasks reviewed, validation follows",
+      "after": "052-targeted-context-requests | phase: validation | status: in-progress | note: all 5 subtasks reviewed, whole review passed, final run pending",
       "anchor": {
         "key": "052-targeted-context-requests",
         "section": "## Active Tasks"
@@ -22,7 +22,7 @@
       "source_step": "discovery-design"
     },
     {
-      "after": "| `scripts/context_query.py` | Pure decision for one bounded request of an exact section or captured output range. It authorizes through a grant document before any source read, cuts pages without splitting a character or CRLF, binds the continuation to all request inputs and repeats every check before output. The caller supplies the live source. `scripts/check-context-query.py` is its standalone suite. |",
+      "after": "| `scripts/context_query.py` | Pure decision for one bounded request of an exact section or captured output range. It authorizes through a grant document before any source read, cuts pages without splitting a character or CRLF, binds the continuation to all request inputs and repeats every check before output. The caller supplies the live source. It is used by `measure-context.py evidence query`, see `docs/CONTEXT-REQUESTS.md`. `scripts/check-context-query.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/context_query.py`",
         "section": "### Layer 5 — scripts"
@@ -34,7 +34,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/context_boundary.py` | Pure checks at issue, handoff, resume and decision. It keeps the mandatory reading set, rejects stale supplemental receipts, separates a first assessment from author conclusions, admits one optional lookup and counts each transfer apart from cache discounts. `scripts/check-context-boundary.py` is its standalone suite. |",
+      "after": "| `scripts/context_boundary.py` | Pure checks at issue, handoff, resume and decision. It keeps the mandatory reading set, rejects stale supplemental receipts, separates a first assessment from author conclusions, admits one optional lookup and counts each transfer apart from cache discounts. It is used by `context-pack.sh boundary`, see `docs/CONTEXT-REQUESTS.md`. `scripts/check-context-boundary.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/context_boundary.py`",
         "section": "### Layer 5 — scripts"
@@ -46,7 +46,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/context_reads.py` | Pure diagnosis of repeated optional reads. It excludes required reads, counts missing reasons as unknown and returns replay data with excess bytes and elapsed time. It suppresses nothing. `scripts/check-context-reads.py` is its standalone suite. |",
+      "after": "| `scripts/context_reads.py` | Pure diagnosis of repeated optional reads. It excludes required reads, counts missing reasons as unknown and returns replay data with excess bytes and elapsed time. It suppresses nothing. It is used by `context-pack.sh reads`, see `docs/CONTEXT-REQUESTS.md`. `scripts/check-context-reads.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/context_reads.py`",
         "section": "### Layer 5 — scripts"
@@ -58,7 +58,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/context-pack.py` | Verbatim rendering, SHA-256 content-hash verification by part, strict source containment, atomic stable-pack replacement and immutable role-packet publication. Exposes `check`, `build`, `packet`, `verify` and `basis`, plus the optional diagnostic commands `boundary` and `reads`, which load their modules only when called. |",
+      "after": "| `scripts/context-pack.py` | Verbatim rendering, SHA-256 content-hash verification by part, strict source containment, atomic stable-pack replacement and immutable role-packet publication. Exposes `check`, `build`, `packet`, `verify` and `basis`, plus the optional diagnostic commands `boundary` and `reads`, which load their modules only when called. `boundary` also uses the run log rule of `measure-context.py`. |",
       "anchor": {
         "key": "`scripts/context-pack.py`",
         "section": "### Layer 5 — scripts"
