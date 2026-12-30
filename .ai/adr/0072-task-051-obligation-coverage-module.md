@@ -12,7 +12,7 @@ Accepted
 
 - Task: 051-role-obligation-coverage
 - Related pull request: none
-- Related files: [specification](../specs/051-role-obligation-coverage.md)
+- Related files: [specification](../specs/completed/051-role-obligation-coverage.md)
 
 ## Summary
 

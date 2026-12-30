@@ -21,7 +21,7 @@ Make missing obligations visible before an action and missing evidence visible b
 
 Derive ownership from declarations and references, then reconcile reading receipts and independent evidence across research, specification, planning, tests, implementation, review, repair, closure and memory updates.
 
-Build both routes independently. Use [050](completed/050-delivery-cost-report.md) for costs and pass the verified coverage map to [052](052-targeted-context-requests.md) and [053](053-verified-resume-and-reuse.md).
+Build both routes independently. Use [050](050-delivery-cost-report.md) for costs and pass the verified coverage map to [052](../052-targeted-context-requests.md) and [053](../053-verified-resume-and-reuse.md).
 
 Delivery order — Resolve owners and applicability, collect phase receipts, compare independent evidence, then exercise code and documentation routes.
 
@@ -78,7 +78,7 @@ Proposed measure-context.py coverage --input FILE --phase before|after returns J
 
 Extend scripts/measure-context.py with a task pin joining policy, release, model capability snapshot, role, phase, source digest and epoch. Verify effective mandatory loads at entry, every worker start, continuation and decision. A revoked dependency stops affected actions even with a valid old pin. Send missing or contradictory requirement IDs to independent review. Never let an experimental checklist or recommendation edit the baseline.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -153,7 +153,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 
