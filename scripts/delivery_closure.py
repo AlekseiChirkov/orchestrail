@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
+from itertools import pairwise
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -591,7 +592,7 @@ def sweep_assignments(roster: Any, signals: Any, watermarks: Any, closures: Any,
     return {"reviews": _ordered(reviews),
             "cursors": [{**_scope_fields(scope), "writer_epoch": epoch, "last_sequence": last}
                         for (scope, epoch), last in sorted(following.items())],
-            "gaps": _ordered([*_sequence_gaps(inputs), *_phase_gaps(inputs, usable), *(
+            "gaps": _ordered([*_epoch_gaps(inputs), *_sequence_gaps(inputs), *_phase_gaps(inputs, usable), *(
                 {"kind": "liveness_unknown", "project_id": project, "result_id": result}
                 for (project, result), life in liveness.items()
                 if life.seen is None and not inputs.roster[project, result]["closed"])]),
@@ -828,6 +829,21 @@ def _openness(attempt: str, latest: tuple[int, int, Json] | None) -> tuple[Any, 
     epoch, sequence, signal = latest
     return (signal["outcome_code"] in POSITIVE_OUTCOMES, _time(signal["observed_at"]).timestamp(), epoch, sequence,
             attempt)
+
+
+def _epoch_gaps(inputs: SweepInputs) -> list[Json]:
+    """Name every range of lost epochs of a listed attempt. Epochs start at one.
+
+    A signal, a watermark or a cursor makes an epoch known. A later epoch keeps its own cursor, because a cursor
+    says nothing about other epochs.
+    """
+    known: dict[Scope, set[int]] = {scope: set() for scope in inputs.scopes.values()}
+    for scope, epoch in inputs.signals.keys() | inputs.watermarks.keys() | inputs.cursors.keys():
+        if scope in known:
+            known[scope].add(epoch)
+    return [{"kind": "epoch_missing", **_scope_fields(scope), "first_epoch": lower + 1, "last_epoch": upper - 1}
+            for scope, epochs in known.items() for lower, upper in pairwise([0, *sorted(epochs)])
+            if upper > lower + 1]
 
 
 def _sequence_gaps(inputs: SweepInputs) -> list[Json]:
