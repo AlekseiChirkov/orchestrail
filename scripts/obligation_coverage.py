@@ -544,17 +544,19 @@ def _obligation_map(record: Json, reader: SourceReader, evaluate: Evaluator,
 # Reading receipts
 
 def _deliveries(transfers: list[Json]) -> Deliveries:
-    """Return each transfer once, or null for an ID that names different deliveries."""
+    """Return the first record of each transfer, or null for an ID of different deliveries."""
     found: Deliveries = {}
-    for transfer in transfers:
-        delivery = {name: value for name, value in transfer.items() if name != "observed_at"}
-        if found.setdefault(transfer["transfer_id"], delivery) != delivery:
+    for transfer in sorted(transfers, key=lambda item: _time(item["observed_at"])):
+        first = found.setdefault(transfer["transfer_id"], transfer)
+        if first is not None and {**first, "observed_at": transfer["observed_at"]} != transfer:
             found[transfer["transfer_id"]] = None
     return found
 
 
 def _covers(delivery: Json, receipt: Json, section: Json) -> bool:
-    return (all(delivery[name] == receipt[name] for name in ("role", "attempt_id", "epoch"))
+    """Return whether a delivery brought the whole section to the role before its receipt."""
+    return (_time(delivery["observed_at"]) <= _time(receipt["observed_at"])
+            and all(delivery[name] == receipt[name] for name in ("role", "attempt_id", "epoch"))
             and delivery["path"] == receipt["source"]["path"]
             and delivery["start"] <= section["start"] and section["end"] <= delivery["end"])
 
@@ -671,9 +673,16 @@ def _difference(reason: str, source: Json | None, pinned: str | None,
     return {"reason": reason, "source": source, "pinned": pinned, "effective": effective}
 
 
-def _revoked_paths(scope: Json) -> set[str]:
-    """Return the paths of the revoked references. Any part of a file revokes all of it."""
-    return {source["path"] for source in scope["effective"]["revoked"]}
+def _revoked_references(scopes: list[Json]) -> list[Json]:
+    """Return each reference that any scope revokes. A revocation counts for every scope."""
+    revoked = {_place(source): source for scope in scopes
+               for source in scope["effective"]["revoked"]}
+    return [revoked[place] for place in sorted(revoked)]
+
+
+def _is_revoked(source: Json, revoked: list[Json]) -> bool:
+    """Return whether a file is revoked. Any revoked part of it revokes the whole file."""
+    return any(source["path"] == reference["path"] for reference in revoked)
 
 
 def _used_paths(scope: Json, built: Json) -> set[str]:
@@ -687,7 +696,8 @@ def _used_paths(scope: Json, built: Json) -> set[str]:
     return {source["path"] for source in sources}
 
 
-def _compare_sources(scope: Json, resolve: Resolver) -> tuple[list[Json], list[Json]]:
+def _compare_sources(scope: Json, resolve: Resolver,
+                     revoked: list[Json]) -> tuple[list[Json], list[Json]]:
     """Return the differences of the pinned sources and those that stay eligible."""
     differences, eligible = [], []
     for pinned in sorted(scope["pin"]["sources"], key=_place):
@@ -698,22 +708,20 @@ def _compare_sources(scope: Json, resolve: Resolver) -> tuple[list[Json], list[J
             differences.append(_difference(
                 reason, {"path": pinned["path"], "heading": pinned["heading"]},
                 pinned["digest"], section["digest"]))
-        elif pinned["path"] not in _revoked_paths(scope):
+        elif not _is_revoked(pinned, revoked):
             eligible.append(pinned)
     return differences, eligible
 
 
-def _compare_pin(scope: Json, built: Json, resolve: Resolver) -> Json:
+def _compare_pin(scope: Json, built: Json, resolve: Resolver, revoked: list[Json]) -> Json:
     """Compare the pin of one scope with what is in effect and live now."""
     pin, effective = scope["pin"], scope["effective"]
     differences = [_difference(f"{field}_changed", None, pin[field], effective[field])
                    for field in _RELEASE_FIELDS if pin[field] != effective[field]]
     used = _used_paths(scope, built)
-    revoked = {_place(source): source for source in effective["revoked"]
-               if source["path"] in used}
-    differences += [_difference("source_revoked", revoked[place], None, None)
-                    for place in sorted(revoked)]
-    changed, eligible = _compare_sources(scope, resolve)
+    differences += [_difference("source_revoked", source, None, None)
+                    for source in revoked if source["path"] in used]
+    changed, eligible = _compare_sources(scope, resolve, revoked)
     differences += changed
     places = set(map(_place, pin["sources"]))
     differences += [_difference("load_unpinned", item["source"], None, item["digest"])
@@ -778,12 +786,12 @@ def _map_gaps(built: Json, action: Json) -> list[Json]:
     return gaps
 
 
-def _authority_reason(action: Json, scope: Json, resolve: Resolver) -> str | None:
+def _authority_reason(action: Json, resolve: Resolver, revoked: list[Json]) -> str | None:
     """Return why the action has no current authority document, or null when it has one."""
     authority = action["authority"]
     if authority is None:
         return "authority_missing"
-    if authority["path"] in _revoked_paths(scope):
+    if _is_revoked(authority, revoked):
         return "authority_revoked"
     section, reason = resolve(action, authority)
     if reason is None and section["digest"] != authority["digest"]:
@@ -797,11 +805,11 @@ def _reservation_reason(remaining: str | None) -> str | None:
     return None if remaining.strip("0.") else "reservation_exhausted"
 
 
-def _purpose_reasons(action: Json, scope: Json, resolve: Resolver) -> list[str]:
+def _purpose_reasons(action: Json, resolve: Resolver, revoked: list[Json]) -> list[str]:
     """Return what a research or protective action lacks in addition to its receipts."""
     if action["purpose"] == "ordinary":
         return []
-    reasons = [_authority_reason(action, scope, resolve)]
+    reasons = [_authority_reason(action, resolve, revoked)]
     if action["purpose"] == "research":
         reasons.append(_reservation_reason(action["remaining_reservation"]))
     return [reason for reason in reasons if reason is not None]
@@ -823,10 +831,10 @@ def check_before(record: Json, reader: SourceReader, evaluate: Evaluator) -> Jso
     deliveries = _deliveries(record["transfers"])
     read = _receipt_lookup(record, reader, resolve, deliveries)
     sets = _reading_sets(built, action, read, resolve)
-    scopes = [_compare_pin(scope, built, resolve)
+    revoked = _revoked_references(record["scopes"])
+    scopes = [_compare_pin(scope, built, resolve, revoked)
               for scope in sorted(record["scopes"], key=_scope_key)]
-    acting = next(scope for scope in record["scopes"] if _scope_key(scope) == _scope_key(action))
-    lacking = _purpose_reasons(action, acting, resolve)
+    lacking = _purpose_reasons(action, resolve, revoked)
 
     gaps = _map_gaps(built, action)
     gaps += [_gap("pin_changed", *_scope_key(scope)) for scope in scopes if scope["differences"]]
