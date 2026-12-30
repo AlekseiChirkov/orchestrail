@@ -159,15 +159,36 @@ design-basis: v1 local:adr/index.md=ff8c2cce15de052878e86b0eb848478b74acf6487580
 
 ## Subtask Progress
 
-T-01 | Obligation map and source ownership | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
+T-01 | Obligation map and source ownership | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — all 5 criteria met, 1 Do Now, 1 Do Later and 2 Optional proposals recorded, none applied
   target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md
   blocker: none
   notes: context-packet: implementer none — unavailable
+         tdd: unit, contract — 41 tests, AC coverage 5/5
+         tdd: red digest — AC-01 → OwnershipTests (8 tests); AC-02 → ConditionTests (7 tests); source-reader → SourceReaderTests (7 tests); obligation-map → ObligationMapTests (7 tests); invalid input → InputValidationTests (12 tests), all in scripts/check-obligation-coverage.py; registration → DeliveredDefinitionTest in scripts/check-run-tests.py
+         tdd: red output — OUTPUT b0b73fdd4ac15711ac933df4c31d320d | sha256:be4956663aeef0e72ddd6ff8d6e15d514bee2afc8db033dbf0b57bc667978f06 | exit:1 | capture:complete
+  notes: context-packet: implementer successor none — no-packet
+         tdd: green output — OUTPUT 9d9b12da545279f457290bfbeaed727a | sha256:03c1c6fcb7235cdbccd37460e6818ea0cd65775a8ef14060d6e3c3b0c872fafc | exit:0 | capture:complete
+         verification: 41 of 41 pass on Python 3.13 and 3.12, frozen set intact, DeliveredDefinitionTest 5 of 5; validator and the deferred suites not run
+         api: build_map(record, reader, evaluate) returns expected, conflicting, unresolved, excluded; validate_input(record) raises ValueError; SourceReader; PHASES is ordered; the input also has schema_version and kind coverage_input, and features is an object keyed by name
+         rows: each has role, phase, obligation_id, source; expected adds condition, condition_result (true, false, unknown as text), proof, origins, interfaces, depends_on, surfaces, digest, start, end; conflicting adds condition, proof, origins, reasons; unresolved adds reason; excluded adds condition, condition_result, proof, origins, reason, waiver
+         reasons: owner_conflict, condition_conflict, proof_conflict; source_missing, source_repeated, source_unavailable, source_unauthorized, scope_missing; condition_false, waived
+         reader: section status is found, missing, repeated or unavailable with digest, start, end; loads returns path with base, condition and result true, false or null; a load ID is load:<path with base>
+         waiver: waiver_id, role, phase, obligation_id, nonapplicability, authority {path, heading, digest}; it counts only when its authority is in authorized_paths and has these bytes, otherwise it has no effect and is not listed
+         conflicts: judged per obligation ID over all roles, except the condition of a load (role and phase) and the proof kind (role and phase); every claim of the ID moves to conflicting, no waiver settles it; an exact duplicate in one list is invalid input
+         scopes: authorized_paths match exactly; an unlisted path is a gap, a path outside root:, work:, task: or with .. is invalid input; an item without a scope stays expected with scope_missing; the action needs its own scope
+         open for later leaves: receipts, transfers, evidence, interfaces, changes and obligation surfaces are checked only as lists of objects; remaining_reservation and measurements are not checked; review digest is checked for form only; effective.revoked holds plain references
+         architecture: delta returned, not applied
+  notes: context-packet: validator none — unavailable
+         validation: 41 of 41 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, frozen tests unchanged since their commit; validator, lint and the deferred suites not run
+         validation: no critical or important findings; optional: waiver role separation is correct but no test detects its loss, a load returned with two conditions in one scope always conflicts, answers of the reader and evaluator are only partly checked
+         Do Later: let the live reader return one row for each load path of a scope, with a merged condition and result
+         Optional: check the types of reader and evaluator answers; add tests for nested input fields
+         verification: review T-01 check none — unavailable
   branch: feat/obligation-ownership-map
   base_branch: main
   base_commit: a234ddbede1d6e4b639483425162270d7ed9c6ec
-  commits:
+  commits: 9078f26b0fd147bbf31b12e22550867ccd77d609 chore: update task records, 0edf7fdc938f734efe18249e759c6c6030a3efc3 test: map every obligation to one live source, role and phase, 4cb169b55a5a482b5d124cec48c32ff10152e29f feat: map every obligation to one live source, role and phase
   pr: none
 
 T-02 | Reading receipts, task pin and transfers | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
@@ -199,6 +220,16 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 
 ## Effort Decisions
 - T-01.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-01.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 487f3cd1d8d4472f8bfae8f1fbcae793
+
+## Improvement Proposals (T-01)
+### Do Now
+- Add a test in which a waiver of another role or phase has an authorized, current document and still removes nothing, and one in which two roles share an obligation and only one is waived. Accepted for T-02.
+### Do Later
+- Let the live reader return one row for each load path of a scope with a merged condition and result, and state this in the reader protocol. The protocol text is accepted for T-02 and the live reader for T-05.
+### Optional
+- Reject reader and evaluator answers that are not true, false or null, and byte ranges that are null or reversed for a found section. Accepted for T-02.
+- Add tests for the nested input fields whose checks can be removed unnoticed, and turn too deep input into ValueError. Accepted for T-02 where it reads the field and for T-05 for the depth limit.

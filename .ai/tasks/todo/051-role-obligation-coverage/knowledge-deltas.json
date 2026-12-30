@@ -22,7 +22,7 @@
       "source_step": "discovery-design"
     },
     {
-      "after": "| `scripts/obligation_coverage.py` | Planned, not implemented. Pure transform that lists the reading and evidence obligations of each role and phase, checks receipts, task pin and evidence, and compares two arms with an independently sealed list. It opens no file. `scripts/measure-context.py coverage` supplies live sources and runs only when called. `scripts/check-obligation-coverage.py` is its standalone suite. |",
+      "after": "| `scripts/obligation_coverage.py` | Pure transform that validates a coverage input and maps every expected obligation to one live source, role, phase and condition result. `build_map` unites derived loads with the author and review lists and returns expected, conflicting, unresolved and excluded items with reasons. It opens no file: the caller supplies a `SourceReader` and a condition evaluator. No command line yet. `scripts/check-obligation-coverage.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/obligation_coverage.py`",
         "section": "### Layer 5 — scripts"
