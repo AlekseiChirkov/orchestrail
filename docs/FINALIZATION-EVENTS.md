@@ -62,7 +62,8 @@ All fields are required and no others are accepted.
 An entry of `closures` has the fields `project_id`, `task_id`, `mode`, `response`,
 `delivery_record`, `journal`, `state`, `archives`, `parent_run` and `corrections`. The mode
 `standalone` uses `response`, and `managed` uses `delivery_record`. Test an entry with
-`check --candidate <file>`. This needs no policy and stores nothing.
+`check --candidate <file>`, where the file is private too (mode 0600). This needs no policy and
+stores nothing.
 
 ## Start
 
@@ -99,18 +100,24 @@ environment of the session. Then two workflows have one more step:
   pass reads the record again.
 
 Without the variable both workflows run as before. The script writes nothing if the policy is
-disabled, has `hints` off, does not confirm the retention or does not list the checkout. It takes
-no lock, stops the save after one second, prints no message and exits with 0. So a missing hint is
-no error message. Look for the finish in the next pass.
+disabled, has `hints` off, does not confirm the retention with a reference or does not list the
+checkout, or if the registry is inside a Git repository. It takes no lock, stops the save after one
+second, prints no message and exits with 0. So a missing hint is no error message. Look for the
+finish in the next pass.
+
+The hint script checks only these conditions, the names of the policy fields and the modes of the
+files. A pass checks the whole policy, so it can refuse a policy under which a hint was saved. Run
+a pass after each change of the policy.
 
 Only the condition in the workflow keeps the relay out of a finalization that a delivery started.
 The script cannot see who called it. It recognizes a dry run by its response and saves nothing.
 
 Output above 16 MiB is passed on, but not saved.
 
-The relay can lose output only if it cannot do its work at all: a signal reaches it before Python
-has started, somebody ends it with SIGKILL, or it cannot start. Then run `finish` again
-without the relay. This is safe under these conditions:
+The relay ignores SIGHUP, SIGINT, SIGQUIT and SIGTERM after Python has started, but any other signal
+that ends a process can end it before the output is complete, for example SIGKILL or SIGUSR1. Output
+is also lost if the relay cannot start. Then run `finish` again without the relay. This is safe under
+these conditions:
 
 - `finish` needs the present revision of the journal. The first call changed it, so take `revision`
   from a new `inspect`.
@@ -133,8 +140,8 @@ A consumer reviews one version of an event:
 
 1. `claim --policy <file> --event <event ID> --version <number>` returns a token and its expiry.
 2. Before work that must not run twice, `start-effect` records it with `--effect <name>`. Start the
-   work only if the exit code is 0. `settle-effect` records its outcome with
-   `--evidence-digest <SHA-256>`.
+   work only if the exit code is 0. `settle-effect` records its outcome with the same
+   `--effect <name>` and `--evidence-digest <SHA-256>`.
 3. `save-result` stores the bytes of a private file named by `--result`.
 4. `acknowledge` with `--result-digest <SHA-256>` marks the version as done.
 
@@ -172,8 +179,9 @@ beside it gives `facts_incomparable`, and a later closure then stays `reopening_
 
 Keep the registry, the saved responses, the delivery records, the journals and the cleanup archives
 for as long as somebody can review or dispute a finish. The observer deletes nothing. A lost hint
-costs nothing if the response, the receipt or an entry in `closures` is kept. A lost response
-leaves a standalone finish unresolved, and nobody may write a replacement.
+costs nothing if the response, the receipt or an entry in `closures` is kept. A response that is
+lost before a pass registered its finish leaves a standalone finish unresolved, and nobody may write
+a replacement. If the journal is lost too and nothing else names the finish, no pass shows it.
 
 ## Repair of a damaged registry
 
@@ -209,7 +217,17 @@ A clock that is only too fast cannot be detected.
 ## Limits of the evidence
 
 - A digest proves equal bytes. It does not prove who wrote them.
-- A finish whose response nobody saved stays unresolved with `finish_response_missing`.
+- A complete journal of a listed task in a listed checkout is a gap with `finish_response_missing`,
+  also if nothing else names the finish. Such a row has `journal` as source. It creates no event. It
+  disappears when the finish is registered. A refused source that names the same finish shows the gap
+  with its own reason instead. A damaged or unreadable journal is a gap too.
+- A pass does not find a finish of a task that is not in `tasks`, or in a checkout that is not in
+  `checkouts`. It reads only the fixed places of the journals and searches nothing. If the checkout
+  of a finish was removed and no listed checkout has a copy of its journal, only a saved response, a
+  receipt, a hint or an entry in `closures` can show the finish.
+- Finishes from before the observer was enabled are shown too. To settle one, name its evidence in
+  `closures`, or leave its task out of the policy. An entry without a saved response or a receipt
+  stays a gap, and without the task no later finish of it is found either.
 - A hint without a response digest and without a delivery record stays unresolved in every pass,
   because it can mean a later finish that nobody else named.
 - The cost of an event is always provisional. The final cost belongs to the delivery report.

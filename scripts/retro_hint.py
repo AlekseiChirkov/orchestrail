@@ -9,9 +9,10 @@ A private file can stay in the registry directory, where no pass looks for hints
 interrupted. Output above 16 MiB is passed on and not saved.
 
 Nothing is saved unless the variable ORCHESTRAIL_OBSERVER_POLICY names a private policy in which the
-owner enabled the observer and its hints, confirmed the retention and listed the checkout. The save
-runs in a process of its own, takes no lock and is ended after one second. Whatever happens to it,
-the output is complete, no message is printed and the exit code is 0.
+owner enabled the observer and its hints, confirmed the retention with a reference and listed the
+checkout. The registry must be outside every Git repository. A pass checks more. The save runs in a
+process of its own, takes no lock and is ended after one second. Whatever happens to it, the output
+is complete, no message is printed and the exit code is 0.
 """
 from __future__ import annotations
 
@@ -143,9 +144,15 @@ def _permitted_registry(checkout: str) -> str:
     policy = _parse(_read_private(path))
     _require(policy.keys() == _POLICY_FIELDS and policy["kind"] == "observer_policy")
     _require(policy["enabled"] is True and policy["hints"] is True)
-    _require(isinstance(policy["retention"], dict) and policy["retention"].get("confirmed") is True)
+    retention = policy["retention"]
+    _require(isinstance(retention, dict) and retention.get("confirmed") is True
+             and isinstance(retention.get("reference"), str) and bool(retention["reference"].strip()))
     _require(isinstance(policy["checkouts"], list) and checkout in policy["checkouts"])
     _require_path(policy["registry"])
+    registry = Path(policy["registry"])
+    for place in (registry, *registry.parents, *registry.resolve().parents):
+        _require(not os.path.lexists(place / ".git") and not all(
+            os.path.lexists(place / name) for name in ("HEAD", "objects", "refs")))
     return policy["registry"]
 
 
@@ -207,6 +214,7 @@ def _save_managed(checkout: str, spec: str) -> None:
 
 def _detach() -> None:
     """Leave the output to the caller, and end this process also if nobody else does."""
+    os.umask(0o077)  # The mask of the caller could take the rights of the owner away.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE_SECONDS)
     for descriptor in range(3):

@@ -7,6 +7,10 @@ responses and the hints, registers every verified proof, recovers expired leases
 triage of the assignment roster. It starts, repeats and completes no finalization. Evidence that
 proves nothing stays in the result with its reason, so a gap is visible in every pass.
 
+A pass also reads the finalization journal of each task of the policy at its fixed places in the
+listed checkouts. A complete one whose finish no source and no registered proof covers is a gap. It
+is never a proof.
+
 Each source of evidence is judged on its own, and only accepted ones are joined. What the
 registry refuses about one candidate is the answer for that candidate, and the pass goes on.
 The policy is read again before the first write of each change, also of a proof or a result, and
@@ -42,7 +46,9 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import delivery_closure
 from delivery_cleanup import ARCHIVE, MANIFEST, MANIFEST_LIMIT
 from delivery_locks import GATE_DIRECTORY, Blocked, check_directory, open_private, spec_identity
-from retro_closure import Reason, verify_candidate
+from finalization_archive import identity as journal_id, journal_path
+import retro_closure
+from retro_closure import Reason, Unresolved, verify_candidate
 import retro_delivery_report as delivery_report
 from retro_events import FILE_LIMIT, Registry
 import usage_telemetry_contract as contract
@@ -287,6 +293,8 @@ class Entry:
         self.sources = [{"kind": source, "reference": reference}]
         self.candidate, self.reason = candidate, reason
         self.spec: str | None = None
+        self.revision: Any = None  # the digest of the journal, if the source names one
+        self.pointer: tuple[str, str] | None = None  # the checkout and specification of a bare hint
         self.proof: Json | None = None
         self.event: Json | None = None
         self.delivery: Json | None = None
@@ -314,6 +322,27 @@ class Entry:
                 "event": self.event}
 
 
+class Finish(NamedTuple):
+    """A journal of a listed task that is complete or cannot be used, as a gap until it is covered."""
+
+    entry: Entry
+    journal: str  # the place that the journal has in the checkout of its finish
+    closure_id: str | None = None
+    pointer: tuple[str, str] | None = None
+
+    def is_named_by(self, source: Entry) -> bool:
+        """Tell whether the row of a refused source shows this gap already.
+
+        A source that names other bytes of the journal is about an earlier finish.
+        """
+        if source.pointer is not None:
+            return source.pointer == self.pointer
+        if not isinstance(source.candidate, dict) or source.candidate.get("journal") != self.journal:
+            return False
+        return source.reason != Reason.JOURNAL_CHANGED and (
+            None in (source.revision, self.entry.revision) or source.revision == self.entry.revision)
+
+
 class Discovery:
     """Find the evidence that saved responses and hints point to, by the mapping of the policy."""
 
@@ -322,6 +351,54 @@ class Discovery:
         self.directory = Path(policy["registry"])
         self.commons = sorted({common for path in policy["checkouts"]
                                if (common := _common_directory(Path(path))) is not None})
+
+    def finishes(self) -> list[Finish]:
+        """Read the journal of every listed task at its fixed places, without a search.
+
+        The name and the content of a journal contain the checkout of its finish. A copy in another
+        checkout has the same name, so one closure is one finish with all its places.
+        """
+        found: dict[str, Finish] = {}
+        checkouts = [Path(path) for path in self.policy["checkouts"]]
+        tasks = sorted({spec_identity(alias) for task in self.policy["tasks"]
+                        for alias in task["aliases"]})
+        for task, root in ((task, root) for task in tasks for root in checkouts):
+            recorded = journal_path(root, journal_id(root, root / task))
+            for checkout in checkouts:
+                finish = self._finish(task, recorded, checkout / recorded.relative_to(root))
+                if finish is None:
+                    continue
+                key = finish.closure_id or finish.entry.sources[0]["reference"]
+                known = found.setdefault(key, finish)
+                if known is not finish:
+                    known.entry.sources += finish.entry.sources
+        return list(found.values())
+
+    def _finish(self, task: str, recorded: Path, place: Path) -> Finish | None:
+        """Judge one journal. An absent or incomplete one is no finish."""
+        entry = Entry("journal", str(place), reason=Reason.FINISH_RESPONSE_MISSING)
+        finish = Finish(entry, str(recorded))
+        try:
+            os.lstat(place)  # Most places are empty, and this is cheaper than the checks of a read.
+            source = retro_closure.Evidence("journal", str(place), Evidence().read(str(place)))
+            entry.revision = source.digest
+            journal = retro_closure._validated_journal(source, recorded)
+            finish = finish._replace(
+                closure_id=retro_closure._closure_id(journal),
+                pointer=(str(recorded.parents[4]), spec_identity(journal.original_spec_path)))
+        except FileNotFoundError:
+            return None
+        except OSError:
+            entry.refuse(Reason.EVIDENCE_UNAVAILABLE)
+        except Unresolved as error:
+            if error.reason is Reason.JOURNAL_INCOMPLETE:
+                return None
+            entry.refuse(error.reason)
+        try:
+            entry.candidate = {"task_id": self.policy.task_of(task)}
+        except Unmapped as error:
+            entry.refuse(error.reason)
+        return finish
 
     def files(self, folder: str) -> list[tuple[str, bytes | None]]:
         """Return every entry with its bytes, or None when they do not have its name as digest."""
@@ -386,9 +463,12 @@ class Discovery:
             for entry in found:
                 if entry.candidate is not None and not self._agrees(hint, entry):
                     entry.refuse("identity_mismatch")
-            return found
         except Unmapped as error:
-            return [Entry("hint", reference, reason=error.reason)]
+            found = [Entry("hint", reference, reason=error.reason)]
+        for entry in found:
+            if entry.candidate is None:
+                entry.pointer = hint["checkout"], spec_identity(hint["spec_path"])
+        return found
 
     @staticmethod
     def _answer_of(reference: str, hint: Json, responses: dict[str, Entry]) -> Entry:
@@ -396,7 +476,7 @@ class Discovery:
         if response is None:
             raise Unmapped("finish_response_missing")
         entry = Entry("hint", reference, response.candidate, response.reason)
-        entry.spec = response.spec
+        entry.spec, entry.revision = response.spec, response.revision
         return entry
 
     @staticmethod
@@ -443,7 +523,7 @@ class Discovery:
             entry = Entry(source, reference, self._candidate(answer, **evidence))
             root = Path(answer["journal_path"]).parents[4]
             spec = Path(answer["resolution"]["spec_path"]).relative_to(root)
-            entry.spec = spec_identity(spec.as_posix())
+            entry.spec, entry.revision = spec_identity(spec.as_posix()), answer.get("revision")
             return entry
         except Unmapped as error:
             return Entry(source, reference, reason=error.reason)
@@ -551,6 +631,8 @@ class Pass:
             self.entries.append(Entry("policy", f"closures/{number}", candidate))
         self.coverage["closures"] = _known({"found": len(self.entries)})
         discovery = Discovery(self.policy)
+        # A finish that ends after this look saves its response later, so it is no gap of this pass.
+        finishes = discovery.finishes()
         responses = {name: discovery.response(name, data)
                      for name, data in self._files(discovery, "responses")}
         found = list(responses.values())
@@ -566,6 +648,16 @@ class Pass:
             if entry.reason in _LOST:
                 self._use_registered_proof(entry, stored)
         self.entries += found
+        self.entries += self._uncovered(finishes, stored)
+
+    def _uncovered(self, finishes: list[Finish], stored: Json) -> list[Entry]:
+        """Return the finishes without a proof, now or stored, and without a row of their own."""
+        proven = {version["closure_id"] for event in stored["events"]
+                  for version in event["versions"]}
+        proven |= {entry.proof["finish"]["closure_id"] for entry in self.entries if entry.proof}
+        refused = [entry for entry in self.entries if entry.proof is None]
+        return [finish.entry for finish in finishes if finish.closure_id not in proven
+                and not any(map(finish.is_named_by, refused))]
 
     def _files(self, discovery: Discovery, folder: str) -> list[tuple[str, bytes | None]]:
         """List a folder and report its coverage, also when it could not be listed."""
