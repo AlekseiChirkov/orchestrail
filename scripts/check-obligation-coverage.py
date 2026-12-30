@@ -4518,6 +4518,224 @@ class FinishedChangeTests(ChangeCase):
                               {"change_id": "change-3", "route": "documentation"}]})
 
 
+class TwoListTests(ChangeCase):
+    """The author and the reviewer may each record a part of what one obligation names."""
+
+    INTERFACE = "report-format"
+
+    def record(self, written: Json, reviewed: Json, *items: Json, of: Json,
+               **fields: Any) -> Json:
+        """Build a proven record with one obligation that the two lists describe differently."""
+        result = change_input(written, *items, changes=[of], **{
+            "interfaces": [interface()], **fields})
+        result["review"] = review(*WORK, reviewed, *items)
+        full = [pinned_source(**source) for source in SECTIONS]
+        result["evidence"] = [{**item, "inputs": full} for item in result["evidence"]]
+        return result
+
+    def halves(self, of: Json) -> tuple[Json, Json, list[Json]]:
+        """Return one item with only its interface, with only its surface, and the others."""
+        first, *others = surface_items(of)
+        return ({**first, "interfaces": [self.INTERFACE], "surfaces": []}, first, others)
+
+    def test_two_lists_that_each_record_a_half_are_judged_together(self) -> None:
+        for route in ("code", "documentation"):
+            of = change(route=route)
+            named, covering, others = self.halves(of)
+            expected = gap("interface_unnamed", subject=f"change-1 → {route} → report-format")
+            for written, reviewed in ((named, covering), (covering, named)):
+                with self.subTest(route, author_names_the_interface=written is named):
+                    record = without_receipt(
+                        self.record(written, reviewed, *others, of=of),
+                        METER_CONTRACT, REPORT_CONTRACT, CHECK_CONTRACT)
+                    waived = {**record, "waivers": [surface_waiver(covering)]}
+                    naming = self.record(written, reviewed, *others,
+                                         of={**of, "interfaces": [self.INTERFACE]})
+
+                    for checked in (record, waived):
+                        self.assert_only_gap(self.after(checked), expected)
+                        self.assert_only_gap(self.implementing(checked), expected)
+                    self.assert_complete(self.after(naming))
+
+    def test_arms_whose_lists_each_record_a_half_can_be_compared(self) -> None:
+        of = change()
+        named, covering, others = self.halves(of)
+        record = self.record(named, covering, *others, of=of)
+        arms = {name: self.after({**record, "record_id": name})
+                for name in ("control", "candidate")}
+
+        result = coverage.compare_arms({
+            "schema_version": 1, "kind": "coverage_comparison", "baseline": record["review"],
+            "arms": arms, "treatment_differences": [],
+            "resources": {"control": {}, "candidate": {}}})
+
+        self.assertEqual((result["equivalence"], [row["reason"] for row in result["reasons"]]),
+                         ("denied", ["arm_incomplete", "arm_incomplete"]))
+
+    def test_every_result_fits_itself_when_two_lists_differ_in_any_field(self) -> None:
+        of = change()
+        first, *others = surface_items(of)
+        restriction = obligation("no-new-column", role="planner", phase="planning",
+                                 heading="## Limits", proof="reading")
+        variants = {
+            "same": {}, "interfaces": {"interfaces": [self.INTERFACE]},
+            "unrecorded": {"interfaces": ["help-format"]}, "no surface": {"surfaces": []},
+            "interface alone": {"interfaces": [self.INTERFACE], "surfaces": []},
+            "other surface": {"surfaces": [on_surface("memory", of)]},
+            "unknown change": {"surfaces": [on_surface("tests", change("change-9"))]},
+            "source": {"source": reference(STYLE, "## Names")},
+            "condition": {"condition": CONDITION}, "depends_on": {"depends_on": [reference(STYLE)]},
+            "proof": {"proof": "decision"}}
+        # Each ordered pair for the item of a surface, and each variant in either list for
+        # the restriction of an interface that the change names.
+        cases = [(first, [], *pair) for pair in itertools.permutations(variants, 2)]
+        cases += [(restriction, [self.INTERFACE], *pair) for name in variants
+                  for pair in ((name, "same"), ("same", name))]
+        decisions = set()
+        for item, names, left, right in cases:
+            rest = [restriction, *others] if item is first else [first, *others]
+            record = self.record({**item, **variants[left]}, {**item, **variants[right]}, *rest,
+                                 of={**of, "interfaces": names},
+                                 interfaces=[interface("no-new-column")],
+                                 features={"task.tests": known("required")})
+            with self.subTest(item["obligation_id"], author=left, review=right):
+                # Both checks also validate their result. The swapped pair has the other one.
+                early = list(variants).index(left) < list(variants).index(right)
+                result = (self.implementing if early else self.after)(record)
+
+                both = [{**item, **variants[name]} for name in (left, right)]
+                covers = any(entry["change_id"] == "change-1" for row in both
+                             for entry in row["surfaces"])
+                self.assertEqual(self.subjects(result, "interface_unnamed"), [
+                    f"change-1 → code → {name}" for name in ("help-format", "report-format")
+                    if covers and name not in names
+                    and any(name in row["interfaces"] for row in both)])
+                decisions.add((early, result["decision"]))
+        self.assertEqual(decisions, set(itertools.product((True, False), ("complete", "gaps"))))
+
+    def test_conflicting_item_still_shows_what_it_names(self) -> None:
+        of = change()
+        first, *others = surface_items(of)
+        other = {**first, "source": reference(STYLE, "## Names")}
+        cases = ((gap("change_unknown", subject="change-9 → code"),
+                  {"surfaces": [on_surface("tests", change("change-9"))]}),
+                 (gap("interface_unnamed", subject="change-1 → code → report-format"),
+                  {"interfaces": [self.INTERFACE]}))
+        for expected, named in cases:
+            for written, reviewed in (({**first, **named}, other), (other, {**first, **named})):
+                with self.subTest(expected["reason"], author=written is not other):
+                    result = self.implementing(self.record(written, reviewed, *others, of=of))
+
+                    self.assertEqual({row["obligation_id"]: row["reasons"]
+                                      for row in result["conflicting"]},
+                                     {first["obligation_id"]: ["owner_conflict"]})
+                    self.assertEqual(result["gaps"], [expected])
+
+    def test_party_that_lists_an_item_for_a_surface_needs_the_named_interface(self) -> None:
+        of = change()
+        items = surface_items(of)
+        listed = interface(items[1]["obligation_id"])
+        expected = gap("interface_unnamed", subject="change-1 → code → report-format")
+        record = change_input(*items, changes=[of], interfaces=[listed])
+        named = {**record, "changes": [{**of, "interfaces": [self.INTERFACE]}]}
+        waived = {**record, "waivers": [surface_waiver(items[1])]}
+
+        for checked in (record, waived):
+            self.assert_only_gap(self.after(checked), expected)
+            self.assert_only_gap(self.implementing(checked), expected)
+        self.assertEqual(self.after(named)["gaps"], [])
+
+
+class LoadRestrictionTests(ChangeCase):
+    """A restriction may be a load with another condition in each workflow."""
+
+    NAME = f"load:{STYLE}"
+    ABSENT = "task.tests == absent"
+    LATER = ("implementer", "reviewer", "keeper")
+
+    def check(self, *conditions: str | None, tests: Json | None = None,
+              own: str | None = None, unread: bool = False) -> Json:
+        """Check a changed interface with loads of the planner, the tester and the implementer."""
+        of = change(interfaces=["report-format"])
+        workflows = ("planning", "tests", "implementation")
+        given = [*conditions, own] if own else conditions
+        loads = {workflow: [(STYLE, condition)] for workflow, condition in zip(workflows, given)}
+        record = change_input(*surface_items(of), changes=[of], interfaces=[interface(self.NAME)],
+                              features={} if tests is None else {"task.tests": tests})
+        for item in record["scopes"]:
+            if item["workflow"] in loads:
+                item["pin"]["sources"] = [pinned_source(STYLE)]
+        if unread:
+            record["receipts"] = [item for item in record["receipts"]
+                                  if item["source"]["path"] != STYLE
+                                  or item["role"] not in self.LATER]
+        return self.after(record, MemoryReader(READING_FILES, loads=loads))
+
+    def results(self, result: Json) -> dict[str, tuple[str, str | None]]:
+        """Return the condition result and condition of the load for each role."""
+        return {row["role"]: (row["condition_result"], row["condition"])
+                for name in ("expected", "excluded") for row in result[name]
+                if row["obligation_id"] == self.NAME}
+
+    def test_loads_with_other_conditions_in_two_workflows_do_not_conflict(self) -> None:
+        for conditions, shown in (((CONDITION, None), None), ((None, None), None),
+                                  ((CONDITION, CONDITION), CONDITION),
+                                  ((CONDITION, self.ABSENT), f"({self.ABSENT}) or ({CONDITION})")):
+            with self.subTest(repr(conditions)):
+                result = self.check(*conditions, tests=known("required"))
+                unread = self.check(*conditions, tests=known("required"), unread=True)
+
+                self.assert_complete(result)
+                self.assertEqual({role: self.results(result)[role] for role in self.LATER},
+                                 dict.fromkeys(self.LATER, ("true", shown)))
+                self.assertEqual(unread["conflicting"], [])
+                self.assertEqual({row["role"] for row in unread["missing"]
+                                  if row["obligation_id"] == self.NAME},
+                                 {"implementer", "reviewer"})
+
+    def test_role_without_the_load_reads_it_unless_every_condition_is_false(self) -> None:
+        both = (CONDITION, self.ABSENT)
+        for tests, conditions, state in (
+                (known("required"), both, "true"), (known("absent"), both, "true"),
+                (None, both, "unknown"), (known("other"), both, "false"),
+                (None, (CONDITION, None), "true"),
+                (known("other"), (CONDITION, "task.flow == full"), "unknown")):
+            with self.subTest(tests=tests, conditions=conditions):
+                result = self.check(*conditions, tests=tests)
+
+                self.assert_complete(result)
+                self.assertEqual({self.results(result)[role][0] for role in self.LATER}, {state})
+                self.assertEqual([row["role"] for row in result["excluded"]
+                                  if row["role"] in self.LATER],
+                                 sorted(self.LATER, key=("implementer", "keeper", "reviewer").index)
+                                 if state == "false" else [])
+
+    def test_role_with_the_load_keeps_its_own_condition(self) -> None:
+        result = self.check(None, None, own=CONDITION, tests=known("absent"))
+
+        self.assert_complete(result)
+        self.assertEqual(self.results(result), {
+            "planner": ("true", None), "tester": ("true", None),
+            "implementer": ("false", CONDITION), "reviewer": ("true", None),
+            "keeper": ("true", None)})
+
+    def test_other_restriction_with_two_conditions_is_still_a_conflict(self) -> None:
+        of = change(interfaces=["report-format"])
+        items = [obligation("no-new-column", role=role, phase=phase, heading="## Limits",
+                            proof="reading", condition=condition)
+                 for role, phase, condition in (("planner", "planning", CONDITION),
+                                                ("tester", "tests", None))]
+
+        result = self.after(change_input(*items, *surface_items(of), changes=[of],
+                                         interfaces=[interface("no-new-column")]))
+
+        self.assertEqual({(row["obligation_id"], *row["reasons"])
+                          for row in result["conflicting"]},
+                         {("no-new-column", "condition_conflict")})
+        self.assertEqual({row["condition"] for row in result["conflicting"]
+                          if row["role"] == "implementer"}, {None, CONDITION})
+
+
 class ReferenceTests(ChangeCase):
     def dependent(self, *owned: tuple[Json, Json], depends_on: Json,
                   changes: Iterable[Json] = (change(),)) -> list[Json]:
