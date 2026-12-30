@@ -393,11 +393,12 @@ def report_table() -> Iterator[Json]:
     yield finished("eligible_for_owner_review")
     yield from (finished("local_only", code) for code in sorted(REPLICATION_CODES))
     for complete, code in itertools.product((True, False), sorted(INCONCLUSIVE_CODES)):
-        yield finished("inconclusive", code, complete=complete)
-        yield finished("inconclusive", *sorted({code, "release_not_exact"}), complete=complete)
-        yield finished("inconclusive", *sorted({code, "evidence_incomplete"}), complete=complete)
+        codes = {code} if complete else {code, "evidence_incomplete"}
+        yield finished("inconclusive", *sorted(codes), complete=complete)
+        yield finished("inconclusive", *sorted({*codes, "release_not_exact"}), complete=complete)
+        yield finished("inconclusive", *sorted({*codes, "evidence_incomplete"}), complete=complete)
         for arms in (("A",), ("B",), ("C",), ("A", "C")):
-            yield finished("failure", "critical_failure", code, complete=complete,
+            yield finished("failure", "critical_failure", *sorted(codes), complete=complete,
                            arms=[failed_arm(arm, "critical_failure") for arm in arms])
 
 
@@ -785,6 +786,28 @@ class SafeguardTest(DecisionCase):
         rows = [outcome("A", rework=largest - 1), outcome("C", rework=largest)]
         self.assertEqual(compare(rows)["gate"], gate("safeguard_worse"))
 
+    def test_weights_with_very_large_denominators_are_compared_exactly(self) -> None:
+        weights = {}
+        for number in range(10):
+            large = 10 ** 500 + 2 * number + 1
+            for cell, share in ((f"a{number}", Fraction(1, 10 * large)),
+                                (f"b{number}", Fraction(large - 1, 10 * large))):
+                weights[cell] = f"{share.numerator}/{share.denominator}"
+        rows = [outcome(arm, cell=cell, first_accepted=cell.startswith("a"))
+                for arm in ("A", "C") for cell in weights]
+        measured = decision.measure_outcomes(rows, weights)["arms"]
+        result = compare(rows, weights)
+        self.assertEqual(result["gate"], gate())
+        for row, name in zip(result["comparisons"], COMPARED, strict=True):
+            self.assertEqual((row["control"], row["candidate"]),
+                             (measured[0]["rates"][name], measured[1]["rates"][name]))
+        self.assertGreater(len(result["comparisons"][0]["control"]["value"]), 4300)
+        rows[-1] = outcome("C", cell="b9", first_accepted=False, elapsed_ms=2 ** 53 - 1)
+        rows[-2] = outcome("C", cell="a9", first_accepted=False)
+        worse = compare(rows, weights)
+        self.assertEqual(worse["gate"], gate("delay_limit_exceeded", "safeguard_worse"))
+        self.assertEqual(worse["losing_cells"], ["a9"])
+
     def test_shadow_arm_changes_no_comparison(self) -> None:
         rows = [outcome("A"), outcome("C")]
         self.assertEqual(compare([*rows, outcome("B", accepted=False, rework=9)]), compare(rows))
@@ -946,10 +969,13 @@ class ReplicationTest(DecisionCase):
         for code, complete in itertools.product(sorted(FAILURE_CODES), (True, False)):
             for arm, state in (("A", "incomplete"), ("B", "incomplete"), ("C", "failed")):
                 with self.subTest(code=code, arm=arm, complete=complete):
-                    self.assert_row(
-                        replication(report=finished("failure", code, complete=complete,
-                                                    arms=[failed_arm(arm, code)])),
-                        state, code if arm == "C" else "report_not_definite")
+                    row = replication(report=finished(
+                        "failure", code, *([] if complete else ["evidence_incomplete"]),
+                        complete=complete, arms=[failed_arm(arm, code)]))
+                    if code == "no_accepted_results" and not complete:
+                        self.assert_refused(self.judge, row)
+                        continue
+                    self.assert_row(row, state, code if arm == "C" else "report_not_definite")
 
     def test_saving_against_a_failed_arm_says_nothing(self) -> None:
         for arm in ("A", "B"):
@@ -1074,6 +1100,147 @@ class ReplicationTest(DecisionCase):
         for change in ({"cells": []}, {"project_id": None}, {"candidate_digest": None},
                        {"cells": ["c1", "c1"]}):
             self.assert_refused(decision.judge_replication, [], make_subject(**change))
+
+
+ReportArm = tuple[str, frozenset[str]]
+ReportKey = tuple[str, frozenset[str], bool, tuple[ReportArm, ...]]
+
+
+def subsets(values: Iterable[str], least: int = 0) -> list[frozenset[str]]:
+    items = sorted(values)
+    return [frozenset(chosen) for size in range(least, len(items) + 1)
+            for chosen in itertools.combinations(items, size)]
+
+
+class ReportFormTest(DecisionCase):
+    """A replication report is accepted exactly when a verdict can give it.
+
+    The possible reports of each small set come from `decide` itself. Every other combination
+    of the same outcomes, reasons, evidence and failed arms must be refused.
+    """
+    @staticmethod
+    def arm_sets(failures: tuple[str, ...], roles: tuple[str, ...],
+                 most: int) -> list[tuple[ReportArm, ...]]:
+        """List failed arms with every role and every nonempty set of failures."""
+        forms = list(itertools.product(roles, subsets(failures, 1)))
+        return [arms for size in range(most + 1)
+                for arms in itertools.combinations_with_replacement(forms, size)]
+
+    @staticmethod
+    def facts_with(stage: str, arms: tuple[ReportArm, ...]) -> Json:
+        """Let the named arms fail and add a sound arm for every other required role."""
+        facts = make_facts(stage, accepted=[])
+        for number, (role, reasons) in enumerate(arms):
+            arm = {"arm_id": f"x-{number}", "role": role}
+            facts["accepted"].append({**arm, "count": int("no_accepted_results" not in reasons)})
+            if "critical_failure" in reasons:
+                facts["critical_failures"].append({**arm, "event_id": f"e-{number}"})
+            if "hard_safeguard_loss" in reasons:
+                facts["hard_losses"].append({**arm, "safeguard_id": f"s-{number}"})
+        for role in set(ARMS[stage].values()) - {role for role, _ in arms}:
+            facts["accepted"].append({"arm_id": f"y-{role}", "role": role, "count": 1})
+        return facts
+
+    @staticmethod
+    def key(result: str, reasons: Iterable[str], complete: bool,
+            arms: Iterable[ReportArm]) -> ReportKey:
+        return result, frozenset(reasons), complete, tuple(arms)
+
+    def possible(self, codes: tuple[str, ...], gate_name: str, states: tuple[str, ...],
+                 arm_sets: list[tuple[ReportArm, ...]]) -> set[ReportKey]:
+        """Ask the verdict for every report over the given codes of one gate and failed arms."""
+        found = set()
+        evidence_forms = ({}, {"complete": False}, {"missing_ids": ["a-1"]})
+        for stage, arms in itertools.product(STAGES, arm_sets):
+            base = self.facts_with(stage, arms)
+            for change, reasons, state in itertools.product(
+                    evidence_forms, subsets(codes), (*states, "successful")):
+                shown = (sorted(reasons) if gate_name in REPORTING_GATES
+                         else ["exact_reason"] * len(reasons))
+                facts = with_gates({**base, "evidence": {**base["evidence"], **change},
+                                    "replications": REPLICATION_SETS[state]()},
+                                   **{gate_name: gate(*shown)})
+                try:
+                    result = decision.decide(facts)
+                except ValueError:
+                    break  # The stage does not allow these roles.
+                found.add(self.key(result["outcome"], result["reasons"],
+                                   facts["evidence"]["complete"],
+                                   ((arm["role"], frozenset(arm["reasons"]))
+                                    for arm in result["failed_arms"])))
+        return found
+
+    def check_every_form(self, codes: tuple[str, ...], gate_name: str,
+                         failures: tuple[str, ...] = (), roles: tuple[str, ...] = (),
+                         most: int = 0, states: tuple[str, ...] = ("missing",)) -> None:
+        arm_sets = self.arm_sets(failures, roles, most)
+        possible = self.possible(codes, gate_name, states, arm_sets)
+        names = (*failures, *codes, "stage_not_confirmatory", "evidence_incomplete",
+                 *(f"replication_{state}" for state in states))
+        accepted = set()
+        for result, reasons, complete, arms in itertools.product(
+                ("failure", "inconclusive", *SUPPORTED), subsets(names), (True, False), arm_sets):
+            report = finished(result, *sorted(reasons), complete=complete, arms=[
+                {"arm_id": f"x-{number}", "role": role, "reasons": sorted(blamed)}
+                for number, (role, blamed) in enumerate(arms)])
+            try:
+                decision.judge_replication([replication(report=report)], make_subject())
+            except ValueError:
+                continue
+            accepted.add(self.key(result, reasons, complete, arms))
+        self.assertTrue(possible)
+        self.assertEqual(accepted - possible, set(), "a report that no verdict gives")
+        self.assertEqual(possible - accepted, set(), "a report of a verdict is refused")
+
+    def test_every_pair_of_failed_arms_is_accepted_as_the_verdict_gives_it(self) -> None:
+        self.check_every_form((), "threshold", ("critical_failure", "no_accepted_results"),
+                              ROLES, 2)
+
+    def test_every_set_of_failures_of_one_arm(self) -> None:
+        self.check_every_form(("savings_not_above_threshold",), "threshold",
+                              tuple(sorted(FAILURE_CODES)), ROLES, 1)
+
+    def test_every_set_of_roles_of_three_arms(self) -> None:
+        self.check_every_form((), "threshold", ("critical_failure",), ROLES, 3)
+
+    def test_every_set_of_codes_of_each_gate(self) -> None:
+        for name, codes in {**{name: (code,) for name, code in NAMED_GATES.items()},
+                            **REPORTING_GATES}.items():
+            with self.subTest(name):
+                self.check_every_form(codes, name)
+
+    def test_every_state_of_the_replications(self) -> None:
+        self.check_every_form(("savings_not_above_threshold",), "threshold",
+                              ("critical_failure",), ("candidate",), 1,
+                              ("missing", "incomplete", "failed"))
+
+    def test_impossible_report_cannot_void_a_low_saving(self) -> None:
+        low = "savings_not_above_threshold"
+        for name, report in {
+                "no result without evidence": finished(
+                    "failure", "no_accepted_results", "evidence_incomplete", low, complete=False,
+                    arms=[failed_arm("A", "no_accepted_results")]),
+                "no result beside a named gap": finished(
+                    "failure", "no_accepted_results", "evidence_incomplete", low,
+                    arms=[failed_arm("A", "no_accepted_results")]),
+                "gap without its reason": finished("inconclusive", low, complete=False),
+                "gap without its reason beside a failure": finished(
+                    "failure", "critical_failure", low, complete=False,
+                    arms=[failed_arm("A", "critical_failure")]),
+                "role of another stage": finished(
+                    "failure", "critical_failure", low, arms=[failed_arm("R", "critical_failure")]),
+                "two controls": finished(
+                    "failure", "critical_failure", low, "stage_not_confirmatory",
+                    arms=[failed_arm("A", "critical_failure"),
+                          {**failed_arm("A", "critical_failure"), "arm_id": "A2"}]),
+                "two candidates of a release": finished(
+                    "failure", "critical_failure", arms=[
+                        failed_arm("C", "critical_failure"),
+                        {**failed_arm("C", "critical_failure"), "arm_id": "C2"}])}.items():
+            for verified in (True, False):
+                with self.subTest(name, verified=verified):
+                    self.assert_refused(decision.decide, make_facts(replications=[
+                        replication(report=report, verified=verified), replication("r2")]))
 
 
 class VerdictTest(DecisionCase):
@@ -1410,9 +1577,9 @@ class OneMoreFactTest(DecisionCase):
                        {"stage": None, "prior_uses": None, "cells": None},
                        {"stage": "joint", "prior_uses": ["use-1"], "cells": []}):
             yield {**row, **change}
-        if row["report"]["value"]["evidence_complete"]:
-            for is_named in (True, False):
-                yield {**row, "report": without_evidence(row["report"], is_named=is_named)}
+        if "evidence_incomplete" not in row["report"]["value"]["reasons"]:
+            for report in without_evidence(row["report"]):
+                yield {**row, "report": report}
 
     def test_failure_that_loses_its_proof_never_permits_more(self) -> None:
         for name, report in claimed_failures():
@@ -1460,22 +1627,27 @@ def claimed_failures() -> Iterator[tuple[str, Json]]:
                 "failure", "critical_failure", code, arms=[failed_arm(arm, "critical_failure")])
 
 
-def without_evidence(report: Json, *, is_named: bool = True) -> Json:
-    """Return the same report with incomplete evidence, with or without its reason."""
+def without_evidence(report: Json) -> Iterator[Json]:
+    """List the same report without complete evidence, as a verdict can give it.
+
+    The reason always names the gap, and the flag can still be set when only an ID or a count
+    is missing. A lack of accepted results is never reported without complete evidence.
+    """
     value = report["value"]
-    return known({**value, "evidence_complete": False,
-                  "reasons": [*value["reasons"], *(["evidence_incomplete"] if is_named else [])]})
+    if "no_accepted_results" not in value["reasons"]:
+        for is_flagged in (True, False):
+            yield known({**value, "evidence_complete": not is_flagged,
+                         "reasons": [*value["reasons"], "evidence_incomplete"]})
 
 
 class ExportBlockTest(DecisionCase):
     """A claimed failure of the exact candidate closes the export, however it is proven."""
 
     def test_every_claimed_failure_closes_the_export_and_is_named(self) -> None:
-        for (name, report), verified, evidence in itertools.product(
-                claimed_failures(), (True, False), ("complete", "incomplete", "unnamed")):
-            if evidence != "complete":
-                report = without_evidence(report, is_named=evidence == "incomplete")
-            with self.subTest(name, verified=verified, evidence=evidence):
+        reports = [(name, form) for name, report in claimed_failures()
+                   for form in (report, *without_evidence(report))]
+        for (name, report), verified in itertools.product(reports, (True, False)):
+            with self.subTest(name, verified=verified, report=report):
                 for others in ([], [replication("r2")], [replication("r2"), replication("r3")]):
                     result = decision.decide(make_facts(
                         replications=[*others, replication(report=report, verified=verified)]))
@@ -1485,10 +1657,10 @@ class ExportBlockTest(DecisionCase):
                     self.assertEqual(result.get("export_blockers"), ["r1"])
 
     def test_unproven_claim_is_incomplete_beside_a_success_and_keeps_its_row(self) -> None:
-        for (name, report), verified, complete in itertools.product(
-                claimed_failures(), (True, False), (True, False)):
-            row = replication(report=report if complete else without_evidence(report),
-                              verified=verified)
+        reports = [(name, form, form is report) for name, report in claimed_failures()
+                   for form in (report, *without_evidence(report))]
+        for (name, report, complete), verified in itertools.product(reports, (True, False)):
+            row = replication(report=report, verified=verified)
             rows = [row, replication("r2")]
             with self.subTest(name, verified=verified, complete=complete):
                 result = decision.decide(make_facts(replications=rows))
