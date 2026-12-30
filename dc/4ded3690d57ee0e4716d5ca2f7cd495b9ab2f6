@@ -1,0 +1,35 @@
+docs/CONTEXT-REQUESTS.md
+  s_63be9490b4856b::t_0f08b77d2fbe0f 1-212
+docs/README.md
+  s_63be9490b4856b::t_ecfd262b746db7 24
+docs/USAGE.md
+  s_63be9490b4856b::t_f8c5a72e1f7588 674-676,931-933
+scripts/README.md
+  s_63be9490b4856b::t_5c48e184e60b74 44,48-55
+scripts/context-pack.py
+  s_63be9490b4856b::t_497b20ba8efef2 4-7,13,16-17,26,1421-1533,1541-1542,1547-1553
+scripts/context-pack.sh
+  s_63be9490b4856b::t_003214923e7d05 3
+scripts/measure-context.py
+  s_63be9490b4856b::t_c536fcf57043f5 2265-2266,2269,2282-2285,2356-2492,2531-2535,2566-2567
+scripts/test-set.json
+  s_63be9490b4856b::t_0ab65955495e6d 1623-1697
+workflows/context-pack.md
+  s_63be9490b4856b::t_eb39bafb25623e 63-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc4ded3690d57ee0e4716d5ca2f7cd495b9ab2f6",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
