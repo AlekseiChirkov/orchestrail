@@ -1,0 +1,37 @@
+docs/README.md
+  s_63be9490b4856b::t_98b9531ce5d3f2 24
+docs/USAGE.md
+  s_63be9490b4856b::t_b376db3796d405 927
+docs/VERIFIED-RECOVERY.md
+  s_63be9490b4856b::t_4b07a5c8459fa8 1-349
+rules/contract-checkpoint-manual.md
+  s_63be9490b4856b::t_cae61dda3999f1 42-61
+scripts/README.md
+  s_63be9490b4856b::t_ec64d5d66f94b0 48-51
+scripts/recovery.py
+  s_63be9490b4856b::t_80719e4175c199 1-540
+scripts/test-set.json
+  s_63be9490b4856b::t_1e9cd9b2a6e5ad 1623-1772
+tests/fixtures/validator-runtime/source_guard.py
+  s_63be9490b4856b::t_4a264f58fd191e 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_63be9490b4856b::t_db35f68a65ba3a 3613,3635,4911
+workflows/spec-run.md
+  s_63be9490b4856b::t_d1d84603482f1a 406-419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "842ed80d0a5cab112cf38ab9c3787240c065baf2",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
