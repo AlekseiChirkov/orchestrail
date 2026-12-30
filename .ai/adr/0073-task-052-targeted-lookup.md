@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -127,7 +127,9 @@ Recall of earlier practices may use one admitted optional lookup. Reviews and ro
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-30 with synthetic data. An independent review found every invariant, criterion and limit met. The contract validator passed with 1010 checks, 0 failures and 2 skipped, and the 286 tests of the three new suites passed on Python 3.13 and 3.12. Four other suites failed only in their comparison with the file count of the architecture record, which Finalization updates.
+
+Not verified: Linux and live data. The grant, the requested limits and the reason for a read are statements of the caller. No saving was measured.
 
 ## References
 

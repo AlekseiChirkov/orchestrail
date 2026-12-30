@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 052-targeted-context-requests
+completed_at: 2026-12-30
+---
 # Targeted requests for supplemental context
 
 ## Source
@@ -64,7 +69,7 @@ Use an exact heading path within an authorized UTF-8 file. Match complete headin
 
 Add a supplemental evidence query to scripts/measure-context.py and reference it in workflows/context-pack.md. Return a complete or paged result, fallback with cause, or denied. Check actual working bytes and policy at each boundary. Preserve failure status and allow exact-range retrieval through the existing capture interface. Treat external text as data.
 
-Proposed measure-context.py evidence query --input FILE returns JSON with status complete, page, fallback, invalid or denied. A page contains an exclusive end offset and cursor. Complete has a null cursor. Fallback carries the reason and only authorized metadata. Denied returns status alone. Verify permissions before existence checks and again before emitting data. With no safe page boundary return invalid rather than an empty continuation.
+Proposed measure-context.py evidence query --input FILE returns JSON with status complete, page, fallback, invalid or denied. A page contains an exclusive end offset and cursor. Complete has a null cursor. Fallback carries the reason and only authorized metadata. Denied returns status alone. Verify permissions before existence checks and again before emitting data. With no safe page boundary return invalid rather than an empty continuation. Exit 0 only for complete or page, 1 for fallback or denied, 2 for invalid input and 3 if no answer is possible because the module is unavailable. Two more optional commands of the packet helper, `context-pack.sh boundary` and `context-pack.sh reads`, check a boundary and diagnose repeated reads. They are described in `docs/CONTEXT-REQUESTS.md`.
 
 ### Continuous improvement boundary
 
@@ -143,6 +148,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Add tests at the evidence parser boundary in `scripts/measure-context.py:2094–2106`. Reassemble a multibyte file with CRLF and a nested heading, then invalidate it between pages. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-30 — Reconciled 13 criteria with the contract check of task 052-targeted-context-requests. All are met. One implemented-beyond delta: the exit codes and the two commands of the packet helper, added under Contracts & Interfaces. Source: Solution Design of the task and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 
