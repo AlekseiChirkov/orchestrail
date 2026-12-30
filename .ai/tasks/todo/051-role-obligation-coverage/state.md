@@ -19,6 +19,7 @@ branch_model: per-composite
 - Which file count belongs in the architecture inventory → 182 Python files after this task. The file still says 177, while the preceding task left 180. Four existing suites compare this count, and the one that was run already fails on it before this task. The delta expects the text with 177 and needs a new `before` if the closure of the preceding task corrects it first. (source: one run of `test_architecture_inventory_counts_match_the_tree` on 2026-12-30, `.ai/memory/architecture.md`)
 - When do heavy checks run → once after all leaves. Leaves use the quick suite and report the others as not run. (source: user)
 - Which obligations does the before check require → those of the acting role in its phase and of every role in earlier phases. Later items are pending. (source: AC-05, AC-10, specification A-02)
+- Where does an item of another role in the same phase go in the before check → to `pending` with the reason `other_role`, because this action does not require it and `missing` must stay empty for a complete decision. That role still reports its own gap in its own check, conflicts still block, and the after check requires every item. This extends the wording of the criterion for `pending` in the reading leaf, which names only later phases. (source: recommended option applied under the owner's delegation, specification A-02 and REQ-10)
 - How is identity carried → each scope names role, phase, attempt and epoch once, and obligations refer to role and phase. The full key of the specification follows from both. Arms compare by role, phase and obligation ID, because their attempts differ. (source: specification Data Model and Residual risk controls)
 - What happens with an unreadable or changing source → the item is a gap with an inconclusive reason, never a pass. (source: specification Edge Cases)
 - What does exit code 3 mean → the existing meaning of an unavailable interpreter or engine part. It is never a coverage decision. (source: `scripts/measure-context.sh`, specification Contracts)
@@ -188,14 +189,64 @@ T-01 | Obligation map and source ownership | atomic-tests: green | atomic-execut
   branch: feat/obligation-ownership-map
   base_branch: main
   base_commit: a234ddbede1d6e4b639483425162270d7ed9c6ec
-  commits: 9078f26b0fd147bbf31b12e22550867ccd77d609 chore: update task records, 0edf7fdc938f734efe18249e759c6c6030a3efc3 test: map every obligation to one live source, role and phase, 4cb169b55a5a482b5d124cec48c32ff10152e29f feat: map every obligation to one live source, role and phase
+  commits: 9078f26b0fd147bbf31b12e22550867ccd77d609 chore: update task records, 0edf7fdc938f734efe18249e759c6c6030a3efc3 test: map every obligation to one live source, role and phase, 4cb169b55a5a482b5d124cec48c32ff10152e29f feat: map every obligation to one live source, role and phase, 669d68b6823b81981e0a35579ca6a6b63186c443 chore: update task records
   pr: none
 
-T-02 | Reading receipts, task pin and transfers | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
-  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py
+T-02 | Reading receipts, task pin and transfers | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — all 7 criteria met, the revocation finding is closed, 1 Do Now and 3 Optional proposals recorded, none applied
+  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py, scripts/README.md
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  notes: accepted follow-ups from the previous review: waiver separation by role and phase gets tests, pins reject two digests for one source, answers of reader and evaluator are checked strictly, the protocol text requires one row for each load path of a scope
+  notes: tdd: unit, contract — 69 failing tests, AC coverage 7/7, plus 2 pins of existing behaviour
+         tdd: red digest — AC-05, AC-10 and receipts → ReceiptTests (10); named transfers and conflicts → ReceiptTransferTests (6); AC-08, AC-11 → TransferCountTests (8); obligation-map, phases, other roles of one phase and empty map → PhaseTests (16); AC-12 and reading-view → PinTests (9); action purposes → PurposeTests (7); record, order and purity → BeforeRecordTests (3); invalid receipts, transfers, reservation and pins → ReadingInputTests (7); reader and evaluator answers → AnswerTests (3), all in scripts/check-obligation-coverage.py
+         tdd: characterize — ConditionTests test_current_waiver_of_another_role_or_phase_removes_nothing and test_waiver_removes_a_shared_obligation_for_its_own_role_only pass on unchanged code; mutants in a temporary copy that ignore the role, the phase or both fail
+         tdd: protocol text for loads has no test, because it is documentation without behaviour at unit, integration, contract or smoke level
+         tdd: red output — OUTPUT 4f13c6046aefd266d7dce861d95f36e7 | sha256:17d8e8be83c6e78fc50ed487eb30877cc1e1dd22fc34acc55dceb3e2b7874d96 | exit:1 | capture:complete
+  notes: context-packet: implementer successor none — no-packet
+  notes: tdd: test amended — test_different_bytes_under_one_transfer_id_are_a_conflict and test_deliveries_repeat_only_within_one_role_attempt_epoch_and_range — the subtest path built its transfer from a heading that the other file does not have, so range and digest were null and the input was invalid; it now keeps the range and digest of the first transfer, and no expected value changed
+         tdd: 8 tests added during GREEN for rules whose loss no test detected; 40 of 40 mutants in a temporary copy are now detected
+         tdd: green output — OUTPUT dd381076fcdd8dc63ce0f8acd2fa7662 | sha256:7a48864aee3d5642863c191a72002ffb6662e6600f677d0df6ab565a42dc12a9 | exit:0 | capture:complete
+         verification: 120 of 120 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, 8053 records with one changed node raise only ValueError; validator, lint and the deferred suites not run
+         api: check_before(record, reader, evaluate) returns the record as far as it exists; build_map keeps its result; both share _obligation_map and one cached section lookup, so each section is read once in a check
+         record: schema_version, kind coverage, check before, project_id, task_id, record_id, revision, cutoff, delivered_revision, action, decision, expected, covered, missing, stale, conflicting, pending, excluded, gaps, scopes, transfers, protective_action_allowed
+         still missing in the record: observed, for_review, independent_list, review_digest, interfaces, routes, measurements, input_digest, technical and procedural states, validate_coverage
+         rows: expected adds reading (current, missing, stale, pending), receipt, reason and dependencies {source, reading, receipt, reason} to the map row; the other sets hold the obligation key, source and a reasons list; owner, condition and proof conflicts keep their whole map row
+         gaps: {reason, role, phase, subject}; scopes: role, phase, attempt_id, epoch, pin_state (unchanged, changed), differences {reason, source, pinned, effective}, eligible_sources; transfers: deliveries, repeats, transmitted_bytes, static_bytes as observations
+         reasons of items: receipt_missing, epoch_old, source_changed, transfer_missing, transfer_mismatch, transfer_changed, transfer_conflict, dependency_missing, dependency_stale, dependency_conflicting, phase_later, other_role and the source reasons of the map
+         reasons of gaps: obligations_missing, phase_missing, pin_changed, transfer_conflict, authority_missing, authority_changed, authority_revoked, reservation_unknown, reservation_exhausted, source reasons for an authority
+         reasons of pins: policy_changed, release_changed, model_changed, source_revoked, source_changed, load_unpinned, source reasons
+         input: receipts, transfers and remaining_reservation are now checked; interfaces, changes and evidence are still checked only as lists of objects, measurements not at all, review digest for form only
+         open: text with a lone surrogate is valid input but cannot be encoded for an input digest; nesting depth has no limit yet
+         architecture: delta returned, not applied
+  notes: context-packet: validator none — unavailable
+         validation: 120 of 120 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5; no frozen test removed or weakened, both amendments correct a wrong fixture; validator, lint and the deferred suites not run
+         validation: AC-12 partial — important: _used_paths and _compare_pin apply a revoked reference only to the items of the scope that lists it, so a source revoked in the acting scope and required through an item or waiver of an earlier phase gives the decision complete, and the revocation is not in the result
+         validation: optional: no test detects when an obligation of the acting role in another phase satisfies obligations_missing; a receipt may be older than the transfer that it names; scripts/README.md is changed but not in target_files
+         verification: review T-02 check none — unavailable
+  notes: repair decision: a reference revoked in any scope of the record counts as revoked for the used and pinned sources, the eligible sources and the authority of every scope; an unused revoked reference still changes nothing
+  notes: tdd: repair red — 5 new failing tests (11 subtests), 2 new passing pins, 120 earlier tests pass; test file sha256 835d766a50e7c3f929228b71fb07c7238257e9ba51e810ff886c17299c8add17, frozen from here
+         tdd: repair red digest — revocation in any scope → PinTests test_reference_revoked_in_any_scope_blocks_the_scope_that_uses_it, test_source_revoked_in_any_scope_is_eligible_in_none, test_waiver_with_an_authority_revoked_in_another_scope_blocks, PurposeTests test_authority_revoked_in_another_scope_is_not_current; receipt before its transfer → ReceiptTransferTests test_receipt_from_before_its_transfer_does_not_count; pins → ReceiptTransferTests test_receipt_counts_from_the_first_observation_of_its_transfer, PhaseTests test_obligation_of_another_phase_or_role_is_not_one_of_the_acting_role
+         tdd: repair red output — OUTPUT 9539d9faedb187461764bf6af31eeabc | sha256:72fba5b39d854d173a8dcdaccf103c68f628d7fd293d066f72ccc83d8c9b4ebb | exit:1 | capture:complete
+         tdd: test amended — test_revoked_reference_blocks_every_pinned_source_of_its_path and test_revoked_source_that_is_used_without_a_pin_blocks — the planner obligation used the revoked file too, which had no effect only while a revocation counted for its own scope alone; the input now leaves that obligation out, and no expected value changed
+         tdd: repair green output — OUTPUT 6f93af5c6a44e6451f16294af534a5ac | sha256:0f54c0d94a13fe85ed5e0a73e0ce73b687fb311147ca5120259cd4eb420eaf51 | exit:0 | capture:complete
+         repair: 127 of 127 pass on Python 3.13 and 3.12, test file unchanged since the repair red; 50 of 50 mutants detected, 8053 records with one changed node raise only ValueError; validator, lint and the deferred suites not run
+         repair: revoked references are collected once for the record in _revoked_references and passed to pins, eligible sources and the action authority; source_revoked is listed in every scope that uses the file, not in the scope that only revokes it; no reason code changed
+         repair: a receipt observed before the first record of its transfer gets transfer_mismatch; equal times count
+         open: build_map alone does not look at revocations, so a waiver with a revoked authority still excludes there and is blocked only by check_before; one file named through two bases counts as two paths for a revocation
+  notes: context-packet: validator none — unavailable (second check)
+         validation: second check, verdict DONE, all 7 criteria met; 127 of 127 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5; validator, lint and the deferred suites not run
+         validation: the revocation finding is closed for owner sources, dependencies, loads, pins, waivers and the grant; 120000 random records against an independent decision gave no wrong complete; the two repair rules explain every changed decision
+         validation: no frozen test removed or weakened; the four amendments correct inputs, and no expected value changed
+         validation: 48 of 55 own mutants detected, one of the other 7 is equivalent and 6 show test gaps where the code is correct
+         Do Later: none
+         Optional: accept the next current waiver when the authority of the first one is revoked; decide whether an ordinary action should report a revoked authority that it names; reject or resolve one file named through two bases in the live reader
+         verification: review T-02 check none — unavailable
+  branch: feat/obligation-reading-receipts
+  base_branch: feat/obligation-ownership-map
+  base_commit: 669d68b6823b81981e0a35579ca6a6b63186c443
+  commits: 8c346898c4a06ab544d63dee79d7ed15dca9ae12 test: require current receipts of the acting role before an action, 19b3892d3df2e2a6463a929e3ed40bc1d03a21c2 feat: require current receipts of the acting role before an action, b3d6a990444a6c30d3535752636e8500e20ebe00 test: apply a revoked reference to every scope that uses it, e7a2b2381fb78f533b9e99ff7ca895a9ba271811 fix: apply a revoked reference to every scope that uses it
+  pr: none
 
 T-03 | Acceptance evidence and arm comparison | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
@@ -221,6 +272,9 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 ## Effort Decisions
 - T-01.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-01.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-02.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-02.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-02.validator.2 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 487f3cd1d8d4472f8bfae8f1fbcae793
@@ -233,3 +287,14 @@ grant: T-01.implementer.1 execution_id 487f3cd1d8d4472f8bfae8f1fbcae793
 ### Optional
 - Reject reader and evaluator answers that are not true, false or null, and byte ranges that are null or reversed for a found section. Accepted for T-02.
 - Add tests for the nested input fields whose checks can be removed unnoticed, and turn too deep input into ValueError. Accepted for T-02 where it reads the field and for T-05 for the depth limit.
+grant: T-02.implementer.1 execution_id 8bcef381a6014c8c9181edbfadb66e9f
+
+## Improvement Proposals (T-02)
+### Do Now
+- Add tests for rules whose loss no test detects: a transfer of another file with the same range and a true digest, a gap in the second of two dependencies, an unpinned load that the author also lists, a second waiver that is current when the first is not, missing before stale between sections, and conflicting before stale between receipts. Accepted for T-03.
+### Do Later
+None
+### Optional
+- Accept the next current waiver when the authority of the first one is revoked. Accepted for T-03, because the check after an action needs the same rule.
+- Decide whether an ordinary action should report a revoked authority that it names. Not adopted: an ordinary action needs no authority.
+- Reject or resolve one file named through two bases in the live reader, so that a revocation covers both names. Accepted for T-05.
