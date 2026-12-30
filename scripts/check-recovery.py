@@ -73,6 +73,7 @@ GUIDE = ROOT / "docs/VERIFIED-RECOVERY.md"
 WORKFLOW = ROOT / "workflows/spec-run.md"
 RULE = ROOT / "rules/contract-checkpoint-manual.md"
 PROBE, RUN = recovery_runtime.probe_version, recovery_runtime._run
+START = subprocess.run
 STATE = """spec_path: {spec}
 
 ## Subtask Progress
@@ -142,6 +143,22 @@ def answer_of(path: str, data: bytes, limit: float) -> str:
     return RUN(path, limit)
 
 
+@functools.cache
+def status_answer(command: tuple[str, ...], files: str) -> Any:
+    """Start a read-only status command once for the same arguments and task files."""
+    return START(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+
+
+def shared_status(command: Any, **settings: Any) -> Any:
+    """Run a program, or repeat the answer of a status command about an unchanged task."""
+    if not any(str(part).endswith(("controller-step.py", "repair-episode.py")) for part in command) \
+            or "--task" not in command:
+        return START(command, **settings)
+    task = Path(command[command.index("--task") + 1])
+    return status_answer(tuple(command), repr(sorted(
+        (str(path), path.read_bytes()) for path in task.rglob("*") if path.is_file())))
+
+
 @contextlib.contextmanager
 def interrupted(point: tuple[int, str]) -> Iterator[None]:
     """End the process before or after one saved write of the journal."""
@@ -180,6 +197,7 @@ class Calls(unittest.TestCase):
         self.programs = programs()
         self.enterContext(mock.patch.object(recovery_runtime, "_run", lambda path, limit: answer_of(
             path, Path(path).read_bytes(), limit)))
+        self.enterContext(mock.patch.object(subprocess, "run", shared_status))
         self.enterContext(mock.patch.dict(os.environ))
         self.enterContext(mock.patch.object(
             socket, "socket", side_effect=AssertionError("a call opened a connection")))
@@ -454,6 +472,12 @@ class InputTests(CommandCase):
                     self.assertNotIn(MARK, json.dumps(answer))
         self.assertEqual((self.journal(), self.launches()), ({}, []))
 
+    def test_text_that_is_no_unicode_still_gives_one_object(self) -> None:
+        for name in ("project_id", "task_id"):
+            code, answer = self.call("resume", self.resume_request(**{name: "\ud800"}),
+                                     *self.document_for("resume")[1:])
+            self.assertIn((code, answer["kind"]), ((0, "recovery_resume"), (2, "recovery_refusal")))
+
     def test_unknown_action_and_wrong_option_are_refused(self) -> None:
         document, *options = self.document_for("prepare")
         for values in ([], [MARK], ["--pin"], ["prepare"], ["prepare", *options[:2]],
@@ -539,8 +563,11 @@ class PinTests(CommandCase):
         self.assertFalse(self.pin_file.exists())
 
     def test_nothing_starts_without_a_usable_pin(self) -> None:
-        self.stopped(self.check(), "runtime_unknown")
-        self.stopped(self.dispatch(), "runtime_unknown")
+        for answer in (self.check(), self.dispatch()):
+            self.assertIn("the owner of the run creates it with the action pin",
+                          self.stopped(answer, "runtime_unknown")["message"])
+        self.assertIn("runtime_unknown", self.reasons(self.resume()))
+        self.assertFalse(self.pin_file.exists())
         target = write(self.root / "elsewhere.json", json.dumps({"kind": "runtime_pin"}))
         for name, make in {"damaged": lambda: write(self.pin_file, "{"),
                            "another form": lambda: shutil.copy(target, self.pin_file),
@@ -670,6 +697,19 @@ class WorkerTests(CommandCase):
         self.refused(self.settle_worker(attempt="attempt-9"), 2, "operation-missing")
         self.refused(self.call("settle", self.settlement(evidence=None), "--work", self.repo), 2)
         self.stopped(self.dispatch(), "effect_unknown")
+
+    def test_check_operation_is_not_settled_by_hand(self) -> None:
+        with interrupted((1, "after")), self.assertRaises(Stopped):
+            self.check()
+        record, = self.operations()
+        operation = record["operation"]
+        evidence = {**self.evidence(), "observed_at": now(), **{
+            name: operation[name] for name in ("target", "payload_digest", "external_reference")}}
+        for state in ("applied", "verified-unapplied"):
+            self.refused(self.call("settle", self.settlement(
+                state=state, identity=record["identity"], evidence=evidence), "--work", self.repo),
+                2, "invalid-input")
+        self.assertEqual(self.operations(), [record])
 
     def test_command_prepares_no_provider_operation(self) -> None:
         request = self.document_for("prepare")[0]
@@ -809,6 +849,19 @@ class ResumeTests(CommandCase):
             self.refused(self.call("resume", self.resume_request(grants=refused), *self.places(),
                                    "--task", self.task, "--harness", "claude", "--no-policy"),
                          2, "invalid-input")
+
+    def test_grant_that_another_operation_used_permits_nothing(self) -> None:
+        used = self.grant()
+        for attempt, grant in (("attempt-1", used), ("attempt-2", self.grant(grant_id="grant-2"))):
+            self.done(self.dispatch(attempt, grant=grant))
+            self.done(self.settle_worker(1, "verified-unapplied", attempt))
+
+        result = self.resume(grants=[used], purpose="research", remaining_reservation=known("1"))
+
+        self.assertEqual(self.reasons(result), [])
+        row, = (row for row in result["operations"] if row["operation_key"]
+                == recovery_decision.operation_key(self.worker_identity("attempt-2")))
+        self.assertEqual(row["reason"], "grant_used")
 
     def test_no_part_of_the_result_is_accepted_as_a_grant(self) -> None:
         self.done(self.dispatch())
@@ -1178,6 +1231,27 @@ class ProviderTests(DeliveryCase):
         case.task = self.task_directory
         case.publish_review(result)
 
+    def test_request_of_another_task_is_not_asked_about(self) -> None:
+        self.request("lost_reply")
+        documents, printed = self.supplied_to_the_projection(task_id="another-task")
+        self.assertEqual(documents["requests"], [])
+        row, = self.rows(printed, "provider")
+        self.assertEqual((row["pending"], row["reason"]), (True, "effect_without_record"))
+
+    def test_open_request_is_not_settled_by_the_command(self) -> None:
+        self.request("lost_reply")
+        saved = self.world.path.read_bytes()
+        record = self.latest()
+        evidence = {"source": "host", "reference": "host/1", "digest": digest("host"),
+                    "authoritative": True, "target": record["operation"]["target"],
+                    "payload_digest": record["operation"]["payload_digest"],
+                    "external_reference": record["operation"]["external_reference"], "observed_at": now()}
+        for state in ("applied", "verified-unapplied"):
+            self.refused(self.call("settle", versioned("recovery_settlement", {
+                "identity": record["identity"], "expected_revision": record["revision"], "state": state,
+                "evidence": evidence}), "--work", self.work), 2, "operation-missing")
+        self.assertEqual(self.world.path.read_bytes(), saved)
+
     def test_switch_that_is_turned_off_keeps_the_open_request(self) -> None:
         before = self.tracked()
         answer = self.request("lost_reply")
@@ -1452,7 +1526,10 @@ class GuideTests(CommandCase):
         for words in ("judged without it but uses it up", "active testing policy",
                       "the code, the decision and the operation key",
                       "without a recovery record is settled only without the part",
-                      "An open effect stays pending", "Whoever can write the local records"):
+                      "An open effect stays pending", "Whoever can write the local records",
+                      "`policy` and one `requirements` path the inputs count as unknown and nothing is reused",
+                      "shows `checkpoint_absent` or `delivery_missing`", "settles workers only",
+                      "Only `pin` creates the pin"):
             self.assertIn(words, text)
 
     def test_guide_is_linked_and_its_links_exist(self) -> None:
