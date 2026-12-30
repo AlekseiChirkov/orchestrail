@@ -16,14 +16,19 @@ A proof does not show:
 - in standalone mode, that the state file has the exact bytes of the finish, because only its normalized
   text is bound. In managed mode the receipt holds the exact digest, and only line endings can differ;
 - that the answer repeats every other field of its journal: the proof takes them from the journal;
-- that a value is genuine which only one place records, such as the admitted paths, the time of a
-  merge, the earlier tips of a plan or an additional field;
+- that a value is genuine which only one place records, such as the time of a merge, the texts of a
+  rebuilt closure or an additional field;
+- that the history agrees with itself. Refused requests, superseded plans and the closure attempts before
+  the last one do not decide the result. They are compared with their pull request and their publication,
+  but their tips, trees, changed files and texts can contradict each other or a receipt;
 - that the testing policy was met: the `testing_*` fields and each `candidate_digest` are not compared;
 - that the reviewer of a rebuilt closure recorded none of its changes.
 
-Two genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
+Three genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
 far behind the local one that its merge seems older than its review. A delivery whose draft was revised
-without a recorded write is, because only the first version of the controller accepted that.
+without a recorded write is, because only the first version of the controller accepted that. The first
+closure of a delivery in a workspace is, if it starts after the accepted tip, because an earlier version of
+the controller did not refuse that.
 """
 from __future__ import annotations
 
@@ -47,9 +52,11 @@ from delivery_cleanup import MANIFEST, MANIFEST_LIMIT
 from delivery_closure import check_review, marker_is_complete
 from delivery_controller import Checkpoints
 from delivery_git import Entry, Pull
+from delivery_knowledge import OPERATIONS
 from delivery_state import (OID, RECORD_LIMIT, STAGES, TIMESTAMP, Binding, Blocked, Lease, is_unresolved,
                             load_filed_record)
-from finalization_archive import validate_journal_document
+from finalization_archive import LINK_FILES, validate_journal_document
+from finalization_record import record_path
 from finalization_support import (Refusal, current_state_lines, digest, encoded, normalized_state, pairs_unique,
                                   reject_constant)
 
@@ -558,6 +565,31 @@ def _operation_values(record: Json, stage: str, known: dict[int, Json], base: st
             yield operation, {"stage": stage, **known[operation["number"]], "target": base}
 
 
+def _outside_values(intent: Json, merge: Json, tip: str) -> Iterator[tuple[Any, Json]]:
+    """Name what a merge outside the delivery repeats. An intent that the delivery began itself has no mark."""
+    if "external" in intent:
+        yield intent, {"external": True, "target_tip": tip}
+    if "external" in intent or "external" in merge:
+        yield merge, {"external": True}
+
+
+def _record_name(finish: Json, root: Path) -> str:
+    return record_path(root, Path(finish["resolution"]["task_path"]).name).relative_to(root).as_posix()
+
+
+def _finish_values(finish: Json, root: Path) -> Iterator[tuple[Any, Json]]:
+    """Name what the accepted finish repeats within itself."""
+    yield finish, {"id": Path(finish["journal_path"]).parent.name}
+    if "knowledge_baseline" in finish:
+        inventory = {row["path"] for row in finish.get("knowledge_files", [])}
+        yield {"paths": sorted(finish["knowledge_baseline"])}, {"paths": sorted(inventory)}
+    # A repeated answer of the helper names neither the record nor its file.
+    if "finalization_record" in finish or "untracked_files" in finish:
+        name = _record_name(finish, root)
+        yield finish["finalization_record"], {"path": name}
+        yield finish, {"untracked_files": [name]}
+
+
 def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...]) -> Iterator[tuple[Any, Json]]:
     """Name every repeated value up to the finalization: a document and what it must repeat."""
     binding, begun = delivery.binding, cast(RetainedLease, delivery.lease).begun
@@ -568,6 +600,9 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
     yield draft["intent"], begun["draft"]
     yield review, {"spec": binding.spec, "original_digest": binding.original_digest,
                    "verdict": "READY FOR DEVELOPMENT"}
+    # A draft changes only its own specification, and an untracked one is no tracked change.
+    admitted = [binding.spec] if review["admitted_paths"] and binding.original_blob is not None else []
+    yield review, {"admitted_paths": admitted}
     # Without a revision the draft keeps its original bytes.
     write = draft["intent"].get("write", {"after": binding.original_digest})
     yield write, {"after": review["reviewed_digest"]}
@@ -577,7 +612,7 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
     yield record, {"starting_tip": stack[0].point,
                    "spec_current": os.path.relpath(final["evidence"]["resolution"]["spec_path"], binding.root)}
     yield from _readiness_values(development["evidence"], binding, stack)
-    parent, earlier = binding.base, []
+    parent, earlier, tip = binding.base, [], binding.starting_tip
     for entry, row in zip(stack, merges, strict=True):
         pull, merge = entry.pull, row["evidence"]
         same = {name: getattr(pull, name) for name in ("repository", "number", "branch", "head")}
@@ -588,14 +623,16 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
         yield merge, {**same, "base": binding.base, "state": "merged", "draft": False,
                       "accepted_target": merge["merge_commit"]}
         yield merge, {"retarget": row["intent"].get("retarget")}
+        yield from _outside_values(row["intent"], merge, tip)
         if "merged" in row["intent"]:
             yield row["intent"]["merged"], _pull_fields(merge)
         # Only a merge outside the delivery needs no receipt for its new base.
         if merge["retarget"] is not None or pull.base != binding.base and merge.get("external") is not True:
             yield merge["retarget"], {**same, "base": binding.base, "state": "open", "draft": False}
-        parent = pull.branch
+        parent, tip = pull.branch, merge["accepted_target"]
         earlier.append((pull.number, pull.head))
     yield final["intent"], begun["finalization"]
+    yield from _finish_values(final["evidence"], binding.root)
     rows = {row["intent"]["number"]: row["intent"] for row in merges}
     for plan in record.get("superseded_plans", []):
         if "publication" not in plan:
@@ -606,6 +643,45 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
         entry.pull.number: {"repository": entry.pull.repository, "branch": entry.pull.branch,
                             "head": entry.pull.head, "original_base": entry.pull.base}
         for entry in stack}, binding.base)
+
+
+def _moves(finish: Json, root: Path) -> Iterator[tuple[str, str, bool]]:
+    """Name each file that the archive moves: its old and new path, and whether its text stays the same."""
+    resolution, links = finish["resolution"], finish.get("archive_intent", {}).get("moving_links", [])
+    relinked = {(row["kind"], row["name"]) for row in links}
+    old, new = (os.path.relpath(resolution[name], root) for name in ("original_task_path", "task_path"))
+    for name in finish["manifest"]["task_files"]:
+        yield f"{old}/{name}", f"{new}/{name}", name != "state.md" and ("task", name) not in relinked
+    source, target = (os.path.relpath(path, root) for path in (finish["spec_original"], resolution["spec_path"]))
+    if source != target:
+        yield source, target, "spec" not in {kind for kind, _ in relinked}
+
+
+def _delta_values(delta: list[Json], finish: Json, root: Path, *, rebuilt: bool) -> Iterator[tuple[Any, Json]]:
+    """Name what the changed files of a closure repeat from the finish and from each other.
+
+    A rebuilt closure renders all shared files again on a later base, so any of them can change, and none
+    must start as the finish saw it. The base may not change the other files.
+    """
+    rows = {row["path"]: row for row in delta}
+    yield {"paths": [row["path"] for row in delta]}, {"paths": sorted(rows)}
+    for source, target, same in _moves(finish, root):
+        if source in rows or target in rows:
+            gone, added = rows.pop(source), rows.pop(target)
+            mode, text = gone["before"]
+            yield gone, {"after": None}
+            yield added, {"before": None, "after": [mode, text if same else added["after"][1]]}
+    if "finalization_record" in finish and _record_name(finish, root) in rows:
+        yield rows.pop(_record_name(finish, root)), {"before": None}
+    links = {row["path"] for row in finish.get("archive_intent", {}).get("current_links", [])}
+    shared = {*OPERATIONS, *LINK_FILES, *links} if rebuilt else set()
+    known = {row["path"] for row in finish.get("knowledge_changes", [])} | links | shared
+    yield {"unknown": sorted(rows.keys() - known)}, {"unknown": []}
+    baseline = finish.get("knowledge_baseline", {})
+    for path, row in rows.items():
+        yield row, {"after": [row["before"][0], row["after"][1]]}
+        if path in baseline and path not in shared:
+            yield row, {"before": baseline[path]}
 
 
 def _plan_values(plan: Json, target: Json) -> Iterator[tuple[Any, Json]]:
@@ -624,12 +700,19 @@ def _attempt_values(record: Json, intent: Json, target: Json) -> Iterator[tuple[
     names = ("branch", "parent", "tree")
     last = {"state": "published", **intent["merge"], **{name: publication[name] for name in names}}
     del last["tip"]
+    finish = record["receipts"][-2]["evidence"]
+    replacements = finish.get("knowledge_delta_replacements", [])
     # The record of an earlier controller lists no attempts.
-    attempts = record.get("closure_attempts", [last])
+    attempts = record.get("closure_attempts", [{**last, "replacements": replacements}])
     *earlier, current = attempts
     yield current, last
     yield from ((attempt, {"state": "superseded"}) for attempt in earlier)
-    if earlier:
+    yield {"superseded_at": current.get("superseded_at")}, {"superseded_at": None}
+    yield from _delta_values(intent["delta"], finish, Path(record["root"]), rebuilt=bool(earlier))
+    if not earlier:
+        # Whoever rebuilds a closure can choose other texts.
+        yield {"replacements": current.get("replacements", [])}, {"replacements": replacements}
+    if earlier or "workspace" in record:
         yield intent, {"tip": publication["parent"]}
     branches = {attempt["branch"]: attempt for attempt in attempts}
     for plan in record.get("superseded_plans", []):
@@ -702,11 +785,11 @@ def _are_distinct(record: Json, delivery: Checkpoints) -> bool:
 
 
 def _is_reviewed(record: Json, delivery: Checkpoints) -> bool:
-    """Tell whether a rebuilt closure has the review that the delivery required before its commit."""
+    """Tell whether a rebuilt closure has the review that the delivery required, and whether a recorded one passed."""
     attempts = record.get("closure_attempts", [])
     if delivery.needs_review(attempts):
         return False
-    if len(attempts) > 1:
+    if attempts and attempts[-1].get("review") is not None:
         review, merged_at = attempts[-1]["review"], record["receipts"][-1]["evidence"]["merged_at"]
         # The recorded merge bounds the time of the review. Only Git names the authors of the changes.
         check_review({**review, "observed_at": PAST}, attempts[-1]["tree"], set())
