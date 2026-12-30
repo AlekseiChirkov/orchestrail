@@ -1,0 +1,383 @@
+{
+  "contract_revision": "8a72e70fcfa6f2d219d7d8f0a9a1b4938e03998d77a7de078b2abbb8e34cb210",
+  "evidence_revision": "5f481eafc385d636ebb919c4851e98bc737da99d2a3b1d88477535e05e159f43",
+  "gates": [],
+  "leaves": [
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-recovery-decision.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis. Interface claims name produced interfaces only. Consumed interfaces are frozen by reviewed prerequisites.",
+        "interfaces": [
+          "recovery-record",
+          "recovery-decision"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-recovery-decision.py"
+        ],
+        "writes": [
+          "scripts/recovery_decision.py",
+          "scripts/check-recovery-decision.py"
+        ]
+      },
+      "criteria": [
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-09",
+        "AC-10",
+        "AC-11",
+        "AC-13"
+      ],
+      "dependencies": [],
+      "description_digest": "b867febdca04633585c6d2e64e1553ccdc6613996b679c6e08f45389f49653b3",
+      "id": "T-01",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-12",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-09",
+        "REQ-10",
+        "REQ-11",
+        "REQ-13"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-recovery-runtime.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis. Interface claims name produced interfaces only. Consumed interfaces are frozen by reviewed prerequisites.",
+        "interfaces": [
+          "runtime-pin"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-recovery-runtime.py"
+        ],
+        "writes": [
+          "scripts/recovery_runtime.py",
+          "scripts/check-recovery-runtime.py"
+        ]
+      },
+      "criteria": [
+        "AC-14"
+      ],
+      "dependencies": [],
+      "description_digest": "9cfb087e5077c3ceb833458a97281420543254b074cd857ea2b629082e1ac7df",
+      "id": "T-02",
+      "invariants": [
+        "INV-3",
+        "INV-13",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-14"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-recovery-records.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis. Interface claims name produced interfaces only. Consumed interfaces are frozen by reviewed prerequisites.",
+        "interfaces": [
+          "recovery-journal"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-recovery-records.py"
+        ],
+        "writes": [
+          "scripts/recovery_records.py",
+          "scripts/check-recovery-records.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-09",
+        "AC-14"
+      ],
+      "dependencies": [
+        "T-01",
+        "T-02"
+      ],
+      "description_digest": "52a3bf285e13474ba0ff062e90d08b5021643d27da11a6efbc5efe960a50feff",
+      "id": "T-03",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-4",
+        "INV-7",
+        "INV-10",
+        "INV-11",
+        "INV-12",
+        "INV-13",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-09",
+        "REQ-14"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-recovery-provider.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis. Interface claims name produced interfaces only. Consumed interfaces are frozen by reviewed prerequisites.",
+        "interfaces": [
+          "provider-recovery"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/recovery_provider_fixture.py",
+          "scripts/check-recovery-provider.py"
+        ],
+        "writes": [
+          "scripts/delivery_controller.py",
+          "scripts/delivery_state.py",
+          "scripts/delivery-session.py",
+          "scripts/recovery_provider_fixture.py",
+          "scripts/check-recovery-provider.py",
+          "tests/fixtures/validator-runtime/inventory-amendment.json",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py",
+          "tests/validator-runtime-oracle.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-05",
+        "AC-06",
+        "AC-10",
+        "AC-12",
+        "AC-13",
+        "AC-14"
+      ],
+      "dependencies": [
+        "T-01",
+        "T-02"
+      ],
+      "description_digest": "153f13dd4f7477f58518f075f35b857c733d93e452f6829f3c717b3eba51089f",
+      "id": "T-04",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-5",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-12",
+        "INV-13",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-05",
+        "REQ-06",
+        "REQ-10",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-recovery-resume.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis. Interface claims name produced interfaces only. Consumed interfaces are frozen by reviewed prerequisites.",
+        "interfaces": [
+          "resume-projection"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-recovery-resume.py"
+        ],
+        "writes": [
+          "scripts/recovery_resume.py",
+          "scripts/check-recovery-resume.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-07",
+        "AC-11",
+        "AC-12"
+      ],
+      "dependencies": [
+        "T-01"
+      ],
+      "description_digest": "501781e34bfe693153b95d9d380f3f7162bb4f9823c04d947bb64d3af332ab80",
+      "id": "T-05",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-6",
+        "INV-8",
+        "INV-10",
+        "INV-12",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-07",
+        "REQ-11",
+        "REQ-12"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-recovery.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis. Interface claims name produced interfaces only. Consumed interfaces are frozen by reviewed prerequisites.",
+        "interfaces": [],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-recovery.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py"
+        ],
+        "writes": [
+          "scripts/recovery.py",
+          "scripts/check-recovery.py",
+          "rules/contract-checkpoint-manual.md",
+          "workflows/spec-run.md",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py",
+          "scripts/README.md",
+          "docs/VERIFIED-RECOVERY.md",
+          "docs/README.md",
+          "docs/USAGE.md",
+          "docs/reference/commands.md",
+          "docs/reference/manifest.json",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-08",
+        "AC-12",
+        "AC-14"
+      ],
+      "dependencies": [
+        "T-03",
+        "T-04",
+        "T-05"
+      ],
+      "description_digest": "01f71d208634c50218941a4ba32233abcb6d974d548594199bdc25e62c40d82e",
+      "id": "T-06",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-4",
+        "INV-5",
+        "INV-6",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-11",
+        "INV-12",
+        "INV-13",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-08",
+        "REQ-12",
+        "REQ-14"
+      ]
+    }
+  ],
+  "plan_revision": "d8c5de12a03543d5f7bbaefe92090c7c1f3111d8afb88f3f91b549a9a6be21a8",
+  "schema_version": 1
+}

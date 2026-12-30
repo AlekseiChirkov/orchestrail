@@ -1,0 +1,336 @@
+spec_path: .ai/specs/053-verified-resume-and-reuse.md
+contract_version: 0.9.0
+flow: full
+branch_model: per-composite
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+→ archived to state-archive.md
+
+### Assumptions
+- flow: full — gate: 1<fail> 2<fail> 3<fail> 4<pass>
+- What does the present code already guarantee → REQ-02 is met by `reuse_receipt` in `scripts/scoped_verification_engine.py`. REQ-04 is met there for damaged and conflicting receipts. REQ-05 is met for a pending provider request and REQ-06 for read-back, both in `scripts/delivery_controller.py`. REQ-07 is met for repair slots by `slots` in `scripts/repair-episode.py`. REQ-11 is met for checkpoints. These parts get characterization tests. (source: code reading and focused runs on 2026-12-30)
+- Which gaps are demonstrated → after five confirmed nonapplications in five resumed sessions the controller handed out five requests without any new permission, and its limit of three attempts holds only inside one session. A receipt is reused although an ignored file changed. An interrupted check leaves no trace of its launch. (source: probe with a disposable repository, `scripts/check-scoped-verification.py` tests for ignored files and interruption)
+- Which parts are missing or only prose → REQ-09, REQ-10, REQ-13 and REQ-14 have no code. REQ-01, REQ-03, REQ-08 and REQ-12 are partly met. (source: `rules/contract-verification.md`, `rules/contract-checkpoint-manual.md`, `scripts/runtime-qualification.py`)
+- Which predecessor interfaces are used → only the finished `coverage` record of 051, as optional plain input of the resume projection: `schema_version`, `kind`, `project_id`, `task_id`, `check`, `action`, `decision`, `missing`, `stale`, `conflicting`, `pending`, `gaps`, `scopes`, `input_digest` and `record_digest`. `validate_coverage(record)` of `scripts/obligation_coverage.py` checks it and raises `ValueError`. The projection loads that module only when such a record is supplied. (source: `scripts/obligation_coverage.py`, `docs/OBLIGATION-COVERAGE.md`)
+- What did the comparison with the merged 051 give → base 8c4e8ba8 on 2026-12-30. Compared were the function names, the fields of the finished record and of its rows, the reason codes and the exit codes with `scripts/obligation_coverage.py`, `scripts/measure-context.py` and `docs/OBLIGATION-COVERAGE.md`. All names of this plan exist, and the exit codes 0 to 3 are as planned. Four points were missing here and are now in the design: `gaps` rows name no obligation, a `complete` decision can still have `pending` items, exit code 1 prints a usable record while 2 and 3 print none, and a record of an earlier form is refused by the validator. Decision record 0072 is accepted. The one difference in the specification of this task is the link to 051. The controller, state, session and helper files that this task changes or calls are the same as before the merge.
+- What does 054 change for this task → it runs in parallel. Its sweep changes `scripts/delivery_closure.py`, `source_guard_exceptions.json` and `source_guard.py`. Its closure proof compares `terminal_report` with a new `report()` and reads `receipts`. Its suite `scripts/check-retro-closure.py` requires that each top-level field that a delivery writer names occurs in a real delivery or is classified there. `recovery_operations` is such a field. The specification that integrates second classifies it by the steps above `UNCOMPARED` in that suite. The event registry of 054 is `scripts/retro_events.py`, and this task does not use it. (source: reviewed leaves of 054 on 2026-12-30)
+- What identifies a provider request → options: (a) stage, action, repository, number, source branch, head and target branch, (b) the present provider key, which also contains target tip and tree. The controller itself treats a new plan on a later base as the same request, so (b) would start a new count and lose the permission check after every move of the base. Option (a). (source: `replace_plan` in `scripts/delivery_controller.py`)
+- May a publication intent have no number → yes, for push and create only. The first form of the operation ID left out the source branch, so two creations with one head and base would have been one operation. The branch is now part of it. This changes no ordinary record, because the ID exists only in recovery records and none has been written yet. (source: design of 060, coordinator message)
+- How often can a submit grant be used → options: (a) for one attempt, because a replacement is a distinct authorized attempt, (b) until it ends, which would allow repeated attempts with one permission. Option (a). (source: specification Data Model)
+- Which later modules depend on these shapes → 060 on the decision, record, grant, recovery part, controller signatures and attempt limit, and 061 on the runtime pin and its measurement. 056 uses no interface. Consumers have to take the shapes from this section. (source: designs of 056, 060 and 061 on 2026-12-30)
+- How does the runtime pin relate to the task pin of 051 → they stay separate. The task pin covers reading sources by digest. The runtime pin covers loaded helper, rules, profile, tools and harness. The projection reports both. (source: specification Residual risk controls, 051 Solution Design)
+- Which file counts are valid → the shared inventory names 182 Python files, and the tree has 182. This task adds 12 top-level Python files under `scripts/` and no rule, which gives 194. This number is provisional and is recalculated at integration, because 054 and other specifications also add files. Then the text before the change is compared again. The last leaf returns the architecture rows. (source: `.ai/memory/architecture.md`, file list on 2026-12-30)
+- Which digests change → the entries for `scripts/delivery_controller.py`, `scripts/delivery_state.py`, `scripts/delivery-session.py` and `workflows/spec-run.md` in the source-guard files, and `scripts/delivery_state.py` also in the inventory amendment with its oracle. 054 changes digests in the same two source-guard files. Values are therefore recalculated on the tree at the moment of the refresh and never copied from this plan or another worktree. (source: search in `tests/fixtures/validator-runtime/` on 2026-12-30)
+- When do heavy checks run → once after all leaves. Leaves use their quick suite and report the others as not run. (source: user)
+- What is a replacement of a lost worker → a new checkpoint attempt after the existing reconciliation. The private journal stores the intent and links the predecessor, and the checkpoint journal keeps its closed format. (source: `scripts/controller-step.py`, specification Data Model)
+- How is the comparison with 058 done → 058 does not exist yet. This task compares enabled and disabled fixture runs itself. The economic comparison belongs to 058. (source: specification Continuous improvement boundary, build prerequisites 050 and 051)
+- How is the reserved cost reference filled → from the caller, or null with a reason. Cost never influences reuse or a retry. An exhausted reservation stops only research. (source: specification Data Model and boundary)
+- Where are recovery records stored → options: (a) provider records in the delivery record, check and worker records in a private journal, which gives one atomic write with the pending effect, (b) one new store for all, which needs a transaction over two stores, (c) all in the task directory, which changes check inputs. Option (a), recommended option applied under the owner's delegation.
+- How is a permission proven → options: (a) a grant record supplied by the caller with an authority reference and digest, simple but silent about who wrote it, (b) a signed envelope, stronger but a new key procedure, (c) a plain flag, which proves nothing. Option (a), recommended option applied under the owner's delegation. The guidance states the limit. Live use needs the trusted host of a later specification.
+- Does the durable attempt limit replace the present one → options: (a) only for operations with recovery records, (b) for all deliveries, which changes running deliveries. Option (a), recommended option applied under the owner's delegation. The present reset with each session is reported as a finding for the owner.
+- Is the verification helper changed → options: (a) a wrapper that binds a receipt to an extended snapshot, (b) new input fields in the helper, which invalidates every saved receipt. Option (a), recommended option applied under the owner's delegation. The helper stays the only authority for reuse.
+- How is the path switched on → options: (a) the environment value `ORCHESTRAIL_VERIFIED_RECOVERY=on` like the present checkpoint switch, (b) a new flag of `/spec-run`, which changes the parsed command line. Option (a), recommended option applied under the owner's delegation. The default is off.
+- Does the manual guard depend on the switch → options: (a) no, because it only forbids an ambiguous repeated action, (b) yes, which leaves the manual route without the guard that REQ-08 asks for. Option (a), recommended option applied under the owner's delegation. It allows nothing new.
+- Can a call without the new part pass the guard → no. After a recovery record exists for a request, an ordinary submission of the same request is refused. Read-back stays possible. This keeps unresolved effects pending after rollback. (source: specification D-01)
+- When are the new suites registered → options: (a) all in the last leaf, so parallel leaves share no file, (b) each in its own leaf, which orders all leaves. Option (a), recommended option applied under the owner's delegation. Until then the completeness check of the test runner names the new suites.
+
+## Open Questions (batch)
+None
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06
+
+## Solution Design
+
+### Variants
+→ archived to state-archive.md
+
+### Decision
+V1. The present sources keep their formats and their authority. Four small modules add what they lack, and the delivery controller stays the only path for provider requests. All names below are exact. Each record refuses unknown fields and other schema versions, and digests are lowercase SHA-256 of canonical JSON without a prefix.
+
+**Recovery record.** `recovery_operation`, schema version 1, has `schema_version`, `kind`, `revision`, `identity`, `operation`, `state`, `grant`, `expected_effect`, `observed_effect`, `snapshot`, `policy_generation`, `artifact`, `obligations`, `repair_budget`, `review`, `pin`, `lineage`, `cost_reference`, `evidence`, `reason`, `measurements`, `prepared_at` and `updated_at`.
+
+- Observation: `{value, reason}`, where exactly one of the two is null. It is used for every fact that can be unknown.
+- `identity`: `project_id`, `task_id`, `assignment_id`, `role`, `attempt_id` and `operation_id`. The operation key is the digest of its canonical JSON.
+- `operation`: `type` (worker, check or provider), `target`, `payload_digest` and `external_reference` as an observation.
+- `state`: prepared, uncertain, applied or verified-unapplied. `lineage` holds the key of the predecessor or null.
+- `grant`: null, or `grant_id`, `expires_at` and `authority` of the grant that allowed this attempt. The value of `grant_id` is stored as supplied, so a caller with a secret permit supplies its digest.
+- `expected_effect` and `observed_effect`: observations with the digest of the described effect. `policy_generation`: observation of a positive integer.
+- `snapshot`: observations for `inputs`, `dependencies`, `requirements`, `policy`, `command`, `environment` and `runtime`. The value of `runtime` is the pin digest and is present only when the measured state is unchanged.
+- `artifact`: observation of the last verified intermediate reference with `reference` and `digest`. `obligations`: open obligation IDs with their role.
+- `repair_budget`: observation of `local` and `escalated`, each with `used` and `limit`. `review`: observation of the review reference. `pin`: observation of `digest` and `release`.
+- `cost_reference`: observation of `reference`, decimal `amount`, `unit` and `basis`. `measurements`: observations for coverage and duration and a list of disjoint expense references.
+- `evidence`: null or `source`, `reference`, `digest`, `authoritative`, `target`, `payload_digest`, `external_reference` and `observed_at`.
+
+**Provider identity.** `role` is `provider` and `assignment_id` is the key of the delivery record. `operation_id` is the digest of `stage`, `action`, `repository`, `number`, `branch`, `head` and `target` of the publication intent. It leaves out target tip and tree, because a new plan on a later base is still the same request. `attempt_id` is `<operation_id>.<ordinal>`, counted from 1. `payload_digest` is the present provider key of the complete intent and links the record with its pending effect. `target` is `<repository>#<number>:<target branch>`, or `<repository>@<branch>:<target branch>` without a number. `external_reference` is `<action>:<target>:<head>` with this text. `request_identity(intent)` of the controller returns `operation_id`, `target` and `external_reference` and is the only place that forms them.
+
+**Intents without a number.** `request_identity`, `authorize_attempt` and `recovery_attempts` accept the ten present fields of a publication intent with the action `retarget`, `merge`, `push` or `create` and any stage of a delivery.
+
+- `number` is null exactly for push and create, and a positive integer for retarget and merge. Every other combination, a missing or further field and an unknown action raise `ValueError`.
+- A push names the pushed branch as `branch` and `target`. A creation names the source branch as `branch` and the base as `target`. The branch keeps two requests with the same head apart, and the action keeps push and creation apart.
+- A null number takes part in the digest as JSON null and is never filled in later. The number of a created pull request is stored only as `<repository>#<number>` in `evidence.reference` of the applied record. Intent, identity, target and external reference stay equal, so `recovery_attempts` finds the creation with its original intent. A later retarget or merge has the number, another action and its own operation.
+- A submit or read-back grant for such a request names the form without a number, also after the number is known.
+- The ordinary actions still form only retarget and merge. `confirm_unapplied` and `reconcile_publication` refuse the two other actions. A later module saves and settles them with `prepare`, `transition` and `provider_pending(..., recovery=...)`.
+
+**Grant.** `recovery_grant`, schema version 1, has `schema_version`, `kind`, `grant_id`, `operation` (submit or read-back), `project_id`, `target`, `policy_generation`, `issued_at`, `expires_at`, `revoked` and `authority` with `reference` and `digest`. It counts while `issued_at ≤ now < expires_at`. A submit grant allows one attempt: its ID is refused for every later attempt in this delivery, also of another request. A read-back grant can be used again until it ends.
+
+**Decision.** `decide(request)` is pure. `recovery_request`, schema version 1, has these fields after `schema_version` and `kind`:
+
+| Field | Content |
+|---|---|
+| `project_id`, `operation` | Project and operation of the action that is judged |
+| `record` | Latest attempt of this operation, or null before the first one |
+| `used_grant_ids` | IDs of the submit grants of all earlier attempts in this delivery, also of other requests |
+| `snapshot`, `policy_generation` | Current values in the shape of the record |
+| `runtime` | Result of `measure`, or null, which counts as unknown |
+| `receipt` | Null or `reference`, `digest` and `state` (usable, damaged, conflicting or refused), for a check only |
+| `grants` | `submit` and `read_back`, each a grant or null |
+| `counters` | `launches`, `input_changes` and `attempts` |
+| `purpose`, `remaining_reservation` | ordinary, research or protective, and an observation of a decimal amount |
+| `new_risk`, `now` | Boolean and UTC time |
+
+The result `recovery_decision`, schema version 1, has `schema_version`, `kind`, `decision` (reuse, rerun or stop), `reason`, `next_action`, `reference`, `operation_key` (null before the first attempt), `submission_allowed`, `read_back_allowed` and `review_scope` (full or helper). The first matching row counts.
+
+| Row | Condition | Decision and reason | `next_action` |
+|---|---|---|---|
+| D1 | Provider or worker record is prepared or uncertain | stop, `effect_unknown` | `read_back` with a valid read-back grant or for a worker, otherwise `obtain_read_back_grant` |
+| D2 | Check may have started and has no usable evidence | stop, `launch_uncertain` | `record_blocker` |
+| D3 | Runtime is changed or unknown | stop, `runtime_changed` or `runtime_unknown` | `restore_runtime` |
+| D4 | Provider or worker record is applied | reuse, `effect_applied` | `continue` |
+| D5 | Research with unknown or no remaining reservation | stop, `reservation_unknown` or `reservation_exhausted` | `owner_decision` |
+| D6 | Submit grant for a provider operation, or for any research, is not valid | stop, `grant_missing`, `grant_not_started`, `grant_expired`, `grant_revoked`, `grant_mismatch` or `grant_used` | `obtain_submit_grant` |
+| D7 | Three attempts are recorded for a provider operation | stop, `attempt_limit` | `owner_decision` |
+| D8 | Provider or worker operation without a record, or verified-unapplied | rerun, `first_attempt` or `retry_authorized` | `submit` |
+| D9 | Second input change of a check in this review | stop, `inputs_changed_again` | `record_blocker` |
+| D10 | Check with a usable receipt, equal known snapshot, equal policy generation and no new risk | reuse, `receipt_current` | `continue` |
+| D11 | Two launches are recorded for a check | stop, `launch_limit` | `record_blocker` |
+| D12 | Any other check | rerun, `receipt_missing`, `receipt_damaged`, `receipt_conflicting`, `receipt_refused`, `snapshot_changed`, `snapshot_unknown` or `new_risk` | `run_check` |
+
+- D3 compares the runtime with the original pin of the running operation and always stops. A receipt that was made under another pin has another `runtime` value in its snapshot. That is a changed snapshot and leads to a fresh check in row D12.
+- `submission_allowed` is true only in row D8. `read_back_allowed` is true only for a provider record that is prepared or uncertain with a valid read-back grant. It does not depend on runtime or submit grant.
+- Every stop returns the operation key when a record exists. `rerun` for a provider operation means that one new attempt may be prepared.
+- Other functions: `validate_record(record)`, `operation_key(identity)`, `prepare(fields)`, `transition(record, expected_revision, state, evidence, now)` and `map_reference(records, external_reference)`. An invalid argument raises `ValueError` and changes nothing. An unknown version raises it with `unsupported-version`, a wrong revision with `revision-conflict`, and no unique match with `reference-ambiguous` or `reference-missing`.
+
+**Runtime.** `scripts/recovery_runtime.py`
+
+- `create_pin(components, *, release, now, probe)` returns `runtime_pin`, schema version 1, with `schema_version`, `kind`, `release`, `created_at` and `components`. The pin digest covers the whole record and is its only identity. `release` is free nonempty text and is not checked against the files.
+- `components` for creation have `component_id`, `kind` and an absolute `location`. The finished ones also have `resolved`, `digest` and `version`, each an observation. Every kind of helper, rules, profile, tool and harness is present at least once. `resolved` and `digest` need a value except for a harness, and `version` needs a value for tool and harness. Otherwise no pin is created.
+- `measure(pin, probe, loaded)` returns `runtime_measurement`, schema version 1, with `schema_version`, `kind`, `state`, `reason`, `pin_digest`, `release`, `components` and `differences`. It writes nothing and reads no clock. A row of `components` has `component_id`, `state`, `resolved`, `digest` and `version`. A difference has `component_id`, `reason`, `pinned` and `effective`.
+- `probe(component)` returns an observation of the version text. `probe_version` is the default for callers and runs the resolved program with `--version` and a limit of 10 seconds.
+- `loaded` maps the ID of each helper component to an observation of the path that the measuring process really loaded. It has no default. A program that measures for another process supplies what that process reported.
+
+| Finding | State | Reason in `differences` |
+|---|---|---|
+| Other resolved target | changed | `target_moved` |
+| Helper loaded from another path | changed | `loaded_elsewhere` |
+| Other bytes | changed | `bytes_changed` |
+| Other version text | changed | `version_changed` |
+| Pinned file proven absent | changed | `target_missing` |
+| File not readable, or link that leaves a directory | unknown | `unreadable` |
+| No answer of the probe, or no entry in `loaded` | unknown | `unmeasured` |
+| `pin` is null | unknown | None. `reason` is `pin_missing`, `pin_digest` and `release` are null. |
+
+One changed component makes the state changed, also beside unknown ones. Otherwise one unknown component makes it unknown. Only `unchanged` allows reuse or a submission. An invalid pin raises `ValueError`, an unknown version with `unsupported-version`.
+
+**Recovery part.** The optional object `recovery` in the session actions `begin-publication`, `confirm-unapplied`, `reconcile-publication` and `recover` is `recovery_part`, schema version 1. After `schema_version` and `kind` it has `project_id`, `task_id`, `policy_generation`, `pin` (a `runtime_pin` or null), `grant` (one grant or null), `purpose`, `remaining_reservation`, `snapshot`, `artifact`, `obligations`, `repair_budget`, `review`, `cost_reference` and `measurements`. A submission needs a submit grant there, and the three other actions a read-back grant. Without the part these three actions still settle a saved recovery record under the present session authority. The caller cannot supply identity, attempt, runtime state, evidence or time. The controller sets them.
+
+**Controller.** These signatures are fixed for later modules, and every new argument is null by default:
+
+- `begin_publication(observed, target_tip, policy, recovery=None)`. With the part the answer has the present `action`, `intent`, `argv` and `github` and also `operation_key` and `attempt`. The part changes no present check and runs after all of them.
+- `confirm_unapplied(intent, observed, target_tip, provider_outcome, *, retry_after=0, recovery=None)` and `reconcile_publication(observed, live_tip, *, recovery=None)` keep their answers.
+- `reconcile_recovered(observed, live_tip, *, outcome=None, retry_after=0, recovery=None)` passes the part on.
+- New: `request_identity(intent)` forms the provider identity, `authorize_attempt(intent, recovery)` returns the decision without a write, and `recovery_attempts(intent)` returns the saved attempts of one request in order.
+- `provider_pending(..., recovery=None)` and `accept(..., recovery=None)` of the lease take finished recovery records and save them in the same write.
+- A refused submission raises `RecoveryStop`, a `Blocked` with `decision`. The session answers `ok: false` with `error`, the reason as `code` and the decision as `recovery`.
+- `publication_command` keeps its signature. It refuses the preview for a request with a recovery record that is not applied, because a printed command would pass the guard.
+
+**Attempts.** The limit is three for each `operation_id` in one delivery. Every saved record counts, also one that was only prepared, whose request was refused before it was sent, or that belongs to an earlier plan of the same request. The present limit in memory stays and is checked as before. A higher limit is not a setting.
+
+**Storage.** Provider records are kept in `recovery_operations` of the delivery record, an object from operation key to the latest revision. It is absent until the first part is used. Worker and check records are immutable revisions under `<git common directory>/orchestrail-recovery/`. Neither place is a check input. Recovery facts never enter `intent`, `receipts`, `recovered_errors` or `terminal_report`, because closure proofs compare these exactly.
+
+**Additional fields of later modules.** A delivery record accepts a further top-level field.
+
+| Reader or writer | Behavior |
+|---|---|
+| `load_record`, `Lease.read`, `Lease.write` and every stage change | Ignore the field and keep it |
+| `record_digest` | Covers the field. A change of it makes an earlier owner authorization or abandonment confirmation invalid. |
+| `is_unresolved`, overlap checks, blockers and `recovery_report` | See only `intent` and `pending_provider_effects`. An open effect that is saved only in a further field excludes nothing. |
+| Action `status` | Returns the field, except when its name starts with `testing_` |
+| `report`, finalization evidence and the closure proof | Do not read the field |
+| Abandoned record | Accepts no write at all |
+
+No reader refuses the field. The whole record is limited to 4 MiB. A later module uses its own name, never `recovery_operations`, never a name with `testing_`, and stores no secret.
+
+**Order of an external operation.** Save prepared with the pending effect, mark it uncertain, return the request, read back, settle. A crash before the request also needs read-back, because the caller cannot prove that nothing was sent.
+
+**Fake receiver.** `scripts/recovery_provider_fixture.py` has `FakeReceiver(clock)` with `submit(request)`, `observe(request)`, `fail_next(fault)` and the lists `submissions` and `effects`. Faults are `lost_reply`, `refused`, `timeout_applied`, `timeout_unapplied` and `stop_before`.
+
+**Resume.** `project(documents)` joins checkpoint, repair, delivery, journal and coverage documents into a `recovery_resume` record. It writes nothing and has `authorizes_retry: false`.
+
+A coverage document is used like this:
+
+| Part of the record | Use |
+|---|---|
+| `project_id`, `task_id` | Must equal those of the resume. Otherwise the document is a hold with `coverage_mismatch`. |
+| `missing`, `stale`, `conflicting`, `pending` | Open obligations by `role`, `phase` and `obligation_id`, with their set and `reasons`, which are copied and not compared with a list here. Rows of `conflicting` have further fields, which are ignored. `pending` counts also when `decision` is `complete`. |
+| `gaps` (`reason`, `role`, `phase`, `subject`) | Holds without an obligation ID |
+| `scopes` (`role`, `phase`, `attempt_id`, `epoch`, `pin_state`, `differences`, `eligible_sources`) | Pin state of each scope. `changed` is a hold with `coverage_pin_changed`. |
+| `check`, `decision`, `input_digest`, `record_digest` | Shown unchanged |
+
+The record is the output of `measure-context.py coverage` with exit code 0 or 1. Exit codes 2 and 3 print no record. The document is then null with the reason `coverage_invalid` or `coverage_unavailable`. A record that `validate_coverage` refuses, also one of an earlier form, is a hold with `coverage_refused`. A hold stops new work of its role and phase and never the read-back of an effect.
+
+**Trust.** Digests prove equal bytes, not their author. A caller that can write local records can also forge them. Records and guidance say so, and live use needs an owner-controlled host.
+
+adr: 0076 Provisional — recovery records beside the existing sources, one decision function and separate read-back permission (`.ai/adr/0076-task-053-verified-recovery-records.md`)
+design-basis: v1 local:adr/index.md=8e6f31f96ab2c40237ca51883ddace922a8e49b8e1dd0a9f75f71e7ac7e2ea5e; local:principles/architecture.md=b28a3bb618a9702f2238f3f7495df88f24f13f8145d72efa6f8783880bac6bc7; local:principles/coding.md=d914fec43cabd2ac15616466e09eeb30356113e50ba52a2712706ee07055372d; local:principles/domain.md=113ce1534e0c26ce06834e883544df788ab553f457761d76bf084dfd062db4fc; spec:053-verified-resume-and-reuse.md=2331c7d6257303e61743d43a6816749e04746bde270cf4cdb375250e2dfef88d
+
+### Autonomous Decision
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| V1 | 3 | 5 | 5 | 5 | 4 | 22 |
+| V2 | 3 | 2 | 3 | 3 | 2 | 13 |
+| V3 | 2 | 3 | 1 | 4 | 2 | 12 |
+
+**Winner:** V1 — it adds the missing facts beside the present sources, keeps one submission path and is switched off by not using it.
+**Anti-overengineering check:** passed. Each module has a consumer in this task. There is no service, plugin mechanism, signature layer or second coordinator. The journal exists because an interrupted check leaves no trace today.
+**Evidence:** specification Contracts, A-02 and D-01, ADR-0070, `scripts/delivery_controller.py`, `scripts/delivery_state.py`, `scripts/scoped_verification_engine.py`, `scripts/repair-episode.py`.
+
+### Scope
+#### In
+- Saved intent before a worker dispatch, check or provider request.
+- One decision for reuse, rerun or stop with reason and next action.
+- Runtime comparison with the original pin at entry, worker creation and resume.
+- Durable attempt count, separate grants for submission and read-back, settlement without a new request.
+- Read-only resume projection, optional command, manual guard, guidance and standalone checks.
+#### Out
+- An event registry, changes to finalization, live hosts, trusted grant issue, economic trials and release selection of other specifications.
+- New fields in the checkpoint journal, the verification receipts or the repair ledger.
+- A changed default attempt limit for ordinary deliveries.
+
+### Rejected
+→ archived to state-archive.md
+
+### Off-limits
+- No new transaction coordinator, blanket permission to retry, change to provider authority or expansion of concurrent repairs.
+- No change to the format, output or behavior of checkpoint records, verification receipts and review records, repair ledger entries or delivery actions without the new part.
+- No stronger claim for an existing receipt, no restored repair attempt and no repeated request after an unknown outcome.
+- No change to workflows/deliver-spec.md, scripts/delivery_closure.py or the retrospective event modules, which another specification owns.
+- No direct provider request outside the delivery controller and no new transport code.
+- No network, live data, paid run, publication, deployment or edit of installed copies.
+- No change to the frozen validator inventory, its baseline or its check identities. Only reviewed digests of changed sources are refreshed.
+
+### Invariants
+- Interface recovery-record — validate_record accepts exactly schema version 1 of kind recovery_operation, operation_key hashes all six identity fields, and transition moves a record by expected revision so that equal repeats return the saved record and an applied record never changes.
+- Interface recovery-decision — decide returns the first matching row D1 to D12 as reuse, rerun or stop with reason, next action, reference, operation key, submission permission, read-back permission and review scope, from supplied facts only.
+- Interface runtime-pin — create_pin records helper, rules, profile, tools and harness once, and measure(pin, probe, loaded) returns unchanged, changed or unknown with the pin digest and every difference without writing to the pin.
+- Interface recovery-journal — prepare_operation saves the intent before any process starts, run_check calls the verification helper only as decided, and list_operations returns the latest valid revision of each operation while conflicting bytes stay in quarantine.
+- Interface provider-recovery — the optional recovery part of begin-publication, confirm-unapplied, reconcile-publication and recover uses the recorded signatures and keeps recovery_operations in the delivery record together with the pending effect, and the fake receiver reports every submission and effect with its ID.
+- Interface resume-projection — project returns schema version 1 of kind recovery_resume with operations, last verified references, open obligations, repair slots, holds, ordered next actions, input digest and authorizes_retry false.
+- No worker, check or provider request starts before its intent is durable, and an operation with an unknown outcome is never repeated.
+- A new submission needs authoritative nonapplication, a valid submit grant that no earlier attempt used, an unchanged runtime and an attempt left. No projection, cache or report supplies any of these.
+- A stop keeps the pending intent and its exclusion, returns its operation key and leaves read-back possible under its own grant.
+- Evidence counts only for the full identity, target and request that it names.
+- Only the verification helper authorizes reuse. Every reuse still needs an independent review, and an old receipt is never given a stronger claim.
+- Used repair slots, provider attempts and check launches never decrease across a resume.
+- Without the new part or switch every existing command, delivery action and record keeps its behavior and format.
+- Equal frozen inputs give equal decisions and evidence references for any list order. Tokens, sizes, times and costs never cause reuse or a retry.
+
+### Acceptance Criteria
+- AC-01 — Given an interruption after preparation, when evaluated, then the last verified intermediate reference and open obligations are recoverable.
+- AC-02 — Given a valid published check and unchanged inputs under project permission, when evaluated, then the check is reused and independent review still runs.
+- AC-03 — Given an unchanged target with changed dependency, policy, runtime, command or requirement, when evaluated, then a safe authorized check reruns within the two-launch limit even if tokens were cached, otherwise review blocks without a verdict.
+- AC-04 — Given a damaged artifact or new risk, when evaluated, then reuse is refused and review expands, blocking without a verdict if the launch limit or uncertain prior execution prevents a safe check.
+- AC-05 — Given a crash after intent but before a known outcome, when evaluated, then no request is repeated until authoritative evidence establishes nonapplication and retry permission.
+- AC-06 — Given a lost reply after a successful external write, when evaluated, then the receiver observes a single effect and the saved receipt is reconciled.
+- AC-07 — Given an exhausted local repair budget without authorized escalation, when evaluated, then the coordinator stops with the original spent slots and unresolved findings.
+- AC-08 — Given an unavailable helper and an ambiguous prior action, when evaluated, then the manual route stops without issuing the action.
+- AC-09 — Given a refreshed check whose dependency changes again, when preparing the verdict, then no third launch occurs and the review records a blocker.
+- AC-10 — Given a verified-unapplied operation with expired permission, when resumed, then the receiver sees no additional submission.
+- AC-11 — Given identical attempt and operation numbers for two roles, when one role supplies proof, then the other role remains pending.
+- AC-12 — Given an applied merge with lost response and one repair left, when quota returns under valid authority, then read-back establishes the merge with no new request and one remaining repair.
+- AC-13 — Given an expired action grant after interruption, when resumed, then no new write occurs and the operator receives the pending operation key.
+- AC-14 — Given an unchanged manifest after upgrade and a relocated helper or changed loaded profile, when a new worker resumes, then reuse and mutation stop, the pending intent survives and independently authorized reconciliation remains possible.
+
+### Boundary Traceability
+
+| Specification part | Owner | Planned test |
+|---|---|---|
+| Controller and `/spec-run` as the only mutation and resume path | T-04, T-06 | Every submission of the end-to-end run passes the controller |
+| Release pin, policy generation, lineage and cost reference in the record | T-01, T-04 | Required fields, linked predecessor, null cost with reason |
+| Freeze on limit, timeout or unknown provider state | T-01, T-04 | Attempt limit over sessions, lost reply, timeout |
+| On wake check ownership, authority, inputs, attempts and postconditions | T-04, T-06 | Resume with one changed fact at a time |
+| Live-owner recovery and abandonment rules kept | T-04 | Abandonment refused while an operation is uncertain |
+| Fresh private namespace, off by default | T-03, T-06 | Private modes, unset and unknown switch values |
+| Only verified mappings, unknown versions held, old bytes unchanged | T-01, T-03, T-05 | Unknown version listed as held, digests before and after |
+| Same operation key on restart, order by expected revision, quarantine | T-01, T-03 | Restart, two writers, conflicting bytes |
+| Reason, revision, coverage, duration and disjoint expense references | T-01 | Echoed measurements, repeated expense reference refused |
+| Enabled and disabled comparison | T-06 | Equal normalized results on frozen inputs |
+| Missing grant, stale evidence or exhausted reservation stops research | T-01 | Research, ordinary and protective purposes |
+| Recovery and protective stops under independent authority | T-01, T-04 | Read-back with an expired submit grant |
+| Independent measurement at entry, worker creation and resume | T-02, T-06 | Moved target, changed bytes, missing measurement |
+| Mismatch stops reuse and effects with an unchanged manifest | T-02, T-03, T-04 | Each component changed alone |
+| Intent and exclusion kept for authorized read-back | T-04 | Settlement with a changed runtime |
+| Revoked or expired grant cannot authorize a replacement | T-01, T-04 | Five resumed sessions without a submission |
+| Ambiguous external reference blocks reconciliation | T-01, T-04 | No match and two matches |
+| Two safe launches and one refresh for each review | T-01, T-03 | Second input change, uncertain launch |
+| Changes of ignored dependencies and environment at the same HEAD | T-03 | Ignored file and tool change |
+| Invalid, unauthorized or unsupported input, unavailable dependency, timeout | T-01, T-02, T-03, T-06 | Refusal before any write, inconclusive result |
+| Equal retry returns the saved result only while inputs and policy hold | T-01, T-03, T-06 | Repeat before and after a policy change |
+| Repair consumption unchanged by provider settlement | T-04, T-05 | Ledger digest before and after |
+| Manual route with the same guard | T-06 | Rule text and unavailable helper |
+| Failure before and after each provider call, counted submissions | T-04, T-06 | Fault points at the fake receiver |
+| New plan on a later base keeps the request, its attempts and its guard | T-04 | Replan after a proven nonapplication |
+| Requests of a later module without a pull request number | T-04 | Push and creation intents, number known later |
+| Rollback | T-06 | Switch off, safe checks run again, effects stay pending |
+
+## Subtask Progress
+
+T-01 | Recovery record and decision | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/recovery_decision.py, scripts/check-recovery-decision.py
+  blocker: none
+  notes:
+  branch: feat/recovery-decision-record
+  base_branch: main
+  base_commit: 8c4e8ba83a6c2330d5bfe30eeb41d0ab7a3dcdf3
+  commits:
+  pr: none
+
+T-02 | Runtime pin and measurement | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/recovery_runtime.py, scripts/check-recovery-runtime.py
+  blocker: none
+  notes:
+
+T-03 | Private journal and guarded checks | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/recovery_records.py, scripts/check-recovery-records.py
+  blocker: none
+  notes:
+
+T-04 | Guarded provider operations | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/delivery_controller.py, scripts/delivery_state.py, scripts/delivery-session.py, scripts/recovery_provider_fixture.py, scripts/check-recovery-provider.py, tests/fixtures/validator-runtime/inventory-amendment.json, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py, tests/validator-runtime-oracle.py
+  blocker: none
+  notes:
+
+T-05 | Resume projection | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/recovery_resume.py, scripts/check-recovery-resume.py
+  blocker: none
+  notes:
+
+T-06 | Opt-in route, manual guard and interruption tests | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: none
+  target_files: scripts/recovery.py, scripts/check-recovery.py, rules/contract-checkpoint-manual.md, workflows/spec-run.md, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md, docs/VERIFIED-RECOVERY.md, docs/README.md, docs/USAGE.md, docs/reference/commands.md, docs/reference/manifest.json, tests/fixtures/validator-runtime/source_guard_exceptions.json, tests/fixtures/validator-runtime/source_guard.py
+  blocker: none
+  notes:
+
+## Model Selection
+selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","description_sha256":"b867febdca04633585c6d2e64e1553ccdc6613996b679c6e08f45389f49653b3","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"11227bb1ef5ca48986fb4ca03ad1ba187e75b8b9c97c4e924b5c7d9716f20adf","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-02":{"confidence":"preliminary","description_sha256":"9cfb087e5077c3ceb833458a97281420543254b074cd857ea2b629082e1ac7df","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"9e3d1bef424d207d9260a40096e2e51da791c04bd3fa91007e29774b52781f02","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-03":{"confidence":"preliminary","description_sha256":"52a3bf285e13474ba0ff062e90d08b5021643d27da11a6efbc5efe960a50feff","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"33d35b32a97f4f45098ff47e1204a45c66ece74eeb357d0400f870391e92cb4a","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-04":{"confidence":"preliminary","description_sha256":"153f13dd4f7477f58518f075f35b857c733d93e452f6829f3c717b3eba51089f","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"9a93a6c593bb731e1b3034c49605ef0fb25cf98a55c84bf5ea5e8c4d44a6ec1f","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-05":{"confidence":"preliminary","description_sha256":"501781e34bfe693153b95d9d380f3f7162bb4f9823c04d947bb64d3af332ab80","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"ed22014fc64016747e4e4871839b5b7d1aebe0ac59b3f74d8d30540f7379dfd1","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-06":{"confidence":"preliminary","description_sha256":"01f71d208634c50218941a4ba32233abcb6d974d548594199bdc25e62c40d82e","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"d5b34bfa9b255ed3276c589895d1b6533df5882a530b581288af2fabb16499f2","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]}},"provider":"anthropic","selection":"complete"}
