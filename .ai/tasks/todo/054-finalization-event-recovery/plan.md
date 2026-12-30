@@ -7,6 +7,7 @@
 | T-03 | Assignment sweep | validate roster and signals → build project-scoped review keys → report gaps and expiry → propose cursors → link verified closures → refresh the pinned digests | — | reviewed | @session-default |
 | T-04 | Observer reconciliation | read the owner policy → verify and register every authorized closure → store reviews with cursors → link closures → report status → add the command → verify end to end | T-01, T-02, T-03 | reviewed | @session-default |
 | T-05 | Optional hints and guide | add the separate hint script → prove isolation from the delivery → extend both workflows → write the guide → register the suites and references → recheck cleanup and stacked merges | T-04 | reviewed | @session-default |
+| T-06 | Evidence of a reopened finish and physical checkout paths | reproduce two finishes at one place → choose the archive by digest → name a checkout that is not physical → complete the guide → test the steps for a late owner | T-05 | not-started | @session-default |
 
 ## Execution Strategy
 

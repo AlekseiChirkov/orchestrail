@@ -67,7 +67,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_observer.py` | Command line for one explicit observer pass. It reads the private owner policy, verifies the authorized closures, saved responses and hints, judges each source on its own, registers their proofs, recovers expired leases, sweeps the assignment roster and reports every gap. `status` uses the same rule for open items, and a registry of another project is refused. `status` and `check` work without a grant. It is disabled without a policy, and no delivery code calls it. `scripts/check-retro-observer.py` is its standalone suite. |",
+      "after": "| `scripts/retro_observer.py` | Command line for one explicit observer pass. It reads the private owner policy, verifies the authorized closures, saved responses and hints, looks for finishes without a source in the journals of the listed tasks, judges each source on its own, registers their proofs, recovers expired leases, sweeps the assignment roster and reports every gap. `status` uses the same rule for open items, and a registry of another project is refused. `status` and `check` work without a grant. It is disabled without a policy, and no delivery code calls it. `scripts/check-retro-observer.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_observer.py`",
         "section": "### Layer 5 — scripts"
