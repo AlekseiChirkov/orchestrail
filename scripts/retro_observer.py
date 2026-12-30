@@ -7,9 +7,15 @@ responses and the hints, registers every verified proof, recovers expired leases
 triage of the assignment roster. It starts, repeats and completes no finalization. Evidence that
 proves nothing stays in the result with its reason, so a gap is visible in every pass.
 
-The policy is read again before each stored change. If its bytes changed, the pass ends as
-`inconclusive`, and what it stored before stays. An interrupted pass is repeated as a whole.
-Each change takes a fresh time directly before it.
+Each source of evidence is judged on its own, and only accepted ones are joined. What the
+registry refuses about one candidate is the answer for that candidate, and the pass goes on.
+The policy is read again before the first write of each change, also of a proof or a result, and
+before the registry is replaced. If its bytes changed, the pass ends as `inconclusive`, and what
+it stored before stays. An interrupted pass is repeated as a whole. Each change takes a fresh
+time directly before it.
+
+A pass and `status` use one rule for what is still open. The registry does not store that an
+assignment was closed, so a finished project keeps its entries in the roster.
 
 Every command prints one JSON object. Only the answer of `claim` contains a lease token.
 Exit codes: 0 for a complete pass or an accepted operation, 1 for visible gaps or a refused
@@ -36,7 +42,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import delivery_closure
 from delivery_cleanup import ARCHIVE, MANIFEST, MANIFEST_LIMIT
 from delivery_locks import GATE_DIRECTORY, Blocked, check_directory, open_private, spec_identity
-from retro_closure import verify_candidate
+from retro_closure import Reason, verify_candidate
 import retro_delivery_report as delivery_report
 from retro_events import FILE_LIMIT, Registry
 import usage_telemetry_contract as contract
@@ -46,6 +52,9 @@ Clock = Callable[[], str]
 
 DOCUMENT_LIMIT = 16 * 1024 * 1024
 LINK_LIMIT = 4096
+# A lease or a deadline of at most a hundred years. A longer one can lead to a time that no
+# `datetime` holds, and the refusal would then blame the arguments of a command.
+DURATION_LIMIT = 100 * 366 * 24 * 60 * 60
 ATTEMPTS = 3  # for a lock that another writer holds for one short change
 
 _POLICY_FIELDS = {"schema_version", "kind", "policy_id", "revision", "enabled", "project_id",
@@ -55,7 +64,10 @@ _HINT_FIELDS = {"schema_version", "kind", "mode", "checkout", "spec_path", "task
                 "response_digest"}
 _ROSTER_FIELDS = {"schema_version", "kind", "assignments", "signals", "watermarks"}
 _NAMED = re.compile(r"[0-9a-f]{64}\.json")
+_STAGED = re.compile(r"\.report-[0-9a-f]{32}\.tmp")  # An interrupted save leaves it empty.
 _UNAVAILABLE = frozenset({"busy", "registry_damaged", "unsupported_version"})
+_LOST = frozenset({Reason.JOURNAL_MISSING, Reason.JOURNAL_CHANGED, Reason.STATE_MISSING,
+                   Reason.STATE_CHANGED, Reason.MARKER_INCOMPLETE, Reason.EVIDENCE_UNAVAILABLE})
 _ACCEPTED = frozenset({"leased", "saved", "acknowledged", "settled", "unchanged"})
 _EXIT_CODES = {"complete": 0, "verified": 0, "incomplete": 1, "inconclusive": 1, "refused": 1,
                "unresolved": 1, "invalid": 2, "unavailable": 3}
@@ -171,6 +183,7 @@ def _check_policy(policy: Json) -> None:
         contract._identifier(policy[field])
     for field in ("revision", "interval_seconds", "lease_seconds", "deadline_seconds"):
         _require(type(policy[field]) is int and policy[field] > 0)
+    _require(max(policy["lease_seconds"], policy["deadline_seconds"]) <= DURATION_LIMIT)
     _require(type(policy["enabled"]) is bool and type(policy["hints"]) is bool)
     for path in (policy["registry"], *([] if policy["roster"] is None else [policy["roster"]])):
         delivery_report._require_path(path)
@@ -288,12 +301,6 @@ class Entry:
         finish = self.proof["finish"]
         return self.proof["task_id"], self.proof["mode"], finish["closure_id"], finish["revision"]
 
-    def evidence_path(self) -> str | None:
-        """Return the response or the delivery record that the candidate starts from."""
-        if not isinstance(self.candidate, dict):
-            return None
-        return self.candidate.get("response") or self.candidate.get("delivery_record")
-
     def row(self) -> Json:
         """Describe the closure. The reasons explain every field that is null."""
         candidate = self.candidate if isinstance(self.candidate, dict) else {}
@@ -324,28 +331,41 @@ class Discovery:
                                if (common := _common_directory(Path(path))) is not None})
 
     def files(self, folder: str) -> list[tuple[str, bytes | None]]:
-        """Return every file with a name for its digest, or None instead of damaged bytes."""
+        """Return every entry with its bytes, or None when they do not have its name as digest."""
         directory = self.directory / folder
         try:
             check_directory(directory, "observer folder")
-            names = sorted(name for name in os.listdir(directory) if name.endswith(".json"))
+            names = sorted(name for name in os.listdir(directory)
+                           if not self._is_staging_rest(directory / name))
         except FileNotFoundError:
             return []
         except Blocked:
             raise OSError(errno.EPERM, "the folder is not private") from None
         return [(name, self._named(directory / name)) for name in names]
 
+    @staticmethod
+    def _is_staging_rest(path: Path) -> bool:
+        if not _STAGED.fullmatch(path.name):
+            return False
+        try:
+            info = path.lstat()
+        except FileNotFoundError:  # A save that is still running removed it.
+            return True
+        return stat.S_ISREG(info.st_mode) and info.st_size == 0
+
     def _under_commons(self, pattern: str) -> list[Path]:
         return [path for common in self.commons for path in sorted(common.glob(pattern))]
 
     @staticmethod
     def _named(path: Path) -> bytes | None:
+        if not _NAMED.fullmatch(path.name):
+            return None
         try:
             data = _read_private(path, FILE_LIMIT)
         except OSError:
             return None
         digest = hashlib.sha256(data).hexdigest()
-        return data if _NAMED.fullmatch(path.name) and path.stem == digest else None
+        return data if path.stem == digest else None
 
     def response(self, name: str, data: bytes | None) -> Entry:
         reference = f"responses/{name}"
@@ -358,7 +378,7 @@ class Discovery:
         return self._entry("response", reference, answer, response=str(self.directory / reference))
 
     def hint(self, name: str, data: bytes | None, responses: dict[str, Entry]) -> list[Entry]:
-        """Return new entries. A hint for a saved response joins the entry of that response."""
+        """Judge a hint on its own, also when its evidence is a saved response."""
         reference = f"hints/{name}"
         try:
             hint = self._check_hint(data)
@@ -367,16 +387,24 @@ class Discovery:
         try:
             self.policy.require_checkout(hint["checkout"])
             if hint["mode"] == "managed":
-                return self._records(reference, hint)
-            entry = responses.get(f"{hint['response_digest']}.json")
-            if entry is None:
-                raise Unmapped("finish_response_missing")
-            if entry.candidate is not None and not self._agrees(hint, entry):
-                raise Unmapped("identity_mismatch")
+                found = self._records(reference, hint)
+            else:
+                found = [self._answer_of(reference, hint, responses)]
+            for entry in found:
+                if entry.candidate is not None and not self._agrees(hint, entry):
+                    entry.refuse("identity_mismatch")
+            return found
         except Unmapped as error:
             return [Entry("hint", reference, reason=error.reason)]
-        entry.sources.append({"kind": "hint", "reference": reference})
-        return []
+
+    @staticmethod
+    def _answer_of(reference: str, hint: Json, responses: dict[str, Entry]) -> Entry:
+        response = responses.get(f"{hint['response_digest']}.json")
+        if response is None:
+            raise Unmapped("finish_response_missing")
+        entry = Entry("hint", reference, response.candidate, response.reason)
+        entry.spec = response.spec
+        return entry
 
     @staticmethod
     def _check_hint(data: bytes | None) -> Json:
@@ -415,9 +443,6 @@ class Discovery:
                 continue
             found += [self._entry("hint", reference, answer, delivery_record=str(path))
                       for answer in answers[:1]]
-        for entry in found:
-            if entry.candidate is not None and not self._agrees(hint, entry):
-                entry.refuse("identity_mismatch")
         return found or [Entry("hint", reference, reason=reason)]
 
     def _entry(self, source: str, reference: str, answer: Json, **evidence: str) -> Entry:
@@ -482,15 +507,13 @@ class Pass:
         self.entries: list[Entry] = []
         self.coverage: Json = dict.fromkeys(("closures", "responses", "hints", "roster"),
                                             _unknown("not_reached"))
-        self.recovery: Json = {"events": [], "held": []}
+        self.recovered: list[Json] = []
         self.triage = Triage(_unknown("not_reached"))
 
     def run(self) -> None:
         self.policy.require_grant()
         self.registry = _open_registry(self.policy, self.policy.require_unchanged)
         stored = _snapshot(self.registry)
-        if stored["project_id"] not in (None, self.policy["project_id"]):
-            raise Stop("invalid", "registry_unmapped")
         self._collect(stored)
         self._register()
         self._recover()
@@ -515,16 +538,18 @@ class Pass:
     def describe(self) -> Json:
         facts = {"policy": self.policy.summary(), "coverage": self.coverage,
                  "closures": [entry.row() for entry in self.entries],
-                 "recovered": self.recovery["events"], "held": self.recovery["held"],
+                 "recovered": self.recovered,
                  "gaps": self.triage.gaps, "conflicts": self.triage.conflicts}
         if self.stored is not None:
-            facts.update(_stored_rows(self.stored), registry=_registry_summary(self.stored))
+            facts.update(_stored_rows(self.stored), held=_held(self.stored),
+                         registry=_registry_summary(self.stored))
         return facts
 
     def open_reasons(self) -> set[str]:
-        statuses = [entry.row()["status"] for entry in self.entries]
-        return _open_reasons(statuses, self.coverage, self.triage, self.stored,
-                             self.recovery["held"])
+        reasons = _open_reasons(self.stored, self.coverage, self.triage)
+        if any(entry.reason is not None for entry in self.entries):
+            reasons.add("closures_unresolved")
+        return reasons
 
     # Verification
 
@@ -544,12 +569,10 @@ class Pass:
         for entry in self.entries:
             self._verify(entry)
         for entry in found:
-            if not self._joins(entry, Entry.evidence_path):
-                entry.proof = self._registered_proof(entry, stored)
-                if entry.proof is None:
-                    self._verify(entry)
-                if not self._joins(entry, Entry.key):
-                    self.entries.append(entry)
+            self._verify(entry)
+            if entry.reason in _LOST:
+                self._use_registered_proof(entry, stored)
+        self.entries += found
 
     def _files(self, discovery: Discovery, folder: str) -> list[tuple[str, bytes | None]]:
         """List a folder and report its coverage, also when it could not be listed."""
@@ -560,15 +583,6 @@ class Pass:
             return []
         self.coverage[folder] = _known({"found": len(files)})
         return files
-
-    def _joins(self, entry: Entry, key: Callable[[Entry], Any]) -> bool:
-        """Add the sources of an entry to an earlier one that is the same closure."""
-        value = key(entry)
-        for known in self.entries if value is not None else ():
-            if key(known) == value:
-                known.sources += entry.sources
-                return True
-        return False
 
     def _verify(self, entry: Entry) -> None:
         """Keep the proof of a candidate whose identities are those of the policy."""
@@ -601,24 +615,23 @@ class Pass:
         self.policy.require_checkout(
             places["state"].removesuffix(f"/{proof['task_path']}/state.md"))
 
-    def _registered_proof(self, entry: Entry, stored: Json) -> Json | None:
-        """Return the stored proof of a finish that a saved response repeats.
+    def _use_registered_proof(self, entry: Entry, stored: Json) -> None:
+        """Keep the finish of a saved response whose evidence was lost or changed later.
 
-        Its evidence can be gone by now, and an answer that a later finish call repeated has other
-        bytes for the same revision. Neither is a second completion.
+        The registry holds the proof of the same revision, so this is no second completion.
         """
         if entry.candidate is None or entry.candidate["response"] is None:
-            return None
+            return
         try:
             revision = _loads(_read_private(entry.candidate["response"]))["revision"]
         except (OSError, ValueError, KeyError):
-            return None
+            return
         for event in stored["events"]:
             for version in event["versions"]:
                 if (event["task_id"], version["finish_revision"], version["mode"]) == (
                         entry.candidate["task_id"], revision, "standalone"):
-                    return self.registry.proof(version["proof_digest"])
-        return None
+                    entry.proof, entry.reason = self.registry.proof(version["proof_digest"]), None
+                    return
 
     # Changes
 
@@ -631,20 +644,43 @@ class Pass:
         return _available(answer)
 
     def _register(self) -> None:
-        """Register in the order of creation, so that a reopening precedes its next closure."""
+        """Register in the order of creation, so that a reopening precedes its next closure.
+
+        A pointer to a finish that is already registered in this pass only adds its source. A
+        refused entry is never joined, so it neither hides another source nor is hidden by it.
+        """
         proven = [entry for entry in self.entries if entry.proof is not None]
         proven.sort(key=lambda entry: _instant(entry.proof["finish"]["created_at"]))
+        accepted: dict[tuple[str, ...], Entry] = {}
         for entry in proven:
+            known = accepted.get(entry.key())
+            if known is not None and entry.sources[0]["kind"] != "policy":
+                known.sources += entry.sources
+                self.entries.remove(entry)
+                continue
+            self._register_entry(entry)
+            if entry.reason is None:
+                accepted.setdefault(entry.key(), entry)
+
+    def _register_entry(self, entry: Entry) -> None:
+        try:
             answer = self._attempt(lambda now: self.registry.register(entry.proof, now))
-            if answer["status"] not in ("created", "superseded", "unchanged"):
-                entry.refuse(answer.get("reason", answer["status"]))
-            if answer["event_id"] is not None:
-                entry.event = {name: answer[name]
-                               for name in ("status", "event_id", "generation", "version")}
+        except ValueError:  # The verifier accepts longer values than the registry.
+            entry.refuse("proof_beyond_limits")
+            return
+        except OSError as error:
+            if error.errno != errno.EFBIG:
+                raise
+            entry.refuse("registry_full")
+            return
+        if answer["status"] not in ("created", "superseded", "unchanged"):
+            entry.refuse(answer.get("reason", answer["status"]))
+        if answer["event_id"] is not None:
+            entry.event = {name: answer[name]
+                           for name in ("status", "event_id", "generation", "version")}
 
     def _recover(self) -> None:
-        answer = self._attempt(self.registry.recover)
-        self.recovery = {name: answer.get(name, []) for name in ("events", "held")}
+        self.recovered = self._attempt(self.registry.recover).get("events", [])
 
     def _triage(self, stored: Json) -> None:
         self.triage = _triage(self.policy, stored, lambda *inputs: self._attempt(
@@ -665,9 +701,9 @@ class Roster(NamedTuple):
     watermarks: list[Any]
     coverage: Json
 
-    def open_results(self) -> frozenset[str]:
+    def closed_results(self) -> frozenset[str]:
         return frozenset(item["assignment"]["result_id"]
-                         for item in self.assignments if not item["closed"])
+                         for item in self.assignments if item["closed"])
 
     def inputs(self) -> tuple[Any, ...]:
         return self.project_id, self.assignments, self.signals, self.watermarks
@@ -713,7 +749,7 @@ class Triage(NamedTuple):
     coverage: Json
     gaps: Iterable[Json] = ()
     conflicts: Iterable[Json] = ()
-    open_results: frozenset[str] = frozenset()
+    closed_results: frozenset[str] = frozenset()
 
 
 def _triage(policy: Policy, stored: Json, sweep: Callable[..., Json]) -> Triage:
@@ -724,18 +760,24 @@ def _triage(policy: Policy, stored: Json, sweep: Callable[..., Json]) -> Triage:
         return Triage(_unknown(error.reason))
     except ValueError:
         return Triage(_unknown("roster_invalid"))
-    return Triage(roster.coverage, found["gaps"], found["conflicts"], roster.open_results())
+    return Triage(roster.coverage, found["gaps"], found["conflicts"], roster.closed_results())
 
 
 # Results
 
 def _open_registry(policy: Policy, guard: Callable[[], None] = lambda: None,
                    **options: Any) -> Registry:
-    return Registry(policy["registry"], guard=guard, **options)
+    return Registry(policy["registry"], project_id=policy["project_id"], guard=guard, **options)
+
+
+def _require_mapped(answer: Json) -> None:
+    if answer["status"] == "registry_unmapped":
+        raise Stop("invalid", "registry_unmapped")
 
 
 def _available(answer: Json) -> Json:
     """Return an answer of the registry, or stop when it could not be used."""
+    _require_mapped(answer)
     if answer["status"] in _UNAVAILABLE:
         raise Stop("unavailable", answer["status"])
     return answer
@@ -762,27 +804,42 @@ def _visible_registry(stored: Json) -> Json:
     return {**_registry_summary(stored), "events": events}
 
 
-def _open_reasons(statuses: list[str], coverage: Json, triage: Triage, stored: Json,
-                  held: list[str]) -> set[str]:
-    """Name every kind of gap that is visible.
+def _held(stored: Json) -> list[str]:
+    """Return the events with an effect whose outcome is unknown, also of a replaced version."""
+    return [event["event_id"] for event in stored["events"]
+            if any(effect["settled_at"] is None for effect in event["effects"])]
 
-    An interruption is open until its assignment is closed in the roster or linked to a finish.
+
+def _stored_reasons(stored: Json, triage: Triage) -> set[str]:
+    """Name every kind of open item in the registry.
+
+    What the policy lists cannot close an item. An interruption ends when the roster marks its
+    assignment as closed or a finish is linked. Without a roster its results are not listed.
     """
-    unfinished = triage.open_results - {link["result_id"] for link in stored["links"]}
-    roster = coverage["roster"]["value"] or {"excluded": [], "missing": []}
+    ended = triage.closed_results | {link["result_id"] for link in stored["links"]}
     reasons = {
-        "closures_unresolved": "unresolved" in statuses,
-        "closures_provisional": "provisional" in statuses,
+        "closures_provisional": any(event["versions"][-1]["delivery_status"] == "provisional"
+                                    for event in stored["events"]),
+        "effects_outstanding": bool(_held(stored)),
         "interruptions_open": any(
-            row["state"] == delivery_closure.INTERRUPTED and row["key"]["result_id"] in unfinished
+            row["state"] == delivery_closure.INTERRUPTED and row["key"]["result_id"] not in ended
             for row in stored["triage"]),
-        "signal_gaps": bool(triage.gaps), "signal_conflicts": bool(triage.conflicts),
-        "roster_incomplete": bool(roster["excluded"] or roster["missing"]),
+        "roster_incomplete": triage.coverage["reason"] == "roster_not_configured"
+                             and bool(stored["triage"] or stored["cursors"]),
         "reconciliation_required": bool(stored["reconciliation"]),
-        "effects_outstanding": bool(held), "clock_uncertain": stored["clock"] == "uncertain"}
+        "clock_uncertain": stored["clock"] == "uncertain"}
+    return {reason for reason, is_open in reasons.items() if is_open}
+
+
+def _open_reasons(stored: Json, coverage: Json, triage: Triage) -> set[str]:
+    """Add what this run saw to the open items of the registry."""
+    roster = triage.coverage["value"] or {"excluded": [], "missing": []}
+    reasons = {"signal_gaps": bool(triage.gaps), "signal_conflicts": bool(triage.conflicts),
+               "roster_incomplete": bool(roster["excluded"] or roster["missing"])}
     not_read = {entry["reason"] for entry in coverage.values()
                 if entry["reason"] not in (None, "hints_disabled", "roster_not_configured")}
-    return {reason for reason, is_open in reasons.items() if is_open} | not_read
+    return (_stored_reasons(stored, triage) | not_read
+            | {reason for reason, is_open in reasons.items() if is_open})
 
 
 def _duration(started: str, finished: str) -> Json:
@@ -832,13 +889,10 @@ def show(path: str, clock: Clock) -> Json:
     triage = _triage(policy, stored, lambda *inputs: registry.preview(
         *inputs, clock(), policy["deadline_seconds"]))
     coverage = {"roster": triage.coverage}
-    held = [event["event_id"] for event in stored["events"]
-            if any(effect["settled_at"] is None for effect in event["effects"])]
-    statuses = [event["versions"][-1]["delivery_status"] for event in stored["events"]]
-    reasons = _open_reasons(statuses, coverage, triage, stored, held)
+    reasons = _open_reasons(stored, coverage, triage)
     return {"schema_version": 1, "kind": "observer_status", "policy": policy.summary(),
             "status": "incomplete" if reasons else "complete", "reasons": sorted(reasons),
-            "registry": _visible_registry(stored), "held": held, "coverage": coverage,
+            "registry": _visible_registry(stored), "held": _held(stored), "coverage": coverage,
             "gaps": triage.gaps, "conflicts": triage.conflicts, **_stored_rows(stored)}
 
 
@@ -909,15 +963,17 @@ def _operate(options: argparse.Namespace, clock: Clock,
         "settle-effect": lambda: registry.settle_effect(event, options.effect,
                                                         options.evidence_digest, now),
         "confirm-clock": lambda: registry.confirm_clock(now, options.revision)}
-    return actions[options.command]()
+    answer = actions[options.command]()
+    _require_mapped(answer)
+    return answer
 
 
 def _exit_code(command: str, answer: Json) -> int:
     status = answer["status"]
-    if command == "start-effect":  # Only a new record permits the effect.
-        return 0 if status == "saved" else 3 if status in _UNAVAILABLE else 1
     if status in _EXIT_CODES:
         return _EXIT_CODES[status]
+    if command == "start-effect":  # Only a new record permits the effect.
+        return 0 if status == "saved" else 3 if status in _UNAVAILABLE else 1
     return 0 if status in _ACCEPTED else 3 if status in _UNAVAILABLE else 1
 
 

@@ -364,14 +364,16 @@ class _Token:
 class Registry:
     """The events of one project in one private directory. The caller passes the time.
 
-    The guard runs under the lock before each change is stored, and its exception prevents it.
+    The guard runs before the first write of an operation and again before each file that it
+    stores, and its exception prevents the write. With a project ID every operation refuses the
+    registry of another project.
     """
 
-    def __init__(self, directory: str | os.PathLike[str], *,
+    def __init__(self, directory: str | os.PathLike[str], *, project_id: str | None = None,
                  token_source: Callable[[], str] = lambda: secrets.token_hex(32),
                  guard: Callable[[], None] = lambda: None) -> None:
         self.directory = Path(directory)
-        self._token_source, self._guard = token_source, guard
+        self.project_id, self._token_source, self._guard = project_id, token_source, guard
         self._check_place()
 
     def snapshot(self) -> Json:
@@ -638,6 +640,7 @@ class Registry:
         """Run an action under the lock and replace the registry once if it changed."""
         instant = _instant(now)
         self._check_place()
+        self._guard()
         try:
             with self._lock() as lock:
                 stored = self._load()
@@ -721,6 +724,8 @@ class Registry:
             _validate_registry(document)
         except (ValueError, RecursionError):
             raise _Refusal("registry_damaged", _REGISTRY) from None
+        if self.project_id not in (None, document["project_id"]):
+            raise _Refusal("registry_unmapped")
         self._check_references(document)
         return document
 
@@ -789,6 +794,7 @@ class Registry:
         An earlier writer may have stopped between any two steps, so a file and its
         directories are synchronized again even when equal bytes are already there.
         """
+        self._guard()
         path = self.directory / folder
         path.mkdir(mode=0o700, exist_ok=True)
         saved = self._read(f"{folder}/{digest}", FILE_LIMIT, is_kept=True)
