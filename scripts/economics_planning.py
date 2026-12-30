@@ -8,13 +8,14 @@ unknown, gives a reason and never passes a gate. A result grants nothing.
 
 Limits, because a request can be larger than one call should answer:
 
-- A request above a limit raises `ValueError("work_limit")` before any draw or power.
+- A request above a limit raises `ValueError("work_limit")` before any draw. Only the search
+  for a count of units first compares some probabilities, at most about 30 for one claim.
 - `WORK_LIMIT` bounds simulations x draws x blocks over all affordable sizes. `STEP_LIMIT`
   bounds the time: simulations x draws x (blocks + 20) x (cells + 3), because a draw of few
   blocks costs almost as much as one of many and every cell adds to it. One step took at most
-  0.041 microseconds for 1 to 400 blocks and 1 to 40 cells, so no simulation should run much
-  longer than 100 seconds on the measured machine. Two requests near the limit ran 105 and
-  85 seconds.
+  about 0.05 microseconds for 1 to 400 blocks and 1 to 40 cells, so a simulation at the limit
+  takes at most about two minutes on the measured machine. Two requests near the limit ran
+  105 and 85 seconds.
 - `ARCHIVE_LIMIT` bounds the indices of one archive: draws, for a sizing plus simulations,
   times blocks. With one block for each draw a request at this limit takes about 450 MiB for
   a calibration or simulation, 650 MiB for a selection and 900 MiB and 40 seconds for the
@@ -24,6 +25,9 @@ Limits, because a request can be larger than one call should answer:
   limit takes up to about two seconds. `required_units` and `select_size` raise `work_limit`
   instead of naming a count of units that cannot be judged without an event. A judgement
   with many events can still raise: 20,000 units allow at most 21 events.
+- A shown harm limit is rounded up to twelve decimal places. An absolute claim needs the exact
+  comparison and also a shown limit within the margin, so no margin below 0.000000000001 is
+  ever proven, and a limit equal to the margin can fail when it is rounded.
 - The number of cells is limited only for the time of a simulation. The time and memory of
   every other function grow with it, so the caller must bound the width of its tables.
 
@@ -458,8 +462,10 @@ def _check_row(size: Json, row: Any, gate: Json, most: int, simulations: int) ->
 def _check_simulated(frozen: Json, simulated: Any) -> None:
     """Refuse a simulation that `simulate_sizes` could not return for the frozen sizes.
 
-    One contradiction stays allowed, because it can only withhold a size: a gate that did not
-    pass because of an undefined draw beside complete counts.
+    Three impossible records stay allowed: the reason `undefined_draw` beside complete counts,
+    beside an earlier fault, or without any affordable size. A negative synthetic cost is taken
+    as stated, because it shows only in the table. The gate of all of them did not pass, so
+    they can only withhold a size.
     """
     contract._fields(simulated, {"effect", "h", "sizes", "gate", "archive"})
     effect, h = _amount(simulated["effect"]), _read(simulated["h"])
@@ -488,6 +494,11 @@ def _check_simulated(frozen: Json, simulated: Any) -> None:
             "no draw is undefined")
     _refuse((_BUDGET in reasons) is not all(row["successes"]["reason"] == _BUDGET
                                             for row in rows), "the budget contradicts the sizes")
+    costs: dict[bool, list[Fraction]] = {True: [], False: []}
+    for size, row in zip(frozen["sizes"], rows):
+        costs[row["successes"]["reason"] == _BUDGET].append(_cost(size))
+    _refuse(all(costs.values()) and min(costs[True]) <= max(costs[False]),
+            "a size is too costly beside one of at least its cost")
 
 
 def select_size(frozen: Json, simulated: Json, *, budget: str, minimum_blocks: Json,
@@ -780,33 +791,41 @@ def _claims(safeguards: Any) -> list[Claim]:
             for safeguard in sorted(safeguards, key=lambda item: item["safeguard_id"])]
 
 
+def _judgeable_units(margin: Fraction) -> int:
+    """Return the largest count of units without an event that `_bound_binomial` allows."""
+    longest = max((1 << _GRID_BITS).bit_length(), margin.denominator.bit_length())
+    return BINOMIAL_LIMIT // (100 * longest)
+
+
 def _zero_event_units(margin: Fraction, alpha: Fraction) -> Number:
-    """Return the smallest count of units without an event that proves the margin."""
+    """Return the smallest count of units without an event whose shown limit is in the margin.
+
+    The shown limit is the first unlikely step of the grid, rounded up to the decimal places.
+    It is within the margin exactly when the last step that is shown within it is unlikely.
+    That step is never above the margin, so the margin itself is then unlikely too.
+    """
     if not margin:
         return _NO_MARGIN
-
-    def enough(units: int) -> bool:
-        _bound_binomial(0, units, margin.denominator)
-        return _unlikely(0, units, margin.numerator, margin.denominator, alpha)
-
-    high = 1
-    while not enough(high):
-        high *= 2
-    low = high // 2
+    grid, most = 1 << _GRID_BITS, _judgeable_units(margin)
+    step = (margin.numerator * _PLACES // margin.denominator) * grid // _PLACES
+    low, high = 0, 1
+    while high <= most and not _unlikely(0, high, step, grid, alpha):
+        low, high = high, 2 * high
+    if high > most:
+        # The next power of two cannot be judged, and only the largest count is left to ask.
+        _refuse(not _unlikely(0, most, step, grid, alpha), "work_limit")
+        high = most
     while high - low > 1:
         middle = (low + high) // 2
-        low, high = (low, middle) if enough(middle) else (middle, high)
-    # A limit that equals the margin can be rounded above it, and one more unit is enough.
-    while _limits(0, high, alpha)[1] > margin:
-        high += 1
+        low, high = ((low, middle) if _unlikely(0, middle, step, grid, alpha)
+                     else (middle, high))
     return Fraction(high)
 
 
 def _bound_judgement(claims: list[Claim], units: int) -> None:
     """Refuse a count of units that no judgement can answer even without an event."""
-    _bound_binomial(0, units, 1 << _GRID_BITS)
     for _, margin, _ in claims:
-        _bound_binomial(0, units, margin.denominator)
+        _bound(units, _judgeable_units(margin))
 
 
 def _needed_units(claim: Claim) -> tuple[Number, Number]:
