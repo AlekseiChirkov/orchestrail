@@ -344,7 +344,9 @@ def specification_of(root: Path, text: str) -> str | None:
     if above is None:
         return None
     name = path.relative_to(above)
-    return name.as_posix() if os.path.realpath(root / value) == str(root / name) else None
+    if os.path.realpath(root / value) != str(root / name) or (root / name).is_symlink():
+        return None  # A link that leads back to itself resolves to its own path.
+    return name.as_posix()
 
 
 def fitting_delivery(root: Path, text: str | None, records: list[Json]) -> Json | None:
