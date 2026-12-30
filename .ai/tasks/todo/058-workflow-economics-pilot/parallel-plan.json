@@ -1,0 +1,440 @@
+{
+  "contract_revision": "503fd8a8329be50eba085beefc830012b6ec8af5b73ba4826e1a54667dff2790",
+  "evidence_revision": "026f530cdd5942cf2ce71aecdc5cfc2a60cda7fe032426cf0ae452c848b65f3e",
+  "gates": [],
+  "leaves": [
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-protocol.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "pilot-protocol"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-protocol.py"
+        ],
+        "writes": [
+          "scripts/economics_protocol.py",
+          "scripts/check-economics-protocol.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-19",
+        "AC-23"
+      ],
+      "dependencies": [],
+      "description_digest": "bded2016625e07b6c28fc19838ad8cb1739ed0720dc63639d9a785f1ac87307e",
+      "id": "T-01",
+      "invariants": [
+        "INV-1",
+        "INV-7",
+        "INV-13"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-19",
+        "REQ-23"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-ledger.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "arm-ledger"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-ledger.py"
+        ],
+        "writes": [
+          "scripts/economics_ledger.py",
+          "scripts/check-economics-ledger.py"
+        ]
+      },
+      "criteria": [
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-15",
+        "AC-20",
+        "AC-21"
+      ],
+      "dependencies": [],
+      "description_digest": "1c02bbb464406de0cf8bcc3711910c69530260ab3cb55367ad6120d874ee8b15",
+      "id": "T-02",
+      "invariants": [
+        "INV-2",
+        "INV-7",
+        "INV-8",
+        "INV-13"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-07",
+        "REQ-08",
+        "REQ-09",
+        "REQ-15",
+        "REQ-20",
+        "REQ-21"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-statistics.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "savings-draws"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-statistics.py"
+        ],
+        "writes": [
+          "scripts/economics_statistics.py",
+          "scripts/check-economics-statistics.py"
+        ]
+      },
+      "criteria": [
+        "AC-10",
+        "AC-14",
+        "AC-16",
+        "AC-18",
+        "AC-22",
+        "AC-24",
+        "AC-26",
+        "AC-28"
+      ],
+      "dependencies": [],
+      "description_digest": "cb88c688aa0142ef422697635020efa67a3ddbccaa922e4d0109d9a23db96c0e",
+      "id": "T-03",
+      "invariants": [
+        "INV-3",
+        "INV-9",
+        "INV-11",
+        "INV-13"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-10",
+        "REQ-14",
+        "REQ-16",
+        "REQ-18",
+        "REQ-22",
+        "REQ-24",
+        "REQ-26",
+        "REQ-28"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-planning.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "planning-results",
+          "savings-draws"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-planning.py"
+        ],
+        "writes": [
+          "scripts/economics_planning.py",
+          "scripts/check-economics-planning.py"
+        ]
+      },
+      "criteria": [
+        "AC-02",
+        "AC-03",
+        "AC-14",
+        "AC-17",
+        "AC-25",
+        "AC-27",
+        "AC-29"
+      ],
+      "dependencies": [
+        "T-03"
+      ],
+      "description_digest": "4a334cc09d62f2136808d6549aa83d49d70cbb6d2a7934e4f14f35b8f23e5a79",
+      "id": "T-04",
+      "invariants": [
+        "INV-3",
+        "INV-4",
+        "INV-9",
+        "INV-10",
+        "INV-13"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-02",
+        "REQ-03",
+        "REQ-14",
+        "REQ-17",
+        "REQ-25",
+        "REQ-27",
+        "REQ-29"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-decision.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "pilot-verdict"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-decision.py"
+        ],
+        "writes": [
+          "scripts/economics_decision.py",
+          "scripts/check-economics-decision.py"
+        ]
+      },
+      "criteria": [
+        "AC-06",
+        "AC-11",
+        "AC-12",
+        "AC-13",
+        "AC-14",
+        "AC-19",
+        "AC-23"
+      ],
+      "dependencies": [],
+      "description_digest": "95fcb5936ad4ca24380b7243b34b5bcb5c701ffc33d68c98721cff6f881bdc08",
+      "id": "T-05",
+      "invariants": [
+        "INV-5",
+        "INV-10",
+        "INV-11",
+        "INV-14",
+        "INV-15",
+        "INV-16",
+        "INV-17"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-06",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-19",
+        "REQ-23"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-report.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "arm-ledger",
+          "pilot-protocol",
+          "pilot-verdict",
+          "planning-results",
+          "savings-draws",
+          "savings-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-report.py"
+        ],
+        "writes": [
+          "scripts/golden_report.py",
+          "scripts/check-economics-report.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-05",
+        "AC-06",
+        "AC-10",
+        "AC-13",
+        "AC-14",
+        "AC-16",
+        "AC-19",
+        "AC-22",
+        "AC-23",
+        "AC-26"
+      ],
+      "dependencies": [
+        "T-01",
+        "T-02",
+        "T-04",
+        "T-05"
+      ],
+      "description_digest": "51cacc0e80fbfe1f937ecfc5d6f103717a101bef6adb468412286e8faee7173d",
+      "id": "T-06",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-4",
+        "INV-5",
+        "INV-6",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-11",
+        "INV-12",
+        "INV-13",
+        "INV-15",
+        "INV-16",
+        "INV-17"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-05",
+        "REQ-06",
+        "REQ-10",
+        "REQ-13",
+        "REQ-14",
+        "REQ-16",
+        "REQ-19",
+        "REQ-22",
+        "REQ-23",
+        "REQ-26"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-economics-report.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "pilot-protocol",
+          "savings-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-economics-report.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
+        ],
+        "writes": [
+          "scripts/workflow-economics.py",
+          "scripts/check-economics-report.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py",
+          "scripts/README.md",
+          "docs/WORKFLOW-ECONOMICS.md",
+          "docs/README.md",
+          "docs/GOLDEN-RUNS.md",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
+        ]
+      },
+      "criteria": [
+        "AC-12"
+      ],
+      "dependencies": [
+        "T-06"
+      ],
+      "description_digest": "4d85284257ad6465c81d67cc43ce1e3c87e8dbf6c946301816667b8b98698b9b",
+      "id": "T-07",
+      "invariants": [
+        "INV-1",
+        "INV-6",
+        "INV-7",
+        "INV-13",
+        "INV-14",
+        "INV-16"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-12"
+      ]
+    }
+  ],
+  "plan_revision": "4d0349bf66b87df862296190f3922dd98178e7fc435032893e74a4bb28169019",
+  "schema_version": 1
+}

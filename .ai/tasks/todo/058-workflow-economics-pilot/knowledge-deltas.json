@@ -1,0 +1,107 @@
+{
+  "entries": [
+    {
+      "after": "058-workflow-economics-pilot | phase: discovery | status: complete | note: plan ready, 7 subtasks",
+      "anchor": {
+        "key": "058-workflow-economics-pilot",
+        "section": "## Active Tasks"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-active",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/state.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| 0075 | Offline protocol for workflow economics | Provisional | 2026-12-30 | [0075-task-058-workflow-economics-protocol.md](0075-task-058-workflow-economics-protocol.md) |",
+      "anchor": "end",
+      "before": null,
+      "id": "058-workflow-economics-pilot-adr",
+      "operation": "insert-entry",
+      "path": ".ai/adr/index.md",
+      "source_step": "discovery-design"
+    },
+    {
+      "after": "| `scripts/economics_protocol.py` | (planned) Pure checks of one frozen economic plan. It derives the assignment register, strata and balanced order and returns gates for controls, reading modes, exposure, contrast admission and one repeat. |",
+      "anchor": {
+        "key": "`scripts/economics_protocol.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-protocol",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/economics_ledger.py` | (planned) Pure ledger that joins disjoint expenses, verified acceptance and separate measures to every registered assignment and reads delivery envelopes with their reports. |",
+      "anchor": {
+        "key": "`scripts/economics_ledger.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-ledger",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/economics_statistics.py` | (planned) Exact weighted prices, absolute savings and a seeded bootstrap of whole matched blocks with a replay archive. One undefined draw withholds the interval. |",
+      "anchor": {
+        "key": "`scripts/economics_statistics.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-statistics",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/economics_planning.py` | (planned) Noise of ordinary pairs, affordable sample size, adoption threshold with adverse cases, exact safeguard limits and realized net. |",
+      "anchor": {
+        "key": "`scripts/economics_planning.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-planning",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/economics_decision.py` | (planned) Safeguard comparison, stop rules, ordered verdict, replication scope and feedback value over finished facts. It grants nothing. |",
+      "anchor": {
+        "key": "`scripts/economics_decision.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-verdict",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/workflow-economics.py` | (planned) Optional private command around `absolute_savings_view` in `scripts/golden_report.py`. It checks a bound authority document and saves linked immutable revisions. |",
+      "anchor": {
+        "key": "`scripts/workflow-economics.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "058-workflow-economics-pilot-command",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "Orchestrail is a **file-based specification of an AI-assisted SDLC**. Core workflow\nbehaviour lives in instructions that Claude Code and Codex read and follow. The\nrepository is the source of truth for validation, deployment and telemetry.\n`scripts/sync.sh` installs global instructions and skills at the paths declared by\neach harness. `scripts/setup-new-project.sh` seeds `CLAUDE.md`, `AGENTS.md` and a\n`.ai/` knowledge base, registers the project and adds available skill links.\nDevelopment runs through\nDiscovery, Execution and Validation. Delivery checks the recorded contract, verification,\nknowledge inventory and live PR heads before requesting review. After owner-controlled\nintegration, a separately invoked Finalization closes the task with safe cleanup and archival. Progress\nis persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt\nbest-effort telemetry to the central store that `/retro` reads, while dry-run emits none.\n\nCurrent inventory: 47 workflows, 104 rules, 2 principles, 22 shell and 194 Python files\n(shell and Python counts are top-level files under `scripts/`). The rule count covers\ntop-level contracts. `rules/reference/` adds 2 reference files. Including the nested\naudit runner gives 23 shell scripts. Automated consistency and smoke checks cover the layers.",
+      "anchor": "## Overview",
+      "before": "Orchestrail is a **file-based specification of an AI-assisted SDLC**. Core workflow\nbehaviour lives in instructions that Claude Code and Codex read and follow. The\nrepository is the source of truth for validation, deployment and telemetry.\n`scripts/sync.sh` installs global instructions and skills at the paths declared by\neach harness. `scripts/setup-new-project.sh` seeds `CLAUDE.md`, `AGENTS.md` and a\n`.ai/` knowledge base, registers the project and adds available skill links.\nDevelopment runs through\nDiscovery, Execution and Validation. Delivery checks the recorded contract, verification,\nknowledge inventory and live PR heads before requesting review. After owner-controlled\nintegration, a separately invoked Finalization closes the task with safe cleanup and archival. Progress\nis persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt\nbest-effort telemetry to the central store that `/retro` reads, while dry-run emits none.\n\nCurrent inventory: 47 workflows, 104 rules, 2 principles, 22 shell and 182 Python files\n(shell and Python counts are top-level files under `scripts/`). The rule count covers\ntop-level contracts. `rules/reference/` adds 2 reference files. Including the nested\naudit runner gives 23 shell scripts. Automated consistency and smoke checks cover the layers.",
+      "id": "058-workflow-economics-pilot-inventory",
+      "operation": "replace-section",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    }
+  ],
+  "schema_version": 1
+}
