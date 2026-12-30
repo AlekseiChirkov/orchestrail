@@ -1,7 +1,8 @@
 """Show a resumed coordinator what is open, spent and due, without granting anything.
 
 The module is pure. It opens no file and uses no clock: the caller supplies every document.
-An argument that is no JSON data or has another outer form raises ValueError. A supplied
+An argument that is no JSON data or has another outer form raises ValueError, and so do
+documents that are nested more than 100 deep or hold more than 1,000,000 values. A supplied
 document that is missing, damaged or unknown becomes a hold and never counts as nothing open.
 
 What the result cannot show, so that the caller has to know it:
@@ -14,6 +15,12 @@ What the result cannot show, so that the caller has to know it:
 - Coverage that is passed as not supplied is no hold, and its open obligations are not shown.
 - A row that was cut out of a document is noticed only if another row names it: a leaf by its
   checkpoint, an attempt by its successor or by a higher number at the end of an attempt ID.
+- Launches of a check are counted by project, task and operation ID, which names the check and its
+  review. Attempts of a worker or provider are counted by their whole identity.
+- A repair status is believed only in a form that the ledger can print. Names, numbers and digests
+  inside its last line are checked for their form only, and its next attempt ID not at all.
+- A journal that is too large for one call must not be cut, because a missing row is noticed only
+  as described above. The caller stops, starts nothing new and asks the owner.
 - Without a request the counters, the purpose and the reservation of an operation are unknown.
   A shown next action may then be one that these facts would stop. It never permits anything.
   This concerns also an operation that was verified as unapplied. A row that was judged with a
@@ -24,6 +31,7 @@ What the result cannot show, so that the caller has to know it:
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 import hashlib
@@ -69,35 +77,89 @@ UNREPORTED_STATES = ("dispatched", "manual-route", "invalid")
 OFFERS = {"classify": SLOTS, "reserve-local": ("local",), "reserve-escalated": ("escalated",)}
 LEDGER_ACTIONS = (*OFFERS, "none", "open", "close", "stop", "cancel", "finalize", "outcome",
                   "red-checkpoint", "recheck", "dispatched-pending")
-# Everything that the repair ledger can print, as action, detail and last line of the episode
+
+
+def _ineligible() -> str:
+    """Return the lists of reasons that the ledger can give for a repair that is not allowed."""
+    free = ("frozen-set-unknown", "owner-decision-pending", "unlinked-obligation")
+    # A draft that is unusable or has no finding cannot have a wrong finding as well.
+    parts = (("draft-invalid", "no-open-finding"),
+             ("class-ineligible", "frozen-location", "reproduction-invalid"))
+    names = {name for part in parts for count in range(len(free + part) + 1)
+             for name in itertools.combinations(sorted(free + part), count)}
+    return "|".join(",".join(name) for name in sorted(names) if name)
+
+
+_NUMBER, _SHA = "[1-9][0-9]*", "sha256:[a-f0-9]{64}"
+_LEAF = r"T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?"
+_POLICY = rf"[a-z0-9][a-z0-9-]{{0,63}}@[0-9]+(?:\.[0-9]+){{0,3}} {_SHA}"
+_OPENED = (rf" \| opened \| contract {_SHA} \| review #{_NUMBER} {_SHA} \| policy bounded-local@1 file"
+           rf" (?:none|{_POLICY}) \| branch [^\s|;]+ \| worktree {_SHA}"
+           rf" \| prior (?:none|{_LEAF}\.E{_NUMBER}(?:,{_LEAF}\.E{_NUMBER})*)")
+_CLASSIFIED = rf" \| classified \| C{_NUMBER} record {_SHA} \| review #{_NUMBER} \| eligible"
+_RESERVED = (rf" \| model (?:(?:anthropic|openai)/[^\s|;]{{1,256}}|session-default)"
+             rf" \| effort (?:none|{_LEAF}\.implementer\.{_NUMBER}) \| record {_SHA}")
+_ATTEMPT = rf"\.A{_NUMBER} \|"
+_REVIEWED = rf"\| review #{_NUMBER} \| source review \| progress"
+_UNCHANGED = rf"\| review #{_NUMBER} \| source unchanged-tree \| progress not-assessed"
+_UNREVIEWED = r"\| review none \| source none \| progress not-assessed"
+_ASSESSED = "(?:progress|no-progress|regression)"
+_BLOCKERS = ("(?:contract-mismatch|not-reproduced|infrastructure|evidence-gap|red-not-established"
+             "|repair-scope|test-basis|contract-question)")
+_FAILURES = ("provider-stopped|scope-exceeded|frozen-tests-changed|foreign-change|contract-changed"
+             "|recheck-blocked|recheck-unrecorded")
+_REPEATED = rf"(?:rejected {_REVIEWED} {_ASSESSED}|(?:no-change|worker-lost) {_UNCHANGED})"
+_OUTCOME = (rf"(?:accepted {_REVIEWED} resolved|contract-changed {_REVIEWED} (?:resolved|{_ASSESSED})"
+            rf"|{_REPEATED}|(?:worker-lost|worker-blocked|{_FAILURES}) {_UNREVIEWED})")
+# Exactly what the repair ledger can print: used local and escalated slots, action, detail and last
+# line. An episode uses the escalated slot last, and both only if the local one came first.
+_UNUSED, _LOCAL, _ESCALATED, _BEFORE, _SPENT = "00", "10", "(?:01|11)", "(?:00|10)", "(?:10|01|11)"
 LEDGER_STATES = re.compile("|".join((
-    r"classify  \| opened \| .*",
-    r"close resolved-outside \| (?:opened|classified|cancelled|outcome) .*",
-    r"reserve-(?:local|escalated)  \| classified \| .* \| eligible yes \| .*",
-    r"close ([a-z-]+) \| classified \| .* \| eligible no \| reasons \1(?:,.*)?",
-    r"close (?:provider-stopped|permission-denied|dispatch-refused) \| classified \| .*",
-    r"(?:cancel |stop dispatch-unknown) \| reserved \| .*",
-    r"(?:outcome|red-checkpoint|recheck|dispatched-pending)  \| dispatched(?: \| .*)?",
-    r"reserve-(?:local|escalated)  \| cancelled \| (?:spawn-refused|owner-confirmed-undispatched)",
-    r"close dispatch-refused \| cancelled \| spawn-refused",
-    r"close provider-stopped \| cancelled \| provider-limit",
-    r"close permission-denied \| cancelled \| permission-denied",
-    r"classify  \| outcome rejected \| .*",
-    r"close (?:local|escalated) \| outcome rejected \| .*",
-    r"(?:reserve-escalated |close (?:local|escalated)) \| outcome (?:no-change|worker-lost)"
-    r" \| [^|]+ \| source unchanged-tree \| .*",
-    r"close worker-lost-dirty \| outcome worker-lost \| [^|]+ \| source none \| .*",
-    r"close worker-blocked-[a-z-]+ \| outcome worker-blocked \| .*",
-    r"close recheck-done \| outcome accepted \| .*",
-    r"close (provider-stopped|scope-exceeded|frozen-tests-changed|foreign-change|contract-changed"
-    r"|recheck-blocked|recheck-unrecorded) \| outcome \2 \| .*",
-    r"finalize  \| closed \| accepted \| recheck-done",
-    r"(?:none|open)  \| closed \| (?!accepted \| recheck-done).*",
-    r"(?:none|open)  \| finalized \| .*")))
-# What the last line or the detail says about the used slots
-SPENT = re.compile(r"reserved|dispatched|outcome|finalized"
-                   r"|closed \| (?:accepted|exhausted|violation|contract-changed)")
-NAMED_SLOT = re.compile(r"(?:reserved \| slot|closed \| exhausted \|) (local|escalated)\b")
+    rf"{_UNUSED} (?:classify |close resolved-outside){_OPENED}",
+    rf"(?:{_UNUSED} reserve-local|{_BEFORE} reserve-escalated) {_CLASSIFIED} yes \| reasons none",
+    rf"{_BEFORE} close resolved-outside{_CLASSIFIED}"
+    rf" (?:yes \| reasons none|no \| reasons (?:{_ineligible()}))",
+    rf"{_BEFORE} close (?P<reason>[a-z-]+){_CLASSIFIED} no"
+    rf" \| reasons (?=(?P=reason)(?:,|$))(?:{_ineligible()})",
+    *(rf"{used} (?:cancel |stop dispatch-unknown){_ATTEMPT} reserved \| slot {slot}{_RESERVED}"
+      for used, slot in ((_LOCAL, "local"), (_ESCALATED, "escalated"))),
+    rf"{_SPENT} (?:outcome|red-checkpoint|recheck|dispatched-pending) {_ATTEMPT} dispatched"
+    r"(?: \| worker [A-Za-z0-9._:-]{1,128})?",
+    rf"(?:{_UNUSED} reserve-local|{_BEFORE} reserve-escalated) {_ATTEMPT} cancelled"
+    r" \| (?:spawn-refused|owner-confirmed-undispatched)",
+    rf"{_BEFORE} close resolved-outside{_ATTEMPT} cancelled"
+    r" \| (?:spawn-refused|owner-confirmed-undispatched|provider-limit|permission-denied)",
+    *(rf"{_BEFORE} close {detail}{_ATTEMPT} cancelled \| {reason}" for detail, reason in (
+        ("dispatch-refused", "spawn-refused"), ("provider-stopped", "provider-limit"),
+        ("permission-denied", "permission-denied"))),
+    rf"{_SPENT} close resolved-outside{_ATTEMPT} outcome {_OUTCOME} \| record {_SHA}",
+    rf"{_SPENT} close recheck-done{_ATTEMPT} outcome accepted {_REVIEWED} resolved \| record {_SHA}",
+    rf"{_LOCAL} classify {_ATTEMPT} outcome rejected {_REVIEWED} {_ASSESSED} \| record {_SHA}",
+    rf"{_LOCAL} reserve-escalated {_ATTEMPT} outcome (?:no-change|worker-lost) {_UNCHANGED} \| record {_SHA}",
+    rf"(?:{_LOCAL} close local|{_ESCALATED} close escalated){_ATTEMPT} outcome {_REPEATED} \| record {_SHA}",
+    rf"{_SPENT} close worker-lost-dirty{_ATTEMPT} outcome worker-lost {_UNREVIEWED} \| record {_SHA}",
+    rf"{_SPENT} close worker-blocked-{_BLOCKERS}{_ATTEMPT} outcome worker-blocked {_UNREVIEWED}"
+    rf" \| record {_SHA}",
+    rf"{_SPENT} close (?P<failure>{_FAILURES}){_ATTEMPT} outcome (?P=failure) {_UNREVIEWED} \| record {_SHA}",
+    rf"{_SPENT} close contract-changed{_ATTEMPT} outcome contract-changed {_REVIEWED}"
+    rf" (?:resolved|{_ASSESSED}) \| record {_SHA}",
+    rf"{_SPENT} finalize  \| closed \| accepted \| recheck-done",
+    *(rf"{used} (?:none|open)  \| closed \| {closed}" for used, closed in (
+        ("(?:00|10|01|11)", r"(?:resolved-outside \| leaf-complete|stopped \| provider-stopped)"),
+        (_BEFORE, r"ineligible \| (?:intent-unresolved|draft-invalid|no-open-finding|frozen-set-unknown"
+                  r"|owner-decision-pending|unlinked-obligation|class-ineligible|frozen-location"
+                  r"|reproduction-invalid)"),
+        (_BEFORE, r"stopped \| (?:tree-changed|dispatch-refused|permission-denied)"),
+        (_BEFORE, r"escalation-unavailable \| (?:escalation-unauthorized|escalation-identical"
+                  r"|model-unresolved|effort-not-applied|resolver-unusable)"),
+        (_LOCAL, r"exhausted \| local"), (_ESCALATED, r"exhausted \| escalated"),
+        (_SPENT, rf"stopped \| (?:worker-lost-dirty|worker-blocked-{_BLOCKERS}|recheck-blocked"
+                 r"|recheck-unrecorded)"),
+        (_SPENT, r"(?:violation \| (?:foreign-change|frozen-tests-changed|scope-exceeded)"
+                 r"|contract-changed \| contract-changed)"))),
+    rf"{_SPENT} (?:none|open)  \| finalized \| head (?:[a-f0-9]{{40}}|[a-f0-9]{{64}})"
+    rf" \| release (?:ready \| composite none|(?:ready|composite-stop) \| composite {_LEAF})"
+    rf" \| evidence {_SHA}")))
 RESOLVED_TERMINALS = ("accepted", "resolved-outside")
 RESOLVED_DETAILS = ("recheck-done", "resolved-outside")
 
@@ -370,27 +432,18 @@ def _is_offered(status: Json) -> bool:
     return any(slots[name]["used"] < slots[name]["limit"] for name in offered)
 
 
-def _miscounts(slots: Json, detail: str | None, entry: str) -> bool:
-    """Return whether the used slots cannot be those of the last line."""
-    used = {name: slot["used"] for name, slot in slots.items()}
-    named = NAMED_SLOT.match(entry)
-    slot = named[1] if named else detail
-    return (any(count > slots[name]["limit"] for name, count in used.items())
-            or SPENT.match(entry) is not None and not any(used.values())
-            or entry.startswith("opened") and any(used.values())
-            # The local slot is never used after the escalated one.
-            or slot == "local" and (not used["local"] or used["escalated"] > 0)
-            or slot == "escalated" and not used["escalated"])
-
-
 def _contradicts(status: Json) -> bool:
-    episode, action = status["episode"], status["next_action"]
+    """Return whether the ledger cannot have printed this status."""
+    episode = status["episode"]
     if episode is None:
         return False
-    slots, entry = episode["slots"], _entry(episode)
-    return (LEDGER_STATES.fullmatch(f"{action} {status['detail'] or ''} | {entry}") is None
-            or _miscounts(slots, status["detail"], entry)
-            or action in OFFERS and (not _is_offered(status) or slots["escalated"]["used"] > 0))
+    slots = [episode["slots"][name] for name in SLOTS]
+    if any(slot["used"] > 1 or slot["limit"] != 1 for slot in slots):
+        return True
+    used = "".join(str(slot["used"]) for slot in slots)
+    line = episode["last_line"].removeprefix(f"- {episode['episode_id']}")
+    text = f"{used} {status['next_action']} {status['detail'] or ''}{line}"
+    return LEDGER_STATES.fullmatch(text) is None
 
 
 def _check_classification(record: Any, episode: Json | None) -> None:
@@ -641,9 +694,32 @@ def _instant(value: str) -> tuple[str, str]:
 
 
 def _request_of(record: Json) -> str:
-    """Name what all attempts of one request share."""
-    return _canonical({name: value for name, value in record["identity"].items()
-                       if name != "attempt_id"})
+    """Name what all attempts of one request share.
+
+    The operation ID of a check names the check and its review. The journal numbers and limits the
+    launches under it, whichever role or assignment asked for them.
+    """
+    names = [name for name in decisions.IDENTITY_FIELDS if name != "attempt_id"]
+    if record["operation"]["type"] == "check":
+        names = ["project_id", "task_id", "operation_id"]
+    return _canonical({name: record["identity"][name] for name in names})
+
+
+class _Attempts:
+    """The saved attempts of one request, in the order of their preparation."""
+
+    def __init__(self, keys: list[str], records: dict[str, Json]) -> None:
+        rows = [records[key] for key in keys]
+        self.keys = keys
+        self.states = {record["state"] for record in rows}
+        # A higher number shows how many attempts there were. A lost one is not saved.
+        self.lost = max(0, max(map(_number, rows)) - len({row["identity"]["attempt_id"] for row in rows}))
+        # What may have started. A lost attempt is a hold and not counted here.
+        self.launches = sum(record["state"] != "verified-unapplied" for record in rows)
+        replaced = {record["lineage"] for record in rows}
+        left = [key for key in keys if key not in replaced] or keys
+        last = _instant(records[left[-1]]["prepared_at"])
+        self.latest = {key for key in left if _instant(records[key]["prepared_at"]) == last}
 
 
 class _Judge:
@@ -654,18 +730,17 @@ class _Judge:
         self.documents, self.records, self.runtime = documents, records, runtime
         self.deadlines = deadlines
         self.holds = holds
-        self.attempts: dict[str, list[str]] = {}
+        groups: dict[str, list[str]] = {}
         order = sorted(records, key=lambda key: (_instant(records[key]["prepared_at"]),
                                                  _instant(records[key]["updated_at"]), key))
         for key in order:
-            self.attempts.setdefault(_request_of(records[key]), []).append(key)
+            groups.setdefault(_request_of(records[key]), []).append(key)
+        self.requested = [_Attempts(keys, records) for keys in groups.values()]
+        self.attempts = {key: group for group in self.requested for key in group.keys}
+        self.grants = Counter(record["grant"]["grant_id"] for record in records.values()
+                              if record["grant"] is not None)
         self._miss_attempts()
         self.requests = self._supplied()
-
-    def _lost(self, key: str) -> int:
-        """Count the attempts of a request that a higher number shows and that are not saved."""
-        group = self.attempts[_request_of(self.records[key])]
-        return max(0, max(_number(self.records[name]) for name in group) - len(group))
 
     def _miss_attempts(self) -> None:
         """Hold everything while an attempt is lost, because its outcome is unknown."""
@@ -673,9 +748,9 @@ class _Judge:
             lineage = record["lineage"]
             if lineage is not None and lineage not in self.records:
                 self.holds.append(_hold("attempt_missing", "operations", subject=key))
-        for group in self.attempts.values():
-            if self._lost(group[0]):
-                latest = max(group, key=lambda name: (_number(self.records[name]), name))
+        for group in self.requested:
+            if group.lost:
+                latest = max(group.keys, key=lambda name: (_number(self.records[name]), name))
                 self.holds.append(_hold("attempt_missing", "operations", subject=latest))
 
     def _refuse(self, reason: str, subject: str) -> None:
@@ -700,24 +775,14 @@ class _Judge:
                 refused.add(key)
         return {key: request for key, request in found.items() if key not in refused}
 
-    def _is_latest(self, key: str, group: list[str]) -> bool:
-        """Return whether no later attempt of the same request replaced this one."""
-        replaced = {self.records[name]["lineage"] for name in group}
-        left = [name for name in group if name not in replaced] or group
-        return key in left and _instant(self.records[key]["prepared_at"]) == _instant(
-            self.records[left[-1]]["prepared_at"])
-
     def _known_grants(self, key: str) -> list[str]:
-        return sorted({record["grant"]["grant_id"] for name, record in self.records.items()
-                       if name != key and record["grant"] is not None})
+        """Return the grants that other operations have used."""
+        grant = self.records[key]["grant"]
+        own = grant["grant_id"] if grant is not None and self.grants[grant["grant_id"]] == 1 else None
+        return sorted(name for name in self.grants if name != own)
 
     def _count(self, key: str) -> int:
-        return len(self.attempts[_request_of(self.records[key])]) + self._lost(key)
-
-    def _launches(self, key: str) -> int:
-        """Count the saved attempts of a check that may have started. A lost one is a hold."""
-        return sum(self.records[name]["state"] != "verified-unapplied"
-                   for name in self.attempts[_request_of(self.records[key])])
+        return len(self.attempts[key].keys) + self.attempts[key].lost
 
     def _agrees(self, key: str, request: Json) -> bool:
         """Compare the facts of the caller with what the sources show."""
@@ -725,7 +790,7 @@ class _Judge:
         check, counters = request["operation"]["type"] == "check", request["counters"]
         return (request["record"] == self.records[key]
                 and set(self._known_grants(key)) <= set(request["used_grant_ids"])
-                and (counters["launches"] >= self._launches(key) if check
+                and (counters["launches"] >= self.attempts[key].launches if check
                      else counters["attempts"] >= self._count(key))
                 and (omitted or request["runtime"] == self.runtime))
 
@@ -740,7 +805,7 @@ class _Judge:
                 "snapshot": dict.fromkeys(decisions.SNAPSHOT_FIELDS, absent),
                 "policy_generation": absent, "runtime": self.runtime, "receipt": None,
                 "grants": {"submit": None, "read_back": None},
-                "counters": {"launches": self._launches(key) if check else 0, "input_changes": 0,
+                "counters": {"launches": self.attempts[key].launches if check else 0, "input_changes": 0,
                              "attempts": self._count(key)},
                 "purpose": "ordinary", "remaining_reservation": absent, "new_risk": False,
                 "now": record["updated_at"]}
@@ -758,14 +823,14 @@ class _Judge:
     def verdict(self, key: str) -> tuple[str | None, str | None]:
         """Return the reason and next action, or nothing for a settled or replaced attempt."""
         record = self.records[key]
-        group = self.attempts[_request_of(record)]
+        group = self.attempts[key]
         if record["state"] not in OPEN_STATES:
-            if record["state"] == "applied" or not self._is_latest(key, group):
+            if record["state"] == "applied" or key not in group.latest:
                 return None, None
             # A check may run again after a finished launch, but no request may.
-            blocking = OPEN_STATES if record["operation"]["type"] == "check" else (
-                *OPEN_STATES, "applied")
-            if any(self.records[name]["state"] in blocking for name in group):
+            blocking = {*OPEN_STATES} if record["operation"]["type"] == "check" else {
+                *OPEN_STATES, "applied"}
+            if blocking & group.states:
                 self.holds.append(_hold("attempts_disagree", "operations", subject=key,
                                         role=record["identity"]["role"]))
         request = self.requests.get(key) or self._strict(key)
