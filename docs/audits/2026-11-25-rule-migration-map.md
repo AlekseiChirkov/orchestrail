@@ -385,6 +385,16 @@ The deployment entry point changes were independently reviewed on 2026-11-25 at 
 | `scripts/check-lint-instructions.py` | `         for name in ("atomic-execution-tests", "atomic-execution-implement", "finalization", "phase-finalize"): ` | Synthetic fixture for the former finalization name, collision or migration. |
 | `scripts/check-lint-instructions.py` | `                         "name-collision workflows/phase-finalize.md:0", ` | Synthetic fixture for the former finalization name, collision or migration. |
 | `scripts/check-lint-instructions.py` | `phase-finalize finalization finalization "-" <task-directory\|spec-path> [--dry-run]` | Synthetic fixture for the former finalization name, collision or migration. |
+| `scripts/check-retro-closure.py` | `helper: Any = load_module(SCRIPTS / "phase-finalize.py")` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-closure.py` | `             "authorization": {"invocation": "phase-finalize", "task_path": str(self.original_task), "cleanup": True}, ` | Keep the historical invocation value accepted by the journal and its fixture. |
+| `scripts/check-retro-closure.py` | `CONTROLLER, LEASE, HELPER = "delivery_controller.Checkpoints", "delivery_state.Lease", "phase-finalize"` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-closure.py` | `         tree = ast.parse((SCRIPTS / "phase-finalize.py").read_text(encoding="utf-8")) ` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-closure.py` | `         modules = {"phase-finalize": load_module(SCRIPTS / "phase-finalize.py")} ` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-observer.py` | `         names = [*SCRIPTS.glob("delivery*.py"), *SCRIPTS.glob("finalization*.py"), SCRIPTS / "phase-finalize.py"] ` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-observer.py` | `                          r'^set -o pipefail python3 -B "\$SOURCE_ROOT/scripts/phase-finalize\.py" finish [^\|;&]+' ` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-observer.py` | `         self.write(source / "scripts/phase-finalize.py", ( ` | The source path identifies the finalization coordinator, whose filename stays stable. |
+| `scripts/check-retro-sweep.py` | `             "authorization": {"invocation": "phase-finalize", "task_path": str(old), "cleanup": True}, ` | Keep the historical invocation value accepted by the journal and its fixture. |
+| `workflows/finalization.md` | `    python3 -B "$SOURCE_ROOT/scripts/phase-finalize.py" finish "<target>" --root "<root>" --authorize \ ` | The source path identifies the finalization coordinator, whose filename stays stable. |
 
 ## Bootstrap size exceptions
 

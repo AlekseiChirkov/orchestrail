@@ -688,7 +688,8 @@ def _registration_order(entry: Entry) -> tuple[Any, ...]:
     decides between contradicting proofs, so that the kind and the name of a source never do.
     """
     finish, facts = entry.proof["finish"], entry.proof["facts"]
-    # No pass is known in which two proofs with equal facts reach the revision.
+    # Two proofs with equal facts reach the revision if the journal of a registered response was
+    # rewritten later. The first proof is already stored, so the result does not change.
     return (_instant(finish["created_at"]), -len(facts), contract.content_id(facts),
             finish["revision"])
 
