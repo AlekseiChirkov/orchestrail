@@ -21,11 +21,14 @@ because the exit code could be lost. The version is then unknown. After a probe 
 group of the program and reaps the program only then, so the number of the group stays taken. It
 waits for that at most STOP_SECONDS and then gives an unknown version. Limits:
 
-- A child that made its own group or session may stay, and so may a program that the system does not
-  allow to stop.
+- A setting is seen only if it was made with `signal` or before Python started. Other code in the
+  process can change it later without a sign. A lost exit code still makes the version unknown.
+- A child that made its own group or session may stay. If the system refuses the signal, a program
+  that had already ended keeps its version. One that still runs gets REFUSED_SECONDS to end, its
+  version is unknown, and it may stay.
 - A thread that collects every child can take the program away. A lost exit code makes the version
-  unknown, and what the program left may stay. If this happens between the last check and the signal,
-  the signal can reach a number that is free or used again.
+  unknown, and what the program left may stay. If this happens between the last check and the
+  signal, the signal can reach a number that is free or used again.
 
 An exception of an injected probe is passed on to the caller.
 """
@@ -59,6 +62,7 @@ UNKNOWN_REASONS = ("unreadable", "unmeasured")
 MAXIMUM_FILE_BYTES = 1024 ** 3
 PROBE_SECONDS = 10
 STOP_SECONDS = 5
+REFUSED_SECONDS = 0.1
 MAXIMUM_PROBE_SECONDS = 24 * 60 * 60
 MAXIMUM_PROBE_BYTES = 64 * 1024
 _MAXIMUM_LINKS = 64
@@ -295,17 +299,18 @@ def _finish(process: subprocess.Popen[bytes]) -> int | None:
 
     Popen would report 0 for a lost exit code and could wait without a limit, so it is not asked.
     """
-    seconds = STOP_SECONDS
+    seconds, ended = STOP_SECONDS, False
     try:
-        _has_ended(process)
+        ended = _has_ended(process)
         os.killpg(process.pid, signal.SIGKILL)
     except (ChildProcessError, ProcessLookupError):
         process.returncode = 0  # Popen must not look for a number that is no longer its own.
         return None
     except PermissionError:  # Refused, or on macOS a group that has only ended processes.
-        seconds = 0
+        if not ended:
+            seconds = REFUSED_SECONDS
     deadline = time.monotonic() + seconds
-    while True:
+    while True:  # An ended program can be handed over a moment later than it is reported.
         try:
             found, status = os.waitpid(process.pid, os.WNOHANG)
         except ChildProcessError:
