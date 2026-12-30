@@ -12,7 +12,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 import unittest
 from unittest import mock
@@ -21,8 +21,9 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from delivery_cleanup import MANIFEST, described
+from delivery_cleanup import MANIFEST, MANIFEST_LIMIT, described
 from delivery_closure import accepted_finish, marker_is_complete
+from delivery_controller import Checkpoints
 from delivery_state import Blocked, load_filed_record, record_digest
 from finalization_archive import identity, journal_path
 from finalization_record import build_record, record_path
@@ -38,6 +39,9 @@ ARCHIVED_TASK = f".ai/tasks/completed/{TASK}"
 CREATED = "2026-06-01T10:00:00.250000+00:00"
 LAST_OBSERVATION = "2026-06-01T12:00:00Z"
 AFTER_FINISH = "2026-06-02T08:00:00Z"
+STARTING_TIP = "c" * 40
+PINNED_TIP = "d" * 40
+DRAFT_DIGEST, REVIEWED_DIGEST = "3" * 64, "7" * 64
 ORIGINAL_STATE = f"""spec_path: {SPEC}
 contract_version: 0.9.0
 
@@ -133,7 +137,19 @@ class Project:
                                    "after_sha256": "2" * 64}],
             "command_attempts": [attempt(1), attempt(2)], "recovery_actions": [], "operations": {},
             "attestations": {"audit": {"observed_at": LAST_OBSERVATION, "provenance": "independent reviewer"}},
+            "action_receipts": [self.action_receipt()], "action_history": [[self.action_receipt()]],
+            "recovery": [{"repository": str(self.root), "closure_verified": True,
+                          "verified_at": "2026-06-01T10:20:00.5+00:00"}],
+            "remote_rebindings": [], "knowledge_rendered_at": "2026-06-01T10:30:00.5+00:00",
+            "knowledge_change_provenance": {"observed_at": "2026-06-01T11:30:00Z", "provenance": "reviewer",
+                                            "source_tips": {}},
         }
+
+    @staticmethod
+    def action_receipt() -> Json:
+        return {"id": "local-delete-1", "kind": "local-delete", "repository": "/repository", "satisfied": True,
+                "actual": None, "observed_at": "2026-06-01T10:40:00.5+00:00",
+                "provenance": "fresh read-only Git postcondition"}
 
     def restore(self) -> None:
         """Write the finished checkout again after a test changed it."""
@@ -192,17 +208,46 @@ class Project:
         """Return the receipts of a whole delivery. The finalization receipt is what the controller accepts."""
         accepted = accepted_finish(self.root, self.answer()) if finish is None else finish
         task = str(self.original_task)
-        stack = [{"pull": {**pull(number), "state": "open", "merge_commit": None}, "point": "0" * 40,
-                  "target": "main", "predecessors": [], "changes": []} for number in (1, 2)]
-        final = {"outcome": outcome, "tip": "f" * 40} if outcome != "published" else {
-            "outcome": outcome, **pull(3), "live_tip": "e" * 40}
-        rows = [("draft", {"spec": SPEC}, {"spec": SPEC, "verdict": "READY FOR DEVELOPMENT"}),
-                ("development", {"task": task}, {"task": task, "stack": stack, "readiness": {}}),
-                *(("integration", {"number": number}, {**pull(number), "accepted_target": f"{number + 100:040x}"})
-                  for number in (1, 2)),
-                ("finalization", {"task": task, "target_tip": "d" * 40, "destination": "main"}, accepted),
-                ("closure", {"tip": "d" * 40, "delta": []}, final)]
+        merges = [{**pull(number), "accepted_target": pull(number)["merge_commit"],
+                   "observed_target": pull(number)["merge_commit"], "retarget": None} for number in (1, 2)]
+        stack = [self.entry(1, "main", STARTING_TIP, []),
+                 self.entry(2, "feat/part-1", pull(1)["head"], [[1, pull(1)["head"]]])]
+        merges[1]["retarget"] = {**stack[1]["pull"], "base": "main"}
+        del merges[1]["retarget"]["merge_commit"], merges[1]["retarget"]["merged_at"]
+        draft = {"spec": SPEC, "original_digest": DRAFT_DIGEST}
+        rows = [("draft", {**draft, "original_blob": None},
+                 {**draft, "verdict": "READY FOR DEVELOPMENT", "reviewed_digest": REVIEWED_DIGEST,
+                  "review_evidence": "independent review", "admitted_paths": []}),
+                ("development", {"spec": SPEC, "reviewed_digest": REVIEWED_DIGEST, "base": "main",
+                                 "draft_receipt": "independent review"},
+                 {"task": task, "stack": stack, "readiness": {}}),
+                *(("integration", {"number": merge["number"], "head": merge["head"],
+                                   "original_base": entry["pull"]["base"], "destination": "main",
+                                   "target_tip": tip, "expected_tree": "b" * 40}, merge)
+                  for merge, entry, tip in zip(merges, stack, (STARTING_TIP, merges[0]["merge_commit"]))),
+                ("finalization", {"task": task, "target_tip": merges[1]["merge_commit"], "destination": "main"},
+                 accepted),
+                ("closure", *self.closure(outcome))]
         return [{"stage": stage, "intent": intent, "evidence": evidence} for stage, intent, evidence in rows]
+
+    @staticmethod
+    def entry(number: int, base: str, point: str, predecessors: list[Any]) -> Json:
+        opened = {**pull(number), "base": base, "state": "open", "merge_commit": None, "merged_at": None}
+        return {"pull": opened, "point": point, "target": "main", "predecessors": predecessors,
+                "changes": [[f"part-{number}.txt", ["100644", "a" * 40]]]}
+
+    @staticmethod
+    def closure(outcome: str) -> tuple[Json, Json]:
+        """Return the intent and the evidence of a closure."""
+        if outcome != "published":
+            return {"tip": PINNED_TIP, "delta": []}, {"outcome": outcome, "tip": PINNED_TIP}
+        final = pull(3)
+        publication = {"branch": final["branch"], "base": "main", "repository": "sample/project",
+                       "parent": PINNED_TIP, "tree": "b" * 40}
+        intent = {"tip": PINNED_TIP, "delta": [{"path": SPEC, "before": ["100644", "a" * 40], "after": None}],
+                  "publication": publication, "head": final["head"],
+                  "merge": {"number": 3, "head": final["head"], "tip": PINNED_TIP, "tree": "b" * 40}}
+        return intent, {"outcome": outcome, **final, "live_tip": "e" * 40}
 
     def terminal(self, receipts: list[Json], **changes: Any) -> Json:
         evidence = {row["stage"]: row["evidence"] for row in receipts}
@@ -211,7 +256,8 @@ class Project:
         merged += [last] if last.get("outcome") == "published" else []
         return {"outcome": "complete", "stage": "complete", "target": "main", "repository": "sample/project",
                 "spec_original": SPEC, "spec_current": ARCHIVED_SPEC, "task_original": str(self.original_task),
-                "task_current": str(self.task), "starting_tip": "c" * 40, "integration_tip": f"{102:040x}",
+                "task_current": str(self.task), "starting_tip": STARTING_TIP,
+                "integration_tip": f"{102:040x}",
                 "pull_requests": [{"url": f"https://github.com/sample/project/pull/{row['number']}",
                                    "head": row["head"], "merge_commit": row["merge_commit"]} for row in merged],
                 "finalization": "complete", "deployment": "unverified", "closure": last, "decisions": [],
@@ -221,8 +267,8 @@ class Project:
                name: str | None = None, **changes: Any) -> Path:
         """Write a delivery record under the file name that its identity gives."""
         who = {"origin": "sample/project", "repository_id": 7, "spec": spec, "base": "main"}
-        document = {"schema_version": 1, "identity": who, "root": str(self.root), "starting_tip": "c" * 40,
-                    "original_digest": "3" * 64, "original_blob": None, "testing_policy": "off",
+        document = {"schema_version": 1, "identity": who, "root": str(self.root), "starting_tip": STARTING_TIP,
+                    "original_digest": DRAFT_DIGEST, "original_blob": None, "testing_policy": "off",
                     "stage": stage, "intent": None, "receipts": receipts, "pending_provider_effects": {},
                     "spec_current": ARCHIVED_SPEC, **changes}
         key = digest(json.dumps(who, sort_keys=True, separators=(",", ":")).encode())
@@ -1025,6 +1071,371 @@ class DamagedContentTests(ClosureCase):
             with self.subTest(recorded_at):
                 candidate = self.project.candidate(corrections=[self.project.correction(recorded_at=recorded_at)])
                 self.assertEqual(self.verify(candidate)["reasons"], [reason] if reason else [])
+
+
+Place = tuple[Any, ...]
+
+
+def changed(document: Any, place: Place, value: Any) -> Any:
+    """Return a copy with one other value."""
+    copied = copy.deepcopy(document)
+    target = copied
+    for name in place[:-1]:
+        target = target[name]
+    target[place[-1]] = value
+    return copied
+
+
+class DeliveryConsistencyTests(ClosureCase):
+    """A delivery record repeats its values. One that contradicts itself completes no delivery."""
+
+    def written_report(self, receipts: list[Json], **record: Any) -> Json:
+        """Return the report that the delivery controller writes from the receipts."""
+        document = {"stage": "complete", "receipts": receipts, "spec_current": ARCHIVED_SPEC, **record}
+        lease = SimpleNamespace(read=lambda: copy.deepcopy(document), write=lambda value: None)
+        binding = SimpleNamespace(spec=SPEC, base="main", origin="sample/project", starting_tip=STARTING_TIP)
+        controller = SimpleNamespace(
+            lease=lease, binding=binding, leave_integration=lambda: None,
+            stage_evidence=lambda stage: [row["evidence"] for row in receipts if row["stage"] == stage])
+        return json.loads(json.dumps(Checkpoints.report(controller)))
+
+    def cause(self, receipts: list[Json], report: Json | None = None, **record: Any) -> str | None:
+        """Return why the delivery is provisional, or None when it is complete."""
+        terminal = self.written_report(receipts, **record) if report is None else report
+        path = self.project.record(receipts, terminal_report=terminal, **record)
+        proof = self.proof(self.project.managed(path))
+        status, reason = proof["delivery"]["status"], proof["delivery"]["reason"]
+        self.assertEqual(status, "complete" if reason is None else "provisional")
+        self.assertIs("terminal_report" in self.kinds(proof), reason is None)
+        return reason
+
+    def assert_provisional(self, reason: str, cases: list[tuple[Place, Any]],
+                           start: list[Json] | None = None) -> None:
+        """Change one value of the receipts at a time. The report repeats the changed receipts."""
+        receipts = self.project.receipts() if start is None else start
+        self.assertIsNone(self.cause(receipts))
+        for place, value in cases:
+            with self.subTest(place=place, value=value):
+                self.assertEqual(self.cause(changed(receipts, place, value)), reason)
+
+    def test_report_of_the_controller_completes_the_delivery(self) -> None:
+        for outcome in ("published", "verified-no-op"):
+            with self.subTest(outcome):
+                receipts = self.project.receipts(outcome=outcome)
+                self.assertEqual(self.written_report(receipts), self.project.terminal(receipts))
+                self.assertIsNone(self.cause(receipts))
+        decisions, errors = [{"id": "decision-1"}], [{"outcome": "transient-no-effect"}]
+        self.assertIsNone(self.cause(self.project.receipts(), decisions=decisions, recovered_errors=errors))
+
+    def test_merge_that_differs_from_its_stack_entry_is_provisional(self) -> None:
+        values: Json = {"repository": "other/project", "branch": "feat/other", "base": "release", "head": "9" * 40,
+                        "draft": True, "number": 9, "state": "closed", "accepted_target": "9" * 40,
+                        "merge_commit": "9" * 40}
+        cases = [((index, "evidence", name), value) for index in (2, 3) for name, value in values.items()]
+        cases += [((2, "evidence", "merged_at"), value) for value in (None, "", "yesterday", "2026-06-01T09:00:00", 1)]
+        cases += [((3, "intent", name), value) for name, value in
+                  {"number": 9, "head": "9" * 40, "original_base": "main", "destination": "release"}.items()]
+        cases += [((3, "evidence", "retarget", name), value) for name, value in
+                  {"number": 9, "head": "9" * 40, "branch": "feat/other", "base": "release",
+                   "repository": "other/project"}.items()]
+        cases += [((3, "evidence", "retarget"), None)]
+        self.assert_provisional("receipt_missing", cases)
+
+    def test_merge_outside_the_delivery_needs_no_retarget(self) -> None:
+        """A pull request that somebody else merged has a shorter intent and no retarget receipt."""
+        receipts = self.project.receipts()
+        receipts[3]["evidence"].update(retarget=None, external=True)
+        receipts[3]["intent"] = {"number": 2, "head": pull(2)["head"], "destination": "main",
+                                 "original_base": "feat/part-1", "target_tip": pull(1)["merge_commit"],
+                                 "external": True}
+        self.assert_provisional("receipt_missing", [((3, "evidence", "head"), "9" * 40),
+                                                    ((3, "evidence", "external"), False)], receipts)
+
+    def test_contradicting_development_stack_is_provisional(self) -> None:
+        stack = (1, "evidence", "stack")
+        cases = [((*stack, 1, "pull", name), value) for name, value in
+                 {"repository": "other/project", "branch": "feat/other", "base": "main", "head": "9" * 40,
+                  "draft": True, "number": 9, "state": "merged"}.items()]
+        cases += [((*stack, 0, "point"), "9" * 40), ((*stack, 1, "target"), "release"),
+                  ((*stack, 1, "predecessors"), []), ((*stack, 1, "predecessors"), [[1, "9" * 40]]),
+                  (stack, []), (stack, None), ((*stack, 0), None), ((*stack, 0, "pull"), None)]
+        self.assert_provisional("receipt_missing", cases)
+
+    def test_equal_but_invalid_values_on_both_sides_are_provisional(self) -> None:
+        for name, value in {"number": None, "head": None, "repository": "other/project", "branch": None}.items():
+            with self.subTest(name):
+                receipts = changed(self.project.receipts(), (1, "evidence", "stack", 0, "pull", name), value)
+                receipts = changed(receipts, (2, "evidence", name), value)
+                receipts[2]["intent"].update({name: value} if name in receipts[2]["intent"] else {})
+                if name in ("number", "head"):
+                    receipts[1]["evidence"]["stack"][1]["predecessors"][0][name == "head"] = value
+                if name == "branch":
+                    receipts[1]["evidence"]["stack"][1]["pull"]["base"] = value
+                    receipts[3]["intent"]["original_base"] = value
+                self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_values_that_agree_but_were_never_written_are_provisional(self) -> None:
+        """Repeat an impossible value at every place, so that only its own check can refuse it."""
+        entry, merge = (1, "evidence", "stack", 1), (3, "evidence")
+        cases: dict[str, tuple[str, list[Place], Any]] = {
+            "number below one": ("receipt_missing", [(*entry, "pull", "number"), (*merge, "number"),
+                                                     (*merge, "retarget", "number"), (3, "intent", "number")], 0),
+            "base beside the stack": ("receipt_missing", [(*entry, "pull", "base"), (3, "intent", "original_base")],
+                                      "feat/other"),
+            "target beside the base": ("receipt_missing", [(*entry, "target"), (*merge, "base"),
+                                                           (*merge, "retarget", "base"),
+                                                           (3, "intent", "destination")], "release"),
+            "no reviewed digest": ("receipt_missing", [(0, "evidence", "reviewed_digest"),
+                                                       (1, "intent", "reviewed_digest")], None)}
+        for name, (reason, places, value) in cases.items():
+            with self.subTest(name):
+                receipts = self.project.receipts()
+                for place in places:
+                    receipts = changed(receipts, place, value)
+                self.assertEqual(self.cause(receipts), reason)
+        with self.subTest("no tip of an unchanged closure"):
+            receipts = changed(self.project.receipts(outcome="verified-no-op"), (5, "evidence", "tip"), None)
+            self.assertEqual(self.cause(changed(receipts, (5, "intent", "tip"), None)), "closure_unconfirmed")
+        with self.subTest("last entry without a merge"):
+            receipts = changed(self.project.receipts(), (4, "intent", "target_tip"), pull(1)["merge_commit"])
+            del receipts[3]
+            self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_one_pull_request_is_not_merged_twice(self) -> None:
+        receipts = self.project.receipts()
+        entry = receipts[1]["evidence"]["stack"][1]
+        entry["pull"]["number"] = receipts[3]["evidence"]["number"] = receipts[3]["intent"]["number"] = 1
+        receipts[3]["evidence"]["retarget"]["number"] = 1
+        self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_contradicting_draft_and_development_receipts_are_provisional(self) -> None:
+        self.assert_provisional("receipt_missing", [
+            ((0, "intent", "spec"), ".ai/specs/008-other.md"), ((0, "evidence", "spec"), ".ai/specs/008-other.md"),
+            ((0, "intent", "original_digest"), "9" * 64), ((0, "evidence", "original_digest"), "9" * 64),
+            ((0, "intent", "original_blob"), "9" * 40), ((0, "evidence", "reviewed_digest"), "9" * 64),
+            ((0, "evidence", "verdict"), "NEEDS WORK"), ((0, "evidence", "review_evidence"), "another review"),
+            ((1, "intent", "spec"), ".ai/specs/008-other.md"), ((1, "intent", "base"), "release"),
+            ((1, "intent", "reviewed_digest"), "9" * 64), ((1, "intent", "draft_receipt"), "another review"),
+            ((0, "intent"), None), ((1, "intent"), None), ((2, "intent"), None)])
+
+    def test_contradicting_closure_is_provisional(self) -> None:
+        cases: list[tuple[Place, Any]] = [((5, "evidence", name), value) for name, value in {
+            "repository": "other/project", "base": "release", "branch": "docs/other", "head": "9" * 40, "number": 9,
+            "draft": True, "merged_at": None, "state": "open", "merge_commit": None}.items()]
+        cases += [((5, "intent", "publication", name), value) for name, value in {
+            "repository": "other/project", "base": "release", "branch": "docs/other"}.items()]
+        cases += [((5, "intent", "head"), "9" * 40), ((5, "intent", "merge", "head"), "9" * 40),
+                  ((5, "intent", "merge", "number"), 9), ((5, "intent", "delta"), []), ((5, "intent"), None)]
+        self.assert_provisional("closure_unconfirmed", cases)
+        self.assert_provisional("receipt_missing", [((4, "intent", "target_tip"), "9" * 40),
+                                                    ((4, "intent", "destination"), "release")])
+        self.assert_provisional("closure_unconfirmed",
+                                [((5, "evidence", "tip"), "9" * 40), ((5, "intent", "tip"), "9" * 40),
+                                 ((5, "intent", "delta"), [{"path": SPEC, "before": None, "after": None}])],
+                                self.project.receipts(outcome="verified-no-op"))
+        with self.subTest("the closure reuses a pull request of the stack"):
+            receipts = self.project.receipts()
+            receipts[5]["evidence"]["number"] = receipts[5]["intent"]["merge"]["number"] = 2
+            self.assertEqual(self.cause(receipts), "closure_unconfirmed")
+
+    def test_closure_must_be_the_last_recorded_attempt(self) -> None:
+        final, receipts = pull(3), self.project.receipts()
+        last = {"branch": final["branch"], "parent": PINNED_TIP, "tree": "b" * 40, "head": final["head"],
+                "number": 3, "state": "published", "replacements": [], "review": None, "superseded_at": None}
+        earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded"}
+        self.assertIsNone(self.cause(receipts, closure_attempts=[earlier, last]))
+        cases: list[Any] = [[last, earlier], [], None, [None], {"-1": last}]
+        cases += [[{**last, **change}] for change in ({"branch": "docs/other"}, {"head": "9" * 40}, {"number": 9},
+                                                      {"state": "superseded"})]
+        for attempts in cases:
+            with self.subTest(attempts=attempts):
+                self.assertEqual(self.cause(receipts, closure_attempts=attempts), "closure_unconfirmed")
+
+    def test_report_that_differs_from_the_receipts_is_provisional(self) -> None:
+        receipts = self.project.receipts()
+        report = self.written_report(receipts)
+        values: Json = {"pull_requests": [], "task_original": "/other/task", "task_current": "/other/task",
+                        "starting_tip": "9" * 40, "integration_tip": "9" * 40, "spec_current": SPEC,
+                        "deployment": "attested", "decisions": [{"id": "decision-1"}], "recovered_errors": [{}],
+                        "blocker": "publication was interrupted"}
+        cases: list[tuple[Place, Any]] = [((name,), value) for name, value in values.items()]
+        cases += [(("pull_requests", index, name), "9" * 40) for index in (0, 2)
+                  for name in ("url", "head", "merge_commit")]
+        cases += [(("pull_requests",), report["pull_requests"][:2]),
+                  (("pull_requests",), report["pull_requests"][::-1])]
+        for place, value in cases:
+            with self.subTest(place=place, value=value):
+                self.assertEqual(self.cause(receipts, changed(report, place, value)), "terminal_report_incomplete")
+        for name in report:
+            with self.subTest(removed=name):
+                rest = {key: value for key, value in report.items() if key != name}
+                self.assertEqual(self.cause(receipts, rest), "terminal_report_incomplete")
+
+    def test_report_that_lists_the_former_merge_is_provisional(self) -> None:
+        receipts = self.project.receipts()
+        report = self.written_report(receipts)
+        moved = changed(receipts, (2, "evidence", "merge_commit"), "9" * 40)
+        moved[2]["evidence"]["accepted_target"] = "9" * 40
+        self.assertEqual(self.cause(moved, report), "terminal_report_incomplete")
+
+    def test_record_that_differs_from_its_receipts_is_provisional(self) -> None:
+        receipts = self.project.receipts()
+        for name, value in {"starting_tip": "9" * 40, "spec_current": SPEC, "original_digest": "9" * 64,
+                            "original_blob": "9" * 40}.items():
+            with self.subTest(name):
+                report = self.written_report(receipts, **{name: value})
+                report["starting_tip"] = value if name == "starting_tip" else STARTING_TIP
+                self.assertEqual(self.cause(receipts, report, **{name: value}), "receipt_missing")
+
+    def test_stages_that_the_controller_never_records_are_provisional(self) -> None:
+        """The controller accepts each stage once and in order, and only the integration more than once."""
+        draft, development, first, second, final, closed = self.project.receipts()
+        cases = {"no draft": [development, first, second, final, closed],
+                 "repeated draft": [draft, draft, development, first, second, final, closed],
+                 "repeated development": [draft, development, development, first, second, final, closed],
+                 "closure before finalization": [draft, development, first, second, closed, final],
+                 "finalization before a merge": [draft, development, first, final, second, closed],
+                 "development before the draft": [development, draft, first, second, final, closed],
+                 "swapped merges": [draft, development, second, first, final, closed],
+                 "repeated merge": [draft, development, first, first, final, closed]}
+        for name, receipts in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_finalization_receipt_repeats_the_paths_of_the_journal(self) -> None:
+        for name, value, reason in (("spec_original", "/other/spec.md", "identity_mismatch"),
+                                    ("archive_intent", {}, "outcome_mismatch")):
+            with self.subTest(name):
+                receipts = changed(self.project.receipts(), (4, "evidence", name), value)
+                self.assert_unresolved(self.project.managed(self.project.record(receipts)), reason)
+
+
+class FinishTimeTests(ClosureCase):
+    LATE = "2026-06-02T07:30:00+00:00"
+    EARLIER = "2026-06-02T07:00:00Z"
+
+    def reasons(self, recorded_at: str, **journal: Any) -> list[str]:
+        self.project.write_journal(**journal)
+        correction = self.project.correction(decision="reopened", recorded_at=recorded_at)
+        return self.verify(self.project.candidate(corrections=[correction]))["reasons"]
+
+    def test_correction_must_be_later_than_every_time_of_the_journal(self) -> None:
+        late, receipt = self.LATE, {**self.project.action_receipt(), "observed_at": self.LATE}
+        candidate = {"branch": "feat/part-1", "pr_receipt": {"state": "MERGED", "merged_at": late}}
+        cases: Json = {
+            "created_at": late, "command_attempts": [{**attempt(1), "observed_at": late}],
+            "attestations": {"audit": {"observed_at": late}}, "action_receipts": [receipt],
+            "action_history": [[receipt]], "recovery": [{"verified_at": late}],
+            "operations": {"cleanup": {"checkpoint": "verified", "attempts": [], "observation": receipt}},
+            "remote_rebindings": [{"from": "old/name", "to": "new/name", "verified_at": late}],
+            "knowledge_rendered_at": late, "knowledge_change_provenance": {"observed_at": late},
+            "knowledge_delta_replacements": [{"id": "change-1", "review": {"observed_at": late}}],
+            "repositories": [{"path": "/repository", "candidates": [candidate]}],
+            "adoption": {"observed_at": late}}
+        for name, value in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.reasons(self.EARLIER, **{name: value}), ["correction_invalid"])
+                self.assertEqual(self.reasons(AFTER_FINISH, **{name: value}), [])
+
+    def test_unreadable_time_prevents_only_the_order_of_a_correction(self) -> None:
+        for value in ("unknown", "2026-06-01T10:00:00", 5):
+            with self.subTest(value):
+                recovery = [{"verified_at": value}]
+                self.assertEqual(self.reasons(AFTER_FINISH, recovery=recovery), ["correction_invalid"])
+                self.proof(self.project.candidate())
+        self.assertEqual(self.reasons(AFTER_FINISH, recovery=[{"verified_at": None}]), [])
+
+
+class NumberAndPlaceTests(ClosureCase):
+    def test_number_beyond_the_range_is_refused_with_a_reason(self) -> None:
+        def overflowing(document: Json, place: Place) -> bytes:
+            return encoded(changed(document, place, "overflow")).replace(b'"overflow"', b"1e999")
+
+        for place in (("outcomes", "audit"), ("manifest", "spec_sha256"), ("command_attempts", 0, "exit_code")):
+            with self.subTest(place=place):
+                data = overflowing(self.project.document, place)
+                self.project.write(self.project.journal, data)
+                self.project.write_response(revision=digest(data))
+                self.assert_unresolved(self.project.candidate(), "journal_invalid")
+        self.project.restore()
+        self.project.write(self.project.response, overflowing(self.project.answer(), ("failures",)))
+        self.assert_unresolved(self.project.candidate(), "record_invalid")
+        record = self.project.delivered()
+        document = json.loads(record.read_bytes())
+        self.project.write(record, overflowing(document, ("receipts", 0, "evidence", "extra")))
+        self.assert_unresolved(self.project.managed(record), "record_invalid")
+        archive = self.project.archive()
+        listed = json.loads((archive / MANIFEST).read_bytes())
+        self.project.write(archive / MANIFEST, overflowing(listed, ("files", 0, "size")))
+        self.assert_unresolved(self.project.relocated(archive), "record_invalid")
+
+    def test_live_journal_is_read_although_the_candidate_names_none(self) -> None:
+        archive = self.project.archive()
+        candidate = self.project.candidate(journal=None, archives=[str(archive)])
+        journal = next(item for item in self.proof(candidate)["evidence"] if item["role"] == "journal")
+        self.assertEqual(journal["path"], str(self.project.journal))
+        self.project.write(self.project.journal, encoded({**self.project.document, "complete": False}))
+        self.assert_unresolved(candidate, "journal_changed")
+
+        def refuse(path: str | Path) -> bytes:
+            if Path(path) == self.project.journal:
+                raise PermissionError("no access")
+            return read_bytes(path)
+        self.assert_unresolved(candidate, "evidence_unavailable", refuse)
+
+    def test_unreadable_manifest_is_inconclusive_after_the_worktree_is_gone(self) -> None:
+        archive = self.project.archive()
+
+        def refuse(path: str | Path) -> bytes:
+            if Path(path) == archive / MANIFEST:
+                raise PermissionError("no access")
+            return read_bytes(path)
+        self.assert_unresolved(self.project.relocated(archive, journal=None), "evidence_unavailable", refuse)
+
+    def test_manifest_is_accepted_up_to_the_limit_of_its_writer(self) -> None:
+        archive = self.project.archive()
+        manifest = (archive / MANIFEST).read_bytes()
+        candidate = self.project.relocated(archive)
+        for size, expected in ((MANIFEST_LIMIT, "verified"), (MANIFEST_LIMIT + 1, "unresolved")):
+            def padded(path: str | Path, length: int = size) -> bytes:
+                return manifest.ljust(length) if Path(path) == archive / MANIFEST else read_bytes(path)
+            with self.subTest(size):
+                result = self.verify(candidate, padded)
+                self.assertEqual((result["status"], result["reasons"]),
+                                 (expected, [] if expected == "verified" else ["record_invalid"]))
+
+
+class KnowledgeBaselineTests(ClosureCase):
+    def verdicts(self, **journal: Any) -> tuple[bool, Json]:
+        """Return the verdicts of the controller and the verifier. The tree of the commit is empty."""
+        self.project.write_journal(knowledge_files=[{"path": ".ai/memory/state.md"}], **journal)
+        with mock.patch("delivery_closure.commit_tree", return_value={}):
+            try:
+                accepted_finish(self.project.root, json.loads(self.project.response.read_bytes()))
+                accepted = True
+            except Blocked:
+                accepted = False
+        return accepted, self.verify(self.project.candidate())
+
+    def test_index_must_name_the_integrated_tip(self) -> None:
+        root = str(self.project.root)
+        index = {root: {"head": PINNED_TIP, "entries_sha256": digest(b"[]")}}
+        repository = {"path": root, "integration": {"tip": PINNED_TIP}}
+        accepted, result = self.verdicts(knowledge_indexes=index, repositories=[repository])
+        self.assertEqual((accepted, result["status"]), (True, "verified"))
+        cases: dict[str, tuple[Any, Any]] = {
+            "no index": ({}, [repository]),
+            "index of another checkout": ({"/other": index[root]}, [repository]),
+            "another head": ({root: {**index[root], "head": "9" * 40}}, [repository]),
+            "no head": ({root: {}}, [repository]),
+            "no repository": (index, []), "two repositories": (index, [repository, repository]),
+            "another tip": (index, [{**repository, "integration": {"tip": "9" * 40}}]),
+            "no tip on both sides": ({root: {"head": None}}, [{"path": root, "integration": {}}])}
+        for name, (indexes, repositories) in cases.items():
+            with self.subTest(name):
+                accepted, result = self.verdicts(knowledge_indexes=indexes, repositories=repositories)
+                self.assertFalse(accepted)
+                self.assertEqual((result["status"], result["reasons"]), ("unresolved", ["journal_invalid"]))
 
 
 if __name__ == "__main__":
