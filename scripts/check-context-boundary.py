@@ -2,15 +2,22 @@
 """Offline checks for receipts, handoffs and the optional lookup at a boundary of a task."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+import contextlib
 import copy
 import functools
 import hashlib
 import importlib.util
+import io
 import itertools
 import json
+import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from types import ModuleType
 from typing import Any
 import unittest
@@ -19,6 +26,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "scripts/context_boundary.py"
 COVERAGE = ROOT / "scripts/obligation_coverage.py"
+HELPER = ROOT / "scripts/context-pack.py"
 Json = dict[str, Any]
 Change = Callable[[Json], Any]
 
@@ -38,6 +46,7 @@ def load_module(path: Path) -> ModuleType | None:
 
 boundary: Any = load_module(MODULE)
 obligations: Any = load_module(COVERAGE)
+packets: Any = load_module(HELPER)
 
 PACKET = "packet:implementer.md"
 LOADED = "root:rules/testing.md"
@@ -95,11 +104,12 @@ def pinned(path: str, heading: str | None = None, content: bytes | None = None) 
 
 
 BASES = ("root:", "work:", "task:", "packet:")
-# Valid relative paths. The first ones look like a path whose base became a part of it.
-RELATIVE = ("a.md", "packet:/a.md", "packet:a.md", "packet/a.md", "packet/:a.md", "root/a.md",
-            "root:/a.md", "root:a.md", "root/packet/a.md", "packet/root/a.md", "work/a.md",
-            "task/a.md", "...", "..a/a.", "a → b.md", " a.md", "é.md", "long/" * 2000 + "a.md",
-            "long/" * 2000 + "b.md")
+# Valid relative paths. The first ones differ in letter case only or look like a path whose base
+# became a part of it.
+RELATIVE = ("a.md", "packet:/a.md", "A.md", "packet:a.md", "packet/a.md", "packet/:a.md",
+            "root/a.md", "root:/a.md", "root:a.md", "root/packet/a.md", "packet/root/a.md",
+            "work/a.md", "task/a.md", "...", "..a/a.", "a → b.md", " a.md", "é.md",
+            "long/" * 2000 + "a.md", "long/" * 2000 + "b.md")
 MALFORMED = ("", "/", "/a.md", "//a.md", "a.md/", "a//b.md", ".", "..", "./a.md", "../a.md",
              "a/..", "a/../b.md", "a/./b.md", "a\n", "\0", "a\x7f")
 
@@ -1627,7 +1637,7 @@ class ChargeTests(BoundaryCase):
         self.assertEqual(charges, self.expected(2 * len(paths), len(paths), 10 * len(paths)))
 
     def test_one_transfer_id_with_two_paths_is_always_a_conflict(self) -> None:
-        paths = [base + relative for base in BASES for relative in RELATIVE[:12]]
+        paths = [base + relative for base in BASES for relative in RELATIVE[:13]]
         row = {**transfer("first", NOTES), "start": 0, "end": 5}
         pairs = {f"{one} | {other}": (one, other)
                  for one, other in itertools.combinations(paths, 2)}
@@ -1674,6 +1684,656 @@ class ChargeTests(BoundaryCase):
         self.assertEqual(result["accepted"], [])
         self.assertEqual(result["charges"], expected)
         self.assertEqual(expected["deliveries"], known(7))
+
+
+# The command of the packet helper with real files
+
+def error_record(command: str | None, error: str) -> Json:
+    """Return the record that the helper prints for every refusal."""
+    empty = dict.fromkeys(("verdict", "action", "kind", "path", "digest", "parts", "sources",
+                           "source_bytes", "bytes", "line", "ordering"))
+    return {**empty, "schema_version": 1, "command": command, "status": "error", "error": error,
+            "reasons": [{"reason": error, "label": None}]}
+
+
+class HelperCase(unittest.TestCase):
+    """A case that runs the packet helper in this process."""
+
+    maxDiff = None
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("ORCHESTRAIL_CONTEXT_PACKETS", None)
+
+    def run_helper(self, *arguments: str, helper: Any = None) -> tuple[int, bytes, str]:
+        output, errors = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = (helper or packets).main(list(arguments))
+        output.flush()
+        return code, output.buffer.getvalue(), errors.getvalue()
+
+    def snapshot(self) -> dict[str, tuple[str, int]]:
+        return {str(path): (os.readlink(path) if path.is_symlink() else sha256(path.read_bytes()),
+                            path.lstat().st_mtime_ns)
+                for path in sorted(self.directory.rglob("*"))
+                if path.is_symlink() or path.is_file()}
+
+    def copied(self, *names: str) -> Any:
+        """Return a helper with only the named modules beside it."""
+        scripts = self.directory / "scripts"
+        shutil.rmtree(scripts, ignore_errors=True)
+        scripts.mkdir()
+        for name in (HELPER.name, *names):
+            shutil.copy(ROOT / "scripts" / name, scripts)
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+        sys.modules.pop(MODULE.stem, None)  # An earlier copy had the same path
+        return load_module(scripts / HELPER.name)
+
+
+class CommandCase(HelperCase):
+    """A case with the files of the records below four base directories."""
+
+    BASES = {"root": "--root", "work": "--work", "task": "--task", "packet": "--packets"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        if not hasattr(packets, "MODULE_COMMANDS"):
+            self.fail("the packet helper has no table MODULE_COMMANDS and no command boundary")
+        for path, content in FILES.items():
+            self.write(path, content)
+        # Without this control a command that refuses everything would pass the refusal tests.
+        self.assertEqual(self.decide(record())[0]["decision"], "current")
+
+    def file(self, path: str) -> Path:
+        return self.directory.joinpath(*path.split(":", 1))
+
+    def write(self, path: str, content: bytes) -> Path:
+        target = self.file(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        return target
+
+    def options(self, *without: str) -> list[str]:
+        return [text for name, option in self.BASES.items() if name not in without
+                for text in (option, str(self.directory / name))]
+
+    def boundary(self, value: Any, *without: str, helper: Any = None) -> tuple[int, bytes, str]:
+        """Run the command on a record or on exact bytes and require that no file changed."""
+        path = self.directory / "input.json"
+        path.write_bytes(value if isinstance(value, bytes) else encode(value))
+        before = self.snapshot()
+        outcome = self.run_helper("boundary", "--input", str(path), *self.options(*without),
+                                  helper=helper)
+        self.assertEqual(self.snapshot(), before)
+        return outcome
+
+    def decide(self, value: Any, *without: str) -> tuple[Json, int]:
+        """Return the one printed record and the exit code."""
+        code, output, errors = self.boundary(value, *without)
+        self.assertEqual((errors, output.count(b"\n")), ("", 1), msg=output)
+        return json.loads(output), code
+
+    def assert_refused(self, outcome: tuple[int, bytes, str], code: int, error: str,
+                       private: str = MARKER) -> None:
+        self.assertEqual((outcome[0], json.loads(outcome[1])),
+                         (code, error_record("boundary", error)), msg=outcome[2])
+        self.assertRegex(outcome[2], rf"\Acontext-pack: {error}: [^\n]+\n\Z")
+        self.assertNotIn(private, outcome[2])
+
+
+class BoundaryCommandTests(CommandCase):
+    def test_printed_record_equals_the_direct_call(self) -> None:
+        items = (item("1", "fact", source=pinned(GUIDE, "## Evidence")), item("2", "conclusion"),
+                 item("3", "receipt"), item("4", "link", "Résumé → 🧾"))
+        cases = {
+            "current": (record(), 0), "full": (record(strategy="full"), 0),
+            **{name: (record(boundary=name), 0) for name in BOUNDARIES},
+            "discount": (record(discounts=[ResultTests.discount("page-1")]), 0),
+            "first assessment": (record(handoff=handoff(*items)), 0),
+            "saved verdict": (record(handoff=handoff(*items, saved=verdict())), 0),
+            "unknown coverage": (record(coverage=unknown()), 1),
+            "rejected receipt": (changed(edit_row("guide-section", file_digest="0" * 64)), 1),
+            "other epoch": (changed(edit_scope(epoch=2)), 1),
+            "missing receipt": (changed(lambda value: value["receipts"].pop(0)), 1)}
+        for name, (value, expected) in cases.items():
+            with self.subTest(name):
+                printed, code = self.decide(value)
+
+                direct = boundary.check_boundary(
+                    value, lambda path: sha256(FILES[path]) if path in FILES else None)
+                self.assertEqual((printed, code), (direct, expected))
+
+    def test_edited_neighbor_rejects_the_receipt_until_it_is_restored(self) -> None:
+        first = self.boundary(record())
+        self.write(GUIDE, FILES[GUIDE].replace(b"Never publish", b"Always publish"))
+
+        result, code = self.decide(record())
+
+        self.assertEqual((code, result["decision"], result["rejected"]),
+                         (1, "stale", [{"receipt_id": "guide-section",
+                                        "reason": "source_changed"}]))
+        self.write(GUIDE, FILES[GUIDE])
+        self.assertEqual(self.boundary(record()), first)
+        self.assertEqual(first[0], 0)
+
+    def test_only_present_regular_files_below_a_given_base_count(self) -> None:
+        for name, path in (("root", LOADED), ("work", EDITED), ("packet", PACKET)):
+            with self.subTest("missing base", name=name):
+                result, code = self.decide(record(), name)
+
+                self.assertEqual((code, result["decision"]), (1, "incomplete"))
+                self.assertIn("source_missing", {row["reason"] for row in result["rejected"]})
+            with self.subTest("link", name=name):
+                target = self.file(path)
+                target.rename(self.directory / "elsewhere.md")
+                target.symlink_to(self.directory / "elsewhere.md")
+
+                self.assertEqual(self.decide(record())[1], 1)
+                target.unlink()
+                (self.directory / "elsewhere.md").rename(target)
+        self.assertEqual(self.decide(record())[1], 0)
+
+    def test_malformed_record_is_refused_without_its_values(self) -> None:
+        for name, value in {
+                "no record": [MARKER], "additional field": {**record(), MARKER: 1},
+                "unknown boundary": {**record(), "boundary": MARKER},
+                "other version": {**record(), "schema_version": MARKER},
+                # The cause of this refusal quotes the value.
+                "coverage": record(coverage=known({**coverage(), "check": MARKER})),
+                "path": changed(edit_transfer("notes-1", path=MARKER)),
+                "digest": changed(edit_row("notes-section", file_digest=MARKER)),
+                "amount": record(discounts=[{**ResultTests.discount("page-1"),
+                                             "amount": MARKER}]),
+                "time": changed(edit_transfer("notes-1", observed_at=MARKER)),
+                "repeated ID": record(handoff=handoff(item(MARKER, "fact"), item(MARKER, "link"))),
+                "query": {"schema_version": 1, "kind": "context_query"}}.items():
+            with self.subTest(name):
+                self.assert_refused(self.boundary(value), 2, "invalid-input")
+
+    def test_unusable_document_is_refused_without_its_content(self) -> None:
+        valid = encode(record())
+        for name, content in {
+                "empty": b"", "no JSON": MARKER.encode(), "cut off": valid[:-1],
+                "not UTF-8": b"\xff" + valid,
+                "repeated key": valid[:-1] + f',"{MARKER}":1,"{MARKER}":2}}'.encode(),
+                "not a number": valid.replace(b'"revision":3', b'"revision":NaN'),
+                "infinite": valid.replace(b'"revision":3', b'"revision":1e999'),
+                "very long number": valid.replace(b'"revision":3', b'"revision":' + b"1" * 5000),
+                "no Unicode text": valid.replace(b'"sample-task"', b'"\\ud800"', 1),
+                "nested list": b"[" * 200_000,
+                "nested value": valid.replace(b'"revision":3', b'"revision":' + b"[" * 100_000
+                                              + b"]" * 100_000)}.items():
+            with self.subTest(name):
+                self.assertNotEqual(content, valid)
+                self.assert_refused(self.boundary(content), 2, "invalid-input")
+
+    def test_input_at_the_size_limit_is_read_and_a_larger_one_is_refused(self) -> None:
+        full = encode(record()).ljust(16 * 1024 * 1024)
+
+        self.assertEqual(self.boundary(full)[0], 0)
+        self.assert_refused(self.boundary(full + b" "), 2, "invalid-input")
+
+    def test_input_that_is_no_regular_file_is_refused(self) -> None:
+        os.mkfifo(self.directory / f"{MARKER}-pipe")
+        loop = self.directory / f"{MARKER}-loop"
+        loop.symlink_to(loop)
+        for path in (self.directory / f"{MARKER}-pipe", self.directory, Path("/dev/zero"),
+                     self.directory / f"{MARKER}.json", loop):
+            with self.subTest(path.name):
+                self.assert_refused(self.run_helper("boundary", "--input", str(path)), 2,
+                                    "invalid-input")
+
+    def test_wrong_option_is_refused_without_its_value(self) -> None:
+        path = str(self.write("task:input.json", encode(record())))
+        for arguments in ((), ("--input", path, f"--{MARKER}", "1"), ("--input", path, MARKER),
+                          ("--in", path), ("--input", path, "--packet", MARKER),
+                          ("--input", path, "--root")):
+            with self.subTest(arguments):
+                self.assert_refused(self.run_helper("boundary", *arguments), 2, "usage")
+
+    def test_missing_or_broken_module_is_unavailable(self) -> None:
+        shared = ("obligation_coverage.py", "usage_telemetry_contract.py")
+        self.assertEqual(self.boundary(record(), helper=self.copied(*shared, MODULE.name))[0], 0)
+        self.assert_refused(self.boundary(record(), helper=self.copied(*shared)), 3,
+                            "module-unavailable")
+        for text in ("def (", *(f"raise {error}('{MARKER}')" for error in
+                                ("ValueError", "OSError", "KeyError", "RecursionError"))):
+            with self.subTest(text):
+                helper = self.copied(*shared)
+                (self.directory / "scripts" / MODULE.name).write_text(text + "\n")
+                self.assert_refused(self.boundary(record(), helper=helper), 3,
+                                    "module-unavailable")
+        for text in ("", "def check_boundary(*_):\n    return None",
+                     f"def check_boundary(*_):\n    raise KeyError('{MARKER}')",
+                     "def check_boundary(*_):\n    return {'decision': 'current', 'text': b''}"):
+            with self.subTest(text):
+                helper = self.copied(*shared)
+                (self.directory / "scripts" / MODULE.name).write_text(text + "\n")
+                self.assert_refused(self.boundary(record(), helper=helper), 3, "internal-error")
+
+    def test_module_without_its_own_dependency_is_unavailable(self) -> None:
+        self.copied(MODULE.name)
+        path = self.write("task:input.json", encode(record()))
+
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", str(self.directory / "scripts" / HELPER.name),
+             "boundary", "--input", str(path), *self.options()], capture_output=True, timeout=60,
+            check=False)
+
+        self.assert_refused((done.returncode, done.stdout, done.stderr.decode()), 3,
+                            "module-unavailable")
+
+    def test_switch_disables_the_command_before_it_reads_anything(self) -> None:
+        absent = str(self.directory / "absent.json")
+        for value in ("off", "yes", " ", "ON"):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS=value):
+                    self.assert_refused(self.run_helper("boundary", "--input", absent), 4,
+                                        "disabled")
+                    self.assert_refused(self.run_helper("boundary"), 4, "disabled")
+        for value in ("", "on"):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS=value):
+                    self.assertEqual(self.boundary(record())[0], 0)
+
+    def test_table_offers_a_later_command_its_arguments_and_exit_code(self) -> None:
+        self.assertLessEqual({"boundary", "reads"}, packets.MODULE_COMMANDS.keys())
+        given: list[list[str]] = []
+
+        def later(arguments: list[str]) -> tuple[Json, int]:
+            given.append(arguments)
+            return {"kind": "later_result", "text": "é"}, 1
+
+        with mock.patch.dict(packets.MODULE_COMMANDS, later=later):
+            outcome = self.run_helper("later", "--input", "a.json", "more")
+            with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS="off"):
+                disabled = self.run_helper("later")
+
+        self.assertEqual(outcome, (1, '{"kind":"later_result","text":"é"}\n'.encode(), ""))
+        self.assertEqual(given, [["--input", "a.json", "more"]])
+        self.assertEqual((disabled[0], json.loads(disabled[1])),
+                         (4, error_record("later", "disabled")))
+        self.assertEqual(json.loads(self.run_helper("later")[1]), error_record(None, "usage"))
+
+    def test_launcher_passes_the_command_on_and_names_it(self) -> None:
+        launcher = ROOT / "scripts/context-pack.sh"
+        value = record(handoff=handoff(item("1", "link", "Résumé 🧾")))
+        self.write("task:input.json", encode(value))
+        before = self.snapshot()
+
+        done = subprocess.run(
+            ["bash", str(launcher), "boundary", "--input", "task/input.json", "--root", "root",
+             "--work", "work", "--task", "task", "--packets", "packet"], cwd=self.directory,
+            env={**os.environ, "LC_ALL": "C"}, capture_output=True, timeout=60, check=False)
+
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(json.loads(done.stdout), self.decide(value)[0])
+        usage = next(line for line in launcher.read_text().splitlines() if "Usage:" in line)
+        self.assertLessEqual({"boundary", "reads"}, set(re.findall(r"\w+", usage)))
+
+    def test_locale_changes_no_byte_of_the_record(self) -> None:
+        value = record(handoff=handoff(item("1", "link", "Résumé 🧾")))
+        expected = self.boundary(value)
+
+        done = subprocess.run(
+            [sys.executable, "-B", str(HELPER), "boundary", "--input",
+             str(self.directory / "input.json"), *self.options()],
+            env={**os.environ, "PYTHONIOENCODING": "ascii"}, capture_output=True, timeout=60,
+            check=False)
+
+        self.assertEqual((done.returncode, done.stdout, done.stderr.decode()), expected)
+
+
+class LiveDigestTests(CommandCase):
+    def digest_of(self, **changes: Any) -> Callable[[Any], str | None]:
+        return packets.live_digest(
+            {**{name: str(self.directory / name) for name in self.BASES}, **changes})
+
+    def test_every_base_gives_the_digest_of_the_whole_present_file(self) -> None:
+        live = self.digest_of()
+        self.write("root:empty", b"")
+        self.write("root:binary", b"\xff\0\r\n")
+        self.write("root:docs/a → b.md", b"text")
+
+        self.assertEqual({path: live(path) for path in FILES},
+                         {path: sha256(content) for path, content in FILES.items()})
+        self.assertEqual([live(f"root:{name}") for name in ("empty", "binary", "docs/a → b.md")],
+                         [sha256(content) for content in (b"", b"\xff\0\r\n", b"text")])
+        self.write(GUIDE, b"new")
+        self.assertEqual(live(GUIDE), sha256(b"new"))
+
+    def test_whatever_cannot_be_verified_is_null(self) -> None:
+        self.write("outside:notes.md", b"private")
+        root = self.directory / "root"
+        (root / "alias.md").symlink_to(self.file(GUIDE))
+        (root / "escape.md").symlink_to(self.directory / "outside/notes.md")
+        (root / "manual").symlink_to(root / "docs")
+        (root / "loop").symlink_to(root / "loop")
+        os.mkfifo(root / "pipe")
+        inside = f"{self.directory}/root/docs/guide.md"
+        for path in ("root:absent.md", "root:docs", "root:docs/", "root:", "root:.", "root",
+                     "root:alias.md", "root:escape.md", "root:manual/guide.md", "root:loop",
+                     "root:pipe", "root:../outside/notes.md", "root:../root/docs/guide.md",
+                     "root:docs/../docs/guide.md", "root:./docs/guide.md",
+                     "root:docs//guide.md", f"root:{inside}", f"root:/{inside}", inside,
+                     "docs/guide.md", ":docs/guide.md", "packets:implementer.md",
+                     "other:docs/guide.md", "root:docs/guide.md\0", "root:\ud800",
+                     "root:" + "a" * 5000, "", None, 1, [], {}):
+            with self.subTest(path=repr(path)[:60]):
+                self.assertIsNone(self.digest_of()(path))
+
+    def test_missing_base_is_null_and_a_link_to_a_base_is_not(self) -> None:
+        self.assertIsNone(self.digest_of(root=None)(GUIDE))
+        self.assertIsNone(self.digest_of(root=str(self.directory / "absent"))(GUIDE))
+        self.assertIsNone(self.digest_of(root=str(self.file(GUIDE)))(GUIDE))
+        self.assertIsNone(packets.live_digest({})(GUIDE))
+        base = self.directory / "base"
+        base.symlink_to(self.directory / "root")
+        self.assertEqual(self.digest_of(root=str(base))(GUIDE), sha256(FILES[GUIDE]))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads every file")
+    def test_unreadable_file_is_null(self) -> None:
+        self.file(GUIDE).chmod(0)
+
+        self.assertIsNone(self.digest_of()(GUIDE))
+
+
+# Behavior that existed before the two commands
+
+class PacketCase(HelperCase):
+    """A synthetic project with one built role packet."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.suite = load_module(ROOT / "scripts/check-context-pack.py")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = self.directory / "project"
+        self.fixture = self.suite.ProjectFixture(self.project)
+        os.environ.clear()
+        os.environ.update(self.fixture.env)
+
+    def packet(self, *arguments: str, helper: Any = None) -> Json:
+        """Build or reuse the packet of the first leaf and return the printed record."""
+        code, output, errors = self.run_helper(*self.fixture.packet_args(), *arguments,
+                                               helper=helper)
+        self.assertEqual((code, errors), (0, ""))
+        return json.loads(output)
+
+
+class PinnedHelperTests(PacketCase):
+    """The operations that existed before keep their standard output and exit codes."""
+
+    # Exit code and SHA-256 of the output, in which paths, digests and sizes are named
+    EXPECTED: dict[str, tuple[int, str]] = {
+        "check missing": (1, "0157c83d74c63a126f919ba41b90f75c71a2f3174a86ebcfcaa1f470a6a792f4"),
+        "build": (0, "ba9d707a156698ef79ca25c18b08480291eb37fd2bed9eb41db814969e24e3be"),
+        "build reused": (0, "484a17b44841fe8cfe7372eb7a4af3edfc41ca79017c415de8f4445c4947f8a2"),
+        "build refresh": (0, "e4d1991d83bf3bcf2e1a6b35df7a3a4ac65871317e50781f1276f3dd0664ddf4"),
+        "check fresh": (0, "4850c833eae5f1c4ca2c1e174f671d8434f14e4cd8bada18ccab2e273a6114c1"),
+        "verify": (0, "e6d3afc2d8e51b62a082a54f5c4fbfe934a7ffe0fe12fa23cdce7f0dc41ee87d"),
+        "verify parts": (0, "e6d3afc2d8e51b62a082a54f5c4fbfe934a7ffe0fe12fa23cdce7f0dc41ee87d"),
+        "basis": (0, "bf231954417cd6e7f2286aa3746a794e480d34131250c7f0d4b4cb158c01054e"),
+        "packet": (0, "b8a70002f275fc2477a43a3ae1f46c048e9e259fc65b5ea1031cd783d96a6a49"),
+        "packet reused": (0, "a38a1e62f8cf70322a4a3452ad5403af274c603fda23a2d1d5ddf9a5b5f78feb"),
+        "packet file": (0, "d4bcbc148f994f20e7c6e4c065c6b42b6912d6b15d3f471467294c8389c08f66"),
+        "verify packet": (0, "4e1687ef118e08716f2832fcac3982e6aae253f7666405c50f911d2af503406c"),
+        "packet validator": (0, "b8a70002f275fc2477a43a3ae1f46c048e9e259fc65b5ea1031cd783d96a6a49"),
+        "packet without a base": (2, "e729272d1a46bf2c3ffa9fb9a1c3908d3a2b48819298febe6e218070f3e0873b"),
+        "check stale": (1, "f566e8943d7db5a95672335e4e1b0ab9925278765abb8f653c37483a88a41ca5"),
+        "verify packet stale": (1, "b338dad1ea7615374ac7c775846ae2edd130ab319883566c11606de839823856"),
+        "verify absent": (1, "1f29e2661807810e3cbc7a77cd131803d9c831bf9b1a614e1905caa8e1f29227"),
+        "no command": (2, "90948534710faae1c4c468aecc52d902e2d00bcfdf6b71e24febc6b4c567c7ef"),
+        "unknown command": (2, "90948534710faae1c4c468aecc52d902e2d00bcfdf6b71e24febc6b4c567c7ef"),
+        "unknown option": (2, "c9119683cd33db915381853c735c235631794ac5a31acb59272d8b8fe5597f82"),
+        "no directory": (2, "c9119683cd33db915381853c735c235631794ac5a31acb59272d8b8fe5597f82"),
+        "check disabled": (4, "f71a6d7b1bbabd50cc6998cd7d92b588ff583d1afd03b5999cf009e7f51d51e4"),
+        "build disabled": (4, "ecafcbd95af292a667b3a449715461bb572ee1d19efa8ff1162623d1bae4a069"),
+        "basis disabled": (4, "0afcb37011c1246941bb2af9ef2e4dc7d98ea016ae644ea76328d462e46f32af"),
+        "verify disabled": (4, "ade7ae7623d60eba435c2fa8814ebb876c8e122045a7f976181a17eea42b0cfa"),
+        "packet disabled": (4, "049cf55c57944fc2de06245a177cb191d5cc087d0101d29d0e8e5a1a1edcade9"),
+    }
+
+    def named(self, output: bytes) -> str:
+        """Name everything that depends on the place or the time of the fixture."""
+        text = output.decode().replace(str(self.project), "<project>")
+        text = re.sub(r"\b[0-9a-f]{64}\b", "<digest>", text)
+        text = re.sub(r"\b[0-9a-f]{40}\b", "<revision>", text)
+        return re.sub(r'("(?:source_)?bytes"):\d+', r"\1:<size>", text)
+
+    def outcomes(self, helper: Any) -> Iterator[tuple[str, int, str]]:
+        """Run every operation in a fixed order and yield its named output."""
+        fixture = self.fixture
+        work, task = ["--work", str(fixture.work)], ["--task", str(fixture.task)]
+        pack = ["verify", "--packet", str(fixture.pack)]
+
+        def run(name: str, *arguments: str) -> tuple[str, int, str]:
+            code, output, _ = self.run_helper(*arguments, helper=helper)
+            return name, code, self.named(output)
+
+        yield run("check missing", "check", *work)
+        yield run("build", "build", *work)
+        yield run("build reused", "build", *work)
+        yield run("build refresh", "build", *work, "--refresh")
+        yield run("check fresh", "check", *work)
+        yield run("verify", *pack)
+        yield run("verify parts", *pack, "--parts", "stable")
+        yield run("basis", "basis", *work, *task)
+        yield run("packet", *fixture.packet_args())
+        yield run("packet reused", *fixture.packet_args())
+        packet = self.packet(helper=helper)
+        yield "packet file", 0, self.named(Path(packet["path"]).read_bytes())
+        yield run("verify packet", "verify", "--packet", packet["path"])
+        yield run("packet validator", *fixture.packet_args(role="validator"), "--base-commit",
+                  fixture.base_commit)
+        yield run("packet without a base", *fixture.packet_args(role="validator"))
+        source = fixture.ai / "principles/coding.md"
+        content = source.read_bytes()
+        source.write_bytes(content + b"More.\n")
+        yield run("check stale", "check", *work)
+        yield run("verify packet stale", "verify", "--packet", packet["path"])
+        source.write_bytes(content)
+        yield run("verify absent", "verify", "--packet", str(fixture.root / "absent.md"))
+        yield run("no command")
+        yield run("unknown command", "other")
+        yield run("unknown option", "check", *work, "--input", "a.json")
+        yield run("no directory", "check", "--work", str(fixture.root / "absent"))
+        with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS="off"):
+            for name, arguments in {"check": work, "build": work, "basis": [*work, *task],
+                                    "verify": pack[1:],
+                                    "packet": fixture.packet_args()[1:]}.items():
+                yield run(f"{name} disabled", name, *arguments)
+
+    def assert_pinned(self, helper: Any = None) -> None:
+        found = {name: (code, sha256(text.encode()), text)
+                 for name, code, text in self.outcomes(helper)}
+        self.assertEqual(found.keys(), self.EXPECTED.keys())
+        for name, (code, digest, text) in found.items():
+            with self.subTest(name):
+                self.assertEqual((code, digest), self.EXPECTED[name], msg=text)
+
+    def test_operations_keep_their_output_and_exit_codes(self) -> None:
+        self.assert_pinned()
+
+    def test_operations_beside_no_module_keep_them_too(self) -> None:
+        self.assert_pinned(self.copied())
+
+
+class RouteTests(PacketCase):
+    """Full reading, targeted reading and the disabled commands on one project."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.meter = load_module(ROOT / "scripts/measure-context.py")
+        if not (hasattr(packets, "MODULE_COMMANDS") and hasattr(self.meter, "LiveSource")):
+            self.fail("the commands for a targeted query and a boundary do not exist")
+        self.built = Path(self.packet()["path"])
+        self.required = {
+            "packet": ("packet", f"packet:{self.built.name}", self.built),
+            "coding": ("load", "root:.ai/principles/coding.md",
+                       self.fixture.ai / "principles/coding.md"),
+            "module": ("direct_read", "root:src/a.py", self.fixture.work / "src/a.py")}
+        self.optional = self.fixture.ai / "context/runbook.md"
+        self.inputs = self.directory / "inputs"
+        self.inputs.mkdir()
+
+    def saved(self, name: str, value: Json) -> str:
+        path = self.inputs / f"{name}.json"
+        path.write_bytes(encode(value))
+        return str(path)
+
+    def reading(self) -> Json:
+        """Return the mandatory reading, read directly and in full."""
+        value: Json = {"required": [], "receipts": [], "transfers": []}
+        for name, (kind, path, file) in self.required.items():
+            content = file.read_bytes()
+            source = {"path": path, "heading": None, "digest": sha256(content)}
+            value["required"].append({"requirement_id": name, "kind": kind, "source": source,
+                                      "receipt_id": f"{name}-receipt"})
+            delivery = {**transfer(f"{name}-1", NOTES), "path": path, "start": 0,
+                        "end": len(content), "digest": sha256(content)}
+            value["transfers"].append(delivery)
+            value["receipts"].append(self.row(f"{name}-receipt", source, [delivery],
+                                              (0, len(content)), sha256(content)))
+        return value
+
+    @staticmethod
+    def row(name: str, source: Json, pages: list[Json], bounds: tuple[int, int],
+            whole: str) -> Json:
+        return {"receipt": {"receipt_id": name, "role": "implementer", "phase": "implementation",
+                            "attempt_id": "attempt-1", "epoch": 1, "source": source,
+                            "transfer_id": pages[-1]["transfer_id"],
+                            "observed_at": "2099-01-01T00:00:00Z"},
+                "transfer_ids": [page["transfer_id"] for page in pages], "start": bounds[0],
+                "end": bounds[1], "file_digest": whole, "dependencies": [], "rules": []}
+
+    def ask(self, limit: int = 12) -> list[Json]:
+        """Read the optional section through the query, page by page."""
+        path = "root:.ai/context/runbook.md"
+        grant = {"schema_version": 1, "kind": "context_grant", "grant_id": "reader-grant",
+                 "revision": 1, "caller": "worker-1", "role": "implementer", "paths": [path],
+                 "outputs": [], "fields": ["content", "content_digest"]}
+        self.saved("grant", grant)
+        request = {
+            "schema_version": 1, "kind": "context_query", "project_id": "sample-project",
+            "task_id": "sample-task", "record_id": "query-1", "revision": 1,
+            "caller": "worker-1", "role": "implementer", "attempt_id": "attempt-1", "epoch": 1,
+            "grant": {"path": "task:grant.json", "digest": sha256(encode(grant))},
+            "source": {"kind": "section", "root": "root", "path": path.partition(":")[2],
+                       "heading": "# Runbook → ## Recovery"},
+            "query": {"mode": "direct"}, "limit": limit, "fields": ["content", "content_digest"],
+            "dependencies": known([]), "rules": known([]), "cursor": None}
+        pages: list[Json] = []
+        while not pages or pages[-1]["cursor"] is not None:
+            request["cursor"] = pages[-1]["cursor"] if pages else None
+            output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+            with contextlib.redirect_stdout(output):
+                code = self.meter.main(["evidence", "query", "--input",
+                                        self.saved("query", request), "--root",
+                                        str(self.fixture.work), "--task", str(self.inputs)])
+            output.flush()
+            pages.append(json.loads(output.buffer.getvalue()))
+            self.assertEqual((code, pages[-1]["content_digest"]),
+                             (0, sha256(self.optional.read_bytes())))
+        return pages
+
+    def decide(self, strategy: str, reading: Json) -> tuple[int, bytes, str]:
+        return self.run_helper(
+            "boundary", "--input", self.saved(strategy, record(strategy=strategy, **reading)),
+            "--root", str(self.fixture.work), "--packets", str(self.built.parent))
+
+    def with_the_section(self) -> Json:
+        """Return the mandatory reading with one optional section added."""
+        reading, pages = self.reading(), self.ask()
+        section = "".join(page["content"] for page in pages).encode()
+        source = {"path": pages[0]["transfer"]["path"], "heading": "# Runbook → ## Recovery",
+                  "digest": sha256(section)}
+        deliveries = [page["transfer"] for page in pages]
+        reading["transfers"] += deliveries
+        reading["receipts"].append(self.row(
+            "recovery-receipt", source, deliveries,
+            (pages[0]["section_start"], pages[0]["section_end"]), pages[0]["content_digest"]))
+        self.assertEqual(section, self.suite.fixture_section(self.optional.read_bytes(),
+                                                             "## Recovery"))
+        return reading
+
+    def test_optional_lookup_leaves_the_mandatory_rows_unchanged(self) -> None:
+        before = {path: sha256(path.read_bytes()) for path in self.project.rglob("*")
+                  if path.is_file()}
+
+        outcomes = {"full": self.decide("full", self.reading()),
+                    "targeted": self.decide("targeted", self.with_the_section())}
+
+        full, targeted = (json.loads(printed) for _, printed, _ in outcomes.values())
+        self.assertEqual([(code, errors) for code, _, errors in outcomes.values()],
+                         [(0, ""), (0, "")])
+        self.assertEqual(targeted["mandatory"], full["mandatory"])
+        self.assertEqual({row["requirement_id"] for row in full["mandatory"]
+                          if row["kind"] != "obligation"}, self.required.keys())
+        self.assertTrue(full["mandatory_complete"] and targeted["mandatory_complete"])
+        self.assertEqual(set(targeted["accepted"]) - set(full["accepted"]), {"recovery-receipt"})
+        self.assertGreater(targeted["charges"]["deliveries"]["value"],
+                           full["charges"]["deliveries"]["value"])
+        self.assertEqual({path: sha256(path.read_bytes()) for path in self.project.rglob("*")
+                          if path.is_file()}, before)
+
+    def test_lookup_never_replaces_a_mandatory_reading(self) -> None:
+        reading = self.with_the_section()
+        for name in ("receipts", "transfers"):
+            del reading[name][0]
+
+        code, printed, _ = self.decide("targeted", reading)
+
+        result = json.loads(printed)
+        self.assertEqual((code, result["decision"]), (1, "incomplete"))
+        self.assertIn(("packet", "missing"), {(row["requirement_id"], row["state"])
+                                              for row in result["mandatory"]})
+
+    def test_disabled_commands_leave_the_full_route_and_every_input(self) -> None:
+        reading = self.reading()
+        paths = {name: self.saved(name, value) for name, value in (
+            ("boundary", record(**reading)), ("reads", {}))}
+        before = self.snapshot()
+        with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS="off"):
+            for name, path in paths.items():
+                code, printed, _ = self.run_helper(name, "--input", path)
+
+                self.assertEqual((code, json.loads(printed)), (4, error_record(name, "disabled")))
+            self.assertEqual(self.reading(), reading)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.decide("full", reading)[0], 0)
+
+    def test_packets_have_equal_bytes_before_and_after_both_commands(self) -> None:
+        def packet_files() -> dict[str, bytes]:
+            return {path.name: path.read_bytes() for path in self.built.parent.iterdir()}
+
+        before = packet_files()
+        self.assertIn(self.built.name, before)
+        measured = {"schema_version": 1, "kind": "context_reads",
+                    **dict.fromkeys(("project_id", "task_id", "record_id"), "sample"),
+                    "revision": 1, "reads": [], "receipts": [], "transfers": [],
+                    "measurements": {"reason": "Compare.", "coverage": unknown(),
+                                     "duration_ms": unknown(), "expense_ids": []}}
+
+        self.assertEqual(self.decide("targeted", self.with_the_section())[0], 0)
+        self.assertEqual(self.run_helper("reads", "--input", self.saved("reads", measured))[0], 0)
+
+        self.assertEqual(packet_files(), before)
+        again = self.packet()
+        self.assertEqual((again["action"], again["path"]), ("reused", str(self.built)))
+        shutil.rmtree(self.built.parent)
+        self.packet()
+        self.assertEqual(packet_files(), before)
 
 
 if __name__ == "__main__":

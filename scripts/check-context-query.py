@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Iterable, Iterator, Mapping
+import contextlib
 import copy
+import datetime
 import hashlib
 import importlib.util
+import io
 import itertools
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 from types import ModuleType, SimpleNamespace
 from typing import Any
 import unittest
@@ -577,6 +584,7 @@ class AuthorizationTests(QueryCase):
             "additional field": grant(expires="never"), "revision zero": grant(revision=0),
             "empty ID": grant(grant_id=" "), "paths as text": grant(paths=GUIDE),
             "path without a base": grant(paths=[GUIDE, STYLE, TESTING, "docs/guide.md"]),
+            "unsafe path": grant(paths=[GUIDE, STYLE, TESTING, "root:../notes.md"]),
             "repeated path": grant(paths=[GUIDE, STYLE, TESTING, GUIDE]),
             "output as text": grant(outputs=ARTIFACT), "short output": grant(outputs=["01"]),
             "unknown field": grant(fields=["content", "everything"])}
@@ -1101,6 +1109,887 @@ class InputTests(QueryCase):
         self.assert_refused(request(source=section("../outside.md"), limit=0))
         self.assert_refused(request(source=section("../outside.md"), cursor="damaged"),
                             "cursor_malformed")
+
+
+# The operation of the instruction meter with real files
+
+class CommandCase(unittest.TestCase):
+    """A case with real files below a root, a work and a task directory."""
+
+    maxDiff = None
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        for base in ("root", "work", "task", "outside"):
+            (self.directory / base).mkdir()
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in ("ORCHESTRAIL_LOG_ROOT", "ORCHESTRAIL_HOME"):
+            os.environ.pop(name, None)
+
+    def file(self, path: str) -> Path:
+        return self.directory.joinpath(*path.split(":", 1))
+
+    def write(self, path: str, content: bytes) -> Path:
+        target = self.file(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        return target
+
+    def link(self, path: str, target: str | Path) -> Path:
+        """Replace whatever has this path with a link."""
+        place = self.file(path)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.unlink(missing_ok=True)
+        place.symlink_to(self.file(target) if isinstance(target, str) else target)
+        return place
+
+    def bases(self, *without: str) -> list[str]:
+        return [text for name in ("root", "work", "task") if name not in without
+                for text in (f"--{name}", str(self.directory / name))]
+
+    def snapshot(self) -> dict[str, tuple[str, int]]:
+        return {str(path): (os.readlink(path) if path.is_symlink() else sha256(path.read_bytes()),
+                            path.lstat().st_mtime_ns)
+                for path in sorted(self.directory.rglob("*"))
+                if path.is_symlink() or path.is_file()}
+
+    def run_meter(self, *arguments: str, meter: Any = None) -> tuple[int, bytes, str]:
+        """Run one operation in this process and return its exit code and both streams."""
+        output, errors = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            try:
+                code = (meter or engine).main(list(arguments))
+            except SystemExit as stop:
+                code = stop.code
+        output.flush()
+        return code, output.buffer.getvalue(), errors.getvalue()
+
+    def git(self, *arguments: str) -> str:
+        """Run git in the root directory without the configuration of the caller."""
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.startswith("GIT_")}
+        done = subprocess.run(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *arguments],
+            cwd=self.directory / "root", capture_output=True, text=True, timeout=60, check=True,
+            env={**environment, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        return done.stdout.strip()
+
+    def commit(self) -> str:
+        self.git("init", "-q")
+        self.git("add", "--", ".")
+        self.git("commit", "-q", "-m", "test: add files")
+        return self.git("rev-parse", "HEAD")
+
+
+class QueryCommandCase(CommandCase):
+    def setUp(self) -> None:
+        super().setUp()
+        if not hasattr(engine, "LiveSource"):
+            self.fail("the instruction meter has no live source and no operation evidence query")
+        for path, content in {**FILES, GRANT: grant()}.items():
+            self.write(path, content)
+        self.write("outside:notes.md", FILES[SECRET])
+        # Without this control a command that refuses everything would pass the refusal tests.
+        self.assertEqual(self.ask(request())[0]["status"], "page", msg="no request is served")
+
+    def source(self, *without: str) -> Any:
+        return engine.LiveSource(*(None if name in without else self.directory / name
+                                   for name in ("root", "work", "task")))
+
+    def query(self, asked: Any, *without: str, meter: Any = None) -> tuple[int, bytes, str]:
+        """Run the operation on a record or on exact bytes and require that no file changed."""
+        path = self.directory / "input.json"
+        path.write_bytes(asked if isinstance(asked, bytes) else json.dumps(asked).encode())
+        before = self.snapshot()
+        outcome = self.run_meter("evidence", "query", "--input", str(path),
+                                 *self.bases(*without), meter=meter)
+        self.assertEqual(self.snapshot(), before)
+        return outcome
+
+    def ask(self, asked: Any, *without: str) -> tuple[Json, int]:
+        """Return the one printed record and the exit code."""
+        code, output, errors = self.query(asked, *without)
+        self.assertEqual(errors, "")
+        self.assertEqual(output.count(b"\n"), 1, msg=output)
+        return json.loads(output), code
+
+    def granted(self, document: bytes, **changes: Any) -> Json:
+        """Save another grant and return a request that names it."""
+        self.write(GRANT, document)
+        return request(document, **changes)
+
+    @contextlib.contextmanager
+    def at_opening(self, path: str, action: Callable[[], Any], *, turn: int = 1,
+                   after: bool = False) -> Iterator[None]:
+        """Act directly before or after one numbered opening of a file."""
+        original, target, seen = engine.open_beneath, self.file(path), []
+
+        def opened(base: Path, owner: Path, **options: Any) -> int:
+            seen.append(owner)
+            due = owner == target and seen.count(target) == turn
+            if due and not after:
+                action()
+            descriptor = original(base, owner, **options)
+            if due and after:
+                action()
+            return descriptor
+
+        with mock.patch.object(engine, "open_beneath", opened):
+            yield
+        self.assertGreaterEqual(seen.count(target), turn, msg="the change never happened")
+
+
+class QueryCommandTests(QueryCommandCase):
+    def test_pages_of_a_real_file_join_to_its_exact_bytes(self) -> None:
+        for limit in (4, 7, 40, len(SECTION)):
+            with self.subTest(limit=limit):
+                asked = request(limit=limit, source=section(heading="# Guide → ## Evidence"))
+                pages = [self.ask(asked)]
+                while pages[-1][0]["cursor"] is not None:
+                    asked = {**asked, "cursor": pages[-1][0]["cursor"]}
+                    pages.append(self.ask(asked))
+
+                self.assertEqual("".join(page["content"] for page, _ in pages).encode(), SECTION)
+                self.assertEqual([page["start"] for page, _ in pages],
+                                 [len(BEFORE), *(page["end"] for page, _ in pages[:-1])])
+                self.assertEqual({code for _, code in pages}, {0})
+                self.assertEqual([page["status"] for page, _ in pages],
+                                 ["page"] * (len(pages) - 1) + ["complete"])
+
+    def test_printed_record_equals_the_direct_call(self) -> None:
+        document = grant()
+        cursor = self.ask(request())[0]["cursor"]
+        cases = {
+            "page": (request(), 0), "last page": (request(cursor=cursor, limit=40), 0),
+            "complete": (request(limit=65536), 0),
+            "metadata": (request(fields=["content", *METADATA]), 0),
+            "output": (request(source=output(), limit=200), 0),
+            "partial output": (request(source=output(capture="partial"), limit=200), 1),
+            "indexed": (request(query={"mode": "indexed"}), 1),
+            "missing heading": (request(source=section(heading="## Absent"),
+                                        fields=["content", "match_count"]), 1),
+            "changed epoch": (request(cursor=cursor, epoch=2), 1),
+            "denied": (request(source=section("private/notes.md")), 1),
+            "other caller": (request(document, caller="worker-2"), 1),
+            "mismatch": (request(cursor=cursor, limit=41), 2),
+            "damaged cursor": (request(cursor=cursor[:-1]), 2),
+            "small limit": (request(limit=65536 + 1), 2),
+            "other version": (request(schema_version=2), 2)}
+        for name, (asked, expected) in cases.items():
+            with self.subTest(name):
+                printed, code = self.ask(asked)
+
+                direct = targeted.query(asked, self.source(),
+                                        lambda: ("transfer-1", "2026-01-31T00:00:00Z"))
+                if printed.get("transfer"):
+                    printed["transfer"].update(transfer_id="transfer-1",
+                                               observed_at="2026-01-31T00:00:00Z")
+                self.assertEqual(printed, direct)
+                self.assertEqual(code, expected)
+
+    def test_two_equal_calls_differ_only_in_the_transfer(self) -> None:
+        earlier = datetime.datetime.now(datetime.timezone.utc)
+        first, second = (self.ask(request())[0] for _ in range(2))
+        later = datetime.datetime.now(datetime.timezone.utc)
+
+        moved = [result.pop("transfer") for result in (first, second)]
+        self.assertEqual(first, second)
+        self.assertNotEqual(moved[0]["transfer_id"], moved[1]["transfer_id"])
+        for transfer in moved:
+            self.assertRegex(transfer["observed_at"], r"\A[0-9T:.-]+Z\Z")
+            observed = datetime.datetime.fromisoformat(transfer["observed_at"])
+            self.assertTrue(earlier <= observed <= later, msg=observed)
+
+    def test_replaced_grant_between_two_pages_prints_only_the_denial(self) -> None:
+        asked = request(cursor=self.ask(request())[0]["cursor"])
+        self.assertEqual(self.query(asked)[0], 0)
+        for name, document in (("other content", grant(revision=2)), ("damaged", b"{")):
+            with self.subTest(name):
+                self.write(GRANT, document)
+
+                self.assertEqual(self.query(asked), (1, b'{"status":"denied"}\n', ""))
+        self.file(GRANT).unlink()
+        self.assertEqual(self.query(asked), (1, b'{"status":"denied"}\n', ""))
+
+    def test_edit_between_two_pages_ends_the_continuation(self) -> None:
+        asked = request(cursor=self.ask(request())[0]["cursor"])
+        self.write(GUIDE, BEFORE + SECTION + AFTER.replace(b"Never", b"Always"))
+
+        result, code = self.ask(asked)
+
+        self.assertEqual((code, result["status"], result["reason"], result["discard_partial"]),
+                         (1, "fallback", "source_changed", True))
+        self.assertNotIn("content", result)
+        self.write(GUIDE, FILES[GUIDE])
+        self.assertEqual(self.ask(asked)[1], 0)
+
+    def refused_requests(self) -> dict[str, Json]:
+        """Return requests that all have to look like an ordinary refusal."""
+        self.link("root:docs/escape.md", "outside:notes.md")
+        self.link("root:docs/alias.md", SECRET)
+        self.link("root:docs/loop.md", "root:docs/loop.md")
+        self.link("root:docs/dangling.md", "outside:absent.md")
+        self.link("root:docs/record.md", self.write("work:logs/runs/record.md", FILES[SECRET]))
+        os.mkfifo(self.directory / "root/pipe")
+        # The names of all links and of the run log are granted, which must not help.
+        document = grant(paths=[GUIDE, STYLE, TESTING, "work:logs/runs/record.md", *(
+            f"root:docs/{name}.md" for name in ("escape", "alias", "loop", "dangling", "record"))])
+        self.write(GRANT, document)
+        places = {
+            "forbidden file": "private/notes.md", "absent file": "private/absent.md",
+            "forbidden directory": "private", "special file": "pipe",
+            "absent file outside": "../outside/absent.md", "file outside": "../outside/notes.md",
+            "absolute path": str(self.directory / "outside/notes.md"),
+            "way back inside": "private/../docs/guide.md", "no path": "",
+            "below a file": "docs/guide.md/notes.md", "escaping link": "docs/escape.md",
+            "link to a forbidden file": "docs/alias.md", "loop": "docs/loop.md",
+            "link to an absent file outside": "docs/dangling.md",
+            "link to a run log": "docs/record.md"}
+        return {**{name: request(document, source=section(path)) for name, path in places.items()},
+                "run log": request(document, source=section("logs/runs/record.md", root="work"))}
+
+    def test_every_refused_path_prints_the_same_without_being_opened(self) -> None:
+        for name, asked in self.refused_requests().items():
+            with self.subTest(name):
+                opened: list[Path] = []
+                original = engine.open_beneath
+                with mock.patch.object(engine, "open_beneath", lambda base, owner, **options: (
+                        opened.append(owner), original(base, owner, **options))[1]):
+                    outcome = self.query(asked)
+
+                self.assertEqual(outcome, (1, b'{"status":"denied"}\n', ""))
+                self.assertEqual(set(opened), {self.file(GRANT)})
+
+    def test_refused_paths_look_equal_from_outside_the_process(self) -> None:
+        requests = self.refused_requests()
+        for name in ("forbidden file", "absent file outside", "escaping link"):
+            with self.subTest(name):
+                self.write("task:input.json", encode(requests[name]))
+
+                done = subprocess.run(
+                    [sys.executable, "-I", "-B", str(ENGINE), "evidence", "query", "--input",
+                     str(self.file("task:input.json")), *self.bases()],
+                    cwd=self.directory, capture_output=True, timeout=60, check=False)
+
+                self.assertEqual((done.returncode, done.stdout, done.stderr),
+                                 (1, b'{"status":"denied"}\n', b""))
+
+    def test_base_that_is_absent_or_no_directory_denies(self) -> None:
+        asked = request(source=section("rules/testing.md", "# Testing", "work"))
+        self.assertEqual(self.ask(asked)[1], 0)
+
+        self.assertEqual(self.ask(asked, "work"), (DENIED, 1))
+        self.assertEqual(self.ask(asked, "task"), (DENIED, 1))
+        shutil.rmtree(self.directory / "work")
+        self.assertEqual(self.ask(asked), (DENIED, 1))
+        (self.directory / "work").write_bytes(b"")
+        self.assertEqual(self.ask(asked), (DENIED, 1))
+
+    def test_link_that_moves_between_both_checks_is_denied(self) -> None:
+        for name, target in (("to another granted file", STYLE), ("to a forbidden file", SECRET),
+                             ("out of its base", "outside:notes.md")):
+            with self.subTest(name):
+                self.link("root:docs/alias.md", GUIDE)
+                asked = request(source=section("docs/alias.md"))
+                self.assertEqual(self.ask(asked)[1], 0)
+                with self.at_opening(GUIDE, lambda: self.link("root:docs/alias.md", target),
+                                     after=True):
+                    path = self.directory / "input.json"
+                    outcome = self.run_meter("evidence", "query", "--input", str(path),
+                                             *self.bases())
+
+                self.assertEqual(outcome, (1, b'{"status":"denied"}\n', ""))
+
+    def test_change_between_both_checks_returns_nothing_of_the_file(self) -> None:
+        path = self.directory / "input.json"
+        for name, document, expected in (
+                ("edited", FILES[GUIDE] + b"\n", "source_changed"),
+                ("removed", None, "source_missing")):
+            with self.subTest(name):
+                self.write(GUIDE, FILES[GUIDE])
+                self.ask(request())
+                change = (self.file(GUIDE).unlink if document is None
+                          else lambda: self.write(GUIDE, document))
+                with self.at_opening(GUIDE, change, turn=2):
+                    code, printed, errors = self.run_meter(
+                        "evidence", "query", "--input", str(path), *self.bases())
+
+                result = json.loads(printed)
+                self.assertEqual((code, errors, result["status"], result["reason"]),
+                                 (1, "", "fallback", expected))
+                self.assertEqual(result.keys(), FALLBACK_FIELDS)
+
+    def test_links_inside_a_base_are_read_by_their_target(self) -> None:
+        self.link("root:docs/alias.md", GUIDE)
+        self.link("root:manual", self.directory / "root/docs")
+        for path in ("docs/alias.md", "manual/guide.md", "manual/alias.md"):
+            with self.subTest(path):
+                result, code = self.ask(request(source=section(path)))
+
+                self.assertEqual((code, result["transfer"]["path"]), (0, GUIDE))
+
+    def test_path_with_an_arrow_is_one_name(self) -> None:
+        path = "root:docs/a → b | c.md"
+        self.write(path, b"# G\n\n## A\n\none\n")
+        asked = self.granted(grant(paths=[path, STYLE, TESTING]),
+                             source=section("docs/a → b | c.md", "# G → ## A"))
+
+        result, code = self.ask(asked)
+
+        self.assertEqual((code, result["content"], result["transfer"]["path"]),
+                         (0, "## A\n\none\n", path))
+
+    def test_root_is_the_checkout_of_the_meter_by_default(self) -> None:
+        path = "scripts/README.md"
+        content = (ROOT / path).read_bytes()
+        heading = next(line for line in content.decode().splitlines() if line.startswith("# "))
+        asked = self.granted(grant(paths=[f"root:{path}", TESTING]), rules=known([]),
+                             source=section(path, heading))
+
+        result, code = self.ask(asked, "root")
+
+        self.assertEqual((code, result["status"]), (0, "page"))
+        self.assertEqual(content[result["start"]:result["end"]], result["content"].encode())
+
+    def test_revision_is_metadata_and_decides_nothing(self) -> None:
+        asked = request(fields=["content", "source_revision"])
+        outside, code = self.ask(asked)
+        self.assertEqual((code, outside["source_revision"]["value"]), (0, None))
+        self.assertRegex(outside["source_revision"]["reason"], r"\A\S+\Z")
+
+        revision = self.commit()
+        with mock.patch.object(engine, "source_revision", wraps=engine.source_revision) as asking:
+            self.assertEqual(self.ask(request())[1], 0)
+            self.assertEqual(asking.call_count, 0)
+            inside, code = self.ask(asked)
+
+        self.assertEqual((code, inside["source_revision"]), (0, known(revision)))
+        self.assertEqual(inside["content"], outside["content"])
+
+    def test_hidden_diagnostic_of_a_failed_command_is_retrieved(self) -> None:
+        self.commit()
+        repository = self.directory / "root"
+        capture = [sys.executable, "-I", "-B", str(ROOT / "scripts/capture-output.py")]
+        diagnostic = b"the parser refused line 4711 of the r\xc3\xa9sum\xc3\xa9\n"
+        script = ("import sys\nfiller = b'an ordinary line of the log\\n' * 700\n"
+                  f"sys.stderr.buffer.write(filler + {diagnostic!r} + filler)\nsys.exit(3)\n")
+        environment = {name: value for name, value in os.environ.items()
+                       if name != "ORCHESTRAIL_OUTPUT_CAPTURE" and not name.startswith("GIT_")}
+
+        def captured(*arguments: str) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run([*capture, *arguments], cwd=repository, env=environment,
+                                  capture_output=True, timeout=60, check=False)
+
+        preview = captured("run", "--limit-bytes", "4096", "--", sys.executable, "-c", script)
+        reference = preview.stdout.decode().splitlines()[-1]
+        self.assertRegex(reference, r"\AOUTPUT .* \| exit:3 \| capture:complete\Z")
+        self.assertNotIn(diagnostic, preview.stdout)
+        source = {"kind": "output", "reference": reference, "stream": "stderr",
+                  "offset": 28 * 700, "length": len(diagnostic)}
+        asked = self.granted(grant(outputs=[reference.split()[1]]), source=source, limit=4096)
+
+        result, code = self.ask(asked)
+
+        self.assertEqual((code, result["status"], result["outcome"], result["errors"]),
+                         (0, "complete", "exit:3", ["command_failed"]))
+        delivered = captured(*result["reader_arguments"])
+        self.assertEqual(delivered.returncode, 0, msg=delivered.stderr)
+        self.assertIn(diagnostic, delivered.stdout)
+        denied = self.granted(grant(outputs=[ARTIFACT]), source=source, limit=4096)
+        self.assertEqual(self.ask(denied), (DENIED, 1))
+
+
+class QueryInputTests(QueryCommandCase):
+    LIMIT = 16 * 1024 * 1024
+    MARKER = "the-author-considers-it-correct"
+    REFUSED = (2, b'{"kind":"context_query_result","reason":"malformed_input","schema_version":1,'
+                  b'"status":"invalid"}\n', "")
+
+    def test_unusable_document_is_malformed_input(self) -> None:
+        valid = encode(request())
+        for name, content in {
+                "empty": b"", "no JSON": self.MARKER.encode(), "cut off": valid[:-1],
+                "a list": b"[]", "null": b"null", "not UTF-8": b"\xff" + valid,
+                "repeated key": valid[:-1] + b',"task_id":"' + self.MARKER.encode() + b'"}',
+                "not a number": valid.replace(b'"epoch":1', b'"epoch":NaN'),
+                "infinite": valid.replace(b'"epoch":1', b'"epoch":1e999'),
+                "very long number": valid.replace(b'"epoch":1', b'"epoch":' + b"1" * 5000),
+                "no Unicode text": valid.replace(b'"sample-task"', b'"\\ud800"'),
+                "nested list": b"[" * 200_000,
+                "nested value": valid.replace(b'"epoch":1', b'"epoch":' + b"[" * 100_000
+                                              + b"]" * 100_000),
+                "additional field": encode({**request(), self.MARKER: 1}),
+                "coverage input": encode({"schema_version": 1, "kind": "coverage_input"}),
+                "coverage comparison": encode({"schema_version": 1,
+                                               "kind": "coverage_comparison"})}.items():
+            with self.subTest(name):
+                self.assertNotEqual(content, valid)
+                self.assertEqual(self.query(content), self.REFUSED)
+
+    def test_input_at_the_size_limit_is_read_and_a_larger_one_is_refused(self) -> None:
+        full = encode(request()).ljust(self.LIMIT)
+
+        self.assertEqual(self.query(full)[0], 0)
+        self.assertEqual(self.query(full + b" "), self.REFUSED)
+
+    def test_input_that_is_no_regular_file_is_malformed(self) -> None:
+        os.mkfifo(self.directory / "pipe")
+        self.link("task:loop.json", "task:loop.json")
+        for path in (self.directory / "pipe", self.directory, Path("/dev/zero"),
+                     self.directory / "absent.json", self.file("task:loop.json")):
+            with self.subTest(path.name):
+                self.assertEqual(self.run_meter("evidence", "query", "--input", str(path),
+                                                *self.bases()), self.REFUSED)
+
+    def test_wrong_option_prints_the_usage_on_standard_error_only(self) -> None:
+        path = str(self.write("task:input.json", encode(request())))
+        for arguments in ((), ("--input", path, "--phase", "before"),
+                          ("--input", path, "--packets", path), ("--input", path, "more"),
+                          ("--in", path)):
+            with self.subTest(arguments):
+                code, output, errors = self.run_meter("evidence", "query", *arguments)
+
+                self.assertEqual((code, output), (2, b""))
+                self.assertTrue(errors.startswith("usage: "), msg=errors)
+
+
+class QueryFailureTests(QueryCommandCase):
+    """Everything that is no decision gives exit code 3 without standard output."""
+
+    MARKER = "private-name-of-a-source"
+
+    def copied(self, module: bytes | None) -> Any:
+        scripts = self.directory / "scripts"
+        shutil.rmtree(scripts, ignore_errors=True)
+        scripts.mkdir()
+        for name in ("measure-context.py", "measure-context.sh", "usage_telemetry_contract.py"):
+            shutil.copy(ROOT / "scripts" / name, scripts)
+        if module is not None:
+            (scripts / MODULE.name).write_bytes(module)
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+        sys.modules.pop(MODULE.stem, None)  # An earlier copy had the same path
+        return load_module(scripts / ENGINE.name)
+
+    def assert_failed(self, outcome: tuple[int, bytes, str],
+                      reason: str = "internal-error") -> None:
+        self.assertEqual(outcome[:2], (3, b""), msg=outcome[2])
+        self.assertRegex(outcome[2], rf"\A{reason}: \w+\n\Z")
+        self.assertNotIn(self.MARKER, outcome[2])
+
+    def test_meter_beside_its_module_decides(self) -> None:
+        self.assertEqual(self.query(request(), meter=self.copied(MODULE.read_bytes()))[0], 0)
+
+    def test_missing_or_broken_module(self) -> None:
+        for name, module in {
+                "absent": None, "no Python": b"def (",
+                **{error: f"raise {error}('{self.MARKER}')\n".encode()
+                   for error in ("ValueError", "OSError", "KeyError", "RecursionError")}}.items():
+            with self.subTest(name):
+                self.assert_failed(self.query(request(), meter=self.copied(module)),
+                                   "module-unavailable")
+        for name, module in {
+                "without the function": b"",
+                "unknown status": b"def query(*_):\n    return {'status': 'other'}\n",
+                "no record": b"def query(*_):\n    return None\n",
+                "no JSON": b"def query(*_):\n    return {'status': 'page', 'content': b''}\n",
+                "no text": b"def query(*_):\n    return {'status': 'page', 'content': '\\ud800'}\n",
+                }.items():
+            with self.subTest(name):
+                self.assert_failed(self.query(request(), meter=self.copied(module)))
+
+    def test_exception_of_the_live_source(self) -> None:
+        for method in ("grant", "resolve", "read", "sections", "source_revision"):
+            for error in (ValueError, OSError, KeyError, RuntimeError, RecursionError):
+                with self.subTest(method, error=error.__name__):
+                    asked = request(fields=["content", "source_revision"])
+                    with mock.patch.object(engine.LiveSource, method,
+                                           side_effect=error(self.MARKER)):
+                        self.assert_failed(self.query(asked))
+
+    def test_launcher_answers_from_another_directory_without_writing_a_file(self) -> None:
+        self.copied(MODULE.read_bytes())
+        self.write("task:input.json", encode(request()))
+        before = self.snapshot()
+
+        done = subprocess.run(
+            ["bash", "scripts/measure-context.sh", "evidence", "query", "--input",
+             "task/input.json", "--root", "root", "--work", "work", "--task", "task"],
+            cwd=self.directory, capture_output=True, timeout=60, check=False)
+
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertEqual(json.loads(done.stdout)["status"], "page")
+        self.assertEqual(self.snapshot(), before)
+
+    def test_launcher_without_an_interpreter(self) -> None:
+        self.copied(MODULE.read_bytes())
+        tools = self.directory / "tools"
+        tools.mkdir()
+        (tools / "dirname").symlink_to(shutil.which("dirname"))
+
+        done = subprocess.run(
+            [shutil.which("bash"), "scripts/measure-context.sh", "evidence", "query", "--input",
+             "input.json"], cwd=self.directory, env={"PATH": str(tools)}, capture_output=True,
+            timeout=60, check=False)
+
+        self.assertEqual((done.returncode, done.stdout), (3, b""))
+
+    def test_locale_changes_no_byte_of_the_record(self) -> None:
+        self.write("task:input.json", encode(request(limit=65536)))
+        for encoding in ("utf-8", "ascii", "utf-16"):
+            with self.subTest(encoding):
+                done = subprocess.run(
+                    [sys.executable, "-B", str(ENGINE), "evidence", "query", "--input",
+                     str(self.file("task:input.json")), *self.bases()],
+                    env={**os.environ, "PYTHONIOENCODING": encoding}, capture_output=True,
+                    timeout=60, check=False)
+
+                self.assertEqual(done.returncode, 0, msg=done.stderr)
+                self.assertEqual(json.loads(done.stdout.decode())["content"].encode(), SECTION)
+                self.assertIn("résumé 🧾".encode(), done.stdout)
+
+
+class LiveSourceTests(QueryCommandCase):
+    def test_path_is_resolved_completely_below_its_base(self) -> None:
+        self.link("root:docs/alias.md", GUIDE)
+        self.link("root:docs/second.md", "root:docs/alias.md")
+        self.link("root:manual", self.directory / "root/docs")
+        self.link("root:docs/planned.md", "root:docs/absent.md")
+        self.link("root:docs/other.md", TESTING)
+        self.link("root:docs/dangling.md", "outside:absent.md")
+        self.link("root:docs/loop.md", "root:docs/loop.md")
+        self.link("root:outward", self.directory / "outside")
+        for path, expected in {
+                GUIDE: GUIDE, TESTING: TESTING, "root:docs/alias.md": GUIDE,
+                "root:docs/second.md": GUIDE, "root:manual/guide.md": GUIDE,
+                "root:docs/absent.md": "root:docs/absent.md",
+                "root:absent/absent.md": "root:absent/absent.md",
+                "root:docs/planned.md": "root:docs/absent.md",
+                "root:docs/other.md": None, "root:docs/dangling.md": None,
+                "root:docs/loop.md": None, "root:docs/loop.md/a.md": None,
+                "root:outward/notes.md": None, "root:outward/absent.md": None,
+                "root:../outside/notes.md": None, "root:docs/../../outside/notes.md": None,
+                f"root:{self.directory}/root/docs/guide.md": None, "root:": None,
+                "root:docs/a\0.md": None, "root:docs/" + "a" * 5000: None,
+                "other:docs/guide.md": None, "packet:docs/guide.md": None}.items():
+            with self.subTest(path[:60]):
+                self.assertEqual(self.source().resolve(path), expected)
+
+    def test_base_that_was_not_given_or_is_absent_resolves_nothing(self) -> None:
+        self.assertIsNone(self.source("root").resolve(GUIDE))
+        self.assertEqual(self.source("work").resolve(GUIDE), GUIDE)
+        self.assertIsNone(self.source("work").resolve(TESTING))
+        self.assertIsNone(self.source("task").grant({"path": GRANT, "digest": "0" * 64}))
+
+    def test_base_behind_a_link_is_a_usable_base(self) -> None:
+        place = self.link("task:base", self.directory / "root")
+        source = engine.LiveSource(place, None, None)
+
+        self.assertEqual((source.resolve(GUIDE), source.read(GUIDE)),
+                         (GUIDE, ("found", FILES[GUIDE])))
+
+    def test_base_that_was_replaced_later_gives_nothing(self) -> None:
+        source = self.source()
+        self.write("outside:docs/guide.md", FILES[SECRET])
+        (self.directory / "root").rename(self.directory / "old")
+        (self.directory / "root").symlink_to(self.directory / "outside")
+
+        self.assertIsNone(source.resolve(GUIDE))
+        self.assertEqual(source.read(GUIDE), ("unavailable", None))
+
+    def test_run_log_is_no_source(self) -> None:
+        external = self.directory / "outside/store"
+        self.write("root:logs/runs/a.md", b"# Run\n")
+        self.write("root:logs/runs/deep/a.jsonl", b"{}\n")
+        self.write("root:logs/notes.md", b"# Notes\n")
+        self.link("root:docs/record.md", "root:logs/runs/a.md")
+        self.write("work:store/runs/a.md", b"# Run\n")
+        # A file system may ignore the letter case, so another spelling is the same file.
+        for path in ("root:logs/runs/a.md", "root:logs/runs/deep/a.jsonl", "root:docs/record.md",
+                     "root:Logs/runs/a.md", "root:logs/RUNS/a.MD"):
+            with self.subTest(path):
+                self.assertIsNone(self.source().resolve(path))
+                self.assertEqual(self.source().read(path), ("unavailable", None))
+        self.assertEqual(self.source().resolve("root:logs/notes.md"), "root:logs/notes.md")
+        self.assertEqual(self.source().resolve("work:store/runs/a.md"), "work:store/runs/a.md")
+        self.assertFalse(external.exists())
+        with mock.patch.dict(os.environ, ORCHESTRAIL_LOG_ROOT=str(self.directory / "work/store")):
+            self.assertIsNone(self.source().resolve("work:store/runs/a.md"))
+
+    def test_read_tells_found_missing_and_unavailable_apart(self) -> None:
+        self.write("root:empty.md", b"")
+        self.write("root:binary", b"\xff\0\r\n")
+        os.mkfifo(self.directory / "root/pipe")
+        self.link("root:docs/alias.md", GUIDE)
+        self.link("root:docs/loop.md", "root:docs/loop.md")
+        for path, expected in {
+                GUIDE: ("found", FILES[GUIDE]), "root:empty.md": ("found", b""),
+                "root:binary": ("found", b"\xff\0\r\n"), "root:absent.md": ("missing", None),
+                "root:absent/a.md": ("missing", None), "root:docs": ("unavailable", None),
+                "root:pipe": ("unavailable", None),
+                "root:docs/loop.md": ("unavailable", None),
+                "root:../outside/notes.md": ("unavailable", None),
+                # Only a resolved path is read, so a link here means that the file moved.
+                "root:docs/alias.md": ("unavailable", None),
+                "other:a.md": ("unavailable", None)}.items():
+            with self.subTest(path):
+                self.assertEqual(self.source().read(path), expected)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads every file")
+    def test_unreadable_file_is_unavailable(self) -> None:
+        self.file(GUIDE).chmod(0)
+
+        self.assertEqual(self.source().read(GUIDE), ("unavailable", None))
+
+    def test_link_that_replaces_a_part_of_the_path_is_never_followed(self) -> None:
+        self.write("outside:guide.md", FILES[SECRET])
+        docs, guide = self.directory / "root/docs", self.file(GUIDE)
+
+        def replace_directory() -> None:
+            docs.rename(self.directory / "root/old")
+            docs.symlink_to(self.directory / "outside")
+
+        def replace_file() -> None:
+            guide.unlink()
+            guide.symlink_to(self.directory / "outside/guide.md")
+
+        # The directory is last, because its link stays.
+        for name, change in (("file", replace_file), ("directory", replace_directory)):
+            with self.subTest(name):
+                with self.at_opening(GUIDE, change):
+                    self.assertEqual(self.source().read(GUIDE), ("unavailable", None))
+                guide.unlink()
+                self.write(GUIDE, FILES[GUIDE])
+
+    def test_file_that_changes_while_it_is_read_is_unavailable(self) -> None:
+        guide, spare = self.file(GUIDE), self.directory / "spare.md"
+
+        def exchange() -> None:
+            spare.write_bytes(FILES[GUIDE])
+            os.replace(spare, guide)
+
+        def hide() -> None:
+            guide.rename(spare)
+            guide.symlink_to(spare)
+
+        def move(directory: bool) -> None:
+            """Put a link or an equal directory at the place of the parent directory."""
+            old = self.directory / "root/old"
+            guide.parent.rename(old)
+            if directory:
+                guide.parent.mkdir()
+                guide.write_bytes(FILES[GUIDE])
+            else:
+                guide.parent.symlink_to(old)
+
+        def after_the_first_look(change: Callable[[], Any]) -> Callable[[int], os.stat_result]:
+            """Return a replacement of `os.fstat` that changes the open file directly after it."""
+            look, opened = os.fstat, guide.stat().st_ino
+            waiting = [change]
+
+            def looked(descriptor: int) -> os.stat_result:
+                info = look(descriptor)
+                if info.st_ino == opened and waiting:
+                    waiting.pop()()
+                return info
+
+            return looked
+
+        for name, change in (("longer", lambda: guide.write_bytes(FILES[GUIDE] + b"\n")),
+                             ("equal length", lambda: guide.write_bytes(FILES[GUIDE].swapcase())),
+                             ("other file with equal bytes", exchange), ("link", hide),
+                             ("removed", guide.unlink), ("other directory", lambda: move(True)),
+                             ("link to its directory", lambda: move(False))):
+            with self.subTest(name):
+                shutil.rmtree(self.directory / "root/old", ignore_errors=True)
+                guide.unlink(missing_ok=True)
+                guide.write_bytes(FILES[GUIDE])
+                os.utime(guide, ns=(0, 0))  # A coarse clock could hide a fast change
+                self.assertEqual(self.source().read(GUIDE), ("found", FILES[GUIDE]))
+                with mock.patch.object(os, "fstat", after_the_first_look(change)):
+                    self.assertEqual(self.source().read(GUIDE), ("unavailable", None))
+                self.assertFalse(guide.exists() and guide.stat().st_mtime_ns == 0
+                                 and guide.resolve() == guide, msg="the change never happened")
+
+    def test_answers_come_from_present_bytes(self) -> None:
+        source = self.source()
+        reference = {"path": GRANT, "digest": sha256(grant())}
+        self.assertEqual((source.read(GUIDE)[1], source.grant(reference)),
+                         (FILES[GUIDE], grant()))
+
+        self.write(GUIDE, b"# New\n")
+        self.write(GRANT, b"{}")
+
+        self.assertEqual((source.read(GUIDE)[1], source.grant(reference)), (b"# New\n", b"{}"))
+
+    def test_unreadable_grant_is_null(self) -> None:
+        self.link("task:grants/escape.json", "outside:notes.md")
+        self.link("task:grants/alias.json", GRANT)
+        for path, expected in {
+                GRANT: grant(), "task:grants/alias.json": grant(), "task:grants": None,
+                "task:grants/absent.json": None, "task:grants/escape.json": None,
+                "task:../outside/notes.md": None}.items():
+            with self.subTest(path):
+                self.assertEqual(self.source().grant({"path": path, "digest": "0" * 64}), expected)
+
+    def test_sections_are_exact_byte_ranges_outside_code_fences(self) -> None:
+        for name, content, heading, expected in (
+                ("fence", BEFORE + SECTION + AFTER, "## Evidence", [SECTION]),
+                ("nested", BEFORE + SECTION + AFTER, "## Evidence → ### Détails",
+                 [SECTION[SECTION.index(b"###"):]]),
+                ("last without a line end", b"# A\n\n## B\n\nend", "## B", [b"## B\n\nend"]),
+                ("last with empty lines", b"# A\n## B\n\n\n", "## B", [b"## B\n\n\n"]),
+                ("tilde fence", b"~~~\n# A\n```\n# A\n~~~\n# A\none\n", "# A", [b"# A\none\n"]),
+                ("open fence", b"# A\n```\n# B\n", "# B", []),
+                ("indented fence", "# É\r\n   ```\r\n# B\r\n   ```\r\n# B\r\n".encode(), "# B",
+                 [b"# B\r\n"]),
+                ("front matter", b"---\n# A\n---\n# A\n", "# A", [b"# A\n"]),
+                ("repeated", b"# A\n## B\none\n# C\n## B\ntwo\n", "## B",
+                 [b"## B\none\n", b"## B\ntwo\n"]),
+                ("other level", b"# A\n", "## A", []), ("no heading", b"", "# A", [])):
+            with self.subTest(name):
+                ranges = self.source().sections(content, heading)
+
+                self.assertEqual([content[start:end] for start, end in ranges], expected)
+                self.assertEqual(ranges, sorted(ranges))
+
+    def test_revision_is_an_observation_whatever_happens(self) -> None:
+        def unknown_revision(source: Any) -> None:
+            answer = source.source_revision()
+            self.assertEqual((answer.keys(), answer["value"]), ({"value", "reason"}, None))
+            self.assertRegex(answer["reason"], r"\A\S+\Z")
+
+        unknown_revision(self.source())
+        revision = self.commit()
+        self.assertEqual(self.source().source_revision(), known(revision))
+        unknown_revision(self.source("root"))
+        unknown_revision(engine.LiveSource(self.directory / "root/docs", None, None))
+        for error in (OSError, RuntimeError, ValueError):
+            with mock.patch.object(engine, "source_revision", side_effect=error("private")):
+                unknown_revision(self.source())
+
+
+# Behavior that existed before the targeted query
+
+class PinnedMeterTests(CommandCase):
+    """The operations that existed before keep their standard output and exit codes."""
+
+    # Exit code and SHA-256 of the standard output
+    COVERAGE = {
+        "before": (0, "4a862d5bc0bc519a8a73d2eb8883dba8a9a505a408ed7c25b162b90c0eaca8c4"),
+        "before with a gap": (1, "787d91f9af377f5cd257fbebff0e508de907e43a5a9aa81a03d5768cd491ca33"),
+        "after": (0, "a8ac33ba9cbd3f8eee14d32f682fd0e201959e84a894265c8355923d649f2fe2"),
+        "after with a gap": (1, "8d5fc9d1a2c227dd353c380af86cc94eb253190de91d9fd7399bd9b17fcd1449"),
+        "comparison": (0, "d2497bfe644b6ae5a3fa349c20ed01e14ca00f549e64669e0c37509988001a30"),
+    }
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.suite = load_module(ROOT / "scripts/check-obligation-coverage.py")
+
+    def setUp(self) -> None:
+        super().setUp()
+        for path, content in self.suite.LIVE_FILES.items():
+            self.write(path, content)
+        self.write("work:page.md", b"# Page\n\n## Use\r\n\r\nR\xc3\xa9sum\xc3\xa9.\r\n## End")
+
+    def cover(self, record: Any, phase: str, meter: Any = None) -> tuple[int, bytes, str]:
+        path = self.write("outside:input.json", record if isinstance(record, bytes)
+                          else encode(record))
+        return self.run_meter("coverage", "--input", str(path), "--phase", phase, *self.bases(),
+                              meter=meter)
+
+    def inputs(self) -> dict[str, tuple[Json, str]]:
+        suite = self.suite
+        complete = suite.live_input(suite.complete_input())
+        proven = suite.live_input(suite.proven_input())
+        arms = {name: json.loads(self.cover({**proven, "record_id": name}, "after")[1])
+                for name in ("control", "candidate")}
+        comparison = {"schema_version": 1, "kind": "coverage_comparison",
+                      "baseline": suite.review(*suite.WORK), "arms": arms,
+                      "treatment_differences": [], "resources": {"control": {}, "candidate": {}}}
+        return {"before": (complete, "before"),
+                "before with a gap": ({**complete, "receipts": []}, "before"),
+                "after": (proven, "after"),
+                "after with a gap": ({**proven, "evidence": []}, "after"),
+                "comparison": (comparison, "after")}
+
+    def assert_pinned(self, meter: Any) -> None:
+        for name, (record, phase) in self.inputs().items():
+            with self.subTest(name):
+                code, printed, errors = self.cover(record, phase, meter)
+
+                self.assertEqual((code, sha256(printed), errors), (*self.COVERAGE[name], ""),
+                                 msg=printed.decode())
+        content = self.file("work:page.md").read_bytes()
+        digests = {"file": sha256(content),
+                   "# Page → ## Use": sha256(content[content.index(b"## Use"):-len(b"## End")])}
+        for scope, digest in digests.items():
+            chosen = [] if scope == "file" else ["--section", scope]
+            line = f"EVIDENCE work:page.md | {scope} | sha256:{digest} | format:text@1"
+            with self.subTest("evidence", scope=scope):
+                self.assertEqual(
+                    self.run_meter("evidence", "make", "--path", "work:page.md", *chosen,
+                                   *self.bases("root"), meter=meter), (0, f"{line}\n".encode(), ""))
+                self.assertEqual(self.run_meter("evidence", "verify", line, *self.bases("root"),
+                                                meter=meter), (0, b"", ""))
+        for name, arguments, outcome in (
+                ("changed", ["verify", line.replace(digest, "0" * 64)],
+                 (1, "hash-mismatch: Evidence bytes no longer match the reference.\n")),
+                ("missing file", ["make", "--path", "work:absent.md"],
+                 (1, "file-missing: Evidence file or base does not exist.\n")),
+                ("missing section", ["make", "--path", "work:page.md", "--section", "# Use"],
+                 (1, "section-missing: Evidence scope must resolve to exactly one section.\n")),
+                ("other base", ["make", "--path", "root:page.md"],
+                 (2, "invalid-reference: Provide a work: or task: relative path and its explicit "
+                     "base.\n")),
+                ("outside", ["make", "--path", "work:../page.md"],
+                 (2, "invalid-reference: Provide a work: or task: relative path and its explicit "
+                     "base.\n"))):
+            with self.subTest("evidence", name=name):
+                code, printed, errors = self.run_meter("evidence", *arguments,
+                                                       *self.bases("root"), meter=meter)
+                self.assertEqual((code, printed, errors), (outcome[0], b"", outcome[1]))
+        absent = str(self.directory / "absent.json")
+        for name, record, phase in (("empty", b"", "before"), ("a list", b"[]", "after"),
+                                    ("a comparison before", self.inputs()["comparison"][0],
+                                     "before")):
+            with self.subTest("invalid input", name=name):
+                code, printed, errors = self.cover(record, phase, meter)
+                self.assertEqual((code, printed), (2, b""))
+                self.assertTrue(errors.startswith("invalid-input: "), msg=errors)
+        self.assertEqual(self.run_meter("coverage", "--input", absent, "--phase", "after",
+                                        meter=meter)[:2], (2, b""))
+
+    def copied(self, *names: str) -> Any:
+        """Return a meter with only the named modules beside it."""
+        scripts = self.directory / "scripts"
+        scripts.mkdir()
+        for name in (ENGINE.name, *names):
+            shutil.copy(ROOT / "scripts" / name, scripts)
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+        return load_module(scripts / ENGINE.name)
+
+    def test_operations_keep_their_output_and_exit_codes(self) -> None:
+        self.assert_pinned(engine)
+
+    def test_operations_beside_no_query_module_keep_them_too(self) -> None:
+        self.assert_pinned(self.copied("obligation_coverage.py", "usage_telemetry_contract.py"))
+
+    def test_coverage_beside_no_transform_stays_unavailable(self) -> None:
+        record, phase = self.inputs()["before"]
+
+        self.assertEqual(self.cover(record, phase, self.copied()),
+                         (3, b"", "transform-unavailable: FileNotFoundError\n"))
 
 
 if __name__ == "__main__":

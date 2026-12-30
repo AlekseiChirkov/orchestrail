@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
+import contextlib
 import copy
 import functools
 import hashlib
 import importlib.util
+import io
 import itertools
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 from types import ModuleType
 from typing import Any
 import unittest
@@ -18,6 +23,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "scripts/context_reads.py"
+HELPER = ROOT / "scripts/context-pack.py"
 Json = dict[str, Any]
 Change = Callable[[Json], Any]
 
@@ -36,6 +42,7 @@ def load_module(path: Path) -> ModuleType | None:
 
 
 diagnosis: Any = load_module(MODULE)
+packets: Any = load_module(HELPER)
 
 GUIDE = "root:docs/guide.md"
 MARKER = "the-author-considers-it-correct"
@@ -1127,6 +1134,136 @@ class InputTests(ReadsCase):
                     diagnosis.assess_reads(changed(whole, change))
 
                 self.assertNotIn(MARKER, str(caught.exception))
+
+
+# The command of the packet helper with real files
+
+class CommandTests(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self) -> None:
+        if not hasattr(packets, "MODULE_COMMANDS"):
+            self.fail("the packet helper has no table MODULE_COMMANDS and no command reads")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("ORCHESTRAIL_CONTEXT_PACKETS", None)
+        # Without this control a command that refuses everything would pass the refusal tests.
+        self.assertEqual(self.command(encode(record(*matching(2))))[0], 0)
+
+    def run_helper(self, *arguments: str, helper: Any = None) -> tuple[int, bytes, str]:
+        output, errors = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = (helper or packets).main(list(arguments))
+        output.flush()
+        return code, output.buffer.getvalue(), errors.getvalue()
+
+    def command(self, content: bytes, helper: Any = None) -> tuple[int, bytes, str]:
+        """Run the command on the exact bytes of an input file and require that none changed."""
+        path = self.directory / "input.json"
+        path.write_bytes(content)
+        before = self.snapshot()
+        outcome = self.run_helper("reads", "--input", str(path), helper=helper)
+        self.assertEqual(self.snapshot(), before)
+        return outcome
+
+    def snapshot(self) -> dict[str, tuple[bytes, int]]:
+        return {str(path): (path.read_bytes(), path.stat().st_mtime_ns)
+                for path in self.directory.rglob("*") if path.is_file()}
+
+    def assert_refused(self, outcome: tuple[int, bytes, str], code: int, error: str) -> None:
+        empty = dict.fromkeys(("verdict", "action", "kind", "path", "digest", "parts", "sources",
+                               "source_bytes", "bytes", "line", "ordering"))
+        self.assertEqual((outcome[0], json.loads(outcome[1])), (code, {
+            **empty, "schema_version": 1, "command": "reads", "status": "error", "error": error,
+            "reasons": [{"reason": error, "label": None}]}), msg=outcome[2])
+        self.assertRegex(outcome[2], rf"\Acontext-pack: {error}: [^\n]+\n\Z")
+        self.assertNotIn(MARKER, outcome[2])
+
+    def test_three_optional_reads_and_a_continuation_give_two_candidates(self) -> None:
+        value = record(*matching(3), read("read-4", 4, necessity=known("resume")))
+
+        code, printed, errors = self.command(encode(value))
+
+        result = json.loads(printed)
+        self.assertEqual((code, errors), (0, ""))
+        self.assertEqual(names(result["pairs"]), [("read-1", "read-2"), ("read-1", "read-3")])
+        self.assertEqual(reasons(result["excluded"]), {"read-4": "resume"})
+        self.assertEqual(result["replay"]["candidate"], ["read-1", "read-4"])
+        self.assertEqual(result["for_review"]["excess_bytes"], known(80))
+
+    def test_printed_record_equals_the_direct_call(self) -> None:
+        for name, value in {
+                "pairs": record(*matching(3)), "nothing": record(),
+                "unknown": record(*matching(2), read("read-3", 3, necessity=unknown())),
+                "conflict": record(*matching(2), read("read-2", 2, end=51)),
+                "Unicode": record(*(read(f"read-{number}", number, purpose="Résumé → 🧾")
+                                    for number in (1, 2)))}.items():
+            with self.subTest(name):
+                self.assertEqual(self.command(encode(value)), (
+                    0, encode(diagnosis.assess_reads(value)) + b"\n", ""))
+
+    def test_malformed_record_is_refused_without_its_values(self) -> None:
+        whole = record(*matching(2))
+        for name, value in {
+                "no record": [MARKER], "additional field": {**whole, MARKER: 1},
+                "other version": {**whole, "schema_version": MARKER},
+                "path": changed(whole, lambda value: value["reads"][0].update(path=MARKER)),
+                "necessity": changed(whole, lambda value: value["reads"][0].update(
+                    necessity=known(MARKER))),
+                "receipt": changed(whole, lambda value: value["receipts"][0].update(phase=MARKER)),
+                "duration": changed(whole, lambda value: value["measurements"].update(
+                    duration_ms=known(MARKER)))}.items():
+            with self.subTest(name):
+                self.assert_refused(self.command(encode(value)), 2, "invalid-input")
+
+    def test_unusable_document_is_refused_without_its_content(self) -> None:
+        valid = encode(record(*matching(2)))
+        for name, content in {
+                "empty": b"", "no JSON": MARKER.encode(), "not UTF-8": b"\xff" + valid,
+                "repeated key": valid[:-1] + f',"{MARKER}":1,"{MARKER}":2}}'.encode(),
+                "not a number": valid.replace(b'"revision":3', b'"revision":NaN'),
+                "very long number": valid.replace(b'"revision":3', b'"revision":' + b"1" * 5000),
+                "no Unicode text": valid.replace(b'"sample-task"', b'"\\ud800"', 1),
+                "nested value": valid.replace(b'"revision":3', b'"revision":' + b"[" * 100_000
+                                              + b"]" * 100_000),
+                "too large": valid.ljust(16 * 1024 * 1024 + 1)}.items():
+            with self.subTest(name):
+                self.assertNotEqual(content, valid)
+                self.assert_refused(self.command(content), 2, "invalid-input")
+        self.assert_refused(self.run_helper("reads", "--input", str(self.directory / MARKER)), 2,
+                            "invalid-input")
+
+    def test_wrong_option_is_refused_without_its_value(self) -> None:
+        path = str(self.directory / "input.json")
+        for arguments in ((), ("--input", path, "--root", MARKER), ("--input", path, MARKER)):
+            with self.subTest(arguments):
+                self.assert_refused(self.run_helper("reads", *arguments), 2, "usage")
+
+    def test_missing_module_is_unavailable(self) -> None:
+        scripts = self.directory / "scripts"
+        scripts.mkdir()
+        for name in (HELPER.name, "obligation_coverage.py", "usage_telemetry_contract.py"):
+            shutil.copy(ROOT / "scripts" / name, scripts)
+        with mock.patch.dict(sys.modules):
+            helper = load_module(scripts / HELPER.name)
+
+            self.assert_refused(self.command(encode(record()), helper), 3, "module-unavailable")
+            (scripts / MODULE.name).write_text(
+                f"def assess_reads(_):\n    raise KeyError('{MARKER}')\n")
+            self.assert_refused(self.command(encode(record()), helper), 3, "internal-error")
+
+    def test_switch_disables_the_command_before_it_reads_anything(self) -> None:
+        absent = str(self.directory / "absent.json")
+        for value in ("off", "yes"):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS=value):
+                    self.assert_refused(self.run_helper("reads", "--input", absent), 4, "disabled")
+        with mock.patch.dict(os.environ, ORCHESTRAIL_CONTEXT_PACKETS="on"):
+            self.assertEqual(self.command(encode(record()))[0], 0)
 
 
 if __name__ == "__main__":
