@@ -1,0 +1,19 @@
+scripts/check-retro-sweep.py
+  s_e5cd0fca69756b::t_6fb231dcd13108 1-657
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "090b2ad0415053069e20a17aacec69cbee59c21e",
+  "prompts": {},
+  "sessions": {
+    "s_e5cd0fca69756b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c2a4-9730-7251-8b5a-ee55a34b00dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
