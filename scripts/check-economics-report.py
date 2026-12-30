@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 import unittest
 from unittest import mock
 
@@ -1280,6 +1280,22 @@ class EvidenceTest(ViewCase):
             self.assertEqual(view(value)["diagnostics"]["evidence_flags"],
                              ["follow_up_incomplete"])
 
+    def test_late_coverage_record_also_ends_the_work(self) -> None:
+        for cutoff, flags in (("2030-01-08T23:59:59Z", []),
+                              ("2030-01-08T23:59:59.0001Z", ["follow_up_incomplete"])):
+            with self.subTest(cutoff):
+                request = make_request()
+                row = row_of(request, SHADOW)
+                record = coverage_record(row, cutoff=cutoff)
+                for item in request["coverage"]["records"]:
+                    if item["assignment_id"] == row["assignment_id"]:
+                        item["record"] = record
+                for item in request["ledger_input"]["decisions"]:
+                    if (item["result_id"], item["kind"]) == (row["result_id"], "procedural"):
+                        item["evidence_digest"] = record["record_digest"]
+
+                self.assertEqual(view(request)["diagnostics"]["evidence_flags"], flags)
+
     def test_work_without_a_known_time_has_no_follow_up(self) -> None:
         request = drop_result(make_request(), row_of(make_request(), SHADOW))
         name = f"x-{row_of(request, SHADOW)['assignment_id']}"
@@ -1637,6 +1653,105 @@ class UnknownHarmTest(ViewCase):
                     self.assertEqual(report["diagnostics"]["evidence_flags"], ["harm_unknown"])
 
 
+def unit_plan(unit: str, tasks: str) -> Json:
+    """Build a series of teams or projects whose arms have the same tasks, other ones or both."""
+    blocks = [plans.team_block(number) for number in range(1, 7)]
+    for number, block in enumerate(blocks, 1):
+        block["unit"] = unit
+        if tasks == "other" or (tasks == "mixed" and number % 2):
+            for item in block["units"]:
+                item["tasks"] = [plans.make_task(f"task-{number}-{item['arm']}-{index}")
+                                 for index in range(1 + number % 3)]
+    return plans.set_blocks(make_plan(), blocks)
+
+
+class UnitTest(ViewCase):
+    """In blocks of teams or projects each arm has own units, with the same tasks or other ones."""
+
+    PAIRS = {"same": 6, "mixed": 3, "other": 0}
+
+    def series(self) -> Iterator[tuple[str, Json, Json]]:
+        prices = {CONTROL: "10", SHADOW: "10", CANDIDATE: "3"}
+        for unit in ("team", "project"):
+            for tasks in self.PAIRS:
+                request = confirmed(make_request(unit_plan(unit, tasks),
+                                                 lambda row: prices[row["arm_id"]]))
+                yield f"{unit} {tasks}", request, view(request)
+
+    def test_series_of_every_unit_has_a_valid_report(self) -> None:
+        for name, request, report in self.series():
+            with self.subTest(name):
+                pairs = report["safeguards"]["obligations"]["pairs"]
+                missing = [] if pairs else ["comparison_missing"]
+
+                self.assertEqual(len(pairs), self.PAIRS[name.split()[1]])
+                self.assertEqual({(pair["control_id"], pair["candidate_id"]) for pair in pairs}, {
+                    (one["assignment_id"], other["assignment_id"])
+                    for one, other in pairs_of(planned_rows(request), CONTROL, CANDIDATE)})
+                self.assertGate(report, "obligations", *missing)
+                self.assertEqual(report["diagnostics"]["evidence_flags"], [])
+                self.assertEqual([gate for gate, value in report["facts"]["gates"].items()
+                                  if not value["passed"]], ["obligations"] if missing else [])
+                self.assertEqual(report["outcome"], "inconclusive" if missing else "local_only")
+                self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_pair_that_the_plan_gives_cannot_be_left_out_or_added(self) -> None:
+        place = ("safeguards", "obligations", "pairs")
+        for name, _, report in self.series():
+            pairs, entries = report["safeguards"]["obligations"]["pairs"], report["ledger"]["rows"]
+            single = [next(row["assignment_id"] for row in entries if row["arm_id"] == arm)
+                      for arm in (CONTROL, CANDIDATE)]
+            stranger = {"control_id": single[0], "candidate_id": single[1], "state": "equal",
+                        "reasons": []}
+            for value in (pairs[1:] if pairs else [stranger], [*pairs, stranger], pairs[::-1]):
+                if value == pairs:
+                    continue
+                with self.subTest(name, pairs=len(value)):
+                    with self.assertRaisesRegex(ValueError, "^a pair is missing or unknown$"):
+                        golden.validate_savings_view(changed(report, *place, value=value))
+
+    def test_report_binds_every_assignment_to_its_task(self) -> None:
+        for name, request, report in self.series():
+            with self.subTest(name):
+                fields = ("assignment_id", "task_id", "input_digest", "repetition")
+                self.assertEqual(report["populations"]["tasks"], sorted(
+                    ({field: row[field] for field in fields} for row in planned_rows(request)),
+                    key=lambda row: row["assignment_id"]))
+                for field, value in (("task_id", "task-other"), ("input_digest", sha("other")),
+                                     ("repetition", 2)):
+                    with self.assertRaisesRegex(ValueError, "^an assignment has another task$"):
+                        golden.validate_savings_view(
+                            changed(report, "populations", "tasks", 0, field, value=value))
+
+
+# Every kind of record in a request, by its place. The first group can name an assignment.
+NAMING_KINDS = {
+    "ledger_input.assignments", "ledger_input.expenses", "ledger_input.measures",
+    "ledger_input.decisions", "ledger_input.nonstarts", "outcomes.rows", "outcomes.deliveries",
+    "outcomes.events", "outcomes.critical_failures", "exposure", "coverage.records",
+    "coverage.comparisons"}
+OTHER_KINDS = {
+    "schema_version", "kind", "plan", "register_digest", "calibration", "history", "replications",
+    "channel", "audit", "realized", "recomputation", "repeats",
+    *(f"ledger_input.{name}" for name in ("schema_version", "kind", "series_id", "cutoff", "basis",
+                                          "unit"))}
+
+
+def kinds_of(request: Json) -> Json:
+    """Return every kind of record of a request with its value."""
+    parts = ("ledger_input", "outcomes", "coverage")
+    return {**{name: value for name, value in request.items() if name not in parts},
+            **{f"{part}.{name}": value for part in parts for name, value in request[part].items()}}
+
+
+def texts_of(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        return set().union(*map(texts_of, value.values()))
+    if isinstance(value, list):
+        return set().union(*map(texts_of, value))
+    return {value} if isinstance(value, str) else set()
+
+
 class NonstartTest(ViewCase):
     """A verified nonstart costs nothing, so no other record may show its work."""
 
@@ -1701,6 +1816,116 @@ class NonstartTest(ViewCase):
         for value in (delivered, harmed, failed):
             self.assertEqual(self.flags(value), ["outcome_differs"])
 
+    def test_every_kind_of_record_is_classified(self) -> None:
+        # A new kind of record fails here until somebody decides whether it shows work.
+        module = importlib.import_module("economics_view")
+        self.assertEqual(set(module._WORK_SIGNS) | set(module._NO_WORK), NAMING_KINDS)
+        self.assertFalse(set(module._WORK_SIGNS) & set(module._NO_WORK))
+        self.assertTrue(all(module._NO_WORK.values()))
+        plan = make_plan()
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        name = row_of(request, SHADOW)["assignment_id"]
+        request["ledger_input"]["nonstarts"] = [
+            {"assignment_id": name, "evidence_digest": sha("nonstart"), "observed_at": EARLY}]
+        request["ledger_input"]["measures"] = [self.measure(name, known("5"))]
+        request["outcomes"]["critical_failures"] = [{"event_id": "event-1", "assignment_id": name}]
+        request["replications"] = [replication()]
+        request = confirmed(request)
+        view(request)
+        rows = planned_rows(request)
+        used = {row[field] for row in rows for field in ("assignment_id", "result_id")}
+
+        kinds = kinds_of(request)
+
+        self.assertEqual(set(kinds), NAMING_KINDS | OTHER_KINDS)
+        self.assertEqual([kind for kind, value in kinds.items() if value in ([], {}, None)], [])
+        self.assertEqual({kind for kind, value in kinds.items() if texts_of(value) & used},
+                         NAMING_KINDS)
+
+    def measure(self, name: str, quantity: Json) -> Json:
+        return {"measure_id": f"m-{name}", "assignment_id": name, "measure": "tokens",
+                "unit": "token", "quantity": quantity, "source_digest": sha("measure"),
+                "observed_at": EARLY}
+
+    def with_records(self, *records: tuple[str, Json]) -> Json:
+        """Add records to the nonstart, each to the list of its kind."""
+        request, _ = self.request()
+        for kind, record in records:
+            part, _, name = kind.partition(".")
+            request[part][name].append(record)
+        return request
+
+    def test_record_of_every_kind_that_shows_work_contradicts_a_nonstart(self) -> None:
+        request, idle = self.request()
+        row = row_of(request, CANDIDATE, 4)
+        shown = {
+            "ledger_input.expenses": [expense(f"x-{idle}", "6", idle)],
+            "ledger_input.measures": [self.measure(idle, known("5"))],
+            "ledger_input.decisions": [
+                {**decision_row(row, "technical", sha("test")), "state": state}
+                for state in ("accepted", "reopened")],
+            "outcomes.deliveries": [{"assignment_id": idle, "delivered_revision": value}
+                                    for value in (known(covers.DELIVERED), unknown("lost"))],
+            "outcomes.critical_failures": [{"event_id": "event-1", "assignment_id": idle}],
+            "coverage.records": [
+                {"assignment_id": idle, "record": coverage_record(row, variant)}
+                for variant in ("complete", "waived", "gaps", "no revision", "before")]}
+        # The two other kinds have a row for every assignment. Other tests change these rows.
+        signs = importlib.import_module("economics_view")._WORK_SIGNS
+        self.assertEqual({*shown, "outcomes.rows", "outcomes.events"}, set(signs))
+        for kind, records in shown.items():
+            for number, record in enumerate(records):
+                with self.subTest(kind, number=number):
+                    report = view(self.with_records((kind, record)))
+
+                    self.assertIn("outcome_differs", report["diagnostics"]["evidence_flags"])
+                    self.assertNotIn(report["outcome"], SUPPORTED)
+
+    def test_record_that_shows_no_work_leaves_a_nonstart(self) -> None:
+        request, idle = self.request()
+        row = row_of(request, CANDIDATE, 4)
+        before = coverage_record(row, "before", delivered_revision=unknown("not_delivered"))
+        self.assertEqual(before["check"], "before")
+        for name, record in {
+                "rejected": ("ledger_input.decisions", {
+                    **decision_row(row, "technical", sha("test")), "state": "rejected"}),
+                "check before the work": ("coverage.records",
+                                          {"assignment_id": idle, "record": before})}.items():
+            with self.subTest(name):
+                self.assertEqual(self.flags(self.with_records(record)), [])
+        self.outcome(request, idle)["seeded_defects"] = known(3)
+        self.assertEqual(self.flags(request), [])
+
+    def test_coverage_record_of_a_nonstart_never_leaves_support(self) -> None:
+        prices = {CONTROL: "10", SHADOW: "10", CANDIDATE: "6"}
+        request = make_request(make_plan(blocks=12), lambda row: prices[row["arm_id"]])
+        idle, other = (row_of(request, arm, 4) for arm in (CANDIDATE, CONTROL))
+        request, name = drop_result(request, idle, other), idle["assignment_id"]
+        value = request["ledger_input"]
+        value["expenses"] = [item for item in value["expenses"]
+                             if item["expense_id"] != f"x-{name}"]
+        value["nonstarts"] = [{"assignment_id": name, "evidence_digest": sha("nonstart"),
+                               "observed_at": EARLY}]
+        self.outcome(request, name).update(
+            {field: known(0) for field in ("elapsed_ms", "required_approvals", "detected_defects",
+                                           "seeded_defects")}, started=known(False))
+        # The recorded sums know no nonstart, so the first report gives the confirmed values.
+        first = view(request)
+        interval, threshold = first["estimate"]["interval"], first["planning"]["threshold"]
+        record = {"schema_version": 1, "kind": "economics_recomputation", "analyst": "analyst-1",
+                  "prices": first["estimate"]["prices"], "savings": first["estimate"]["savings"],
+                  **{field: known(interval["value"][field]) for field in ("lower", "upper")},
+                  **{field: threshold[field] for field in ("noise", "h", "net")}}
+
+        def outcome(request: Json) -> str:
+            return cast(str, view({**request, "recomputation": known(
+                {**record, "input_digest": input_digest(request)})})["outcome"])
+
+        self.assertEqual(outcome(request), "local_only")
+        request["coverage"]["records"].append(
+            {"assignment_id": name, "record": coverage_record(idle)})
+        self.assertEqual(outcome(request), "inconclusive")
+
     def test_costs_without_a_start_are_a_contradiction(self) -> None:
         request, idle = self.request()
         request["ledger_input"]["nonstarts"] = []
@@ -1728,11 +1953,14 @@ class StatementTest(ViewCase):
     """The records of a request without an own signature are verified by group."""
 
     def contents(self, request: Json) -> Json:
-        outcomes = request["outcomes"]
-        return {"outcomes": outcomes["rows"], "deliveries": outcomes["deliveries"],
+        """Return the content of every group with its rows in canonical order."""
+        outcomes, audit = request["outcomes"], request["audit"]
+        rows = {"outcomes": outcomes["rows"], "deliveries": outcomes["deliveries"],
                 "events": outcomes["events"], "critical_failures": outcomes["critical_failures"],
                 "exposure": request["exposure"], "controls": request["plan"]["controls"],
-                "comparisons": request["coverage"]["comparisons"], "audit": request["audit"]}
+                "comparisons": request["coverage"]["comparisons"]}
+        return {**{group: sorted_rows(items) for group, items in rows.items()},
+                "audit": {**audit, "levels": sorted_rows(audit["levels"])}}
 
     def statement(self, request: Json, group: str) -> Json:
         return {"schema_version": 1, "kind": "economics_statement",
@@ -1752,6 +1980,32 @@ class StatementTest(ViewCase):
         self.assertEqual(len([item for item in asked
                               if item.get("kind") == "economics_statement"]), 8)
         self.assertEqual(asked.count(request["plan"]["authority"]), 1)
+
+    def test_authority_is_asked_once_also_beside_repeats(self) -> None:
+        plan = make_plan()
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        request["repeats"].append(repeat_request(plan, "block-2", cause="internal"))
+        asked: list[Json] = []
+
+        view(request, lambda record: asked.append(record) or True)
+
+        self.assertEqual(asked.count(plan["authority"]), 1)
+        self.assertEqual([asked.count(item) for item in request["repeats"]], [1, 1])
+
+    def test_order_of_the_records_changes_no_statement(self) -> None:
+        def statements(request: Json) -> list[Json]:
+            asked: list[Json] = []
+            view(request, lambda record: asked.append(record) or True)
+            return [item for item in asked if item.get("kind") == "economics_statement"]
+
+        request, _ = winning()
+        turned = copy.deepcopy(request)
+        for rows in (*turned["outcomes"].values(), turned["exposure"], turned["plan"]["controls"],
+                     turned["coverage"]["comparisons"], turned["audit"]["levels"]):
+            rows.reverse()
+        self.assertEqual(input_digest(turned), input_digest(request))
+
+        self.assertEqual(statements(turned), statements(request))
 
     def test_refused_group_withholds_support_and_keeps_its_values(self) -> None:
         request, expected = winning()
@@ -2679,13 +2933,12 @@ OPEN_FIELDS = (
     "facts.replications.*.authority_digest", "facts.subject.authority_digest", "feedback.basis",
     "feedback.level_costs.*.level", "feedback.level_costs[]", "feedback.unit", "input_digest",
     "ledger.rows.*.decisions.procedural.evidence.*", "ledger.rows.*.decisions.technical.evidence.*",
-    "ledger.rows.*.result_id", "plan_digest", "planning.calibration.gaps.*.value",
+    "plan_digest", "planning.calibration.gaps.*.value",
     "planning.precision.safeguards.*.minimum_units",
     "planning.precision.safeguards.*.safeguard_id", "planning.precision.safeguards[]",
     "planning.sensitivity.cases.*.interval.value.upper", "planning.sizing.selection.budget",
     "planning.sizing.selection.sizes.*.cost", "planning.sizing.selection.target_power",
-    "planning.sizing.simulated.effect", "populations.blocks.*.task_ids.*",
-    "populations.blocks.*.task_ids[]", "realized.effect_ids.*", "realized.effect_ids[]",
+    "planning.sizing.simulated.effect", "realized.effect_ids.*", "realized.effect_ids[]",
     "realized.expense_ids.*", "realized.expense_ids[]", "register_digest", "revision",
     "safeguards.comparison.max_mean_delay_ms.value")
 
@@ -3042,6 +3295,10 @@ class FinishedReportTest(ViewCase):
                 ("denominators", "blocks", 0, "rows", 0, "accepted"): 0},
             "the costs of an arm differ": {
                 ("denominators", "blocks", 0, "rows", 0, "cost", "value"): "1"},
+            "the tasks differ": {
+                ("populations", "tasks"): report["populations"]["tasks"][::-1]},
+            "the blocks have other tasks": {
+                ("populations", "blocks", 0, "task_ids"): ["task-other"]},
             "a pair has other arms": {("safeguards", "obligations", "pairs", 0): {
                 **pair, "control_id": pair["candidate_id"], "candidate_id": pair["control_id"]}},
             "a pair contradicts the accepted results": {
