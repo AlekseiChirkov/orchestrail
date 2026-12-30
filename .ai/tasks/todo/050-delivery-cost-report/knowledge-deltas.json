@@ -56,6 +56,18 @@
       "operation": "upsert-entry",
       "path": ".ai/memory/architecture.md",
       "source_step": "atomic-execution-finalize"
+    },
+    {
+      "after": "| `workflows/retro.md` (`--delivery`) | Optional route for one closed delivery. `scripts/retro_delivery_report.py check` verifies the arguments, binding, authority, evidence and store first. The retrospective loader, still the only reader of run logs, then takes the saved answer through `SELECTION`, selects only the exact project and run pairs and adds `delivery_runs`. `publish` verifies everything again and saves the report. Filters with a delivery are rejected. A run that cannot be read, copied or checked stops the route and publishes nothing. The private extract also holds the loader's own copies, is removed on exit and is refused inside a store or repository. Without `SELECTION` the loader output is unchanged. `docs/USAGE-TELEMETRY.md` holds the operating guide. |",
+      "anchor": {
+        "key": "`workflows/retro.md` (`--delivery`)",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "050-delivery-cost-report-retrospective",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
     }
   ],
   "schema_version": 1

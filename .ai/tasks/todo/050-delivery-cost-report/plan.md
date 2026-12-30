@@ -7,7 +7,7 @@
 | T-03 | Coverage and valuation report | build population sets → expose evidence flags → separate valuation bases and waits → assemble the report | T-02 | reviewed | @session-default |
 | T-04 | Assignment and phase signals | add typed assignment and signal records → enforce consent and capacity → derive gaps → project spend | T-03 | reviewed | @session-default |
 | T-05 | Guarded selection and publication | reject filters first → verify binding and signed authority → select exact runs → publish linked revisions | T-04 | reviewed | @session-default |
-| T-06 | Retrospective integration | pin ordinary loader output → add the delivery route and exact selection → document operation → verify both modes end to end | T-05 | not-started | @session-default |
+| T-06 | Retrospective integration | pin ordinary loader output → add the delivery route and exact selection → document operation → verify both modes end to end | T-05 | reviewed | @session-default |
 
 ## Execution Strategy
 
