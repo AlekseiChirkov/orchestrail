@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "after": "051-role-obligation-coverage | phase: discovery | status: complete | note: plan ready, 5 subtasks",
+      "after": "051-role-obligation-coverage | phase: validation | status: complete | note: all 14 criteria met, waits for integration into main",
       "anchor": {
         "key": "051-role-obligation-coverage",
         "section": "## Active Tasks"
@@ -13,7 +13,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| 0072 | Obligation coverage as a separate read-only transform | Provisional | 2026-12-30 | [0072-task-051-obligation-coverage-module.md](0072-task-051-obligation-coverage-module.md) |",
+      "after": "| 0072 | Obligation coverage as a separate read-only transform | Accepted | 2026-12-30 | [0072-task-051-obligation-coverage-module.md](0072-task-051-obligation-coverage-module.md) |",
       "anchor": "end",
       "before": null,
       "id": "051-role-obligation-coverage-adr",

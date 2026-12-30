@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 051-role-obligation-coverage
+completed_at: 2026-12-30
+---
 # Role and phase obligation coverage
 
 ## Source
@@ -67,7 +72,7 @@ Link receipts to distinct transfer IDs rather than counting obligation rows. One
 
 Extend the existing measure-context.py obligations interface with a local coverage operation. Inputs are the frozen declarations, task requirements and separately prepared receipts and review list. Return covered, missing, conflicting and stale IDs with source references. Missing required sources stop the dependent action. Legacy clients retain full loading.
 
-Proposed measure-context.py coverage --input FILE --phase before|after returns JSON. Before action require current receipts for each applicable ID. After action also require a passing check or authorized carried evidence for each ID derived independently. Exit 0 only for complete coverage, 1 for gaps with the affected IDs and 2 for invalid input. The existing obligations operation remains unchanged. A role receipt cannot discharge another role’s independent reading.
+Proposed measure-context.py coverage --input FILE --phase before|after returns JSON. Before action require current receipts for each applicable ID. After action also require a passing check or authorized carried evidence for each ID derived independently. Exit 0 only for complete coverage, 1 for gaps with the affected IDs and 2 for invalid input. Exit 3 if no decision is possible, for example because the transform or a source reader is unavailable. With `--phase after` a `coverage_comparison` input compares two finished records against the sealed baseline. The existing obligations operation remains unchanged. A role receipt cannot discharge another role’s independent reading.
 
 ### Continuous improvement boundary
 
@@ -157,6 +162,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Extend the checks around `scripts/measure-context.py:2075–2106` with a changed command option and a changed consumer contract. Check direct fallback against `rules/contract-context.md:8–22`. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-30 — Reconciled 14 criteria with the contract check of task 051-role-obligation-coverage. All are met. One implemented-beyond delta: exit code 3 and the input kind that compares two arms, added under Contracts & Interfaces. Source: Solution Design of the task and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 
