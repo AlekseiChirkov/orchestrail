@@ -4941,7 +4941,8 @@ class PublicationTests(CommandCase):
     def test_older_revision_can_be_retried_after_a_correction(self) -> None:
         answer, _ = self.published_document()
         self.published_document(self.correction(
-            answer["report_sha256"], quality("one", 1), quality("two", 1, "rejected")))
+            answer["report_sha256"], quality("one", 1), quality("two", 1),
+            quality("two", 2, "rejected")))
         outcome = self.publish()
         self.assertEqual((outcome.code, outcome.answer()), (0, {**answer, "status": "existing"}))
 
@@ -4990,7 +4991,7 @@ class PublicationTests(CommandCase):
         answer, document = self.published_document()
         path = self.reports / answer["report_file"]
         data = path.read_bytes()
-        decisions = (quality("one", 1), quality("two", 1, "rejected"))
+        decisions = (quality("one", 1), quality("two", 1), quality("two", 2, "rejected"))
         request = self.correction(answer["report_sha256"], *decisions)
         with self.subTest("changed"):
             self.write_private(path, data + b"\n")
@@ -5667,6 +5668,488 @@ class GuardPinTests(CommandCase):
                 runpy.run_path(str(REPORT_MODULE), run_name="__main__")
         self.assertEqual(stopped.exception.code, 130)
         self.assertTrue(stopped.exception.__suppress_context__)
+
+
+class IndependenceTests(CommandCase):
+    """An acceptance or a proof counts only when the signed names rule out its author."""
+
+    def report_for(self, value: Json, names: dict[str | None, list[str]]) -> Json:
+        """Publish with the workers that each result, or None for the delivery, is given."""
+        self.reports = Path(tempfile.mkdtemp(dir=self.base))
+        self.published = set()
+        request = self.prepare(value, attest=lambda record, item: {
+            **item, "workers": names.get(record.get("result_id"), [])})
+        runs = [item["run_id"] for item in value["observed_attempts"]]
+        return self.published_document(request, self.dataset(*runs))[1]["report"]
+
+    def assert_unresolved(self, report: Json, *results: str) -> None:
+        self.assert_gap(report, "decision_unresolved", *results)
+        self.assertTrue(set(results).isdisjoint(report["populations"]["accepted"]["ids"]))
+        self.assertIsNone(report["prices"][0]["price"])
+
+    def test_result_without_a_named_worker_is_not_accepted(self) -> None:
+        self.assert_unresolved(self.report_for(guarded_envelope(), {}), "one", "two")
+
+    def test_worker_of_the_delivery_cannot_accept_a_result_without_named_workers(self) -> None:
+        value = guarded_envelope(quality("one", 1, reviewer="alice"), amounts={"one": "10"})
+        self.assert_unresolved(self.report_for(value, {None: ["alice"]}), "one")
+
+    def test_names_of_another_result_do_not_prove_independence(self) -> None:
+        value = guarded_envelope(quality("one", 1), quality("two", 1, reviewer="alice"))
+        self.assert_unresolved(self.report_for(value, {None: ["alice"], "one": ["bob"]}), "two")
+
+    def test_worker_of_the_delivery_must_be_placed_at_another_result(self) -> None:
+        value = guarded_envelope(quality("one", 1), quality("two", 1, reviewer="alice"))
+        names = {None: ["alice"], "one": ["bob"], "two": ["carol"]}
+        # Nobody signed where alice worked, so no result rules her out.
+        self.assert_unresolved(self.report_for(value, names), "two")
+        self.assert_complete(self.report_for(value, {**names, "one": ["alice", "bob"]}))
+
+    def test_unproven_withdrawal_or_rejection_never_restores_an_acceptance(self) -> None:
+        for names in ({}, {None: ["alice"]}, {None: ["alice"], "one": ["bob"]},
+                      {None: ["alice"], "one": ["bob"], "two": ["carol"]}):
+            for decision in ("rejected", "reopened", "revoked", "defect", "disputed"):
+                with self.subTest(names=names, decision=decision):
+                    self.reports = Path(tempfile.mkdtemp(dir=self.base))
+                    value = guarded_envelope(quality("one", 1), quality("two", 1),
+                                             quality("two", 2, decision, reviewer="alice"))
+                    request = self.prepare(value, attest=lambda record, item: {
+                        **item, "workers": names.get(record.get("result_id"), [])})
+                    self.assert_refused(self.publish(request), "evidence_rejected")
+
+    def test_claim_proves_nothing_while_nobody_is_named(self) -> None:
+        for names in ({}, {"one": ["bob"]}):
+            with self.subTest(names=names):
+                report = self.report_for(guarded_envelope(), names)
+                self.assert_flag(report["coverage"]["delivery"], "usage", "unknown",
+                                 "usage_unproven")
+        report = self.report_for(guarded_envelope(), {"one": ["bob"], "two": ["bob"]})
+        self.assert_complete(report)
+
+    def test_worker_of_another_result_cannot_prove_that_nobody_worked(self) -> None:
+        for authority, proven in (("bob", False), ("auditor-a", True)):
+            with self.subTest(authority=authority):
+                value = guarded_envelope()
+                add_idle_assignment(value)
+                value["coverage_evidence"].append(
+                    coverage_claim("no_work", "idle", authority=authority))
+                report = self.report_for(value, {"one": ["bob"], "two": ["bob"]})
+                self.assertEqual(report["populations"]["nonstart"]["ids"],
+                                 ["idle"] if proven else [])
+
+
+    def test_author_of_a_claim_is_compared_with_every_named_worker(self) -> None:
+        cases = {"named for one result": ({"one": ["bob"], "two": ["alice"]}, "alice", False),
+                 "named for the delivery": (
+                     {None: ["alice"], "one": ["bob"], "two": ["bob"]}, "alice", False),
+                 "names of the delivery are enough": ({None: ["bob"], "one": ["bob"]},
+                                                      "auditor-a", True)}
+        for name, (names, authority, proven) in cases.items():
+            with self.subTest(name):
+                value = guarded_envelope()
+                value["coverage_evidence"][1]["authority"] = authority
+                flag = self.report_for(value, names)["coverage"]["delivery"]["flags"]["usage"]
+                self.assertEqual("usage_unproven" not in flag["reasons"], proven)
+
+    def test_result_without_observed_work_needs_names_to_be_accepted(self) -> None:
+        names = {"one": ["bob"], "two": ["bob"]}
+        value = guarded_envelope()
+        add_idle_assignment(value)
+        value["quality_revisions"][-1]["decision"] = "accepted"
+        self.assert_unresolved(self.report_for(value, names), "idle")
+        value["quality_revisions"][-1].update(decision="rejected", reviewer="alice")
+        self.report_for(value, names)
+        for others in ({**names, None: ["alice"]}, {**names, "two": ["alice"]}):
+            with self.subTest(names=others):
+                request = self.prepare(value, attest=lambda record, item: {
+                    **item, "workers": others.get(record.get("result_id"), [])})
+                self.reports, self.published = Path(tempfile.mkdtemp(dir=self.base)), set()
+                self.assert_refused(self.publish(request), "evidence_rejected")
+
+
+class PublishedHistoryTests(CommandCase):
+    """A correction keeps what its predecessor published."""
+
+    def value(self, *revisions: Json, approval: bool = False, **changes: Any) -> Json:
+        value = {**guarded_envelope(*revisions, amounts={"one": "10"}), **changes}
+        if approval:
+            value["assignments"][0]["required_obligation_ids"].append("approval")
+        return value
+
+    def correct(self, before: Json, after: Json) -> Outcome:
+        """Publish one report and try to correct it with other evidence."""
+        self.reports = Path(tempfile.mkdtemp(dir=self.base))
+        self.published = set()
+        runs = [item["run_id"] for item in before["observed_attempts"]]
+        answer, _ = self.published_document(self.prepare(before), self.dataset(*runs))
+        runs = [item["run_id"] for item in after["observed_attempts"]]
+        return self.publish(self.prepare(after, revision=2, predecessor=answer["report_sha256"]),
+                            self.dataset(*runs))
+
+    def assert_lost(self, before: Json, after: Json) -> None:
+        self.assert_refused(self.correct(before, after), "predecessor_rejected")
+
+    def assert_kept(self, before: Json, after: Json, price: str | None) -> None:
+        outcome = self.correct(before, after)
+        self.assertEqual((outcome.code, outcome.errors), (0, ""))
+        document = json.loads((self.reports / outcome.answer()["report_file"]).read_bytes())
+        self.assertEqual(document["report"]["prices"][0]["price"], price)
+
+    def test_withdrawal_with_a_shared_digest_cannot_be_omitted(self) -> None:
+        for decision in ("reopened", "revoked", "defect", "disputed", "rejected"):
+            with self.subTest(decision):
+                self.assert_lost(self.value(quality("one", 1), quality("one", 2, decision)),
+                                 self.value(quality("one", 1)))
+
+    def test_withdrawal_cannot_be_relabelled(self) -> None:
+        for decision in ("accepted", "rejected"):
+            with self.subTest(decision):
+                self.assert_lost(self.value(quality("one", 1), quality("one", 2, "reopened")),
+                                 self.value(quality("one", 1), quality("one", 2, decision)))
+
+    def test_acceptance_cannot_be_relabelled(self) -> None:
+        for changes in ({"decision": "rejected"}, {"decision": "reopened"},
+                        {"delivery_revision": "a" * 40}):
+            with self.subTest(changes=changes):
+                self.assert_lost(self.value(quality("one", 1)),
+                                 self.value({**quality("one", 1), **changes}))
+        for decision in ("rejected", "reopened"):
+            with self.subTest(followed_by=decision):
+                self.assert_kept(self.value(quality("one", 1)), self.value(
+                    quality("one", 1), quality("one", 2, decision)), None)
+
+    def test_withdrawal_of_another_obligation_cannot_be_omitted(self) -> None:
+        kept = (quality("one", 1), quality("one", 1, obligation="approval"))
+        self.assert_lost(
+            self.value(*kept, quality("one", 2, "revoked", obligation="approval"), approval=True),
+            self.value(*kept, approval=True))
+
+    def test_conflict_cannot_lose_one_of_its_sides(self) -> None:
+        sides = (quality("one", 1), quality("one", 1, "reopened"))
+        self.assert_lost(self.value(*sides), self.value(sides[0]))
+        self.assert_kept(self.value(*sides), self.value(*sides), None)
+
+    def test_withdrawal_cannot_be_moved_out_of_effect(self) -> None:
+        """The record stays, but its contract, order or time no longer counts."""
+        before = self.value(quality("one", 1), quality("one", 2, "reopened"))
+        late = "2026-01-02T00:00:01Z"
+        cases = {"contract": (quality("one", 1), quality("one", 2, "reopened", contract="other")),
+                 "order": (quality("one", 1, "reopened"), quality("one", 2)),
+                 "time": (quality("one", 1), quality("one", 2, "reopened", observed_at=late))}
+        for name, records in cases.items():
+            with self.subTest(name):
+                self.assert_lost(before, self.value(*records, observation_end=late))
+
+    def test_later_decision_settles_a_published_withdrawal(self) -> None:
+        end = "2026-01-05T00:00:00Z"
+        withdrawn = (quality("one", 1), quality("one", 2, "reopened"))
+        after = self.value(*withdrawn, quality("one", 3, observed_at="2026-01-04T00:00:00Z"),
+                           cutoff=end, observation_end=end)
+        for claim in after["coverage_evidence"]:
+            claim["observed_at"] = end
+        self.assert_kept(self.value(*withdrawn), after, "10")
+
+    def test_published_record_keeps_its_digest_kind_time_and_object(self) -> None:
+        later, end = "2026-01-02T00:00:01Z", "2026-01-05T00:00:00Z"
+        first = quality("one", 1)
+        withdrawn = quality("one", 2, "reopened")
+        rejected = quality("one", 2, "rejected")
+        other_side = {**quality("one", 1, "reopened"), "evidence_digest": "e" * 64}
+        cases = {
+            "digest": ((first, withdrawn), (first, {**withdrawn, "evidence_digest": "e" * 64})),
+            "kind": ((first, withdrawn), (first, {**withdrawn, "decision": "disputed"})),
+            "time": ((first, withdrawn), (first, {**withdrawn, "observed_at": later})),
+            "object": ((first, rejected), (first, {**rejected, "delivery_revision": "a" * 40})),
+            "object of a rejection": ((rejected,), ({**rejected, "delivery_revision": "a" * 40},)),
+            "object in a conflict": (
+                (first, quality("one", 1, "reopened")),
+                (quality("one", 1, revision="a" * 40), quality("one", 1, "reopened"))),
+            "order beside another contract": (
+                (first, withdrawn), ({**withdrawn, "contract": "other"},
+                                     quality("one", 2, observed_at=later))),
+            "acceptance in a conflict": ((first, quality("one", 1, "reopened")),
+                                         (quality("one", 1, "reopened"),)),
+            "digest in a conflict": ((first, other_side), (first, quality("one", 1, "revoked")))}
+        for name, (before, after) in cases.items():
+            with self.subTest(name):
+                self.assert_lost(self.value(*before),
+                                 self.value(*after, cutoff=end, observation_end=end))
+
+    def test_unchanged_decisions_are_kept_in_every_form(self) -> None:
+        first = quality("one", 1)
+        for name, record in {
+                "at the cutoff": quality("one", 2, "reopened", observed_at=CLOSED),
+                "of another object": quality("one", 2, "reopened", revision="a" * 40),
+                "rejection": quality("one", 2, "rejected")}.items():
+            with self.subTest(name):
+                value = self.value(first, record)
+                self.assert_kept(value, value, None)
+        with self.subTest("nothing decided yet"):
+            self.assert_kept(self.value(first, approval=True), self.value(
+                first, quality("one", 1, obligation="approval"), approval=True), "10")
+
+    def test_late_withdrawal_may_replace_a_published_rejection(self) -> None:
+        rejected = quality("one", 1, "rejected")
+        self.assert_kept(self.value(rejected), self.value(
+            rejected, quality("one", 2, "reopened")), None)
+
+    def test_settling_decision_must_be_newer_than_the_published_cutoff(self) -> None:
+        end = "2026-01-05T00:00:00Z"
+        withdrawn = (quality("one", 1), quality("one", 2, "reopened"))
+        settled = quality("one", 3, observed_at=CLOSED)
+        self.assert_lost(self.value(*withdrawn), self.value(
+            *withdrawn, settled, cutoff=end, observation_end=end))
+
+    def test_correction_of_one_generation_keeps_every_result_and_obligation(self) -> None:
+        before, after = guarded_envelope(), self.value(quality("one", 1))
+        self.assert_lost(before, after)
+        self.assert_kept(before, {**after, "generation": 2}, "10")
+        unresolved = self.value(quality("one", 1), approval=True)
+        self.assert_lost(unresolved, after)
+
+    def test_correction_without_any_decision_loses_the_published_ones(self) -> None:
+        after = self.value(quality("one", 1))
+        del after["quality_revisions"]
+        self.attestations = lambda value, change=None: CommandCase.attestations(
+            self, {"quality_revisions": [], **value}, change)
+        self.assert_lost(self.value(quality("one", 1)), after)
+
+    def test_correction_may_change_amounts(self) -> None:
+        after = self.value(quality("one", 1))
+        after["responses"][0]["costs"] = [cost("8")]
+        self.assert_kept(self.value(quality("one", 1)), after, "8")
+
+
+class ReportChainTests(CommandCase):
+    """A correction answers to every earlier revision, not only to the last one."""
+
+    def value(self, day: int, generation: int, *revisions: Json, names: str = "one two") -> Json:
+        """Describe the delivery as it was known at the end of one day."""
+        end = f"2026-01-{day + 1:02}T00:00:00Z"
+        value = {**guarded_envelope(*revisions, amounts={name: "10" for name in names.split()}),
+                 "cutoff": end, "observation_end": end, "generation": generation}
+        for claim in value["coverage_evidence"]:
+            claim["observed_at"] = end
+        return value
+
+    def extend(self, value: Json, revision: int, predecessor: str | None) -> Outcome:
+        runs = [item["run_id"] for item in value["observed_attempts"]]
+        return self.publish(self.prepare(value, revision=revision, predecessor=predecessor),
+                            self.dataset(*runs))
+
+    def publish_chain(self, *values: Json) -> list[str]:
+        """Publish linked revisions and return their digests."""
+        digests: list[str] = []
+        for revision, value in enumerate(values, 1):
+            outcome = self.extend(value, revision, digests[-1] if digests else None)
+            self.assertEqual((outcome.code, outcome.errors), (0, ""), f"revision {revision}")
+            digests.append(outcome.answer()["report_sha256"])
+        self.published = self.report_files()
+        return digests
+
+    def report_path(self, revision: int) -> Path:
+        return next(self.reports.glob(f"*.r{revision}.json"))
+
+    def forget(self, revision: int) -> None:
+        """Remove a saved revision, so that each case answers for itself."""
+        for path in self.reports.glob(f"*.r{revision}.*"):
+            path.unlink()
+
+    def withdrawn_chain(self) -> list[str]:
+        """Withdraw one result, then leave it out of the next generation."""
+        return self.publish_chain(
+            self.value(1, 1, quality("one", 1), quality("one", 2, "reopened"), quality("two", 1)),
+            self.value(2, 2, quality("two", 1), names="two"))
+
+    def test_withdrawal_survives_a_generation_without_its_result(self) -> None:
+        digests = self.withdrawn_chain()
+        two = quality("two", 1)
+        lost = self.value(3, 3, quality("one", 1), two)
+        self.assert_refused(self.extend(lost, 3, digests[-1]), "predecessor_rejected")
+        late = quality("one", 3, observed_at="2026-01-03T00:00:00Z")
+        kept = self.value(3, 3, quality("one", 1), quality("one", 2, "reopened"), late, two)
+        self.assertEqual(self.extend(kept, 3, digests[-1]).code, 0)
+
+    def test_older_report_must_exist_unchanged(self) -> None:
+        records = (quality("one", 1), quality("two", 1))
+        digests = self.publish_chain(*(self.value(day, 1, *records) for day in (1, 2, 3)))
+        path = self.report_path(1)
+        data = path.read_bytes()
+        latest = self.value(4, 1, *records)
+        for name, change in {"changed": lambda: self.write_private(path, data + b"\n"),
+                             "open mode": lambda: path.chmod(0o644),
+                             "missing": path.unlink}.items():
+            with self.subTest(name):
+                self.forget(4)
+                self.write_private(path, data)
+                change()
+                self.published = self.report_files()
+                self.assert_refused(self.extend(latest, 4, digests[-1]), "predecessor_rejected")
+        self.forget(4)
+        self.write_private(path, data)
+        self.assertEqual(self.extend(latest, 4, digests[-1]).code, 0)
+
+    def test_older_report_is_verified_like_the_direct_predecessor(self) -> None:
+        records = (quality("one", 1), quality("two", 1))
+        self.publish_chain(self.value(1, 1, *records), self.value(2, 2, *records))
+        paths = [self.report_path(revision) for revision in (1, 2)]
+        first, second = (json.loads(path.read_bytes()) for path in paths)
+        report, latest = first["report"], self.value(3, 3, *records)
+        for name, changes in {
+                "nothing": {}, "other task": {"report": {**report, "task_id": "task-b"}},
+                "later generation": {"report": {**report, "generation": 3}},
+                "later cutoff": {"report": {**report, "cutoff": "2026-01-03T00:00:01Z"}},
+                "other revision": {"revision": 2}, "other kind": {"kind": "delivery_report"},
+                "own predecessor": {"predecessor_sha256": "0" * 64},
+                "inconsistent report": {"report": {**report, "status": "provisional"}}}.items():
+            with self.subTest(name):
+                foreign = encoded({**first, **changes})
+                linked = encoded({**second, "predecessor_sha256": sha256(foreign)})
+                self.write_private(paths[0], foreign)
+                self.write_private(paths[1], linked)
+                self.forget(3)
+                outcome = self.extend(latest, 3, sha256(linked))
+                if name == "nothing":
+                    self.assertEqual(outcome.code, 0)
+                else:
+                    self.assert_refused(outcome, "predecessor_rejected")
+
+    def test_honest_chain_reads_every_ancestor_once(self) -> None:
+        def at(day: int) -> str:
+            return f"2026-01-{day:02}T12:00:00Z"
+
+        records = [quality("one", 1), quality("two", 1)]
+        values = [self.value(1, 1, *records)]
+        for day, record in enumerate((quality("two", 2, "reopened", observed_at=at(2)),
+                                      quality("two", 3, observed_at=at(3)),
+                                      quality("one", 2, "rejected", observed_at=at(4)),
+                                      quality("one", 3, observed_at=at(5))), 2):
+            records.append(record)
+            values.append(self.value(day, 1 + day // 2, *records))
+        digests = self.publish_chain(*values)
+        reports = [json.loads(self.report_path(revision).read_bytes())["report"]
+                   for revision in range(1, 6)]
+        self.assertEqual([item["populations"]["accepted"]["ids"] for item in reports],
+                         [["one", "two"], ["one"], ["one", "two"], ["two"], ["one", "two"]])
+        outcome, seen = FileAccess.watch(lambda: self.extend(
+            self.value(6, 4, *records), 6, digests[-1]))
+        self.assertEqual(outcome.code, 0)
+        names = [self.report_path(revision).name for revision in range(1, 6)]
+        self.assertEqual([seen.count(name) for name in names], [1] * 5)
+
+
+class LinkedStoreTests(CommandCase):
+    """A store is protected as an object, whichever names lead to it."""
+
+    def link_runs(self, store: Path) -> Path:
+        """Move the runs of a store and leave a link, which the logger accepts."""
+        place = self.base / "phys"
+        place.mkdir(mode=0o700)
+        (store / "runs").rename(place / "runs")
+        (store / "runs").symlink_to(place / "runs")
+        return place
+
+    def assert_unread(self, path: Path, **values: Any) -> None:
+        for option, reason in (("delivery", "binding_rejected"),
+                               ("authority", "authority_rejected")):
+            with self.subTest(option=option):
+                outcome, seen = FileAccess.watch(lambda: self.check(**{option: path, **values}))
+                self.assert_refused(outcome, reason)
+                self.assertNotIn(path.name, seen)
+        data = path.read_bytes()
+        request = self.prepare(
+            self.request.value, authority={"evidence_sha256": [sha256(data)]},
+            binding={"evidence": [{"path": str(path), "sha256": sha256(data)}]})
+        with self.subTest(option="evidence"):
+            outcome, seen = FileAccess.watch(lambda: self.check(request, **values))
+            self.assert_refused(outcome, "evidence_rejected")
+            self.assertNotIn(path.name, seen)
+
+    def test_run_behind_a_linked_runs_directory_is_never_opened(self) -> None:
+        place = self.link_runs(self.shared)
+        self.assert_unread(place / "runs" / f"{FOREIGN}.jsonl")
+
+    def test_runs_under_another_directory_name_are_protected(self) -> None:
+        place = self.link_runs(self.shared)
+        (place / "runs").rename(place / "archive")
+        (self.shared / "runs").unlink()
+        (self.shared / "runs").symlink_to(place / "archive")
+        nested = place / "archive" / "nested"
+        nested.mkdir(mode=0o700)
+        self.assert_unread(self.write_private(nested / "extract.json", b"{}"))
+
+    def test_every_file_inside_a_store_is_unread(self) -> None:
+        for path in (self.shared / "note.json", self.shared / "runs" / "nested" / "extract.json",
+                     self.corpus / "runs" / "nested" / "extract.json"):
+            with self.subTest(path=str(path.relative_to(self.base))):
+                path.parent.mkdir(mode=0o700, exist_ok=True)
+                self.assert_unread(self.write_private(path, b"{}"))
+
+    def test_run_of_a_requested_store_with_linked_runs_is_never_opened(self) -> None:
+        place = self.link_runs(self.corpus)
+        self.assert_unread(place / "runs" / f"{FIRST}.jsonl")
+
+    def test_isolated_scope_never_covers_the_linked_runs(self) -> None:
+        place = self.link_runs(self.shared)
+        outer = self.base / "outer"
+        (outer / "runs").mkdir(parents=True, mode=0o700)
+        for path in (place, outer):
+            if path == outer:
+                (self.shared / "runs").unlink()
+                (place / "runs").rename(outer / "deep")
+                (self.shared / "runs").symlink_to(outer / "deep")
+            with self.subTest(path=path.name):
+                request = self.prepare(self.request.value, store=("isolated", path))
+                self.assert_refused(self.check(request, store=path), "store_rejected")
+
+    def test_isolated_scope_never_contains_the_target_of_a_linked_root(self) -> None:
+        outer = self.base / "outer"
+        (outer / "runs").mkdir(parents=True, mode=0o700)
+        self.shared.rename(outer / "store")
+        self.shared.symlink_to(outer / "store")
+        request = self.prepare(self.request.value, store=("isolated", outer))
+        self.assert_refused(self.check(request, store=outer), "store_rejected")
+
+    def test_reports_are_never_saved_beside_or_among_linked_runs(self) -> None:
+        for store in (self.shared, self.corpus):
+            place = self.link_runs(store)
+            scope = ("full", self.corpus)
+            request = self.prepare(self.request.value, store=scope)
+            for path in (place / "reports", place / "runs" / "reports"):
+                path.mkdir(mode=0o700)
+                with self.subTest(store=store.name, path=str(path.relative_to(self.base))):
+                    self.assert_refused(self.publish(request, reports=path), "reports_rejected")
+                    self.assertEqual(os.listdir(path), [])
+                shutil.rmtree(path)
+            (store / "runs").unlink()
+            (place / "runs").rename(store / "runs")
+            place.rmdir()
+
+    def test_run_with_a_second_name_is_never_opened(self) -> None:
+        run = self.shared / "runs" / f"{FOREIGN}.jsonl"
+        with self.subTest("hard link"):
+            other = self.private / "second-name.json"
+            os.link(run, other)
+            self.assert_unread(other)
+            other.unlink()
+        with self.subTest("linked run"):
+            moved = self.private / run.name
+            run.rename(moved)
+            run.symlink_to(moved)
+            self.assert_unread(moved)
+
+    def test_isolated_corpus_may_not_hold_the_target_of_a_shared_run(self) -> None:
+        run = self.shared / "runs" / f"{FOREIGN}.jsonl"
+        run.rename(self.corpus / "runs" / run.name)
+        run.symlink_to(self.corpus / "runs" / run.name)
+        self.assert_refused(self.check(), "store_rejected")
+
+    def test_store_with_linked_runs_still_works_with_full_authority(self) -> None:
+        self.link_runs(self.shared)
+        self.request = self.prepare(self.request.value, store=("full", self.shared))
+        self.assert_selected(self.check(store=self.shared), "full", self.shared)
+        self.published_document(dataset=self.dataset(FIRST, SECOND, store=self.shared),
+                                store=self.shared)
 
 
 class SuiteRegistrationTests(unittest.TestCase):
