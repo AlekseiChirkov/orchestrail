@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "after": "054-finalization-event-recovery | phase: discovery | status: complete | note: plan ready, 5 subtasks",
+      "after": "054-finalization-event-recovery | phase: execution | status: complete | note: all 5 subtasks reviewed, validation follows",
       "anchor": {
         "key": "054-finalization-event-recovery",
         "section": "## Active Tasks"
