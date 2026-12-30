@@ -1,0 +1,23 @@
+.ai/tasks/todo/051-role-obligation-coverage/knowledge-deltas.json
+  s_63be9490b4856b::t_33606318955b41 25
+.ai/tasks/todo/051-role-obligation-coverage/plan.md
+  s_63be9490b4856b::t_5b591dae251609 10
+.ai/tasks/todo/051-role-obligation-coverage/state.md
+  s_63be9490b4856b::t_69f542d684bdbc 468,471-473,476-537,545,547,579,585,600-601,609-610,614,616-617,620,622,632,679-681,758-766
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a84fb4fa1256c70f67e731862882a84dd3330a0",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
