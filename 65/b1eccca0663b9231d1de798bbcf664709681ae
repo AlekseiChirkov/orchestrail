@@ -1,0 +1,39 @@
+.ai/adr/0074-task-054-recoverable-finalization-events.md
+  s_63be9490b4856b::t_3ba04a5da506a1 1-101
+.ai/tasks/todo/054-finalization-event-recovery/T-01-closure-verification/description.md
+  s_63be9490b4856b::t_8333cfef7236b5 1-56
+.ai/tasks/todo/054-finalization-event-recovery/T-02-event-registry/description.md
+  s_63be9490b4856b::t_e2f438bf1f72f6 1-54
+.ai/tasks/todo/054-finalization-event-recovery/T-03-assignment-sweep/description.md
+  s_63be9490b4856b::t_0053f1434f7a97 1-51
+.ai/tasks/todo/054-finalization-event-recovery/T-04-observer-reconciliation/description.md
+  s_63be9490b4856b::t_e2a0791b0426bb 1-74
+.ai/tasks/todo/054-finalization-event-recovery/T-05-optional-hints-and-guide/description.md
+  s_63be9490b4856b::t_04992a31c9e55f 1-51
+.ai/tasks/todo/054-finalization-event-recovery/knowledge-deltas.json
+  s_63be9490b4856b::t_ce04f809ae8b21 1-71
+.ai/tasks/todo/054-finalization-event-recovery/parallel-plan.json
+  s_63be9490b4856b::t_a46cd1dea953da 1-344
+.ai/tasks/todo/054-finalization-event-recovery/plan.md
+  s_63be9490b4856b::t_cf70b4e365190b 1-68
+.ai/tasks/todo/054-finalization-event-recovery/state-archive.md
+  s_63be9490b4856b::t_1696dea68db0fa 1-43
+.ai/tasks/todo/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_ee38964b7ac438 1-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65b1eccca0663b9231d1de798bbcf664709681ae",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
