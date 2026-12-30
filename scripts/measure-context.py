@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -2089,6 +2089,30 @@ def load_conditions(graph: InstructionGraph, origins: set[str]) -> dict[str, set
     return found
 
 
+def join_ways(ways: list[str]) -> str:
+    """Return the condition text of a source that is loaded when any of these ways holds."""
+    ways = sorted(ways)
+    return ways[0] if len(ways) == 1 else " or ".join(f"({way})" for way in ways)
+
+
+def split_ways(text: str) -> list[str]:
+    """Return the ways of a condition text. Refuse any text that join_ways does not write."""
+    ways = text[1:-1].split(") or (") if text.startswith("(") else [text]
+    try:
+        for way in ways:
+            condition_terms(way)
+    except LoadError as error:
+        raise ValueError(f"Unusable condition: {text}: {error}") from error
+    if join_ways(ways) != text:
+        raise ValueError(f"Unusable condition: {text}: Expected sorted ways such as (first) or (second).")
+    return ways
+
+
+def evaluate_ways(ways: list[str], features: Mapping[str, str]) -> bool | None:
+    results = {evaluate_condition(way, features) for way in ways}
+    return True if True in results else None if None in results else False
+
+
 class LiveReader:
     """Read the sources of a coverage check below their bases, each file once."""
 
@@ -2169,9 +2193,7 @@ class LiveReader:
             raise ValueError("Unknown workflow: " + workflow)
         if harness not in graph.sources.harnesses:
             raise ValueError("Unknown harness: " + harness)
-        for name, value in features.items():
-            if value not in graph.registry.get(name, set()):
-                raise ValueError(f"Unknown feature or value: {name}={value}")
+        self.refuse_unregistered(features.items())
         origins = {graph.sources.identity(path) for path in graph.always_origins(harness) | {relative}}
         found = load_conditions(graph, origins)
         rows = {path: self.load_row(path, found[path], features) for path in sorted(found)}
@@ -2187,13 +2209,21 @@ class LiveReader:
 
     @staticmethod
     def load_row(path: str, alternatives: set[frozenset[str]], features: Mapping[str, str]) -> dict:
-        terms = sorted(" and ".join(sorted(conditions)) for conditions in alternatives)
-        row = {"path": "root:" + path, "condition": None, "result": True}
-        if terms == [""]:
-            return row
-        results = {evaluate_condition(term, features) for term in terms}
-        return {**row, "condition": terms[0] if len(terms) == 1 else " or ".join(f"({term})" for term in terms),
-                "result": True if True in results else None if None in results else False}
+        ways = [" and ".join(sorted(conditions)) for conditions in alternatives]
+        if ways == [""]:
+            return {"path": "root:" + path, "condition": None, "result": True}
+        return {"path": "root:" + path, "condition": join_ways(ways), "result": evaluate_ways(ways, features)}
+
+    def refuse_unregistered(self, pairs: Iterable[tuple[str, str]]) -> None:
+        for name, value in pairs:
+            if value not in self.graph.registry.get(name, set()):
+                raise ValueError(f"Unknown feature or value: {name}={value}")
+
+    def evaluate(self, condition: str, features: Mapping[str, str]) -> bool | None:
+        """Evaluate the condition of a listed obligation, which may be the text of a load."""
+        ways = split_ways(condition)
+        self.refuse_unregistered((name, value) for way in ways for name, _, value in condition_terms(way))
+        return evaluate_ways(ways, features)
 
     def identities(self, path: str) -> list[object]:
         """Return what identifies a file and each directory above it, whatever its name is."""
@@ -2282,9 +2312,9 @@ def coverage_record(transform: ModuleType, record: dict, args: argparse.Namespac
                                    for row in reader.loads(scope["workflow"], scope["harness"], features)}
     reader.refuse_second_names(names)
     check = transform.check_before if args.phase == "before" else transform.check_after
-    result = check(record, reader, evaluate_condition)
+    result = check(record, reader, reader.evaluate)
     while reader.withdraw_changed():
-        result = check(record, reader, evaluate_condition)
+        result = check(record, reader, reader.evaluate)
     if result["decision"] == "complete":
         reader.refuse_second_names(names)
         reader.graph.sources.verify_stable()

@@ -29,7 +29,7 @@ refused.
 |---|---|
 | 0 | The decision is `complete`, or the two arms are `equal` |
 | 1 | The decision is `gaps`, or the arms are `denied` or `unknown`. A file that changed during the call is a gap with the reason `source_unavailable` |
-| 2 | Invalid input: malformed, too large or too deeply nested JSON, a repeated key, a missing input file, a missing or wrong base option, two names for one file, an unknown workflow, harness, feature or value, or a broken load declaration (see [Loads](#rules-for-callers)) |
+| 2 | Invalid input: malformed, too large or too deeply nested JSON, a repeated key, a missing input file, a missing or wrong base option, two names for one file, an unknown workflow, harness, feature or value (also in the condition of a listed obligation), a malformed condition, a loaded instruction file that is not UTF-8, or a broken load declaration (see [Loads](#rules-for-callers)) |
 | 3 | No decision was possible: the interpreter or the transform is unavailable, an instruction file cannot be opened or changed during the call although the result would be complete, or the operation refused its own result |
 
 With 2 and 3 there is no standard output. Never read 3 as a decision about coverage.
@@ -47,7 +47,7 @@ means the whole file. A heading may be a path such as `## Limits → ### Scope`.
 | `delivered_revision` | Observation of the revision that the evidence must be about |
 | `action` | Role, phase, boundary and purpose of the action. Research and protective actions name an authority document, and research also a remaining reservation |
 | `scopes` | For each role and phase: attempt, epoch, actor, workflow, harness, authorized paths, the pinned release and sources, and what is in effect and revoked now |
-| `features` | Observations of the features that load conditions use |
+| `features` | Observations of the features that load conditions use. A feature with a value must be registered. A feature without a value has no effect, whatever its name is |
 | `author`, `review` | The obligation lists of the author and of an independent reviewer. `review` may be null before an action |
 | `interfaces`, `changes` | Changed interfaces with all parties, and each change with its route |
 | `receipts`, `transfer_observation`, `transfers` | What each role read, and the observed deliveries |
@@ -127,7 +127,10 @@ such a load must use the ID `load:<path>` and repeat the condition text exactly:
 - Several ways are sorted and written as `(first) or (second)`.
 - A file that is also loaded without a condition has the condition null.
 
-Copy the text from `expected` or `excluded` instead of writing it by hand.
+Copy the text from `expected` or `excluded` instead of writing it by hand. The conditions
+of all listed obligations are read in this form: comparisons joined with `and`, or several
+ways in sorted order. Any other text is refused, and so is a feature or value that is not
+registered. A registered feature that the record does not observe makes a condition unknown.
 
 A declaration that names a missing or repeated section is broken, whatever its condition is.
 The message names the declaring file, the loaded file and the heading. A loaded file that is
@@ -140,8 +143,10 @@ all changed interfaces, so its authorized paths must contain them.
 **Interfaces.** Give each restriction an ID of its own. If a party lists a general ID such as
 `run-tests`, every change with an obligation of that ID must name the interface. If a party
 lists a load that no workflow of the record declares, it stays open with the reason
-`obligation_unlisted` until a list names it. The joined condition of a load that a party
-lists is for display. Do not use it as a condition of an obligation.
+`obligation_unlisted` until a list names it. If only a
+party lists a load for a role, its row joins the conditions of other workflows. This text is
+for display and can hold ways inside ways, which a list may not repeat. Do not copy it into
+a list. Copy the rows whose `origins` contain `derived`.
 
 **Changes.** From the review on, each surface of a change needs an obligation.
 
@@ -157,7 +162,8 @@ name the whole changed file and the dependencies that are followed from it. The 
 `expected` lists them as `depends_on`.
 
 **Comparisons.** Check both arms with the same sealed list as their `review`. This baseline
-must also list the derived loads, because each arm is compared with this list alone.
+must also list the derived loads, because each arm is compared with this list alone. Copy
+them from the rows of a first call whose `origins` contain `derived`, with their conditions.
 
 ## Limits
 
