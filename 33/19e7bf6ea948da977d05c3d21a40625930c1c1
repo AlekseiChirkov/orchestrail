@@ -1,0 +1,25 @@
+scripts/check-context-boundary.py
+  s_63be9490b4856b::t_8f92d86254b04a 5-6,11,14,16-18,20,29,49,107-112,1640,1689-2338
+scripts/check-context-query.py
+  s_63be9490b4856b::t_a6f0496b440842 7,9,12,15,17-18,20,587,1114-1994
+scripts/check-context-reads.py
+  s_63be9490b4856b::t_05487e4389f90f 6,11,14,16,18,26,45,1139-1268
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_09f478f896227b 221-223,869-870
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3319e7bf6ea948da977d05c3d21a40625930c1c1",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
