@@ -175,6 +175,22 @@ def check_request(state: str = "applied", **changes: Any) -> Json:
     return request("check", record(state, "check"), **{"receipt": receipt(), **changes})
 
 
+def nested(depth: int) -> list[Any]:
+    """Return empty lists inside each other, which JSON can hold but a deep copy cannot follow."""
+    value: list[Any] = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def parts(value: Any) -> set[int]:
+    """Return the identity of every object and list inside a JSON value."""
+    if not isinstance(value, (dict, list)):
+        return set()
+    inner = value.values() if isinstance(value, dict) else value
+    return {id(value)}.union(*map(parts, inner))
+
+
 class RecoveryCase(unittest.TestCase):
     def setUp(self) -> None:
         if recovery is None:
@@ -188,6 +204,16 @@ class RecoveryCase(unittest.TestCase):
         if code is not None:
             self.assertEqual(str(caught.exception), code)
         self.assertEqual(arguments, before)
+
+    def assert_refused_unread(self, call: Callable[..., Any], *arguments: Any) -> None:
+        """Expect a refusal of arguments that can neither be copied nor printed."""
+        try:
+            call(*arguments)
+        except ValueError:
+            return
+        except (RecursionError, TypeError) as error:
+            self.fail(f"{type(error).__name__} instead of a refusal")
+        self.fail("the argument was accepted")
 
     def assert_decision(self, asked: Json, decision: str, reason: str, next_action: str) -> Json:
         result = recovery.decide(asked)
@@ -324,11 +350,90 @@ class RecordShapeTests(RecoveryCase):
                 self.assert_refused(recovery.validate_record,
                                     record(state, evidence=evidence(), updated_at=SETTLED))
 
+    def test_prepared_record_with_an_observed_effect_is_refused(self) -> None:
+        self.assert_refused(recovery.validate_record,
+                            record("prepared", observed_effect=known(digest("observation"))))
+
+    def test_uncertain_record_with_an_observed_effect_is_refused(self) -> None:
+        self.assert_refused(recovery.validate_record,
+                            record("uncertain", observed_effect=known(digest("observation"))))
+
+    def test_unapplied_record_with_an_observed_effect_is_refused(self) -> None:
+        self.assert_refused(recovery.validate_record, record(
+            "verified-unapplied", observed_effect=known(digest("observation"))))
+
+    def test_unapplied_record_with_an_observed_effect_permits_no_submission(self) -> None:
+        saved = record("verified-unapplied", observed_effect=known(digest("observation")))
+
+        self.assert_refused(recovery.decide, request(saved=saved))
+
+    def test_applied_record_without_an_observed_effect_is_refused(self) -> None:
+        self.assert_refused(recovery.validate_record, record("applied", observed_effect=unknown()))
+
+    def test_applied_record_with_the_effect_of_other_evidence_is_refused(self) -> None:
+        other = known(digest("another observation"))
+
+        self.assert_refused(recovery.validate_record, record("applied", observed_effect=other))
+
     def test_provider_operation_without_its_external_reference_is_refused(self) -> None:
         unmapped = operation(external_reference=unknown())
 
         self.assert_refused(recovery.validate_record, record(operation=unmapped))
         self.assert_refused(recovery.decide, request(operation=unmapped))
+
+
+class UnreadableValueTests(RecoveryCase):
+    """A value that cannot be copied or printed is refused like any other invalid value."""
+
+    def test_nested_or_uncopyable_reason_is_not_prepared(self) -> None:
+        for name, reason in (("nested", nested(500)), ("generator", (part for part in ()))):
+            with self.subTest(name):
+                self.assert_refused_unread(recovery.prepare, preparation(reason=reason))
+
+    def test_nested_choice_is_refused_by_every_function(self) -> None:
+        deep = nested(100_000)
+        state = {**record(), "state": deep}
+        kind = record(operation=operation(type=deep))
+        calls: dict[str, tuple[Any, ...]] = {
+            "purpose": (recovery.decide, request(purpose=deep)),
+            "type in a request": (recovery.decide, request(operation=operation(type=deep))),
+            "state in a request": (recovery.decide, request(saved=state)),
+            "grant operation": (recovery.decide, request(grants={"submit": grant(operation=deep)})),
+            "runtime state": (recovery.decide, request(runtime={**measurement(), "state": deep})),
+            "receipt state": (recovery.decide,
+                              check_request(receipt={**receipt(), "state": deep})),
+            "validated state": (recovery.validate_record, state),
+            "validated type": (recovery.validate_record, kind),
+            "saved state": (recovery.transition, state, 1, "uncertain", None, NOW),
+            "next state": (recovery.transition, record(), 1, deep, None, NOW),
+            "mapped state": (recovery.map_reference, [state], REQUEST),
+            "mapped type": (recovery.map_reference, [kind], REQUEST),
+            "prepared type": (recovery.prepare, preparation(operation=operation(type=deep)))}
+        for name, (call, *arguments) in calls.items():
+            with self.subTest(name):
+                self.assert_refused_unread(call, *arguments)
+
+    def test_nested_value_in_any_field_or_argument_is_refused(self) -> None:
+        deep = nested(100_000)
+        for name in RECORD_FIELDS:
+            with self.subTest(record=name):
+                self.assert_refused_unread(recovery.validate_record, {**record(), name: deep})
+        for name in preparation():
+            with self.subTest(prepared=name):
+                self.assert_refused_unread(recovery.prepare, preparation(**{name: deep}))
+        for name in request():
+            with self.subTest(request=name):
+                self.assert_refused_unread(recovery.decide, {**request(), name: deep})
+        for name in identity():
+            with self.subTest(identity=name):
+                self.assert_refused_unread(recovery.operation_key, {**identity(), name: deep})
+        step = (record(), 1, "applied", evidence(), NOW)
+        for position in range(len(step)):
+            with self.subTest(argument=position):
+                arguments = (*step[:position], deep, *step[position + 1:])
+                self.assert_refused_unread(recovery.transition, *arguments)
+        self.assert_refused_unread(recovery.map_reference, deep, REQUEST)
+        self.assert_refused_unread(recovery.map_reference, [record()], deep)
 
 
 def unfit_evidence() -> dict[str, Json]:
@@ -462,6 +567,15 @@ class TransitionTests(RecoveryCase):
                 for name in RECORD_FIELDS - changing:
                     self.assertEqual(moved[name], saved[name], msg=name)
 
+    def test_result_shares_no_part_with_the_record_or_the_evidence(self) -> None:
+        for state in ("uncertain", "applied", "verified-unapplied"):
+            with self.subTest(state):
+                saved, proof = record(), self.proof(state)
+                moved = recovery.transition(saved, 1, state, proof, NOW)
+                self.assertFalse(parts(moved) & (parts(saved) | parts(proof)))
+                repeated = recovery.transition(moved, 1, state, proof, NOW)
+                self.assertFalse(parts(repeated) & (parts(moved) | parts(proof)))
+
     def test_only_an_applied_record_reports_an_observed_effect(self) -> None:
         proof = evidence()
         applied = recovery.transition(record(), 1, "applied", proof, NOW)
@@ -560,6 +674,11 @@ class ReferenceTests(RecoveryCase):
         worker = record(kind="worker", identity=identity(role="implementer"))
         for records in itertools.permutations((wanted, other, worker)):
             self.assertEqual(recovery.map_reference(list(records), REQUEST), wanted)
+
+    def test_mapped_record_shares_no_part_with_the_supplied_one(self) -> None:
+        saved = record("applied")
+
+        self.assertFalse(parts(recovery.map_reference([saved], REQUEST)) & parts(saved))
 
     def test_reference_without_a_record_is_missing(self) -> None:
         for records in ([], [record(kind="worker")]):
@@ -708,7 +827,8 @@ def reuse_obstacle(facts: Json) -> str | None:
 
 def expected_for_check(facts: Json) -> tuple[str, str, str]:
     """Read the recorded rows for a check from the top."""
-    if facts["state"] in OPEN and facts["receipt"] != "usable":
+    vanished = facts["launches"] > 0 and facts["state"] is None and facts["receipt"] == "missing"
+    if vanished or (facts["state"] in OPEN and facts["receipt"] != "usable"):
         return "stop", "launch_uncertain", "record_blocker"
     stopped = runtime_stop(facts) or permission_stop(facts)
     if stopped:
@@ -788,6 +908,30 @@ class CombinationTests(RecoveryCase):
                 "review_scope": "full" if full else "helper"} and result.keys() == RESULT_FIELDS
 
         self.assert_cases(self.effects() + check_cases(), complete)
+
+
+class VanishedLaunchTests(RecoveryCase):
+    """A launch is counted, but neither a record nor a receipt of it exists."""
+
+    def test_counted_launch_that_left_nothing_stops_the_check(self) -> None:
+        for launches, runtime in itertools.product((1, 2), RUNTIMES.values()):
+            with self.subTest(launches=launches, runtime=runtime and runtime["state"]):
+                asked = request("check", counters={"launches": launches}, runtime=runtime)
+                result = self.assert_decision(asked, "stop", "launch_uncertain", "record_blocker")
+                self.assertIsNone(result["operation_key"])
+
+    def test_check_without_a_counted_launch_or_with_a_trace_of_it_still_runs(self) -> None:
+        self.assert_decision(request("check"), "rerun", "receipt_missing", "run_check")
+        launched = {"launches": 1}
+        for held, reason in (("usable", "snapshot_unknown"), ("damaged", "receipt_damaged"),
+                             ("conflicting", "receipt_conflicting"), ("refused", "receipt_refused")):
+            with self.subTest(receipt=held):
+                asked = request("check", receipt=receipt(held), counters=launched)
+                self.assert_decision(asked, "rerun", reason, "run_check")
+        for state in ("applied", "verified-unapplied"):
+            with self.subTest(state=state):
+                asked = request("check", record(state, "check"), counters=launched)
+                self.assert_decision(asked, "rerun", "receipt_missing", "run_check")
 
 
 class EffectDecisionTests(RecoveryCase):
