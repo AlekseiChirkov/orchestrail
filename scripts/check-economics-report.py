@@ -20,6 +20,7 @@ import itertools
 import json
 from pathlib import Path
 import random
+import re
 import socket
 import subprocess
 import sys
@@ -61,6 +62,7 @@ coverage: Any = importlib.import_module("obligation_coverage")
 CUTOFF = "2030-01-10T00:00:00Z"
 AFTER = "2030-01-10T00:00:00.001Z"
 EARLY = "2030-01-05T00:00:00Z"
+DAY_MS = 86_400_000
 FOLLOW_UP = "2030-01-09T00:00:00Z"
 REVIEWER = plans.REVIEWER
 CONTROL, SHADOW, CANDIDATE = ARMS = ("arm-a", "arm-b", "arm-c")
@@ -161,6 +163,7 @@ def checked_record(variant: str) -> Json:
         "complete": {}, "waived": {"waivers": [covers.waiver()]},
         "gaps": {"evidence": [covers.evidence(item) for item in (covers.TESTED,
                                                                  covers.IMPLEMENTED)]},
+        "no revision": {"delivered_revision": unknown("not_recorded"), "evidence": []},
         "before": {}}[variant]
     value = covers.proven_input(review=BASELINE, **changes)
     check = coverage.check_before if variant == "before" else coverage.check_after
@@ -1032,6 +1035,31 @@ class RequestTest(ViewCase):
             with self.subTest(name):
                 self.assertRefused(make_request(plan), "^work_limit$")
 
+    def test_limits_of_the_planning_are_checked_before_the_verifier(self) -> None:
+        def unasked(record: Json) -> bool:
+            raise AssertionError("the verifier was asked")
+
+        huge = make_plan()
+        huge["statistics"]["sizes"][0]["allocation"] = {"simple": 10 ** 7}
+        for number, size in enumerate(huge["statistics"]["sizes"]):
+            size["allocation"] = {"simple": 10 ** 7 + number}
+        narrow = make_plan()
+        narrow["safeguards"][0]["margin"] = "0.00000001"
+        for name, plan in (("sizing", huge), ("safeguard", narrow)):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "work_limit"):
+                view(make_request(plan), unasked)
+        # A size above the budget is never simulated.
+        dear = make_plan()
+        dear["statistics"]["sizes"][-1].update(allocation={"simple": 10 ** 7},
+                                               contrast_cost="1000000000")
+        self.assertIn("budget_exceeded", view(make_request(dear))["planning"]["sizing"][
+            "selection"]["sizes"][-1]["reasons"])
+        pairs = calibration_table(ORDINARY * 30)
+        plan = make_plan(calibration=pairs)
+        plan["statistics"]["draws"] = 10_000
+        with self.assertRaisesRegex(ValueError, "work_limit"):
+            view(make_request(plan, calibration=pairs), unasked)
+
     def test_too_many_diagnostic_arms_are_refused_before_their_orders_are_listed(self) -> None:
         plan = make_plan("single_factor")
         extra = [{**copy.deepcopy(plan["arms"][-1]), "arm_id": f"arm-x{number}"}
@@ -1184,8 +1212,9 @@ class EvidenceTest(ViewCase):
         self.assertEqual(report["diagnostics"]["evidence_flags"], ["outcome_differs"])
 
     def test_follow_up_must_have_its_length_before_the_cutoff(self) -> None:
-        for end, complete in (("2030-01-01T00:00:01Z", True), ("2030-01-01T00:00:00.999Z", False),
-                              (CUTOFF, True), (AFTER, False)):
+        # The last record of the work was observed on the fifth day.
+        for end, complete in (("2030-01-05T00:00:01Z", True), ("2030-01-05T00:00:00.999Z", False),
+                              ("2030-01-01T00:00:01Z", False), (CUTOFF, True), (AFTER, False)):
             with self.subTest(end):
                 request, _ = winning()
                 for row in request["outcomes"]["rows"]:
@@ -1196,6 +1225,82 @@ class EvidenceTest(ViewCase):
                 self.assertIs(report["facts"]["evidence"]["complete"], complete)
                 self.assertEqual("follow_up_incomplete" in report["diagnostics"]["evidence_flags"],
                                  not complete)
+
+    def test_every_follow_up_length_and_every_end_of_work_counts(self) -> None:
+        request = make_request()
+        rows = {arm: row_of(request, arm)["result_id"] for arm in ARMS}
+        # The follow-up ends four days after the last record of the work.
+        for path in (("follow_up", "duration_ms"), ("safeguards", 0, "follow_up_ms"),
+                     ("safeguards", 1, "follow_up_ms")):
+            for length, complete in ((4 * DAY_MS, True), (4 * DAY_MS + 1, False)):
+                with self.subTest(path, length=length):
+                    report = view(make_request(changed(make_plan(), *path, value=length)))
+
+                    self.assertEqual(report["diagnostics"]["evidence_flags"],
+                                     [] if complete else ["follow_up_incomplete"])
+        for arm, result in rows.items():
+            for observed, complete in (("2030-01-08T23:59:59Z", True),
+                                       ("2030-01-08T23:59:59.0001Z", False)):
+                with self.subTest(arm, observed=observed):
+                    value = copy.deepcopy(request)
+                    for item in value["ledger_input"]["decisions"]:
+                        if item["result_id"] == result:
+                            item["observed_at"] = observed
+
+                    self.assertEqual(view(value)["diagnostics"]["evidence_flags"],
+                                     [] if complete else ["follow_up_incomplete"])
+
+    def test_follow_up_never_starts_before_the_frozen_plan(self) -> None:
+        request = make_request()
+        for name in ("expenses", "decisions"):
+            for item in request["ledger_input"][name]:
+                item["observed_at"] = "2029-12-01T00:00:00Z"
+        for end, flags in (("2030-01-01T00:00:01Z", []),
+                           ("2030-01-01T00:00:00.999Z", ["follow_up_incomplete"])):
+            with self.subTest(end):
+                for row in request["outcomes"]["rows"]:
+                    row["follow_up_end"] = known(end)
+
+                self.assertEqual(view(request)["diagnostics"]["evidence_flags"], flags)
+
+    def test_late_expense_or_measure_also_ends_the_work(self) -> None:
+        request = make_request()
+        name = row_of(request, SHADOW)["assignment_id"]
+        late = copy.deepcopy(request)
+        next(item for item in late["ledger_input"]["expenses"]
+             if item["expense_id"] == f"x-{name}")["observed_at"] = FOLLOW_UP
+        measured = copy.deepcopy(request)
+        measured["ledger_input"]["measures"] = [
+            {"measure_id": f"m-{row['assignment_id']}", "assignment_id": row["assignment_id"],
+             "measure": "wait_time", "unit": "ms", "quantity": known("5"),
+             "source_digest": sha("measure"),
+             "observed_at": FOLLOW_UP if row["assignment_id"] == name else EARLY}
+            for row in planned_rows(request)]
+        for value in (late, measured):
+            self.assertEqual(view(value)["diagnostics"]["evidence_flags"],
+                             ["follow_up_incomplete"])
+
+    def test_work_without_a_known_time_has_no_follow_up(self) -> None:
+        request = drop_result(make_request(), row_of(make_request(), SHADOW))
+        name = f"x-{row_of(request, SHADOW)['assignment_id']}"
+        request["ledger_input"]["expenses"] = [
+            item for item in request["ledger_input"]["expenses"] if item["expense_id"] != name]
+
+        self.assertEqual(view(request)["diagnostics"]["evidence_flags"],
+                         ["follow_up_incomplete", "ledger_incomplete"])
+
+    def test_unknown_outcomes_of_the_shadow_have_a_named_reason(self) -> None:
+        request, _ = winning()
+        for row in request["outcomes"]["rows"]:
+            if row["arm_id"] == SHADOW:
+                row.update({name: unknown("timeout") for name in row
+                            if name not in ("assignment_id", "arm_id", "cell_id", "block_id",
+                                            "follow_up_end")})
+
+        report = view(confirmed(request))
+
+        self.assertWithheld(report, "evidence_incomplete")
+        self.assertEqual(report["diagnostics"]["evidence_flags"], ["outcome_unknown"])
 
     def test_unverified_expense_has_no_cost_and_withholds_every_result(self) -> None:
         request = make_request()
@@ -1462,8 +1567,242 @@ class StatisticsTest(ViewCase):
 
                 report = view(confirmed_events(request))
 
-                self.assertWithheld(report, "precision_unproven")
+                self.assertWithheld(report, "evidence_incomplete", "precision_unproven")
                 self.assertGate(report, "precision", "event_unknown")
+
+
+class UnknownHarmTest(ViewCase):
+    """An unknown count of harm is neither harm nor its absence."""
+
+    def with_counts(self, request: Json, counts: Mapping[tuple[str, str], Json | None]) -> Json:
+        """Replace counts by safeguard and assignment. None removes the record."""
+        request = copy.deepcopy(request)
+        kept = []
+        for item in request["outcomes"]["events"]:
+            count = counts.get((item["safeguard_id"], item["assignment_id"]), item["events"])
+            kept += [] if count is None else [{**item, "events": count}]
+        request["outcomes"]["events"] = kept
+        return request
+
+    def assertUnknown(self, report: Json, safeguard: str, arm: str) -> None:
+        self.assertEqual((report["outcome"], report["export_allowed"]), ("inconclusive", False))
+        self.assertIn("evidence_incomplete", report["reasons"])
+        self.assertEqual(report["diagnostics"]["evidence_flags"], ["harm_unknown"])
+        self.assertEqual(report["diagnostics"]["unknown_harm"],
+                         [{"safeguard_id": safeguard, "arm_id": arm}])
+
+    def test_unknown_count_of_any_arm_withholds_support(self) -> None:
+        for claim in ("absolute", "comparative"):
+            plan = make_plan()
+            for safeguard in plan["safeguards"]:
+                safeguard["claim"] = claim
+            request = confirmed(make_request(plan))
+            self.assertEqual(view(request)["diagnostics"]["unknown_harm"], [])
+            for safeguard, arm, count in itertools.product(
+                    ("safeguard-1", "safeguard-2"), ARMS, (unknown("timeout"), None)):
+                with self.subTest(claim, safeguard=safeguard, arm=arm, count=count):
+                    name = row_of(request, arm)["assignment_id"]
+
+                    report = view(confirmed_events(
+                        self.with_counts(request, {(safeguard, name): count})))
+
+                    self.assertUnknown(report, safeguard, arm)
+
+    def test_block_with_one_known_and_one_unknown_count_is_unknown(self) -> None:
+        plan, table = mixed_plan()
+        request = make_request(plan, lambda row: 6 if row["arm_id"] == CANDIDATE else 10,
+                               calibration=table)
+        for arm in ARMS:
+            with self.subTest(arm):
+                name = row_of(request, arm)["assignment_id"]
+
+                report = view(self.with_counts(
+                    request, {("safeguard-1", name): unknown("timeout")}))
+
+                self.assertUnknown(report, "safeguard-1", arm)
+
+    def test_confirmed_harm_beside_an_unknown_count_is_a_failure(self) -> None:
+        plan, table = mixed_plan()
+        request = make_request(plan, calibration=table)
+        for arm in ARMS:
+            first, second = [row["assignment_id"] for row in planned_rows(request)
+                             if row["arm_id"] == arm and block_number(row) == 1]
+            for count in (unknown("timeout"), None):
+                with self.subTest(arm, count=count):
+                    report = view(self.with_counts(request, {
+                        ("safeguard-1", first): known(1), ("safeguard-1", second): count}))
+
+                    self.assertEqual(report["outcome"], "failure")
+                    self.assertEqual([row["arm_id"] for row in report["failed_arms"]], [arm])
+                    self.assertEqual(report["diagnostics"]["evidence_flags"], ["harm_unknown"])
+
+
+class NonstartTest(ViewCase):
+    """A verified nonstart costs nothing, so no other record may show its work."""
+
+    def request(self) -> tuple[Json, str]:
+        """Build a supported series in which one assignment of the candidate never started."""
+        prices = {CONTROL: "10", SHADOW: "10", CANDIDATE: "6"}
+        request = make_request(make_plan(blocks=12), lambda row: prices[row["arm_id"]])
+        idle, other = (row_of(request, arm, 4) for arm in (CANDIDATE, CONTROL))
+        request, name = drop_result(request, idle, other), idle["assignment_id"]
+        value = request["ledger_input"]
+        value["expenses"] = [item for item in value["expenses"]
+                             if item["expense_id"] != f"x-{name}"]
+        value["nonstarts"] = [{"assignment_id": name, "evidence_digest": sha("nonstart"),
+                               "observed_at": EARLY}]
+        self.outcome(request, name).update(
+            {field: known(0) for field in ("elapsed_ms", "required_approvals",
+                                           "detected_defects")}, started=known(False))
+        return request, name
+
+    def outcome(self, request: Json, name: str) -> Json:
+        return next(item for item in request["outcomes"]["rows"] if item["assignment_id"] == name)
+
+    def flags(self, request: Json) -> list[str]:
+        report = view(request)
+        self.assertEqual("evidence_incomplete" in report["reasons"],
+                         report["diagnostics"]["evidence_flags"] != [])
+        return report["diagnostics"]["evidence_flags"]
+
+    def test_consistent_nonstart_has_a_verified_zero_and_complete_evidence(self) -> None:
+        request, name = self.request()
+
+        report = view(request)
+
+        self.assertEqual(report["diagnostics"]["evidence_flags"], [])
+        self.assertEqual([row["cost_state"] for row in report["ledger"]["rows"]
+                          if row["assignment_id"] == name], ["verified_zero"])
+
+    def test_any_sign_of_work_contradicts_a_nonstart(self) -> None:
+        for name, change in {
+                "started": {"started": known(True)},
+                "time": {"started": unknown("lost"), "elapsed_ms": known(5)},
+                "rework": {"started": unknown("lost"), "rework": known(1)},
+                "regression": {"started": unknown("lost"), "confirmed_regressions": known(1)},
+                "detected defect": {"started": unknown("lost"), "detected_defects": known(1)},
+                "approval": {"required_approvals": known(1)},
+                "help": {"unscheduled_help": known(1)}}.items():
+            with self.subTest(name):
+                request, idle = self.request()
+                self.outcome(request, idle).update(change)
+
+                self.assertEqual(self.flags(request), ["outcome_differs"])
+
+    def test_delivery_harm_or_failure_contradicts_a_nonstart(self) -> None:
+        request, idle = self.request()
+        delivered, harmed, failed = (copy.deepcopy(request) for _ in range(3))
+        delivered["outcomes"]["deliveries"].append(
+            {"assignment_id": idle, "delivered_revision": known(covers.DELIVERED)})
+        for item in harmed["outcomes"]["events"]:
+            if (item["safeguard_id"], item["assignment_id"]) == ("safeguard-2", idle):
+                item["events"] = known(1)
+        failed["outcomes"]["critical_failures"] = [{"event_id": "event-1", "assignment_id": idle}]
+        for value in (delivered, harmed, failed):
+            self.assertEqual(self.flags(value), ["outcome_differs"])
+
+    def test_costs_without_a_start_are_a_contradiction(self) -> None:
+        request, idle = self.request()
+        request["ledger_input"]["nonstarts"] = []
+        request["ledger_input"]["expenses"].append(expense(f"x-{idle}", "6", idle))
+        self.assertEqual(self.flags(request), ["outcome_differs"])
+
+        # An expense of zero is no sign of work, but a measure or a decision is one.
+        value = request["ledger_input"]
+        value["expenses"][-1]["costs"][0]["value"] = "0"
+        self.assertEqual(self.flags(request), [])
+        measured, reopened = copy.deepcopy(request), copy.deepcopy(request)
+        measured["ledger_input"]["measures"] = [
+            {"measure_id": f"m-{row['assignment_id']}", "assignment_id": row["assignment_id"],
+             "measure": "tokens", "unit": "token", "quantity": known("5"),
+             "source_digest": sha("measure"), "observed_at": EARLY} for row in value["assignments"]]
+        result = next(row["result_id"] for row in value["assignments"]
+                      if row["assignment_id"] == idle)
+        reopened["ledger_input"]["decisions"].append(
+            {**decision_row({"result_id": result}, "technical", sha("test")), "state": "reopened"})
+        for changed_request in (measured, reopened):
+            self.assertEqual(self.flags(changed_request), ["outcome_differs"])
+
+
+class StatementTest(ViewCase):
+    """The records of a request without an own signature are verified by group."""
+
+    def contents(self, request: Json) -> Json:
+        outcomes = request["outcomes"]
+        return {"outcomes": outcomes["rows"], "deliveries": outcomes["deliveries"],
+                "events": outcomes["events"], "critical_failures": outcomes["critical_failures"],
+                "exposure": request["exposure"], "controls": request["plan"]["controls"],
+                "comparisons": request["coverage"]["comparisons"], "audit": request["audit"]}
+
+    def statement(self, request: Json, group: str) -> Json:
+        return {"schema_version": 1, "kind": "economics_statement",
+                "plan_digest": protocol.plan_digest(request["plan"]), "group": group,
+                "content": self.contents(request)[group]}
+
+    def test_every_group_and_the_authority_are_asked_once(self) -> None:
+        request, _ = winning()
+        asked: list[Json] = []
+
+        view(request, lambda record: asked.append(record) or True)
+
+        self.assertEqual(request["outcomes"]["critical_failures"], [])
+        for group in self.contents(request):
+            with self.subTest(group):
+                self.assertEqual(asked.count(self.statement(request, group)), 1)
+        self.assertEqual(len([item for item in asked
+                              if item.get("kind") == "economics_statement"]), 8)
+        self.assertEqual(asked.count(request["plan"]["authority"]), 1)
+
+    def test_refused_group_withholds_support_and_keeps_its_values(self) -> None:
+        request, expected = winning()
+        records = {group: self.statement(request, group) for group in self.contents(request)}
+        for group, record in {**records, "authority": request["plan"]["authority"]}.items():
+            with self.subTest(group):
+                report = view(request, refusing(record))
+
+                self.assertWithheld(report, "evidence_incomplete")
+                self.assertEqual(report["diagnostics"]["evidence_flags"], [f"{group}_unverified"])
+                for part in ("estimate", "safeguards", "planning", "feedback", "ledger"):
+                    self.assertEqual(report[part], expected[part])
+
+    def test_only_the_answer_true_verifies_a_group(self) -> None:
+        request, _ = winning()
+        for answer in (False, None, 1, "yes"):
+            with self.subTest(answer=answer):
+                report = view(request, lambda record, answer=answer: (
+                    answer if record.get("kind") == "economics_statement" else True))
+
+                self.assertEqual(len(report["diagnostics"]["evidence_flags"]), 8)
+                self.assertWithheld(report, "evidence_incomplete")
+
+    def test_refusal_never_takes_an_adverse_fact_away(self) -> None:
+        for group, reason in (("events", "hard_safeguard_loss"),
+                              ("critical_failures", "critical_failure")):
+            with self.subTest(group):
+                request, _ = winning()
+                name = row_of(request, CANDIDATE)["assignment_id"]
+                if group == "events":
+                    for item in request["outcomes"]["events"]:
+                        if (item["safeguard_id"], item["assignment_id"]) == ("safeguard-1", name):
+                            item["events"] = known(1)
+                else:
+                    request["outcomes"]["critical_failures"] = [
+                        {"event_id": "event-1", "assignment_id": name}]
+
+                report = view(request, refusing(self.statement(request, group)))
+
+                self.assertEqual(report["outcome"], "failure")
+                self.assertEqual(report["failed_arms"], [
+                    {"arm_id": CANDIDATE, "role": "candidate", "reasons": [reason]}])
+
+    def test_refused_controls_or_exposure_never_hide_a_failed_check(self) -> None:
+        plan = make_plan()
+        plan["controls"][0]["fault_detected"] = known(False)
+        request = confirmed(make_request(plan))
+
+        report = view(request, refusing(self.statement(request, "controls")))
+
+        self.assertWithheld(report, "controls_failed", "evidence_incomplete")
 
 
 def confirmed_events(request: Json) -> Json:
@@ -1565,6 +1904,15 @@ class RepeatTest(ViewCase):
                 self.assertIn({"kind": "repeat", "id": "block-1", "reasons": [reason]},
                               report["exclusions"])
                 self.assertNotIn(report["outcome"], SUPPORTED)
+
+    def test_refused_repeat_without_any_record_still_withholds_support(self) -> None:
+        request, _ = winning()
+        request["repeats"] = [repeat_request(request["plan"], cause="internal")]
+
+        report = view(confirmed_events(request))
+
+        self.assertWithheld(report, "evidence_incomplete")
+        self.assertEqual(report["diagnostics"]["evidence_flags"], ["repeat_refused"])
 
     def test_block_is_repeated_only_once_and_the_first_request_counts(self) -> None:
         plan = make_plan()
@@ -1837,6 +2185,33 @@ class CoverageTest(ViewCase):
 
                 self.assertEqual(report["denominators"]["accepted"], 17)
                 self.assertNotIn(report["outcome"], SUPPORTED)
+
+    def test_one_unknown_revision_beside_a_known_one_proves_nothing(self) -> None:
+        request = make_request()
+        row = row_of(request, SHADOW)
+        delivered = copy.deepcopy(request)
+        for item in delivered["outcomes"]["deliveries"]:
+            if item["assignment_id"] == row["assignment_id"]:
+                item["delivered_revision"] = unknown("not_recorded")
+        covered = self.with_record(request, row, coverage_record(row, "no revision"))
+        for value, reasons in ((delivered, ["revision_unknown"]),
+                               (covered, ["coverage_incomplete", "revision_unknown"])):
+            with self.subTest(reasons):
+                report = view(value)
+
+                self.assertEqual(report["exclusions"], [
+                    {"kind": "coverage", "id": row["assignment_id"], "reasons": reasons}])
+                self.assertIn("evidence_incomplete", report["reasons"])
+
+    def test_coverage_record_with_exactly_the_cutoff_counts(self) -> None:
+        request = make_request()
+        row, _ = self.pair(request)
+        for cutoff, expected in ((CUTOFF, []), (AFTER, ["coverage_after_cutoff"])):
+            with self.subTest(cutoff):
+                report = view(self.with_record(request, row, coverage_record(row, cutoff=cutoff)))
+
+                self.assertEqual([item["reasons"] for item in report["exclusions"]],
+                                 [expected] if expected else [])
 
     def test_changed_record_or_record_of_another_task_is_refused(self) -> None:
         request = make_request()
@@ -2133,6 +2508,19 @@ class PurityTest(ViewCase):
 
         self.assertNotEqual(view(request)["input_digest"], view(late)["input_digest"])
 
+    def test_digest_keeps_of_a_time_only_what_decides(self) -> None:
+        request = make_request()
+        digests = {}
+        for name, observed in (("early", EARLY), ("in time", "2030-01-08T23:59:59Z"),
+                               ("no follow-up", FOLLOW_UP), ("cutoff", CUTOFF), ("late", AFTER)):
+            value = copy.deepcopy(request)
+            value["ledger_input"]["decisions"][0]["observed_at"] = observed
+            digests[name] = input_digest(value)
+
+        self.assertEqual(digests["early"], digests["in time"])
+        self.assertEqual(digests["no follow-up"], digests["cutoff"])
+        self.assertEqual(len(set(digests.values())), 3)
+
     def test_every_part_of_the_request_except_the_recomputation_changes_the_digest(self) -> None:
         request, report = winning()
         changes: dict[str, Json] = {
@@ -2222,6 +2610,94 @@ class PurityTest(ViewCase):
             self.assertEqual((digests(), golden_report()), (before, disabled))
             self.assertEqual(content_digest(disabled), PINNED_REPORT)
             self.assertEqual(report["outcome"], "local_only")
+
+
+def troubled_request() -> Json:
+    """Build a series of two cells with known costs and one trouble of almost every kind."""
+    plan, table = mixed_plan()
+    prices = {CONTROL: 10, SHADOW: 11, CANDIDATE: 6}
+    stopped, idle = (row["assignment_id"] for row in protocol.build_register(plan)["rows"]
+                     if (row["arm_id"], row["block_id"]) == (CANDIDATE, "block-4"))
+    request = make_request(plan, lambda row: prices[row["arm_id"]], calibration=table,
+                           stopped=lambda row: row["assignment_id"] in (stopped, idle))
+    value, outcomes, exposure = (request[name] for name in ("ledger_input", "outcomes",
+                                                            "exposure"))
+    names = {arm: row_of(request, arm)["assignment_id"] for arm in ARMS}
+    value["expenses"] = [item for item in value["expenses"] if item["expense_id"] != f"x-{idle}"]
+    value["nonstarts"] = [{"assignment_id": idle, "evidence_digest": sha("nonstart"),
+                           "observed_at": EARLY}]
+    value["expenses"][0]["costs"].append(
+        {"basis": "billed", "unit": "unit-1", "value": "3", "reason": None})
+    value["expenses"].append(expense("x-setup", "2", None, purpose="one_time", allocations=known(
+        [{"assignment_id": name, "share": "0.5"} for name in (names[CONTROL], names[CANDIDATE])])))
+    value["measures"] = [
+        {"measure_id": f"m-{name}", "assignment_id": name, "measure": "tokens", "unit": "token",
+         "quantity": known("5"), "source_digest": sha("measure"), "observed_at": EARLY}
+        for name in names.values()]
+    outcomes["critical_failures"] = [{"event_id": "event-1", "assignment_id": names[SHADOW]}]
+    for item in outcomes["events"]:
+        if item["assignment_id"] == names[CANDIDATE]:
+            item["events"] = known(1)
+        elif (item["safeguard_id"], item["assignment_id"]) == ("safeguard-2", names[CONTROL]):
+            item["events"] = unknown("timeout")
+    rows = {item["assignment_id"]: item for item in outcomes["rows"]}
+    rows[idle].update({name: known(0) for name in ("elapsed_ms", "required_approvals",
+                                                   "detected_defects")}, started=known(False))
+    rows[names[SHADOW]]["rework"] = unknown("timeout")
+    outcomes["rows"].remove(rows[names[CONTROL]])
+    for number, change in enumerate(({"cache": known("repeated")}, {"cache": unknown("lost")},
+                                     {"reading_mode": known("ordinary")}, {"position": known(7)})):
+        exposure[number].update(change)
+    exposure[4]["assignment_id"] = "a-stranger"
+    request["repeats"] = [repeat_request(plan, cause="internal")]
+    return {**request, "channel": unknown("failed"), "realized": []}
+
+
+def other_values(value: Any) -> list[Any]:
+    """Return values of the same kind that differ from one leaf, or a list without its end."""
+    if isinstance(value, list):
+        return [value[:-1]] if value else []
+    if isinstance(value, dict):
+        return []
+    if value is None or type(value) is bool:
+        return ["other"] if value is None else [not value]
+    if type(value) is int:
+        return [value + 1, max(value - 1, 0)] if value else [1]
+    if re.fullmatch("[0-9a-f]{64}", value):
+        return [sha(value)]
+    if re.fullmatch(r"-?[0-9.]+(/[0-9]+)?", value):
+        return [item for item in ("0", "1", "1000") if item != value]
+    if re.match(r"[0-9]{4}-", value):
+        return ["2030-01-08T00:00:00Z"]
+    return [f"{value}-other", SHADOW if value != SHADOW else CONTROL]
+
+
+# Fields of a finished report that may change unnoticed. No other part shows what they say.
+OPEN_FIELDS = (
+    "channel.qualification_digest.value", "denominators.minimum_blocks.simple",
+    "diagnostics.controls.controls.*.control_id", "diagnostics.exposure.*.position.value",
+    "facts.replications.*.authority_digest", "facts.subject.authority_digest", "feedback.basis",
+    "feedback.level_costs.*.level", "feedback.level_costs[]", "feedback.unit", "input_digest",
+    "ledger.rows.*.decisions.procedural.evidence.*", "ledger.rows.*.decisions.technical.evidence.*",
+    "ledger.rows.*.result_id", "plan_digest", "planning.calibration.gaps.*.value",
+    "planning.precision.safeguards.*.minimum_units",
+    "planning.precision.safeguards.*.safeguard_id", "planning.precision.safeguards[]",
+    "planning.sensitivity.cases.*.interval.value.upper", "planning.sizing.selection.budget",
+    "planning.sizing.selection.sizes.*.cost", "planning.sizing.selection.target_power",
+    "planning.sizing.simulated.effect", "populations.blocks.*.task_ids.*",
+    "populations.blocks.*.task_ids[]", "realized.effect_ids.*", "realized.effect_ids[]",
+    "realized.expense_ids.*", "realized.expense_ids[]", "register_digest", "revision",
+    "safeguards.comparison.max_mean_delay_ms.value")
+
+OPEN_TROUBLED_FIELDS = (
+    "denominators.minimum_blocks.complex+simple", "diagnostics.exposure.*.cache.reason",
+    "diagnostics.unknown_harm.*.arm_id", "exclusions.*.reasons.*", "exclusions.*.reasons[]",
+    "facts.critical_failures.*.event_id", "facts.evidence.missing_ids[]",
+    "facts.subject.cells.*", "ledger.arms.*.one_time_expense_ids[]",
+    "ledger.investment.costs.*.reasons.*", "ledger.investment.pilot_spend.*.reasons.*",
+    *(f"safeguards.outcomes.arms.*.cells.*.rates.{name}.value" for name in (
+        "confirmed_regressions", "defect_detection", "first_acceptance", "mean_elapsed_ms",
+        "required_approvals", "rework", "unassisted_completion")))
 
 
 class FinishedReportTest(ViewCase):
@@ -2428,6 +2904,241 @@ class FinishedReportTest(ViewCase):
                     "indices"][0][0][0]
                 self.assertInvalid(changed(report, *path, "indices", 0, 0, 0,
                                            value=(index + 1) % 6))
+
+    def test_gate_that_contradicts_its_own_rows_is_refused(self) -> None:
+        passed = {"passed": True, "reasons": []}
+
+        def edited(name: str, edit: Callable[[Json], Any], *places: tuple[Any, ...]) -> None:
+            request = make_request()
+            edit(request)
+            request["register_digest"] = content_digest(protocol.build_register(request["plan"]))
+            report = view(request)
+            self.check(report)
+            self.assertFalse(report["facts"]["gates"][name]["passed"])
+            with self.subTest(name):
+                self.assertTampered(report, {("facts", "gates", name): passed,
+                                             **dict.fromkeys(places, passed)})
+
+        def unknown_harm(request: Json) -> None:
+            name = row_of(request, CANDIDATE)["assignment_id"]
+            for item in request["outcomes"]["events"]:
+                if (item["safeguard_id"], item["assignment_id"]) == ("safeguard-2", name):
+                    item["events"] = unknown("timeout")
+
+        def worse(request: Json) -> None:
+            next(item for item in request["outcomes"]["rows"]
+                 if item["arm_id"] == CANDIDATE)["rework"] = known(3)
+
+        def small(request: Json) -> None:
+            for number, size in enumerate(request["plan"]["statistics"]["sizes"]):
+                size["allocation"] = {"simple": 7 + number}
+
+        def missed(request: Json) -> None:
+            request["plan"]["controls"][0]["fault_detected"] = known(False)
+
+        def cached(request: Json) -> None:
+            request["exposure"][0]["cache"] = known("repeated")
+
+        edited("precision", unknown_harm, ("planning", "precision", "gate"),
+               ("planning", "precision", "safeguards", 1, "gate"))
+        edited("safeguards", worse, ("safeguards", "comparison", "gate"))
+        edited("sizing", small, ("planning", "sizing", "gate"))
+        edited("controls", missed, ("diagnostics", "controls", "gate"))
+        edited("exposure", cached)
+
+    def test_unknown_harm_and_its_flag_belong_together(self) -> None:
+        request = make_request()
+        for item in request["outcomes"]["events"]:
+            if (item["safeguard_id"], item["assignment_id"]) == (
+                    "safeguard-1", row_of(request, SHADOW)["assignment_id"]):
+                item["events"] = unknown("timeout")
+        report = view(request)
+        self.check(report)
+        complete = {("facts", "evidence", "complete"): True}
+        for name, changes in {
+                "without a flag": {("diagnostics", "evidence_flags"): [], **complete},
+                "without a row": {("diagnostics", "unknown_harm"): []},
+                "other arm": {("diagnostics", "unknown_harm", 0, "arm_id"): "arm-x"},
+                "known arm": {("diagnostics", "unknown_harm", 0, "arm_id"): CANDIDATE}}.items():
+            with self.subTest(name):
+                self.assertTampered(report, changes)
+
+    def unnoticed(self, report: Json) -> set[str]:
+        """Change a leaf of every place in turn and name the places where a change is accepted."""
+        self.check(report)
+        accepted, seen = set(), set()
+        for path in shapes.paths_of(report):
+            name = ".".join("*" if type(step) is int else step for step in path)
+            value = functools.reduce(lambda item, step: item[step], path, report)
+            # Every adverse case has rules of its own.
+            place = name, type(value), path[3:4] if "cases" in path else ()
+            if "indices" in path or place in seen:
+                continue
+            seen.add(place)
+            for other in other_values(value):
+                if self.is_accepted(shapes.replaced(report, path, other)):
+                    accepted.add(name + ("[]" if isinstance(value, list) else ""))
+        return accepted
+
+    def test_every_changed_leaf_is_refused_or_named_as_open(self) -> None:
+        request, _ = winning()
+        request["replications"] = [replication()]
+        report = view(confirmed_events(request))
+        self.assertEqual(report["outcome"], "eligible_for_owner_review")
+
+        self.assertEqual(sorted(self.unnoticed(report)), sorted(OPEN_FIELDS))
+
+    def assertContradicts(self, report: Json, cases: Mapping[str, Json]) -> None:
+        """Require the named relation to refuse each set of changes."""
+        for message, changes in cases.items():
+            with self.subTest(message):
+                value = report
+                for path, new in changes.items():
+                    value = changed(value, *path, value=new)
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                    self.check({**value, **decision.decide(value["facts"])})
+
+    def test_contradiction_between_two_rows_or_sums_is_refused(self) -> None:
+        _, report = winning()
+        rows, arms = report["ledger"]["rows"], report["ledger"]["arms"]
+        first, comparison = rows[0]["assignment_id"], report["safeguards"]["comparison"]
+        pair = report["safeguards"]["obligations"]["pairs"][0]
+        rejected = {**rows[0]["decisions"]["technical"], "state": "rejected"}
+        level = report["feedback"]["level_costs"][0]
+        rates = "safeguards", "outcomes", "arms", 0, "cells", 0, "rates"
+        self.assertEqual(comparison["follow_up_end"], known(FOLLOW_UP))
+        self.assertContradicts(report, {
+            "a repeated arm": {("facts", "accepted"): report["facts"]["accepted"][::-1]},
+            "the compared arms have other roles": {("populations", "control"): SHADOW},
+            "a follow-up without its end": {
+                ("safeguards", part, "follow_up_end"): known(AFTER)
+                for part in ("outcomes", "comparison")},
+            "an accepted result without its proof": {("exclusions",): [
+                {"kind": "coverage", "id": first, "reasons": ["revision_unknown"]}]},
+            "a loss without its harm": {("facts", "hard_losses"): [
+                {"arm_id": CANDIDATE, "role": "candidate", "safeguard_id": "safeguard-1"}]},
+            "an acceptance contradicts its decisions": {
+                ("ledger", "rows", 0, "decisions", "technical"): rejected},
+            "a cost state contradicts its costs": {
+                ("ledger", "rows", 0, "cost_state"): "verified_zero"},
+            "a known cost without an expense": {("ledger", "rows", 0, "expense_ids"): []},
+            "a repeated assignment": {("ledger", "rows"): rows[::-1]},
+            "a complete ledger with open items": {("ledger", "gaps"): [
+                {"kind": "amount_unknown", "ids": ["x-1"]}]},
+            "an expense with two purposes": {
+                ("ledger", "arms", 0, "one_time_expense_ids"): arms[0]["expense_ids"]},
+            "the investment contradicts the prices": {
+                ("ledger", "investment", "costs", 0, name): "5"
+                for name in ("known_amount", "total")},
+            "the spend contradicts the costs": {
+                ("ledger", "investment", "pilot_spend", 0, name): "999"
+                for name in ("known_amount", "total")},
+            "an exclusion with another reason": {("exclusions",): [
+                {"kind": "assignment", "id": "a-stranger", "reasons": ["not_known"]}]},
+            "a rate has another reason": {(*rates, "rework"): unknown("no_seeded_defects")},
+            "a rate without its cells": {
+                (*rates, "defect_detection"): unknown("no_seeded_defects")},
+            "the blocks differ from an arm": {
+                ("denominators", "blocks", 0, "rows", 0, "accepted"): 0},
+            "the costs of an arm differ": {
+                ("denominators", "blocks", 0, "rows", 0, "cost", "value"): "1"},
+            "a pair has other arms": {("safeguards", "obligations", "pairs", 0): {
+                **pair, "control_id": pair["candidate_id"], "candidate_id": pair["control_id"]}},
+            "a pair contradicts the accepted results": {
+                ("safeguards", "obligations", "pairs", 0, "state"): "not_compared"},
+            "a gate contradicts the pairs": {("safeguards", "obligations", "gate"): {
+                "passed": False, "reasons": ["comparison_missing"]}},
+            "an exposure contradicts its reasons": {
+                ("diagnostics", "exposure", 0, "reasons"): ["exposure_unknown"]},
+            "a gate contradicts the reading modes": {
+                ("diagnostics", "reading_modes", "modes", SHADOW): "ordinary"},
+            "a part is larger than its whole": {("feedback", "audit_miss_rate"): {
+                **known("2"), "numerator": 40, "denominator": 20}},
+            "a repeated level": {("feedback", "level_costs"): [level, level]},
+            "a net has no amount": {("realized", "credited"): unknown("not_measured")}})
+        troubled = view(troubled_request())
+        self.assertContradicts(troubled, {
+            "a measure is missing": {("ledger", "rows", 0, "measures"): []},
+            "a withheld net has IDs": {("realized", "effect_ids"): ["effect-1"]}})
+        # Only a stage with free roles lets the verdict accept a loss of another arm.
+        self.assertContradicts(winning("single_factor")[1], {
+            "a loss of an unknown arm": {("facts", "critical_failures"): [
+                {"arm_id": "arm-x", "role": "candidate", "event_id": "event-1"}]}})
+
+    def test_contradiction_between_the_results_is_refused(self) -> None:
+        def resealed(archive: Json, **changes: Any) -> Json:
+            value = {**archive, **changes}
+            del value["digest"]
+            return {**value, "digest": content_digest(value)}
+
+        _, report = winning()
+        shown, interval = report["planning"], report["estimate"]["archive"]
+        adverse, cases = ("planning", "sensitivity"), shown["sensitivity"]["cases"]
+        noise, drawn = (shown["calibration"]["archive"],
+                        shown["sizing"]["simulated"]["archive"])
+        other = [{**interval["strata"][0], "stratum_id": "other"}]
+
+        def both(name: str, archive: Json) -> Json:
+            place = ("estimate",) if name == "interval" else ("planning", "calibration")
+            return {(*place, "archive"): archive, (*adverse, "archives", name): archive}
+
+        failed = {"passed": False, "reasons": ["sensitivity_failed"]}
+        selection = ("planning", "sizing", "selection", "sizes")
+        self.assertEqual([case["kind"] for case in cases], list(planning.ADVERSE_KINDS))
+        self.assertContradicts(report, {
+            "an estimate without its draws": {
+                ("estimate", "archive"): None, (*adverse, "archives"): {}},
+            "the lower bound is above the upper one": {
+                ("estimate", "interval", "value", "upper"): "0"},
+            "the adverse cases have other draws": {(*adverse, "archives"): {}},
+            "an archive has other draws": both("noise", resealed(noise, seed=noise["seed"] + 1)),
+            "an archive of another use": both("interval", resealed(interval, stream="noise")),
+            "an archive has other blocks": both("interval", resealed(interval, strata=other)),
+            "the sizing has other blocks": {("planning", "sizing", "simulated", "archive"):
+                                            resealed(drawn, strata=other)},
+            "the noise contradicts its gate": {("planning", "calibration", "gate"): {
+                "passed": False, "reasons": ["stratum_undersized"]}},
+            "known costs without a calibration": {("planning", "calibration"): None},
+            "the sizes differ": {selection: shown["sizing"]["selection"]["sizes"][:-1]},
+            "a noise in spite of an undefined draw": {
+                (*adverse, "cases", 2, "undefined_noise_draws"): 1},
+            "the adverse cases contradict their gate": {(*adverse, "gate"): failed},
+            "the losing cells differ": {(*adverse, "losing_cells"): ["simple"]},
+            "an adverse case changes more than its value": {
+                (*adverse, "cases", 0, "interval", "value", "upper"): "1000"},
+            "a reversal contradicts the savings": {(*adverse, "cases", 0, "sign_reversed"): True}})
+        request = make_request()
+        unpriced = view(request, refusing(request["ledger_input"]["expenses"][0]))
+        self.assertContradicts(unpriced, {
+            "an estimate in spite of an unknown cost": {("estimate", "independent_blocks"): 99},
+            "adverse cases without a table": {(*adverse, "cases"): cases}})
+        plan = make_plan("calibration")
+        plan["statistics"]["calibration_digest"] = None
+        request = make_request(plan, lambda row: 9)
+        undrawn = view(request, refusing(request["ledger_input"]["expenses"][0]))
+        self.assertContradicts(undrawn, {
+            "a sizing without its draws": {
+                ("planning", "sizing", "selection"): shown["sizing"]["selection"]},
+            "a sizing in spite of an unknown cost": {
+                ("planning", "sizing", "gate"): {"passed": True, "reasons": []}}})
+
+    def test_every_changed_leaf_of_a_troubled_report_is_refused_or_named_as_open(self) -> None:
+        accepted = self.unnoticed(view(troubled_request()))
+
+        self.assertEqual(sorted(accepted - set(OPEN_FIELDS)), sorted(OPEN_TROUBLED_FIELDS))
+
+    def test_noise_names_the_first_of_two_faults_and_the_report_stays_valid(self) -> None:
+        plan = make_plan("calibration", blocks=2)
+        plan["statistics"]["calibration_digest"] = None
+        plan["minimum_blocks"] = {}
+        idle = row_of(make_request(plan), CONTROL)["assignment_id"]
+
+        report = view(make_request(plan, lambda row: 9,
+                                   stopped=lambda row: row["assignment_id"] == idle))
+
+        shown = report["planning"]["calibration"]
+        self.assertEqual(shown["gate"]["reasons"], ["minimum_missing", "undefined_draw"])
+        self.assertEqual(shown["noise"], unknown("undefined_draw"))
 
     def test_exposure_groups_hold_every_assignment_once(self) -> None:
         _, report = winning()
