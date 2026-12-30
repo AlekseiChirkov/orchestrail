@@ -1,0 +1,19 @@
+scripts/check-recovery.py
+  s_63be9490b4856b::t_d12c450f795250 158,572-573,577-578,588-606,655-660,945-1020,1377-1476,1551-1572,1673-1678,1683-1724,1744-1745,1747,1755-1757,1802-1803
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b837dd392036e0f45b2d0e8476f2a586dcb0a3e5",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
