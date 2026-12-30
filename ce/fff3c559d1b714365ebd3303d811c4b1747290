@@ -1,0 +1,23 @@
+.ai/tasks/todo/052-targeted-context-requests/T-04-context-commands/description.md
+  s_63be9490b4856b::t_d207301dec548d 30
+.ai/tasks/todo/052-targeted-context-requests/plan.md
+  s_63be9490b4856b::t_46954b1b662c95 6
+.ai/tasks/todo/052-targeted-context-requests/state.md
+  s_63be9490b4856b::t_df7350fdfe431d 108-110,137-153,324,327-328,331-356,381-391,393,398,402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cefff3c559d1b714365ebd3303d811c4b1747290",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
