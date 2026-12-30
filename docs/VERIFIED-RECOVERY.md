@@ -44,7 +44,7 @@ absolute.
 
 | Exit | Meaning |
 |---|---|
-| 0 | Reuse, rerun or a completed step |
+| 0 | Reuse, rerun or a completed step; for `check` usable evidence, not a passed check |
 | 1 | Stop. For `check` also a result without evidence that counts |
 | 2 | Invalid input, or the code `pin-exists`, `helper-not-pinned`, `not-a-repository`, `operation-missing` or `revision-conflict` |
 | 3 | No decision: the switch is not on or a needed part is unavailable |
@@ -82,8 +82,11 @@ Locations must be physical paths of the installation that runs the command, beca
 is compared with the file that the command really uses. The directory of the pin file must be a
 physical path too. Below a link, such as `/tmp` on macOS, `pin` returns 3 with `not-saved`.
 
-Compiled Python files change a pinned directory. Start the programs in it with `-B`, or name each
-file instead of the directory.
+Compiled Python files change a pinned directory. `delivery-session.py` started without `-B` adds
+them below `scripts`, and every later step then stops with `runtime_changed`. Before you pin, remove
+`__pycache__` from the directory. Start every Python program in it with `python3 -B`, also the
+session, or set `PYTHONDONTWRITEBYTECODE=1`. If the files were added after the pin, end the programs
+that use the directory and remove only the added `__pycache__`. The old pin then fits again.
 
 Only `pin` creates the pin, and only the owner of the run calls it. Without a pin file `prepare`
 and `check` stop with exit code 1 and `runtime_unknown`, and their `message` says so. `resume`
@@ -188,7 +191,18 @@ JSON
 ```
 
 A verdict may use only a result with `evidence: current` and without a `blocker`. Exactly then
-the exit code is 0. A reused check replaces no review: `independent_review` is always
+the exit code is 0. Exit code 0 means usable evidence and not a passed check. Read `command_status`:
+a nonzero `code` in it is a finding, also of a reused check.
+
+| `command_status` | Meaning |
+|---|---|
+| `exit` with `code` | The check ended. Only 0 is a passed check. Only this form can be current evidence |
+| `signal` with `signal` | A signal ended the check. The outcome stays open and stops its review |
+| `start-error` with `detail` | The check did not start. The blocker is `start-error` |
+| `aborted` with `label` | The end of the check is not known. It is no evidence |
+| `null` | This call has no result of the check, for example after a stop |
+
+A reused check replaces no review: `independent_review` is always
 `required`. One review has at most two launches of a check, and after a second change of the
 inputs it records a blocker.
 
@@ -222,8 +236,7 @@ Exit 0 means that the reading is complete, also with holds. A task without check
 a delivery shows `checkpoint_absent` or `delivery_missing`. A delivery directory, record or
 `spec_path` that cannot be read or matched, or that leads through a link inside the repository,
 shows `delivery_refused` and stops every role, because an open request may be hidden there. Use
-the coverage reason
-`not_supplied` only if no [coverage record](OBLIGATION-COVERAGE.md) was requested, and
+the coverage reason `not_supplied` only if no [coverage record](OBLIGATION-COVERAGE.md) was requested, and
 `coverage_invalid` or `coverage_unavailable` after exit code 2 or 3 of that call.
 
 ### Judge one request
@@ -343,6 +356,11 @@ can forge them. Live use needs a host that the owner controls.
 - A recovery part has at most 64 KiB.
 - `resume` cannot tell whether checkpoint and repair documents belong to another task. Name the
   right directory.
+- A hard link to a specification is another file for `resume`. If `spec_path` names it, the result is
+  `delivery_missing` although the delivery exists. Name the path that the delivery uses.
+- The closure proof of the [finalization events](FINALIZATION-EVENTS.md) does not read the guarded
+  attempts. A damaged or edited delivery record with an open attempt can therefore still count as a
+  proven finish. Deliveries that the controller completed are judged correctly.
 
 ## Private data
 
@@ -357,3 +375,6 @@ Set `ORCHESTRAIL_VERIFIED_RECOVERY=off`. `/spec-run` then works as before, and s
 again. Nothing is deleted. An open effect stays pending: an ordinary request for it is refused,
 and it is still settled by a read-back through the delivery controller. Keep
 `orchestrail-recovery` and the pin file until every operation is settled.
+
+Settle every open guarded request before you use an earlier release. Its session does not know the
+recovery records. It settles the request alone, and the saved attempt then stays `uncertain` for good.

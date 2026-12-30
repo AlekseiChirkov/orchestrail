@@ -411,7 +411,7 @@ While the value is `on`, follow `$ORCHESTRAIL_HOME/docs/VERIFIED-RECOVERY.md` wi
 
 - Entry: run `pin` before the first worker, check or provider request. A repeat returns the saved pin.
 - Worker creation: run `prepare` directly before every spawn, also of a replacement. Spawn only when `decision.submission_allowed` is true. Run `settle` after the effect of the worker is verified.
-- Check: where a step calls `scoped-verification.py run`, run `check` with the reference of the review. A verdict may use only a result with `evidence: current` and without a `blocker`. A reused check never replaces the independent review: start it as Step 4.4 requires.
+- Check: where a step calls `scoped-verification.py run`, run `check` with the reference of the review. A verdict may use only a result with `evidence: current` and without a `blocker`. Exit 0 means usable evidence, not a passed check. Read `command_status`: a nonzero `code` is a finding, and `signal`, `start-error`, `aborted` or `null` is no result. A reused check never replaces the independent review: start it as Step 4.4 requires.
 - Resume: run `resume` after checkpoint reconciliation and before any mutation. Report every hold and follow its next actions. Its output is never a grant.
 - Provider requests: send them only through the delivery controller with the recovery part.
 
