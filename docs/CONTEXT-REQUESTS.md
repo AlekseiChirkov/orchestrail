@@ -70,17 +70,19 @@ request repeats the caller and the role and gives the SHA-256 of the grant file:
 | `complete` | 0 | The section, or its last page, is in `content` |
 | `page` | 0 | Send the same request again with the returned `cursor` |
 | `fallback` | 1 | Read the source directly and in full. If `discard_partial` is true, discard all earlier pages |
-| `denied` | 1 | The record has the status alone. Check the grant |
+| `denied` | 1 | The record has the status alone. Stop the work that depends on it and go back to the coordinator. Do not read the refused source directly |
 | `invalid` | 2 | Correct the request according to `reason` |
-| none | 3 | No decision was possible: the module or the interpreter is unavailable, or an internal error occurred. There is no standard output |
+| none | 3 | No decision was possible: the module or the interpreter is unavailable, standard output is closed, or an internal error occurred. There is no complete standard output |
 
 Read the status and not only the exit code. A wrong option also gives 2, with the usage text
 on standard error and no record. This text repeats the option that was typed, so never put a
 private value there.
 
-A forbidden file, a file that does not exist and a link that leaves its base give the same
-output, exit code and standard error. A base that is not a directory, a run log and a link
-loop are denied in the same way.
+For a path that the grant does not list, an existing file, a file that does not exist and a
+link that leaves its base give the same output, exit code and standard error. A base that is
+not a directory, a run log and a link loop are denied in the same way. A path that the grant
+lists may tell more: if the file does not exist, the result is `fallback` with
+`source_missing`.
 
 ### Continue
 
@@ -105,12 +107,14 @@ bash scripts/context-pack.sh boundary --input /absolute/boundary.json \
 
 No base has a default. Paths that start with `packet:` belong to `--packets`. The input names
 the boundary (`entry`, `worker_start`, `continuation` or `decision`), the caller, the required
-reading, the receipts with their transfers, and optionally a handoff and one lookup.
+reading, the receipts with their transfers, the finished
+[coverage record](OBLIGATION-COVERAGE.md), and optionally a handoff and one lookup. Without the
+coverage record the decision is always `incomplete`, even if every row is current.
 [The boundary module](../scripts/context_boundary.py) defines all fields.
 
 | Field of the result | Meaning |
 |---|---|
-| `decision` | `current`, `stale` (a receipt is rejected) or `incomplete` (mandatory reading is missing) |
+| `decision` | `current`, `stale` (only a receipt that no mandatory reading needs is rejected) or `incomplete` (mandatory reading is missing or has changed, or the coverage record is missing, incomplete or of another action) |
 | `mandatory` | One row for each required reading. It does not depend on optional lookups |
 | `accepted`, `rejected` | Receipts, and the reason of each rejection |
 | `optional_lookup` | Whether one optional lookup is allowed, with all reasons against it |
@@ -140,11 +144,11 @@ a proven saving.
 | 0 | `boundary`: the decision is `current`. `reads`: the assessment is finished |
 | 1 | `boundary`: any other decision |
 | 2 | An unreadable, malformed or unsupported input, or a wrong option |
-| 3 | The module or the interpreter is unavailable, or an internal error occurred |
+| 3 | The module or the interpreter is unavailable, standard output is closed, or an internal error occurred |
 | 4 | Disabled with `ORCHESTRAIL_CONTEXT_PACKETS` |
 
 With 2, 3 and 4 the helper prints its usual record with `status`, `error` and `reasons`. If
-Python itself is missing, there is no record. Messages never repeat a value of the input.
+Python itself is missing or standard output is closed, there is no complete record. Messages never repeat a value of the input.
 
 ## Limits
 
@@ -165,13 +169,16 @@ Query:
 - A file above 16 MiB is not read. A source then leads to a direct search, and a grant is
   denied.
 - `source_revision` names the commit and does not tell whether files have changed since then.
-- A run log is recognized by its place, also if the letter case of `logs/runs` differs. An
-  external log store is recognized only by the spelling in `ORCHESTRAIL_LOG_ROOT` or
-  `ORCHESTRAIL_HOME`. On a file system that ignores the letter case, never grant a path into
-  such a store.
+- A run log is recognized by its place, also if `logs/runs` is spelled in another letter case
+  or with U+017F for the letter s. A file system that ignores further characters in a name,
+  such as invisible ones, can still lead to a run log. An external log store is recognized only
+  by the spelling in `ORCHESTRAIL_LOG_ROOT` or `ORCHESTRAIL_HOME`, not in another letter case
+  or Unicode normal form. Never grant such a path.
 
 Boundary:
 
+- A file behind a link and a file above 16 MiB count as `source_missing`, also if the reading is
+  mandatory. Name the real path, and split a larger file.
 - Only the form of a handoff item is checked. A conclusion in the text of a fact, or a link to
   a file with a conclusion, is shown to the reviewer. Whoever creates the item answers for its
   content.

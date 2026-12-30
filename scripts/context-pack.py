@@ -10,6 +10,7 @@ publication or not current, 2 invalid input, 3 I/O failure, 4 explicitly disable
 from __future__ import annotations
 
 import argparse
+import contextlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import hashlib
@@ -24,6 +25,7 @@ import stat
 import subprocess
 import sys
 from types import ModuleType
+from typing import TextIO
 
 
 HEADER = (
@@ -91,8 +93,11 @@ def absolute(path: str | Path) -> str:
     return normalized
 
 
-def read_regular(path: str | Path) -> bytes | None:
-    """Open a canonical path without following replaced components or blocking on FIFOs."""
+def read_regular(path: str | Path, limit: int | None = None) -> bytes | None:
+    """Open a canonical path without following replaced components or blocking on FIFOs.
+
+    A file with more bytes than the limit is refused before it is read.
+    """
     components = Path(absolute(path)).parts
     directory_access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
     directory_flags = directory_access | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -112,8 +117,11 @@ def read_regular(path: str | Path) -> bytes | None:
     finally:
         os.close(directory)
     with os.fdopen(descriptor, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        state = os.fstat(stream.fileno())
+        if not stat.S_ISREG(state.st_mode):
             raise OSError(f"Not a regular file: {path}")
+        if limit is not None and state.st_size > limit:
+            raise OSError(f"File is too large: {path}")
         return stream.read()
 
 
@@ -1489,7 +1497,8 @@ def live_digest(bases: Mapping[str, str | Path | None]) -> Callable[[str], str |
     """Return a function that gives the digest of a whole present file, or null.
 
     The bases are `root`, `work`, `task` and `packet`. The function raises nothing and gives null
-    for a missing base, a link, anything but a regular file and a path outside its base.
+    for a missing base, a link, anything but a regular file, a file above 16 MiB and a path
+    outside its base.
     """
     real = {name: os.path.realpath(base) for name, base in bases.items() if base is not None}
 
@@ -1498,7 +1507,7 @@ def live_digest(bases: Mapping[str, str | Path | None]) -> Callable[[str], str |
             name, _, relative = path.partition(":")
             if name not in real or {"", ".", ".."} & set(relative.split("/")):
                 return None
-            data = read_regular(f"{real[name]}/{relative}")
+            data = read_regular(f"{real[name]}/{relative}", MODULE_INPUT_LIMIT)
         except (AttributeError, ContextError, OSError, ValueError):
             return None
         return None if data is None else digest(data)
@@ -1529,6 +1538,33 @@ MODULE_COMMANDS: dict[str, Callable[[list[str]], tuple[dict, int]]] = {
     "boundary": boundary_command,
     "reads": reads_command,
 }
+
+
+# What a closed or full stream raises. It is None if it was closed before the start.
+UNUSABLE_OUTPUT = (AttributeError, OSError, ValueError)
+
+
+def discard_output(stream: TextIO | None) -> None:
+    """Drop what a stream still holds. Python flushes it at exit and would change the exit code."""
+    with contextlib.suppress(*UNUSABLE_OUTPUT):
+        descriptor = stream.fileno()
+        os.dup2(os.open(os.devnull, os.O_WRONLY), descriptor)
+
+
+def write_module_record(text: str) -> bool:
+    """Write the record of a module command and return whether all of it was taken."""
+    try:
+        sys.stdout.write(f"{text}\n")
+        sys.stdout.flush()
+        return True
+    except UNUSABLE_OUTPUT as error:
+        failure = ContextError("io-error", 3, type(error).__name__)
+        discard_output(sys.stdout)
+    try:
+        diagnostic(failure)
+    except UNUSABLE_OUTPUT:
+        discard_output(sys.stderr)
+    return False
 
 
 def diagnostic(error: ContextError) -> None:
@@ -1562,7 +1598,10 @@ def main(argv: list[str] | None = None) -> int:
         result.update(status="error", error=failure.code,
                       reasons=reason_records([(failure.code, None)]))
         diagnostic(failure)
-    print(canonical(result).decode("utf-8"))
+    text = canonical(result).decode("utf-8")
+    if command in MODULE_COMMANDS:
+        return code if write_module_record(text) else 3
+    print(text)
     return code
 
 

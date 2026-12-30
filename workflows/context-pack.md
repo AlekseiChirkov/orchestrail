@@ -65,7 +65,8 @@ history directly.
 After its mandatory reading a role may request one more section or range of captured output
 through the optional commands in `docs/CONTEXT-REQUESTS.md` of the source checkout. They
 replace no load, packet or direct read, and no step requires them. The coordinator runs
-`boundary` and gives a reviewer only its `reviewer_view`.
+`boundary` and gives a reviewer only its `reviewer_view`. After `denied` the dependent work
+stops and goes back to the coordinator, and the next sentence does not apply.
 Without a complete result, read the source directly.
 
 ## Step 1 — Check freshness

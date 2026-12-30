@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 import hashlib
@@ -15,7 +16,7 @@ import stat
 import subprocess
 import sys
 from types import ModuleType
-from typing import TypedDict
+from typing import TextIO, TypedDict
 
 
 STEM = r"[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -2390,8 +2391,10 @@ class LiveSource:
         owner = real_path(base / relative)
         if owner is None or not owner.is_relative_to(base):
             return None
-        # A file system may ignore the letter case, so another spelling is a run log too.
-        if run_log_path(owner, relative) or run_log_path(Path(str(owner).lower()), relative.lower()):
+        # A file system may fold names, so that another letter case or U+017F for the letter s
+        # leads to the same run log.
+        folded = run_log_path(Path(str(owner).casefold()), relative.casefold())
+        if folded or run_log_path(owner, relative):
             return None
         return base, owner
 
@@ -2466,6 +2469,33 @@ def new_transfer() -> tuple[str, str]:
 QUERY_EXIT_CODES = {"complete": 0, "page": 0, "fallback": 1, "denied": 1, "invalid": 2}
 
 
+# What a closed or full stream raises. It is None if it was closed before the start.
+UNUSABLE_OUTPUT = (AttributeError, OSError, ValueError)
+
+
+def discard_output(stream: TextIO | None) -> None:
+    """Drop what a stream still holds. Python flushes it at exit and would change the exit code."""
+    with contextlib.suppress(*UNUSABLE_OUTPUT):
+        descriptor = stream.fileno()
+        os.dup2(os.open(os.devnull, os.O_WRONLY), descriptor)
+
+
+def write_query_record(printed: bytes) -> bool:
+    """Write bytes, so that the locale changes no character, and return whether all were taken."""
+    try:
+        sys.stdout.buffer.write(printed)
+        sys.stdout.buffer.flush()
+        return True
+    except UNUSABLE_OUTPUT as error:
+        failure = type(error).__name__
+        discard_output(sys.stdout)
+    try:
+        print(f"io-error: {failure}", file=sys.stderr)
+    except UNUSABLE_OUTPUT:
+        discard_output(sys.stderr)
+    return False
+
+
 def query_command(args: argparse.Namespace) -> int:
     """Print the record of one targeted query and return the exit code of its status.
 
@@ -2486,8 +2516,7 @@ def query_command(args: argparse.Namespace) -> int:
         printed = f"{line}\n".encode()
     except Exception as error:
         raise EvidenceError("internal-error", type(error).__name__, 3) from error
-    sys.stdout.buffer.write(printed)  # The locale must not change or refuse a character
-    return code
+    return code if write_query_record(printed) else 3
 
 
 def instruction_root(path: Path) -> Path:
