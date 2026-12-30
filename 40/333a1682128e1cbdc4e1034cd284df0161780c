@@ -1,0 +1,19 @@
+scripts/economics_planning.py
+  s_63be9490b4856b::t_564129718a6d0b 12-17,23-28,33-37,68,79-80,82-83,305-306,309-310,358-364,383,387-389,436-457,459-463,465,468-471,473-475,478-490,502-503,525-526,692,694,698,700-701,717,799-801,805-822,826-828,830-831,862-865,879
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40333a1682128e1cbdc4e1034cd284df0161780c",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
