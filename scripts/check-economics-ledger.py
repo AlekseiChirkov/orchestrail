@@ -1384,6 +1384,50 @@ def random_envelope(source: random.Random) -> Json:
     return value
 
 
+def place(record: Json) -> bytes:
+    """Name what one evidence file proves in a record. A verifier gives one answer for it."""
+    if record.get("subject") == "no_work":
+        return canonical(record)
+    return canonical([record["evidence_digest"], record.get("result_id"),
+                      record.get("obligation_id"), record.get("subject")])
+
+
+def random_verifier(source: random.Random, envelope: Json) -> Callable[[Json], bool]:
+    """Decide at random, but once for each place of an evidence file."""
+    likely = source.random()
+    records = envelope["quality_revisions"] + envelope["coverage_evidence"]
+    answers = {name: source.random() < likely for name in sorted(set(map(place, records)))}
+    return lambda record: answers[place(record)]
+
+
+def share_evidence(source: random.Random, envelope: Json) -> Json:
+    """Let a few evidence files prove many records and add records for the same places."""
+    value = copy.deepcopy(envelope)
+    for field in ("quality_revisions", "coverage_evidence"):
+        value[field] += copy.deepcopy(value[field])
+        for record in value[field]:
+            record["evidence_digest"] = sha(source.choice(("file-1", "file-2")))
+            if "sequence" in record:
+                record["sequence"] = source.randint(1, 3)
+            else:
+                record["state"], record["reason"] = source.choice((
+                    ("complete", None), ("complete", None), ("unknown", "source_unavailable"),
+                    ("incomplete", "source_unavailable")))
+    return value
+
+
+def two_result_envelope() -> Json:
+    """Give two assignments one attempt each and evidence for every flag."""
+    value = detailed_envelope()
+    value["assignments"].append(dict(copy.deepcopy(value["assignments"][0]),
+                                     result_id="result-2"))
+    value["quality_revisions"].append(dict(value["quality_revisions"][0], result_id="result-2",
+                                           evidence_digest=sha("review-2")))
+    for field in ("expected_attempts", "observed_attempts"):
+        value[field][1]["result_id"] = "result-2"
+    return value
+
+
 def planned(**changes: str) -> Json:
     return {field: known(changes.get(field, f"{field}-x"))
             for field in ("arm", "phase", "class", "model")}
@@ -1516,6 +1560,148 @@ class DeliveryTest(LedgerCase):
                 self.assertIs(found["complete"], report["status"] == "complete")
                 flagged += bool(report["populations"]["nonstart"]["ids"])
         self.assertGreater(flagged, 10)
+
+    def assertReportRefused(self, envelope: Json, report: Json) -> None:
+        with self.assertRaises(ValueError):
+            ledger.delivery_expenses(envelope, report)
+
+    def test_complete_report_without_its_evidence_is_refused(self) -> None:
+        full = complete_envelope()
+        late = copy.deepcopy(full)
+        for record in late["quality_revisions"] + late["coverage_evidence"]:
+            record["observed_at"] = LATE
+        stated = copy.deepcopy(full)
+        for record in stated["coverage_evidence"]:
+            record.update(state="incomplete", reason="source_unavailable")
+        for name, envelope in (
+                ("no evidence", dict(full, quality_revisions=[], coverage_evidence=[])),
+                ("no coverage evidence", dict(full, coverage_evidence=[])),
+                ("no evidence of one flag", without(full, ("coverage_evidence", 1))),
+                ("no decision", dict(full, quality_revisions=[])),
+                ("all evidence after the cutoff", late), ("only incomplete claims", stated),
+                ("rejection reported as accepted", replaced(
+                    full, ("quality_revisions", 0, "decision"), "rejected"))):
+            with self.subTest(name):
+                report = self.forged(envelope, full)
+                self.assertEqual(report["status"], "complete")
+
+                self.assertReportRefused(envelope, report)
+
+    def test_unattempted_assignment_is_no_nonstart_without_its_claim(self) -> None:
+        envelope = complete_envelope()
+        envelope["assignments"].append(dict(envelope["assignments"][0], result_id="result-2"))
+        envelope["quality_revisions"].append(dict(
+            envelope["quality_revisions"][0], result_id="result-2", decision="rejected"))
+        proven = copy.deepcopy(envelope)
+        proven["coverage_evidence"].append(dict(
+            envelope["coverage_evidence"][0], subject="no_work", result_id="result-2"))
+        report = self.forged(envelope, proven)
+        self.assertEqual(report["populations"]["nonstart"]["ids"], ["result-2"])
+        self.assertEqual(report["status"], "complete")
+        self.assertIs(self.expenses(proven)["complete"], True)
+
+        self.assertReportRefused(envelope, report)
+        self.assertReportRefused(replaced(proven, ("coverage_evidence", 4), dict(
+            proven["coverage_evidence"][4], state="unknown", reason="source_unavailable")), report)
+
+    def test_one_file_has_one_answer_for_the_records_of_one_place(self) -> None:
+        full = complete_envelope()
+        revision, claim = full["quality_revisions"][0], full["coverage_evidence"][1]
+        for name, field, added in (
+                ("withdrawal", "quality_revisions",
+                 dict(revision, sequence=2, decision="reopened")),
+                ("open claim", "coverage_evidence",
+                 dict(claim, state="unknown", reason="source_unavailable"))):
+            with self.subTest(name):
+                envelope = dict(full, **{field: [*full[field], added]})
+                self.assertIs(self.expenses(envelope)["complete"], False)
+
+                self.assertReportRefused(envelope, self.forged(envelope, full))
+
+    def test_one_file_can_be_confirmed_for_some_of_its_places(self) -> None:
+        full = complete_envelope()
+        revision, claim = full["quality_revisions"][0], full["coverage_evidence"][1]
+        own = dict(claim, result_id="result-1", state="unknown", reason="source_unavailable")
+        two_obligations = replaced(full, ("assignments", 0, "required_obligation_ids"),
+                                   ["technical", "tests"])
+        two_obligations["quality_revisions"].append(dict(revision, obligation_id="tests"))
+        one_file = copy.deepcopy(full)
+        for record in one_file["coverage_evidence"]:
+            record["evidence_digest"] = sha("one file")
+        both = dict(full, coverage_evidence=[*full["coverage_evidence"], own])
+        reverse = copy.deepcopy(both)
+        reverse["coverage_evidence"][1], reverse["coverage_evidence"][4] = (
+            dict(own, state="complete", reason=None),
+            dict(claim, state="unknown", reason="source_unavailable"))
+        for name, envelope, refused in (
+                ("one of two obligations", two_obligations,
+                 lambda record: record.get("obligation_id") == "tests"),
+                ("one of several flags", one_file,
+                 lambda record: record.get("subject") == "usage"),
+                ("the delivery and not its assignment", both,
+                 lambda record: record.get("subject") == "usage" and "result_id" in record),
+                ("the assignment and not the delivery", reverse,
+                 lambda record: record.get("subject") == "usage" and "result_id" not in record)):
+            with self.subTest(name):
+                report = report_of(envelope, lambda record: not refused(record))
+                self.assertNotEqual(report, report_of(envelope))
+
+                self.assertIs(ledger.delivery_expenses(envelope, report)["complete"],
+                              report["status"] == "complete")
+
+    def test_file_for_an_assignment_says_nothing_about_an_unlisted_one(self) -> None:
+        envelope = complete_envelope()
+        envelope["observed_attempts"].append(dict(
+            make_envelope()["observed_attempts"][1], result_id="result-9"))
+        envelope["shared_expenses"] = [{"expense_id": "shared-1", "costs": [cost("4")],
+                                        "coverage": [{"attempt_id": "attempt-2", "share": "1"}]}]
+        doubt = dict(envelope["coverage_evidence"][1], state="unknown",
+                     reason="source_unavailable", evidence_digest=sha("doubt"))
+        envelope["coverage_evidence"] += [doubt, dict(doubt, result_id="result-1")]
+        report = report_of(envelope, lambda record: record != doubt)
+        self.assertNotEqual(report, report_of(envelope))
+
+        for honest in (report, report_of(envelope)):
+            self.assertIs(ledger.delivery_expenses(envelope, honest)["complete"], False)
+
+    def test_report_of_any_verifier_of_any_evidence_is_accepted(self) -> None:
+        source = random.Random(11)
+        for case in range(250):
+            envelope = random_envelope(source)
+            if source.random() < 0.3 and envelope["observed_attempts"]:
+                source.choice(envelope["observed_attempts"])["result_id"] = source.choice(
+                    [*(item["result_id"] for item in envelope["assignments"]), "result-9"])
+            if case % 2:
+                envelope = share_evidence(source, envelope)
+            for _ in range(3):
+                verify = random_verifier(source, envelope)
+                report = delivery.build_report(envelope, verify,
+                                               source.choice((verify, verify, None)))
+                with self.subTest(case):
+                    found = ledger.delivery_expenses(envelope, report)
+
+                    self.assertIs(found["complete"], report["status"] == "complete")
+
+    def test_difference_in_a_single_part_is_refused(self) -> None:
+        clean = detailed_envelope()
+        renamed = json.loads(canonical(clean).replace(b"attempt-2", b"attempt-3"))
+        disputed, changed = (dict(clean, responses=[*clean["responses"], dict(
+            clean["responses"][1], costs=[cost(value)])]) for value in ("8", "9"))
+        other_model, third_model = (replaced(
+            clean, ("observed_attempts", 0, "model"), known(name)) for name in ("other", "third"))
+        first, second = (replaced(two_result_envelope(), ("responses", number, "usage"), {})
+                         for number in (0, 1))
+        for field, envelope, other in (
+                ("attempts", clean, renamed), ("conflicts", disputed, changed),
+                ("model_deviations", other_model, third_model), ("coverage", first, second)):
+            with self.subTest(field):
+                report, expected = self.forged(envelope, other), report_of(envelope)
+                self.assertEqual([name for name in report if report[name] != expected[name]],
+                                 [field])
+                if field == "coverage":
+                    self.assertEqual(report[field]["delivery"], expected[field]["delivery"])
+
+                self.assertReportRefused(envelope, report)
 
     def test_set_shares_no_part_with_its_inputs(self) -> None:
         envelope = make_envelope()
