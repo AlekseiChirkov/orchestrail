@@ -1336,6 +1336,40 @@ class DefaultProbeTests(RuntimeCase):
         self.assertLess(time.monotonic() - started, 20, "the program was awaited")
         self.assert_child_ends(reader)
 
+    def test_group_is_signalled_only_while_the_program_holds_its_number(self) -> None:
+        signal_group, held = os.killpg, []
+
+        def observe(group: int, number: int) -> None:
+            try:
+                os.kill(group, 0)
+                held.append(True)
+            except ProcessLookupError:
+                held.append(False)
+            signal_group(group, number)
+
+        for body, limit in (("echo 1.0", 10), ("exit 3", 10), ("exec sleep 30", 0.2),
+                            ("exec >&-; exec sleep 30", 0.5)):
+            with self.subTest(body), mock.patch.object(os, "killpg", observe):
+                started = time.monotonic()
+                answer = self.ask(body, limit=limit)
+                self.assertLess(time.monotonic() - started, 20, "the program was awaited")
+                self.assertEqual(answer["value"], "1.0" if body == "echo 1.0" else None)
+                self.assertEqual(held, [True])
+                held.clear()
+
+    def test_nothing_is_signalled_when_the_caller_ignores_ended_children(self) -> None:
+        previous = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGCHLD, previous)
+
+        with mock.patch.object(os, "killpg") as signal_group:
+            for body in ("echo 1.0", "echo 1.0; exit 3"):
+                self.assert_silent(self.ask(body))
+
+        signal_group.assert_not_called()
+        started = time.monotonic()
+        self.assert_silent(self.ask("exec sleep 30", limit=0.2))
+        self.assertLess(time.monotonic() - started, 20, "the program was awaited")
+
     def test_program_that_cannot_run_is_unknown(self) -> None:
         plain = self.root / "plain"
         plain.write_text("no program", encoding="utf-8")
