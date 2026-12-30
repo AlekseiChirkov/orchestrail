@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 import copy
+import functools
 import hashlib
 import importlib.util
+import itertools
 import json
 from pathlib import Path
 import sys
@@ -53,6 +55,16 @@ FILES = {
 CONDITION = "task.tests == required"
 
 
+@functools.cache
+def find_section(raw: bytes, heading: str) -> tuple[Any, ...]:
+    matches = engine.resolve_sections(raw.decode(), heading)
+    if len(matches) != 1:
+        return ("repeated" if matches else "missing",)
+    found = matches[0]
+    start = len(engine.region_bytes(raw, (1, found.start - 1)))
+    return "found", engine.region_bytes(raw, (found.start, found.end)), start
+
+
 class MemoryReader:
     """A source reader over bytes in memory that records every request."""
 
@@ -73,12 +85,7 @@ class MemoryReader:
         raw = self.files[path]
         if heading is None:
             return self.answer("found", raw, 0)
-        matches = engine.resolve_sections(raw.decode(), heading)
-        if len(matches) != 1:
-            return self.answer("repeated" if matches else "missing")
-        found = matches[0]
-        start = len(engine.region_bytes(raw, (1, found.start - 1)))
-        return self.answer("found", engine.region_bytes(raw, (found.start, found.end)), start)
+        return self.answer(*find_section(raw, heading))
 
     @staticmethod
     def answer(status: str, content: bytes | None = None, start: int = 0) -> Json:
@@ -4045,6 +4052,470 @@ class VagueChangeTests(ChangeCase):
                 self.assert_only_gap(result, expected)
                 self.assert_only_gap(early, expected)
                 self.assert_complete(self.after(self.input(*items, changes=[of])))
+
+
+class StatementTests(ChangeCase):
+    """Statements of one record that contradict each other never give a complete result."""
+
+    CODE = change(interfaces=["report-format"], after_finding="finding-1",
+                  reuse_sites=known(["site-a"]), publication_required=known(True))
+    PAGE = change(route="documentation", promises_behavior=known(True))
+    PLAIN = change()
+    LEFT_OUT = VagueChangeTests.LEFT_OUT
+    # Other definite values of each field, in addition to the vague ones. The records take
+    # opposite values, so each statement is tried against the others in both directions.
+    OTHER: dict[tuple[str, str], dict[str, Any]] = {
+        ("change", "change_id"): {"other": "change-2"},
+        ("change", "route"): {"code": "code", "page": "documentation"},
+        ("change", "path"): {"contracts": CONTRACTS, "directory": "root:rules", "other": STYLE},
+        ("change", "interfaces"): {"one": ["report-format"], "other": ["help-format"]},
+        ("change", "promises_behavior"): {"yes": known(True), "no": known(False)},
+        ("change", "after_finding"): {"other": "finding-2"},
+        ("change", "reuse_sites"): {"other": known(["site-b"]),
+                                    "more": known(["site-a", "site-b"])},
+        ("change", "publication_required"): {"yes": known(True), "no": known(False)},
+        ("interface", "interface_id"): {"other": "help-format"},
+        ("interface", "producer"): {"other": "report"},
+        ("interface", "consumers"): {"other": ["checker"]},
+        ("interface", "verification_owner"): {"other": "report"},
+        ("interface", "parties"): {"fewer": interface()["parties"][:2]},
+        ("party", "party_id"): {"other": "reader"},
+        ("party", "contract"): {"whole file": reference(CONTRACTS), "other": METER_CONTRACT},
+        ("party", "obligation_ids"): {"listed": ["keep-evidence"], "unlisted": ["unlisted"]},
+        ("surface", "change_id"): {"other": "change-2"},
+        ("surface", "route"): {"code": "code", "page": "documentation"},
+        ("surface", "surface"): {"unneeded": "implementation"},
+        ("surface", "site"): {"other": "site-b"},
+        ("obligation", "obligation_id"): {"other": "other"},
+        ("obligation", "role"): {"other": "implementer"},
+        ("obligation", "phase"): {"other": "implementation"},
+        ("obligation", "source"): {"other": reference(STYLE)},
+        ("obligation", "condition"): {"false": CONDITION},
+        ("obligation", "proof"): {"reading": "reading", "other": "decision"},
+        ("obligation", "interfaces"): {"one": ["report-format"], "other": ["help-format"]},
+        ("obligation", "depends_on"): {"more": [reference(STYLE)]},
+        ("obligation", "surfaces"): {"one": [on_surface("tests", PLAIN)]},
+        ("scope", "role"): {"other": "writer"}, ("scope", "phase"): {"other": "closure"},
+        ("waiver", "obligation_id"): {"other": "change-1-code-all"},
+        ("action", "phase"): {"other": "review"}}
+    # Every value is a definite statement that nothing else in its record contradicts, or
+    # one that asks for more or decides nothing. All others give a gap or are refused.
+    ACCEPTED: dict[str, dict[str, dict[str, list[str]]]] = {
+        "a text that names or describes something and decides nothing": {
+            "full": {"action: action_id": ["unknown"], "code: after_finding": ["other"],
+                     "scope: actor": ["unknown"], "scope: harness": ["unknown"],
+                     "scope: workflow": ["unknown"], "waiver: nonapplicability": ["unknown"],
+                     "waiver: waiver_id": ["unknown"]},
+            "plain": {"action: action_id": ["unknown"], "scope: actor": ["unknown"],
+                      "scope: harness": ["unknown"], "scope: workflow": ["unknown"]}},
+        "the code route needs the same surfaces with and without new behavior": {
+            "full": {"code: promises_behavior": ["unknown value", "yes"]},
+            "plain": {"code: promises_behavior": ["unknown value", "yes"]}},
+        "without a finding no reuse site is needed": {
+            "full": {"documentation: reuse_sites": ["unknown value"]},
+            "plain": {"code: reuse_sites": ["unknown value"]}},
+        "the surfaces are proven whether or not they are required": {
+            "full": {"code: publication_required": ["no", "unknown value"],
+                     "documentation: promises_behavior": ["unknown value"],
+                     "waiver: obligation_id": ["unknown"], "waiver: role": ["unknown"]}},
+        "no publication is required": {"unpublished": {"code: publication_required": ["no"]}},
+        "another file or section was read and is an input of all evidence": {
+            "full": {"code: path": ["contracts", "other"], "documentation: path": ["other"],
+                     "party: contract": ["other", "whole file"],
+                     **{f"{name}: {field}": [label] for field, label in (
+                         ("source", "other"), ("depends_on", "more")) for name in (
+                         "code-all", "documentation-all", "documentation-publication",
+                         "no-new-column")}},
+            "plain": {"code: path": ["other"], "party: contract": ["other", "whole file"],
+                      "code-all: source": ["other"], "code-all: depends_on": ["more"]},
+            "unread": {"party: contract": ["other", "whole file"]}},
+        "the evidence is a decision and closes an item of that kind": {
+            "full": {"documentation-publication: proof": ["other"]}},
+        "a condition that is known to be false excludes the item": {
+            "full": {"documentation-all: condition": ["false"],
+                     "no-new-column: condition": ["false"]},
+            "plain": {"code-all: condition": ["false"]}},
+        "the change alone decides which interfaces are expanded": {
+            "full": {"code-all: interfaces": ["empty list"],
+                     "no-new-column: interfaces": ["empty list"]},
+            "unnamed": {"code-all: interfaces": ["empty list"]}},
+        "the contracts of a named interface were read": {
+            "full": {"documentation: interfaces": ["one"]},
+            "plain": {"code: interfaces": ["one"]},
+            "unnamed": {"code: interfaces": ["one"]}},
+        "no interface is affected, and no item names one": {
+            "unread": {"code: interfaces": ["empty list"]}},
+        "a reading item closes no surface, and the surface has another item": {
+            "full": {"no-new-column: surfaces": ["one"]}},
+        "the restriction is listed for another role or there is none": {
+            "full": {"party: obligation_ids": ["empty list", "listed"]}},
+        "no change and no item names the interface": {
+            "plain": {"interface: interface_id": ["other", "unknown"],
+                      "party: obligation_ids": ["listed", "unlisted"]}}}
+
+    input = VagueChangeTests.input
+
+    def item(self, name: str, of: Json, *surfaces: str, **fields: Any) -> Json:
+        """Build one obligation for several surfaces of a change."""
+        return {**surface_item(name, of, **fields), "surfaces": [
+            on_surface(surface, of, "site-a" if surface == "reuse_sites" else None)
+            for surface in surfaces]}
+
+    def full(self, **fields: Any) -> Json:
+        """Build a complete record that makes every kind of statement."""
+        publication = self.item("publication", self.PAGE, "publication")
+        return self.input(
+            self.item("all", self.CODE, *SURFACES["code"], *SURFACES["repair"],
+                      interfaces=["report-format"]), publication,
+            obligation("no-new-column", role="planner", phase="planning", path=STYLE,
+                       heading="## Names", proof="reading", interfaces=["report-format"]),
+            self.item("all", self.PAGE, *SURFACES["documentation"][:-1], "implementation"),
+            waived=[publication], **{
+                "changes": [self.CODE, self.PAGE], "interfaces": [interface("no-new-column")],
+                "features": {"task.tests": known("absent")}, **fields})
+
+    def plain(self, of: Json = PLAIN, *, interfaces: Iterable[str] = (), **fields: Any) -> Json:
+        """Build a record whose change has an item for the surfaces of its route alone."""
+        return self.input(self.item("all", of, *SURFACES[of["route"]], interfaces=interfaces),
+                          **{"changes": [of], "interfaces": [interface()], **fields})
+
+    def records(self) -> dict[str, tuple[Json, list[str]]]:
+        """Return complete records and records with one gap, each with its kinds of gaps."""
+        named = change(interfaces=["report-format"])
+        published = change(publication_required=known(True))
+        return {
+            "full": (self.full(), []), "plain": (self.plain(), []),
+            "unread": (self.plain(named, unread=[REPORT_CONTRACT]), []),
+            "unnamed": (self.plain(interfaces=["report-format"]), ["interface_unnamed"]),
+            "unrecorded": ({**self.plain(named, interfaces=["report-format"]), "interfaces": []},
+                           ["interface_unknown"]),
+            "unpublished": (self.plain(published), ["surface_missing"])}
+
+    def places(self, record: Json) -> Iterable[tuple[str, tuple[Any, ...], str]]:
+        """Return the kind, place and name of one example of each kind of object."""
+        for number, item in enumerate(record["changes"]):
+            yield "change", ("changes", number), item["route"]
+        for number, item in enumerate(record["interfaces"]):
+            yield "interface", ("interfaces", number), "interface"
+            yield "party", ("interfaces", number, "parties", 1), "party"
+        for number, item in enumerate(record["author"]["obligations"]):
+            if item["interfaces"] or item["surfaces"]:
+                name = item["obligation_id"].removeprefix("change-1-")
+                yield "obligation", ("author", "obligations", number), name
+            sites = [entry["surface"] == "reuse_sites" for entry in item["surfaces"]]
+            for index in {0, sites.index(True)} if True in sites else {0} if sites else ():
+                yield "surface", ("author", "obligations", number, "surfaces", index), (
+                    f"surface {index} of {name}")
+        for name in ("scopes", "waivers"):
+            for number, item in enumerate(record[name]):
+                if item["role"] == "reviewer":
+                    yield name[:-1], (name, number), name[:-1]
+        yield "action", ("action",), "action"
+
+    def variants(self, target: Json, kind: str) -> Iterable[tuple[str, str, Any]]:
+        """Return each field with every other value, vague or definite, and its label."""
+        for field, present in target.items():
+            values = {**VagueChangeTests.VAGUE, **self.OTHER.get((kind, field), {})}
+            yield from ((field, label, value) for label, value in values.items()
+                        if value != present)
+
+    def test_no_statement_changes_alone_without_a_gap(self) -> None:
+        accepted, fields = set(), set()
+        refused: set[Any] = set()  # A malformed object is refused in every record.
+        for name, (record, reasons) in self.records().items():
+            result = self.after(record)
+            self.assertEqual((name, sorted({row["reason"] for row in result["gaps"]})),
+                             (name, reasons))
+            self.assertEqual(result["decision"],
+                             "complete" if name in ("full", "plain") else "gaps", msg=name)
+            for kind, place, subject in self.places(record):
+                target = functools.reduce(lambda value, step: value[step], place, record)
+                fields.update((kind, field) for field in target)
+                for field, label, value in self.variants(target, kind):
+                    attempt = json.dumps(target, sort_keys=True), field, label
+                    if attempt in refused:
+                        continue
+                    try:
+                        result = coverage.check_after(
+                            VagueChangeTests.vaguer(self, record, place, field, value),
+                            MemoryReader(READING_FILES), engine.evaluate_condition)
+                    except ValueError:
+                        refused.add(attempt)
+                        continue
+                    if result["decision"] == "complete":
+                        accepted.add((name, f"{subject}: {field}", label))
+
+        self.assertEqual(accepted, {
+            (name, subject, label) for group in self.ACCEPTED.values()
+            for name, found in group.items() for subject, labels in found.items()
+            for label in labels})
+        examples = {"change": change(), "interface": interface(),
+                    "party": interface()["parties"][0], "surface": on_surface("page", change()),
+                    "obligation": obligation()}
+        self.assertEqual(fields, {(kind, field) for kind, example in {
+            **examples, "scope": scope(), "waiver": waiver(), "action": acting()}.items()
+            for field in example})
+        self.assertEqual({name for name in self.OTHER if name[0] in examples}, {
+            (kind, field) for kind, example in examples.items() for field in example})
+
+    def test_correct_record_of_every_kind_of_change_is_complete(self) -> None:
+        answers = (known(True), known(False), unknown())
+        for route, finding, promise, required in itertools.product(
+                ("code", "documentation"), (None, "finding-1"), answers, answers):
+            names = ["report-format"] if promise == required else []
+            of = change(route=route, after_finding=finding, promises_behavior=promise,
+                        publication_required=required, interfaces=names,
+                        reuse_sites=known(["site-a"] if finding else []))
+            needed = {*SURFACES[route], *(SURFACES["repair"] if finding else ())}
+            if route == "documentation" and promise != known(False):
+                needed.add("implementation")
+            if required != known(False):
+                needed.add("publication")
+            items = [surface_item(name, of, "site-a" if name == "reuse_sites" else None,
+                                  interfaces=names) for name in sorted(needed)]
+            publication = [item for item in items
+                           if item["surfaces"][0]["surface"] == "publication"]
+            for waived in ([], publication) if required == known(False) and publication else ([],):
+                with self.subTest(route, finding=finding, promise=promise["value"],
+                                  required=required["value"], names=names, waived=bool(waived)):
+                    result = self.after(self.input(*items, waived=waived, changes=[of],
+                                                   interfaces=[interface()]))
+
+                    self.assert_complete(result)
+                    self.assertEqual({row["surface"] for row in self.route(result, route)[
+                        "changes"][0]["surfaces"]}, needed)
+
+    def test_code_change_needs_a_publication_unless_none_is_required(self) -> None:
+        for required in (known(True), unknown()):
+            of = change(publication_required=required)
+            item = surface_item("publication", of)
+            items, subject = surface_items(of), "change-1 → code → publication"
+            conditional = {**item, "condition": CONDITION}
+            absent = {"features": {"task.tests": known("absent")}}
+            with self.subTest(required["value"]):
+                missing = self.after(self.input(*items, changes=[of]))
+                early = self.implementing(self.input(*items, changes=[of]))
+                waived = self.after(self.input(*items, item, waived=[item], changes=[of]))
+                excluded = self.after(self.input(*items, conditional, changes=[of], **absent))
+                unproven = self.after(without_evidence(
+                    self.input(*items, item, changes=[of]), item))
+
+                self.assert_only_gap(missing, gap("surface_missing", subject=subject))
+                self.assert_complete(early)
+                self.assertEqual(self.surfaces(early)["publication"],
+                                 ("pending", "surface_missing"))
+                for result in (waived, excluded):
+                    self.assert_only_gap(result, gap("publication_excluded", subject=subject))
+                self.assertEqual(self.surfaces(unproven)["publication"], ("missing", None))
+                self.assert_complete(self.after(self.input(*items, item, changes=[of])))
+
+    def test_code_change_that_needs_no_publication_cannot_have_one(self) -> None:
+        of = change()
+
+        result = self.after(self.input(*surface_items(of), surface_item("publication", of),
+                                       changes=[of]))
+
+        self.assert_only_gap(result, gap("surface_unexpected",
+                                         subject="change-1 → code → publication"))
+
+    def test_change_must_name_every_interface_of_the_items_for_its_surfaces(self) -> None:
+        for route in ("code", "documentation"):
+            of = change(route=route)
+            first, *others = surface_items(of)
+            first["interfaces"] = ["report-format"]
+            expected = gap("interface_unnamed", subject=f"change-1 → {route} → report-format")
+            with self.subTest(route):
+                record = self.input(first, *others, changes=[of], interfaces=[interface()])
+                waived = {**record, "waivers": [surface_waiver(first)]}
+                named = {**record, "changes": [{**of, "interfaces": ["report-format"]}]}
+
+                for checked in (record, waived):
+                    self.assert_only_gap(self.after(checked), expected)
+                    self.assert_only_gap(self.implementing(checked), expected)
+                self.assert_complete(self.after(named))
+
+    def test_each_change_of_an_item_must_name_its_interfaces(self) -> None:
+        changes = [change(interfaces=["report-format"]), change("change-2")]
+        items = [item for of in changes for item in surface_items(of)]
+        items[0]["interfaces"] = ["report-format"]
+        shared = {**items[0], "surfaces": [*items[0]["surfaces"], *items[3]["surfaces"]]}
+        both = {"changes": changes, "interfaces": [interface()]}
+
+        self.assert_complete(self.after(self.input(*items, **both)))
+        self.assert_only_gap(
+            self.after(self.input(shared, *items[1:3], *items[4:], **both)),
+            gap("interface_unnamed", subject="change-2 → code → report-format"))
+
+    def test_item_that_names_an_unrecorded_interface_is_a_gap(self) -> None:
+        cases = {
+            "reading": obligation("read-names", role="planner", phase="planning", path=STYLE,
+                                  heading="## Names", proof="reading", interfaces=["help-format"]),
+            "check": obligation("check-names", path=STYLE, heading="## Names",
+                                interfaces=["help-format"]),
+            "excluded": obligation("old-names", path=STYLE, heading="## Names",
+                                   condition=CONDITION, interfaces=["help-format"])}
+        expected = gap("interface_unknown", subject="help-format")
+        for name, item in cases.items():
+            twin = {**item, "obligation_id": "again"}
+            for changes in ([], [self.PLAIN]):
+                with self.subTest(name, changed=bool(changes)):
+                    record = self.input(item, twin, *(surface_items(self.PLAIN) if changes else ()),
+                                        changes=changes, interfaces=[interface()],
+                                        features={"task.tests": known("absent")})
+                    recorded = {**record, "interfaces": [interface(interface_id="help-format")]}
+
+                    self.assert_only_gap(self.after(record), expected)
+                    self.assert_only_gap(self.implementing(record), expected)
+                    self.assert_complete(self.after(recorded))
+
+    def test_surface_item_that_names_an_unrecorded_interface_has_both_gaps(self) -> None:
+        record = self.plain(interfaces=["help-format"])
+
+        for result in (self.after(record), self.implementing(record)):
+            self.assert_only_gap(
+                result, gap("interface_unknown", subject="help-format"),
+                gap("interface_unnamed", subject="change-1 → code → help-format"))
+
+    def test_interface_that_no_party_connects_with_an_item_is_not_noticed(self) -> None:
+        item = obligation("read-names", role="planner", phase="planning", path=STYLE,
+                          heading="## Names", proof="reading", interfaces=["report-format"])
+
+        result = self.after(self.input(item, changes=[], interfaces=[interface()]))
+
+        self.assert_complete(result)
+
+
+class FinishedChangeTests(ChangeCase):
+    def record(self, **fields: Any) -> Json:
+        """Build a finished record in which nobody has read the changed file."""
+        of = change(interfaces=["report-format"])
+        items = surface_items(of)
+        items[0]["interfaces"] = ["report-format"]
+        return self.after(change_input(*items, **{
+            "changes": [of], "interfaces": [interface("no-new-column")], **fields}))
+
+    def assert_rejected(self, record: Json, mutate: Callable[[Json], None]) -> None:
+        coverage.validate_coverage(sealed(record))
+        mutate(record)
+        with self.assertRaises(ValueError):
+            coverage.validate_coverage(sealed(record))
+
+    def close(self, record: Json) -> None:
+        """Remove every gap about the changed file from the rows, sets and routes."""
+        for row in record["expected"]:
+            if row["surfaces"]:
+                row.update(depends_on=[], dependencies=[], reading="current", reason=None)
+        closed = [row for row in record["missing"] if row["reasons"] == ["dependency_missing"]]
+        record["missing"] = [row for row in record["missing"] if row not in closed]
+        record["covered"] = sorted(
+            [*record["covered"], *({**row, "reasons": []} for row in closed)],
+            key=lambda row: (row["role"], row["phase"], row["obligation_id"]))
+        record["for_review"] = []
+        for row in record["routes"][0]["changes"][0]["surfaces"]:
+            row["state"] = "covered"
+        record["routes"][0]["decision"] = record["decision"] = "complete"
+
+    def test_surface_row_without_the_changed_file_is_rejected(self) -> None:
+        of = change()
+        record = self.after(without_receipt(change_input(*surface_items(of), changes=[of]),
+                                            reference(PARSER)))
+
+        self.assertEqual(record["decision"], "gaps")
+        self.assert_rejected(record, self.close)
+
+    def test_change_with_another_path_than_its_surface_rows_is_rejected(self) -> None:
+        of = change()
+        record = self.after(change_input(*surface_items(of), changes=[of]))
+        path = record["routes"][0]["changes"][0]
+
+        self.assert_rejected(record, lambda _: path.update(path=PAGE))
+
+    def test_section_of_the_changed_file_is_not_the_changed_file(self) -> None:
+        of = change(path=STYLE)
+        record = self.after(change_input(*surface_items(of), changes=[of]))
+
+        def narrow(changed_record: Json) -> None:
+            for row in changed_record["expected"]:
+                if row["surfaces"]:
+                    row["depends_on"] = [reference(STYLE, "## Names")]
+                    row["dependencies"][0]["source"] = reference(STYLE, "## Names")
+
+        self.assert_rejected(record, narrow)
+
+    def test_rows_of_a_change_that_is_removed_are_rejected(self) -> None:
+        of = change(interfaces=["report-format"])
+        record = self.after(change_input(changes=[of], interfaces=[interface()]))
+        self.assertEqual({row["reason"] for row in record["gaps"]}, {"surface_missing"})
+
+        self.assert_rejected(record, lambda found: found.update(
+            routes=[], interfaces=[], gaps=[], decision="complete"))
+
+    def test_rows_of_an_interface_that_is_removed_are_rejected(self) -> None:
+        def remove(record: Json) -> None:
+            record["routes"][0]["changes"][0]["interfaces"] = record["interfaces"] = []
+
+        of = change(interfaces=["report-format"])
+        self.assert_rejected(self.after(change_input(
+            *surface_items(of), changes=[of], interfaces=[interface()])), remove)
+
+    def test_rows_of_a_change_must_be_those_of_its_interfaces(self) -> None:
+        names = {contract_id(REPORT_CONTRACT), "no-new-column"}
+
+        def forget(record: Json) -> None:
+            for row in record["expected"]:
+                if "change" in row["origins"]:
+                    row["origins"] = ["author"]
+
+        def forget_one(record: Json) -> None:
+            row = next(row for row in record["expected"] if row["obligation_id"] in names)
+            row["origins"] = ["author"]
+
+        def claim(record: Json) -> None:
+            row = next(row for row in record["expected"]
+                       if row["obligation_id"] == "keep-evidence")
+            row["origins"] = ["author", "change", "review"]
+
+        for mutate in (forget, forget_one, claim):
+            with self.subTest(mutate.__name__):
+                self.assert_rejected(self.record(), mutate)
+
+    def test_excluded_row_names_its_interfaces_and_needs_the_origin_of_a_change(self) -> None:
+        of = change()
+        item = {**surface_item("tests", of), "interfaces": ["report-format"]}
+        rest = surface_items(of, "interface_consumers", "integration")
+        record = self.after(change_input(item, *rest, changes=[of], interfaces=[interface()],
+                                         waivers=[surface_waiver(item)]))
+
+        self.assertEqual([row["interfaces"] for row in record["excluded"]], [["report-format"]])
+        self.assert_rejected(copy.deepcopy(record), lambda found: found.update(
+            gaps=[], decision="complete"))
+        self.assert_rejected(copy.deepcopy(record), lambda found: found["excluded"][0].update(
+            interfaces=[["report-format"]]))
+        self.assert_rejected(record, lambda found: found["excluded"][0].update(
+            origins=["author", "change", "review"]))
+
+    def test_gap_about_an_interface_that_a_row_names_cannot_be_dropped(self) -> None:
+        of = change()
+        first, *others = surface_items(of)
+        first["interfaces"] = ["report-format"]
+        record = self.after(change_input(first, *others, changes=[of], interfaces=[interface()]))
+
+        self.assertEqual(self.subjects(record, "interface_unnamed"),
+                         ["change-1 → code → report-format"])
+        self.assert_rejected(record, lambda found: found.update(gaps=[], decision="complete"))
+
+    def test_interface_row_lists_only_the_changes_that_name_it(self) -> None:
+        changes = [change(interfaces=["report-format"]), change("change-2"),
+                   change(route="documentation", interfaces=["help-format"]),
+                   change("change-3", "documentation", interfaces=["report-format"])]
+
+        result = self.after(change_input(changes=changes, interfaces=[
+            interface(), interface(interface_id="help-format")]))
+
+        self.assertEqual({row["interface_id"]: row["changes"] for row in result["interfaces"]}, {
+            "help-format": [{"change_id": "change-1", "route": "documentation"}],
+            "report-format": [{"change_id": "change-1", "route": "code"},
+                              {"change_id": "change-3", "route": "documentation"}]})
 
 
 class ReferenceTests(ChangeCase):
