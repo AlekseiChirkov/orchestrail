@@ -12,6 +12,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import stat
 import subprocess
@@ -4809,7 +4810,14 @@ class SignedEvidenceTests(CommandCase):
                 self.reports = self.base / f"reports-{index}"
                 self.reports.mkdir(mode=0o700)
                 self.published = set()
-                report = self.publish_report(value, self.dataset(FIRST, SECOND, at={SECOND: at}))
+                is_later = at > CLOSED
+                dataset = self.dataset(FIRST, SECOND, at={} if is_later else {SECOND: at})
+                if is_later:
+                    # The run ended before the cutoff and one additional record follows.
+                    last = dataset["usable_records"][-1]
+                    dataset["usable_records"].append({**last, "line": 3, "record": {
+                        **last["record"], "event": "step", "seq": 2, "ts": at}})
+                report = self.publish_report(value, dataset)
                 if flags:
                     self.assert_unproven(report, *flags)
                 else:
@@ -5125,6 +5133,540 @@ class PublicationTests(CommandCase):
                        "reviewer-a", "auditor-a", "worker-1", FIRST, ALPHA, str(self.base)):
             self.assertNotIn(hidden, summary)
         self.assertNotRegex(summary, r"\b(one|two)\b")
+
+
+class GuardRegressionTests(CommandCase):
+    """Rules that were settled or found while the command was built."""
+
+    def test_self_reported_withdrawal_stops_instead_of_restoring_an_acceptance(self) -> None:
+        for decision in ("revoked", "reopened", "rejected", "disputed", "defect"):
+            with self.subTest(decision):
+                request = self.prepare(guarded_envelope(
+                    quality("one", 1), quality("two", 1),
+                    quality("two", 2, decision, reviewer="worker-1")))
+                self.assert_refused(self.check(request), "evidence_rejected")
+                self.assert_refused(self.publish(request), "evidence_rejected")
+
+    def test_worker_named_for_another_record_or_in_another_spelling_is_recognized(self) -> None:
+        def attest(record: Json, item: Json) -> Json:
+            is_first = record.get("obligation_id") == "technical"
+            return {**item, "workers": ["Reviewer-A"] if is_first else ["worker-1"]}
+
+        value = guarded_envelope(quality("one", 1, reviewer="reviewer-b"),
+                                 quality("one", 1, obligation="approval"),
+                                 amounts={"one": "10"})
+        value["assignments"][0]["required_obligation_ids"].append("approval")
+        _, document = self.published_document(self.prepare(value, attest=attest),
+                                              self.dataset(FIRST))
+        self.assert_gap(document["report"], "decision_unresolved", "one")
+
+    def test_worker_can_report_a_gap_but_not_its_absence(self) -> None:
+        value = guarded_envelope()
+        value["coverage_evidence"].append(coverage_claim(
+            "usage", state="incomplete", reason="incomplete_source", authority="worker-1"))
+        _, document = self.published_document(self.prepare(value))
+        self.assert_gap(document["report"], "coverage_incomplete", "usage")
+
+    def test_named_worker_contradicts_the_proof_of_no_work(self) -> None:
+        for index, workers in enumerate(([], ["worker-1"])):
+            with self.subTest(workers=workers):
+                self.reports = self.base / f"reports-{index}"
+                self.reports.mkdir(mode=0o700)
+                self.published = set()
+                value = guarded_envelope()
+                add_idle_assignment(value)
+                value["coverage_evidence"].append(coverage_claim("no_work", "idle"))
+                request = self.prepare(value, attest=lambda record, item: (
+                    {**item, "workers": workers} if record.get("result_id") == "idle" else item))
+                report = self.published_document(request)[1]["report"]
+                if workers:
+                    self.assert_gap(report, "assignment_unattempted", "idle")
+                else:
+                    self.assertEqual(report["populations"]["nonstart"]["ids"], ["idle"])
+                    self.assert_complete(report)
+
+    def test_attested_record_that_the_evidence_omits_stops_the_command(self) -> None:
+        full = guarded_envelope(quality("one", 1), quality("two", 1), quality("two", 2, "revoked"))
+        request = self.prepare(guarded_envelope(),
+                               authority={"attestations": self.attestations(full)})
+        self.assert_refused(self.check(request), "evidence_rejected")
+
+    def test_dataset_may_contain_the_rates_of_the_loader(self) -> None:
+        rates = {"red_first_pass": {"n": 2, "rate": 0.5}}
+        dataset = self.dataset(FIRST, SECOND, leaf_quality=rates)
+        self.published_document(dataset=dataset)
+
+    def test_run_that_never_ended_or_has_no_attempt_is_a_gap(self) -> None:
+        dataset = self.dataset(FIRST, SECOND)
+        dataset["usable_records"].pop()
+        _, document = self.published_document(dataset=dataset)
+        self.assert_gap(document["report"], "lint_unknown")
+        value = guarded_envelope(quality("one", 1), amounts={"one": "10"})
+        request = self.prepare({**value, "task_id": "task-b"}, binding={
+            "runs": [{"project": ALPHA, "run_id": item} for item in (FIRST, SECOND)]})
+        _, document = self.published_document(request)
+        self.assert_gap(document["report"], "lint_unknown")
+
+    def test_correction_can_neither_lose_a_decision_nor_go_back_in_time(self) -> None:
+        reopened = {**quality("two", 2, "reopened"), "evidence_digest": "f" * 64}
+        first = self.prepare(guarded_envelope(quality("one", 1), quality("two", 1), reopened))
+        answer, _ = self.published_document(first)
+        link = {"revision": 2, "predecessor": answer["report_sha256"]}
+        self.assert_refused(self.publish(self.prepare(guarded_envelope(), **link)),
+                            "predecessor_rejected")
+        earlier = "2026-01-01T23:00:00Z"
+        value = {**guarded_envelope(quality("one", 1), quality("two", 1), reopened),
+                 "cutoff": earlier, "observation_end": earlier}
+        for claim in value["coverage_evidence"]:
+            claim["observed_at"] = earlier
+        self.assert_refused(self.publish(self.prepare(value, **link)), "predecessor_rejected")
+
+    def test_arguments_cannot_name_a_run_as_a_private_file(self) -> None:
+        for store in (self.shared, self.corpus):
+            run = store / "runs" / f"{FIRST}.jsonl"
+            for option, reason in (("delivery", "binding_rejected"),
+                                   ("authority", "authority_rejected")):
+                with self.subTest(store=store.name, option=option):
+                    outcome, seen = FileAccess.watch(lambda: self.check(**{option: run}))
+                    self.assert_refused(outcome, reason)
+                    self.assertNotIn(run.name, seen)
+
+    def test_other_spelling_of_a_store_path_is_recognized(self) -> None:
+        """A file system that ignores case offers a second name for every directory."""
+        other = self.base / "SHARED"
+        if not other.exists():
+            self.skipTest("the file system distinguishes case")
+        request = self.prepare(self.request.value, store=("isolated", other))
+        self.assert_refused(self.check(request, store=other), "store_rejected")
+        run = other / "runs" / f"{FIRST}.jsonl"
+        outcome, seen = FileAccess.watch(lambda: self.check(delivery=run))
+        self.assert_refused(outcome, "binding_rejected")
+        self.assertNotIn(run.name, seen)
+
+    def test_unexpected_failure_is_no_rejection_and_shows_nothing(self) -> None:
+        for error in (RuntimeError(ALPHA), MemoryError(), TypeError(FIRST)):
+            with self.subTest(type(error).__name__):
+                with mock.patch.object(self.command().delivery, "build_report", side_effect=error):
+                    self.assert_refused(self.publish(), "unexpected_failure", 3)
+        for error in (KeyboardInterrupt, SystemExit):
+            def interrupt() -> None:
+                raise error
+
+            with self.subTest(error.__name__), self.assertRaises(error):
+                self.publish(stdin=RecordedInput(b"", interrupt))
+
+    def test_report_directory_that_moves_before_the_installation_is_refused(self) -> None:
+        moved = self.corpus / "moved"
+        dataset = encoded(self.dataset(FIRST, SECOND))
+        outcome = self.publish(stdin=RecordedInput(dataset, lambda: self.reports.rename(moved)))
+        self.assertEqual((outcome.code, outcome.errors),
+                         (2, "delivery report: reports_rejected\n"))
+        self.assertEqual(os.listdir(moved), [])
+
+    def test_foreign_summary_stops_before_a_report_is_saved(self) -> None:
+        answer, _ = self.published_document()
+        (self.reports / answer["report_file"]).unlink()
+        self.write_private(self.reports / answer["summary_file"], b"other")
+        self.published = {answer["summary_file"]}
+        self.assert_refused(self.publish(), "revision_conflict")
+
+
+class GuardPinTests(CommandCase):
+    """Limits of single rules, each with an input that no other rule would stop."""
+
+    def test_consistent_dataset_of_an_unauthorized_run_is_rejected(self) -> None:
+        for project, run_id in ((BETA, SECOND), (ALPHA, FOREIGN)):
+            with self.subTest(project=project, run_id=run_id):
+                value = self.dataset(FIRST, run_id)
+                value["delivery_runs"][1]["project"] = project
+                value["usable_records"][2]["record"]["project"] = project
+                self.assert_refused(self.publish(dataset=value), "dataset_rejected")
+
+    def test_dataset_fields_have_exact_types(self) -> None:
+        for changes in ({"extra": "1"}, {"project": [ALPHA]}, {"run_id": 1}, {"file": None}):
+            with self.subTest(changes=str(changes)):
+                value = self.dataset(FIRST, SECOND)
+                value["delivery_runs"][1].update(changes)
+                self.assert_refused(self.publish(dataset=value), "dataset_rejected")
+        unknown_status = self.dataset(FIRST, SECOND, status="clean")
+        self.assert_refused(self.publish(dataset=unknown_status), "dataset_rejected")
+
+    def test_dataset_needs_only_its_named_fields_and_has_a_size_limit(self) -> None:
+        value = self.dataset(FIRST, SECOND)
+        data = encoded({name: value[name] for name in (
+            "status", "files", "delivery_runs", "affected_runs", "usable_records")})
+        with mock.patch.object(self.command(), "DATASET_LIMIT", len(data) - 1):
+            self.assert_refused(self.publish(dataset=data), "dataset_rejected")
+        with mock.patch.object(self.command(), "DATASET_LIMIT", len(data)):
+            self.published_document(dataset=data)
+
+    def test_signature_has_one_spelling(self) -> None:
+        signature = json.loads(self.request.authority.read_bytes())["signature"]
+        for value in (signature.upper(), f" {signature}", f"{signature}\n"):
+            with self.subTest(value=value[:12]):
+                self.rewrite(self.request.authority, signature=value)
+                self.assert_refused(self.check(), "authority_rejected")
+        self.rewrite(self.request.authority, signature=signature)
+        self.assertEqual(self.check().code, 0)
+
+    def test_signed_authority_with_an_unknown_value_is_rejected(self) -> None:
+        records = self.attestations(self.request.value)
+        for changes in ({"operations": ["check", "read"]},
+                        {"attestations": [{**records[0], "record_sha256": "0"}, *records[1:]]}):
+            with self.subTest(fields=list(changes)):
+                request = self.prepare(self.request.value, authority=changes)
+                self.assert_refused(self.check(request), "authority_rejected")
+
+    def test_signed_binding_with_an_unusual_value_is_rejected(self) -> None:
+        part = {"path": str(self.request.expenses), "sha256": "0" * 64}
+        cases = {"project_root": (1, "//projects/alpha", "/projects/al\npha", "/projects/\ud800"),
+                 "runs": ([{"project": ALPHA, "run_id": 1}],),
+                 "evidence": ([{**part, "extra": 1}],),
+                 "report": ({"revision": 0, "predecessor_sha256": "0" * 64},
+                            {"revision": True, "predecessor_sha256": None})}
+        for field, values in cases.items():
+            for value in values:
+                with self.subTest(field=field, value=ascii(value)):
+                    request = self.prepare(self.request.value, binding={field: value})
+                    self.assert_refused(self.check(request), "binding_rejected")
+
+    def test_number_of_evidence_parts_is_limited(self) -> None:
+        with mock.patch.object(self.command(), "MAX_EVIDENCE_PARTS", 1):
+            self.assert_refused(self.check(), "binding_rejected")
+        with mock.patch.object(self.command(), "MAX_EVIDENCE_PARTS", 2):
+            self.assertEqual(self.check().code, 0)
+
+    def test_store_behind_a_linked_parent_is_refused_even_when_signed(self) -> None:
+        (self.base / "alias").symlink_to(self.base)
+        path = self.base / "alias" / "corpus"
+        for scope in ("isolated", "full"):
+            with self.subTest(scope):
+                request = self.prepare(self.request.value, store=(scope, path))
+                self.assert_refused(self.check(request, store=path), "store_rejected")
+
+    def test_isolated_corpus_may_not_contain_the_shared_store(self) -> None:
+        (self.base / "runs").mkdir(mode=0o700)
+        request = self.prepare(self.request.value, store=("isolated", self.base))
+        self.assert_refused(self.check(request, store=self.base), "store_rejected")
+
+    def test_only_writable_modes_make_a_corpus_unsafe(self) -> None:
+        runs = self.corpus / "runs"
+        run = runs / f"{FIRST}.jsonl"
+        for path, safe in ((self.corpus, 0o755), (runs, 0o755), (run, 0o644)):
+            for mode in (safe, safe | 0o020, safe | 0o002):
+                with self.subTest(path=path.name, mode=oct(mode)):
+                    path.chmod(mode)
+                    if mode == safe:
+                        self.assertEqual(self.check().code, 0)
+                    else:
+                        self.assert_refused(self.check(), "store_rejected")
+            path.chmod(safe)
+
+    @unittest.skipIf(os.geteuid() == 0, "the administrator can open every directory")
+    def test_unreadable_store_is_no_rejection(self) -> None:
+        self.addCleanup(self.corpus.chmod, 0o700)
+        for mode in (0, 0o300):
+            with self.subTest(mode=oct(mode)):
+                self.corpus.chmod(mode)
+                self.assert_refused(self.check(), "input_unavailable", 3)
+
+    def test_impossible_report_path_is_rejected(self) -> None:
+        self.assert_refused(self.publish(reports="/private\0value"), "reports_rejected")
+
+    def test_worker_of_any_result_cannot_prove_the_whole_delivery(self) -> None:
+        value = guarded_envelope(quality("one", 1), quality("two", 1))
+        value["coverage_evidence"][1]["authority"] = "worker-2"
+
+        def attest(record: Json, item: Json) -> Json:
+            return {**item, "workers": ["worker-2"] if record.get("result_id") == "two" else []}
+
+        report = self.published_document(self.prepare(value, attest=attest))[1]["report"]
+        self.assert_flag(report["coverage"]["delivery"], "usage", "unknown", "usage_unproven")
+
+    def test_worker_of_one_result_may_review_another(self) -> None:
+        value = guarded_envelope(quality("one", 1, reviewer="worker-2"),
+                                 quality("two", 1, reviewer="worker-1"))
+
+        def attest(record: Json, item: Json) -> Json:
+            workers = {"one": ["worker-1"], "two": ["worker-2"]}
+            return {**item, "workers": workers.get(record.get("result_id"), [])}
+
+        self.assert_complete(
+            self.published_document(self.prepare(value, attest=attest))[1]["report"])
+
+    def test_help_is_no_operation(self) -> None:
+        for arguments in (["--help"], ["-h"], ["check", "--help"], ["publish", "-h"]):
+            with self.subTest(arguments=arguments):
+                self.assert_refused(self.run_command(arguments), "arguments_rejected")
+
+    def test_default_store_of_the_checkout_is_always_protected(self) -> None:
+        checkout = self.base / "checkout"
+        (checkout / "logs" / "runs").mkdir(parents=True)
+        run = self.write_run(checkout / "logs", ALPHA, FIRST)
+        for configured in (str(self.shared), "", None):
+            with self.subTest(configured=configured), mock.patch.object(
+                    self.command(), "__file__", str(checkout / "scripts" / "command.py")):
+                if configured is None:
+                    del os.environ["ORCHESTRAIL_LOG_ROOT"]
+                else:
+                    os.environ["ORCHESTRAIL_LOG_ROOT"] = configured
+                outcome, seen = FileAccess.watch(lambda: self.check(delivery=run))
+                self.assert_refused(outcome, "binding_rejected")
+                self.assertNotIn(run.name, seen)
+
+    @unittest.skipIf(os.geteuid() == 0, "the administrator can open every directory")
+    def test_unknown_place_of_the_shared_store_stops_the_command(self) -> None:
+        locked = self.base / "locked"
+        locked.mkdir(mode=0)
+        self.addCleanup(locked.chmod, 0o700)
+        os.environ["ORCHESTRAIL_LOG_ROOT"] = str(locked / "shared")
+        self.assert_refused(self.check(), "input_unavailable", 3)
+
+    def test_rows_and_files_of_the_dataset_have_exact_types(self) -> None:
+        cases = {"file name": lambda value: value["files"].append(1),
+                 "row file": lambda value: value["usable_records"][0].update(file=[]),
+                 "row record": lambda value: value["usable_records"][0].update(record=[]),
+                 "other file type": lambda value: (
+                     value["files"].__setitem__(1, f"{self.corpus}/runs/{SECOND}.json"),
+                     value["delivery_runs"][1].update(file=value["files"][1]),
+                     value["usable_records"].__delitem__(slice(2, None))),
+                 "two runs in one file": lambda value: (
+                     value["files"].__setitem__(1, value["files"][0]),
+                     value["delivery_runs"][1].update(file=value["files"][0]),
+                     value["usable_records"].clear())}
+        for name, change in cases.items():
+            with self.subTest(name):
+                value = self.dataset(FIRST, SECOND)
+                change(value)
+                self.assert_refused(self.publish(dataset=value), "dataset_rejected")
+
+    def test_claim_is_limited_by_the_facts_of_its_own_subject_and_result(self) -> None:
+        def at(clock: str) -> str:
+            return f"2026-01-01T{clock}Z"
+
+        value = guarded_envelope(quality("one", 1, observed_at=at("15:00:00")),
+                                 quality("two", 1, observed_at=at("15:00:00")))
+        value["coverage_evidence"] = [
+            coverage_claim("inventory"), coverage_claim("exposure"),
+            coverage_claim("follow_up", observed_at=at("14:59:59")),
+            *(coverage_claim("usage", result, observed_at=at("12:00:00"))
+              for result in ("one", "two"))]
+        runs = self.dataset(FIRST, SECOND, at={FIRST: at("12:00:00"), SECOND: at("12:00:01")})
+        report = self.published_document(self.prepare(value), runs)[1]["report"]
+        self.assert_flag(self.assignment(report, "one"), "usage", "complete")
+        self.assert_flag(self.assignment(report, "two"), "usage", "unknown", "usage_unproven")
+        self.assert_flag(report["coverage"]["delivery"], "follow_up", "unknown",
+                         "follow_up_unproven")
+
+    def test_run_without_an_attempt_still_limits_claims_about_the_delivery(self) -> None:
+        value = guarded_envelope(quality("one", 1), amounts={"one": "10"})
+        value["coverage_evidence"][1]["observed_at"] = RUN_AT
+        request = self.prepare(value, binding={
+            "runs": [{"project": ALPHA, "run_id": item} for item in (FIRST, SECOND)]})
+        runs = self.dataset(FIRST, SECOND, at={SECOND: "2026-01-01T10:00:01Z"})
+        report = self.published_document(request, runs)[1]["report"]
+        self.assert_flag(report["coverage"]["delivery"], "usage", "unknown", "usage_unproven")
+
+    def test_summary_names_an_unknown_amount(self) -> None:
+        value = guarded_envelope(quality("one", 1), amounts={"one": "10"})
+        value["responses"][0]["costs"] = [cost(None, reason="not-reported")]
+        answer, _ = self.published_document(self.prepare(value), self.dataset(FIRST))
+        self.assertIn("billed USD: known nothing, price per accepted result withheld (",
+                      (self.reports / answer["summary_file"]).read_text(encoding="utf-8"))
+
+    def test_run_is_closed_only_by_an_end_up_to_the_cutoff(self) -> None:
+        late = "2026-01-02T00:00:01Z"
+        cases = {"end at the cutoff": (RUN_AT, CLOSED, True),
+                 "end one second later": (RUN_AT, late, False),
+                 "all records after the cutoff": (late, late, False)}
+        for index, (name, (started, ended, is_closed)) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.reports = self.base / f"reports-{index}"
+                self.reports.mkdir(mode=0o700)
+                self.published = set()
+                dataset = self.dataset(FIRST, SECOND, at={SECOND: started})
+                dataset["usable_records"][-1]["record"]["ts"] = ended
+                report = self.published_document(dataset=dataset)[1]["report"]
+                if is_closed:
+                    self.assert_complete(report)
+                    self.assertEqual(report["prices"][0]["price"], "15")
+                else:
+                    self.assert_gap(report, "lint_unknown")
+                    self.assertIsNone(report["prices"][0]["price"])
+
+    def test_facts_at_the_cutoff_count_and_later_ones_do_not(self) -> None:
+        before, later = "2026-01-01T23:59:59Z", "2026-01-02T00:00:01Z"
+        cases = {"run at the cutoff": (RUN_AT, CLOSED, "usage", False),
+                 "run after the cutoff": (RUN_AT, later, "usage", True),
+                 "decision at the cutoff": (CLOSED, RUN_AT, "follow_up", False),
+                 "decision after the cutoff": (later, RUN_AT, "follow_up", True)}
+        for index, (name, (decided, ran, subject, proven)) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.reports = self.base / f"reports-{index}"
+                self.reports.mkdir(mode=0o700)
+                self.published = set()
+                value = {**guarded_envelope(quality("one", 1), quality(
+                    "two", 1, observed_at=decided)), "observation_end": later}
+                for claim in value["coverage_evidence"]:
+                    if claim["subject"] == subject:
+                        claim["observed_at"] = before
+                report = self.published_document(
+                    self.prepare(value), self.dataset(FIRST, SECOND, at={SECOND: ran}))[1]["report"]
+                self.assert_flag(report["coverage"]["delivery"], subject,
+                                 *(("complete",) if proven
+                                   else ("unknown", f"{subject}_unproven")))
+
+    def test_summary_text_is_exact(self) -> None:
+        answer, document = self.published_document()
+        first = answer["report_sha256"]
+        self.assertEqual((self.reports / answer["summary_file"]).read_text(encoding="utf-8"), (
+            f"Delivery report, revision 1\nReport digest: {first}\nPredecessor digest: none\n"
+            f"Input digest: {document['input_sha256']}\nStatus: complete\nComparable: yes\n"
+            "Assigned results: 2\nAccepted results: 2\nMissing runs: 0\n"
+            "billed USD: known 30, price per accepted result 15\n"))
+        request = self.prepare(guarded_envelope(
+            quality("one", 1), quality("two", 1), quality("two", 2, "reopened")),
+            revision=2, predecessor=first)
+        answer, document = self.published_document(request, self.dataset(FIRST))
+        report = document["report"]
+        reasons = report["prices"][0]["reasons"]
+        self.assertGreater(len(reasons), 1)
+        gaps = "".join(f"Gap: {gap['kind']} ({len(gap['ids'])})\n" if gap["ids"] else
+                       f"Gap: {gap['kind']}\n" for gap in report["gaps"])
+        self.assertIn("Gap: lint_unknown\n", gaps)
+        self.assertIn(" (1)\n", gaps)
+        self.assertEqual((self.reports / answer["summary_file"]).read_text(encoding="utf-8"), (
+            f"Delivery report, revision 2\nReport digest: {answer['report_sha256']}\n"
+            f"Predecessor digest: {first}\nInput digest: {document['input_sha256']}\n"
+            "Status: provisional\nComparable: no\nAssigned results: 2\nAccepted results: 1\n"
+            "Missing runs: 1\nbilled USD: known 30, price per accepted result "
+            f"withheld ({', '.join(reasons)})\n{gaps}"))
+
+    def test_predecessor_of_another_format_is_rejected(self) -> None:
+        answer, document = self.published_document()
+        for changes in ({"extra": 1}, {"schema_version": 2}):
+            with self.subTest(changes=changes):
+                foreign = encoded({**document, **changes})
+                self.write_private(self.reports / answer["report_file"], foreign)
+                request = self.prepare(guarded_envelope(), revision=2,
+                                       predecessor=sha256(foreign))
+                self.assert_refused(self.publish(request), "predecessor_rejected")
+
+    def test_second_name_of_a_saved_file_is_a_conflict(self) -> None:
+        answer, _ = self.published_document()
+        os.link(self.reports / answer["report_file"], self.private / "second-name")
+        self.assert_refused(self.publish(), "revision_conflict")
+
+    @unittest.skipIf(os.geteuid() == 0, "the administrator can open every file")
+    def test_unreadable_saved_report_is_no_rejection(self) -> None:
+        answer, _ = self.published_document()
+        (self.reports / answer["report_file"]).chmod(0)
+        self.assert_refused(self.publish(), "publication_failed", 3)
+        request = self.prepare(guarded_envelope(), revision=2,
+                               predecessor=answer["report_sha256"])
+        self.assert_refused(self.publish(request), "input_unavailable", 3)
+
+    def test_saved_files_are_private_and_durable_whatever_the_process_masks(self) -> None:
+        module, events = self.command(), []
+        install, synchronize = module.install_publication_file, os.fsync
+
+        def record_install(descriptor: int, directory: int, name: str) -> None:
+            # An unwritten file could survive a power failure under its final name.
+            self.assertIn(os.fstat(descriptor).st_ino, events)
+            install(descriptor, directory, name)
+            events.append(name)
+
+        def record_sync(descriptor: int) -> None:
+            synchronize(descriptor)
+            events.append(os.fstat(descriptor).st_ino)
+
+        mask = os.umask(0o777)
+        try:
+            with (mock.patch.object(module, "install_publication_file", side_effect=record_install),
+                  mock.patch.object(os, "fsync", side_effect=record_sync)):
+                outcome = self.publish()
+        finally:
+            os.umask(mask)
+        self.assertEqual(outcome.code, 0)
+        answer, folder = outcome.answer(), self.reports.stat().st_ino
+        for name in (answer["report_file"], answer["summary_file"]):
+            self.assertEqual(stat.S_IMODE((self.reports / name).stat().st_mode), 0o600)
+            self.assertEqual(events[events.index(name) + 1], folder)
+
+    def test_conflict_after_the_report_was_saved_is_no_rejection(self) -> None:
+        module = self.command()
+        install = module.install_publication_file
+
+        def interfere(descriptor: int, directory: int, name: str) -> None:
+            if name.endswith(".txt"):
+                self.write_private(self.reports / name, b"other")
+            install(descriptor, directory, name)
+
+        for reason, code in (("publication_failed", 3), ("revision_conflict", 2)):
+            with self.subTest(reason):
+                with mock.patch.object(module, "install_publication_file", side_effect=interfere):
+                    outcome = self.publish()
+                self.assertEqual((outcome.code, outcome.errors),
+                                 (code, f"delivery report: {reason}\n"))
+                self.assertEqual(len(self.report_files()), 2)
+                next(self.reports.glob("*.txt")).unlink()
+
+    def test_report_that_nobody_could_read_again_is_not_saved(self) -> None:
+        with mock.patch.object(self.command(), "REPORT_LIMIT", 100):
+            self.assert_refused(self.publish(), "evidence_rejected")
+        with mock.patch.object(self.command().delivery, "build_report", side_effect=ValueError):
+            self.assert_refused(self.publish(), "evidence_rejected")
+
+    def test_selection_lists_the_runs_in_a_fixed_order(self) -> None:
+        self.request = self.prepare(self.request.value, binding={"runs": [
+            {"project": ALPHA, "run_id": run_id} for run_id in (SECOND, FIRST)]})
+        self.assert_selected(self.check(), "isolated", self.corpus)
+
+    def test_answer_is_complete_or_reported_as_lost(self) -> None:
+        class Slow(io.BytesIO):
+            def write(self, data: Any, /) -> int:
+                return super().write(bytes(data[:10]))
+
+        class Full(io.BytesIO):
+            def write(self, data: Any, /) -> Any:
+                self.calls += 1
+                return None if self.calls == 1 else len(data)
+
+            calls = 0
+
+        class Unflushed(io.BytesIO):
+            def flush(self) -> None:
+                raise OSError("private detail of the caller")
+
+        arguments = self.arguments("check")
+        self.assert_selected(self.run_command(arguments, stdout=Slow()), "isolated", self.corpus)
+        for stream in (Full(), Unflushed()):
+            with self.subTest(type(stream).__name__):
+                outcome = self.run_command(arguments, stdout=stream)
+                self.assertEqual((outcome.code, outcome.errors),
+                                 (3, "delivery report: output_failed\n"))
+
+    def test_closed_standard_stream_is_a_failure_without_a_trace(self) -> None:
+        for closed in ("<&-", ">&-", "2>&-"):
+            with self.subTest(closed=closed):
+                result = subprocess.run(
+                    ["/bin/sh", "-c", f'exec "$@" {closed}', "sh", sys.executable, "-I", "-B",
+                     str(REPORT_MODULE), "check"],
+                    capture_output=True, stdin=subprocess.DEVNULL, timeout=60, check=False)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (3, b"", b""))
+
+    def test_interruption_by_the_caller_shows_no_trace(self) -> None:
+        def interrupt() -> None:
+            raise KeyboardInterrupt
+
+        self.key_action = interrupt
+        with (mock.patch.object(sys, "argv", [str(REPORT_MODULE), *self.arguments("check")]),
+              open(os.devnull, "r+b", buffering=0) as null,
+              mock.patch.object(sys, "stdin", null), mock.patch.object(sys, "stdout", null)):
+            with self.assertRaises(SystemExit) as stopped:
+                runpy.run_path(str(REPORT_MODULE), run_name="__main__")
+        self.assertEqual(stopped.exception.code, 130)
+        self.assertTrue(stopped.exception.__suppress_context__)
 
 
 class SuiteRegistrationTests(unittest.TestCase):
