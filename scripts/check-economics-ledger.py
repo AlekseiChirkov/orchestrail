@@ -1416,6 +1416,34 @@ def share_evidence(source: random.Random, envelope: Json) -> Json:
     return value
 
 
+def unlisted_envelope() -> Json:
+    """Add an attempt of an unlisted result that only a shared expense pays."""
+    value = complete_envelope()
+    value["observed_attempts"].append(dict(
+        make_envelope()["observed_attempts"][1], result_id="result-9"))
+    value["shared_expenses"] = [{"expense_id": "shared-1", "costs": [cost("4")],
+                                 "coverage": [{"attempt_id": "attempt-2", "share": "1"}]}]
+    return value
+
+
+def doubtful_envelope(source: random.Random) -> Json:
+    """Doubt several flags, each for the delivery and with one file for every assignment."""
+    value = unlisted_envelope()
+    if source.random() < 0.5:
+        value["assignments"].append(dict(value["assignments"][0], result_id="result-2"))
+    claims = value["coverage_evidence"]
+    value["coverage_evidence"] = list(claims)
+    for claim in claims:
+        doubt = dict(claim, state=source.choice(("unknown", "incomplete")),
+                     reason="source_unavailable", evidence_digest=sha(source.choice("ab")))
+        if source.random() < 0.9:
+            value["coverage_evidence"].append(doubt)
+        if source.random() < 0.9:
+            value["coverage_evidence"] += [dict(doubt, result_id=item["result_id"])
+                                           for item in value["assignments"]]
+    return value
+
+
 def two_result_envelope() -> Json:
     """Give two assignments one attempt each and evidence for every flag."""
     value = detailed_envelope()
@@ -1650,11 +1678,7 @@ class DeliveryTest(LedgerCase):
                               report["status"] == "complete")
 
     def test_file_for_an_assignment_says_nothing_about_an_unlisted_one(self) -> None:
-        envelope = complete_envelope()
-        envelope["observed_attempts"].append(dict(
-            make_envelope()["observed_attempts"][1], result_id="result-9"))
-        envelope["shared_expenses"] = [{"expense_id": "shared-1", "costs": [cost("4")],
-                                        "coverage": [{"attempt_id": "attempt-2", "share": "1"}]}]
+        envelope = unlisted_envelope()
         doubt = dict(envelope["coverage_evidence"][1], state="unknown",
                      reason="source_unavailable", evidence_digest=sha("doubt"))
         envelope["coverage_evidence"] += [doubt, dict(doubt, result_id="result-1")]
@@ -1664,14 +1688,29 @@ class DeliveryTest(LedgerCase):
         for honest in (report, report_of(envelope)):
             self.assertIs(ledger.delivery_expenses(envelope, honest)["complete"], False)
 
+    def test_refused_doubt_about_usage_stands_beside_a_doubt_about_another_flag(self) -> None:
+        for number, subject in ((0, "inventory"), (2, "exposure"), (3, "follow_up")):
+            with self.subTest(subject):
+                envelope = unlisted_envelope()
+                claims = envelope["coverage_evidence"]
+                self.assertEqual(claims[number]["subject"], subject)
+                doubt, other = (dict(claims[index], state="unknown", reason="source_unavailable",
+                                     evidence_digest=sha(f"doubt {index}"))
+                                for index in (1, number))
+                claims += [doubt, dict(doubt, result_id="result-1"), other]
+                report = report_of(envelope, lambda record, refused=doubt: record != refused)
+                self.assertNotEqual(report, report_of(envelope))
+
+                self.assertIs(ledger.delivery_expenses(envelope, report)["complete"], False)
+
     def test_report_of_any_verifier_of_any_evidence_is_accepted(self) -> None:
         source = random.Random(11)
-        for case in range(250):
-            envelope = random_envelope(source)
-            if source.random() < 0.3 and envelope["observed_attempts"]:
+        for case in range(150):
+            envelope = (doubtful_envelope if case % 3 == 2 else random_envelope)(source)
+            if case % 3 < 2 and source.random() < 0.3 and envelope["observed_attempts"]:
                 source.choice(envelope["observed_attempts"])["result_id"] = source.choice(
                     [*(item["result_id"] for item in envelope["assignments"]), "result-9"])
-            if case % 2:
+            if case % 3 == 1:
                 envelope = share_evidence(source, envelope)
             for _ in range(3):
                 verify = random_verifier(source, envelope)
