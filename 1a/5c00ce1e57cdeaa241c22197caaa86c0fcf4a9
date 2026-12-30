@@ -1,0 +1,19 @@
+scripts/economics_decision.py
+  s_63be9490b4856b::t_5a628489a2955f 11-14,426-435,437-447,483-492,505-513,638,647-648
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a5c00ce1e57cdeaa241c22197caaa86c0fcf4a9",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}

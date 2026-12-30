@@ -1,0 +1,19 @@
+scripts/check-economics-decision.py
+  s_63be9490b4856b::t_7cf5246a32f769 167-174,179,432-433,435,440,443,1022-1024,1056,1060,1117,1130-1131,1157,1159,1179,1192,1198-1205,1207-1211,1235-1271,1491,1601,1633-1634
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f88cd7ccedbd22c0f85581e352fd013130dc9abe",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
