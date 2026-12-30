@@ -1,0 +1,21 @@
+scripts/retro_events.py
+  s_63be9490b4856b::t_e528f8ca9d4c5a 367-369,372,376,643,727-728,797
+scripts/retro_observer.py
+  s_63be9490b4856b::t_eb3ef7f8d0fef3 10-18,45,55-57,67,69-70,186,334,338-339,346-355,361-362,368,381,390-396,399-407,510,541,544-545,549-552,572-575,618-619,621,624,628,633-634,647-651,654,656-666,668-680,683,704,706,752,763,770-775,780,807-814,816-817,819,821-823,825,827-828,830-838,841-842,892,895,966-968,975-976
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2f156ed67091f10d004a5c3c326a1a6407b64aa",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
