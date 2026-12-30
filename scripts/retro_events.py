@@ -5,8 +5,14 @@ proofs and results are immutable files named by their digest. Each accepted chan
 the registry file once, under one exclusive kernel lock, after the bytes that it names are
 durable. A crash therefore leaves the complete old or the complete new registry.
 
-Every operation answers with a status. A refused operation changes nothing, except that the
-first sight of a clock that went back is stored, so that a later normal time cannot hide it.
+Every operation answers with a status. A refused operation changes nothing. The first sight of
+a clock that went back is stored with the next accepted change, and by a claim, a recovery or a
+sweep that it suspends, so that a later normal time cannot hide it. A refusal by token, digest
+or reopening stores no time.
+
+The lock file gets one byte before the second change. A registry file that is missing beside
+this mark was lost. Before the mark it held one change without a lease, which the evidence or
+the next sweep gives again.
 `ValueError` means malformed input, `Blocked` an unsafe directory, and `OSError` a failed
 read or write. After an `OSError` the change may already be stored, so the caller looks again.
 """
@@ -29,6 +35,7 @@ from typing import Any
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import delivery_closure
 from delivery_locks import Blocked, check_directory, open_private
 from delivery_state import replace_durably, sync_directory
 import retro_delivery_report as delivery_report
@@ -58,6 +65,7 @@ _VERSION_FIELDS = {"version", "state", "proof_digest", "finish_revision", "closu
                    "mode", "spec_path", "delivery_status", "parent_status", "cost_status",
                    "registered_at", "lease", "result_digest"}
 _EFFECT_FIELDS = {"effect_id", "version", "started_at", "settled_at", "evidence_digest"}
+_LINK_FIELDS = {"project_id", "result_id", "task_id", "finish_revision"}
 _ITEM_FIELDS = {"event_id", "generation", "version", "reason", "proof_digest",
                 "finish_revision", "recorded_at"}
 
@@ -219,6 +227,7 @@ def _validate_registry(document: Json) -> None:
         _require_positive(item["version"])
         _require(item["version"] <= versions.get(item["event_id"], 0))
         _instant(item["recorded_at"])
+    _validate_triage(document)
 
 
 def _validate_event(event: Json, project_id: str) -> None:
@@ -267,6 +276,27 @@ def _validate_effect(effect: Json, versions: int) -> None:
     if effect["settled_at"] is not None:
         _instant(effect["settled_at"])
         contract._hash(effect["evidence_digest"])
+
+
+def _validate_triage(document: Json) -> None:
+    """Check what the sweep returned earlier.
+
+    A review is a provisional finding and a cursor the progress over received signals. A link is
+    derived from a registered finish. None of them is evidence, and gaps are never stored.
+    """
+    checks, project = delivery_closure._sweep_checks(), document["project_id"]
+    reviews = [checks["review"](row)["key"] for row in document["triage"]]
+    cursors = [checks["cursor"](row) for row in document["cursors"]]
+    links = _items(document["links"], _LINK_FIELDS)
+    finishes = {(event["task_id"], version["finish_revision"])
+                for event in document["events"] for version in event["versions"]}
+    for link in links:
+        contract._identifier(link["result_id"])
+        _require((link["task_id"], link["finish_revision"]) in finishes)
+    _require(all(row["project_id"] == project for row in [*reviews, *cursors, *links]))
+    streams = [{**row, "last_sequence": None} for row in cursors]
+    for rows in (reviews, streams, links):
+        _require(len({contract.content_id(row) for row in rows}) == len(rows))
 
 
 # Rules for events
@@ -332,12 +362,16 @@ class _Token:
 
 
 class Registry:
-    """The events of one project in one private directory. The caller passes the time."""
+    """The events of one project in one private directory. The caller passes the time.
+
+    The guard runs under the lock before each change is stored, and its exception prevents it.
+    """
 
     def __init__(self, directory: str | os.PathLike[str], *,
-                 token_source: Callable[[], str] = lambda: secrets.token_hex(32)) -> None:
+                 token_source: Callable[[], str] = lambda: secrets.token_hex(32),
+                 guard: Callable[[], None] = lambda: None) -> None:
         self.directory = Path(directory)
-        self._token_source = token_source
+        self._token_source, self._guard = token_source, guard
         self._check_place()
 
     def snapshot(self) -> Json:
@@ -347,6 +381,13 @@ class Registry:
             return _answer("unchanged", registry=self._load())
         except _Refusal as refusal:
             return refusal.answer
+
+    def proof(self, digest: str) -> Json:
+        """Return a stored proof that the registry names, or raise OSError without it."""
+        try:
+            return self._load_proof(digest)
+        except _Refusal:
+            raise OSError(errno.EIO, "a stored proof is missing or damaged") from None
 
     # Registration
 
@@ -388,17 +429,20 @@ class Registry:
         revision = proof["finish"]["revision"]
         if offered < known or offered == known and revision == current["finish_revision"]:
             return _answer("unchanged", event)
-        digest = self._store_proof(proof)
         if offered > known:
+            digest = self._store_proof(proof)
             current["state"] = "superseded"
             _append_version(event, proof, digest, now)
             return _answer("superseded", event)
         reason = "finish_changed" if offered == known else "facts_incomparable"
         key = {"event_id": event["event_id"], "generation": event["generation"],
-               "version": current["version"], "reason": reason, "proof_digest": digest,
-               "finish_revision": revision}
-        if not any(key.items() <= item.items() for item in document["reconciliation"]):
-            document["reconciliation"].append({**key, "recorded_at": _stamp(now)})
+               "version": current["version"], "reason": reason, "finish_revision": revision}
+        # Each checkout gives the same contradiction a proof with other paths.
+        if not any(key.items() <= item.items()
+                   and _fact_set(self._load_proof(item["proof_digest"])["facts"]) == offered
+                   for item in document["reconciliation"]):
+            document["reconciliation"].append({
+                **key, "proof_digest": self._store_proof(proof), "recorded_at": _stamp(now)})
         return _answer("reconciliation_required", event, reason=reason)
 
     # Leases and results
@@ -545,6 +589,49 @@ class Registry:
 
         return self._change(now, action)
 
+    # Triage
+
+    def sweep(self, project_id: str, roster: list[Json], signals: list[Json],
+              watermarks: list[Json], now: str, deadline_seconds: int) -> Json:
+        """Store new reviews with the next cursors and links in one replacement.
+
+        The answer has every field of the sweep. An uncertain clock stores no finding, because an
+        interruption is a statement about time.
+        """
+        def action(document: Json, _: datetime) -> Json:
+            found = self._swept(document, project_id, roster, signals, watermarks, now,
+                                deadline_seconds)
+            if document["clock"] == "uncertain":
+                return _answer("clock_uncertain", **found)
+            following = {"triage": [*document["triage"], *found["reviews"]],
+                         "cursors": found["cursors"], "links": found["links"]}
+            if following.items() <= document.items():
+                return _answer("unchanged", **found)
+            document.update(following, project_id=project_id)
+            return _answer("saved", **found)
+
+        return self._change(now, action)
+
+    def preview(self, project_id: str, roster: list[Json], signals: list[Json],
+                watermarks: list[Json], now: str, deadline_seconds: int) -> Json:
+        """Return what a sweep would find, without a lock and without a change."""
+        self._check_place()
+        try:
+            return _answer("unchanged", **self._swept(self._load(), project_id, roster, signals,
+                                                      watermarks, now, deadline_seconds))
+        except _Refusal as refusal:
+            return refusal.answer
+
+    def _swept(self, document: Json, project_id: str, *inputs: Any) -> Json:
+        """Sweep against the proof of the latest version of each event."""
+        _require(document["project_id"] in (None, project_id))
+        roster, signals, watermarks, now, deadline_seconds = inputs
+        closures = [self._load_proof(event["versions"][-1]["proof_digest"])
+                    for event in document["events"]]
+        return delivery_closure.sweep_assignments(
+            roster, signals, watermarks, closures, document["cursors"], document["triage"], now,
+            deadline_seconds)
+
     # Files
 
     def _change(self, now: str, action: Action) -> Json:
@@ -552,7 +639,7 @@ class Registry:
         instant = _instant(now)
         self._check_place()
         try:
-            with self._lock():
+            with self._lock() as lock:
                 stored = self._load()
                 document = copy.deepcopy(stored)
                 last = document["last_time"]
@@ -560,6 +647,10 @@ class Registry:
                     document["clock"] = "uncertain"
                 answer = action(document, instant)
                 if document != stored:
+                    self._guard()
+                    if stored["revision"] and not self._is_marked():
+                        os.write(lock, b"\n")
+                        os.fsync(lock)
                     self._replace(document, instant)
                 return answer
         except _Refusal as refusal:
@@ -591,7 +682,7 @@ class Registry:
                 raise Blocked("event registry directory is inside a Git repository")
 
     @contextmanager
-    def _lock(self) -> Iterator[None]:
+    def _lock(self) -> Iterator[int]:
         descriptor = open_private(self.directory / "lock", os.O_CREAT | os.O_RDWR,
                                   "event registry lock")
         try:
@@ -599,17 +690,26 @@ class Registry:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise _Refusal("busy") from None
-            yield
+            yield descriptor
         finally:
             os.close(descriptor)
 
+    def _is_marked(self) -> bool:
+        """Tell whether the registry was changed more than once."""
+        try:
+            return (self.directory / "lock").lstat().st_size > 0
+        except FileNotFoundError:
+            return False
+
     def _load(self) -> Json:
         """Read the registry and verify every file that it names."""
+        # The mark comes first, because a reader without the lock can see the first two changes.
+        is_marked = self._is_marked()
         data = self._read(_REGISTRY, REGISTRY_LIMIT)
         if data is None:
             results = self.directory / _RESULTS
             # A result is stored only for a registered event, so a registry was lost here.
-            if os.path.lexists(results) and any(results.iterdir()):
+            if is_marked or os.path.lexists(results) and any(results.iterdir()):
                 raise _Refusal("registry_damaged", _REGISTRY)
             return _empty_registry()
         try:
