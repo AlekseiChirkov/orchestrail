@@ -764,3 +764,7 @@ and [contract policy](../principles/coding.md#changing-a-contract).
 - **2026-12-30 — Delivery cost and acceptance report.** `/retro --delivery` reports one closed delivery from signed private evidence. It counts every expense once, prices only independently accepted results and publishes linked immutable revisions outside the log store. Optional phase signals stay disabled. Verified with synthetic data on macOS. Six optional findings are deferred, and two of them are recommended before live use. No live use or deployment.
 
 - **2026-12-30 — Specification 050 archived.** Moved the [delivery cost and acceptance report](../specs/completed/050-delivery-cost-report.md) to the completed archive after integration at `ddc8efec` and corrected its references. The six optional findings stay deferred in the task record.
+
+- **2026-12-30 — Role and phase obligation coverage.** The `coverage` operation of the instruction meter compares the obligations of each role and phase with current reading receipts and independent evidence, expands them from the actual change and compares two arms against one sealed list. It writes no file and no workflow calls it. Verified with synthetic data on macOS. Five optional findings are deferred. No live use or deployment.
+
+- **2026-12-30 — Specification 051 archived.** Moved the [role and phase obligation coverage](../specs/completed/051-role-obligation-coverage.md) to the completed archive after integration at `79359532` and corrected its references. The five optional findings stay deferred in the task record.

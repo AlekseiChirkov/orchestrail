@@ -16,7 +16,7 @@ Avoid redundant safe checks while preventing repeated external effects and retai
 
 Reproduce input invalidation, checkpoint interruption and repair exhaustion independently. Extend only a demonstrated gap in the relevant helper or manual route.
 
-Use [050](completed/050-delivery-cost-report.md) and [051](051-role-obligation-coverage.md). Independent of [052](052-targeted-context-requests.md). Preserve the existing sequential repair policy.
+Use [050](completed/050-delivery-cost-report.md) and [051](completed/051-role-obligation-coverage.md). Independent of [052](052-targeted-context-requests.md). Preserve the existing sequential repair policy.
 
 Delivery order — Characterize the existing helper, verify invalidation, inject interruptions around external effects and check remaining repair slots on resume.
 

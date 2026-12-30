@@ -16,7 +16,7 @@ Compare model, effort, optional handoff and decomposition choices under equivale
 
 Diagnose repeated work first. Evaluate the executor, optional handoff and task boundaries in separate comparisons.
 
-Use [050](completed/050-delivery-cost-report.md) and [051](051-role-obligation-coverage.md) after fixing the context and recovery modes evaluated under [052](052-targeted-context-requests.md) and [053](053-verified-resume-and-reuse.md). Freeze review cost under [055](055-independent-retrospective-review.md). Use the protocol of [058](058-workflow-economics-pilot.md) before experiments.
+Use [050](completed/050-delivery-cost-report.md) and [051](completed/051-role-obligation-coverage.md) after fixing the context and recovery modes evaluated under [052](052-targeted-context-requests.md) and [053](053-verified-resume-and-reuse.md). Freeze review cost under [055](055-independent-retrospective-review.md). Use the protocol of [058](058-workflow-economics-pilot.md) before experiments.
 
 Delivery order — Measure work by role, compare actual model and effort in separate trials, then test one optional handoff and one task boundary at a time.
 

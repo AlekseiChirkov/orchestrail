@@ -1,0 +1,295 @@
+{
+  "contract_revision": "d40dd9265c3ca10ab407f8f26ef399d6dc399759363281aae3973b65a17f7879",
+  "evidence_revision": "062e4b0fd012aeab14fc88ba944660c6cef93c391aedc5f0883add887634a790",
+  "gates": [],
+  "leaves": [
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-obligation-coverage.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "obligation-map",
+          "source-reader"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-obligation-coverage.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py"
+        ],
+        "writes": [
+          "scripts/obligation_coverage.py",
+          "scripts/check-obligation-coverage.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py",
+          "scripts/README.md"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02"
+      ],
+      "dependencies": [],
+      "description_digest": "202757ae7e13955b72b25f59433a722189c705f25e254cbdb7a4377d1b63f97b",
+      "id": "T-01",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-6",
+        "INV-8",
+        "INV-9",
+        "INV-12"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-obligation-coverage.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "obligation-map",
+          "reading-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-obligation-coverage.py"
+        ],
+        "writes": [
+          "scripts/obligation_coverage.py",
+          "scripts/check-obligation-coverage.py"
+        ]
+      },
+      "criteria": [
+        "AC-05",
+        "AC-08",
+        "AC-10",
+        "AC-11",
+        "AC-12"
+      ],
+      "dependencies": [
+        "T-01"
+      ],
+      "description_digest": "a02009632c163b635b26a17934808759dbed7a84999516c47fc93a2fcbaa0de1",
+      "id": "T-02",
+      "invariants": [
+        "INV-2",
+        "INV-3",
+        "INV-6",
+        "INV-7",
+        "INV-9",
+        "INV-11",
+        "INV-12"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-05",
+        "REQ-08",
+        "REQ-10",
+        "REQ-11",
+        "REQ-12"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-obligation-coverage.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "coverage-record",
+          "reading-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-obligation-coverage.py"
+        ],
+        "writes": [
+          "scripts/obligation_coverage.py",
+          "scripts/check-obligation-coverage.py"
+        ]
+      },
+      "criteria": [
+        "AC-06",
+        "AC-09",
+        "AC-13",
+        "AC-14"
+      ],
+      "dependencies": [
+        "T-02"
+      ],
+      "description_digest": "320a61f113a8e9d194c3c92a648ac721f59f26e8b81e7b8d7281565505e3a5e0",
+      "id": "T-03",
+      "invariants": [
+        "INV-3",
+        "INV-4",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-11",
+        "INV-12"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-06",
+        "REQ-09",
+        "REQ-13",
+        "REQ-14"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-obligation-coverage.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "change-expansion",
+          "coverage-record",
+          "obligation-map",
+          "reading-view"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-obligation-coverage.py"
+        ],
+        "writes": [
+          "scripts/obligation_coverage.py",
+          "scripts/check-obligation-coverage.py"
+        ]
+      },
+      "criteria": [
+        "AC-03",
+        "AC-04",
+        "AC-07"
+      ],
+      "dependencies": [
+        "T-03"
+      ],
+      "description_digest": "e85eb0eee81b5dbfb2b5cf3dbe2343355621e97c9811fda7f730f62cc893bafe",
+      "id": "T-04",
+      "invariants": [
+        "INV-2",
+        "INV-3",
+        "INV-4",
+        "INV-5",
+        "INV-6",
+        "INV-8",
+        "INV-12"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-03",
+        "REQ-04",
+        "REQ-07"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-obligation-coverage.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "change-expansion",
+          "coverage-record",
+          "source-reader"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-obligation-coverage.py"
+        ],
+        "writes": [
+          "scripts/measure-context.py",
+          "scripts/check-obligation-coverage.py",
+          "docs/OBLIGATION-COVERAGE.md",
+          "docs/README.md",
+          "docs/USAGE.md",
+          "scripts/README.md"
+        ]
+      },
+      "criteria": [
+        "AC-02",
+        "AC-06",
+        "AC-09",
+        "AC-12",
+        "AC-14"
+      ],
+      "dependencies": [
+        "T-04"
+      ],
+      "description_digest": "fb70a339987c33337360ece8ef8da2de1f4ef4554165e2bca080aa371f872f4e",
+      "id": "T-05",
+      "invariants": [
+        "INV-1",
+        "INV-4",
+        "INV-5",
+        "INV-9",
+        "INV-10",
+        "INV-12"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-02",
+        "REQ-06",
+        "REQ-09",
+        "REQ-12",
+        "REQ-14"
+      ]
+    }
+  ],
+  "plan_revision": "352a3c0e5154e7a6327d78a884fb963d6e37111a7386f5a33a400a3948e7da68",
+  "schema_version": 1
+}

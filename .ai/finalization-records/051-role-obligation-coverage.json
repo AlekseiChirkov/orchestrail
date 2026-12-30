@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "0e04b4b14a556d3cda87fa23d7dd4b32787cfb2e357697f433532790e3b77654",
+  "origin": "finish",
+  "recorded_at": "2026-12-30T15:26:57.839163+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "051-role-obligation-coverage"
+}
