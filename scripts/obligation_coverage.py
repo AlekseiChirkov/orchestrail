@@ -17,8 +17,8 @@ exclusion closes it only through a waiver, and only if none is required.
 
 A change that contradicts itself is refused. What it leaves unknown, or what contradicts
 the obligations and interfaces of the record, is a gap. So a change must name every
-recorded interface whose contract file it touches and every interface that an obligation
-for one of its surfaces names.
+recorded interface whose contract file it touches, and every interface that an obligation
+for one of its surfaces names or whose party lists this obligation.
 
 Limits, because the record cannot show it or no rule decides with it:
 
@@ -26,7 +26,7 @@ Limits, because the record cannot show it or no rule decides with it:
 - A surface of a deleted file closes only through a waiver or a condition that is known to
   be false, because an obligation for a surface depends on the changed file.
 - Nothing records an interface as unaffected, so only naming it closes its gap.
-- An obligation may name an interface of which no party lists the obligation.
+- An obligation that is for no surface may name an interface whose parties do not list it.
 - A change of the file that holds a restriction, but no contract, need not name the interface.
 - A waiver for an obligation that nobody records is ignored.
 - One change may follow a finding on one route alone, and a repair phase needs no finding.
@@ -701,15 +701,36 @@ def _reading_claim(key: Key, source: Json, *, listed: bool = True) -> _Claim:
                   {"interfaces": [], "depends_on": [], "surfaces": []}, listed)
 
 
+def _any_condition(records: list[_Claim]) -> tuple[str | None, bool | None]:
+    """Return one condition and result that hold when any of the recorded ones holds.
+
+    An unknown result stays unknown unless another one is true. The evaluator never gets
+    the joined text.
+    """
+    conditions = {claim.condition for claim in records}
+    results = {claim.result for claim in records}
+    result = True if True in results else None if None in results else False
+    if None in conditions:
+        return None, result
+    if len(conditions) == 1:
+        return conditions.pop(), result
+    return " or ".join(f"({condition})" for condition in sorted(conditions)), result
+
+
 def _restriction_claims(key: Key, contract: Json, records: list[_Claim]) -> list[_Claim]:
     """Return what a role must know about one restriction of a changed interface.
 
     The role keeps its own record of the restriction. It must read what is recorded for
-    another role. Without any record only the contract shows where the restriction is.
+    another role. A load may have another condition in each workflow, so a role without
+    this load must read it unless every recorded condition is known to be false. Without
+    any record only the contract shows where the restriction is.
     """
     own = [claim for claim in records if claim.key == key]
     if own:
         return [claim._replace(origin="change") for claim in own]
+    if records and key[2].startswith(LOAD_PREFIX):
+        condition, result = _any_condition(records)
+        records = [claim._replace(condition=condition, result=result) for claim in records]
     if records:
         return [claim._replace(key=key, proof="reading", origin="change",
                                links={**claim.links, "surfaces": []}) for claim in records]
@@ -829,6 +850,15 @@ def _links(claims: list[_Claim]) -> Json:
     return {name: [json.loads(text) for text in sorted(
                 {_canonical(value) for claim in claims for value in claim.links[name]})]
             for name in ("interfaces", "depends_on", "surfaces")}
+
+
+def _disputed_links(claims: list[_Claim], built: Json) -> list[Json]:
+    """Return what the lists name for each conflicting key, whose rows do not show it."""
+    disputed: dict[Key, list[_Claim]] = {_key(row): [] for row in built["conflicting"]}
+    for claim in claims:
+        if claim.key in disputed:
+            disputed[claim.key].append(claim)
+    return [{**_identity(key), **_links(group)} for key, group in disputed.items()]
 
 
 def _condition_result(claims: list[_Claim]) -> str:
@@ -1454,19 +1484,24 @@ def _surface_gaps(route: Json) -> list[Json]:
             if row["reason"] is not None and row["state"] != "pending"]
 
 
-def _affected_interfaces(change: Json, interfaces: list[Json], links: list[Json]) -> set[str]:
-    """Return the interfaces that a changed contract or an obligation for a surface shows."""
-    touched = {interface["interface_id"] for interface in interfaces
-               if any((party["contract"]["path"] + "/").startswith(change["path"] + "/")
-                      for party in interface["parties"])}
-    return touched.union(*(item["interfaces"] for item in links if _change_key(change)
-                           in map(_change_key, item["surfaces"])))
+def _affected_interfaces(change: Json, interfaces: list[Json], rows: list[Json]) -> set[str]:
+    """Return the interfaces that a changed contract or an obligation for a surface shows.
+
+    An obligation shows an interface that it names and one whose party lists it.
+    """
+    own = [row for row in rows if _change_key(change) in map(_change_key, row["surfaces"])]
+    listed = {row["obligation_id"] for row in own}
+    shown = {interface["interface_id"] for interface in interfaces
+             if any((party["contract"]["path"] + "/").startswith(change["path"] + "/")
+                    or listed.intersection(party["obligation_ids"])
+                    for party in interface["parties"])}
+    return shown.union(*(row["interfaces"] for row in own))
 
 
-def _unnamed_gaps(changes: list[Json], interfaces: list[Json], links: list[Json]) -> list[Json]:
+def _unnamed_gaps(changes: list[Json], interfaces: list[Json], rows: list[Json]) -> list[Json]:
     """Return a gap for each affected interface that its change does not name."""
     unnamed = {_subject(change, name) for change in changes
-               for name in _affected_interfaces(change, interfaces, links)
+               for name in _affected_interfaces(change, interfaces, rows)
                if name not in change["interfaces"]}
     return [_gap("interface_unnamed", subject=subject) for subject in sorted(unnamed)]
 
@@ -1503,15 +1538,15 @@ def _named_gaps(changes: list[Json], named: Iterable[Json]) -> list[Json]:
             *(_gap("surface_unexpected", subject=subject) for subject in sorted(unexpected))]
 
 
-def _change_gaps(routes: list[Json], interfaces: list[Json], links: list[Json]) -> list[Json]:
+def _change_gaps(routes: list[Json], interfaces: list[Json], rows: list[Json]) -> list[Json]:
     """Return every gap of the recorded changes except those about unknown interfaces.
 
-    `interfaces` holds the known interfaces. `links` holds the interfaces and surfaces that
-    each obligation names.
+    `interfaces` holds the known interfaces. `rows` holds the ID of each obligation with the
+    interfaces and surfaces that all lists together name for it.
     """
     changes = _recorded_changes(routes)
-    return [*_unnamed_gaps(changes, interfaces, links),
-            *_named_gaps(changes, [surface for item in links for surface in item["surfaces"]]),
+    return [*_unnamed_gaps(changes, interfaces, rows),
+            *_named_gaps(changes, [surface for row in rows for surface in row["surfaces"]]),
             *(gap for route in routes for gap in _surface_gaps(route))]
 
 
@@ -1658,11 +1693,11 @@ def _check(record: Json, check: str, reader: SourceReader, evaluate: Evaluator) 
     gaps += [_gap(_CONFLICTING_TRANSFER, subject=transfer_id)
              for transfer_id in sorted(deliveries) if deliveries[transfer_id] is None]
     gaps += [_gap(reason, *_scope_key(action)) for reason in lacking]
-    links = [claim.links for claim in claims]
+    rows = [*built["expected"], *built["excluded"], *_disputed_links(claims, built)]
     gaps += _unknown_gaps({*_changed_names(record["changes"]),
-                           *(name for item in links for name in item["interfaces"])},
+                           *(name for row in rows for name in row["interfaces"])},
                           record["interfaces"])
-    gaps += _change_gaps(routes, record["interfaces"], links)
+    gaps += _change_gaps(routes, record["interfaces"], rows)
     if check == "after":
         gaps += [_gap(_CONFLICTING_EVIDENCE, subject=evidence_id)
                  for evidence_id in disputed]
@@ -2009,9 +2044,11 @@ def validate_coverage(record: Any) -> None:
     The sets, the decision, the route results and the gaps that the rows show must follow
     from the rows. What only the input shows cannot be checked, such as the reason of a
     missing receipt or a gap about a conflicting transfer. The record holds only the
-    interfaces that a change names. So two absent gaps cannot be noticed: `interface_unnamed`
-    about the touched contract of any other interface, and `interface_unknown` about an
-    interface that obligations alone name.
+    interfaces that a change names and no surface of a conflicting obligation. So three
+    absent gaps cannot be noticed: `interface_unnamed` about a contract or a party of any
+    other interface, `interface_unknown` about an interface that obligations alone name, and
+    any gap about what a conflicting obligation names, such as `change_unknown`. In the last
+    case the decision stays gaps because of the conflict.
 
     This is no protection against a deliberate edit. The record does not hold its input, so
     an edit with a new digest that stays consistent is accepted. The digest shows an
