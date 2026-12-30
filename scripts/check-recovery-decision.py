@@ -151,6 +151,11 @@ def measurement(state: str = "unchanged", **changes: Any) -> Json:
             "differences": differences, **changes}
 
 
+def component(**changes: Any) -> Json:
+    return {"component_id": "helper", "state": "unchanged", "resolved": known("/opt/helper.py"),
+            "digest": known(digest("helper")), "version": unknown("no version"), **changes}
+
+
 def receipt(state: str = "usable") -> Json:
     return {"reference": "receipts/1", "digest": digest("receipt"), "state": state}
 
@@ -933,6 +938,12 @@ class VanishedLaunchTests(RecoveryCase):
                 asked = request("check", record(state, "check"), counters=launched)
                 self.assert_decision(asked, "rerun", "receipt_missing", "run_check")
 
+    def test_counted_launch_of_a_check_does_not_stop_another_operation(self) -> None:
+        for kind in ("provider", "worker"):
+            with self.subTest(kind):
+                self.assert_decision(request(kind, counters={"launches": 1}),
+                                     "rerun", "first_attempt", "submit")
+
 
 class EffectDecisionTests(RecoveryCase):
     def test_only_fit_evidence_leads_from_an_unknown_outcome_to_a_new_attempt(self) -> None:
@@ -1163,7 +1174,7 @@ class RequestShapeTests(RecoveryCase):
             saved = record("verified-unapplied")
             saved["obligations"] = saved["obligations"][::step]
             saved["measurements"]["expense_references"] = ["expenses/1", "expenses/2"][::step]
-            parts = [{"component_id": name} for name in ("helper", "rules")][::step]
+            parts = [component(component_id=name) for name in ("helper", "rules")][::step]
             return request(saved=saved, used_grant_ids=["first", "second"][::step],
                            runtime=measurement(components=parts))
 
@@ -1215,6 +1226,28 @@ class RequestShapeTests(RecoveryCase):
                                     request(saved=record("verified-unapplied"), **changes))
         self.assert_refused(recovery.decide, check_request(receipt=receipt("lost")))
         self.assert_refused(recovery.decide, None)
+
+    def test_row_of_the_measurement_without_its_documented_shape_is_refused(self) -> None:
+        difference = measurement("changed")["differences"][0]
+        wrong: dict[str, list[Any]] = {
+            "components": [None, "helper", {**component(), "further": 1}, component(component_id=""),
+                           component(state="fine"), component(state=nested(100_000))],
+            "differences": [None, "helper", {**difference, "further": 1},
+                            {**difference, "component_id": ""}, {**difference, "reason": "moved"},
+                            {**difference, "reason": nested(100_000)}]}
+        for field, row in (("components", component()), ("differences", difference)):
+            recovery.decide(request(runtime=measurement("changed", **{field: [row]})))
+            shorter = [{name: row[name] for name in row if name != missing} for missing in row]
+            for number, broken in enumerate(wrong[field] + shorter):
+                with self.subTest(field=field, number=number):
+                    asked = request(runtime=measurement("changed", **{field: [broken]}))
+                    self.assert_refused_unread(recovery.decide, asked)
+
+    def test_unchanged_measurement_with_another_component_state_is_refused(self) -> None:
+        for state in ("changed", "unknown"):
+            with self.subTest(state):
+                rows = [component(), component(component_id="rules", state=state)]
+                self.assert_refused(recovery.decide, request(runtime=measurement(components=rows)))
 
     def test_receipt_for_anything_but_a_check_is_refused(self) -> None:
         for kind in ("provider", "worker"):
