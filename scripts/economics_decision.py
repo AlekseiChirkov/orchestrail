@@ -8,10 +8,10 @@ gives a reason and never a better result. A verdict is evidence and grants nothi
 
 Limits, because the facts cannot show it or the recorded rules decide so:
 
-- A failed replication blocks the export only while it is verified. One that failed by an
-  adverse reason also needs its complete evidence. Without them it is excluded or
-  incomplete and no longer blocks the export, so the caller must keep and verify every
-  failed trial. A trial that the caller leaves out is not discovered.
+- A row that claims a failure of this candidate closes the export and keeps the outcome
+  local, also when it is not verified or its evidence is incomplete. A report that becomes
+  null claims nothing any more, and a trial that the caller leaves out is not discovered,
+  so the caller must keep every report.
 - Projects and authorities of replications are compared in the order of the replication
   IDs. When they overlap, fewer successes can count than in the best selection, never more.
   Another state of one row can then let two later ones count.
@@ -423,15 +423,28 @@ def _check_replication(row: Any) -> None:
         _choice(row["report"]["reason"], _UNFINISHED)
 
 
+def _arm_failures(report: Json) -> set[str]:
+    return {reason for arm in report["failed_arms"] if arm["role"] == "candidate"
+            for reason in arm["reasons"]}
+
+
+def _adverse_reasons(report: Json) -> set[str]:
+    adverse = _CANDIDATE_WORSE if report["failed_arms"] else _CANDIDATE_WORSE | _NO_SAVING
+    return adverse & set(report["reasons"])
+
+
 def _reasons_against_candidate(report: Json) -> set[str]:
-    found = {reason for arm in report["failed_arms"] if arm["role"] == "candidate"
-             for reason in arm["reasons"]}
-    reasons = set(report["reasons"])
-    if report["evidence_complete"] and _EVIDENCE_INCOMPLETE not in reasons:
-        found |= reasons & _CANDIDATE_WORSE
-        if not report["failed_arms"]:
-            found |= reasons & _NO_SAVING
-    return found
+    """Return the reasons of a definite failure. An adverse one needs complete evidence."""
+    is_complete = (report["evidence_complete"]
+                   and _EVIDENCE_INCOMPLETE not in report["reasons"])
+    return _arm_failures(report) | (_adverse_reasons(report) if is_complete else set())
+
+
+def _claims_failure(row: Json, candidate_digest: str) -> bool:
+    """Tell whether a row reports a failure of this candidate, however it is proven."""
+    report = row["report"]["value"]
+    return (report is not None and row["candidate_digest"] == candidate_digest
+            and bool(_arm_failures(report) | _adverse_reasons(report)))
 
 
 def _is_dependent(row: Json, others: list[Json]) -> bool:
@@ -467,8 +480,16 @@ def _judge_row(row: Json, subject: Json, counted: list[Json]) -> tuple[str, set[
     return (_EXCLUDED, unusable) if unusable else (_SUCCESSFUL, set())
 
 
-def judge_replication(rows: Any, subject: Any) -> Json:
-    """Judge every replication of the exact candidate and return its portability."""
+def _portability_state(states: set[str], is_blocked: bool) -> str:
+    """A claimed failure without its proof is open and outweighs every success."""
+    if _FAILED not in states and is_blocked:
+        return _INCOMPLETE
+    return next((state for state in (_FAILED, _SUCCESSFUL, _INCOMPLETE) if state in states),
+                _MISSING)
+
+
+def _judge(rows: Any, subject: Any) -> tuple[Json, list[str]]:
+    """Return the portability and the IDs of the rows that claim a failure."""
     _check_subject(subject)
     for row in delivery._records(rows):
         _check_replication(row)
@@ -481,10 +502,15 @@ def judge_replication(rows: Any, subject: Any) -> Json:
             counted.append(row)
         judged.append({"replication_id": row["replication_id"], "project_id": row["project_id"],
                        "managed": row["managed"], "state": state, "reasons": sorted(reasons)})
-    states = {row["state"] for row in judged}
-    state = next((state for state in (_FAILED, _SUCCESSFUL, _INCOMPLETE) if state in states),
-                 _MISSING)
-    return {"state": state, "rows": judged, "candidate_digest": subject["candidate_digest"]}
+    digest = subject["candidate_digest"]
+    blockers = sorted(row["replication_id"] for row in rows if _claims_failure(row, digest))
+    state = _portability_state({row["state"] for row in judged}, bool(blockers))
+    return {"state": state, "rows": judged, "candidate_digest": digest}, blockers
+
+
+def judge_replication(rows: Any, subject: Any) -> Json:
+    """Judge every replication of the exact candidate and return its portability."""
+    return _judge(rows, subject)[0]
 
 
 # Verdict
@@ -609,7 +635,7 @@ def _adoption_scope(outcome: str, portability: Json) -> str:
 def decide(facts: Any) -> Json:
     """Return the ordered verdict over closed facts. It permits nothing by itself."""
     _check_facts(facts)
-    portability = judge_replication(facts["replications"], facts["subject"])
+    portability, blockers = _judge(facts["replications"], facts["subject"])
     failed_arms = _failed_arms(facts)
     outcome, reasons = _order({reason for arm in failed_arms for reason in arm["reasons"]},
                               _open_reasons(facts), portability["state"])
@@ -618,8 +644,8 @@ def decide(facts: Any) -> Json:
     return {"outcome": outcome, "reasons": reasons, "failed_arms": failed_arms,
             "adoption_scope": _adoption_scope(outcome, portability),
             "component": _component(facts["stage"], reasons), "portability": portability,
-            "export_allowed": (is_positive and facts["channel_qualified"]
-                               and portability["state"] != _FAILED),
+            "export_allowed": is_positive and facts["channel_qualified"] and not blockers,
+            "export_blockers": blockers,
             "broad_claim": "allowed" if is_broad else "withheld"}
 
 
