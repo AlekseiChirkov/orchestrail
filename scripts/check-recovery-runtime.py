@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 import contextlib
 import copy
+import gc
 import hashlib
 import importlib
 import inspect
@@ -1454,6 +1455,14 @@ class DefaultProbeTests(RuntimeCase):
                 self.ask(body, limit=limit)
                 with self.assertRaises(ChildProcessError):
                     os.waitpid(-1, os.WNOHANG)
+
+    def test_no_pipe_stays_open_after_a_probe(self) -> None:
+        for body, limit in (("echo 1.0", 10), ("exit 3", 10), ("exec sleep 30", 0.1)):
+            with self.subTest(body), warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                self.ask(body, limit=limit)
+                gc.collect()
+                self.assertEqual([str(warning.message) for warning in caught], [])
 
     def test_program_that_may_not_be_stopped_is_not_awaited(self) -> None:
         signal_group, refused = os.killpg, []
