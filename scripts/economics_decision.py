@@ -12,7 +12,10 @@ Limits, because the facts cannot show it or the recorded rules decide so:
 - A row that claims a failure of this candidate closes the export and keeps the outcome
   local, also when it is not verified or its evidence is incomplete. A report that becomes
   null claims nothing any more, and a trial that the caller leaves out is not discovered,
-  so the caller must keep every report.
+  so the caller must keep every report. The claim also ends when a later report of the same
+  trial has an unknown value in place of the adverse one, such as `safeguard_unknown` for
+  `safeguard_worse`. Beside a success the verdict can then rise, so the caller must keep
+  every finished report and not only the last one.
 - Projects and authorities of replications are compared in the order of the replication
   IDs. When they overlap, fewer successes can count than in the best selection, never more.
   Another state of one row can then let two later ones count.
@@ -21,10 +24,9 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   series such a report claims no failure any more, because it does not show the lack.
 - A low saving or a failed sensitivity is no claim against the candidate while the control
   or the shadow arm failed, because the comparison is void.
-- A replication report does not name its stage or its missing IDs. A report that another
-  stage or other facts could give is accepted.
-- The stage of a row is not compared with `stage_not_confirmatory` in its report. Such a
-  report is never a success, so the contradiction permits nothing more.
+- A replication report does not name its stage or its missing IDs. The stage of its row must
+  agree with `stage_not_confirmatory`. Otherwise a report that another stage or other facts
+  could give is accepted, and a row without a plan has no stage to compare.
 - Cells are compared by their IDs. Two plans can use one ID for different work, so the
   caller must name a cell by its content.
 - The expiry of a channel is compared with the given cutoff and not with the present time.
@@ -460,6 +462,9 @@ def _check_replication(row: Any) -> None:
         _identifiers(row["cells"])
     if delivery._is_known_observation(row["report"]):
         _check_report(row["report"]["value"])
+        is_named = _STAGE_ONLY in row["report"]["value"]["reasons"]
+        _refuse(row["stage"] is not None and is_named == (row["stage"] in _RELEASE_STAGES),
+                "the stage of the row contradicts its report")
     else:
         _choice(row["report"]["reason"], _UNFINISHED)
 
