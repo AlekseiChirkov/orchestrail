@@ -29,8 +29,8 @@ refused.
 |---|---|
 | 0 | The decision is `complete`, or the two arms are `equal` |
 | 1 | The decision is `gaps`, or the arms are `denied` or `unknown`. A file that changed during the call is a gap with the reason `source_unavailable` |
-| 2 | Invalid input: malformed, too large or too deeply nested JSON, a repeated key, a missing input file, a missing or wrong base option, two names for one file, an unknown workflow, harness, feature or value, or a broken load declaration |
-| 3 | No decision was possible: the interpreter or the transform is unavailable, an instruction file changed during the call although the result would be complete, or the operation refused its own result |
+| 2 | Invalid input: malformed, too large or too deeply nested JSON, a repeated key, a missing input file, a missing or wrong base option, two names for one file, an unknown workflow, harness, feature or value, or a broken load declaration (see [Loads](#rules-for-callers)) |
+| 3 | No decision was possible: the interpreter or the transform is unavailable, an instruction file cannot be opened or changed during the call although the result would be complete, or the operation refused its own result |
 
 With 2 and 3 there is no standard output. Never read 3 as a decision about coverage.
 
@@ -115,7 +115,8 @@ obligations of each arm.
 **One name for each file.** If two paths of the input or of the derived loads lead to the
 same file, the input is refused, because the checks compare names. This includes links and
 a directory that holds the file. When `--root` and `--work` are the same tree, name
-instruction files with `root:` everywhere, as the derived loads do.
+instruction files with `root:` everywhere, as the derived loads do. When `--work` is a
+worktree, point `--root` at the same worktree, so that both name the same files.
 
 **Loads.** The operation adds the workflow file, the always-loaded sources of the harness
 and everything they load. An unknown condition counts as required. A list that also names
@@ -127,6 +128,11 @@ such a load must use the ID `load:<path>` and repeat the condition text exactly:
 - A file that is also loaded without a condition has the condition null.
 
 Copy the text from `expected` or `excluded` instead of writing it by hand.
+
+A declaration that names a missing or repeated section is broken, whatever its condition is.
+The message names the declaring file, the loaded file and the heading. A loaded file that is
+missing is a gap with the reason `source_missing`. If its condition is known to be false, no
+gap would show the problem, so the declaration counts as broken.
 
 **Authorized paths.** Every role from the implementation on must read the contract files of
 all changed interfaces, so its authorized paths must contain them.
@@ -165,8 +171,16 @@ must also list the derived loads, because each arm is compared with this list al
   whose condition is known to be false.
 - Only UTF-8 text can be read. A binary file, a run log and a link that leaves its base
   directory are gaps with the reason `source_unavailable`.
+- A file with `|` in its name cannot be read, because evidence references use this character
+  as a separator. It is also a gap with the reason `source_unavailable`. Rename the file or
+  name another source.
+- A path with a control character is refused with exit code 2, and so is the path of a
+  contract that holds ` → `.
+- A byte order mark at the start of a file hides its first heading. Name the whole file or
+  remove the mark.
 - Two checkouts are different files. If `--root` and `--work` are separate checkouts of one
   repository, a change in one is not recognized as a change of the contract in the other.
+  Use the same checkout for both.
 - A finished record from an earlier form of the transform is refused. Run the check again.
 
 ## Use in a delivery report

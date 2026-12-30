@@ -2066,8 +2066,6 @@ def obligations_record(graph: InstructionGraph, baseline: SourceInputs, record: 
 
 
 COVERAGE_INPUT_LIMIT = 16 * 1024 * 1024
-# After these findings the load is still known, so its own source shows the problem.
-KNOWN_LOAD_FINDINGS = {"target-missing", "section-missing", "section-ambiguous"}
 
 
 def load_conditions(graph: InstructionGraph, origins: set[str]) -> dict[str, set[frozenset[str]]]:
@@ -2176,10 +2174,16 @@ class LiveReader:
                 raise ValueError(f"Unknown feature or value: {name}={value}")
         origins = {graph.sources.identity(path) for path in graph.always_origins(harness) | {relative}}
         found = load_conditions(graph, origins)
-        for row in graph.graph_findings(set(found), [harness]):
-            if row["code"] not in KNOWN_LOAD_FINDINGS:
-                raise ValueError(f"Unusable load declaration: {row['path']}: {row['code']}")
-        return [self.load_row(path, found[path], features) for path in sorted(found)]
+        rows = {path: self.load_row(path, found[path], features) for path in sorted(found)}
+        for issue in graph.graph_findings(set(found), [harness]):
+            target = next((edge.entry.path for edge in graph.edges.get(issue["path"], [])
+                           if edge.entry.line == issue["line"]), issue["path"])
+            # Only the row of a missing file that the role must read shows the problem.
+            if (issue["code"] != "target-missing" or target not in rows
+                    or rows[target]["result"] is False):
+                raise ValueError(f"Unusable load declaration: {issue['path']} loads {target}: "
+                                 f"{issue['code']}: {issue['detail']}")
+        return list(rows.values())
 
     @staticmethod
     def load_row(path: str, alternatives: set[frozenset[str]], features: Mapping[str, str]) -> dict:
@@ -2255,14 +2259,18 @@ def read_coverage_input(path: Path) -> object:
     return json.loads(raw.decode("utf-8"), object_pairs_hook=strict_object, parse_constant=invalid_constant)
 
 
-def named_paths(value: object) -> set[str]:
-    """Return every path that a valid coverage input names."""
-    if isinstance(value, list):
-        return set().union(*map(named_paths, value))
-    if not isinstance(value, dict):
-        return set()
-    own = {value["path"]} if "path" in value else set()
-    return own.union(value.get("authorized_paths", ()), *map(named_paths, value.values()))
+def named_paths(record: dict) -> set[str]:
+    """Return the path in every field of a valid coverage input that names one."""
+    lists = [record[name]["obligations"] for name in ("author", "review") if record[name] is not None]
+    places = [*record["transfers"], *record["changes"], *(item["source"] for item in record["receipts"]),
+              *(item["authority"] for item in (record["action"], *record["waivers"], *record["evidence"])
+                if item["authority"] is not None),
+              *(source for item in record["evidence"] for source in item["inputs"]),
+              *(party["contract"] for item in record["interfaces"] for party in item["parties"]),
+              *(source for scope in record["scopes"]
+                for source in (*scope["pin"]["sources"], *scope["effective"]["revoked"])),
+              *(source for items in lists for item in items for source in (item["source"], *item["depends_on"]))]
+    return {place["path"] for place in places}.union(*(scope["authorized_paths"] for scope in record["scopes"]))
 
 
 def coverage_record(transform: ModuleType, record: dict, args: argparse.Namespace) -> dict:
@@ -2270,14 +2278,15 @@ def coverage_record(transform: ModuleType, record: dict, args: argparse.Namespac
     transform.validate_input(record)
     reader = LiveReader(args.root, args.work, args.task)
     features = {name: item["value"] for name, item in record["features"].items() if item["value"] is not None}
-    reader.refuse_second_names(named_paths(record) | {
-        row["path"] for scope in record["scopes"]
-        for row in reader.loads(scope["workflow"], scope["harness"], features)})
+    names = named_paths(record) | {row["path"] for scope in record["scopes"]
+                                   for row in reader.loads(scope["workflow"], scope["harness"], features)}
+    reader.refuse_second_names(names)
     check = transform.check_before if args.phase == "before" else transform.check_after
     result = check(record, reader, evaluate_condition)
     while reader.withdraw_changed():
         result = check(record, reader, evaluate_condition)
     if result["decision"] == "complete":
+        reader.refuse_second_names(names)
         reader.graph.sources.verify_stable()
     try:
         transform.validate_coverage(result)
@@ -2291,6 +2300,9 @@ def coverage_command(args: argparse.Namespace) -> int:
     record = read_coverage_input(args.input)
     try:
         transform = coverage_transform()
+    except Exception as error:
+        raise EvidenceError("transform-unavailable", type(error).__name__, 3) from error
+    try:
         if isinstance(record, dict) and record.get("kind") == "coverage_comparison":
             if args.phase != "after":
                 raise ValueError("A comparison needs the phase after.")
