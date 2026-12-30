@@ -21,6 +21,8 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 - [Golden-run operating manual](GOLDEN-RUNS.md) — offline checks, approved experiments, evaluation and reports
 - [CodeGraph navigation](CODEGRAPH.md) — project setup, direct search fallback and acceptance evidence
 - [Obligation coverage](OBLIGATION-COVERAGE.md) — optional check of reading and proof for one task, input, exit codes, limits and rollback
+- [Context requests](CONTEXT-REQUESTS.md) — optional commands for one more section, checks at a boundary and repeated reads, with limits and rollback
+- [Finalization events](FINALIZATION-EVENTS.md) — optional private record of each verified finish: policy, start, leases, triage, repair, limits and rollback
 - [Verified recovery](VERIFIED-RECOVERY.md) — optional command for interrupted `/spec-run` tasks, pin, workers, checks, resume, grants, limits and rollback
 - [Worker reasoning effort](EFFORT-POLICY.md) — policy rules, qualification, offline examples and rollback
 - [MODEL-CATALOG.md](MODEL-CATALOG.md) — optional cached selection, explicit refresh/rollback, provider-column compatibility and offline helper examples

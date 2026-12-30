@@ -268,6 +268,19 @@ or asks for approval; continue and mention the unavailable telemetry once. Read 
    delivery criterion. Unresolved applicability → **stop**: report the contract ambiguity.
    Do not edit requirements or infer authorization to deploy.
 
+   Only when `ORCHESTRAIL_OBSERVER_POLICY` is set, a standalone invocation runs this same `finish`
+   call through the relay, as one shell command:
+
+   ```bash
+   set -o pipefail
+   python3 -B "$SOURCE_ROOT/scripts/phase-finalize.py" finish "<target>" --root "<root>" --authorize \
+     --expected-revision "<revision>" --evidence "<input-json>" | python3 -I -B "$SOURCE_ROOT/scripts/retro_hint.py" relay
+   ```
+
+   The relay passes the exact output on, and the exit code stays that of `finish`. A dry run and
+   the child of a verified delivery parent never use it. Without the variable the `finish` command
+   stays unchanged.
+
    After archival, independently audit actual archive manifests, current task/spec paths,
    relative links/indexes, protected state/history and unfinished scope against snapshots
    and journaled plans. Refresh the dated source-bound audit attestation using the resolved

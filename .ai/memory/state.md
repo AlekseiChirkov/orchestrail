@@ -2,7 +2,7 @@
 
 ## Active Tasks
 
-Reviewed on 2026-12-30 after the integration of specifications 050 and 051. Check
+Reviewed on 2026-12-30 after the integration of specifications 050, 051, 052 and 054. Check
 `tasks/todo/` for tasks that started later.
 [044](../tasks/completed/task-044-parallel-spec-worktrees/state.md) is archived
 with Execution complete and Validation in progress. Formal Validation,
@@ -14,9 +14,9 @@ is reconciled and the contract validator passed on macOS on 2026-12-30.
 Deployment still needs a fresh validation and separate approval.
 Private-pattern checks require local configuration.
 
-**Next work.** Specifications 050 and 051 of [050–063](../specs/README.md#continuous-improvement)
+**Next work.** Specifications 050, 051, 052 and 054 of [050–063](../specs/README.md#continuous-improvement)
 are implemented, validated and integrated. The others have no implementation
-acceptance at this review. 054 is in progress. ADR-0070 is provisional.
+acceptance at this review. 053 and 058 are in progress. ADR-0070 is provisional.
 [064](../specs/064-testing-methodology.md) is a separate candidate with
 distribution and pilot decisions outstanding. Follow
 [prerequisites and operating limits](../roadmap.md) before selecting work.
@@ -120,3 +120,7 @@ distribution and pilot decisions outstanding. Follow
 - [050-delivery-cost-report] | completed | note: Delivery cost and acceptance report with an optional `/retro --delivery` route. The frozen resource mismatch of the earlier validator baseline is resolved, and the contract validator passes on macOS. No live use or deployment.
 
 - [051-role-obligation-coverage] | completed | note: Read-only coverage of role and phase obligations as an optional operation of the instruction meter. It names missing, stale and conflicting obligations before an action and before its acceptance. No workflow calls it. No live use or deployment.
+
+- [052-targeted-context-requests] | completed | note: Optional requests for one exact section or captured range, with checks at each boundary and a diagnosis of repeated reads. Mandatory reading is unchanged. No workflow requires the commands. No live use or deployment.
+
+- [054-finalization-event-recovery] | completed | note: Private registry of verified finishes with an observer that the owner starts and optional hints. It proves a finish only from its saved response or the receipt of a delivery, also after cleanup. Off by default, and no result of a finalization depends on it. No live use or deployment.

@@ -1,0 +1,344 @@
+{
+  "contract_revision": "cc9c4dd6aa1b6ff0c006d932568ea5a89369439839928cc8de159ca3fd649d16",
+  "evidence_revision": "2d1396e7d1d9068d423b4f65bfa2a89bef8eb1e7e9786b8ea7735a5584718759",
+  "gates": [],
+  "leaves": [
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-closure.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "closure-proof"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-closure.py"
+        ],
+        "writes": [
+          "scripts/retro_closure.py",
+          "scripts/check-retro-closure.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-08",
+        "AC-10"
+      ],
+      "dependencies": [],
+      "description_digest": "b3e4524fdc8ac0470ca89a700ba2c380b22f13754e3fc35590802512523b868b",
+      "id": "T-01",
+      "invariants": [
+        "INV-1",
+        "INV-5",
+        "INV-6",
+        "INV-11",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-08",
+        "REQ-10"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-events.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "event-registry"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-events.py"
+        ],
+        "writes": [
+          "scripts/retro_events.py",
+          "scripts/check-retro-events.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-05",
+        "AC-07",
+        "AC-08",
+        "AC-11",
+        "AC-12"
+      ],
+      "dependencies": [],
+      "description_digest": "3033e029e195b1614745e2fb6fedfaf5040e882c5cccb2a7b41e609026aef510",
+      "id": "T-02",
+      "invariants": [
+        "INV-2",
+        "INV-6",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-11",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-05",
+        "REQ-07",
+        "REQ-08",
+        "REQ-11",
+        "REQ-12"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-sweep.py"
+          ],
+          "cwd": "."
+        },
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "tests/fixtures/validator-runtime/source_guard.py",
+            "--root",
+            "."
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "assignment-sweep"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-sweep.py",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
+        ],
+        "writes": [
+          "scripts/delivery_closure.py",
+          "scripts/check-retro-sweep.py",
+          "tests/fixtures/validator-runtime/source_guard_exceptions.json",
+          "tests/fixtures/validator-runtime/source_guard.py"
+        ]
+      },
+      "criteria": [
+        "AC-13",
+        "AC-14",
+        "AC-15"
+      ],
+      "dependencies": [],
+      "description_digest": "4b5cc2b3a13632bf6ca73eedfe7c9173e621ffff268a31e7205cf4a37ccf2aa8",
+      "id": "T-03",
+      "invariants": [
+        "INV-3",
+        "INV-12",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-13",
+        "REQ-14",
+        "REQ-15"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-observer.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "assignment-sweep",
+          "closure-proof",
+          "event-registry",
+          "observer-pass"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-observer.py"
+        ],
+        "writes": [
+          "scripts/retro_events.py",
+          "scripts/check-retro-observer.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-08",
+        "AC-09",
+        "AC-10",
+        "AC-11",
+        "AC-12",
+        "AC-13",
+        "AC-14",
+        "AC-15"
+      ],
+      "dependencies": [
+        "T-01",
+        "T-02",
+        "T-03"
+      ],
+      "description_digest": "dfb247e22811a02d70d803dd10d44cd5725ecbaf012dbf70c68778bd9737b9d0",
+      "id": "T-04",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-4",
+        "INV-5",
+        "INV-6",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-11",
+        "INV-12",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-08",
+        "REQ-09",
+        "REQ-10",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-15"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-observer.py"
+          ],
+          "cwd": "."
+        },
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "scripts/gen-docs.py",
+            "--check"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "event-registry",
+          "observer-pass"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-observer.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py"
+        ],
+        "writes": [
+          "scripts/retro_hint.py",
+          "scripts/check-retro-observer.py",
+          "workflows/finalization.md",
+          "workflows/deliver-spec.md",
+          "docs/FINALIZATION-EVENTS.md",
+          "docs/README.md",
+          "docs/reference/manifest.json",
+          "docs/reference/commands.md",
+          "scripts/README.md",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py"
+        ]
+      },
+      "criteria": [
+        "AC-03",
+        "AC-09"
+      ],
+      "dependencies": [
+        "T-04"
+      ],
+      "description_digest": "fc4d27d0dedb28764c9609384253a2594a10c9779e853b75fbcb5db627365cce",
+      "id": "T-05",
+      "invariants": [
+        "INV-4",
+        "INV-5",
+        "INV-8",
+        "INV-13",
+        "INV-14"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-03",
+        "REQ-09"
+      ]
+    }
+  ],
+  "plan_revision": "2f53dbc0e4f26d5e23d4d69bfd2f577f0f41d6c4c952c2a4a4237896e7d38cd9",
+  "schema_version": 1
+}

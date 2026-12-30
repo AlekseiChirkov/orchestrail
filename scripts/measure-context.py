@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 import hashlib
@@ -15,7 +16,7 @@ import stat
 import subprocess
 import sys
 from types import ModuleType
-from typing import TypedDict
+from typing import TextIO, TypedDict
 
 
 STEM = r"[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -2262,11 +2263,11 @@ class LiveReader:
         return bool(changed)
 
 
-def coverage_transform() -> ModuleType:
-    """Load the adjacent transform. No other operation needs it or pays for its import."""
+def adjacent_module(name: str) -> ModuleType:
+    """Load a module next to this file. No other operation needs it or pays for its import."""
     import importlib.util
 
-    path = Path(__file__).resolve().with_name("obligation_coverage.py")
+    path = Path(__file__).resolve().with_name(f"{name}.py")
     loaded = sys.modules.get(path.stem)
     if loaded is not None and getattr(loaded, "__file__", None) == str(path):
         return loaded
@@ -2277,6 +2278,10 @@ def coverage_transform() -> ModuleType:
     sys.dont_write_bytecode = True
     spec.loader.exec_module(module)
     return module
+
+
+def coverage_transform() -> ModuleType:
+    return adjacent_module("obligation_coverage")
 
 
 def read_coverage_input(path: Path) -> object:
@@ -2349,6 +2354,171 @@ def coverage_command(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def real_path(path: Path) -> Path | None:
+    """Follow every link of a path, or return null when it cannot be followed.
+
+    A missing file keeps its path, so the answer does not tell whether the file exists.
+    """
+    try:
+        try:
+            return Path(os.path.realpath(path, strict=True))
+        except FileNotFoundError:
+            return Path(os.path.realpath(path))
+    except (OSError, ValueError):
+        return None
+
+
+class LiveSource:
+    """Answer a targeted query from the present files below the given bases.
+
+    Nothing is kept between two calls. A path is resolved again when its file is opened, and the
+    file is opened without following a link that replaced a part of the path in the meantime. A
+    file above the size limit is unavailable, so that no request loads it into memory.
+    """
+
+    def __init__(self, root: Path | None, work: Path | None, task: Path | None) -> None:
+        given = {"root": root, "work": work, "task": task}
+        found = {name: real_path(base) for name, base in given.items() if base is not None}
+        self.bases = {name: base for name, base in found.items()
+                      if base is not None and base.is_dir()}
+
+    def locate(self, path: str) -> tuple[Path, Path] | None:
+        """Return the base and the real file of a path that stays below its base."""
+        name, _, relative = path.partition(":")
+        base = self.bases.get(name)
+        if base is None or not relative_path(relative):
+            return None
+        owner = real_path(base / relative)
+        if owner is None or not owner.is_relative_to(base):
+            return None
+        # A file system may fold names, so that another letter case or U+017F for the letter s
+        # leads to the same run log.
+        folded = run_log_path(Path(str(owner).casefold()), relative.casefold())
+        if folded or run_log_path(owner, relative):
+            return None
+        return base, owner
+
+    def resolve(self, path: str) -> str | None:
+        place = self.locate(path)
+        if place is None:
+            return None
+        base, owner = place
+        return f"{path.partition(':')[0]}:{owner.relative_to(base).as_posix()}"
+
+    def read(self, path: str) -> tuple[str, bytes | None]:
+        """Read a path that `resolve` returned. A link in it means that the path moved."""
+        place = self.locate(path)
+        if place is None or place[1] != place[0] / path.partition(":")[2]:
+            return "unavailable", None
+        base, owner = place
+        try:
+            descriptor = open_beneath(base, owner)
+        except FileNotFoundError:
+            return "missing", None
+        except OSError:
+            return "unavailable", None
+        try:
+            content = self.stable_content(descriptor, owner)
+        except OSError:
+            content = None
+        finally:
+            os.close(descriptor)
+        return ("unavailable", None) if content is None else ("found", content)
+
+    @staticmethod
+    def stable_content(descriptor: int, owner: Path) -> bytes | None:
+        """Return the bytes of a regular file that did not change or move while it was read."""
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode) or before.st_size > COVERAGE_INPUT_LIMIT:
+            return None
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            content = stream.read()
+        # The path must still lead to the open file, so its state also shows a change of the file.
+        unchanged = SourceInputs.file_state(before) == SourceInputs.file_state(owner.stat())
+        return content if unchanged and real_path(owner) == owner else None
+
+    def grant(self, reference: Mapping[str, str]) -> bytes | None:
+        path = self.resolve(reference["path"])
+        return None if path is None else self.read(path)[1]
+
+    def sections(self, content: bytes, heading: str) -> list[tuple[int, int]]:
+        offsets = [0]
+        for line in content.split(b"\n"):
+            offsets.append(min(len(content), offsets[-1] + len(line) + 1))
+        return [(offsets[section.start - 1], offsets[section.end])
+                for section in resolve_sections(content.decode("utf-8"), heading)]
+
+    def source_revision(self) -> dict[str, str | None]:
+        """Name the commit of the root. It is metadata, so any failure only leaves it unknown."""
+        root = self.bases.get("root")
+        try:
+            revision = None if root is None else source_revision(root)[0]
+        except (OSError, RuntimeError, ValueError):
+            revision = None
+        return {"value": revision, "reason": None if revision else "revision_unavailable"}
+
+
+def new_transfer() -> tuple[str, str]:
+    """Return a new identity and the present time for one delivery of bytes."""
+    from datetime import datetime, timezone
+    import secrets
+
+    return secrets.token_hex(16), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+QUERY_EXIT_CODES = {"complete": 0, "page": 0, "fallback": 1, "denied": 1, "invalid": 2}
+
+
+# What a closed or full stream raises. It is None if it was closed before the start.
+UNUSABLE_OUTPUT = (AttributeError, OSError, ValueError)
+
+
+def discard_output(stream: TextIO | None) -> None:
+    """Drop what a stream still holds. Python flushes it at exit and would change the exit code."""
+    with contextlib.suppress(*UNUSABLE_OUTPUT):
+        descriptor = stream.fileno()
+        os.dup2(os.open(os.devnull, os.O_WRONLY), descriptor)
+
+
+def write_query_record(printed: bytes) -> bool:
+    """Write bytes, so that the locale changes no character, and return whether all were taken."""
+    try:
+        sys.stdout.buffer.write(printed)
+        sys.stdout.buffer.flush()
+        return True
+    except UNUSABLE_OUTPUT as error:
+        failure = type(error).__name__
+        discard_output(sys.stdout)
+    try:
+        print(f"io-error: {failure}", file=sys.stderr)
+    except UNUSABLE_OUTPUT:
+        discard_output(sys.stderr)
+    return False
+
+
+def query_command(args: argparse.Namespace) -> int:
+    """Print the record of one targeted query and return the exit code of its status.
+
+    Only the type of an unexpected error is printed, because its text can name a source.
+    """
+    try:
+        request = read_coverage_input(args.input)
+    except (ValueError, RecursionError):
+        request = None  # The module refuses it like every other malformed input
+    try:
+        targeted = adjacent_module("context_query")
+    except Exception as error:
+        raise EvidenceError("module-unavailable", type(error).__name__, 3) from error
+    try:
+        result = targeted.query(request, LiveSource(args.root, args.work, args.task), new_transfer)
+        code = QUERY_EXIT_CODES[result["status"]]
+        line = json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        printed = f"{line}\n".encode()
+    except Exception as error:
+        raise EvidenceError("internal-error", type(error).__name__, 3) from error
+    return code if write_query_record(printed) else 3
+
+
 def instruction_root(path: Path) -> Path:
     root = path.resolve()
     if not all((root / name).resolve().is_relative_to(root) and (root / name).is_dir()
@@ -2387,6 +2557,11 @@ def argument_parser() -> argparse.ArgumentParser:
             operation.add_argument("--section")
         else:
             operation.add_argument("reference")
+    query = operations.add_parser("query", allow_abbrev=False)
+    query.add_argument("--input", type=Path, required=True)
+    query.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    query.add_argument("--work", type=Path)
+    query.add_argument("--task", type=Path)
     coverage = subcommands.add_parser("coverage", allow_abbrev=False)
     coverage.add_argument("--input", type=Path, required=True)
     coverage.add_argument("--phase", choices=("before", "after"), required=True)
@@ -2417,6 +2592,8 @@ def render(record: dict, format_name: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = argument_parser().parse_args(argv)
     try:
+        if args.command == "evidence" and args.evidence_command == "query":
+            return query_command(args)
         if args.command == "evidence":
             evidence_command(args)
             return 0

@@ -671,6 +671,9 @@ bash scripts/context-pack.sh verify --packet <file> [--parts <part>[,<part>]...]
 bash scripts/context-pack.sh basis  --work <dir> --task <dir> [--ai-dir <dir>] [--allow-root <dir>]...
 ```
 
+The helper also offers the optional commands `boundary` and `reads`, which no workflow
+calls. See [Context requests](CONTEXT-REQUESTS.md).
+
 `check` reads the stable pack at `<knowledge root>/context-pack.md`. Use `build` to
 create or reuse it, or add `--refresh` to rebuild it. `packet` publishes an immutable
 role packet. `verify` checks the named pack or packet read-only. `basis` prints a
@@ -925,6 +928,9 @@ sync and staging. The fixture suite is a separate command.
 The optional `coverage` operation checks whether the obligations of one task are read and
 proven. No workflow calls it. See [Obligation coverage](OBLIGATION-COVERAGE.md).
 An interrupted task can use the optional [verified recovery](VERIFIED-RECOVERY.md).
+
+The optional `evidence query` operation returns one more section in exact pages. No workflow
+calls it. See [Context requests](CONTEXT-REQUESTS.md).
 
 ### Run all tests
 

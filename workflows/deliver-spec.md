@@ -164,6 +164,15 @@ authorization. Keep its deployment criterion gate. Resume the existing journal
 after interruptions. Require helper `complete: true` and re-read the persisted
 `finalization: complete` marker before transferring ownership back.
 
+Only when `ORCHESTRAIL_OBSERVER_POLICY` is set, run this once after `accept-finalization` saved
+the receipt, with the bound root and the spec path relative to it:
+
+```bash
+python3 -I -B "<verified-source>/scripts/retro_hint.py" managed --checkout "<root>" --spec "<spec-path>"
+```
+
+Ignore its result. Publication needs no further hint.
+
 ## Stage 5 — Closure publication
 
 Resume at `closure-step`. In a spec worktree commit the first closure on the pinned tip

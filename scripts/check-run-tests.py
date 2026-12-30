@@ -218,6 +218,13 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("public-readiness", "check", ("{python}", "scripts/check-public-readiness.py"), ()),
     ("delivery-cost", "unittest", ("{python}", "-I", "scripts/check-delivery-cost.py"), ()),
     ("obligation-coverage", "unittest", ("{python}", "-I", "scripts/check-obligation-coverage.py"), ()),
+    ("context-query", "unittest", ("{python}", "-I", "scripts/check-context-query.py"), ()),
+    ("context-boundary", "unittest", ("{python}", "-I", "scripts/check-context-boundary.py"), ()),
+    ("context-reads", "unittest", ("{python}", "-I", "scripts/check-context-reads.py"), ()),
+    ("retro-closure", "unittest", ("{python}", "-I", "scripts/check-retro-closure.py"), ()),
+    ("retro-events", "unittest", ("{python}", "-I", "scripts/check-retro-events.py"), ()),
+    ("retro-sweep", "unittest", ("{python}", "-I", "scripts/check-retro-sweep.py"), ()),
+    ("retro-observer", "unittest", ("{python}", "-I", "scripts/check-retro-observer.py"), ()),
     ("recovery-decision", "unittest", ("{python}", "-I", "scripts/check-recovery-decision.py"), ()),
     ("recovery-runtime", "unittest", ("{python}", "-I", "scripts/check-recovery-runtime.py"), ()),
     ("recovery-records", "unittest", ("{python}", "-I", "scripts/check-recovery-records.py"), ()),
@@ -869,8 +876,11 @@ class DeliveredDefinitionTest(unittest.TestCase):
         for unit_id in ("scoped-verification", "codegraph-release", "codegraph-release-safety",
                         "codegraph-scope", "codegraph-cache", "codegraph-navigation", "codegraph-acceptance-tests",
                         "delivery-locks", "delivery-workspace", "delivery-numbers", "delivery-integration",
-                        "delivery-knowledge", "delivery-cost", "obligation-coverage"):
+                        "delivery-knowledge", "delivery-cost", "obligation-coverage",
+                        "context-query", "context-boundary", "context-reads"):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
+        for unit_id, seconds in (("retro-closure", 40), ("retro-events", 5), ("retro-sweep", 5), ("retro-observer", 45)):
+            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
         starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}

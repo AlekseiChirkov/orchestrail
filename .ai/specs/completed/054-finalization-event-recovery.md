@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 054-finalization-event-recovery
+completed_at: 2026-12-30
+---
 # Recoverable events for completed finalizations
 
 ## Source
@@ -16,7 +21,7 @@ Provide one recoverable local observation per successful finalization without de
 
 First implement idempotent registration and reconciliation. Then add optional notifications outside the critical path in workflows/finalization.md and workflows/deliver-spec.md.
 
-Start with the binding from [050](completed/050-delivery-cost-report.md). Publish verified events for [055](055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
+Start with the binding from [050](050-delivery-cost-report.md). Publish verified events for [055](../055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
 
 Delivery order — Verify closure proofs, implement durable registration, exercise leased consumption, then add optional signals and recovery after workspace cleanup.
 
@@ -66,13 +71,13 @@ Use the delivery/v1 key from 050. Derive neither project identity nor task ident
 
 Proposed scripts/retro_events.py register, reconcile, claim and acknowledge with transactional uniqueness. scripts/retro_closure.py validates standalone and managed evidence. A nonblocking hint carries a local pointer only. A verified strict extension of the accepted proof set supersedes a leased or done version with a pending successor. An equal or older subset is a no-op, even after acknowledgement. Incomparable or contradictory evidence requires reconciliation without overwriting the current version. Order by verified proof inclusion, never arrival time. Claim pending work with a fresh lease token. Only a matching acknowledgement marks it done. On expiry recover an exact persisted result for that version or return it to pending after checking outstanding effects. Reconcile at observer startup and the owner-configured interval against the authorized list of durable closure proofs, including relocated evidence. Return verified, provisional or unresolved with cause.
 
-Proposed register(proof) returns the canonical event and version under a unique project/task/generation constraint. claim(event, version) atomically changes pending to leased. acknowledge(event, version, token, result_ref) checks the stored result digest and active token before marking done. Reject stale tokens without mutation. reconcile(proofs) reports gaps and replays only verified input. In managed mode only the parent emits a hint after saving the finalization receipt. Publication updates the same event. Standalone mode signals after verified finish. Without retention or permission keep manual review available.
+Proposed register(proof) returns the canonical event and version under a unique project/task/generation constraint. claim(event, version) atomically changes pending to leased. acknowledge(event, version, token, result_ref) checks the stored result digest and active token before marking done. Reject stale tokens without mutation. reconcile(proofs) reports gaps and replays only verified input. In managed mode only the parent emits a hint after saving the finalization receipt. Publication updates the same event. Standalone mode signals after verified finish. Without retention or permission keep manual review available. The owner starts every pass with `scripts/retro_observer.py reconcile`. The configured interval only states the intention, and nothing starts a pass by itself. Exit 0 means a complete pass or an accepted operation, 1 visible gaps or a refused operation. The hint is `scripts/retro_hint.py`, which never changes the output or the exit code of a finish. Both are described in `docs/FINALIZATION-EVENTS.md`.
 
 ### Continuous improvement boundary
 
 Add a separate sweep in scripts/delivery_closure.py over authorized assignment metadata only. On an idle wake compare durable producer watermarks with expected phases. Advance the local cursor only after persisting the review key (result_id, attempt, signal revision, kind). Scope the key by project. Use (writer epoch, sequence) for signal revision and phase plus outcome code for kind. For absent heartbeat signals use the reserved synthetic revision (timeout, assignment revision), attempt from inventory or the reserved unstarted marker, and kind expired. Mark expired liveness as interrupted-unconfirmed under the configured deadline. Route negative and late operational signals to provisional triage. Correlate subsequent verified finish by result_id. Keep finish evidence and signal cursors separate.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -148,7 +153,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 
@@ -157,6 +162,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Exercise the verification boundary at `scripts/delivery_closure.py:74–106` with a missing response and with a changed journal digest. Test competing observers and interruption before and after acknowledgement. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-30 — Reconciled 15 criteria with the contract check of task 054-finalization-event-recovery. All are met. One implemented-differently delta: no timer or startup hook starts a reconciliation, the owner does, added under Contracts & Interfaces. Source: Solution Design of the task and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 

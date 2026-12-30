@@ -30,6 +30,8 @@ class ClosureTests(unittest.TestCase):
         (self.old / "state.md").write_text(self.state)
         (self.root / "foreign").write_text("original\n")
         self.git("init", "-q", "-b", "dev")
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.git("config", "user.name", "Delivery Test")
         self.git("config", "user.email", "delivery@example.invalid")
         self.git("add", "--", self.relative(self.old / "state.md"), self.relative(self.knowledge), "foreign")
