@@ -1450,7 +1450,8 @@ class DeliveryChoiceTests(DeliveryCase):
     def test_name_that_leads_through_a_link_is_never_a_task_without_delivery(self) -> None:
         specs = self.work / ".ai/specs"
         links = {specs / "link.md": Path(self.spec).name, self.work / "specs": ".ai/specs",
-                 specs / "dead.md": "nothing.md"}
+                 specs / "dead.md": "nothing.md", specs / "loop.md": "loop.md",
+                 specs / "a.md": "b.md", specs / "b.md": "a.md", specs / "round": "round"}
         for link, target in links.items():
             link.symlink_to(target)
             self.addCleanup(link.unlink)
@@ -1458,6 +1459,8 @@ class DeliveryChoiceTests(DeliveryCase):
         above.symlink_to(self.work.parent)
         through = above / self.work.name
         for value in (".ai/specs/link.md", f"specs/{Path(self.spec).name}", ".ai/specs/dead.md",
+                      ".ai/specs/loop.md", ".ai/specs/a.md", ".ai/specs/b.md",
+                      f".ai/specs/round/{Path(self.spec).name}", str(self.work / ".ai/specs/loop.md"),
                       "specs/../../" + f"{self.work.name}/{self.spec}", str(self.work / ".ai/specs/link.md"),
                       str(through / ".ai/specs/link.md")):
             with self.subTest(path=value):
