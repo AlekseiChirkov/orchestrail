@@ -5579,6 +5579,84 @@ class LiveLoadTests(LiveCase):
                     self.reader().loads("review", "claude", {})
                 self.write(path, LIVE_FILES[path])
 
+    def declaring(self, heading: str, condition: str | None = None) -> bytes:
+        """Return a workflow file that loads one section of a rule."""
+        path = "rules/testing.md"
+        text = (workflow_file([path]) if condition is None
+                else workflow_file((), [(condition, path)]))
+        line = f"path: {path}\n".encode()
+        return text.replace(line, line + f"      sections: [{json.dumps(heading)}]\n".encode())
+
+    def test_load_of_a_section_that_exists_once_is_accepted(self) -> None:
+        for heading in ("## Evidence", "## Limits → ### Scope"):
+            with self.subTest(heading):
+                files = {**LIVE_FILES, "root:workflows/review.md": self.declaring(heading)}
+                self.write("root:workflows/review.md", files["root:workflows/review.md"])
+
+                self.assertEqual(self.cover(live_input(proven_input(), files))[0], 0)
+
+    def test_load_of_a_missing_or_repeated_section_is_refused_whatever_its_condition(self) -> None:
+        path = "root:workflows/review.md"
+        for heading, code in (("## Renamed", "section-missing"),
+                              ("### Scope", "section-ambiguous")):
+            for condition, value in ((None, None), (CONDITION, None), (CONDITION, "required"),
+                                     (CONDITION, "absent")):
+                with self.subTest(heading, condition=condition, value=value):
+                    files = {**LIVE_FILES, path: self.declaring(heading, condition)}
+                    self.write(path, files[path])
+                    record = live_input(proven_input(
+                        features={"task.tests": known(value)} if value else {}), files)
+
+                    outcome = self.cover(record)
+
+                    for text in ("workflows/review.md", "rules/testing.md", heading):
+                        self.assert_invalid(outcome, text)
+                    self.assertIn(code, self.command("check", "--root",
+                                                     str(self.directory / "root"))[1])
+
+    def test_section_that_a_loaded_rule_names_is_checked_too(self) -> None:
+        declaration = load_block(["rules/testing.md"]) + '      sections: ["## Renamed"]\n'
+        self.write(STYLE, with_front_matter(READING_FILES[STYLE], loads=declaration))
+
+        outcome = self.cover(live_input(complete_input()), "before")
+
+        for text in ("rules/style.md", "rules/testing.md", "## Renamed"):
+            self.assert_invalid(outcome, text)
+
+    def test_load_without_its_file_is_a_gap_unless_its_condition_is_false(self) -> None:
+        self.file(STYLE).unlink()
+        for value in (None, "required", "absent"):
+            with self.subTest(value):
+                record = live_input(complete_input(
+                    features={"task.tests": known(value)} if value else {}))
+
+                outcome = self.cover(record, "before")
+
+                if value == "absent":
+                    self.assert_invalid(outcome, "workflows/implementation.md")
+                    self.assert_invalid(outcome, "rules/style.md")
+                    continue
+                self.assertEqual(outcome[0], 1, msg=outcome[2])
+                self.assertIn(("implementer", f"load:{STYLE}", ["source_missing"]),
+                              [(row["role"], row["obligation_id"], row["reasons"])
+                               for row in json.loads(outcome[1])["missing"]])
+
+    def test_missing_link_target_behind_a_false_condition_is_refused(self) -> None:
+        self.file(STYLE).unlink()
+        self.file(STYLE).symlink_to("absent.md")
+        record = live_input(complete_input(features={"task.tests": known("absent")}))
+
+        self.assert_invalid(self.cover(record, "before"), "rules/style.md")
+
+    def test_load_of_a_later_phase_without_its_file_names_the_reason(self) -> None:
+        self.write("root:workflows/review.md", workflow_file(["principles/absent.md"]))
+
+        result = self.result(live_input(complete_input()), "before", code=1)
+
+        self.assertEqual([row["reasons"] for row in result["pending"]
+                          if row["obligation_id"] == "load:root:principles/absent.md"],
+                         [["phase_later", "source_unauthorized"]])
+
     def test_load_without_its_file_stays_in_the_rows(self) -> None:
         self.file(TESTING).unlink()
 
@@ -5873,6 +5951,101 @@ class SecondNameTests(LiveCase):
                             "memory.md")
 
 
+    FIELDS = {
+        "action.authority.path", "scopes.authorized_paths", "scopes.pin.sources.path",
+        "scopes.effective.revoked.path", "interfaces.parties.contract.path", "changes.path",
+        "receipts.source.path", "transfers.path", "evidence.inputs.path", "evidence.authority.path",
+        "waivers.authority.path", "author.obligations.source.path",
+        "author.obligations.depends_on.path", "review.obligations.source.path",
+        "review.obligations.depends_on.path"}
+
+    def full_record(self) -> Json:
+        """Build an input with an entry in every field that names a path."""
+        item = obligation(depends_on=[reference(STYLE)])
+        listed = [item if key(entry) == key(item) else entry for entry in WORK]
+        authority = {**reference(GRANT), "digest": "0" * 64}
+        record = change_input(changes=[change(interfaces=["report-format"])],
+                              interfaces=[interface()], author=author(*listed),
+                              review=review(*listed), waivers=[waiver("keep-names")],
+                              transfers=[transfer()], transfer_observation=known(True))
+        record["action"]["authority"] = authority
+        record["evidence"][0]["authority"] = authority
+        record["scopes"][0]["effective"]["revoked"] = [reference(GRANT)]
+        return live_input(record)
+
+    def places(self, value: Any, keys: tuple[Any, ...] = ()) -> Iterable[tuple[Any, ...]]:
+        """Return where a record names a path, found by the form of the text."""
+        if isinstance(value, str):
+            if value.split(":")[0] in ("root", "work", "task") and ":" in value:
+                yield keys
+        elif isinstance(value, (dict, list)):
+            for name, item in value.items() if isinstance(value, dict) else enumerate(value):
+                yield from self.places(item, (*keys, name))
+
+    def test_second_name_is_refused_in_every_field_that_names_a_path(self) -> None:
+        alias = self.link("work:second.md", CONTRACTS)
+        record = self.full_record()
+        self.assertIn(self.cover(record)[0], (0, 1))
+        fields = {".".join(name for name in keys if isinstance(name, str)): keys
+                  for keys in self.places(record)}
+        self.assertEqual(set(fields), self.FIELDS)
+        for name, keys in fields.items():
+            with self.subTest(name):
+                second = copy.deepcopy(record)
+                changed(*keys, value=alias)(second)
+
+                self.assert_invalid(self.cover(second), alias)
+
+    def test_names_that_a_caller_chooses_are_no_paths(self) -> None:
+        record = live_input(proven_input())
+        names = {part for field in self.FIELDS for part in field.split(".")}
+        for name in sorted(names | {"root:rules/testing.md"}):
+            with self.subTest(name):
+                self.assertEqual(self.cover({**record, "features": {name: unknown()}})[0], 0)
+                self.assert_invalid(self.cover({**record, "features": {name: known("full")}}),
+                                    f"Unknown feature or value: {name}=full")
+                self.assert_invalid(self.cover({**record, "measurements": {name: known(1)}}),
+                                    "measurements")
+
+    def test_text_that_looks_like_a_second_name_is_accepted(self) -> None:
+        self.link("work:second.md", TESTING)
+
+        self.assertEqual(self.cover(live_input(proven_input(record_id="work:second.md")))[0], 0)
+
+    def test_second_name_for_a_file_that_only_a_load_names_is_refused(self) -> None:
+        alias = self.link("work:second.md", "root:workflows/memory.md")
+        record = self.record(alias)
+        name = "root:workflows/memory.md"
+        for owner in record["scopes"]:
+            if name in owner["authorized_paths"]:
+                owner["authorized_paths"].remove(name)
+            owner["pin"]["sources"] = [item for item in owner["pin"]["sources"]
+                                       if item["path"] != name]
+        record["receipts"] = [item for item in record["receipts"] if item["source"]["path"] != name]
+        self.assertNotIn(name, json.dumps(record))
+
+        self.assert_invalid(self.cover(record, "before"), name)
+
+    def test_second_name_that_appears_during_the_call_never_gives_complete(self) -> None:
+        contract, second = "work:contract.md", "work:other.md"
+        files = {**LIVE_FILES, contract: READING_FILES[CONTRACTS], second: b"# Other\n"}
+        for path in (contract, second):
+            self.write(path, files[path])
+        record = repinned(self.record(second, contract=contract), files)
+        self.assertEqual(self.cover(record, "before")[0], 0)
+        read = engine.evidence_scope
+
+        def reading(*arguments: Any) -> bytes:
+            content = read(*arguments)
+            if not self.file(second).is_symlink():
+                self.file(second).unlink()
+                self.link(second, contract)
+            return content
+
+        with mock.patch.object(engine, "evidence_scope", reading):
+            self.assert_invalid(self.cover(record, "before"), second)
+
+
 class CoverageInputFileTests(LiveCase):
     LIMIT = 16 * 1024 * 1024
 
@@ -5983,6 +6156,14 @@ class CopiedMeterTests(LiveCase):
             with self.subTest(name):
                 self.assert_unavailable(self.copied(transform), live_input(proven_input()))
                 shutil.rmtree(self.directory / "scripts")
+
+    def test_transform_that_fails_while_it_loads_makes_no_decision(self) -> None:
+        for error in ("ValueError", "RecursionError", "KeyError", "OSError"):
+            with self.subTest(error):
+                shutil.rmtree(self.directory / "scripts", ignore_errors=True)
+
+                self.assert_unavailable(self.copied(f"raise {error}('x')\n".encode()),
+                                        live_input(proven_input()))
 
     def test_launcher_decides_without_writing_a_file(self) -> None:
         self.copied(MODULE.read_bytes())
