@@ -759,6 +759,45 @@ class SourceDocumentTests(ResumeCase):
             result = self.project(**{name: missing()}, checkpoint=supplied(PROPOSED))
             self.assertEqual(actions(result), [], name)
 
+    def test_unusable_delivery_stops_more_than_a_missing_one(self) -> None:
+        """It may hold a refused record or a spent slot that nobody can read now."""
+        damaged = {**supplied(IDLE), "digest": "0" * 64}
+        for document in (damaged, supplied({**IDLE, "schema_version": 2}), supplied({"schema_version": 1})):
+            result = self.project(delivery=document, checkpoint=supplied(PROPOSED))
+            self.assertEqual(len(result["holds"]), 1)
+            self.assertIsNone(result["holds"][0]["role"])
+            self.assertEqual(result["next_actions"], [])
+
+    def test_document_that_is_lost_or_damaged_never_makes_the_result_freer(self) -> None:
+        spent = {"repair_budget": known(slots(local=1))}
+        idle = record("verified-unapplied", local_fields(role="tester", **spent))
+        whole = documents(checkpoint=supplied(PROPOSED), journal=supplied([idle]),
+                          delivery=supplied(delivery(record("applied", provider_fields(**spent)))),
+                          runtime=supplied(measurement()), repair=[leaf_repair(ONE_LEFT, CLASSIFICATION)])
+
+        def startable(result: Json) -> set[str]:
+            return {canonical(row) for row in result["next_actions"]
+                    if row["action"] in ("submit", "render-and-apply", "reserve-escalated")}
+
+        before = resume.project(whole)
+        self.assertEqual((reasons(before), len(startable(before))), ([], 3))
+        for name in ("checkpoint", "delivery", "journal", "runtime", "status", "classification"):
+            holder = whole if name in whole else whole["repair"][0]
+            for changed in (missing(), {**holder[name], "digest": "0" * 64},
+                            supplied({**holder[name]["document"], "schema_version": 2}
+                                     if name != "journal" else [*holder[name]["document"], {}])):
+                with self.subTest(name, reason=changed["reason"], digest=changed["digest"]):
+                    given = ({**whole, name: changed} if name in whole
+                             else {**whole, "repair": [{**holder, name: changed}]})
+                    after = resume.project(given)
+                    self.assertIn(name if name in whole else "repair",
+                                  {hold["source"] for hold in after["holds"]})
+                    self.assertLessEqual(startable(after), startable(before))
+
+    def test_delivery_that_does_not_name_its_pending_effects_is_refused(self) -> None:
+        unnamed = {name: value for name, value in IDLE.items() if name != "pending_provider_effects"}
+        self.assertEqual(reasons(self.project(delivery=supplied(unnamed))), ["delivery_refused"])
+
     def test_abandoned_delivery_is_a_hold(self) -> None:
         self.assertEqual(self.hold(self.project(delivery=supplied({**IDLE, "abandonment": {}})),
                                    "delivery_abandoned")["role"], "provider")
@@ -998,7 +1037,8 @@ class EffectTests(ResumeCase):
 
     def test_effect_that_is_unreadable_or_has_another_key_is_held_and_shown(self) -> None:
         for effects in ({"0" * 64: EFFECT}, {provider_key(EFFECT): {**EFFECT, "number": 9}},
-                        {"0" * 64: None}, {"0" * 64: "text"}):
+                        {"0" * 64: None}, {"0" * 64: "text"},
+                        {provider_key([]): []}):
             with self.subTest(str(effects)[:80]):
                 result = self.project(delivery=supplied({**IDLE, "pending_provider_effects": effects}))
                 self.assertEqual(reasons(result), ["effect_refused"])
@@ -1090,6 +1130,32 @@ class DecisionTests(ResumeCase):
         result = self.project(**sources, requests=[good, {**good, "now": SETTLED}])
         self.assertEqual(reasons(result), ["request_disagrees"])
         self.assertEqual(self.row(result, second)["reason"], "grant_missing")
+
+    def test_launches_that_the_caller_does_not_count_are_held(self) -> None:
+        rows = [record("applied", local_fields("check", identity={"attempt_id": str(number)}))
+                for number in (1, 2)]
+        latest = record("verified-unapplied", local_fields("check", identity={"attempt_id": "3"},
+                                                           prepared_at=LATER))
+        sources = {"journal": supplied([*rows, latest]), "runtime": supplied(measurement())}
+        result = self.project(**sources, requests=[request(latest, attempts=3, launches=1)])
+        self.assertEqual(self.hold(result, "request_disagrees")["subject"], key_of(latest))
+        self.assertEqual(self.row(result, latest)["reason"], "launch_limit")
+        result = self.project(**sources, requests=[request(latest, attempts=3, launches=2)])
+        self.assertEqual((reasons(result), self.row(result, latest)["reason"]), ([], "launch_limit"))
+
+    def test_check_whose_earlier_launch_is_open_is_not_offered_again(self) -> None:
+        latest = record("verified-unapplied", local_fields("check", identity={"attempt_id": "2"},
+                                                           prepared_at=LATER))
+        for state in ("prepared", "uncertain"):
+            with self.subTest(state):
+                earlier = record(state, local_fields("check"))
+                result = self.project(journal=supplied([earlier, latest]),
+                                      runtime=supplied(measurement()))
+                self.assertEqual(self.hold(result, "attempts_disagree")["subject"], key_of(latest))
+                self.assertNotIn(("check", "run_check"), actions(result))
+                result = self.project(journal=supplied([earlier, latest]),
+                                      requests=[request(latest, attempts=2)])
+                self.assertIn("request_disagrees", reasons(result))
 
     def test_facts_without_a_saved_operation_are_held(self) -> None:
         unsaved = record("prepared", local_fields())
@@ -1271,6 +1337,103 @@ class RepairTests(ResumeCase):
                              ("stop", 0, status["episode"]["slots"]))
             self.assertIn("repair_contradictory", reasons(result))
 
+    def test_action_that_does_not_follow_the_last_line_is_a_stop(self) -> None:
+        opened = f"{EPISODE} | opened | contract"
+        closed = CLOSED["episode"]["last_line"].removeprefix("- ")
+        reserved = RESERVED["episode"]["last_line"].removeprefix("- ")
+        cases = [repair_status(action, f"{EPISODE}.A1 | dispatched | worker repair", local=1)
+                 for action in ("none", "open", "finalize", "classify", "cancel")]
+        cases += [repair_status("none", line, local=1) for line in (
+            opened, UNCHANGED_TREE, reserved, CANCELLED["episode"]["last_line"].removeprefix("- "),
+            CLASSIFIED["episode"]["last_line"].removeprefix("- "), f"{EPISODE} | finished | detail")]
+        cases += [repair_status("outcome", opened), repair_status("classify", closed, local=1),
+                  repair_status("close", UNCHANGED_TREE, local=1, detail="recheck-done"),
+                  repair_status("cancel", reserved), repair_status("recheck", f"{EPISODE}.A1 | dispatched")]
+        for status in cases:
+            with self.subTest(status["next_action"], line=status["episode"]["last_line"]):
+                result = self.project(repair=[leaf_repair(status, CLASSIFICATION)])
+                self.assertIn("repair_contradictory", reasons(result))
+                row = self.repair(result)
+                self.assertEqual((row["decision"], row["remaining"], row["next_action"]),
+                                 ("stop", 0, "owner_decision"))
+
+    def test_finalized_episode_was_accepted_and_has_no_open_finding(self) -> None:
+        line = (f"{EPISODE} | finalized | head {'a' * 40} | release ready | composite none"
+                f" | evidence sha256:{'0' * 64}")
+        for action, decision, findings in (("none", "none", known([])),
+                                           ("open", "continue", unknown("not_classified"))):
+            for classification in (CLASSIFICATION, None):
+                result = self.project(repair=[leaf_repair(repair_status(action, line, local=1),
+                                                          classification)])
+                self.assertEqual((reasons(result), self.repair(result)["decision"],
+                                  self.repair(result)["unresolved_findings"]),
+                                 ([], decision, findings))
+
+    def test_findings_of_an_episode_that_is_not_classified_are_unknown(self) -> None:
+        for status in (repair_status("open"), repair_status("classify", f"{EPISODE} | opened | contract")):
+            result = self.project(repair=[leaf_repair(status)])
+            self.assertEqual((reasons(result), self.repair(result)["unresolved_findings"]),
+                             ([], unknown("not_classified")))
+
+    def test_leaf_with_one_unusable_status_is_a_stop(self) -> None:
+        for other in (leaf_repair(None), leaf_repair(REFUSED)):
+            row = self.repair(self.project(repair=[leaf_repair(ONE_LEFT, CLASSIFICATION), other]))
+            self.assertEqual((row["decision"], row["remaining"]), ("stop", 0))
+        renewed = leaf_repair(repair_status("classify", "T-01.E2 | opened | contract"))
+        saved = record("applied", local_fields(repair_budget=known(slots(local=1))))
+        for turn in (1, -1):
+            result = self.project(repair=[renewed, leaf_repair(None)][::turn], journal=supplied([saved]))
+            row = self.repair(result)
+            self.assertEqual((row["decision"], row["remaining"], row["slots"]),
+                             ("stop", 0, slots(local=1)))
+            self.assertEqual(reasons(result),
+                             ["repair_budget_disagrees", "repair_missing", "repair_stopped"])
+
+    def test_disputed_later_episode_does_not_excuse_a_lost_slot(self) -> None:
+        saved = record("applied", local_fields(repair_budget=known(slots(local=1))))
+        earlier = leaf_repair(CANCELLED, CLASSIFICATION)
+        for status in (repair_status("classify", "T-01.E2 | opened | contract"),
+                       repair_status("classify", "T-01.E10 | opened | contract"),
+                       repair_status("none", "T-01.E2 | closed | accepted | recheck-done")):
+            result = self.project(journal=supplied([saved]), repair=[earlier, leaf_repair(status)])
+            self.assertEqual(self.repair(result)["slots"], slots(local=1))
+            self.assertIn("repair_budget_disagrees", reasons(result))
+
+    def test_count_of_a_doubtful_leaf_does_not_explain_a_lost_slot(self) -> None:
+        saved = record("applied", local_fields(repair_budget=known(slots(local=1))))
+        first = leaf_repair(CANCELLED, CLASSIFICATION)
+        classified = sealed({**CLASSIFICATION, "episode_id": "T-02.E1"})
+
+        def second(status: Json) -> Json:
+            return leaf_repair(json.loads(canonical(status).replace("T-01", "T-02")), classified, "T-02")
+
+        whole = self.project(journal=supplied([saved]), repair=[first, second(ONE_LEFT)])
+        self.assertEqual((reasons(whole), whole["repair"][0]["remaining"]), ([], 1))
+        contradictory = repair_status("none", UNCHANGED_TREE, local=1)
+        for others in ([ONE_LEFT, CANCELLED], [contradictory], [ONE_LEFT, REFUSED]):
+            result = self.project(journal=supplied([saved]), repair=[first, *map(second, others)])
+            self.assertIn("repair_budget_disagrees", reasons(result))
+            row = result["repair"][0]
+            self.assertEqual((row["leaf_id"], row["slots"], row["remaining"], row["decision"]),
+                             ("T-01", slots(local=1), 0, "stop"))
+
+    def test_higher_limit_of_the_ledger_is_not_taken_over(self) -> None:
+        saved = record("prepared", local_fields(repair_budget=known(slots(local=1))))
+        wide = {**ONE_LEFT, "episode": {**ONE_LEFT["episode"], "slots": slots(local=1, limit=2)}}
+        result = self.project(journal=supplied([saved]), repair=[leaf_repair(wide, CLASSIFICATION)])
+        self.assertEqual((self.repair(result)["slots"], self.repair(result)["remaining"]),
+                         (slots(local=1), 0))
+        self.assertIn("repair_budget_disagrees", reasons(result))
+
+    def test_two_states_without_known_findings_leave_them_unknown(self) -> None:
+        row = self.repair(self.project(repair=[leaf_repair(ONE_LEFT), leaf_repair(CANCELLED)]))
+        self.assertEqual(row["unresolved_findings"], unknown("classification_missing"))
+        row = self.repair(self.project(repair=[leaf_repair(ONE_LEFT, CLASSIFICATION),
+                                               leaf_repair(CANCELLED)]))
+        self.assertEqual(row["unresolved_findings"], known([FINDING]))
+        row = self.repair(self.project(repair=[leaf_repair(ONE_LEFT), leaf_repair(NO_REPAIR)]))
+        self.assertEqual(row["unresolved_findings"], unknown("classification_missing"))
+
     def test_two_states_of_one_leaf_keep_the_higher_count(self) -> None:
         for turn in (1, -1):
             entries = [leaf_repair(ONE_LEFT, CLASSIFICATION),
@@ -1374,6 +1537,16 @@ class CheckpointTests(ResumeCase):
             self.assertEqual((hold["role"], hold["phase"], hold["leaf_id"], hold["subject"]),
                              ("implementer", "implementation", "T-01", IMPLEMENTER + ".green"))
             self.assertEqual(result["next_actions"], [])
+
+    def test_action_that_does_not_belong_to_its_state_refuses_the_document(self) -> None:
+        good = QUIET["events"][0]
+        for changes in ({"state": "conflicted"}, {"state": "invalid"}, {"state": "proposed"},
+                        {"state": "receipt-contradicted"}, {"state": "dispatched"},
+                        {"state": "committed", "next_action": "none"}, {"next_action": "commit"},
+                        {"event_id": None}):
+            with self.subTest(str(changes)):
+                result = self.project(checkpoint=supplied(reconciliation({**good, **changes})))
+                self.assertEqual((reasons(result), result["checkpoints"]), (["checkpoint_refused"], []))
 
     def test_unknown_or_repeated_events_refuse_the_document(self) -> None:
         good = QUIET["events"][0]
