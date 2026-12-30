@@ -44,6 +44,18 @@
       "operation": "upsert-entry",
       "path": ".ai/memory/architecture.md",
       "source_step": "atomic-execution-finalize"
+    },
+    {
+      "after": "| `scripts/retro_delivery_report.py` | Guarded command around the delivery report. `check` rejects filters first, verifies the private binding, a delivery authority signed by a registered key, the frozen evidence and the authorized store in this order, and returns the exact project and run pairs. `publish` verifies the same inputs before and after it reads the loader dataset, accepts only authorized runs, and installs the report once per revision with the digest of its predecessor. An acceptance or a completeness claim counts only when the signed worker names rule out its author, and any other decision that is not proven independent stops the command. A correction is compared with every earlier revision back to the first, must keep each published decision of its results, and may settle a published withdrawal, conflict or rejection only by a decision made after the published cutoff. A store is protected by the identity of its root and its runs directory, also through links. The JSON file is the commit point and an equal retry returns it. The command never opens a file that it recognizes as a run. Errors are fixed reason codes, and exit 3 means that the outcome is unknown. |",
+      "anchor": {
+        "key": "`scripts/retro_delivery_report.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "050-delivery-cost-report-publication",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
     }
   ],
   "schema_version": 1
