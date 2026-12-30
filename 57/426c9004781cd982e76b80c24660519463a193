@@ -1,0 +1,25 @@
+.ai/tasks/todo/052-targeted-context-requests/T-05-fix-boundary-sources/description.md
+  s_63be9490b4856b::t_f678a9de711c32 1-39
+.ai/tasks/todo/052-targeted-context-requests/knowledge-deltas.json
+  s_63be9490b4856b::t_a8381701a282a9 4,25,37,49,61
+.ai/tasks/todo/052-targeted-context-requests/plan.md
+  s_63be9490b4856b::t_2695a4f803edf4 9
+.ai/tasks/todo/052-targeted-context-requests/state.md
+  s_63be9490b4856b::t_461c26816192a0 9,431-458,466,468,472-575,628-639,641,649,656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57426c9004781cd982e76b80c24660519463a193",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
