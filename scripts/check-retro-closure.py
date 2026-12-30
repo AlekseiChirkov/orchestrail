@@ -508,11 +508,9 @@ class JournalAndStateTests(ClosureCase):
                 self.assert_unresolved(self.project.candidate(), "state_changed")
 
     def test_unreadable_evidence_is_inconclusive(self) -> None:
-        record, archive = self.project.delivered(), self.project.archive()
-        manifest = archive / MANIFEST
+        record = self.project.delivered()
         candidates = {self.project.response: self.project.candidate(), record: self.project.managed(record),
-                      self.project.journal: self.project.candidate(), self.project.state: self.project.candidate(),
-                      manifest: self.project.candidate(journal=None, archives=[str(archive)])}
+                      self.project.journal: self.project.candidate(), self.project.state: self.project.candidate()}
         for path, candidate in candidates.items():
             def refuse(asked: str | Path, refused: Path = path) -> bytes:
                 if Path(asked) == refused:
@@ -1251,6 +1249,45 @@ class DeliveryConsistencyTests(ClosureCase):
             with self.subTest(attempts=attempts):
                 self.assertEqual(self.cause(receipts, closure_attempts=attempts), "closure_unconfirmed")
 
+    def test_swapped_merges_are_provisional_although_the_finalization_names_the_last_one(self) -> None:
+        receipts = self.project.receipts()
+        receipts[2], receipts[3] = receipts[3], receipts[2]
+        receipts[4]["intent"]["target_tip"] = receipts[3]["evidence"]["merge_commit"]
+        self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_closure_values_that_agree_but_were_never_written_are_provisional(self) -> None:
+        publication, merge = (5, "intent", "publication"), (5, "intent", "merge")
+        cases: list[tuple[str, tuple[Any, ...], Any]] = [
+            ("repository", publication, "other/project"), ("base", publication, "release"),
+            ("branch", publication, None), ("number", merge, 0), ("number", merge, 1.5)]
+        for name, place, value in cases:
+            with self.subTest(name, value=value):
+                receipts = changed(self.project.receipts(), (5, "evidence", name), value)
+                self.assertEqual(self.cause(changed(receipts, (*place, name), value)), "closure_unconfirmed")
+
+    def test_complete_receipts_in_an_open_stage_are_provisional(self) -> None:
+        receipts = self.project.receipts()
+        self.assertEqual(self.cause(receipts, self.written_report(receipts), stage="closure"), "stage_open")
+
+    def test_unneeded_retarget_must_still_agree(self) -> None:
+        self.assert_provisional("receipt_missing", [((2, "evidence", "retarget"), {})])
+
+    def test_retarget_shows_an_open_pull_request(self) -> None:
+        self.assert_provisional("receipt_missing", [((3, "evidence", "retarget", name), value) for name, value in
+                                                    (("state", "closed"), ("state", None), ("draft", True))])
+
+    def test_attempts_repeat_their_publication_and_end_before_the_next_one(self) -> None:
+        """The controller publishes no closure while the pull request of an earlier one is open."""
+        final, receipts = pull(3), self.project.receipts()
+        last = {"branch": final["branch"], "parent": PINNED_TIP, "tree": "b" * 40, "head": final["head"],
+                "number": 3, "state": "published"}
+        earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded"}
+        self.assertIsNone(self.cause(receipts, closure_attempts=[earlier, last]))
+        for attempts in ([earlier, {**last, "parent": "9" * 40}], [earlier, {**last, "tree": "9" * 40}],
+                         [{**earlier, "state": "published"}, last], [None, last]):
+            with self.subTest(attempts=attempts):
+                self.assertEqual(self.cause(receipts, closure_attempts=attempts), "closure_unconfirmed")
+
     def test_report_that_differs_from_the_receipts_is_provisional(self) -> None:
         receipts = self.project.receipts()
         report = self.written_report(receipts)
@@ -1308,6 +1345,36 @@ class DeliveryConsistencyTests(ClosureCase):
             with self.subTest(name):
                 receipts = changed(self.project.receipts(), (4, "evidence", name), value)
                 self.assert_unresolved(self.project.managed(self.project.record(receipts)), reason)
+
+
+class MalformedPartTests(ClosureCase):
+    def test_answer_with_contradicting_completion_is_refused(self) -> None:
+        self.project.write_response(status="incomplete", complete=True)
+        self.assert_unresolved(self.project.candidate(), "finish_not_complete")
+
+    def test_receipt_parts_of_another_type_are_refused(self) -> None:
+        for place, reason in (((4, "intent"), "identity_mismatch"), ((0, "evidence"), "record_invalid")):
+            for value in (None, "text", []):
+                with self.subTest(place=place, value=value):
+                    record = self.project.record(changed(self.project.receipts(), place, value))
+                    self.assert_unresolved(self.project.managed(record), reason)
+
+    def test_malformed_manifest_rows_are_refused(self) -> None:
+        archive = self.project.archive()
+        listed = json.loads((archive / MANIFEST).read_bytes())
+        candidate = self.project.relocated(archive)
+        row = listed["files"][0]
+        for files in (None, 5, [None], [5], [{**row, "extra": 1}], [{**row, "path": 5}], [{**row, "path": []}],
+                      [{**row, "size": float(row["size"])}], [{**row, "sha256": None}]):
+            with self.subTest(files=files):
+                self.project.write(archive / MANIFEST, encoded({**listed, "files": files}))
+                self.assert_unresolved(candidate, "record_invalid")
+
+    def test_malformed_names_and_reasons_of_a_candidate_are_refused(self) -> None:
+        for change in ({"task_id": "one\ntwo"}, {"mode": "other", "response": None},
+                       {"parent_run": {"status": "open", "reason": 5}}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                closure.verify_candidate(self.project.candidate(**change), read_bytes)
 
 
 class FinishTimeTests(ClosureCase):

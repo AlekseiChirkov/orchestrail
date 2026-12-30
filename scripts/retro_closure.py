@@ -5,28 +5,43 @@ finish, or the finalization receipt that a delivery record holds. A journal, a m
 archive or a tracked record alone never proves a finish.
 
 The caller supplies the reader of the evidence, which limits size and access. A proof shows
-that the evidence agrees with itself. It does not show who wrote the evidence, and it repeats
-the project and task ID of the candidate: the caller compares `task_path` with its own mapping.
+that the evidence agrees with itself. It repeats the project and task ID of the candidate, and
+the caller compares `task_path` with its own mapping.
+
+A proof does not show:
+- who wrote the evidence;
+- that a recorded commit, tree, branch or changed file exists in Git, that one commit contains
+  another, or that the recorded knowledge index had the content of its commit;
+- that the target branch was where a receipt observed it before or after a merge;
+- that the state file has the exact bytes of the finish, because only its normalized text is bound;
+- that the answer repeats every other field of its journal: the proof takes them from the journal;
+- that a value is genuine which only one place records, such as the readiness report, the
+  admitted paths, the time of a merge, the review of a rebuilt closure or an additional field.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, fields
 from datetime import datetime, timezone
 from enum import StrEnum
 import json
+import math
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from delivery_cleanup import MANIFEST
+from delivery_cleanup import MANIFEST, MANIFEST_LIMIT
 from delivery_closure import marker_is_complete
-from delivery_state import OID, RECORD_LIMIT, STAGES, TIMESTAMP, Blocked, is_unresolved, load_filed_record
+from delivery_controller import Checkpoints
+from delivery_git import Entry, Pull
+from delivery_state import (OID, RECORD_LIMIT, STAGES, TIMESTAMP, Binding, Blocked, Lease, is_unresolved,
+                            load_filed_record)
 from finalization_archive import validate_journal_document
 from finalization_support import (Refusal, current_state_lines, digest, encoded, normalized_state, pairs_unique,
                                   reject_constant)
@@ -113,7 +128,7 @@ class Journal(NamedTuple):
     source: Evidence
     document: Json
     created_at: datetime
-    last_time: datetime
+    last_time: datetime | None
     task_path: str
     spec_path: str
     original_spec_path: str
@@ -188,11 +203,20 @@ def _is_shallow(document: Any) -> bool:
     return False
 
 
-def _parse(data: bytes, invalid: Reason) -> Json:
-    """Decode one bounded JSON object without duplicate keys, constants or extreme nesting."""
-    _need(len(data) <= RECORD_LIMIT, invalid)
+def _finite(text: str) -> float:
+    """Read a number. One beyond the range would become an infinity that JSON cannot repeat."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("a number is beyond the range")
+    return value
+
+
+def _parse(data: bytes, invalid: Reason, limit: int = RECORD_LIMIT) -> Json:
+    """Decode one bounded JSON object without duplicate keys, infinite numbers or extreme nesting."""
+    _need(len(data) <= limit, invalid)
     try:
-        document = json.loads(data.decode("utf-8"), object_pairs_hook=pairs_unique, parse_constant=reject_constant)
+        document = json.loads(data.decode("utf-8"), object_pairs_hook=pairs_unique, parse_constant=reject_constant,
+                              parse_float=_finite)
     except (Refusal, ValueError, RecursionError) as error:
         raise Unresolved(invalid) from error
     _need(isinstance(document, dict) and _is_shallow(document), invalid)
@@ -263,7 +287,7 @@ def _managed_finish(read_bytes: Reader, path: str | None) -> Finish:
 
 def _manifest_rows(manifest: Evidence) -> tuple[Any, dict[str, Json]]:
     """Return the worktree of an archive and its listed files."""
-    document = _parse(manifest.data, Reason.RECORD_INVALID)
+    document = _parse(manifest.data, Reason.RECORD_INVALID, MANIFEST_LIMIT)
     rows = document.get("files")
     _need(_is_version_one(document.get("schema_version")) and isinstance(rows, list)
           and all(isinstance(row, dict) and row.keys() == MANIFEST_ROW_FIELDS and isinstance(row["path"], str)
@@ -303,12 +327,11 @@ def _find_journal(read_bytes: Reader, candidate: Json, recorded: Any) -> list[Ev
     path = Path(recorded)
     # <root>/.ai/context/finalization/<id>/journal.json
     _need(len(path.parents) > 5, Reason.IDENTITY_MISMATCH)
-    if candidate["journal"] is not None:
-        try:
-            return [_read(read_bytes, "journal", recorded, Reason.JOURNAL_MISSING)]
-        except Unresolved as error:
-            if error.reason is not Reason.JOURNAL_MISSING:
-                raise
+    try:
+        return [_read(read_bytes, "journal", recorded, Reason.JOURNAL_MISSING)]
+    except Unresolved as error:
+        if error.reason is not Reason.JOURNAL_MISSING:
+            raise
     root = path.parents[4]
     return _archived_journal(read_bytes, root, path.relative_to(root).as_posix(), candidate["archives"])
 
@@ -318,6 +341,33 @@ def _aware(value: Any) -> datetime:
     if parsed.tzinfo is None:
         raise ValueError("a recorded time has no offset")
     return parsed.astimezone(timezone.utc)
+
+
+def _recorded_times(value: Any) -> Iterator[Any]:
+    """Return every recorded time. The writers of the journal end the names of all their times in `_at`."""
+    if isinstance(value, dict):
+        yield from (item for name, item in value.items() if name.endswith("_at") and item is not None)
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from _recorded_times(item)
+
+
+def _last_time(document: Json) -> datetime | None:
+    """Return the latest recorded time, or None when one of them cannot be read."""
+    try:
+        return max(map(_aware, _recorded_times(document)))
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        return None
+
+
+def _has_knowledge_index(document: Json, root: Path) -> bool:
+    """Require the index of the integrated tip for knowledge files. The index entries themselves need Git."""
+    if not document.get("knowledge_files"):
+        return True
+    head = document.get("knowledge_indexes", {}).get(str(root), {}).get("head")
+    tips = [row.get("integration", {}).get("tip") for row in document["repositories"] if row.get("path") == str(root)]
+    return isinstance(head, str) and tips == [head]
 
 
 def _validated_journal(source: Evidence, recorded: Path) -> Journal:
@@ -330,15 +380,17 @@ def _validated_journal(source: Evidence, recorded: Path) -> Journal:
                                      for name in ("task_current", "spec_current", "spec_original"))
         created_at = _aware(document["created_at"])
         observed = [*document.get("command_attempts", []), *document.get("attestations", {}).values()]
-        last_time = max([created_at, *(_aware(row["observed_at"]) for row in observed)])
+        for row in observed:
+            _aware(row["observed_at"])
+        indexed = _has_knowledge_index(document, root)
     except OSError as error:
         raise Unresolved(Reason.EVIDENCE_UNAVAILABLE) from error
     except (Refusal, ValueError, TypeError, AttributeError, KeyError, OverflowError) as error:
         raise Unresolved(Reason.JOURNAL_INVALID) from error
-    _need(isinstance(document.get("manifest"), dict) and isinstance(document.get("original_state_sha256"), str),
-          Reason.JOURNAL_INVALID)
+    _need(indexed and isinstance(document.get("manifest"), dict)
+          and isinstance(document.get("original_state_sha256"), str), Reason.JOURNAL_INVALID)
     _need(document.get("complete") is True, Reason.JOURNAL_INCOMPLETE)
-    return Journal(source, document, created_at, last_time, task, spec, original_spec)
+    return Journal(source, document, created_at, _last_time(document), task, spec, original_spec)
 
 
 def _bound_journal(source: Evidence, answer: Json) -> Journal:
@@ -352,6 +404,12 @@ def _bound_journal(source: Evidence, answer: Json) -> Journal:
           and all(resolution.get(name) == journal.document[key] for name, key in RESOLVED_PATHS),
           Reason.IDENTITY_MISMATCH)
     return journal
+
+
+def _check_receipt(receipt: Json, journal: Journal) -> None:
+    """Compare what the delivery added to the answer from the journal."""
+    _need(receipt.get("spec_original") == journal.document["spec_original"], Reason.IDENTITY_MISMATCH)
+    _need(receipt.get("archive_intent") == journal.document.get("archive_intent", {}), Reason.OUTCOME_MISMATCH)
 
 
 def _check_record_identity(record: Json, journal: Journal) -> None:
@@ -396,47 +454,159 @@ def _bound_state(read_bytes: Reader, path: str | None, journal: Journal) -> Evid
 # The delivery
 
 
-def _is_merged(pull: Json) -> bool:
-    commit = pull.get("merge_commit")
-    return pull.get("state") == "merged" and isinstance(commit, str) and OID.fullmatch(commit) is not None
+class RetainedLease:
+    """Give a retained record to the delivery controller, whose own rules then name the expected values.
+
+    Nothing is locked or stored. `begun` holds the intents that the controller would record.
+    """
+
+    def __init__(self, record: Json) -> None:
+        identity = record["identity"]
+        root = Path(record["root"])
+        self.binding = Binding(root, root, identity["origin"], identity["spec"], identity["base"],
+                               record["starting_tip"], record["original_digest"], record["original_blob"],
+                               identity.get("repository_id"), identity.get("run"))
+        self.record = record
+        self.begun: dict[str, Json] = {}
+        self.locks = self
+
+    def read(self) -> Json:
+        return dict(self.record)
+
+    def write(self, record: Json) -> None:
+        """Keep the retained record as it is."""
+
+    def begin(self, stage: str, intent: Json) -> None:
+        self.begun[stage] = intent
+
+    def release_integration(self) -> None:
+        """Hold no lock."""
 
 
-def _stack_is_merged(record: Json) -> bool:
-    """Tell whether one development receipt has one merge receipt for each entry, in its order."""
-    development, merges = (_stage_evidence(record, stage) for stage in ("development", "integration"))
-    if len(development) != 1 or not merges or not all(map(_is_merged, merges)):
-        return False
+def _agrees(document: Any, expected: Json) -> bool:
+    """Tell whether a document has every expected value. An absent field agrees with nothing."""
+    return isinstance(document, dict) and all(name in document and document[name] == value
+                                              for name, value in expected.items())
+
+
+def _is_oid(value: Any) -> bool:
+    return isinstance(value, str) and OID.fullmatch(value) is not None
+
+
+def _is_merge(pull: Json) -> bool:
+    """Tell whether a receipt names the time and the commit of a merge."""
     try:
-        numbers = [entry["pull"]["number"] for entry in development[0]["stack"]]
-    except (KeyError, TypeError):
+        _aware(pull["merged_at"])
+    except (AttributeError, OverflowError, ValueError):
         return False
-    return numbers == [row.get("number") for row in merges]
+    return _is_oid(pull["merge_commit"])
 
 
-def _is_confirmed(closure: Json) -> bool:
-    return closure.get("outcome") == "verified-no-op" or closure.get("outcome") == "published" and _is_merged(closure)
+def _is_ready(pull: Pull) -> bool:
+    return type(pull.number) is int and pull.number > 0 and _is_text(pull.branch) and _is_oid(pull.head)
 
 
-def _is_whole_report(report: Any, record: Json, closure: Json) -> bool:
-    """Require the report that the delivery writes from exactly these receipts."""
-    identity = record["identity"]
-    expected = {"outcome": "complete", "stage": "complete", "finalization": "complete", "closure": closure,
-                "integration_tip": _stage_evidence(record, "integration")[-1]["merge_commit"],
-                "spec_original": identity.get("spec"), "target": identity.get("base"),
-                "repository": identity.get("origin")}
-    return isinstance(report, dict) and all(report.get(name) == value for name, value in expected.items())
+def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...]) -> Iterator[tuple[Any, Json]]:
+    """Name every repeated value up to the finalization: a document and what it must repeat."""
+    binding, begun = delivery.binding, cast(RetainedLease, delivery.lease).begun
+    draft, development, *merges, final, _ = record["receipts"]
+    delivery.begin_draft()
+    delivery.begin_finalization()
+    review = draft["evidence"]
+    yield draft["intent"], begun["draft"]
+    yield review, {"spec": binding.spec, "original_digest": binding.original_digest,
+                   "verdict": "READY FOR DEVELOPMENT"}
+    yield development["intent"], {"spec": binding.spec, "base": binding.base,
+                                  "reviewed_digest": review["reviewed_digest"],
+                                  "draft_receipt": review["review_evidence"]}
+    yield record, {"starting_tip": stack[0].point,
+                   "spec_current": os.path.relpath(final["evidence"]["resolution"]["spec_path"], binding.root)}
+    parent, earlier = binding.base, []
+    for entry, row in zip(stack, merges, strict=True):
+        pull, merge = entry.pull, row["evidence"]
+        same = {name: getattr(pull, name) for name in ("repository", "number", "branch", "head")}
+        yield asdict(pull), {"repository": binding.origin, "base": parent, "state": "open", "draft": False}
+        yield asdict(entry), {"target": binding.base, "predecessors": tuple(earlier)}
+        yield row["intent"], {"number": pull.number, "head": pull.head, "original_base": pull.base,
+                              "destination": binding.base}
+        yield merge, {**same, "base": binding.base, "state": "merged", "draft": False,
+                      "accepted_target": merge["merge_commit"]}
+        # Only a merge outside the delivery needs no receipt for its new base.
+        if merge["retarget"] is not None or pull.base != binding.base and merge.get("external") is not True:
+            yield merge["retarget"], {**same, "base": binding.base, "state": "open", "draft": False}
+        parent = pull.branch
+        earlier.append((pull.number, pull.head))
+    yield final["intent"], begun["finalization"]
+
+
+def _closure_values(record: Json, delivery: Checkpoints) -> Iterator[tuple[Any, Json]]:
+    """Name every repeated value of the closure: a document and what it must repeat."""
+    intent, closure = record["receipts"][-1]["intent"], record["receipts"][-1]["evidence"]
+    if closure["outcome"] == "verified-no-op":
+        yield intent, {"tip": closure["tip"], "delta": []}
+        return
+    target = {"repository": delivery.binding.origin, "base": delivery.binding.base}
+    publication = intent["publication"]
+    yield closure, {**target, "outcome": "published", "state": "merged", "draft": False}
+    yield publication, target
+    yield intent["merge"], {"number": closure["number"], "head": closure["head"]}
+    if "closure_attempts" in record:
+        # The record of an earlier controller lists no attempts.
+        *earlier, last = record["closure_attempts"]
+        yield from ((attempt, {"state": "superseded"}) for attempt in earlier)
+        yield last, {
+            "state": "published", "number": closure["number"], "head": closure["head"],
+            **{name: publication[name] for name in ("branch", "parent", "tree")}}
+
+
+def _has_whole_receipts(record: Json, delivery: Checkpoints) -> bool:
+    """Tell whether every stage has its receipt, once and in order, and none contradicts another one."""
+    count = len(_stage_receipts(record, "integration"))
+    if [row["stage"] for row in record["receipts"]] != ["draft", "development", *["integration"] * count,
+                                                        "finalization", "closure"]:
+        return False
+    stack = delivery.frozen_stack()
+    return (all(_agrees(document, expected) for document, expected in _receipt_values(record, delivery, stack))
+            and _is_text(record["receipts"][0]["evidence"]["reviewed_digest"])
+            and all(_is_ready(entry.pull) for entry in stack)
+            and len({entry.pull.number for entry in stack}) == len(stack)
+            and all(map(_is_merge, _stage_evidence(record, "integration"))))
+
+
+def _is_confirmed(record: Json, delivery: Checkpoints) -> bool:
+    """Tell whether the closure changed nothing, or is the merged pull request of its own intent."""
+    intent, closure = record["receipts"][-1]["intent"], record["receipts"][-1]["evidence"]
+    if not all(_agrees(document, expected) for document, expected in _closure_values(record, delivery)):
+        return False
+    if closure["outcome"] == "verified-no-op":
+        return _is_oid(closure["tip"])
+    pull = Pull(**{field.name: closure[field.name] for field in fields(Pull)})
+    delivery.check_closure_pull(intent, pull)
+    return bool(intent["delta"]) and _is_ready(pull) and _is_merge(closure)
+
+
+def _holds(check: Callable[[], bool]) -> bool:
+    """Run a check of a record whose parts can be absent or of another type."""
+    try:
+        return check()
+    except (Blocked, AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return False
 
 
 def _open_cause(record: Json) -> str | None:
     """Return why the evidence of a delivery is not whole, or None when it is."""
-    closures = _stage_evidence(record, "closure")
     if record["stage"] != "complete" or is_unresolved(record):
         return "stage_open"
-    if not _stack_is_merged(record) or len(closures) != 1:
+    try:
+        lease = RetainedLease(record)
+    except (KeyError, TypeError):
         return "receipt_missing"
-    if not _is_confirmed(closures[0]):
+    delivery = Checkpoints(lease.binding, cast(Lease, lease))
+    if not _holds(lambda: _has_whole_receipts(record, delivery)):
+        return "receipt_missing"
+    if not _holds(lambda: _is_confirmed(record, delivery)):
         return "closure_unconfirmed"
-    if not _is_whole_report(record.get("terminal_report"), record, closures[0]):
+    if not _holds(lambda: record["terminal_report"] == delivery.report()):
         return "terminal_report_incomplete"
     return None
 
@@ -453,9 +623,9 @@ def _delivery(record: Json | None) -> Json:
 # Corrections and facts
 
 
-def _is_later_time(value: Any, earlier: datetime) -> bool:
+def _is_later_time(value: Any, earlier: datetime | None) -> bool:
     try:
-        return TIMESTAMP.fullmatch(value) is not None and _aware(value) > earlier
+        return earlier is not None and TIMESTAMP.fullmatch(value) is not None and _aware(value) > earlier
     except (TypeError, ValueError):
         return False
 
@@ -511,6 +681,7 @@ def _prove(candidate: Json, read_bytes: Reader) -> Json:
     journal = _bound_journal(source, finish.answer)
     if finish.record is not None:
         _check_record_identity(finish.record, journal)
+        _check_receipt(finish.answer, journal)
     state = _bound_state(read_bytes, candidate["state"], journal)
     corrections = _bound_corrections(candidate["corrections"], journal)
     evidence = [item.reference() for item in (finish.source, source, state, *manifests)]
