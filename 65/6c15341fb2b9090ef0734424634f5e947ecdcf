@@ -1,0 +1,23 @@
+.ai/tasks/todo/051-role-obligation-coverage/T-06-fix-dependency-sections/description.md
+  s_63be9490b4856b::t_b130b273dd6222 1-39
+.ai/tasks/todo/051-role-obligation-coverage/plan.md
+  s_63be9490b4856b::t_5bb1ab55bed7e7 10
+.ai/tasks/todo/051-role-obligation-coverage/state.md
+  s_63be9490b4856b::t_390a18a6b0ac67 9,468,471-476,488-595,597,679,690-691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "656c15341fb2b9090ef0734424634f5e947ecdcf",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
