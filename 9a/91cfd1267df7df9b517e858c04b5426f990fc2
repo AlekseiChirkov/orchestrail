@@ -1,0 +1,21 @@
+scripts/check-recovery.py
+  s_63be9490b4856b::t_6b61d8add071a6 1-1472
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_43c899d4c65195 221-226,877-879
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a91cfd1267df7df9b517e858c04b5426f990fc2",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
