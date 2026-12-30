@@ -1055,9 +1055,40 @@ class Lease(SessionLease):
         deadlines = self.read().get("provider_retry_deadlines", {})
         return deadlines.get(self.provider_key(operation), 0.0)
 
+    def merge_recovery(self, current: dict[str, Any], records: list[dict[str, Any]] | None, *, settled: bool) -> None:
+        """Put finished recovery records of pending effects into the value that is written next.
+
+        Each one is the first or the next revision of its operation, and it is settled exactly when
+        the same write clears the effect.
+        """
+        if not records and (records is None or isinstance(records, list)):
+            return
+        saved = current.get("recovery_operations", {})
+        if not isinstance(records, list) or not isinstance(saved, dict):
+            raise Blocked("recovery records need a list and readable saved operations")
+        merged = dict(saved)
+        for record in records:
+            try:
+                json.dumps(record, allow_nan=False)
+                identity = json.dumps(record["identity"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                key = hashlib.sha256(identity.encode()).hexdigest()
+                payload, revision = record["operation"]["payload_digest"], record["revision"]
+                following = saved[key]["revision"] + 1 if key in saved else 1
+                pending = payload in current["pending_provider_effects"]
+                changed = (record["evidence"] is not None) == settled
+            except (TypeError, ValueError, KeyError, RecursionError) as error:
+                raise Blocked("a recovery record is unreadable") from error
+            if not pending or not changed:
+                raise Blocked("a recovery record does not fit the provider effect")
+            if merged.get(key) is not saved.get(key) or type(revision) is not int or (
+                    revision != following and record != saved.get(key)):
+                raise Blocked("a recovery record does not follow the saved revision")
+            merged[key] = record
+        current["recovery_operations"] = merged
+
     def provider_pending(
         self, operation: dict[str, Any], pending: bool | None = None, *, retry_not_before: float | None = None,
-        confirmed_transient: bool = False,
+        confirmed_transient: bool = False, recovery: list[dict[str, Any]] | None = None,
     ) -> bool:
         """Bind unresolved effects and confirmed provider delays across process loss."""
         current = self.read()
@@ -1067,11 +1098,14 @@ class Lease(SessionLease):
             return key in effects
         deadlines = current.setdefault("provider_retry_deadlines", {})
         if pending:
-            if current["stage"] != operation.get("stage") or current["intent"] is None or effects:
+            repeated = bool(recovery) and list(effects) == [key]
+            if current["stage"] != operation.get("stage") or current["intent"] is None or effects and not repeated:
                 raise Blocked("provider effect has no unique current stage intent")
             effects[key] = operation
             deadlines.pop(key, None)
+            self.merge_recovery(current, recovery, settled=False)
         else:
+            self.merge_recovery(current, recovery, settled=True)
             if confirmed_transient:
                 current.setdefault("recovered_errors", []).append({
                     "operation": operation, "outcome": "transient-no-effect", "retry_not_before": retry_not_before,
@@ -1086,9 +1120,10 @@ class Lease(SessionLease):
 
     def accept(
         self, stage: str, receipt: dict[str, Any], *,
-        advance: bool = True, current_spec: Path | None = None,
+        advance: bool = True, current_spec: Path | None = None, recovery: list[dict[str, Any]] | None = None,
     ) -> None:
         current = self.read()
+        self.merge_recovery(current, recovery, settled=True)
         if current["stage"] != stage or current["intent"] is None or not receipt:
             raise Blocked("no matching stage intent to accept")
         if current_spec is not None:

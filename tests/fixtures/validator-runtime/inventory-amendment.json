@@ -1785,7 +1785,7 @@
             },
             {
               "path": "scripts/delivery_state.py",
-              "sha256": "57e3e1f82bea74d2e16f91155095018f56b2f8c6060789345418e298d7c2d449",
+              "sha256": "478221811dce94d5275d16d8ca859fd818ac5e2e495daff50ff7453f10a3dc3d",
               "provenance": "static import or dynamic target candidate"
             },
             {
@@ -2686,7 +2686,7 @@
               },
               {
                 "path": "scripts/delivery_state.py",
-                "line": 1062,
+                "line": 1093,
                 "line_sha256": "06d88eb74cc7f7bc25fe6e3eb3c7ddd78761ca71fbfc39b1ca3ef10f06f349a6"
               },
               {
