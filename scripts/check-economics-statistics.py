@@ -335,6 +335,11 @@ class DrawTests(StatisticsCase):
             with self.subTest(sources=sources, taken=taken), self.assertRaises(ValueError):
                 statistics.draw_indices(7, "interval", sources, 1, taken)
 
+    def test_invalid_sources_are_refused_beside_a_valid_number_of_drawn_blocks(self) -> None:
+        for sources in ({"c1": 0}, {"c1": -3}, {"c1": 2.0}, {"c1": None}, ["c1"]):
+            with self.subTest(sources=sources), self.assertRaises(ValueError):
+                statistics.draw_indices(7, "sample:2", sources, 1, {"c1": 2})
+
 
 class PriceTests(StatisticsCase):
     def test_price_is_a_ratio_of_sums_and_no_average_of_ratios(self) -> None:
