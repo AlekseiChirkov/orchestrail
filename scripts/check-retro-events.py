@@ -1200,6 +1200,126 @@ class DurabilityTests(RegistryFixture):
         self.assertIn(inode(self.directory), disk.synced)
 
 
+class LostRegistryTests(RegistryFixture):
+    """A registry that changed after its first event must never restart from empty."""
+
+    def assert_lost(self) -> None:
+        (self.directory / "registry.json").unlink()
+        for name, action in {**self.operations(self.registry), "snapshot": self.registry.snapshot}.items():
+            with self.subTest(name):
+                self.assertEqual(self.assert_refused("registry_damaged", action)["file"], "registry.json")
+
+    def test_loss_before_the_first_result_is_found(self) -> None:
+        self.register(*FIRST)
+        self.start(self.claim())
+        self.assert_lost()
+
+    def test_loss_after_a_second_event_is_found(self) -> None:
+        self.register(*FIRST)
+        self.register(*FIRST, task="task-b", closure="closure-b", finish="finish-b")
+        self.assert_lost()
+
+    def test_second_change_is_marked_before_it_is_stored(self) -> None:
+        self.register(*FIRST)
+        lock = self.directory / "lock"
+        self.assertEqual(lock.stat().st_size, 0)
+        with Disk().watch() as disk:
+            self.claim()
+        [(_, synced)] = disk.replaced
+        self.assertIn(inode(lock), synced)
+        size = lock.stat().st_size
+        self.assertGreater(size, 0)
+        self.save("token-1")
+        self.assertEqual(lock.stat().st_size, size)
+
+
+class ContradictionTests(RegistryFixture):
+    def test_one_contradiction_from_several_checkouts_is_one_item(self) -> None:
+        self.register(*FIRST)
+        cases = ((FIRST, "finish-2"), ((FIRST[0], "stage_receipt:other"), "finish-1"))
+        for number, (facts, finish) in enumerate(cases, 1):
+            self.assert_status(self.register(*facts, finish=finish), "reconciliation_required")
+            for root in ("/work/two", "/archive/one"):
+                with self.subTest(finish=finish, root=root), self.assert_no_write():
+                    self.assert_status(self.register(*facts, finish=finish, root=root), "reconciliation_required")
+            self.assertEqual(len(self.document()["reconciliation"]), number)
+
+    def test_other_facts_or_another_finish_are_another_contradiction(self) -> None:
+        self.register(*FIRST)
+        for facts, finish in ((("stage_receipt:other",), "finish-1"), (("stage_receipt:third",), "finish-1"),
+                              (("stage_receipt:third",), "finish-2")):
+            self.register(*facts, finish=finish)
+        self.assertEqual(len(self.document()["reconciliation"]), 3)
+
+    def test_lost_proof_of_a_contradiction_is_named(self) -> None:
+        self.register(*FIRST)
+        proof = closure_proof(*FIRST, finish="finish-2")
+        self.registry.register(proof, at(1))
+        file = f"proofs/{digest(canonical(proof))}"
+        (self.directory / file).unlink()
+        answer = self.assert_refused("registry_damaged", self.registry.snapshot)
+        self.assertEqual(answer["file"], file)
+
+
+class SizeTests(RegistryFixture):
+    def test_registry_beyond_its_limit_is_not_stored(self) -> None:
+        self.register(*FIRST)
+        size = (self.directory / "registry.json").stat().st_size
+        with mock.patch.object(events, "REGISTRY_LIMIT", size):
+            before = self.document()
+            with self.assertRaises(OSError) as caught:
+                self.register(*FIRST, task="task-b", closure="closure-b", finish="finish-b")
+            self.assertEqual(caught.exception.errno, errno.EFBIG)
+            self.assertEqual(self.document(), before)
+        with mock.patch.object(events, "REGISTRY_LIMIT", size - 1):
+            self.assertEqual(self.registry.snapshot()["status"], "registry_damaged")
+
+
+class StoredTriageTests(RegistryFixture):
+    """The rows of the sweep are stored with exactly their documented fields."""
+
+    REVIEW = {"key": {"project_id": "project-a", "result_id": "result-1", "attempt": "a-1",
+                      "revision": ["timeout", 1], "kind": "expired"},
+              "state": "interrupted-unconfirmed", "signal_digest": None, "observed_at": at(0)}
+    CURSOR = {"project_id": "project-a", "result_id": "result-1", "attempt": "a-1", "writer_epoch": 1,
+              "last_sequence": 2}
+    LINK = {"project_id": "project-a", "result_id": "result-1", "task_id": "task-a",
+            "finish_revision": digest("finish-1")}
+
+    def snapshot_with(self, **rows: list[Json]) -> str:
+        path = self.directory / "registry.json"
+        original = path.read_bytes()
+        path.write_bytes(canonical({**json.loads(original), **rows}))
+        try:
+            return self.registry.snapshot()["status"]
+        finally:
+            path.write_bytes(original)
+
+    def test_rows_of_a_sweep_are_accepted(self) -> None:
+        self.register(*FIRST)
+        status = self.snapshot_with(triage=[self.REVIEW], cursors=[self.CURSOR], links=[self.LINK])
+        self.assertEqual(status, "unchanged")
+
+    def test_unknown_or_contradicting_rows_are_damage(self) -> None:
+        self.register(*FIRST)
+        cases = {
+            "review field": {"triage": [{**self.REVIEW, "note": 1}]},
+            "review state": {"triage": [{**self.REVIEW, "state": "provisional"}]},
+            "review of another project": {"triage": [
+                {**self.REVIEW, "key": {**self.REVIEW["key"], "project_id": "project-b"}}]},
+            "repeated review": {"triage": [self.REVIEW, {**self.REVIEW, "observed_at": at(1)}]},
+            "cursor field": {"cursors": [{**self.CURSOR, "gap": 1}]},
+            "cursor of another project": {"cursors": [{**self.CURSOR, "project_id": "project-b"}]},
+            "two cursors of one epoch": {"cursors": [self.CURSOR, {**self.CURSOR, "last_sequence": 3}]},
+            "link field": {"links": [{**self.LINK, "expense_id": "expense-1"}]},
+            "link without a finish": {"links": [{**self.LINK, "finish_revision": digest("other")}]},
+            "link to another task": {"links": [{**self.LINK, "task_id": "task-b"}]},
+            "repeated link": {"links": [self.LINK, self.LINK]}}
+        for name, rows in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.snapshot_with(**rows), "registry_damaged")
+
+
 CHILD = """
 import json, os, signal, sys
 scripts, directory, name, arguments, stop = sys.argv[1:]
