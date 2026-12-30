@@ -2,6 +2,7 @@
 """Offline checks for the proof of an accepted finalization from retained evidence."""
 from __future__ import annotations
 
+import ast
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 import copy
@@ -1809,6 +1810,13 @@ REPORT = "only the report copies the value, and it is compared with the record"
 JOURNAL = "a copy from the journal, whose exact bytes the receipt names and the proof reads"
 # Every value that can change in a complete record without a contradiction, for each delivery and with the reason.
 # A receipt starts with its stage and `#` stands for a position in a list. All other values must be compared.
+#
+# A field that a writer adds makes a test below fail until somebody classifies it:
+# 1. If another place of the record repeats the value, yield both from `_receipt_values` or `_closure_values`
+#    of the verifier, and add a case to `RepeatedValueTests`. The table stays as it is.
+# 2. If not, name the place here with its reason, and in the limits of the verifier if a reader could trust it.
+# 3. If neither delivery writes the field, extend `drive_delivery` so that one does. If that is too slow, name it
+#    in `WRITTEN_ELSEWHERE` and cover it with a synthetic record.
 UNCOMPARED_IN_BOTH = {
     "checkout": ONCE, "testing_policy": ONCE, "provider_retry_deadlines": ONCE, "decisions.#.*": REPORT,
     "draft.intent.write.before": ONCE, "draft.evidence.admitted_paths.#": GIT,
@@ -1831,6 +1839,26 @@ UNCOMPARED = {
     "advanced": {
         **UNCOMPARED_IN_BOTH, "closure.intent.merge.tree": GIT, "superseded_plans.#.target_tip": GIT,
         "superseded_plans.#.expected_tree": GIT, "superseded_plans.#.merge.tip": GIT}}
+# Fields of the record that the writers name but that neither delivery has, and why that is enough.
+WRITTEN_ELSEWHERE = {"abandonment": "an abandoned delivery is never complete, and synthetic records cover it"}
+
+
+def written_fields(source: str) -> set[str]:
+    """Return the top-level fields that a writer sets on a record: by name, as a default or in a new record."""
+    found: set[Any] = set()
+    for node in ast.walk(ast.parse(source)):
+        target: Any = node
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
+            keys = [node.slice]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+            target, keys = node.func, node.args[:1] if node.func.attr == "setdefault" else []
+            if node.func.attr == "write" and isinstance(node.args[0], ast.Dict):
+                found |= {key.value for key in node.args[0].keys if isinstance(key, ast.Constant)}
+        else:
+            continue
+        if isinstance(target.value, ast.Name) and target.value.id in ("record", "current", "updated"):
+            found |= {key.value for key in keys if isinstance(key, ast.Constant)}
+    return found
 
 
 def drive_delivery(work: Any, retargeted: bool) -> Json:
@@ -2021,6 +2049,18 @@ class RealDeliveryTests(unittest.TestCase):
                 self.assertEqual(sorted(place for place in places if not is_named(place, patterns)), [])
             with self.subTest(name, check="a pattern that no value needs"):
                 self.assertEqual([one for one in patterns if not any(is_named(place, [one]) for place in places)], [])
+
+    def test_every_field_that_a_writer_names_is_in_a_delivery(self) -> None:
+        """Some fields are written only in a recovery, where the two deliveries would never show them."""
+        written = set().union(*(written_fields((SCRIPTS / name).read_text(encoding="utf-8"))
+                                for name in ("delivery_controller.py", "delivery_state.py")))
+        seen = set().union(*(delivery["record"] for delivery in self.deliveries.values()))
+        self.assertLessEqual({"decisions", "superseded_plans", "closure_attempts", "recovered_errors"}, written)
+        self.assertEqual(written - seen, set(WRITTEN_ELSEWHERE), "see the steps above the table")
+        for line in ('record["added_later"] = []', 'record.setdefault("added_later", []).append(1)',
+                     'self.lease.write({**record, "added_later": []})'):
+            with self.subTest(line):
+                self.assertEqual(written_fields(line), {"added_later"})
 
     def test_unknown_field_of_a_writer_is_reported(self) -> None:
         delivery = self.deliveries["retargeted"]
