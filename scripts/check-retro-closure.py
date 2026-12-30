@@ -2,13 +2,17 @@
 """Offline checks for the proof of an accepted finalization from retained evidence."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 import copy
+from dataclasses import asdict, replace
+from fnmatch import fnmatchcase
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -24,7 +28,8 @@ if str(SCRIPTS) not in sys.path:
 from delivery_cleanup import MANIFEST, MANIFEST_LIMIT, described
 from delivery_closure import accepted_finish, marker_is_complete
 from delivery_controller import Checkpoints
-from delivery_state import Blocked, load_filed_record, record_digest
+from delivery_git import Pull
+from delivery_state import Blocked, Lease, load_filed_record, record_digest
 from finalization_archive import identity, journal_path
 from finalization_record import build_record, record_path
 from finalization_support import Refusal, digest, edit_current_state, encoded, normalized_state
@@ -212,18 +217,24 @@ class Project:
                    "observed_target": pull(number)["merge_commit"], "retarget": None} for number in (1, 2)]
         stack = [self.entry(1, "main", STARTING_TIP, []),
                  self.entry(2, "feat/part-1", pull(1)["head"], [[1, pull(1)["head"]]])]
-        merges[1]["retarget"] = {**stack[1]["pull"], "base": "main"}
-        del merges[1]["retarget"]["merge_commit"], merges[1]["retarget"]["merged_at"]
+        retarget = {name: value for name, value in {**stack[1]["pull"], "base": "main"}.items()
+                    if name not in ("merge_commit", "merged_at")}
+        merges[1]["retarget"] = retarget
+        readiness = {"command": "pre-review", "status": "ready",
+                     "resolution": {"task_path": task, "spec_path": str(self.root / SPEC)},
+                     "repositories": [{"path": str(self.root), "base_branch": "main",
+                                       "candidates": [self.ready_candidate(entry) for entry in stack]}]}
         draft = {"spec": SPEC, "original_digest": DRAFT_DIGEST}
-        rows = [("draft", {**draft, "original_blob": None},
+        rows = [("draft", {**draft, "original_blob": None, "write": {"before": DRAFT_DIGEST, "after": REVIEWED_DIGEST}},
                  {**draft, "verdict": "READY FOR DEVELOPMENT", "reviewed_digest": REVIEWED_DIGEST,
                   "review_evidence": "independent review", "admitted_paths": []}),
                 ("development", {"spec": SPEC, "reviewed_digest": REVIEWED_DIGEST, "base": "main",
                                  "draft_receipt": "independent review"},
-                 {"task": task, "stack": stack, "readiness": {}}),
+                 {"task": task, "stack": stack, "readiness": readiness}),
                 *(("integration", {"number": merge["number"], "head": merge["head"],
                                    "original_base": entry["pull"]["base"], "destination": "main",
-                                   "target_tip": tip, "expected_tree": "b" * 40}, merge)
+                                   "target_tip": tip, "expected_tree": "b" * 40,
+                                   **({} if merge["retarget"] is None else {"retarget": dict(retarget)})}, merge)
                   for merge, entry, tip in zip(merges, stack, (STARTING_TIP, merges[0]["merge_commit"]))),
                 ("finalization", {"task": task, "target_tip": merges[1]["merge_commit"], "destination": "main"},
                  accepted),
@@ -235,6 +246,13 @@ class Project:
         opened = {**pull(number), "base": base, "state": "open", "merge_commit": None, "merged_at": None}
         return {"pull": opened, "point": point, "target": "main", "predecessors": predecessors,
                 "changes": [[f"part-{number}.txt", ["100644", "a" * 40]]]}
+
+    @staticmethod
+    def ready_candidate(entry: Json) -> Json:
+        opened = entry["pull"]
+        return {"pr": f"https://github.com/sample/project/pull/{opened['number']}", "branch": opened["branch"],
+                "original_tip": opened["head"], "base_commit": entry["point"],
+                "pr_receipt": {"state": "OPEN", "base_ref": opened["base"], "head_sha": opened["head"]}}
 
     @staticmethod
     def closure(outcome: str) -> tuple[Json, Json]:
@@ -270,7 +288,7 @@ class Project:
         document = {"schema_version": 1, "identity": who, "root": str(self.root), "starting_tip": STARTING_TIP,
                     "original_digest": DRAFT_DIGEST, "original_blob": None, "testing_policy": "off",
                     "stage": stage, "intent": None, "receipts": receipts, "pending_provider_effects": {},
-                    "spec_current": ARCHIVED_SPEC, **changes}
+                    "provider_retry_deadlines": {}, "checkout": ".", "spec_current": ARCHIVED_SPEC, **changes}
         key = digest(json.dumps(who, sort_keys=True, separators=(",", ":")).encode())
         return self.write(self.common / "orchestrail-delivery" / (name or f"{key}.json"), as_bytes(document))
 
@@ -1090,6 +1108,13 @@ def changed(document: Any, place: Place, value: Any) -> Any:
     return copied
 
 
+def renew_readiness(receipts: list[Json]) -> None:
+    """Let the readiness name the changed stack, so that it does not reveal the change first."""
+    development = receipts[1]["evidence"]
+    development["readiness"]["repositories"][0]["candidates"] = [
+        Project.ready_candidate(entry) for entry in development["stack"]]
+
+
 class DeliveryConsistencyTests(ClosureCase):
     """A delivery record repeats its values. One that contradicts itself completes no delivery."""
 
@@ -1176,6 +1201,7 @@ class DeliveryConsistencyTests(ClosureCase):
                 if name == "branch":
                     receipts[1]["evidence"]["stack"][1]["pull"]["base"] = value
                     receipts[3]["intent"]["original_base"] = value
+                renew_readiness(receipts)
                 self.assertEqual(self.cause(receipts), "receipt_missing")
 
     def test_values_that_agree_but_were_never_written_are_provisional(self) -> None:
@@ -1183,19 +1209,23 @@ class DeliveryConsistencyTests(ClosureCase):
         entry, merge = (1, "evidence", "stack", 1), (3, "evidence")
         cases: dict[str, tuple[str, list[Place], Any]] = {
             "number below one": ("receipt_missing", [(*entry, "pull", "number"), (*merge, "number"),
-                                                     (*merge, "retarget", "number"), (3, "intent", "number")], 0),
+                                                     (*merge, "retarget", "number"), (3, "intent", "number"),
+                                                     (3, "intent", "retarget", "number")], 0),
             "base beside the stack": ("receipt_missing", [(*entry, "pull", "base"), (3, "intent", "original_base")],
                                       "feat/other"),
             "target beside the base": ("receipt_missing", [(*entry, "target"), (*merge, "base"),
                                                            (*merge, "retarget", "base"),
+                                                           (3, "intent", "retarget", "base"),
                                                            (3, "intent", "destination")], "release"),
             "no reviewed digest": ("receipt_missing", [(0, "evidence", "reviewed_digest"),
+                                                       (0, "intent", "write", "after"),
                                                        (1, "intent", "reviewed_digest")], None)}
         for name, (reason, places, value) in cases.items():
             with self.subTest(name):
                 receipts = self.project.receipts()
                 for place in places:
                     receipts = changed(receipts, place, value)
+                renew_readiness(receipts)
                 self.assertEqual(self.cause(receipts), reason)
         with self.subTest("no tip of an unchanged closure"):
             receipts = changed(self.project.receipts(outcome="verified-no-op"), (5, "evidence", "tip"), None)
@@ -1209,7 +1239,8 @@ class DeliveryConsistencyTests(ClosureCase):
         receipts = self.project.receipts()
         entry = receipts[1]["evidence"]["stack"][1]
         entry["pull"]["number"] = receipts[3]["evidence"]["number"] = receipts[3]["intent"]["number"] = 1
-        receipts[3]["evidence"]["retarget"]["number"] = 1
+        receipts[3]["evidence"]["retarget"]["number"] = receipts[3]["intent"]["retarget"]["number"] = 1
+        renew_readiness(receipts)
         self.assertEqual(self.cause(receipts), "receipt_missing")
 
     def test_contradicting_draft_and_development_receipts_are_provisional(self) -> None:
@@ -1547,6 +1578,474 @@ class KnowledgeBaselineTests(ClosureCase):
                 accepted, result = self.verdicts(knowledge_indexes=indexes, repositories=repositories)
                 self.assertFalse(accepted)
                 self.assertEqual((result["status"], result["reasons"]), ("unresolved", ["journal_invalid"]))
+
+
+class RepeatedValueTests(ClosureCase):
+    """Values that a synthetic record repeats at places which one real delivery does not have together."""
+
+    cause = DeliveryConsistencyTests.cause
+    written_report = DeliveryConsistencyTests.written_report
+    assert_provisional = DeliveryConsistencyTests.assert_provisional
+
+    def rebuilt(self, **changes: Any) -> tuple[list[Json], Json]:
+        """Return receipts and record fields of a closure that was planned twice."""
+        receipts = self.project.receipts()
+        intent = receipts[5]["intent"]
+        first = Checkpoints.attempt({"branch": "docs/earlier", "parent": "e" * 40, "tree": "6" * 40}, [])
+        first.update(head="8" * 40, number=4, state="superseded", superseded_at="2026-06-01T08:40:00Z")
+        last = Checkpoints.attempt(intent["publication"], [])
+        last.update(head=intent["head"], number=3, state="published", review=passed_review("b" * 40))
+        plan = {"tip": "e" * 40, "delta": intent["delta"], "head": "8" * 40,
+                "publication": {**intent["publication"], "branch": "docs/earlier", "parent": "e" * 40,
+                                "tree": "6" * 40},
+                "merge": {"number": 4, "head": "8" * 40, "tip": "e" * 40, "tree": "6" * 40}}
+        return receipts, {"closure_attempts": [first, last], "superseded_plans": [plan], **changes}
+
+    def test_draft_without_a_write_keeps_its_original_digest(self) -> None:
+        receipts = self.project.receipts()
+        del receipts[0]["intent"]["write"]
+        self.assertEqual(self.cause(receipts), "receipt_missing", "a revision needs its write")
+        receipts[0]["evidence"]["reviewed_digest"] = receipts[1]["intent"]["reviewed_digest"] = DRAFT_DIGEST
+        self.assertIsNone(self.cause(receipts))
+
+    def test_shapes_of_a_merge_outside_the_delivery_stay_complete(self) -> None:
+        """An owner can merge before any plan, after the plan, or after the delivery changed the base."""
+        planned = self.project.receipts()
+        planned[3]["evidence"]["external"] = True
+        self.assertIsNone(self.cause(planned), "a retarget receipt moves to the merge receipt")
+        self.assert_provisional("receipt_missing", [((3, "evidence", "retarget"), None),
+                                                    ((3, "intent", "retarget", "base"), "release")], planned)
+        without = copy.deepcopy(planned)
+        del without[3]["intent"]["retarget"]
+        without[3]["evidence"]["retarget"] = None
+        self.assertIsNone(self.cause(without))
+
+    def test_retarget_that_agrees_in_both_places_still_names_the_pull_request(self) -> None:
+        for name, value in {"repository": "other/project", "number": 9, "branch": "feat/other", "head": "9" * 40,
+                            "base": "release", "state": "closed", "draft": True}.items():
+            with self.subTest(name):
+                receipts = changed(self.project.receipts(), (3, "evidence", "retarget", name), value)
+                self.assertEqual(self.cause(changed(receipts, (3, "intent", "retarget", name), value)),
+                                 "receipt_missing")
+        with self.subTest("a merge that needed no retarget"):
+            receipts = changed(self.project.receipts(), (2, "evidence", "retarget"), {})
+            self.assertEqual(self.cause(changed(receipts, (2, "intent", "retarget"), {})), "receipt_missing")
+
+    def test_earlier_plan_repeats_its_merge(self) -> None:
+        receipts = self.project.receipts()
+        plan = {**receipts[3]["intent"], "target_tip": "9" * 40, "expected_tree": "9" * 40}
+        early = {name: value for name, value in plan.items() if name != "retarget"}
+        self.assertIsNone(self.cause(receipts, superseded_plans=[early, plan]))
+        for place, value in ((("number",), 1), (("number",), 9), (("head",), "9" * 40), (("original_base",), "main"),
+                             (("destination",), "release"), (("retarget", "head"), "9" * 40)):
+            with self.subTest(place=place, value=value):
+                self.assertEqual(self.cause(receipts, superseded_plans=[changed(plan, place, value)]),
+                                 "receipt_missing")
+
+    def test_rebuilt_closure_repeats_its_plan(self) -> None:
+        receipts, fields = self.rebuilt()
+        self.assertIsNone(self.cause(receipts, **fields))
+        cases = {"tip": ((5, "intent", "tip"), "9" * 40), "tree": ((5, "intent", "merge", "tree"), "9" * 40)}
+        for name, (place, value) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.cause(changed(receipts, place, value), **fields), "closure_unconfirmed")
+        with self.subTest("a base that moved without the closure paths gives another tree"):
+            moved = changed(receipts, (5, "intent", "merge"), {**receipts[5]["intent"]["merge"], "tip": "9" * 40,
+                                                               "tree": "9" * 40})
+            self.assertIsNone(self.cause(moved, **fields))
+        for place, value in ((("branch",), "feat/part-1"), (("branch",), "main"), (("branch",), "feat/part-3"),
+                             (("number",), 3), (("number",), 1)):
+            with self.subTest("earlier attempt", place=place, value=value):
+                plan = fields["superseded_plans"][0]
+                part = "publication" if place == ("branch",) else "merge"
+                again = {"closure_attempts": changed(fields["closure_attempts"], (0, *place), value),
+                         "superseded_plans": [changed(plan, (part, *place), value)]}
+                self.assertEqual(self.cause(receipts, **again), "closure_unconfirmed")
+
+    def test_first_closure_can_start_after_the_accepted_tip(self) -> None:
+        receipts = changed(self.project.receipts(), (5, "intent", "tip"), "9" * 40)
+        self.assertIsNone(self.cause(receipts))
+
+    def test_earlier_closure_plan_repeats_its_attempt(self) -> None:
+        receipts, fields = self.rebuilt()
+        plan = fields["superseded_plans"][0]
+        for place in (("head",), ("publication", "branch"), ("publication", "parent"), ("publication", "tree"),
+                      ("publication", "base"), ("publication", "repository"), ("merge", "number"), ("merge", "head"),
+                      ("merge", "tree")):
+            with self.subTest(place=place):
+                value = 9 if place[-1] == "number" else "9" * 40
+                self.assertEqual(self.cause(receipts, **{**fields, "superseded_plans": [changed(plan, place, value)]}),
+                                 "closure_unconfirmed")
+        with self.subTest("plan without a commit"):
+            planned = {name: plan[name] for name in ("tip", "delta", "publication")}
+            self.assertIsNone(self.cause(receipts, **{**fields, "superseded_plans": [planned]}))
+
+    def test_refused_request_repeats_its_pull_request(self) -> None:
+        receipts = self.project.receipts()
+        common = {"action": "merge", "repository": "sample/project", "target": "main", "target_tip": "9" * 40,
+                  "tree": "9" * 40}
+        requests = {"receipt_missing": {**common, "stage": "integration", "number": 2, "branch": "feat/part-2",
+                                        "head": pull(2)["head"], "original_base": "feat/part-1"},
+                    "closure_unconfirmed": {**common, "stage": "closure", "number": 3, "branch": "feat/part-3",
+                                            "head": pull(3)["head"], "original_base": "main"}}
+        for reason, operation in requests.items():
+            row = {"operation": operation, "outcome": "transient-no-effect", "retry_not_before": None}
+            self.assertIsNone(self.cause(receipts, recovered_errors=[row]))
+            for name in ("stage", "number", "repository", "branch", "head", "original_base", "target"):
+                with self.subTest(reason, name=name):
+                    value = 9 if name == "number" else "other/name"
+                    refused = [changed(row, ("operation", name), value)]
+                    # An unknown stage belongs to no closure.
+                    expected = "receipt_missing" if name == "stage" else reason
+                    self.assertEqual(self.cause(receipts, recovered_errors=refused), expected)
+
+    def test_readiness_names_the_stack(self) -> None:
+        ready = (1, "evidence", "readiness")
+        listed = (*ready, "repositories", 0, "candidates")
+        cases = [((*ready, "command"), "post-review"), ((*ready, "status"), "blocked"), (ready, {}), (listed, []),
+                 ((*ready, "repositories"), []), ((*ready, "resolution", "task_path"), "/other"),
+                 ((*ready, "resolution", "spec_path"), "/other"), ((*ready, "repositories", 0, "path"), "/other"),
+                 ((*ready, "repositories", 0, "base_branch"), "release"),
+                 ((*listed, 1, "branch"), "feat/other"), ((*listed, 1, "original_tip"), "9" * 40),
+                 ((*listed, 1, "base_commit"), "9" * 40), ((*listed, 1, "pr_receipt", "state"), "MERGED"),
+                 ((*listed, 1, "pr_receipt", "base_ref"), "main"), ((*listed, 1, "pr_receipt", "head_sha"), "9" * 40)]
+        cases += [((*listed, 1, "pr"), f"https://github.com/{path}")
+                  for path in ("sample/project/pull/1", "sample/project/pull/9", "other/project/pull/2")]
+        receipts = self.project.receipts()
+        cases += [(listed, receipts[1]["evidence"]["readiness"]["repositories"][0]["candidates"][::-1])]
+        self.assert_provisional("receipt_missing", cases)
+
+    def test_readiness_can_name_one_pull_request_for_several_parts(self) -> None:
+        receipts = self.project.receipts()
+        candidates = receipts[1]["evidence"]["readiness"]["repositories"][0]["candidates"]
+        candidates.insert(1, copy.deepcopy(candidates[0]))
+        candidates[0]["pr"] = candidates[0]["pr"].replace("sample", "Sample")
+        self.assertIsNone(self.cause(receipts))
+
+    def test_rules_of_the_stack_that_need_no_git(self) -> None:
+        def everywhere(index: int, name: str, value: Any) -> list[Json]:
+            """Change a value of one entry and all its copies."""
+            receipts = self.project.receipts()
+            places = [(1, "evidence", "stack", index, "pull", name), (index + 2, "evidence", name)]
+            places += [(index + 2, part, "retarget", name) for part in ("intent", "evidence") if index]
+            for place in places:
+                receipts = changed(receipts, place, value)
+            if name == "branch" and index == 0:
+                receipts = changed(receipts, (1, "evidence", "stack", 1, "pull", "base"), value)
+                receipts = changed(receipts, (3, "intent", "original_base"), value)
+            renew_readiness(receipts)
+            return receipts
+        cases = {"two entries with one branch": everywhere(1, "branch", "feat/part-1"),
+                 "branch equal to the target": everywhere(0, "branch", "main"),
+                 "later branch equal to the target": everywhere(1, "branch", "main")}
+        self.assertIsNone(self.cause(everywhere(1, "branch", "feat/renamed")))
+        empty = changed(self.project.receipts(), (0, "evidence", "review_evidence"), " \n")
+        cases["empty review evidence"] = changed(empty, (1, "intent", "draft_receipt"), " \n")
+        cases["entry without changes"] = changed(self.project.receipts(), (1, "evidence", "stack", 1, "changes"), [])
+        for name, receipts in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.cause(receipts), "receipt_missing")
+        for index in (0, 1):
+            with self.subTest("branch point without a commit", index=index):
+                receipts = changed(self.project.receipts(), (1, "evidence", "stack", index, "point"), "start")
+                renew_readiness(receipts)
+                record = {} if index else {"starting_tip": "start"}
+                report = {**self.written_report(receipts), **record}
+                self.assertEqual(self.cause(receipts, report, **record), "receipt_missing")
+        with self.subTest("review evidence of several lines"):
+            lines = changed(self.project.receipts(), (0, "evidence", "review_evidence"), "first\nsecond")
+            self.assertIsNone(self.cause(changed(lines, (1, "intent", "draft_receipt"), "first\nsecond")))
+
+    def test_closure_uses_no_branch_of_the_delivery(self) -> None:
+        for branch in ("feat/part-1", "feat/part-2", "main"):
+            with self.subTest(branch):
+                receipts = changed(self.project.receipts(), (5, "evidence", "branch"), branch)
+                receipts = changed(receipts, (5, "intent", "publication", "branch"), branch)
+                self.assertEqual(self.cause(receipts), "closure_unconfirmed")
+
+    def test_review_precedes_the_recorded_merge(self) -> None:
+        receipts, fields = self.rebuilt()
+
+        def cause(reviewed: str, merged: str) -> str | None:
+            attempts = changed(fields["closure_attempts"], (1, "review", "observed_at"), reviewed)
+            return self.cause(changed(receipts, (5, "evidence", "merged_at"), merged),
+                              **{**fields, "closure_attempts": attempts})
+        self.assertIsNone(cause("2026-06-01T08:59:59+00:00", "2026-06-01T09:00:00Z"))
+        self.assertIsNone(cause("2026-06-01T10:59:59+02:00", "2026-06-01T09:00:00Z"))
+        self.assertEqual(cause("2026-06-01T09:00:01Z", "2026-06-01T09:00:00Z"), "closure_unconfirmed")
+        self.assertEqual(cause("2026-06-01T08:00:00", "2026-06-01T09:00:00Z"), "closure_unconfirmed")
+        with self.subTest("the current clock plays no part"):
+            self.assertIsNone(cause("2999-01-01T00:00:00Z", "2999-01-02T00:00:00Z"))
+
+    def test_state_is_the_file_that_the_delivery_accepted(self) -> None:
+        receipts = self.project.receipts()
+        record = self.project.record(receipts)
+        self.project.write(self.project.state, self.project.final_state.replace(b"\n", b"\r\n"))
+        self.proof(self.project.managed(record))
+        moved = self.project.final_state.replace(ARCHIVED_SPEC.encode(), SPEC.encode())
+        self.project.write(self.project.state, moved)
+        self.proof(self.project.candidate())
+        self.assert_unresolved(self.project.managed(record), "state_changed")
+        self.project.write(self.project.state, self.project.final_state)
+        for value in ("9" * 64, None):
+            with self.subTest(value=value):
+                wrong = changed(receipts, (4, "evidence", "final_state_sha256"), value)
+                self.assert_unresolved(self.project.managed(self.project.record(wrong)), "state_changed")
+
+
+class ClosureIdentityTests(ClosureCase):
+    def test_closure_identity_covers_exactly_six_fields(self) -> None:
+        document = json.loads(self.project.journal.read_bytes())
+        names = ("id", "task_original", "spec_original", "created_at", "manifest", "snapshot_path")
+        expected = hashlib.sha256(encoded({name: document[name] for name in names})).hexdigest()
+        self.assertEqual(self.proof(self.project.candidate())["finish"]["closure_id"], expected)
+
+
+# Two deliveries that the real controller drives through a disposable repository
+
+GIT = "only Git shows whether the commit, the tree, the content or the position is right"
+ONCE = "no other place of the record has the value"
+REPORT = "only the report copies the value, and it is compared with the record"
+JOURNAL = "a copy from the journal, whose exact bytes the receipt names and the proof reads"
+# Every value that can change in a complete record without a contradiction, for each delivery and with the reason.
+# A receipt starts with its stage and `#` stands for a position in a list. All other values must be compared.
+UNCOMPARED_IN_BOTH = {
+    "checkout": ONCE, "testing_policy": ONCE, "provider_retry_deadlines": ONCE, "decisions.#.*": REPORT,
+    "draft.intent.write.before": ONCE, "draft.evidence.admitted_paths.#": GIT,
+    "development.evidence.stack.#.changes.#.*": GIT,
+    "development.evidence.stack.#.pull.merge_commit": ONCE, "development.evidence.stack.#.pull.merged_at": ONCE,
+    "integration.intent.target_tip": GIT, "integration.intent.expected_tree": GIT,
+    "integration.evidence.observed_target": GIT,
+    "finalization.evidence.command_attempts.#.*": JOURNAL, "finalization.evidence.knowledge_baseline": GIT,
+    "closure.intent.merge.tip": GIT, "closure.evidence.live_tip": GIT,
+    "closure_attempts.#.replacements": ONCE, "closure_attempts.#.review": ONCE,
+    "closure_attempts.#.superseded_at": ONCE}
+UNCOMPARED = {
+    "retargeted": {
+        **UNCOMPARED_IN_BOTH, "integration.evidence.merged_at": ONCE, "closure.evidence.merged_at": ONCE,
+        "closure.evidence.merge_commit": GIT, "closure.intent.tip": GIT, "closure.intent.delta.#.*": GIT,
+        "recovered_errors.#.operation.action": ONCE, "recovered_errors.#.operation.target_tip": GIT,
+        "recovered_errors.#.operation.tree": GIT, "recovered_errors.#.outcome": REPORT,
+        "recovered_errors.#.retry_not_before": REPORT},
+    # Here the confirmed merge repeats the receipt, but the closure lands on another tip than its parent.
+    "advanced": {
+        **UNCOMPARED_IN_BOTH, "closure.intent.merge.tree": GIT, "superseded_plans.#.target_tip": GIT,
+        "superseded_plans.#.expected_tree": GIT, "superseded_plans.#.merge.tip": GIT}}
+
+
+def drive_delivery(work: Any, retargeted: bool) -> Json:
+    """Deliver through the real controller and return the retained files.
+
+    One delivery merges a stack of two pull requests, so the second one gets a new base. In the other one
+    the base advances before each merge lands, so that the controller binds the confirmed merge again.
+    """
+    with Lease(work.binding) as lease:
+        controller = Checkpoints(work.binding, lease)
+        accept_stack = controller.ready_stack
+
+        def ready_stack(*arguments: Any) -> Any:
+            controller.record_decision({
+                "id": "location", "scope": "delegated", "checkpoint": "discovery:batch", "receipt": "draft",
+                "options": ["repository", "outside"], "answer": "repository", "authority": "scope",
+                "rationale": "The product stays in the repository."})
+            return accept_stack(*arguments)
+        with mock.patch.object(controller, "ready_stack", ready_stack):
+            stack = work.develop(controller, 2 if retargeted else 1)
+        tip = work.start
+        for number, opened in enumerate(stack):
+            controller.begin_merge(controller.next_merge(tip), work.git("rev-parse", f"{opened.head}^{{tree}}"))
+            if number:
+                work.begin_publication(controller, opened, tip)
+                opened = replace(opened, base="dev")
+                controller.reconcile_publication(opened, tip)
+                refused = work.begin_publication(controller, opened, tip)
+                controller.confirm_unapplied(refused["intent"], opened, tip, "transient-no-effect")
+            tip = land(work, controller, opened, tip, advance=not retargeted)
+        finish_delivery(work, controller)
+        changes = controller.begin_closure(tip)
+        controller.reserve_closure_branch("docs/closure", tip)
+        work.git("switch", "-qc", "docs/closure")
+        work.git("add", "--", *(change.path for change in changes))
+        work.git("commit", "-qm", "Archive the specification")
+        head = work.git("rev-parse", "HEAD")
+        controller.accept_closure_commit("docs/closure", head)
+        final = Pull("example/repo", 9, "dev", "docs/closure", head, "open", False)
+        controller.plan_closure(final, tip)
+        land(work, controller, final, tip, advance=not retargeted)
+        controller.report()
+    record = json.loads(work.record_path().read_bytes())
+    finish, = (row["evidence"] for row in record["receipts"] if row["stage"] == "finalization")
+    state = f"{finish['resolution']['task_path']}/state.md"
+    paths = (str(work.record_path()), finish["journal_path"], state)
+    return {"record": record, "paths": paths, "files": {path: Path(path).read_bytes() for path in paths}}
+
+
+def land(work: Any, controller: Checkpoints, opened: Pull, tip: str, *, advance: bool) -> str:
+    """Request a merge, let the host do it, and return the new tip."""
+    work.begin_publication(controller, opened, tip)
+    if advance:
+        work.git("checkout", "-q", "dev")
+        name = f"elsewhere-{opened.number}"
+        work.write(name, "A change of somebody else.\n")
+        work.git("add", "--", name)
+        work.git("commit", "-qm", "Change something else")
+    merged = work.integrate(opened)
+    controller.reconcile_publication(work.observation(opened, merged), merged)
+    return merged
+
+
+def finish_delivery(work: Any, controller: Checkpoints) -> None:
+    """Accept a finish whose journal has the fields that every prepared finalization records."""
+    accept = controller.accept_finalization
+
+    def complete(result: Json) -> None:
+        path = Path(result["journal_path"])
+        state = (Path(result["resolution"]["task_path"]) / "state.md").read_text()
+        document = {**json.loads(path.read_bytes()), "created_at": CREATED, "command_attempts": [attempt(1)],
+                    "original_state_sha256": digest(normalized_state(state)), "outcomes": {"deployment": "unverified"}}
+        path.write_bytes(encoded(document))
+        accept({**result, "schema_version": 1, "revision": digest(encoded(document)),
+                "outcomes": document["outcomes"], "command_attempts": document["command_attempts"]})
+    with mock.patch.object(controller, "accept_finalization", complete):
+        work.completed_finalization(controller, move_spec=True)
+
+
+def leaves(value: Any, place: Place = ()) -> list[tuple[Place, Any]]:
+    """Return every value without parts, and its place."""
+    if not isinstance(value, (dict, list)) or not value:
+        return [(place, value)]
+    parts = value.items() if isinstance(value, dict) else enumerate(value)
+    return [leaf for name, part in parts for leaf in leaves(part, (*place, name))]
+
+
+def other_value(value: Any) -> Any:
+    """Return a value of the same kind, so that no check of the form refuses it."""
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, int):
+        return value + 7
+    if isinstance(value, str):
+        if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value):
+            return ("9" if value[0] != "9" else "8") + value[1:]
+        return value.replace("2026-", "2025-") if value.startswith("2026-") else f"{value}x"
+    return "x" if value is None else [*value, "x"] if isinstance(value, list) else {"x": 1}
+
+
+def named_place(record: Json, place: Place) -> str:
+    """Name a place without its position. A receipt is named by its stage."""
+    names = ["#" if isinstance(name, int) else str(name) for name in place]
+    if place[0] == "receipts" and len(place) > 1:
+        names[:2] = [record["receipts"][place[1]]["stage"]]
+    return ".".join(names)
+
+
+def is_named(place: str, patterns: Iterable[str]) -> bool:
+    return any(fnmatchcase(place, pattern) for pattern in patterns)
+
+
+class RealDeliveryTests(unittest.TestCase):
+    """The controller writes these records, so a field that it adds later appears here by itself."""
+
+    deliveries: dict[str, Json]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        handoffs = load_module(SCRIPTS / "check-delivery-handoffs.py")
+        assert handoffs is not None
+        works = [handoffs.ExternalIntegrationTests() for _ in UNCOMPARED]
+        for work in works:
+            # The fixture changes the environment, so only the deliveries themselves run side by side.
+            cls.addClassCleanup(work.doCleanups)
+            work.setUp()
+        with ThreadPoolExecutor(len(works)) as pool:
+            driven = pool.map(drive_delivery, works, (name == "retargeted" for name in UNCOMPARED))
+            cls.deliveries = dict(zip(UNCOMPARED, driven))
+
+    def outcome(self, delivery: Json, record: Json) -> str:
+        """Return `complete` for a changed record, or the reason that refuses it."""
+        path, _, state = delivery["paths"]
+        files = {**delivery["files"], path: as_bytes(record)}
+
+        def read(asked: str | Path) -> bytes:
+            if str(asked) not in files:
+                raise FileNotFoundError(asked)
+            return files[str(asked)]
+        candidate = {"project_id": "sample", "task_id": "sample", "mode": "managed", "response": None,
+                     "delivery_record": path, "journal": None, "state": state, "archives": [], "parent_run": None,
+                     "corrections": []}
+        result = closure.verify_candidate(candidate, read)
+        return result["reasons"][0] if result["proof"] is None else result["proof"]["delivery"]["reason"] or "complete"
+
+    def renewed(self, record: Json) -> Json:
+        """Let the report repeat the changed record, so that it does not reveal the change first."""
+        lease = SimpleNamespace(read=lambda: copy.deepcopy(record), write=lambda value: None)
+        who = record["identity"]
+        binding = SimpleNamespace(spec=who["spec"], base=who["base"], origin=who["origin"],
+                                  starting_tip=record["starting_tip"])
+        controller = SimpleNamespace(
+            lease=lease, binding=binding, leave_integration=lambda: None,
+            stage_evidence=lambda stage: [row["evidence"] for row in record["receipts"] if row["stage"] == stage])
+        try:
+            return {**record, "terminal_report": Checkpoints.report(controller)}
+        except (Blocked, KeyError, TypeError, AttributeError):
+            return record
+
+    def accepted(self, delivery: Json, suffix: str = "") -> set[str]:
+        """Change every value once and return the places whose change leaves the delivery complete."""
+        record, found = delivery["record"], set()
+        for place, value in leaves(record):
+            if not str(place[-1]).endswith(suffix):
+                continue
+            other = changed(record, place, other_value(value))
+            outcome = self.outcome(delivery, other)
+            if outcome == "terminal_report_incomplete" and place[0] != "terminal_report":
+                outcome = self.outcome(delivery, self.renewed(other))
+            if outcome == "complete":
+                found.add(named_place(record, place))
+        return found
+
+    def test_records_of_the_controller_are_complete(self) -> None:
+        for name, delivery in self.deliveries.items():
+            with self.subTest(name):
+                self.assertEqual(self.outcome(delivery, delivery["record"]), "complete")
+        merges = {name: [row["intent"] for row in delivery["record"]["receipts"] if row["stage"] == "integration"]
+                  for name, delivery in self.deliveries.items()}
+        self.assertIn("retarget", merges["retargeted"][1])
+        self.assertIn("merged", merges["advanced"][0])
+        self.assertIn("merged", self.deliveries["advanced"]["record"]["receipts"][-1]["intent"])
+
+    def test_every_value_is_compared_or_named(self) -> None:
+        for name, delivery in self.deliveries.items():
+            places, patterns = self.accepted(delivery), UNCOMPARED[name]
+            with self.subTest(name, check="a value that nothing compares and no pattern names"):
+                self.assertEqual(sorted(place for place in places if not is_named(place, patterns)), [])
+            with self.subTest(name, check="a pattern that no value needs"):
+                self.assertEqual([one for one in patterns if not any(is_named(place, [one]) for place in places)], [])
+
+    def test_unknown_field_of_a_writer_is_reported(self) -> None:
+        delivery = self.deliveries["retargeted"]
+        for place in ((1, "evidence"), (3, "intent"), (5, "intent", "publication")):
+            with self.subTest(place=place):
+                record = changed(delivery["record"], ("receipts", *place, "added_later"), "value")
+                self.assertEqual(self.outcome(delivery, record), "complete")
+                found = self.accepted({**delivery, "record": record}, "added_later")
+                self.assertEqual([is_named(one, UNCOMPARED["retargeted"]) for one in found], [False])
+
+    def test_fixture_has_the_shapes_of_the_controller(self) -> None:
+        def shape(record: Json) -> set[str]:
+            return {named_place(record, place) for place, _ in leaves(record) if place[0] == "receipts"}
+        real = set().union(*(shape(delivery["record"]) for delivery in self.deliveries.values()))
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        project = Project(Path(temporary.name).resolve() / "base")
+        project.base.mkdir()
+        project.restore()
+        synthetic = shape({"receipts": json.loads(json.dumps(project.receipts()))})
+        # The accepted answer comes from the real helper in the fixture, and the lists of paths can be empty.
+        ignored = ("finalization.evidence*", "draft.evidence.admitted_paths*", "*.delta.#.*")
+        difference = {name for name in real ^ synthetic if not is_named(name, ignored)}
+        merged = {f"{stage}.intent.merged.{name}" for stage in ("integration", "closure") for name in pull(1)}
+        self.assertEqual(difference, merged)
 
 
 if __name__ == "__main__":
