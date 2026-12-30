@@ -38,7 +38,8 @@ With 2 and 3 there is no standard output. Never read 3 as a decision about cover
 
 All fields are required and no others are accepted. An observation is `{value, reason}`,
 where exactly one of the two is null. A reference is `{path, heading}`, and a null heading
-means the whole file. A heading may be a path such as `## Limits → ### Scope`.
+means the whole file. A heading may be a path such as `## Limits → ### Scope`. A path may
+leave out levels, so `### Scope` names the same section if the file has it only once.
 
 | Field | Contents |
 |---|---|
@@ -118,6 +119,10 @@ a directory that holds the file. When `--root` and `--work` are the same tree, n
 instruction files with `root:` everywhere, as the derived loads do. When `--work` is a
 worktree, point `--root` at the same worktree, so that both name the same files.
 
+**One owner for each obligation.** Name the source of one obligation ID with the same heading
+in every list and for every role. Two spellings of one section are an `owner_conflict`. A
+waiver for a contract must name its ID exactly as `expected` prints it.
+
 **Loads.** The operation adds the workflow file, the always-loaded sources of the harness
 and everything they load. An unknown condition counts as required. A list that also names
 such a load must use the ID `load:<path>` and repeat the condition text exactly:
@@ -132,13 +137,24 @@ of all listed obligations are read in this form: comparisons joined with `and`, 
 ways in sorted order. Any other text is refused, and so is a feature or value that is not
 registered. A registered feature that the record does not observe makes a condition unknown.
 
+Pin a load as the whole file, with a null heading. Otherwise the scope has the difference
+`load_unpinned`.
+
 A declaration that names a missing or repeated section is broken, whatever its condition is.
 The message names the declaring file, the loaded file and the heading. A loaded file that is
 missing is a gap with the reason `source_missing`. If its condition is known to be false, no
 gap would show the problem, so the declaration counts as broken.
 
 **Authorized paths.** Every role from the implementation on must read the contract files of
-all changed interfaces, so its authorized paths must contain them.
+all changed interfaces, so its authorized paths must contain them. Followed dependencies can
+name more files. Authorize them for the role of the row, and call again until no new ones
+appear.
+
+**Dependencies.** With a recorded change, an obligation also depends on what the owners of its
+dependencies depend on. An owner counts if its section is the dependency or a part of it. The
+position in the file decides this, not the spelling of the heading. `expected` prints one
+spelling of each section. A receipt or an input of evidence may use another one, if it names
+exactly the same part of the file.
 
 **Interfaces.** Give each restriction an ID of its own. If a party lists a general ID such as
 `run-tests`, every change with an obligation of that ID must name the interface. If a party
@@ -207,6 +223,13 @@ rows of a first call whose `origins` contain `derived`, with their conditions.
   role read the contracts.
 - A deleted file cannot be read. Its surfaces close only through a waiver or an obligation
   whose condition is known to be false.
+- An owner whose heading is missing or repeated is followed only by the text of the heading.
+  If a waiver or a false condition excludes this owner, or if it belongs to a later phase, the
+  unreadable heading does not block the check.
+- Two arms are compared without their files. Two spellings of a contract heading count as one
+  contract unless the headings exclude it. A contract that names a whole file and one that
+  names the heading around all of its text count as two. If one arm waives the first and the
+  other requires the second, the result can still be `equal`.
 - Only UTF-8 text can be read. A binary file, a run log and a link that leaves its base
   directory are gaps with the reason `source_unavailable`.
 - A file with `|` in its name cannot be read, because evidence references use this character

@@ -20,6 +20,11 @@ the obligations and interfaces of the record, is a gap. So a change must name ev
 recorded interface whose contract file it touches, and every interface that an obligation
 for one of its surfaces names or whose party lists this obligation.
 
+A heading path may leave out levels, so one section has several spellings. The live byte
+ranges decide whether a part of a file holds another one or is the same one. The headings
+decide only if a part cannot be read. Two arms are compared without any file. There two IDs
+of contracts mean the same section unless their headings exclude it.
+
 Limits, because the record cannot show it or no rule decides with it:
 
 - A change, interface or restriction that nobody records is not discovered.
@@ -32,6 +37,10 @@ Limits, because the record cannot show it or no rule decides with it:
 - One change may follow a finding on one route alone, and a repair phase needs no finding.
 - All parties of an interface are treated alike, whatever their part in it is.
 - New behavior adds no surface to a code change.
+- An owner whose heading is missing or repeated is followed by its text alone. This blocks no
+  check for which the owner is excluded or belongs to a later phase.
+- Two arms do not show that a heading holds a whole contract file, so an exclusion of one
+  does not count for the other.
 - The text of a finding decides nothing, except the reserved value `unknown`.
 """
 from __future__ import annotations
@@ -207,6 +216,13 @@ class _Claim(NamedTuple):
     origin: str
     links: Json
     listed: bool = True  # False for a restriction that no list and no load names
+
+
+class _Part(NamedTuple):
+    """One section or file, with its live byte range if it can be read."""
+
+    source: Json
+    span: tuple[int, int] | None
 
 
 class _Input(NamedTuple):
@@ -761,57 +777,84 @@ def _expanded_claims(record: Json, claims: list[_Claim]) -> list[_Claim]:
     return expanded
 
 
-def _holds(outer: Json, inner: Json) -> bool:
-    """Return whether a file or section holds another section or is the same one."""
-    return outer["path"] == inner["path"] and (
-        outer["heading"] in (None, inner["heading"])
-        or (inner["heading"] or "").startswith(outer["heading"] + _SEPARATOR))
+def _spot(item: Json, source: Json, resolve: Resolver) -> Hashable:
+    """Return the live range of a source as its identity, or its text if it cannot be read."""
+    section, reason = resolve(item, source)
+    return (source["path"], section["start"], section["end"]) if reason is None else _place(source)
 
 
-def _reachable(sources: list[Json], owners: list[tuple[Json, list[Json]]]) -> list[Json]:
+def _holds(outer: _Part, inner: _Part) -> bool:
+    """Return whether a part of a file holds another part of the same file or is the same one.
+
+    The live ranges show it for every spelling. The headings decide if a part cannot be read.
+    """
+    if outer.span is not None and inner.span is not None:
+        return outer.span[0] <= inner.span[0] and inner.span[1] <= outer.span[1]
+    heading, other = outer.source["heading"], inner.source["heading"]
+    return heading in (None, other) or (other or "").startswith(heading + _SEPARATOR)
+
+
+def _reachable(sources: list[Json], needs: Callable[[str, str | None], list[Json]]) -> list[Json]:
     """Return the sources and everything that the owners of a part of them depend on."""
     found = {_place(source): source for source in sources}
     waiting = list(sources)
     while waiting:
         outer = waiting.pop()
-        for owned, depends_on in owners:
-            if _holds(outer, owned):
-                added = {_place(source): source for source in depends_on
-                         if _place(source) not in found}
-                found.update(added)
-                waiting += added.values()
+        added = {_place(source): source for source in needs(outer["path"], outer["heading"])
+                 if _place(source) not in found}
+        found.update(added)
+        waiting += added.values()
     return list(found.values())
 
 
-def _with_dependencies(changes: list[Json], claims: list[_Claim]) -> list[_Claim]:
+def _with_dependencies(record: Json, claims: list[_Claim], resolve: Resolver) -> list[_Claim]:
     """Add the sections that a claim depends on because of the recorded changes.
 
     An obligation for a surface depends on the changed file, and every dependency brings
-    those of the obligations that own a part of it. Without a change nothing is added.
+    those of the obligations that own a part of it. Without a change nothing is added. A file
+    is read if any scope may read it, because the owner can belong to another role.
     """
+    changes = record["changes"]
     if not changes:
         return claims
     files = {_change_key(change): {"path": change["path"], "heading": None}
              for change in changes}
-    owners = [(claim.source, claim.links["depends_on"]) for claim in claims
-              if claim.links["depends_on"]]
+    readers = {path: scope for scope in record["scopes"] for path in scope["authorized_paths"]}
+
+    def part(source: Json) -> _Part:
+        if source["path"] not in readers:
+            return _Part(source, None)
+        section, reason = resolve(readers[source["path"]], source)
+        return _Part(source, None if reason else (section["start"], section["end"]))
+
+    owners: dict[str, list[tuple[_Part, list[Json]]]] = defaultdict(list)
+    for claim in claims:
+        if claim.links["depends_on"]:
+            owners[claim.source["path"]].append((part(claim.source), claim.links["depends_on"]))
+
+    @functools.cache
+    def needs(path: str, heading: str | None) -> list[Json]:
+        outer = part({"path": path, "heading": heading})
+        return [source for owned, depends_on in owners.get(path, []) if _holds(outer, owned)
+                for source in depends_on]
 
     def extended(claim: _Claim) -> _Claim:
         changed = [files[_change_key(surface)] for surface in claim.links["surfaces"]
                    if _change_key(surface) in files]
-        depends_on = _reachable([*claim.links["depends_on"], *changed], owners)
+        depends_on = _reachable([*claim.links["depends_on"], *changed], needs)
         return claim._replace(links={**claim.links, "depends_on": depends_on})
 
     return [extended(claim) for claim in claims]
 
 
-def _claims(record: Json, reader: SourceReader, evaluate: Evaluator) -> list[_Claim]:
+def _claims(record: Json, reader: SourceReader, evaluate: Evaluator,
+            resolve: Resolver) -> list[_Claim]:
     """Return every claim of the lists, the load declarations and the changes."""
     features = {name: observation["value"] for name, observation in record["features"].items()
                 if observation["value"] is not None}
     claims = _listed_claims(record, features, evaluate)
     claims += _derived_claims(record["scopes"], features, reader)
-    return _with_dependencies(record["changes"], claims + _expanded_claims(record, claims))
+    return _with_dependencies(record, claims + _expanded_claims(record, claims), resolve)
 
 
 def _conflicts(claims: list[_Claim]) -> dict[str, list[str]]:
@@ -850,6 +893,14 @@ def _links(claims: list[_Claim]) -> Json:
     return {name: [json.loads(text) for text in sorted(
                 {_canonical(value) for claim in claims for value in claim.links[name]})]
             for name in ("interfaces", "depends_on", "surfaces")}
+
+
+def _distinct(item: Json, sources: list[Json], resolve: Resolver) -> list[Json]:
+    """Return one spelling of each section. The whole file is preferred to a heading."""
+    found: dict[Hashable, Json] = {}
+    for source in sorted(sources, key=_place):
+        found.setdefault(_spot(item, source, resolve), source)
+    return sorted(found.values(), key=_canonical)
 
 
 def _disputed_links(claims: list[_Claim], built: Json) -> list[Json]:
@@ -907,8 +958,8 @@ def build_map(record: Json, reader: SourceReader, evaluate: Evaluator) -> Json:
     """
     validate_input(record)
     record = copy.deepcopy(record)
-    return _obligation_map(record, _claims(record, reader, evaluate),
-                           _resolver(record["scopes"], reader))
+    resolve = _resolver(record["scopes"], reader)
+    return _obligation_map(record, _claims(record, reader, evaluate, resolve), resolve)
 
 
 def _obligation_map(record: Json, claims: list[_Claim], resolve: Resolver) -> Json:
@@ -946,7 +997,9 @@ def _obligation_map(record: Json, claims: list[_Claim], resolve: Resolver) -> Js
             waiver = min(filter(is_current, waivers[key]), key=is_revoked, default=None)
             if waiver is None:
                 section, reason = resolve(row, row["source"])
-                result["expected"].append({**row, **_links(group), **section})
+                links = _links(group)
+                result["expected"].append({**row, **links, "depends_on": _distinct(
+                    row, links["depends_on"], resolve), **section})
                 if reason is None and not all(claim.listed for claim in group):
                     reason = _UNLISTED
                 if reason is not None:
@@ -1015,7 +1068,7 @@ def _receipt_lookup(record: Json, reader: SourceReader, resolve: Resolver,
     receipts: dict[tuple[Any, ...], list[Json]] = defaultdict(list)
     for receipt in sorted(record["receipts"], key=lambda item: item["receipt_id"]):
         receipts[*_scope_key(receipt), receipt["attempt_id"],
-                 _place(receipt["source"])].append(receipt)
+                 _spot(receipt, receipt["source"], resolve)].append(receipt)
 
     def read(item: Json, source: Json) -> _Reading:
         section, reason = resolve(item, source)
@@ -1025,7 +1078,8 @@ def _receipt_lookup(record: Json, reader: SourceReader, resolve: Resolver,
             return _Reading("missing", None, reason)
         scope = scopes[_scope_key(item)]
         readings = []
-        for receipt in receipts[*_scope_key(item), scope["attempt_id"], _place(source)]:
+        for receipt in receipts[*_scope_key(item), scope["attempt_id"],
+                                _spot(item, source, resolve)]:
             if receipt["epoch"] <= scope["epoch"]:
                 state, reason = _judge(receipt, scope["epoch"], section, deliveries, reader)
                 readings.append(_Reading(state, receipt["receipt_id"], reason))
@@ -1169,8 +1223,9 @@ def _input_reason(item: Json, inputs: list[_Input], rules: _Rules) -> str | None
         return unread
     if any(_is_revoked(entry.source, rules.revoked) for entry in inputs):
         return _REVOKED_SOURCE
-    named = {_place(entry.source) for entry in inputs}
-    return None if named.issuperset(map(_place, _sections(item))) else "inputs_incomplete"
+    named = {_spot(item, entry.source, rules.resolve) for entry in inputs}
+    needed = {_spot(item, source, rules.resolve) for source in _sections(item)}
+    return None if needed <= named else "inputs_incomplete"
 
 
 def _lacking(evidence: Json, item: Json, scope: Json, inputs: list[_Input],
@@ -1669,7 +1724,7 @@ def _check(record: Json, check: str, reader: SourceReader, evaluate: Evaluator) 
     record = copy.deepcopy(record)
     action = record["action"]
     resolve = _resolver(record["scopes"], reader)
-    claims = _claims(record, reader, evaluate)
+    claims = _claims(record, reader, evaluate, resolve)
     built = _obligation_map(record, claims, resolve)
     unlisted = {_key(row) for row in built["unresolved"] if row["reason"] == _UNLISTED}
     deliveries = _deliveries(record["transfers"])
@@ -2120,6 +2175,32 @@ def _keys(record: Json, *names: str) -> set[Key]:
     return {_key(row) for name in names for row in record[name]}
 
 
+def _same_contract(one: Key, other: Key) -> bool:
+    """Return whether two IDs can name one contract, whose heading has several spellings.
+
+    A heading path may leave out levels. Two paths can mean one section if they end in the
+    same heading and agree on every level that both name.
+    """
+    (path, *headings), (other_path, *others) = (key[2].split(_SEPARATOR) for key in (one, other))
+    if (one[:2], path) != (other[:2], other_path) or not headings or not others:
+        return False
+    levels, other_levels = ({heading.split(" ")[0]: heading for heading in found}
+                            for found in (headings, others))
+    return headings[-1] == others[-1] and all(
+        levels[level] == other_levels[level] for level in levels.keys() & other_levels.keys())
+
+
+def _excludes_needed(arm: Json, other: Json) -> bool:
+    """Return whether an arm excludes what the other one requires, in any spelling."""
+    # What both arms exclude under one ID is no difference.
+    excluded = _keys(arm, "excluded") - _keys(other, "excluded")
+    needed = _keys(other, "expected", "conflicting")
+    contracts = [key for key in needed if key[2].startswith(CONTRACT_PREFIX)]
+    return bool(excluded & needed) or any(
+        _same_contract(key, contract) for key in excluded
+        if key[2].startswith(CONTRACT_PREFIX) for contract in contracts)
+
+
 def _arm_view(arm: Json, baseline: Json | None) -> Json:
     """Return the missing, extra, disputed and stale keys of one arm.
 
@@ -2164,7 +2245,7 @@ def compare_arms(record: Json) -> Json:
             denied.append(reason("obligation_missing", name))
         if arms[name]["decision"] != "complete":
             denied.append(reason("arm_incomplete", name))
-        if _keys(arms[name], "excluded") & _keys(arms[other], "expected", "conflicting"):
+        if _excludes_needed(arms[name], arms[other]):
             denied.append(reason("exclusion_differs", name))
     return {
         "schema_version": SCHEMA_VERSION, "kind": "coverage_comparison_result",
