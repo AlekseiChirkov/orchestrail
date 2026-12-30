@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+import contextlib
 import copy
 import functools
 import hashlib
 import importlib.util
+import io
 import itertools
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 from types import ModuleType
 from typing import Any
 import unittest
@@ -4710,6 +4716,25 @@ class LoadRestrictionTests(ChangeCase):
                                  sorted(self.LATER, key=("implementer", "keeper", "reviewer").index)
                                  if state == "false" else [])
 
+    def test_joined_conditions_of_three_loads_have_a_fixed_order(self) -> None:
+        class Placed(str):
+            """A text whose hash gives its place in a set."""
+
+            def __hash__(self) -> int:
+                return self.place
+
+        texts = ("task.tests == absent", "task.tests == other", "task.tests == required")
+        for places in itertools.permutations(range(3)):
+            with self.subTest(places):
+                conditions = list(map(Placed, texts))
+                for condition, place in zip(conditions, places):
+                    condition.place = place
+
+                shown = self.results(self.check(*conditions[:2], own=conditions[2]))
+
+                self.assertEqual({shown[role][1] for role in ("reviewer", "keeper")},
+                                 {" or ".join(f"({text})" for text in texts)})
+
     def test_role_with_the_load_keeps_its_own_condition(self) -> None:
         result = self.check(None, None, own=CONDITION, tests=known("absent"))
 
@@ -5206,6 +5231,900 @@ class RepeatedArmTests(OutcomeCase):
 
         self.assertEqual((result["equivalence"], result["reasons"]),
                          ("unknown", [{"reason": "arm_repeated", "arm": None}]))
+
+
+def with_front_matter(text: bytes, load: str = "on-demand", loads: str = "") -> bytes:
+    return f"---\ndescription: Apply one policy\nload: {load}\n{loads}---\n".encode() + text
+
+
+def load_block(mandatory: Iterable[str] = (), conditional: Iterable[tuple[str, str]] = ()) -> str:
+    """Build a load declaration from paths and from pairs of a condition and a path."""
+    entries = "".join(f"    - path: {path}\n" for path in mandatory)
+    lines = "loads:\n  schema_version: 1\n  mandatory:" + (f"\n{entries}" if entries else " []\n")
+    for number, (condition, path) in enumerate(conditional):
+        lines += "  conditional:\n" if number == 0 else ""
+        lines += (f"    - condition_id: condition_{number}\n"
+                  f"      condition: {json.dumps(condition)}\n"
+                  f"      path: {path}\n      on_unknown: load\n")
+    return lines
+
+
+def workflow_file(mandatory: Iterable[str] = (),
+                  conditional: Iterable[tuple[str, str]] = ()) -> bytes:
+    return (f"---\ndescription: Run one phase\n{load_block(mandatory, conditional)}---\n"
+            f"{engine.CITATION}\n").encode()
+
+
+REGISTRY = b"""# Loads
+
+## Condition features
+
+Condition feature task.flow: `full` | `quick`
+Condition feature task.tests: `required` | `absent`
+Condition feature leaf.type: `leaf` | `composite`
+Condition feature leaf.atomic-tests: `red` | `green`
+Condition feature leaf.atomic-execution: `complete` | `absent`
+Condition feature invocation.mode: `standalone` | `child`
+Condition feature run.orchestrator: `none` | `spec-run`
+Condition feature flag.characterize: `yes` | `no`
+"""
+LOADING = "root:rules/contract-loads.md"
+ALWAYS_ON = "root:harness/claude/always-on.md"
+QUALITY = "root:principles/quality.md"
+LIVE_FILES = {
+    **{path: with_front_matter(content) if path.startswith("root:rules/") else content
+       for path, content in READING_FILES.items()},
+    LOADING: with_front_matter(REGISTRY, "always"),
+    ALWAYS_ON: b"Load the loading rule at session start.\n",
+    "root:harness/claude/capabilities.md": b"hooks: no\n",
+    QUALITY: b"# Quality\n\nCheck the result.\n",
+    **{f"root:workflows/{name}.md": workflow_file(["rules/testing.md"])
+       for name in ("planning", "tests", "review", "memory")},
+    "root:workflows/implementation.md": workflow_file(["rules/testing.md"],
+                                                      [(CONDITION, "rules/style.md")]),
+}
+
+
+def declared_loads(workflow: str) -> list[tuple[str, str | None]]:
+    """Return what the live files declare for a workflow, written down independently."""
+    return [(LOADING, None), (ALWAYS_ON, None), (f"root:workflows/{workflow}.md", None),
+            (TESTING, None), *([(STYLE, CONDITION)] if workflow == "implementation" else [])]
+
+
+def repinned(value: Any, files: Mapping[str, bytes]) -> Any:
+    """Return a copy in which every reference with a digest names the bytes of these files."""
+    if isinstance(value, list):
+        return [repinned(item, files) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if value.keys() == {"path", "heading", "digest"}:
+        section = MemoryReader(files).section(value["path"], value["heading"])
+        return {**value, "digest": section["digest"] or value["digest"]}
+    return {name: repinned(item, files) for name, item in value.items()}
+
+
+def live_input(record: Json, files: Mapping[str, bytes] = LIVE_FILES) -> Json:
+    """Return an input whose scopes authorize, pin and have read every load of their workflow."""
+    record = copy.deepcopy(record)
+    for owner in record["scopes"]:
+        paths = [path for path, _ in declared_loads(owner["workflow"])]
+        owner["authorized_paths"] = sorted({*owner["authorized_paths"], *paths})
+        sources = [{**reference(path), "digest": "0" * 64} for path in paths]
+        owner["pin"]["sources"] = sources
+        read = {item["source"]["path"] for item in record["receipts"]
+                if item["role"] == owner["role"] and item["source"]["heading"] is None}
+        record["receipts"] += [
+            {**receipt(IMPLEMENTED), "receipt_id": f"load-{owner['role']}-{number}",
+             "role": owner["role"], "phase": owner["phase"], "attempt_id": owner["attempt_id"],
+             "source": source} for number, source in enumerate(sources)
+            if source["path"] not in read]
+    return repinned(record, files)
+
+
+class LiveCase(OutcomeCase):
+    """A case with real files below a root, a work and a task directory."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        if not hasattr(engine, "LiveReader"):
+            self.fail("the instruction meter has no live reader and no coverage operation")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        for name in ("root", "work", "task"):
+            (self.directory / name).mkdir()
+        for path, content in LIVE_FILES.items():
+            self.write(path, content)
+
+    def file(self, path: str) -> Path:
+        return self.directory.joinpath(*path.split(":", 1))
+
+    def write(self, path: str, content: bytes) -> None:
+        self.file(path).parent.mkdir(parents=True, exist_ok=True)
+        self.file(path).write_bytes(content)
+
+    def reader(self) -> Any:
+        return engine.LiveReader(*(self.directory / name for name in ("root", "work", "task")))
+
+    def snapshot(self) -> dict[str, str]:
+        return {str(path): os.readlink(path) if path.is_symlink() else sha256(path.read_bytes())
+                for path in sorted(self.directory.rglob("*"))
+                if path.is_symlink() or path.is_file()}
+
+    def command(self, *arguments: str, meter: Any = None) -> tuple[int, str, str]:
+        """Run one operation in this process and return its exit code and both streams."""
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            try:
+                code = (meter or engine).main(list(arguments))
+            except SystemExit as stop:
+                code = stop.code
+        return code, output.getvalue(), errors.getvalue()
+
+    def cover(self, record: Any, phase: str = "after", *, omit: Iterable[str] = (),
+              meter: Any = None) -> tuple[int, str, str]:
+        """Run the coverage operation on a record, or on the exact bytes of an input file."""
+        path = self.directory / "input.json"
+        path.write_bytes(record if isinstance(record, bytes) else json.dumps(record).encode())
+        bases = [text for name in ("root", "work", "task") if name not in omit
+                 for text in (f"--{name}", str(self.directory / name))]
+        return self.command("coverage", "--input", str(path), "--phase", phase, *bases, meter=meter)
+
+    def result(self, record: Json, phase: str = "after", *, code: int) -> Json:
+        """Return the printed record and require that no file changed."""
+        before = self.snapshot()
+        returned, output, errors = self.cover(record, phase)
+        after = self.snapshot()
+        after.pop(str(self.directory / "input.json"))
+        before.pop(str(self.directory / "input.json"), None)
+        self.assertEqual(before, after)
+        self.assertEqual(returned, code, msg=output + errors)
+        printed = json.loads(output)
+        if printed["kind"] == "coverage":
+            coverage.validate_coverage(printed)
+        return printed
+
+    def assert_invalid(self, outcome: tuple[int, str, str], message: str = "") -> None:
+        code, output, errors = outcome
+        self.assertEqual((code, output), (2, ""), msg=errors)
+        self.assertIn("invalid-input: ", errors)
+        self.assertIn(message, errors)
+
+
+class LiveReaderTests(LiveCase):
+    NOTES = "work:notes.md"
+    CONTENT = ("# Notes\r\n\r\n## Résumé\r\n\r\nKeep it.\r\n"
+               "```\r\n## Fenced\r\n```\r\n"
+               "## Limits\r\n### Scope\r\nOne.\r\n"
+               "## Review\r\n### Scope\r\nTwo.").encode()
+
+    def test_reader_fulfills_the_protocol(self) -> None:
+        self.assertIsInstance(self.reader(), coverage.SourceReader)
+
+    def test_section_has_the_exact_bytes_of_the_file(self) -> None:
+        self.write(self.NOTES, self.CONTENT)
+        reader = self.reader()
+        for heading, text in {
+                "## Résumé": "## Résumé\r\n\r\nKeep it.\r\n```\r\n## Fenced\r\n```\r\n",
+                "## Limits → ### Scope": "### Scope\r\nOne.\r\n",
+                "## Review → ### Scope": "### Scope\r\nTwo.", "# Notes": self.CONTENT.decode(),
+                None: self.CONTENT.decode()}.items():
+            with self.subTest(heading):
+                section = reader.section(self.NOTES, heading)
+                start = self.CONTENT.index(text.encode())
+
+                self.assertEqual(section, {"status": "found", "digest": sha256(text.encode()),
+                                           "start": start, "end": start + len(text.encode())})
+                self.assertEqual(reader.range_digest(self.NOTES, start, section["end"]),
+                                 section["digest"])
+
+    def test_heading_that_is_no_single_section_has_no_bytes(self) -> None:
+        self.write(self.NOTES, self.CONTENT)
+        for heading, status in (("### Scope", "repeated"), ("## Fenced", "missing"),
+                                ("## Absent", "missing"), ("## Limits → ## Review", "missing")):
+            with self.subTest(heading):
+                self.assertEqual(self.reader().section(self.NOTES, heading),
+                                 MemoryReader.answer(status))
+
+    def test_whole_files_of_every_base_are_served(self) -> None:
+        self.write("work:empty.txt", b"")
+        reader = self.reader()
+        for path in (PARSER, WAIVER, TESTING, "work:empty.txt"):
+            with self.subTest(path):
+                content = self.file(path).read_bytes()
+
+                self.assertEqual(reader.section(path, None),
+                                 MemoryReader.answer("found", content, 0))
+
+    def test_range_outside_the_file_has_no_digest(self) -> None:
+        reader, size = self.reader(), len(LIVE_FILES[PARSER])
+
+        self.assertEqual(reader.range_digest(PARSER, 0, size), sha256(LIVE_FILES[PARSER]))
+        self.assertEqual(reader.range_digest(PARSER, size, size), sha256(b""))
+        for path, start, end in ((PARSER, 0, size + 1), (PARSER, -1, 2), (PARSER, 3, 2),
+                                 ("work:absent.py", 0, 0)):
+            with self.subTest(path=path, start=start, end=end):
+                self.assertIsNone(reader.range_digest(path, start, end))
+
+    def test_link_is_followed_only_inside_its_base(self) -> None:
+        (self.directory / "outside").mkdir()
+        (self.directory / "outside/secret.md").write_bytes(b"# Secret\n")
+        for name, target in (("file.md", "../outside/secret.md"), ("folder", "../outside"),
+                             ("other.md", "../task/waiver.md"), ("loop.md", "loop.md"),
+                             ("inside.md", "docs/page.md")):
+            (self.directory / "work" / name).symlink_to(target)
+        reader = self.reader()
+
+        for path in ("work:file.md", "work:folder/secret.md", "work:other.md", "work:loop.md"):
+            with self.subTest(path):
+                self.assertEqual(reader.section(path, None), MemoryReader.answer("unavailable"))
+                self.assertIsNone(reader.range_digest(path, 0, 1))
+        self.assertEqual(reader.section("work:inside.md", None),
+                         MemoryReader.answer("found", LIVE_FILES[PAGE], 0))
+
+    def test_source_without_readable_text_has_its_own_status(self) -> None:
+        self.write("work:binary.md", b"\xff\xfe")
+        self.write("work:logs/runs/today.jsonl", b"{}\n")
+        os.mkfifo(self.directory / "work/pipe.md")
+        reader = self.reader()
+        for path, status in (("work:absent.md", "missing"), ("work:absent/file.md", "missing"),
+                             ("work:docs", "unavailable"), ("work:binary.md", "unavailable"),
+                             ("work:pipe.md", "unavailable"),
+                             ("work:logs/runs/today.jsonl", "unavailable")):
+            with self.subTest(path):
+                self.assertEqual(reader.section(path, None), MemoryReader.answer(status))
+
+    def test_file_is_read_once(self) -> None:
+        reader = self.reader()
+        first = reader.section(PAGE, None)
+
+        self.write(PAGE, b"# Page\n\nOther text.\n")
+
+        self.assertEqual(reader.section(PAGE, None), first)
+        self.assertEqual(reader.range_digest(PAGE, 0, first["end"]), first["digest"])
+        self.assertEqual(reader.section(PAGE, "# Page")["digest"], first["digest"])
+
+
+    def test_instruction_that_changed_after_its_loads_were_read_is_unavailable(self) -> None:
+        reader = self.reader()
+
+        self.write(TESTING, LIVE_FILES[TESTING] + b"\nNew.\n")
+
+        self.assertEqual(reader.section(TESTING, None), MemoryReader.answer("unavailable"))
+        self.assertEqual(reader.section(STYLE, None)["status"], "found")
+
+
+class LiveLoadTests(LiveCase):
+    def rows(self, workflow: str = "implementation", **features: str) -> dict[str, tuple[Any, ...]]:
+        found = self.reader().loads(workflow, "claude",
+                                    {name.replace("_", "."): value
+                                     for name, value in features.items()})
+        self.assertEqual([row["path"] for row in found], sorted({row["path"] for row in found}))
+        return {row["path"]: (row["condition"], row["result"]) for row in found}
+
+    def test_loads_hold_the_workflow_its_harness_and_every_declared_source(self) -> None:
+        for features, result in (({}, None), ({"task_tests": "required"}, True),
+                                 ({"task_tests": "absent"}, False)):
+            with self.subTest(result):
+                self.assertEqual(self.rows(**features), {
+                    path: (condition, True if condition is None else result)
+                    for path, condition in declared_loads("implementation")})
+
+    def test_loads_are_the_files_of_the_measurement(self) -> None:
+        code, output, _ = self.command("measure", "--root", str(self.directory / "root"),
+                                       "--workflow", "implementation", "--format", "json")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(set(self.rows()), {"root:" + row["path"] for row in
+                                            json.loads(output)["results"][0]["files"]})
+
+    def test_conditions_of_every_way_to_a_source_are_merged(self) -> None:
+        full, leaf = "task.flow == full", "leaf.type == leaf"
+        self.write(STYLE, with_front_matter(
+            READING_FILES[STYLE], loads=load_block((), [(full, "principles/quality.md")])))
+        ways = {
+            "chain": ([(CONDITION, "rules/style.md")], f"{full} and {CONDITION}"),
+            "two ways": ([(CONDITION, "rules/style.md"), (leaf, "principles/quality.md")],
+                         f"({leaf}) or ({full} and {CONDITION})"),
+            "wider way": ([(CONDITION, "rules/style.md"), (full, "principles/quality.md")], full)}
+        for name, (conditional, condition) in ways.items():
+            with self.subTest(name):
+                self.write("root:workflows/implementation.md", workflow_file((), conditional))
+
+                self.assertEqual(self.rows()[QUALITY], (condition, None))
+        for features, result in ((("full", "absent", "composite"), False),
+                                 (("full", "required", "composite"), True),
+                                 (("quick", "absent", "leaf"), True)):
+            with self.subTest(features):
+                self.write("root:workflows/implementation.md",
+                           workflow_file((), ways["two ways"][0]))
+
+                self.assertEqual(self.rows(**dict(zip(("task_flow", "task_tests", "leaf_type"),
+                                                      features)))[QUALITY][1], result)
+
+    def test_merged_conditions_have_a_fixed_order(self) -> None:
+        conditions = ["task.flow == full", CONDITION, "leaf.type == leaf",
+                      "flag.characterize == yes", "invocation.mode == child", "run.orchestrator == none"]
+        self.write("root:workflows/review.md", workflow_file(
+            (), [(condition, "principles/quality.md") for condition in conditions]))
+
+        self.assertEqual(self.rows("review")[QUALITY][0],
+                         " or ".join(f"({condition})" for condition in sorted(conditions)))
+
+    def test_source_that_is_also_loaded_without_a_condition_has_none(self) -> None:
+        self.write("root:workflows/implementation.md", workflow_file(
+            ["rules/testing.md"], [(CONDITION, "rules/style.md")]))
+        self.write(TESTING, with_front_matter(READING_FILES[TESTING],
+                                              loads=load_block(["rules/style.md"])))
+
+        self.assertEqual(self.rows(task_tests="absent")[STYLE], (None, True))
+
+    def test_unusable_declaration_or_name_is_refused(self) -> None:
+        reader = self.reader()
+        for name, arguments in {
+                "workflow": ("absent", "claude", {}), "path": ("../rules/style", "claude", {}),
+                "harness": ("review", "other", {}),
+                "feature": ("review", "claude", {"task.other": "full"}),
+                "value": ("review", "claude", {"task.tests": "requird"})}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                reader.loads(*arguments)
+        for name, path, content in (
+                ("workflow", "root:workflows/review.md", b"# Review\n"),
+                ("rule", TESTING, with_front_matter(b"# Testing\n", loads="loads: none\n")),
+                ("condition", "root:workflows/review.md",
+                 workflow_file((), [("task.other == full", "rules/style.md")]))):
+            with self.subTest(name):
+                self.write(path, content)
+                with self.assertRaises(ValueError):
+                    self.reader().loads("review", "claude", {})
+                self.write(path, LIVE_FILES[path])
+
+    def test_load_without_its_file_stays_in_the_rows(self) -> None:
+        self.file(TESTING).unlink()
+
+        self.assertEqual(self.rows("review")[TESTING], (None, True))
+
+
+class CoverageCommandTests(LiveCase):
+    def test_load_with_an_omitted_feature_is_included_with_an_unknown_condition(self) -> None:
+        record = live_input(complete_input())
+
+        result = self.result(record, "before", code=0)
+
+        row = self.row(result, f"load:{STYLE}")
+        self.assertEqual((row["condition"], row["condition_result"]), (CONDITION, "unknown"))
+        record["receipts"] = [item for item in record["receipts"]
+                              if item["source"]["path"] != STYLE or item["role"] != "implementer"]
+        result = self.result(record, "before", code=1)
+        self.assertEqual([(row["role"], row["obligation_id"]) for row in result["missing"]],
+                         [("implementer", f"load:{STYLE}")])
+
+    def test_renamed_owner_heading_is_a_gap_until_it_is_restored(self) -> None:
+        record = live_input(proven_input())
+        first = self.cover(record)
+        self.write(TESTING, LIVE_FILES[TESTING].replace(b"## Evidence", b"## Proof"))
+
+        changed = self.result(record, code=1)
+        self.write(TESTING, LIVE_FILES[TESTING])
+
+        self.assertEqual({tuple(row["reasons"])[0] for row in changed["missing"]
+                          if row["obligation_id"] == "keep-evidence"}, {"source_missing"})
+        self.assertEqual(first[0], 0, msg=first[1] + first[2])
+        self.assertEqual(self.cover(record), first)
+
+    def test_obligation_of_the_review_list_alone_is_open_until_it_is_proven(self) -> None:
+        verdict = receipt(VERDICT)["receipt_id"]
+        proven = live_input(proven_input(author=author(*CHAIN)))
+        record = {**proven,
+                  "receipts": [item for item in proven["receipts"]
+                               if item["receipt_id"] != verdict],
+                  "evidence": [item for item in proven["evidence"]
+                               if item["obligation_id"] != "give-verdict"]}
+
+        result = self.result(record, code=1)
+
+        self.assertEqual([key(row) for row in result["missing"]], [key(VERDICT)])
+        self.assertEqual(result["for_review"], [key(VERDICT)])
+        self.assertEqual(self.result(proven, code=0)["missing"], [])
+
+    def test_changed_pinned_source_blocks_and_is_not_eligible(self) -> None:
+        record = live_input(complete_input())
+        self.result(record, "before", code=0)
+        self.write(STYLE, LIVE_FILES[STYLE] + b"\nNever shorten a name.\n")
+
+        result = self.result(record, "before", code=1)
+
+        scopes = {row["role"]: row for row in result["scopes"]}
+        self.assertEqual([(row["reason"], row["source"]) for row in
+                          scopes["implementer"]["differences"]],
+                         [("source_changed", reference(STYLE))])
+        eligible = {item["path"] for item in scopes["implementer"]["eligible_sources"]}
+        self.assertEqual(eligible, {path for path, _ in declared_loads("implementation")} - {STYLE})
+
+    def arm(self, name: str, *, code: int, **changes: Any) -> Json:
+        return self.result(live_input(proven_input(record_id=name, **changes)), code=code)
+
+    def comparison(self, arms: Mapping[str, Json], **changes: Any) -> Json:
+        return {"schema_version": 1, "kind": "coverage_comparison", "baseline": review(*WORK),
+                "arms": dict(arms), "treatment_differences": [],
+                "resources": {"control": {}, "candidate": {}}, **changes}
+
+    def test_two_arms_without_the_required_verdict_are_denied(self) -> None:
+        arms = {name: self.arm(name, code=1, author=author(*CHAIN),
+                               evidence=list(map(evidence, (TESTED, IMPLEMENTED))))
+                for name in ("control", "candidate")}
+
+        result = self.result(self.comparison(arms), code=1)
+
+        self.assertEqual(result["equivalence"], "denied")
+        for name in arms:
+            self.assertEqual(result["arms"][name]["missing"], [key(VERDICT)])
+
+    def test_exit_code_of_a_comparison_follows_its_equivalence(self) -> None:
+        record = self.comparison({name: self.arm(name, code=0)
+                                  for name in ("control", "candidate")})
+
+        equal = self.result(record, code=0)
+
+        self.assertEqual(equal, coverage.compare_arms(record))
+        self.assertEqual(equal["equivalence"], "equal")
+        unknown_result = self.result({**record, "baseline": None}, code=1)
+        self.assertEqual(unknown_result["equivalence"], "unknown")
+        self.assert_invalid(self.cover(record, "before"))
+
+    def records(self) -> dict[str, Json]:
+        """Return a plain input and one with changes on both routes and a changed interface."""
+        changes = [change(interfaces=["report-format"], publication_required=known(True)),
+                   change("change-2", "documentation", promises_behavior=known(True))]
+        items = [item for of in changes for item in surface_items(of)]
+        items.append(surface_item("publication", changes[0]))
+        items.append(surface_item("implementation", changes[1]))
+        return {"plain": live_input(proven_input()),
+                "changes": live_input(change_input(*items, changes=changes, interfaces=[
+                    interface("keep-evidence", f"load:{STYLE}")], files=LIVE_FILES)),
+                "open changes": live_input(change_input(
+                    *items[1:], changes=changes, interfaces=[interface("no-new-column")],
+                    files=LIVE_FILES))}
+
+    def test_printed_record_equals_the_direct_call(self) -> None:
+        loads = {name: declared_loads(name)
+                 for name in ("planning", "tests", "implementation", "review", "memory")}
+        for name, record in self.records().items():
+            for phase, check in (("before", coverage.check_before),
+                                 ("after", coverage.check_after)):
+                with self.subTest(name, phase=phase):
+                    expected = check(record, MemoryReader(LIVE_FILES, loads=loads),
+                                     engine.evaluate_condition)
+
+                    printed = self.result(record, phase, code=int(name == "open changes"))
+
+                    self.assertEqual(printed, expected)
+                    self.assertEqual(printed, check(record, self.reader(),
+                                                    engine.evaluate_condition))
+
+    def test_routes_and_interfaces_of_the_printed_record_show_the_changes(self) -> None:
+        records = self.records()
+
+        closed = self.result(records["changes"], code=0)
+        opened = self.result(records["open changes"], code=1)
+
+        self.assertEqual({row["route"]: row["decision"] for row in closed["routes"]},
+                         {"code": "complete", "documentation": "complete"})
+        self.assertEqual([(row["interface_id"], row["changes"]) for row in closed["interfaces"]],
+                         [("report-format", [{"change_id": "change-1", "route": "code"}])])
+        self.assertEqual({row["route"]: row["decision"] for row in opened["routes"]},
+                         {"code": "gaps", "documentation": "complete"})
+
+    def test_changed_file_is_read_only_within_the_authorized_paths(self) -> None:
+        record = self.records()["changes"]
+        for owner in record["scopes"]:
+            owner["authorized_paths"].remove(PARSER)
+
+        result = self.result(record, code=1)
+
+        self.assertEqual({row["reason"] for row in result["expected"] if row["surfaces"]
+                          and row["surfaces"][0]["route"] == "code"}, {"dependency_missing"})
+
+    def test_equal_calls_print_equal_bytes(self) -> None:
+        record = self.records()["changes"]
+        permuted = {**record, **{name: record[name][::-1] for name in ("receipts", "scopes")}}
+
+        first = self.cover(record)
+
+        self.assertEqual((first[0], first[1].count("\n")), (0, 1))
+        self.assertEqual(self.cover(record), first)
+        self.assertEqual(self.cover(permuted), first)
+
+    def changed_during_the_call(self, path: str, change_file: Callable[[], None],
+                                record: Json) -> tuple[int, str, str]:
+        """Run the command and change one file directly after it was read."""
+        read, waiting = engine.evidence_scope, [change_file]
+
+        def reading(*arguments: Any) -> bytes:
+            content = read(*arguments)
+            if content == LIVE_FILES[path] and waiting:
+                waiting.pop()()
+            return content
+
+        with mock.patch.object(engine, "evidence_scope", reading):
+            outcome = self.cover(record)
+        self.assertEqual(waiting, [])
+        return outcome
+
+    def test_file_that_changes_during_the_call_is_a_named_gap(self) -> None:
+        note = obligation(path=PAGE, heading="# Page")
+        listed = [note if key(item) == key(note) else item for item in WORK]
+        proven = proven_input(author=author(*listed), review=review(*listed))
+        for item in proven["scopes"]:
+            item["authorized_paths"].append(PAGE)
+        ids = {receipt(IMPLEMENTED)["receipt_id"], evidence(IMPLEMENTED)["evidence_id"]}
+        for item in (*proven["receipts"], *proven["evidence"]):
+            if {item.get("receipt_id"), item.get("evidence_id")} & ids:
+                source = item["inputs"][0] if "inputs" in item else item["source"]
+                source.update(reference(PAGE, "# Page"))
+        record = live_input(proven)
+        self.assertEqual(self.cover(record)[0], 0)
+        changes = {"other bytes": lambda: self.write(PAGE, b"# Page\n\nOther text.\n"),
+                   "removed": lambda: self.file(PAGE).unlink()}
+        for name, change_file in changes.items():
+            with self.subTest(name):
+                self.write(PAGE, LIVE_FILES[PAGE])
+
+                code, output, errors = self.changed_during_the_call(PAGE, change_file, record)
+
+                self.assertEqual(code, 1, msg=errors)
+                self.assertEqual([(row["obligation_id"], row["reasons"][0])
+                                  for row in json.loads(output)["missing"]],
+                                 [("keep-evidence", "source_unavailable")])
+
+    def test_instructions_that_change_during_the_call_never_give_complete(self) -> None:
+        record = live_input(proven_input())
+        for path in (TESTING, CONTRACTS):
+            with self.subTest(path):
+                code, output, errors = self.changed_during_the_call(
+                    TESTING, functools.partial(self.write, path, LIVE_FILES[path] + b"\nNew.\n"),
+                    record)
+                self.write(path, LIVE_FILES[path])
+
+                self.assertEqual((code, "source_unavailable" in output),
+                                 (1, True) if path == TESTING else (3, False), msg=errors)
+
+
+class SecondNameTests(LiveCase):
+    """One file has one name in an input, because the checks compare names."""
+
+    def record(self, path: str = PARSER, *, contract: str = CONTRACTS) -> Json:
+        """Build a check before the work on a change that names no interface."""
+        parties = [{**party, "contract": {**party["contract"], "path": contract}}
+                   for party in interface()["parties"]]
+        return {**live_input(change_input(changes=[change(path=path)],
+                                          interfaces=[interface(parties=parties)])),
+                "action": acting()}
+
+    def link(self, name: str, target: str) -> str:
+        self.file(name).symlink_to(self.file(target))
+        return name
+
+    def test_input_with_one_name_for_each_file_is_accepted(self) -> None:
+        self.result(self.record(), "before", code=0)
+
+        for path in (CONTRACTS, "root:rules"):
+            with self.subTest(path):
+                named = self.result(self.record(path), "before", code=1)
+
+                self.assertEqual([row["reason"] for row in named["gaps"]], ["interface_unnamed"])
+
+    def test_second_name_for_a_contract_file_or_its_directory_is_refused(self) -> None:
+        shutil.rmtree(self.directory / "work")
+        (self.directory / "work").symlink_to("root")
+        for path in ("work:rules/contracts.md", "work:rules"):
+            with self.subTest(path):
+                self.assert_invalid(self.cover(self.record(path), "before"), path)
+
+    def test_bases_inside_each_other_are_compared_as_files(self) -> None:
+        inner = self.directory / "root/rules"
+        for path, contract in (("work:contracts.md", CONTRACTS),
+                               ("root:rules", "work:contracts.md")):
+            with self.subTest(path):
+                record = self.record(path, contract=contract)
+                source = self.directory / "input.json"
+                source.write_text(json.dumps(record))
+
+                self.assert_invalid(self.command(
+                    "coverage", "--input", str(source), "--phase", "before", "--root",
+                    str(self.directory / "root"), "--work", str(inner),
+                    "--task", str(self.directory / "task")), "contracts.md")
+
+    def test_link_to_a_file_under_another_name_is_refused(self) -> None:
+        changed = self.link("work:contract.md", "root:rules/contracts.md")
+        self.assert_invalid(self.cover(self.record(changed), "before"), changed)
+
+        inside = self.link("root:rules/copy.md", CONTRACTS)
+        self.assert_invalid(self.cover(self.record(inside), "before"), inside)
+
+        os.link(self.file(CONTRACTS), self.file("work:hard.md"))
+        self.assert_invalid(self.cover(self.record("work:hard.md"), "before"), "work:hard.md")
+
+    def test_second_name_for_a_deleted_file_is_refused(self) -> None:
+        shutil.rmtree(self.directory / "work")
+        (self.directory / "work").symlink_to("root")
+        self.file(CONTRACTS).unlink()
+
+        self.assert_invalid(self.cover(self.record("work:rules/contracts.md"), "before"), CONTRACTS)
+
+    def test_second_name_in_any_part_of_the_input_is_refused(self) -> None:
+        shutil.rmtree(self.directory / "work")
+        (self.directory / "work").symlink_to("root")
+        alias = "work:rules/testing.md"
+        record = live_input(proven_input())
+        self.assertEqual(self.cover(record)[0], 0)
+        named = {**reference(alias), "digest": "0" * 64}
+        for name, part in {
+                "revocation": record["scopes"][0]["effective"]["revoked"],
+                "evidence": record["evidence"][0]["inputs"],
+                "pin": record["scopes"][0]["pin"]["sources"],
+                "dependency": record["author"]["obligations"][0]["depends_on"]}.items():
+            with self.subTest(name):
+                part.append(named if name in ("evidence", "pin") else reference(alias))
+
+                self.assert_invalid(self.cover(record), TESTING)
+                part.pop()
+        self.assert_invalid(self.cover(self.record("work:workflows/memory.md"), "before"),
+                            "memory.md")
+
+
+class CoverageInputFileTests(LiveCase):
+    LIMIT = 16 * 1024 * 1024
+
+    def valid(self) -> bytes:
+        return json.dumps(live_input(complete_input())).encode()
+
+    def test_malformed_input_is_refused_without_output(self) -> None:
+        valid = self.valid()
+        self.assertEqual(self.cover(valid, "before")[0], 0)
+        doubled = valid.replace(b'"revision": 1,', b'"revision": 1, "revision": 1,', 1)
+        self.assertNotEqual(doubled, valid)
+        measured = b'"measurements": {'
+        self.assertIn(measured, valid)
+        for name, content in {
+                "empty": b"", "no object": b"[]", "cut off": valid[:-1],
+                "no UTF-8": b"\xff" + valid,
+                "duplicate key": doubled,
+                "not a number": valid.replace(measured, measured + b'"token_count": NaN'),
+                "infinite": valid.replace(measured, measured + b'"token_count": 1e999'),
+                "deep list": b"[" * 200000,
+                "deep record": valid.replace(measured, measured + b'"reason": ' + b"[" * 100000
+                                             + b"]" * 100000),
+                "other version": valid.replace(b'"schema_version": 1', b'"schema_version": 2'),
+                "other kind": valid.replace(b'"coverage_input"', b'"coverage"')}.items():
+            with self.subTest(name):
+                self.assert_invalid(self.cover(content, "before"))
+
+    def test_input_at_the_size_limit_is_read_and_a_larger_one_is_refused(self) -> None:
+        full = self.valid().ljust(self.LIMIT)
+
+        self.assertEqual(self.cover(full, "before")[0], 0)
+        self.assert_invalid(self.cover(full + b" ", "before"), "larger")
+
+    def test_input_that_is_no_regular_file_is_refused(self) -> None:
+        os.mkfifo(self.directory / "pipe")
+        for path in (self.directory / "pipe", self.directory, Path("/dev/zero"),
+                     self.directory / "absent.json"):
+            with self.subTest(path.name):
+                self.assert_invalid(self.command(
+                    "coverage", "--input", str(path), "--phase", "before",
+                    "--root", str(self.directory / "root")))
+
+    def test_input_and_phase_are_required(self) -> None:
+        self.assertEqual(self.cover(self.valid(), "before")[0], 0)
+        source = str(self.directory / "input.json")
+        for arguments in (("--input", source), ("--phase", "after"),
+                          ("--input", source, "--phase", "later")):
+            with self.subTest(arguments):
+                self.assertEqual(self.command("coverage", *arguments)[:2], (2, ""))
+
+    def test_path_without_its_base_is_refused(self) -> None:
+        record = live_input(change_input(changes=[change()]))
+        self.assertEqual(self.cover(record, "before")[0], 1)
+
+        self.assert_invalid(self.cover(record, "before", omit=["work"]), "--work")
+        self.assert_invalid(self.cover(record, "before", omit=["task"]), "--task")
+        shutil.rmtree(self.directory / "work")
+        self.assert_invalid(self.cover(record, "before"), "work")
+
+    def test_unusable_instruction_root_is_refused(self) -> None:
+        record = live_input(complete_input())
+        self.assertEqual(self.cover(record, "before")[0], 0)
+        self.write("root:workflows/planning.md", b"# Planning\n")
+
+        self.assert_invalid(self.cover(record, "before"), "workflows/planning.md")
+        self.assert_invalid(self.cover({**record, "features": {"task.tests": known("requird")}},
+                                       "before"), "requird")
+        shutil.rmtree(self.directory / "root/workflows")
+        self.assert_invalid(self.cover(record, "before"))
+
+    def test_malformed_condition_of_an_obligation_is_refused(self) -> None:
+        listed = author(*CHAIN[:-1], obligation(condition="tests are required"))
+
+        self.assert_invalid(self.cover(live_input(complete_input(author=listed)), "before"))
+
+
+class CopiedMeterTests(LiveCase):
+    """The meter beside another transform, or beside none."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    def copied(self, transform: bytes | None) -> Any:
+        scripts = self.directory / "scripts"
+        scripts.mkdir()
+        shutil.copy(ENGINE, scripts)
+        if transform is not None:
+            (scripts / MODULE.name).write_bytes(transform)
+        return load_module(scripts / ENGINE.name)
+
+    def assert_unavailable(self, meter: Any, record: Json) -> None:
+        code, output, errors = self.cover(record, meter=meter)
+        self.assertEqual((code, output), (3, ""), msg=errors)
+        self.assertNotEqual(errors, "")
+
+    def test_result_that_the_module_refuses_is_never_printed(self) -> None:
+        refusing = MODULE.read_bytes() + (b"\n\ndef validate_coverage(record):\n"
+                                          b"    raise ValueError('refused')\n")
+
+        self.assert_unavailable(self.copied(refusing), live_input(proven_input()))
+
+    def test_meter_without_a_usable_transform_makes_no_decision(self) -> None:
+        for name, transform in (("absent", None), ("broken", b"def ("),
+                                ("incomplete", b"def validate_input(record):\n    pass\n")):
+            with self.subTest(name):
+                self.assert_unavailable(self.copied(transform), live_input(proven_input()))
+                shutil.rmtree(self.directory / "scripts")
+
+    def test_launcher_decides_without_writing_a_file(self) -> None:
+        self.copied(MODULE.read_bytes())
+        shutil.copy(ENGINE.with_suffix(".sh"), self.directory / "scripts")
+        (self.directory / "input.json").write_text(json.dumps(live_input(proven_input())))
+        before = self.snapshot()
+
+        done = subprocess.run(
+            ["bash", "scripts/measure-context.sh", "coverage", "--phase", "after", "--input",
+             "input.json", "--root", "root", "--work", "work", "--task", "task"],
+            cwd=self.directory, capture_output=True, text=True, timeout=60, check=False)
+
+        self.assertEqual((done.returncode, json.loads(done.stdout or "{}").get("decision")),
+                         (0, "complete"), msg=done.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+
+class PinnedOperationTests(unittest.TestCase):
+    """The operations that existed before keep their standard output and exit codes."""
+
+    MAP_ROW = {"id": "OBL-001", "kind": "prohibition", "statement": "Keep the evidence of a run.",
+               "source": {"path": "rules/testing.md", "section": "## Evidence"},
+               "disposition": "rewritten",
+               "destination": {"path": "rules/testing.md", "section": "## Evidence"},
+               "consumers": ["review"], "load_condition": "mandatory", "verification": "review",
+               "reason": None, "narrowing": None}
+    # Exit code and SHA-256 of the output, in which the digests that depend on the meter are named.
+    EXPECTED: dict[str, tuple[int, str]] = {
+        "check": (1, "32e5f55911f6cad77f0fa0011fce9737980dbd9c3e481e1f7bbb84e145236c5f"),
+        "check json": (1, "a4aea4ece769b54fb2f8e0e2e8b04adf0b9409eac0e1931b9dd6214903effa15"),
+        "measure": (0, "0751987958ccf8d128825acdf75a942591e4ac5c8e9f4506b59891c1b260923a"),
+        "measure json": (0, "964ff74420e697bab2a1b7801d107ff3262b8b802b5fe8c7ddd5109ec785f4fc"),
+        "measure unknown value": (2, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "compare": (1, "7db033899e50bc7ca9b4e77458675efcb34f32aa4430e637499d4055ba3d7ff8"),
+        "compare json": (1, "f8feb0e7ea0c43b0c952e36d5e28e7bec20d73d8133b947651c9f577578d265a"),
+        "obligations": (0, "2acf9b62db2a499591b4c977afb0f070ee502c61588d2ddf58e121299b39cbfe"),
+        "obligations open": (1, "1ffc8358ee1350d59b21dc30c5d5ca765fe1169815f3d5b5ba73c0a5fd9c4476"),
+        "evidence make": (0, "460121d469e758105a601569f669d615a714e9b2eb4c96543ca0b998cc8e16a3"),
+        "evidence make section": (0, "2758039de668e39221452745c3807416c7aa495cd8cfcd1d3c54ee09481eadac"),
+        "evidence make root": (2, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "evidence verify": (0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        "evidence verify changed": (1, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    }
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        for root in ("before", "after"):
+            for path, content in LIVE_FILES.items():
+                base, relative = path.split(":", 1)
+                if base == "root" and root == "after" and relative == "rules/testing.md":
+                    content = content.replace(b"Keep every", b"Always keep every")
+                target = self.directory / (root if base == "root" else base) / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+        for name, rows in (("map", [self.MAP_ROW]), ("empty", [])):
+            (self.directory / f"{name}.json").write_text(json.dumps(
+                {"schema_version": 1, "baseline_revision": "b" * 40, "rows": rows}))
+
+    def operations(self) -> dict[str, list[str]]:
+        roots = {name: str(self.directory / name) for name in ("before", "after", "work", "task")}
+        page = sha256(LIVE_FILES[PAGE])
+        measure = ["measure", "--root", roots["after"], "--workflow", "implementation"]
+        bases = ["--work", roots["work"], "--task", roots["task"]]
+        obligations = ["obligations", "--root", roots["after"], "--baseline", roots["before"],
+                       "--map"]
+        compare = ["compare", "--before", str(self.directory / "before.json"),
+                   "--after", str(self.directory / "after.json")]
+        return {
+            "check": ["check", "--root", roots["after"]],
+            "check json": ["check", "--root", roots["after"], "--format", "json"],
+            "measure": measure,
+            "measure json": [*measure, "--format", "json", "--feature", "task.tests=absent"],
+            "measure unknown value": [*measure, "--feature", "task.tests=other"],
+            "compare": compare, "compare json": [*compare, "--format", "json"],
+            "obligations": [*obligations, str(self.directory / "map.json")],
+            "obligations open": [*obligations, str(self.directory / "empty.json"),
+                                 "--format", "json"],
+            "evidence make": ["evidence", "make", "--path", "task:grant.md", *bases],
+            "evidence make section": ["evidence", "make", "--path", PAGE, "--section", "# Page",
+                                      *bases],
+            "evidence make root": ["evidence", "make", "--path", TESTING, *bases],
+            "evidence verify": ["evidence", "verify",
+                                f"EVIDENCE {PAGE} | file | sha256:{page} | format:text@1", *bases],
+            "evidence verify changed": [
+                "evidence", "verify",
+                f"EVIDENCE {PAGE} | file | sha256:{'0' * 64} | format:text@1", *bases]}
+
+    def named(self, output: str, meter: Path) -> str:
+        """Name the digests that depend on the meter after computing them here."""
+        raw = sha256(meter.read_bytes())
+        for root in ("before", "after"):
+            base = self.directory / root
+            files = {path.relative_to(base).as_posix(): sha256(path.read_bytes())
+                     for path in base.rglob("*.md")}
+            files[str(meter)] = raw
+            digest = sha256("".join(f"{path}\t{files[path]}\n" for path in sorted(files)).encode())
+            output = output.replace(digest, f"<inputs {root}>")
+        return output.replace(raw, "<meter>")
+
+    def assert_pinned(self, meter: Any) -> None:
+        for name in ("before", "after"):
+            (self.directory / f"{name}.json").write_text(LiveCase.command(
+                self, "measure", "--root", str(self.directory / name), "--workflow",
+                "implementation", "--format", "json", meter=meter)[1])
+        for name, arguments in self.operations().items():
+            with self.subTest(name):
+                code, output, _ = LiveCase.command(self, *arguments, meter=meter)
+                output = self.named(output, Path(meter.__file__))
+
+                self.assertEqual((code, sha256(output.encode())), self.EXPECTED[name], msg=output)
+
+    def test_operations_keep_their_output_and_exit_codes(self) -> None:
+        self.assert_pinned(engine)
+
+    def test_operations_of_a_meter_without_the_transform_keep_them_too(self) -> None:
+        copied = self.directory / "scripts" / ENGINE.name
+        copied.parent.mkdir()
+        shutil.copy(ENGINE, copied)
+        with mock.patch.dict(sys.modules):
+            self.assert_pinned(load_module(copied))
+
+
+class GuidanceTests(CoverageCase):
+    GUIDE = ROOT / "docs/OBLIGATION-COVERAGE.md"
+
+    def test_example_of_the_guide_is_a_valid_input(self) -> None:
+        self.assertTrue(self.GUIDE.is_file(), msg="the guide does not exist")
+        blocks = self.GUIDE.read_text(encoding="utf-8").split("```json\n")[1:]
+
+        records = [json.loads(block.split("```", 1)[0]) for block in blocks]
+
+        self.assertEqual([record["kind"] for record in records], ["coverage_input"])
+        coverage.validate_input(records[0])
+
+    def test_guide_is_linked_from_the_manuals(self) -> None:
+        for path, target in (("docs/README.md", "(OBLIGATION-COVERAGE.md)"),
+                             ("docs/USAGE.md", "(OBLIGATION-COVERAGE.md)"),
+                             ("scripts/README.md", "(../docs/OBLIGATION-COVERAGE.md)")):
+            with self.subTest(path):
+                self.assertIn(target, (ROOT / path).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
