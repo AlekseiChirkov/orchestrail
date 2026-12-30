@@ -1,0 +1,25 @@
+.ai/tasks/todo/058-workflow-economics-pilot/T-04-trial-planning/description.md
+  s_63be9490b4856b::t_844eafccdc5bee 27
+.ai/tasks/todo/058-workflow-economics-pilot/knowledge-deltas.json
+  s_63be9490b4856b::t_5c6c0c7637fe39 25
+.ai/tasks/todo/058-workflow-economics-pilot/plan.md
+  s_63be9490b4856b::t_5cd38c91e8ade1 5-7
+.ai/tasks/todo/058-workflow-economics-pilot/state.md
+  s_63be9490b4856b::t_1365dde3cb6cd9 87,96,113-208,211-218,313,477-478,481-502,506,513-514,516-517,520-535,562-605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0835068accbb12ebbf56be915ffd5ac9ce545b9e",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
