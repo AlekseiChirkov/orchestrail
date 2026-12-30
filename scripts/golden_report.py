@@ -10,7 +10,7 @@ import re
 import shutil
 import stat
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -18,7 +18,7 @@ from decimal import Decimal
 from fractions import Fraction
 from math import ceil, floor, lcm
 from pathlib import Path
-from typing import BinaryIO, TypeAlias, cast
+from typing import Any, BinaryIO, TypeAlias, cast
 from uuid import uuid4
 
 import golden_runner as runner
@@ -1062,3 +1062,20 @@ def write_report(experiment: Path, *, reveal_holdout: bool = False, source: Path
     output = experiment.absolute() / "reports" / name
     return {"schema_version": 1, "experiment_id": report["experiment_id"],
             "report_json": str(output / "report.json"), "report_md": str(output / "report.md")}
+
+
+def absolute_savings_view(request: Any, verify: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:
+    """Return the checked `economics_report` of one series of absolute savings.
+
+    No other function needs `economics_view`, so it is loaded only here and below.
+    """
+    from economics_view import build_report
+
+    return validate_savings_view(build_report(request, verify))
+
+
+def validate_savings_view(report: Any) -> dict[str, Any]:
+    """Return a finished `economics_report` unchanged or raise `ValueError`."""
+    from economics_view import validate_report
+
+    return validate_report(report)
