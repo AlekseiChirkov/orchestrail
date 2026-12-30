@@ -164,7 +164,9 @@ def make_plan(stage: str = "confirmatory", blocks: list[Json] | None = None) -> 
                                   {"kind": "rollback", "value": "4"}]},
         "safeguards": [{"safeguard_id": f"safeguard-{number}", "outcome": f"harm-{number}",
                         "hard": number == 1, "claim": "absolute", "margin": "0.01",
-                        "confidence": "0.95", "unit": "matched_block", "follow_up_ms": 1000}
+                        "confidence": "0.95", "unit": "matched_block", "follow_up_ms": 1000,
+                        "multiplicity": "bonferroni", "look": "single",
+                        "interval_method": "exact_binomial", "minimum_units": 20}
                        for number in (1, 2)],
         "limits": {"budget": "100", "max_attempts": 3, "max_mean_delay_ms": known(500)},
         "follow_up": {"duration_ms": 1000},
@@ -224,6 +226,20 @@ def replaced(record: Any, path: tuple[Any, ...], value: Any) -> Any:
 def without(record: Any, path: tuple[Any, ...]) -> Any:
     result = copy.deepcopy(record)
     del container_of(result, path)[path[-1]]
+    return result
+
+
+def nested() -> list[Any]:
+    """Return a list that no recursive reader can walk."""
+    value: list[Any] = []
+    for _ in range(2000):
+        value = [value]
+    return value
+
+
+def with_nested(record: Any, path: tuple[Any, ...]) -> Any:
+    result = copy.deepcopy(record)
+    container_of(result, path)[path[-1]] = nested()
     return result
 
 
@@ -399,6 +415,45 @@ class PlanTest(ProtocolCase):
                                     "value": {"simple": "0.5", "complex": "0.4"}}, cases[3]]):
             with self.subTest(wrong):
                 self.assertRefused(replaced(plan, ("economics", "adverse"), wrong))
+
+    def test_safeguard_freezes_its_method_of_proof(self) -> None:
+        for field, wrong in (("multiplicity", "none"), ("look", "repeated"),
+                             ("interval_method", "resampling")):
+            with self.subTest(field):
+                self.assertRefused(replaced(make_plan(), ("safeguards", 0, field), wrong))
+
+    def test_safeguard_needs_a_positive_count_of_units(self) -> None:
+        for wrong in (0, -1, True, "20", None):
+            with self.subTest(wrong=wrong):
+                self.assertRefused(replaced(make_plan(), ("safeguards", 0, "minimum_units"),
+                                            wrong))
+        plan = replaced(make_plan(), ("safeguards", 0, "minimum_units"), 1)
+        self.assertNotEqual(protocol.plan_digest(plan), protocol.plan_digest(make_plan()))
+
+    def test_safeguard_without_a_part_of_its_proof_is_refused(self) -> None:
+        for field in ("multiplicity", "look", "interval_method", "minimum_units"):
+            with self.subTest(field):
+                self.assertRefused(without(make_plan(), ("safeguards", 0, field)))
+
+    def test_text_that_cannot_be_encoded_is_refused(self) -> None:
+        for path in (("contrast", "forecast"), ("contrast", "falsifier"),
+                     ("economics", "horizon")):
+            with self.subTest(path):
+                self.assertRefused(replaced(make_plan(), path, "Less \ud800"))
+
+    def test_seed_and_counts_that_cannot_be_written_are_refused(self) -> None:
+        for path in (("statistics", "seed"), ("statistics", "draws"), ("revision",),
+                     ("limits", "max_attempts"), ("safeguards", 0, "minimum_units"),
+                     ("limits", "max_mean_delay_ms", "value")):
+            with self.subTest(path):
+                self.assertRefused(replaced(make_plan(), path, 10 ** 5000))
+
+    def test_deeply_nested_value_of_a_plan_is_refused(self) -> None:
+        for name, plan in (("tasks", make_plan()), ("teams", make_plan(blocks=[team_block(1)]))):
+            for path, _ in paths(plan):
+                if path:
+                    with self.subTest(name, path=path):
+                        self.assertRefused(with_nested(plan, path))
 
     def test_margin_that_allows_every_harm_is_refused(self) -> None:
         for number in (0, 1):
@@ -613,6 +668,32 @@ class FactorTest(ProtocolCase):
                     arm["factors"][name] = "same"
 
                 self.assertRefused(plan, "factor_name_invalid")
+
+    def test_field_of_a_cell_is_no_name_of_a_setting(self) -> None:
+        fields = ("task_class", "cache", "source_family", "difficulty", "load_band")
+        for field, suffix, listed in itertools.product(fields, ("", ":reviewer", ":"),
+                                                       (True, False)):
+            name = field + suffix
+            with self.subTest(name, listed=listed):
+                plan = make_plan()
+                if listed:
+                    plan["contrast"]["treatment_factors"] = [name]
+                for arm in plan["arms"]:
+                    arm["factors"] = {name: "cold"}
+                    if not listed:
+                        arm["factors"][REVIEWER] = "effort-m"
+                arm_of(plan, "arm-c")["factors"][name if listed else REVIEWER] = "repeated"
+
+                self.assertRefused(plan, "factor_name_invalid")
+
+    def test_name_that_only_mentions_a_field_of_a_cell_is_valid(self) -> None:
+        for name in ("boundary:cache", "handoff:difficulty"):
+            with self.subTest(name):
+                plan = make_plan()
+                for arm in plan["arms"]:
+                    arm["factors"][name] = "same"
+
+                self.assertIs(protocol.validate_plan(plan), plan)
 
     def test_factor_that_an_arm_does_not_have_is_refused(self) -> None:
         for names in (["boundary:tools"], ["release_digest"], ["mandatory_inputs_digest"]):
@@ -835,6 +916,19 @@ class BlockTest(ProtocolCase):
                 block["units"][1]["tasks"][0][field] = value
 
                 self.assertRefused(make_plan(blocks=[block]))
+
+    def test_arms_of_a_team_block_cover_the_same_cells(self) -> None:
+        for unit in ("team", "project"):
+            with self.subTest(unit):
+                block = {**team_block(1), "unit": unit}
+                block["units"][1]["tasks"] = [make_task("task-other", "complex")]
+                self.assertRefused(make_plan(blocks=[block]))
+
+                for number, team in enumerate(block["units"]):
+                    team["tasks"] = [make_task(f"task-{number}-a"),
+                                     make_task(f"task-{number}-b", "complex")]
+                plan = make_plan(blocks=[block])
+                self.assertIs(protocol.validate_plan(plan), plan)
 
     def test_repeated_block_or_unit_is_refused(self) -> None:
         for field in ("block_id", "unit_id"):
@@ -1293,6 +1387,21 @@ class ExposureTest(ProtocolCase):
                          {row["assignment_id"] for row in repeat})
         self.assertEqual(result["gate"], failed("exposure_missing"))
 
+    def test_deeply_nested_value_of_an_observation_or_repeat_is_refused(self) -> None:
+        plan = make_plan()
+        rows = observed(plan)[:1]
+        repeat = protocol.plan_repeat(plan, repeat_request(plan), accept)["rows"]
+        for path, _ in paths(rows):
+            if path:
+                with self.subTest("observation", path=path), self.assertRaises(ValueError):
+                    protocol.classify_exposure(plan, with_nested(rows, path))
+        for path, _ in paths(repeat):
+            if path:
+                with self.subTest("repeat", path=path), self.assertRaises(ValueError):
+                    protocol.classify_exposure(plan, [], with_nested(repeat, path))
+        with self.assertRaises(ValueError):
+            protocol.classify_exposure(plan, [], [{"block_id": "block-1", "x": nested()}])
+
     def test_incomplete_or_changed_repeat_is_refused(self) -> None:
         plan = make_plan()
         repeat = protocol.plan_repeat(plan, repeat_request(plan), accept)["rows"]
@@ -1409,6 +1518,31 @@ class AdmissionTest(ProtocolCase):
         doubtful = [*self.BOTH, trial(REVIEWER, component="doubtful")]
         self.assertIn("contributor_doubtful",
                       self.gates(make_plan(), doubtful, refuse)["admission"]["reasons"])
+
+    def test_one_verified_trial_is_enough_beside_unverified_ones(self) -> None:
+        history = [trial(REVIEWER, series_id=f"series-old-{number}",
+                         report_digest=sha(f"{number}")) for number in range(3)]
+        for number in range(3):
+            with self.subTest(number):
+                gates = self.gates(make_plan(), history,
+                                   lambda record: record["report_digest"] == sha(f"{number}"))
+
+                self.assertEqual(gates["admission"], PASSED)
+
+    def test_release_contrast_of_one_factor_is_no_single_trial(self) -> None:
+        for stage in ("confirmatory", "replication"):
+            with self.subTest(stage):
+                history = [trial(REVIEWER, stage=stage, component="not_applicable")]
+
+                self.assertEqual(self.gates(make_plan(), history)["admission"],
+                                 failed("single_factor_missing"))
+
+    def test_deeply_nested_value_of_the_history_is_refused(self) -> None:
+        history = [trial(REVIEWER)]
+        for path, _ in paths(history):
+            if path:
+                with self.subTest(path), self.assertRaises(ValueError):
+                    protocol.admit_contrast(make_plan(), with_nested(history, path), accept)
 
     def test_failure_of_the_verifier_is_not_hidden(self) -> None:
         def broken(record: Json) -> bool:
@@ -1564,6 +1698,16 @@ class RepeatTest(ProtocolCase):
         self.refusal(plan, repeat_request(plan, cause="internal", cost=known("11")),
                      "cause_not_external", "request_unverified", "authority_unverified",
                      "budget_exceeded", verify=refuse)
+
+    def test_deeply_nested_value_of_a_request_or_repeat_is_refused(self) -> None:
+        plan = make_plan()
+        request = repeat_request(plan)
+        for path, _ in paths(request):
+            if path:
+                with self.subTest(path), self.assertRaises(ValueError):
+                    protocol.plan_repeat(plan, with_nested(request, path), accept)
+        with self.assertRaises(ValueError):
+            protocol.plan_repeat(plan, request, accept, [{"block_id": "block-1", "x": nested()}])
 
     def test_malformed_request_is_refused(self) -> None:
         plan = make_plan()
