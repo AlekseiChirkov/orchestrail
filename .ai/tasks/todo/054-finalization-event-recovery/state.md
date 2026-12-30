@@ -6,7 +6,7 @@ branch_model: per-composite
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: not-started
+- validation: in-progress
 
 ## Task Analysis
 → archived to state-archive.md
@@ -512,7 +512,7 @@ T-05 | Optional hints and guide | atomic-tests: green | atomic-execution: comple
   branch: feat/optional-finish-hints
   base_branch: feat/finalization-observer-pass
   base_commit: e640d150c7eaa792edb14ed75cb0ea1622841ea5
-  commits: 011edc342ea876d2df3648987038008a88a424a6 Merge branch 'main' into feat/optional-finish-hints, f3b2ee53c2344ffe33c9c4a6fc61897a0e9acc14 test: tell the observer about a finish without touching its output, a9c91865356c70d773e1dfce98f46beedb580274 feat: let a finish leave an optional pointer for the observer, 2063078dcaf8fe48f0e4c57579f5500daaac3d2e test: show a finished task whose response nobody saved, 7d0e6881aa763991deafb56c8b0e418fcfd0f059 fix: show a finished task whose response nobody saved, ecf4ba67ba28ab4714b7400e6c8bb15d8ddc6d4e test: never hide an open finish behind a hint, d67522a5abc474c3fb2aa965b3142f9657af7e8e fix: never hide an open finish behind a hint
+  commits: 011edc342ea876d2df3648987038008a88a424a6 Merge branch 'main' into feat/optional-finish-hints, f3b2ee53c2344ffe33c9c4a6fc61897a0e9acc14 test: tell the observer about a finish without touching its output, a9c91865356c70d773e1dfce98f46beedb580274 feat: let a finish leave an optional pointer for the observer, 2063078dcaf8fe48f0e4c57579f5500daaac3d2e test: show a finished task whose response nobody saved, 7d0e6881aa763991deafb56c8b0e418fcfd0f059 fix: show a finished task whose response nobody saved, ecf4ba67ba28ab4714b7400e6c8bb15d8ddc6d4e test: never hide an open finish behind a hint, d67522a5abc474c3fb2aa965b3142f9657af7e8e fix: never hide an open finish behind a hint, c4227351cb81f80f64881a4add1b61cc0b9dcab2 chore: update task records, 7cf0cf406413290f6a94e3d9d048ad395af3ac6e Merge branch 'main' into feat/optional-finish-hints
   pr: none
 
 ## Execution Report
