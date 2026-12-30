@@ -1,0 +1,937 @@
+#!/usr/bin/env python3
+"""Offline checks for the proof of an accepted finalization from retained evidence."""
+from __future__ import annotations
+
+from collections.abc import Callable
+import copy
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from types import ModuleType
+from typing import Any
+import unittest
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+from delivery_cleanup import MANIFEST, described
+from delivery_closure import accepted_finish, marker_is_complete
+from delivery_state import Blocked, load_filed_record, record_digest
+from finalization_archive import identity, journal_path
+from finalization_record import build_record, record_path
+from finalization_support import Refusal, digest, edit_current_state, encoded, normalized_state
+
+MODULE = SCRIPTS / "retro_closure.py"
+READ_LIMIT = 8 * 1024 * 1024
+JOURNAL_LIMIT = 4 * 1024 * 1024
+TASK = "007-sample"
+SPEC = ".ai/specs/007-sample.md"
+ARCHIVED_SPEC = ".ai/specs/completed/007-sample.md"
+ARCHIVED_TASK = f".ai/tasks/completed/{TASK}"
+CREATED = "2026-06-01T10:00:00.250000+00:00"
+LAST_OBSERVATION = "2026-06-01T12:00:00Z"
+AFTER_FINISH = "2026-06-02T08:00:00Z"
+ORIGINAL_STATE = f"""spec_path: {SPEC}
+contract_version: 0.9.0
+
+## Phases
+- discovery: complete
+- execution: complete
+- validation: complete
+
+## Notes
+Retained text.
+"""
+PROOF_FIELDS = {"schema_version", "kind", "project_id", "task_id", "mode", "spec_path", "task_path",
+                "finish", "facts", "delivery", "parent_run", "corrections", "evidence"}
+REASONS = {"finish_response_missing", "finish_not_complete", "dry_run_response", "journal_missing",
+           "journal_changed", "journal_invalid", "journal_incomplete", "outcome_mismatch",
+           "state_missing", "state_changed", "marker_incomplete", "record_invalid", "identity_mismatch",
+           "receipt_missing", "correction_invalid", "evidence_unavailable"}
+Json = dict[str, Any]
+
+
+def load_module(path: Path) -> ModuleType | None:
+    """Load a script by path, or None while its file does not exist."""
+    if not path.exists():
+        return None
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+closure = load_module(MODULE)
+helper: Any = load_module(SCRIPTS / "phase-finalize.py")
+
+
+def as_bytes(document: Any) -> bytes:
+    return (json.dumps(document, sort_keys=True) + "\n").encode()
+
+
+def read_bytes(path: str | Path) -> bytes:
+    """Read one bounded regular file as a private caller does, without following a link."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, "rb") as stream:
+        data = stream.read(READ_LIMIT + 1)
+    if len(data) > READ_LIMIT:
+        raise OSError("the file exceeds the read limit")
+    return data
+
+
+def attempt(number: int) -> Json:
+    return {"attempt_id": f"attempt-{number}", "operation_id": "verification", "checkpoint": "applied",
+            "repository": "/repository", "argv": ["check", str(number)], "exit_code": 0, "stdout": "",
+            "stderr": "", "observed_at": "2026-06-01T11:00:00Z", "provenance": "recorded by the session",
+            "source_tips": {}}
+
+
+def pull(number: int) -> Json:
+    return {"repository": "sample/project", "number": number, "branch": f"feat/part-{number}",
+            "base": "main", "head": f"{number:040x}", "draft": False, "state": "merged",
+            "merge_commit": f"{number + 100:040x}", "merged_at": "2026-06-01T09:00:00Z"}
+
+
+class Project:
+    """One synthetic project: a finished checkout, a second checkout and the common directory."""
+
+    def __init__(self, base: Path) -> None:
+        self.base = base
+        self.root, self.second, self.common = base / "first", base / "second", base / "common"
+        self.original_task = self.root / ".ai/tasks/todo" / TASK
+        self.task = self.root / ARCHIVED_TASK
+        self.state = self.task / "state.md"
+        self.journal = journal_path(self.root, identity(self.root, self.original_task))
+        self.response = base / "responses/finish.json"
+        self.document = self.new_journal()
+        self.final_state = edit_current_state(ORIGINAL_STATE, spec=ARCHIVED_SPEC, phase="complete")
+
+    def new_journal(self) -> Json:
+        outcomes = {name: "complete" for name in ("validation", "integration", "checkout", "cleanup", "archival")}
+        outcomes |= {name: "attested" for name in ("knowledge", "audit", "verification")}
+        outcomes |= {"recovery": "verified", "spec_archival": "complete", "deployment": "unverified"}
+        return {
+            "schema_version": 1, "id": self.journal.parent.name, "project_root": str(self.root),
+            "task_original": str(self.original_task), "task_current": str(self.task),
+            "spec_original": str(self.root / SPEC), "spec_current": str(self.root / ARCHIVED_SPEC),
+            "snapshot_path": str(self.journal.parent / "snapshot"),
+            "manifest": {"task_files": {"state.md": digest(ORIGINAL_STATE.encode())}, "task_directories": [],
+                         "spec_sha256": digest(b"# Sample\n")},
+            "original_state_sha256": digest(normalized_state(ORIGINAL_STATE)),
+            "authorization": {"invocation": "phase-finalize", "task_path": str(self.original_task), "cleanup": True},
+            "created_at": CREATED, "complete": True, "repositories": [], "actions": [], "outcomes": outcomes,
+            "knowledge_files": [], "archive_intent": {"move_spec": True, "current_links": [], "moving_links": []},
+            "knowledge_changes": [{"path": ".ai/memory/state.md", "before_sha256": "1" * 64,
+                                   "after_sha256": "2" * 64}],
+            "command_attempts": [attempt(1), attempt(2)], "recovery_actions": [], "operations": {},
+            "attestations": {"audit": {"observed_at": LAST_OBSERVATION, "provenance": "independent reviewer"}},
+        }
+
+    def restore(self) -> None:
+        """Write the finished checkout again after a test changed it."""
+        shutil.rmtree(self.base)
+        self.write(self.journal, encoded(self.document))
+        for root in (self.root, self.second):
+            self.write(root / ARCHIVED_TASK / "state.md", self.final_state)
+        self.write(self.response, encoded(self.answer()))
+
+    @staticmethod
+    def write(path: Path, data: bytes) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def answer(self, command: str = "finish", status: str = "complete", **journal_changes: Any) -> Json:
+        """Return what the real helper prints for the journal that is on disk."""
+        journal = {**copy.deepcopy(self.document), **journal_changes}
+        spec = Path(journal["spec_current"])
+        current = {"repositories": journal["repositories"], "actions": journal["actions"]}
+        return helper.response(command, status, self.root, Path(journal["task_current"]), spec, self.journal,
+                               current, journal)
+
+    def write_journal(self, **changes: Any) -> None:
+        """Replace the journal and the response, so that both still name the same bytes."""
+        self.write(self.journal, encoded({**self.document, **changes}))
+        self.write(self.response, encoded(self.answer(**changes)))
+
+    def write_response(self, **changes: Any) -> None:
+        self.write(self.response, encoded({**self.answer(), **changes}))
+
+    def candidate(self, **changes: Any) -> Json:
+        return {"project_id": "sample-project", "task_id": "sample-task", "mode": "standalone",
+                "response": str(self.response), "delivery_record": None, "journal": str(self.journal),
+                "state": str(self.state), "archives": [], "parent_run": None, "corrections": [], **changes}
+
+    def archive(self, stamp: str = "20260603T080000Z", *, worktree: Path | None = None,
+                journal: bytes | None = None) -> Path:
+        """Keep the evidence of the first checkout as the worktree cleanup does."""
+        directory = self.common / "orchestrail-archive" / ("a" * 64) / stamp
+        name = self.journal.relative_to(self.root).as_posix()
+        kept = self.write(directory / name, self.journal.read_bytes() if journal is None else journal)
+        manifest = {"schema_version": 1, "worktree": str(worktree or self.root), "files": [described(kept, name)]}
+        self.write(directory / MANIFEST, (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode())
+        return directory
+
+    def relocated(self, *archives: Path, **changes: Any) -> Json:
+        """Remove the first checkout and point to the archives and the second checkout."""
+        shutil.rmtree(self.root)
+        return self.candidate(state=str(self.second / ARCHIVED_TASK / "state.md"),
+                              archives=[str(path) for path in archives], **changes)
+
+    # Managed delivery
+
+    def receipts(self, finish: Json | None = None, outcome: str = "published") -> list[Json]:
+        """Return the receipts of a whole delivery. The finalization receipt is what the controller accepts."""
+        accepted = accepted_finish(self.root, self.answer()) if finish is None else finish
+        task = str(self.original_task)
+        stack = [{"pull": {**pull(number), "state": "open", "merge_commit": None}, "point": "0" * 40,
+                  "target": "main", "predecessors": [], "changes": []} for number in (1, 2)]
+        final = {"outcome": outcome, "tip": "f" * 40} if outcome != "published" else {
+            "outcome": outcome, **pull(3), "live_tip": "e" * 40}
+        rows = [("draft", {"spec": SPEC}, {"spec": SPEC, "verdict": "READY FOR DEVELOPMENT"}),
+                ("development", {"task": task}, {"task": task, "stack": stack, "readiness": {}}),
+                *(("integration", {"number": number}, {**pull(number), "accepted_target": f"{number + 100:040x}"})
+                  for number in (1, 2)),
+                ("finalization", {"task": task, "target_tip": "d" * 40, "destination": "main"}, accepted),
+                ("closure", {"tip": "d" * 40, "delta": []}, final)]
+        return [{"stage": stage, "intent": intent, "evidence": evidence} for stage, intent, evidence in rows]
+
+    def terminal(self, receipts: list[Json], **changes: Any) -> Json:
+        evidence = {row["stage"]: row["evidence"] for row in receipts}
+        merged = [row["evidence"] for row in receipts if row["stage"] == "integration"]
+        last = evidence.get("closure", {})
+        merged += [last] if last.get("outcome") == "published" else []
+        return {"outcome": "complete", "stage": "complete", "target": "main", "repository": "sample/project",
+                "spec_original": SPEC, "spec_current": ARCHIVED_SPEC, "task_original": str(self.original_task),
+                "task_current": str(self.task), "starting_tip": "c" * 40, "integration_tip": f"{102:040x}",
+                "pull_requests": [{"url": f"https://github.com/sample/project/pull/{row['number']}",
+                                   "head": row["head"], "merge_commit": row["merge_commit"]} for row in merged],
+                "finalization": "complete", "deployment": "unverified", "closure": last, "decisions": [],
+                "recovered_errors": [], **changes}
+
+    def record(self, receipts: list[Json], *, stage: str = "complete", spec: str = SPEC,
+               name: str | None = None, **changes: Any) -> Path:
+        """Write a delivery record under the file name that its identity gives."""
+        who = {"origin": "sample/project", "repository_id": 7, "spec": spec, "base": "main"}
+        document = {"schema_version": 1, "identity": who, "root": str(self.root), "starting_tip": "c" * 40,
+                    "original_digest": "3" * 64, "original_blob": None, "testing_policy": "off",
+                    "stage": stage, "intent": None, "receipts": receipts, "pending_provider_effects": {},
+                    "spec_current": ARCHIVED_SPEC, **changes}
+        key = digest(json.dumps(who, sort_keys=True, separators=(",", ":")).encode())
+        return self.write(self.common / "orchestrail-delivery" / (name or f"{key}.json"), as_bytes(document))
+
+    def delivered(self, outcome: str = "published") -> Path:
+        receipts = self.receipts(outcome=outcome)
+        return self.record(receipts, terminal_report=self.terminal(receipts))
+
+    def managed(self, record: Path, **changes: Any) -> Json:
+        return self.candidate(mode="managed", response=None, delivery_record=str(record), **changes)
+
+    def correction(self, **changes: Any) -> Json:
+        return {"correction_id": "correction-1", "decision": "defect",
+                "finish_revision": digest(self.journal.read_bytes()), "authority": "project owner",
+                "evidence_digest": "4" * 64, "recorded_at": AFTER_FINISH, **changes}
+
+
+class ClosureCase(unittest.TestCase):
+    project: Project
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        # A link in the path of the temporary directory would be refused as an unsafe project path.
+        base = Path(temporary.name).resolve() / "base"
+        base.mkdir()
+        cls.project = Project(base)
+
+    def setUp(self) -> None:
+        self.assertIsNotNone(closure, "scripts/retro_closure.py does not exist")
+        self.project.restore()
+
+    def verify(self, candidate: Json, reader: Callable[[Any], bytes] = read_bytes) -> Json:
+        result = closure.verify_candidate(candidate, reader)
+        self.assertEqual(result.keys(), {"status", "reasons", "proof"})
+        self.assertEqual(result["reasons"], sorted(set(result["reasons"])))
+        self.assertLessEqual(set(result["reasons"]), REASONS)
+        return result
+
+    def proof(self, candidate: Json) -> Json:
+        result = self.verify(candidate)
+        self.assertEqual((result["status"], result["reasons"]), ("verified", []))
+        return result["proof"]
+
+    def assert_unresolved(self, candidate: Json, reason: str,
+                          reader: Callable[[Any], bytes] = read_bytes) -> None:
+        self.assertEqual(self.verify(candidate, reader),
+                         {"status": "unresolved", "reasons": [reason], "proof": None})
+
+    def kinds(self, proof: Json) -> list[str]:
+        return sorted(fact["kind"] for fact in proof["facts"])
+
+
+class StandaloneFinishTests(ClosureCase):
+    def test_accepted_response_gives_one_proof_with_the_journal_digest(self) -> None:
+        proof = self.proof(self.project.candidate())
+        self.assertEqual(proof["finish"]["revision"], hashlib.sha256(self.project.journal.read_bytes()).hexdigest())
+        self.assertEqual(proof["finish"]["source_digest"], digest(self.project.response.read_bytes()))
+        self.assertEqual(self.kinds(proof), ["closure", "command_attempt", "command_attempt"])
+        self.assertEqual(proof["delivery"], {"status": "not_managed", "reason": None})
+
+    def test_answer_that_the_helper_repeats_for_a_complete_journal_is_accepted(self) -> None:
+        self.project.write(self.project.response, encoded({**self.project.answer(), "actions": []}))
+        self.assertEqual(self.proof(self.project.candidate())["task_id"], "sample-task")
+
+    def test_dry_run_of_a_completed_journal_is_no_finish(self) -> None:
+        answer = self.project.answer(status="ready")
+        self.assertIs(answer["complete"], True)
+        self.project.write(self.project.response, encoded(answer))
+        self.assert_unresolved(self.project.candidate(), "dry_run_response")
+
+    def test_answers_that_accept_no_finish_are_refused(self) -> None:
+        blocked = {"schema_version": 1, "command": "finish", "status": "blocked", "complete": False,
+                   "failures": [{"check": "journal-locked", "reason": "Another writer holds the journal"}]}
+        cases = {"inspection": self.project.answer("inspect", "ready"),
+                 "archival": self.project.answer("archive", "archived"),
+                 "blocked": blocked,
+                 "complete is no boolean": {**self.project.answer(), "complete": 1},
+                 "not complete": {**self.project.answer(), "complete": False}}
+        for name, answer in cases.items():
+            with self.subTest(name):
+                self.project.write(self.project.response, encoded(answer))
+                self.assert_unresolved(self.project.candidate(), "finish_not_complete")
+
+    def test_tracked_finalization_record_alone_is_no_finish(self) -> None:
+        record = build_record(TASK, "finish", digest(self.project.journal.read_bytes()), [], [],
+                              recorded_at=LAST_OBSERVATION)
+        path = self.project.write(record_path(self.project.root, TASK), encoded(record))
+        self.assert_unresolved(self.project.candidate(response=str(path)), "finish_not_complete")
+        self.assert_unresolved(self.project.candidate(response=None), "finish_response_missing")
+
+    def test_archived_task_in_validation_is_no_finish(self) -> None:
+        open_journal = {"complete": False}
+        state = edit_current_state(ORIGINAL_STATE, spec=ARCHIVED_SPEC, phase="in-progress")
+        self.project.write(self.project.state, state)
+        self.project.write_journal(**open_journal)
+        with self.subTest("the finish was never accepted"):
+            self.assert_unresolved(self.project.candidate(), "finish_not_complete")
+        with self.subTest("a response names the open journal"):
+            self.project.write(self.project.response,
+                               encoded({**self.project.answer(**open_journal), "complete": True}))
+            self.assert_unresolved(self.project.candidate(), "journal_incomplete")
+        with self.subTest("the validation phase is open behind a complete marker"):
+            self.project.restore()
+            text = self.project.final_state.decode().replace("- validation: complete", "- validation: in-progress")
+            self.project.write(self.project.state, text.encode())
+            self.assert_unresolved(self.project.candidate(), "state_changed")
+
+    def test_marker_and_journal_without_a_response_stay_unresolved(self) -> None:
+        self.assertTrue(marker_is_complete(self.project.state.read_text(encoding="utf-8")))
+        self.assertIs(json.loads(self.project.journal.read_bytes())["complete"], True)
+        self.assert_unresolved(self.project.candidate(response=None), "finish_response_missing")
+        self.project.response.unlink()
+        self.assert_unresolved(self.project.candidate(), "finish_response_missing")
+
+    def test_unreadable_response_documents_are_refused(self) -> None:
+        valid = self.project.answer()
+        cases = {"empty": b"", "no JSON": b"{", "no object": b"[]\n", "no text": b"\xff\xfe",
+                 "duplicate key": b'{"command": "finish", ' + as_bytes(valid)[1:],
+                 "constant": as_bytes({**valid, "extra": float("nan")}),
+                 "nesting": b'{"extra": ' + b"[" * 200_000 + b"]" * 200_000 + b"}",
+                 "unknown version": encoded({**valid, "schema_version": 2}),
+                 "missing version": encoded({key: valid[key] for key in valid if key != "schema_version"})}
+        for name, data in cases.items():
+            with self.subTest(name):
+                self.project.write(self.project.response, data)
+                self.assert_unresolved(self.project.candidate(), "record_invalid")
+
+    def test_response_that_differs_from_the_journal_is_refused(self) -> None:
+        manifest = {**self.project.document["manifest"], "spec_sha256": "5" * 64}
+        resolution = self.project.answer()["resolution"]
+        cases = [("outcome_mismatch", {"manifest": manifest}), ("outcome_mismatch", {"knowledge_changes": []}),
+                 ("outcome_mismatch", {"outcomes": {**self.project.document["outcomes"], "deployment": "attested"}}),
+                 ("journal_changed", {"revision": "6" * 64}), ("journal_changed", {"revision": "absent"}),
+                 ("identity_mismatch", {"resolution": None})]
+        cases += [("identity_mismatch", {"resolution": {**resolution, name: str(self.project.root / "other")}})
+                  for name in ("task_path", "spec_path", "original_task_path")]
+        for reason, changes in cases:
+            with self.subTest(reason=reason, changed=list(changes)):
+                self.project.write_response(**changes)
+                self.assert_unresolved(self.project.candidate(), reason)
+
+
+class JournalAndStateTests(ClosureCase):
+    def test_journal_that_changed_after_the_finish_is_refused(self) -> None:
+        later = {**self.project.document, "command_attempts": [attempt(1), attempt(2), attempt(3)], "complete": False}
+        for name, data in {"later attempt": encoded(later), "one byte": self.project.journal.read_bytes() + b"\n",
+                           "empty": b""}.items():
+            with self.subTest(name):
+                self.project.write(self.project.journal, data)
+                self.assert_unresolved(self.project.candidate(), "journal_changed")
+
+    def test_invalid_journals_are_refused_although_the_response_names_their_bytes(self) -> None:
+        document = self.project.document
+        cases = {"empty": b"", "no JSON": b"{", "no object": b"[]\n",
+                 "duplicate key": b'{"complete": true, ' + as_bytes(document)[1:],
+                 "nesting": b"[" * 200_000,
+                 "oversized": encoded(document) + b" " * JOURNAL_LIMIT,
+                 "unknown version": encoded({**document, "schema_version": 2}),
+                 "other identity": encoded({**document, "id": "7" * 64}),
+                 "other project": encoded({**document, "project_root": str(self.project.second)}),
+                 "path outside the project": encoded({**document, "spec_current": "/elsewhere/spec.md"}),
+                 "no creation time": encoded({**document, "created_at": None}),
+                 "other authorization": encoded({**document, "authorization": {}})}
+        for name, data in cases.items():
+            with self.subTest(name):
+                self.project.write(self.project.journal, data)
+                self.project.write_response(revision=digest(data))
+                self.assert_unresolved(self.project.candidate(), "journal_invalid")
+
+    def test_missing_or_incomplete_journal_is_refused(self) -> None:
+        self.project.write_journal(complete=False)
+        self.project.write_response(complete=True)
+        self.assert_unresolved(self.project.candidate(), "journal_incomplete")
+        self.project.journal.unlink()
+        self.assert_unresolved(self.project.candidate(), "journal_missing")
+        self.assert_unresolved(self.project.candidate(journal=None), "journal_missing")
+
+    def test_copied_journal_outside_its_recorded_place_is_no_evidence(self) -> None:
+        name = self.project.journal.relative_to(self.project.root)
+        copied = self.project.write(self.project.second / name, self.project.journal.read_bytes())
+        self.assert_unresolved(self.project.candidate(journal=str(copied)), "identity_mismatch")
+        self.project.write_response(journal_path=str(copied))
+        self.assert_unresolved(self.project.candidate(journal=str(copied)), "journal_invalid")
+
+    def test_finish_of_another_task_is_refused(self) -> None:
+        other = self.project.base / "other"
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        with self.subTest("a state file of another task"):
+            path = self.project.root / ".ai/tasks/completed/008-other/state.md"
+            self.project.write(path, self.project.final_state)
+            self.assert_unresolved(self.project.candidate(state=str(path)), "identity_mismatch")
+        with self.subTest("a response of another project"):
+            foreign = Project(other)
+            other.mkdir()
+            foreign.restore()
+            self.assert_unresolved(self.project.candidate(response=str(foreign.response)), "identity_mismatch")
+
+    def test_missing_state_is_reported(self) -> None:
+        self.assert_unresolved(self.project.candidate(state=None), "state_missing")
+        self.project.state.unlink()
+        self.assert_unresolved(self.project.candidate(), "state_missing")
+
+    def test_state_without_one_active_complete_marker_is_refused(self) -> None:
+        final = self.project.final_state.decode()
+        marker = "- finalization: complete\n"
+        cases = {"no marker": final.replace(marker, ""),
+                 "open marker": final.replace(marker, "- finalization: in-progress\n"),
+                 "duplicate marker": final.replace(marker, marker * 2),
+                 "two phase sections": final + "\n## Phases\n" + marker,
+                 "marker in another section": final.replace(marker, "") + marker}
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertFalse(marker_is_complete(text))
+                self.project.write(self.project.state, text.encode())
+                self.assert_unresolved(self.project.candidate(), "marker_incomplete")
+
+    def test_marker_inside_a_code_fence_is_no_marker(self) -> None:
+        """The example text belongs to the original state, so only the fence shows that the task is open."""
+        for fence in ("```", "~~~~"):
+            with self.subTest(fence):
+                example = f"- validation: complete\n{fence}\n- finalization: complete\n{fence}\n"
+                original = ORIGINAL_STATE.replace("- validation: complete\n", example)
+                self.assertTrue(marker_is_complete(original))
+                self.project.write_journal(original_state_sha256=digest(normalized_state(original)))
+                self.project.write(self.project.state, edit_current_state(original, spec=ARCHIVED_SPEC))
+                self.assert_unresolved(self.project.candidate(), "marker_incomplete")
+
+    def test_state_with_other_changes_is_refused(self) -> None:
+        final = self.project.final_state
+        for name, data in {"changed text": final.replace(b"Retained", b"Changed"), "no text": final + b"\xff",
+                           "added line": final + b"More.\n"}.items():
+            with self.subTest(name):
+                self.project.write(self.project.state, data)
+                self.assert_unresolved(self.project.candidate(), "state_changed")
+
+    def test_unreadable_evidence_is_inconclusive(self) -> None:
+        record, archive = self.project.delivered(), self.project.archive()
+        manifest = archive / MANIFEST
+        candidates = {self.project.response: self.project.candidate(), record: self.project.managed(record),
+                      self.project.journal: self.project.candidate(), self.project.state: self.project.candidate(),
+                      manifest: self.project.candidate(journal=None, archives=[str(archive)])}
+        for path, candidate in candidates.items():
+            def refuse(asked: str | Path, refused: Path = path) -> bytes:
+                if Path(asked) == refused:
+                    raise PermissionError("no access")
+                return read_bytes(asked)
+            with self.subTest(path.name):
+                self.assert_unresolved(candidate, "evidence_unavailable", refuse)
+
+    def test_symbolic_link_is_not_followed(self) -> None:
+        for path in (self.project.response, self.project.journal, self.project.state):
+            with self.subTest(path.name):
+                self.project.restore()
+                real = path.rename(path.with_name("real"))
+                path.symlink_to(real)
+                self.assert_unresolved(self.project.candidate(), "evidence_unavailable")
+
+
+class RelocationTests(ClosureCase):
+    def test_worktrees_and_archive_give_the_same_completion(self) -> None:
+        archive = self.project.archive()
+        first = self.proof(self.project.candidate())
+        second = self.proof(self.project.candidate(state=str(self.project.second / ARCHIVED_TASK / "state.md")))
+        relocated = self.proof(self.project.relocated(archive))
+        for other in (second, relocated):
+            self.assertEqual({key: value for key, value in other.items() if key != "evidence"},
+                             {key: value for key, value in first.items() if key != "evidence"})
+        self.assertNotIn("archive_manifest", [item["role"] for item in first["evidence"]])
+
+    def test_retained_finish_is_verified_after_the_worktree_is_gone(self) -> None:
+        archive = self.project.archive()
+        kept = archive / self.project.journal.relative_to(self.project.root)
+        for journal in (str(self.project.journal), None):
+            with self.subTest(journal=journal):
+                self.project.restore()
+                archive = self.project.archive()
+                proof = self.proof(self.project.relocated(archive, journal=journal))
+                evidence = {item["role"]: item for item in proof["evidence"]}
+                self.assertEqual(evidence["journal"], {"role": "journal", "path": str(kept),
+                                                       "digest": proof["finish"]["revision"]})
+                self.assertEqual(evidence["archive_manifest"],
+                                 {"role": "archive_manifest", "path": str(archive / MANIFEST),
+                                  "digest": digest((archive / MANIFEST).read_bytes())})
+
+    def test_managed_finish_is_verified_from_the_archive(self) -> None:
+        record, archive = self.project.delivered(), self.project.archive()
+        live = self.proof(self.project.managed(record))
+        candidate = {**self.project.relocated(archive), "mode": "managed", "response": None,
+                     "delivery_record": str(record)}
+        relocated = self.proof(candidate)
+        self.assertEqual((relocated["facts"], relocated["finish"]), (live["facts"], live["finish"]))
+
+    def test_missing_or_changed_archive_file_leaves_its_reason(self) -> None:
+        name = self.project.journal.relative_to(self.project.root)
+
+        def unlisted(archive: Path) -> None:
+            document = json.loads((archive / MANIFEST).read_bytes())
+            self.project.write(archive / MANIFEST, as_bytes({**document, "files": []}))
+
+        def change_journal(archive: Path) -> None:
+            (archive / name).write_bytes((archive / name).read_bytes() + b"\n")
+
+        def change_manifest(**changes: Any) -> Callable[[Path], None]:
+            def change(archive: Path) -> None:
+                document = json.loads((archive / MANIFEST).read_bytes())
+                document["files"][0].update(changes)
+                self.project.write(archive / MANIFEST, as_bytes(document))
+            return change
+
+        def versioned(archive: Path) -> None:
+            document = json.loads((archive / MANIFEST).read_bytes())
+            self.project.write(archive / MANIFEST, as_bytes({**document, "schema_version": 2}))
+
+        def repeated(archive: Path) -> None:
+            document = json.loads((archive / MANIFEST).read_bytes())
+            self.project.write(archive / MANIFEST, as_bytes({**document, "files": document["files"] * 2}))
+
+        cases: list[tuple[str, str, Callable[[Path], object]]] = [
+            ("missing journal", "journal_missing", lambda archive: (archive / name).unlink()),
+            ("unlisted journal", "journal_missing", unlisted),
+            ("changed journal", "journal_changed", change_journal),
+            ("other listed digest", "journal_changed", change_manifest(sha256="8" * 64)),
+            ("other listed size", "journal_changed", change_manifest(size=1)),
+            ("missing manifest", "evidence_unavailable", lambda archive: (archive / MANIFEST).unlink()),
+            ("damaged manifest", "record_invalid", lambda archive: (archive / MANIFEST).write_bytes(b"{")),
+            ("incomplete row", "record_invalid", change_manifest(sha256=None)),
+            ("repeated row", "record_invalid", repeated),
+            ("unknown version", "record_invalid", versioned)]
+        for label, reason, change in cases:
+            with self.subTest(label):
+                self.project.restore()
+                archive = self.project.archive()
+                change(archive)
+                self.assert_unresolved(self.project.relocated(archive), reason)
+
+    def test_archive_of_another_worktree_is_no_evidence(self) -> None:
+        archive = self.project.archive(worktree=self.project.second)
+        self.assert_unresolved(self.project.relocated(archive), "identity_mismatch")
+
+    def test_missing_archive_leaves_the_journal_missing(self) -> None:
+        self.assert_unresolved(self.project.relocated(), "journal_missing")
+
+    def test_equal_archives_of_one_worktree_give_one_proof_in_any_order(self) -> None:
+        archives = [self.project.archive(), self.project.archive("20260604T080000Z")]
+        candidate = self.project.relocated(*archives)
+        proof = self.proof(candidate)
+        self.assertEqual(proof, self.proof({**candidate, "archives": candidate["archives"][::-1]}))
+        self.assertEqual(self.kinds(proof).count("closure"), 1)
+
+    def test_contradicting_archives_of_one_worktree_are_not_ordered_by_guess(self) -> None:
+        later = encoded({**self.project.document, "complete": False})
+        stamps = ("20260604T080000Z", "20260602T080000Z")
+        for stamp in stamps:
+            with self.subTest(stamp):
+                self.project.restore()
+                archives = [self.project.archive(), self.project.archive(stamp, journal=later)]
+                self.assert_unresolved(self.project.relocated(*archives), "journal_changed")
+
+    def test_changed_live_journal_is_not_replaced_by_an_archive(self) -> None:
+        archive = self.project.archive()
+        self.project.write(self.project.journal, encoded({**self.project.document, "complete": False}))
+        self.assert_unresolved(self.project.candidate(archives=[str(archive)]), "journal_changed")
+
+
+class ManagedDeliveryTests(ClosureCase):
+    def delivery(self, record: Path, **changes: Any) -> str:
+        """Return the delivery status and check that only an open or ended delivery has a reason."""
+        proof = self.proof(self.project.managed(record, **changes))
+        status, reason = proof["delivery"]["status"], proof["delivery"]["reason"]
+        self.assertEqual(proof["delivery"].keys(), {"status", "reason"})
+        if status == "complete":
+            self.assertIsNone(reason)
+        else:
+            self.assertTrue(isinstance(reason, str) and reason)
+        return status
+
+    def test_saved_receipt_with_interrupted_publication_is_provisional(self) -> None:
+        receipts = self.project.receipts()[:-1]
+        intent = {"tip": "d" * 40, "delta": [{"path": SPEC, "before": None, "after": None}], "state": "published"}
+        blocked = self.project.terminal(receipts, outcome="blocked", stage="closure", closure={"outcome": "pending"},
+                                        blocker="publication was interrupted")
+        for name, changes in {"no report": {}, "blocked report": {"terminal_report": blocked}}.items():
+            with self.subTest(name):
+                record = self.project.record(receipts, stage="closure", intent=intent, **changes)
+                self.assertEqual(self.delivery(record), "provisional")
+                proof = self.proof(self.project.managed(record))
+                self.assertEqual(self.kinds(proof), ["closure", *["command_attempt"] * 2, *["stage_receipt"] * 5])
+                self.assertEqual(proof["finish"]["source_digest"], digest(record.read_bytes()))
+
+    def test_whole_delivery_is_complete_while_the_parent_run_is_open(self) -> None:
+        observed = []
+        for outcome in ("published", "verified-no-op"):
+            record = self.project.delivered(outcome)
+            load_filed_record(record)
+            for parent in ({"status": "open", "reason": None}, {"status": "closed", "reason": None},
+                           {"status": None, "reason": "not observed"}):
+                with self.subTest(outcome=outcome, parent=parent["status"]):
+                    proof = self.proof(self.project.managed(record, parent_run=parent))
+                    self.assertEqual(proof["delivery"], {"status": "complete", "reason": None})
+                    self.assertEqual(proof["parent_run"], parent)
+                    self.assertEqual(self.kinds(proof), ["closure", *["command_attempt"] * 2,
+                                                         *["stage_receipt"] * 6, "terminal_report"])
+                    observed.append((outcome, json.dumps(proof["facts"])))
+        self.assertEqual(len(set(observed)), 2, "the parent run is no fact")
+
+    def test_unobserved_parent_run_has_a_reason(self) -> None:
+        parent = self.proof(self.project.candidate())["parent_run"]
+        self.assertIsNone(parent["status"])
+        self.assertTrue(isinstance(parent["reason"], str) and parent["reason"])
+
+    def test_delivery_without_one_receipt_is_provisional(self) -> None:
+        receipts = self.project.receipts()
+        for index, row in enumerate(receipts):
+            if row["stage"] in {"draft", "finalization"}:
+                continue
+            with self.subTest(stage=row["stage"], index=index):
+                rest = [other for other in receipts if other is not row]
+                record = self.project.record(rest, terminal_report=self.project.terminal(receipts))
+                self.assertEqual(self.delivery(record), "provisional")
+
+    def test_missing_finalization_receipt_leaves_no_trusted_finish(self) -> None:
+        receipts = [row for row in self.project.receipts() if row["stage"] != "finalization"]
+        record = self.project.record(receipts, terminal_report=self.project.terminal(self.project.receipts()))
+        self.assert_unresolved(self.project.managed(record), "receipt_missing")
+        self.assert_unresolved(self.project.candidate(mode="managed", response=None), "receipt_missing")
+        record.unlink()
+        self.assert_unresolved(self.project.managed(record), "receipt_missing")
+
+    def test_delivery_with_contradicting_completion_evidence_is_provisional(self) -> None:
+        receipts = self.project.receipts()
+        report = self.project.terminal(receipts)
+        nothing_merged = [copy.deepcopy(row) for row in receipts if row["stage"] != "integration"]
+        nothing_merged[1]["evidence"]["stack"] = []
+        unknown_closure = [*receipts[:-1], {**receipts[-1], "evidence": {"outcome": "pending"}}]
+        cases: dict[str, tuple[list[Json], str, Json | None]] = {
+            "no report": (receipts, "complete", None),
+            "blocked report": (receipts, "complete", {**report, "outcome": "blocked"}),
+            "report of an earlier stage": (receipts, "complete", {**report, "stage": "closure"}),
+            "report of another closure": (receipts, "complete", {**report, "closure": {"outcome": "verified-no-op"}}),
+            "open stage": (receipts, "closure", report),
+            "unknown closure": (unknown_closure, "complete", self.project.terminal(unknown_closure)),
+            "nothing integrated": (nothing_merged, "complete", self.project.terminal(nothing_merged)),
+            "two closures": ([*receipts, receipts[-1]], "complete", report)}
+        for name, (rows, stage, terminal) in cases.items():
+            with self.subTest(name):
+                changes = {} if terminal is None else {"terminal_report": terminal}
+                self.assertEqual(self.delivery(self.project.record(rows, stage=stage, **changes)), "provisional")
+
+    def abandoned(self, receipts: list[Json], stage: str, **changes: Any) -> Path:
+        record = json.loads(self.project.record(receipts, stage=stage, **changes).read_bytes())
+        reason = "the owner ended the delivery"
+        disposition = {"schema_version": 1, "identity": record["identity"], "record_digest": record_digest(record),
+                       "reason": reason, "abandoned_at": "2026-06-02T09:00:00Z",
+                       "confirmation": {"action": "abandon", "record_digest": record_digest(record), "reason": reason},
+                       "evidence": {"references": [], "gaps": []}}
+        return self.project.record(receipts, stage=stage, **changes, abandonment=disposition)
+
+    def test_abandoned_delivery_is_never_complete(self) -> None:
+        receipts = self.project.receipts()
+        for rows, stage, changes in ((receipts[:-1], "closure", {}),
+                                     (receipts, "complete", {"terminal_report": self.project.terminal(receipts)})):
+            with self.subTest(stage):
+                record = self.abandoned(rows, stage, **changes)
+                load_filed_record(record)
+                self.assertEqual(self.delivery(record), "abandoned")
+                self.assertEqual(self.kinds(self.proof(self.project.managed(record))).count("abandonment"), 1)
+
+    def test_facts_only_grow_with_the_delivery(self) -> None:
+        receipts = self.project.receipts()
+        records = [lambda: self.project.record(receipts[:-1], stage="closure"),
+                   lambda: self.project.record(receipts, terminal_report=self.project.terminal(receipts))]
+        earlier, later = ({(fact["kind"], fact["digest"]) for fact in
+                           self.proof(self.project.managed(write()))["facts"]} for write in records)
+        self.assertLess(earlier, later)
+
+    def test_record_of_another_project_or_task_is_refused(self) -> None:
+        receipts = self.project.receipts()
+        other_task = str(self.project.original_task.with_name("008-other"))
+        renamed = copy.deepcopy(receipts)
+        for row in renamed:
+            if "task" in row["intent"]:
+                row["intent"]["task"] = other_task
+        renamed[1]["evidence"]["task"] = other_task
+        cases = {"specification": self.project.record(receipts, spec=".ai/specs/008-other.md"),
+                 "task": lambda: self.project.record(renamed),
+                 "checkout": lambda: self.project.record(receipts, root=str(self.project.second))}
+        for name, record in cases.items():
+            with self.subTest(name):
+                path = record() if callable(record) else record
+                self.assert_unresolved(self.project.managed(path), "identity_mismatch")
+
+    def test_invalid_delivery_records_are_refused(self) -> None:
+        receipts = self.project.receipts()
+        valid = self.project.record(receipts)
+        data = valid.read_bytes()
+        documents = {"empty": b"", "no JSON": b"{", "nesting": b"[" * 200_000,
+                     "unknown version": as_bytes({**json.loads(data), "schema_version": 2}),
+                     "unknown stage": as_bytes({**json.loads(data), "stage": "published"}),
+                     "no receipt object": as_bytes({**json.loads(data), "receipts": ["finalization"]}),
+                     "two finalizations": as_bytes({**json.loads(data), "receipts": [*receipts, receipts[4]]}),
+                     "damaged abandonment": as_bytes({**json.loads(data), "abandonment": {}})}
+        for name, content in documents.items():
+            with self.subTest(name):
+                self.project.write(valid, content)
+                self.assert_unresolved(self.project.managed(valid), "record_invalid")
+        with self.subTest("other file name"):
+            record = self.project.record(receipts, name=f"{'9' * 64}.json")
+            self.assert_unresolved(self.project.managed(record), "record_invalid")
+
+
+class CorrectionTests(ClosureCase):
+    def test_defect_adds_one_fact_to_the_old_closure(self) -> None:
+        before = self.proof(self.project.candidate())
+        correction = self.project.correction()
+        after = self.proof(self.project.candidate(corrections=[correction]))
+        self.assertEqual(after["corrections"], [correction])
+        self.assertEqual(after["finish"], before["finish"])
+        added = [fact for fact in after["facts"] if fact not in before["facts"]]
+        self.assertEqual([fact["kind"] for fact in added], ["correction"])
+        self.assertEqual([fact for fact in after["facts"] if fact not in added], before["facts"])
+
+    def test_correction_facts_depend_on_their_content_and_not_on_their_order(self) -> None:
+        defect = self.project.correction()
+        reopened = self.project.correction(correction_id="correction-2", decision="reopened")
+        proof = self.proof(self.project.candidate(corrections=[reopened, defect]))
+        self.assertEqual(proof, self.proof(self.project.candidate(corrections=[defect, reopened])))
+        self.assertEqual(self.kinds(proof).count("correction"), 2)
+        self.assertEqual({item["decision"] for item in proof["corrections"]}, {"defect", "reopened"})
+
+    def test_correction_without_complete_evidence_is_refused(self) -> None:
+        invalid: list[Json] = [
+            {"authority": ""}, {"authority": "  "}, {"authority": None}, {"evidence_digest": None},
+            {"evidence_digest": "4" * 63}, {"evidence_digest": "G" * 64}, {"decision": "closed"},
+            {"finish_revision": "5" * 64}, {"recorded_at": "2026-06-01T09:00:00Z"},
+            {"recorded_at": CREATED}, {"recorded_at": LAST_OBSERVATION}, {"recorded_at": "2026-06-02T08:00:00"},
+            {"recorded_at": "2026-06-02"}, {"recorded_at": None}]
+        for decision in ("reopened", "defect"):
+            for changes in invalid:
+                with self.subTest(decision=decision, changes=changes):
+                    correction = self.project.correction(**{"decision": decision, **changes})
+                    self.assert_unresolved(self.project.candidate(corrections=[correction]), "correction_invalid")
+
+    def test_two_corrections_with_one_identity_are_refused(self) -> None:
+        corrections = [self.project.correction(), self.project.correction(decision="reopened")]
+        self.assert_unresolved(self.project.candidate(corrections=corrections), "correction_invalid")
+
+
+class CandidateTests(ClosureCase):
+    def test_malformed_candidates_are_rejected_before_any_read(self) -> None:
+        valid = self.project.candidate()
+        correction = self.project.correction()
+        cases: list[Any] = [None, [], {}, {**valid, "extra": 1}, {k: valid[k] for k in valid if k != "archives"}]
+        changes: list[Json] = [
+            {"project_id": ""}, {"project_id": " "}, {"task_id": None}, {"task_id": 7}, {"mode": "automatic"},
+            {"mode": None}, {"response": "finish.json"}, {"response": 1}, {"response": ""},
+            {"journal": "journal.json"}, {"state": "../state.md"}, {"state": "/project/../state.md"},
+            {"archives": None}, {"archives": ["archive"]}, {"archives": "/archive"}, {"archives": [None]},
+            {"delivery_record": "/record.json"}, {"mode": "managed", "delivery_record": "/record.json"},
+            {"parent_run": "open"}, {"parent_run": {"status": "finished", "reason": None}},
+            {"parent_run": {"status": None, "reason": None}}, {"parent_run": {"status": "open"}},
+            {"corrections": None}, {"corrections": [None]}, {"corrections": [{}]},
+            {"corrections": [{**correction, "extra": 1}]}, {"corrections": [{**correction, "correction_id": ""}]}]
+        cases += [{**valid, **change} for change in changes]
+        reader = mock.Mock(side_effect=AssertionError("a malformed candidate reads no evidence"))
+        for candidate in cases:
+            with self.subTest(candidate=candidate if not isinstance(candidate, dict) else
+                              {k: v for k, v in candidate.items() if valid.get(k) != v or k not in valid}):
+                with self.assertRaises(ValueError):
+                    closure.verify_candidate(candidate, reader)
+        reader.assert_not_called()
+
+
+class ProofShapeTests(ClosureCase):
+    def assert_shape(self, proof: Json, roles: list[str]) -> None:
+        self.assertEqual(proof.keys(), PROOF_FIELDS)
+        self.assertEqual((proof["schema_version"], proof["kind"]), (1, "closure_proof"))
+        self.assertEqual(proof["finish"].keys(), {"closure_id", "created_at", "revision", "source_digest"})
+        self.assertEqual(proof["finish"]["created_at"], "2026-06-01T10:00:00.250000Z")
+        for value in (proof["finish"][name] for name in ("closure_id", "revision", "source_digest")):
+            self.assertRegex(value, r"\A[0-9a-f]{64}\Z")
+        pairs = [(fact["kind"], fact["digest"]) for fact in proof["facts"]]
+        self.assertEqual(pairs, sorted(set(pairs)))
+        self.assertTrue(all(fact.keys() == {"kind", "digest"} for fact in proof["facts"]))
+        self.assertIn(("closure", proof["finish"]["closure_id"]), pairs)
+        self.assertEqual(proof["parent_run"].keys(), {"status", "reason"})
+        self.assertEqual([item["role"] for item in proof["evidence"]], roles)
+        for item in proof["evidence"]:
+            self.assertEqual(item.keys(), {"role", "digest", "path"})
+            self.assertEqual(item["digest"], digest(Path(item["path"]).read_bytes()))
+        self.assertEqual(json.loads(json.dumps(proof)), proof)
+
+    def test_proof_has_the_exact_shape_in_every_mode(self) -> None:
+        proof = self.proof(self.project.candidate())
+        self.assertEqual({key: proof[key] for key in ("project_id", "task_id", "mode", "spec_path", "task_path")},
+                         {"project_id": "sample-project", "task_id": "sample-task", "mode": "standalone",
+                          "spec_path": ARCHIVED_SPEC, "task_path": ARCHIVED_TASK})
+        self.assertEqual(proof["corrections"], [])
+        self.assert_shape(proof, ["journal", "response", "state"])
+        record = self.project.delivered()
+        managed = self.proof(self.project.managed(record))
+        self.assertEqual(managed["mode"], "managed")
+        self.assert_shape(managed, ["delivery_record", "journal", "state"])
+        relocated = self.proof(self.project.relocated(self.project.archive()))
+        self.assert_shape(relocated, ["archive_manifest", "journal", "response", "state"])
+
+    def test_closure_identity_follows_the_journal_and_not_its_progress(self) -> None:
+        first = self.proof(self.project.candidate())
+        self.project.write_journal(command_attempts=[attempt(1), attempt(2), attempt(3)])
+        grown = self.proof(self.project.candidate())
+        self.assertEqual(grown["finish"]["closure_id"], first["finish"]["closure_id"])
+        self.assertNotEqual(grown["finish"]["revision"], first["finish"]["revision"])
+        self.assertEqual([fact for fact in first["facts"] if fact not in grown["facts"]], [])
+        self.project.write_journal(created_at="2026-06-01T10:30:00+00:00")
+        self.assertNotEqual(self.proof(self.project.candidate())["finish"]["closure_id"],
+                            first["finish"]["closure_id"])
+
+    def test_verification_repeats_and_changes_nothing(self) -> None:
+        record = self.project.delivered()
+        candidate = self.project.managed(record, corrections=[self.project.correction()])
+        given = copy.deepcopy(candidate)
+
+        def files() -> dict[Path, bytes]:
+            return {path: path.read_bytes() for path in sorted(self.project.base.rglob("*")) if path.is_file()}
+
+        before = files()
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("no program is started")):
+            self.assertEqual(self.proof(candidate), self.proof(candidate))
+        self.assertEqual(candidate, given)
+        self.assertEqual(files(), before)
+
+
+class AcceptedFinishComparisonTests(ClosureCase):
+    """The controller and the verifier read the same files and must agree about every one."""
+
+    def changes(self) -> dict[str, tuple[bool, Callable[[], Json]]]:
+        project = self.project
+
+        def changed_answer(**changes: Any) -> Callable[[], Json]:
+            return lambda: {**project.answer(), **changes}
+
+        def after(action: Callable[[], object]) -> Callable[[], Json]:
+            def build() -> Json:
+                answer = project.answer()
+                action()
+                return answer
+            return build
+
+        def open_journal() -> Json:
+            project.write_journal(complete=False)
+            return {**project.answer(complete=False), "complete": True}
+
+        def state_with(marker: str) -> Callable[[], object]:
+            text = project.final_state.decode().replace("- finalization: complete", marker)
+            return lambda: project.write(project.state, text.encode())
+
+        def quoted_marker() -> Json:
+            fence = "```\n- finalization: complete\n```\n"
+            original = ORIGINAL_STATE.replace("\n## Notes", f"{fence}\n## Notes")
+            project.write_journal(original_state_sha256=digest(normalized_state(original)))
+            project.write(project.state, edit_current_state(original, spec=ARCHIVED_SPEC, phase="complete"))
+            return json.loads(project.response.read_bytes())
+
+        outcomes = {**project.document["outcomes"], "audit": "unverified"}
+        return {
+            "valid finish": (True, project.answer),
+            "missing response": (False, dict),
+            "dry run": (False, lambda: project.answer(status="ready")),
+            "changed revision": (False, changed_answer(revision="6" * 64)),
+            "changed journal": (False, after(lambda: project.write(project.journal,
+                                                                    project.journal.read_bytes() + b"\n"))),
+            "incomplete journal": (False, open_journal),
+            "changed outcome": (False, changed_answer(outcomes=outcomes)),
+            "changed manifest": (False, changed_answer(manifest={})),
+            "changed task path": (False, changed_answer(
+                resolution={**project.answer()["resolution"], "task_path": str(project.original_task)})),
+            "incomplete marker": (False, after(state_with("- finalization: in-progress"))),
+            "duplicate marker": (False, after(state_with("- finalization: complete\n- finalization: complete"))),
+            "marker beside a quoted one": (False, quoted_marker),
+        }
+
+    def controller_accepts(self, answer: Json) -> bool:
+        try:
+            accepted_finish(self.project.root, answer)
+        except (Blocked, Refusal):
+            return False
+        return True
+
+    def test_both_verifiers_give_the_same_verdict(self) -> None:
+        for name in self.changes():
+            for mode in ("standalone", "managed"):
+                with self.subTest(name, mode=mode):
+                    self.project.restore()
+                    receipt = accepted_finish(self.project.root, self.project.answer())
+                    expected, build = self.changes()[name]
+                    answer = build()
+                    self.assertIs(self.controller_accepts(answer), expected)
+                    if mode == "standalone":
+                        self.project.write(self.project.response, encoded(answer))
+                        candidate = self.project.candidate(**{} if answer else {"response": None})
+                    else:
+                        receipts = self.project.receipts({**receipt, **answer})
+                        if not answer:
+                            receipts = [row for row in receipts if row["stage"] != "finalization"]
+                        candidate = self.project.managed(self.project.record(receipts))
+                    self.assertEqual(self.verify(candidate)["status"], "verified" if expected else "unresolved")
+
+
+if __name__ == "__main__":
+    unittest.main()
