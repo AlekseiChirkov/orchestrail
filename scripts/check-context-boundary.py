@@ -94,6 +94,16 @@ def pinned(path: str, heading: str | None = None, content: bytes | None = None) 
             "digest": sha256(FILES[path] if content is None else content)}
 
 
+BASES = ("root:", "work:", "task:", "packet:")
+# Valid relative paths. The first ones look like a path whose base became a part of it.
+RELATIVE = ("a.md", "packet:/a.md", "packet:a.md", "packet/a.md", "packet/:a.md", "root/a.md",
+            "root:/a.md", "root:a.md", "root/packet/a.md", "packet/root/a.md", "work/a.md",
+            "task/a.md", "...", "..a/a.", "a → b.md", " a.md", "é.md", "long/" * 2000 + "a.md",
+            "long/" * 2000 + "b.md")
+MALFORMED = ("", "/", "/a.md", "//a.md", "a.md/", "a//b.md", ".", "..", "./a.md", "../a.md",
+             "a/..", "a/../b.md", "a/./b.md", "a\n", "\0", "a\x7f")
+
+
 # Coverage records, built by the coverage module itself
 
 class MemoryReader:
@@ -487,6 +497,27 @@ class ResultTests(BoundaryCase):
 
         self.assertEqual(set(asked), {PACKET, LOADED, EDITED, GUIDE, NOTES, STYLE, TERMS, VERDICT})
 
+    def test_every_live_digest_is_asked_for_once(self) -> None:
+        # Two answers for one path could mix two states of a file in one decision.
+        value = record(
+            required=[requirement("testing", "load", LOADED),
+                      {**requirement("again", "direct_read", LOADED),
+                       "receipt_id": "testing-receipt"}],
+            handoff=handoff(item("1", "conclusion"), saved=verdict(reference=pinned(LOADED))),
+            discounts=[{**self.discount("page-1"), "evidence": pinned(LOADED)}])
+        edit_row("guide-section", dependencies=[pinned(LOADED)], rules=[pinned(LOADED)])(value)
+        asked: list[str] = []
+
+        def digest_of(path: str) -> str:
+            asked.append(path)
+            return sha256(FILES[path])
+
+        result = boundary.check_boundary(value, digest_of)
+
+        self.assertEqual((result["decision"], len(result["discounts"])), ("current", 1))
+        self.assertCountEqual(asked, set(asked))
+        self.assertIn(LOADED, asked)
+
     def test_check_opens_no_file(self) -> None:
         value = record()
         with (mock.patch("builtins.open", side_effect=AssertionError("opened a file")),
@@ -615,6 +646,43 @@ class InputTests(BoundaryCase):
             for bad in values:
                 with self.subTest(name, value=bad):
                     self.assert_refused(changed(change(bad)))
+
+    @staticmethod
+    def with_path(place: str, path: str) -> Json:
+        """Return a record that is valid except perhaps for the path at one place."""
+        reference = {"path": path, "heading": None, "digest": "0" * 64}
+        kind = "packet" if path.startswith("packet:") else "load"
+        changes: dict[str, Change] = {
+            "transfer": edit_transfer("notes-1", path=path),
+            "receipt": edit_receipt("notes-section", source=reference),
+            "requirement": lambda value: value["required"][0].update(kind=kind, source=reference),
+            "dependency": edit_row("notes-section", dependencies=[reference]),
+            "rule": edit_row("notes-section", rules=[reference]),
+            "discount": lambda value: value.update(
+                discounts=[{**ResultTests.discount("page-1"), "evidence": reference}]),
+            "item": lambda value: value.update(
+                handoff=handoff(item("1", "link", source=reference))),
+            "verdict": lambda value: value.update(
+                handoff=handoff(saved=verdict(reference=reference)))}
+        return changed(changes[place], coverage=unknown())
+
+    PLACES = ("transfer", "receipt", "requirement", "dependency", "rule", "discount", "item",
+              "verdict")
+
+    def test_malformed_path_is_refused_with_every_base(self) -> None:
+        paths = [base + relative for base in BASES for relative in MALFORMED]
+        paths += [base + "a.md" for base in ("", "home:", "Root:", "PACKET:", "packets:", " root:",
+                                             "root", ":", "file://")]
+        for place, path in itertools.product(self.PLACES, paths):
+            with self.subTest(place, path=path):
+                self.assert_refused(self.with_path(place, path))
+
+    def test_valid_path_is_accepted_with_every_base(self) -> None:
+        for place, base in itertools.product(self.PLACES, BASES):
+            # All places share one check, so a few forms show that each place uses it.
+            for relative in RELATIVE if place == "transfer" else (RELATIVE[1], RELATIVE[-1]):
+                with self.subTest(place, base=base, relative=relative[:20]):
+                    self.check(self.with_path(place, base + relative))
 
     def test_unsupported_discount_refuses_the_record(self) -> None:
         for change in ({"amount": "-1"}, {"amount": 38}, {"amount": "all"}, {"unit": ""},
@@ -1542,6 +1610,54 @@ class ChargeTests(BoundaryCase):
 
                 self.assertEqual(self.charges(first, {**first, "transfer_id": "second", **change}),
                                  self.expected(2, 0, 10))
+
+    def test_different_paths_are_different_files(self) -> None:
+        paths = [base + relative for base in BASES for relative in RELATIVE]
+        row = {**transfer("first", NOTES), "start": 0, "end": 5}
+
+        charges = self.charges(*({**row, "transfer_id": f"delivery-{number}", "path": path}
+                                 for number, path in enumerate(paths)))
+
+        self.assertEqual(charges, self.expected(len(paths), 0, 5 * len(paths)))
+
+        charges = self.charges(*({**row, "transfer_id": f"{turn}-{number}", "path": path}
+                                 for turn in ("first", "second")
+                                 for number, path in enumerate(paths)))
+
+        self.assertEqual(charges, self.expected(2 * len(paths), len(paths), 10 * len(paths)))
+
+    def test_one_transfer_id_with_two_paths_is_always_a_conflict(self) -> None:
+        paths = [base + relative for base in BASES for relative in RELATIVE[:12]]
+        row = {**transfer("first", NOTES), "start": 0, "end": 5}
+        pairs = {f"{one} | {other}": (one, other)
+                 for one, other in itertools.combinations(paths, 2)}
+        same = {f"same | {path}": (path, path) for path in paths}
+
+        result = self.check(record(
+            required=[], receipts=[],
+            transfers=[{**row, "transfer_id": name, "path": path}
+                       for name, both in {**pairs, **same}.items() for path in both],
+            discounts=[ResultTests.discount(name) for name in {**pairs, **same}]))
+
+        # A discount is listed only for a transfer without a conflict.
+        self.assertEqual({found["transfer_id"] for found in result["discounts"]}, set(same))
+
+    def test_two_files_of_one_transfer_never_complete_the_reading(self) -> None:
+        for path in ("root:packet:/implementer.md", "root:packet/implementer.md",
+                     "root:root/implementer.md", "root:implementer.md", "work:implementer.md"):
+            for moment in ("2026-01-30T00:00:00Z", "2026-01-31T00:00:30Z"):
+                with self.subTest(path=path, moment=moment):
+                    value = record()
+                    row = named(value["transfers"], "transfer_id", "packet-1")
+                    value["transfers"].append({**row, "path": path, "observed_at": moment})
+
+                    result = self.assert_only_rejected(value, "packet-receipt",
+                                                       "transfer_conflict")
+
+                    self.assert_incomplete(result)
+                    self.assertEqual(result["charges"], dict.fromkeys(
+                        ("deliveries", "repeats", "transmitted_bytes"),
+                        unknown("transfer_conflict")))
 
     def test_conflicting_transfer_makes_the_charges_unknown(self) -> None:
         charges = self.charges(transfer("first", NOTES), transfer("first", NOTES, 0, 3),
