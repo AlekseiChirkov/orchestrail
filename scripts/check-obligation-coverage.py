@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from types import ModuleType
+from types import MappingProxyType
 from typing import Any
 import unittest
 from unittest import mock
@@ -5303,11 +5304,16 @@ def repinned(value: Any, files: Mapping[str, bytes]) -> Any:
     return {name: repinned(item, files) for name, item in value.items()}
 
 
-def live_input(record: Json, files: Mapping[str, bytes] = LIVE_FILES) -> Json:
-    """Return an input whose scopes authorize, pin and have read every load of their workflow."""
+def live_input(record: Json, files: Mapping[str, bytes] = LIVE_FILES,
+               more: Mapping[str, Iterable[str]] = MappingProxyType({})) -> Json:
+    """Return an input whose scopes authorize, pin and have read every load of their workflow.
+
+    `more` names the paths that a workflow loads in addition to the live files.
+    """
     record = copy.deepcopy(record)
     for owner in record["scopes"]:
-        paths = [path for path, _ in declared_loads(owner["workflow"])]
+        paths = sorted({*(path for path, _ in declared_loads(owner["workflow"])),
+                        *more.get(owner["workflow"], ())})
         owner["authorized_paths"] = sorted({*owner["authorized_paths"], *paths})
         sources = [{**reference(path), "digest": "0" * 64} for path in paths]
         owner["pin"]["sources"] = sources
@@ -5866,6 +5872,192 @@ class CoverageCommandTests(LiveCase):
 
                 self.assertEqual((code, "source_unavailable" in output),
                                  (1, True) if path == TESTING else (3, False), msg=errors)
+
+
+class ListedLoadTests(LiveCase):
+    """A list may repeat each load with the condition text that the command prints."""
+
+    FULL, LEAF = "task.flow == full", "leaf.type == leaf"
+    CHAIN_TEXT = f"{FULL} and {CONDITION}"
+    NAMES, TWICE = "root:principles/names.md", "root:principles/twice.md"
+    # Every load with a condition that differs from the live files, written down independently.
+    CONDITIONS = {
+        ("implementation", STYLE): CONDITION,
+        ("implementation", QUALITY): f"({LEAF}) or ({CHAIN_TEXT})",
+        ("implementation", NAMES): CHAIN_TEXT,
+        ("implementation", TWICE): f"({CHAIN_TEXT}) or ({CHAIN_TEXT})",
+        ("review", QUALITY): f"({LEAF}) or ({FULL}) or ({CONDITION})",
+        ("tests", QUALITY): FULL}
+    FEATURES = {
+        "true": {"leaf.type": "composite", "task.flow": "full", "task.tests": "required"},
+        "false": {"leaf.type": "composite", "task.flow": "quick", "task.tests": "absent"},
+        "unknown": {"leaf.type": "composite", "task.flow": "full"}}
+
+    def setUp(self) -> None:
+        super().setUp()
+        quality, names, twice = (path.split(":")[1] for path in (QUALITY, self.NAMES, self.TWICE))
+        chained = load_block((), [(self.FULL, path) for path in (quality, names, twice)])
+        self.files = {
+            **LIVE_FILES, self.NAMES: b"# Names\n", self.TWICE: b"# Twice\n",
+            STYLE: with_front_matter(READING_FILES[STYLE], loads=chained),
+            "root:workflows/implementation.md": workflow_file(["rules/testing.md"], [
+                (CONDITION, "rules/style.md"), (self.LEAF, quality), (self.CHAIN_TEXT, twice)]),
+            "root:workflows/tests.md": workflow_file(["rules/testing.md"], [(self.FULL, quality)]),
+            "root:workflows/review.md": workflow_file(["rules/testing.md"], [
+                (condition, quality) for condition in (self.FULL, CONDITION, self.LEAF)])}
+        for path, content in self.files.items():
+            self.write(path, content)
+
+    def record(self, features: Mapping[str, str], **changes: Any) -> Json:
+        more: dict[str, list[str]] = {}
+        for workflow, path in self.CONDITIONS:
+            more.setdefault(workflow, []).append(path)
+        return live_input(proven_input(features={name: known(value) for name, value
+                                                 in features.items()}, **changes),
+                          self.files, more)
+
+    def derived(self, result: Json) -> list[Json]:
+        """Return an obligation for each derived row of a printed record."""
+        return [{**{name: row[name] for name in (*key(row), "source", "condition", "proof")},
+                 "interfaces": [], "depends_on": [], "surfaces": []}
+                for name in ("expected", "excluded") for row in result[name]
+                if "derived" in row["origins"]]
+
+    def listing(self, record: Json, items: Iterable[Json], names: Iterable[str]) -> Json:
+        """Return a record in which the named lists hold more obligations."""
+        build = {"author": author, "review": review}
+        return {**record, **{name: build[name](*record[name]["obligations"], *items)
+                             for name in names}}
+
+    def conditions(self, result: Json) -> dict[tuple[str, ...], tuple[Any, ...]]:
+        return {(name, *key(row).values()): (row["condition"], row["condition_result"])
+                for name in ("expected", "excluded") for row in result[name]}
+
+    def test_listed_load_with_several_ways_has_the_result_of_the_derived_load(self) -> None:
+        for state, features in self.FEATURES.items():
+            for phase in ("before", "after"):
+                record = self.record(features)
+                plain = self.result(record, phase, code=0)
+                merged = [item for item in self.derived(plain)
+                          if (item["phase"], item["source"]["path"]) == ("implementation", QUALITY)]
+                self.assertEqual([item["condition"] for item in merged],
+                                 [self.CONDITIONS["implementation", QUALITY]])
+                for names in (["author"], ["review"], ["author", "review"]):
+                    with self.subTest(state, phase=phase, names=names):
+                        result = self.result(self.listing(record, merged, names), phase, code=0)
+
+                        rows = [row for name in ("expected", "excluded") for row in result[name]
+                                if key(row) == key(merged[0])]
+                        self.assertEqual([(row["condition_result"], row["origins"])
+                                          for row in rows], [(state, sorted(["derived", *names]))])
+                        self.assertEqual(self.conditions(result), self.conditions(plain))
+
+    def test_one_true_way_is_enough_although_another_is_unknown(self) -> None:
+        record = self.record({"leaf.type": "leaf"})
+        loads = self.derived(self.result(record, "before", code=0))
+
+        result = self.result(self.listing(record, loads, ["author"]), "before", code=0)
+
+        self.assertEqual(self.conditions(result)[
+            "expected", "implementer", "implementation", f"load:{QUALITY}"][1], "true")
+
+    def test_listed_load_is_accepted_again_after_a_file_changed(self) -> None:
+        record = self.record({})
+        loads = self.derived(self.result(record, "before", code=0))
+        changes = mock.patch.object(engine.LiveReader, "withdraw_changed",
+                                    side_effect=[True, False])
+
+        with changes as withdraw:
+            result = self.result(self.listing(record, loads, ["review"]), "before", code=0)
+
+        self.assertEqual((result["decision"], withdraw.call_count), ("complete", 2))
+
+    def test_all_derived_loads_can_be_listed_with_their_printed_text(self) -> None:
+        for state, features in {**self.FEATURES, "nothing": {}}.items():
+            for phase in ("before", "after"):
+                with self.subTest(state, phase=phase):
+                    record = self.record(features)
+                    plain = self.result(record, phase, code=0)
+                    loads = self.derived(plain)
+                    self.assertEqual({(item["phase"], item["source"]["path"]): item["condition"]
+                                      for item in loads if item["condition"] is not None},
+                                     self.CONDITIONS)
+
+                    result = self.result(self.listing(record, loads, ["author", "review"]),
+                                         phase, code=0)
+
+                    self.assertEqual(self.conditions(result), self.conditions(plain))
+
+    def test_sealed_baseline_with_every_derived_load_compares_two_arms(self) -> None:
+        record = self.record(self.FEATURES["unknown"])
+        loads = self.derived(self.result(record, code=0))
+        listed = self.listing(record, loads, ["review"])
+        arms = {name: self.result({**listed, "record_id": name}, code=0)
+                for name in ("control", "candidate")}
+
+        result = self.result({
+            "schema_version": 1, "kind": "coverage_comparison", "baseline": listed["review"],
+            "arms": arms, "treatment_differences": [],
+            "resources": {"control": {}, "candidate": {}}}, code=0)
+
+        self.assertEqual((result["equivalence"], result["reasons"]), ("equal", []))
+
+    def conditional(self, condition: str, name: str, **changes: Any) -> Json:
+        """Return an input in which one list holds an obligation with this condition."""
+        item = obligation("extra-reading", proof="reading", condition=condition)
+        return self.listing(self.record({}, **changes), [item], [name])
+
+    def test_condition_that_is_not_the_text_of_a_load_is_refused(self) -> None:
+        one, two, three = sorted([self.FULL, self.LEAF, CONDITION])
+        texts = (f"({one})", f"({two}) or ({one})", f"{one} or {two}", f"({one}) or {two}",
+                 f"{one} or ({two})", f"({one}) or ({two}", f"({one})  or ({two})",
+                 f" ({one}) or ({two})", f"({one}) or ({two}) ", f"({one}) and ({two})",
+                 f"(({one}) or ({two})) or ({three})", f"({one}) or ({two}) and {three}",
+                 "() or ()", ") or (", "(", ")", "()", f"({one}) or ()", f"({one} ) or ({two})")
+        for text in texts:
+            for name in ("author", "review"):
+                with self.subTest(text, name=name):
+                    self.assert_invalid(self.cover(self.conditional(text, name), "before"), text)
+
+    def test_condition_with_an_unregistered_feature_or_value_is_refused(self) -> None:
+        for text, cause in (
+                ("leaf.atomic-tests == gren", "leaf.atomic-tests=gren"),
+                ("leaf.atomic-tests != gren", "leaf.atomic-tests=gren"),
+                ("leaf.other == green", "leaf.other=green"),
+                (f"{CONDITION} and leaf.type == leav", "leaf.type=leav"),
+                (f"(task.tests == requird) or ({CONDITION})", "task.tests=requird"),
+                (f"({CONDITION}) or (task.tests == unset)", "task.tests=unset")):
+            for name in ("author", "review"):
+                for phase in ("before", "after"):
+                    for features in ({}, {"leaf.atomic-tests": known("red"),
+                                          "task.tests": known("absent")}):
+                        with self.subTest(text, name=name, phase=phase, features=features):
+                            record = {**self.conditional(text, name), "features": features}
+
+                            self.assert_invalid(self.cover(record, phase), cause)
+
+    def test_registered_comparison_without_an_observation_stays_unknown(self) -> None:
+        for text in ("leaf.atomic-tests == green", "leaf.atomic-tests != green",
+                     f"({CONDITION}) or ({CONDITION} and leaf.atomic-tests == green)"):
+            for features in ({}, {"leaf.atomic-tests": unknown(), "task.tests": unknown()}):
+                with self.subTest(text, features=features):
+                    record = {**self.conditional(text, "author"), "features": features}
+
+                    code, output, errors = self.cover(record, "before")
+
+                    self.assertIn(code, (0, 1), msg=errors)
+                    self.assertEqual(self.conditions(json.loads(output))[
+                        "expected", "implementer", "implementation", "extra-reading"],
+                        (text, "unknown"))
+
+    def test_load_declaration_accepts_only_joined_comparisons(self) -> None:
+        text = self.CONDITIONS["implementation", QUALITY]
+        with self.assertRaises(ValueError):
+            engine.evaluate_condition(text, {})
+        path = "root:workflows/implementation.md"
+        self.write(path, workflow_file((), [(text, "rules/style.md")]))
+
+        self.assert_invalid(self.cover(self.record({}), "before"), "condition-invalid")
 
 
 class SecondNameTests(LiveCase):
