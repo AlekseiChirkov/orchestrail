@@ -27,6 +27,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from types import ModuleType
 from typing import Any
+import unicodedata
 import unittest
 from unittest import mock
 
@@ -2664,6 +2665,82 @@ class PhysicalCheckoutTests(ObserverCase):
             path = self.write(self.private / "candidate.json", as_bytes(self.project.candidate(state=gone)))
             self.assertEqual(self.run_command("check", 1, candidate=path)["reasons"], ["state_missing"])
 
+    def other_spelling(self, form: str) -> tuple[Path, Path]:
+        """Return a checkout and another path that leads to it, or skip where the file system knows no such path."""
+        if form == "letter case":
+            real, other = self.project.root, self.project.root.parent.with_name("SAMPLE") / "first"
+        else:
+            real, other = (self.private / unicodedata.normalize(name, "Pr\u00fcfung") for name in ("NFC", "NFD"))
+            real.mkdir(exist_ok=True)
+        if not other.exists():
+            self.skipTest(f"this file system distinguishes the {form} of a name")
+        return real, other
+
+    def test_pass_names_a_checkout_in_another_spelling(self) -> None:
+        for form in ("letter case", "Unicode form"):
+            with self.subTest(form):
+                real, other = self.other_spelling(form)
+                self.assertEqual(self.found(other), [self.row(other)])
+                self.assertIn(self.row(other), self.found(real, other))
+                with self.subTest("physical path"):
+                    self.policy["checkouts"] = [str(real)]
+                    self.write_policy()
+                    self.assertNotIn([self.REASON], [row["reasons"] for row in self.answer("reconcile")[1]["closures"]])
+
+    def test_check_names_an_entry_in_another_spelling(self) -> None:
+        _, other = self.other_spelling("letter case")
+        state = str(other / closures.ARCHIVED_TASK / "state.md")
+        path = self.write(self.private / "candidate.json", as_bytes(self.project.candidate(state=state)))
+        self.assertEqual(self.run_command("check", 1, candidate=path)["reasons"], [self.REASON])
+
+    def test_command_of_the_guide_prints_the_spelling_that_a_pass_accepts(self) -> None:
+        text = (ROOT / "docs/FINALIZATION-EVENTS.md").read_text(encoding="utf-8")
+        [command] = set(re.findall(r"`(cd [^`]*<checkout>[^`]*pwd -P)`", text))
+        for form in ("letter case", "Unicode form"):
+            with self.subTest(form):
+                real, other = self.other_spelling(form)
+                for shell in filter(shutil.which, ("bash", "zsh", "sh")):
+                    child = subprocess.run([shell, "-c", command.replace("<checkout>", shlex.quote(str(other)))],
+                                           capture_output=True, timeout=PROCESS_LIMIT)
+                    self.assertEqual((child.returncode, os.fsdecode(child.stdout)), (0, f"{real}\n"), shell)
+
+    def test_parent_that_cannot_be_listed_leaves_the_comparison_of_the_resolved_path(self) -> None:
+        closed = self.private / "closed"
+        (closed / "checkout").mkdir(parents=True)
+        (closed / "link").symlink_to(self.project.root)
+        self.policy["checkouts"] = [str(closed / "checkout"), str(closed / "link")]
+        self.write_policy()
+        closed.chmod(0o100)
+        try:
+            code, result = self.answer("reconcile")
+        finally:
+            closed.chmod(0o700)
+        self.assertEqual((code, [(row["sources"], row["reasons"]) for row in result["closures"]]), (
+            1, [([{"kind": "journal", "reference": str(closed / "link")}], [self.REASON])]))
+
+    def test_name_that_its_parent_does_not_list_is_no_other_spelling(self) -> None:
+        """A directory that is mounted on demand exists before its parent lists it."""
+        names = os.listdir
+
+        def listed(path: Any = ".") -> list[str]:
+            return [name for name in names(path) if name != "first"]
+
+        self.policy["checkouts"] = [str(self.project.root)]
+        self.write_policy()
+        with mock.patch.object(os, "listdir", listed):
+            self.assertEqual(self.rows(self.answer("reconcile")[1]), [JOURNAL_GAP])
+
+    def test_linked_checkout_never_replaces_the_physical_place_of_a_state(self) -> None:
+        link = self.private / "second"
+        link.symlink_to(self.project.second)
+        self.save_named("responses", self.project.response.read_bytes())
+        archive = self.project.archive()
+        archive.parent.rename(archive.parent.parent / digest(closures.SPEC.encode()))
+        shutil.rmtree(self.project.root)
+        found = self.found(self.project.root, link, self.project.second)
+        self.assertEqual([(status, reasons) for _, _, status, reasons, _ in found],
+                         [("verified", []), ("unresolved", [self.REASON])])
+
 
 HINT_SCRIPT = SCRIPTS / "retro_hint.py"
 VARIABLE = "ORCHESTRAIL_OBSERVER_POLICY"
@@ -3473,6 +3550,16 @@ class ReopeningGuideTests(ReopenedCase):
         child = subprocess.run(["bash", "-c", command.replace("<checkout>", str(link))], capture_output=True, text=True,
                                timeout=PROCESS_LIMIT)
         self.assertEqual((child.returncode, child.stdout), (0, f"{self.project.root}\n"))
+
+    def test_guide_names_the_limits_of_archives_and_spellings(self) -> None:
+        text = flat(self.text)
+        for sentence in (
+                "If two intact archives hold different bytes of the same closure, its finish stays unresolved with "
+                "`journal_changed`.",
+                "If a directory above a checkout cannot be listed, a pass finds a link in its path, but no other letter "
+                "case or Unicode form."):
+            with self.subTest(sentence[:40]):
+                self.assertIn(sentence, text)
 
     def run_git(self, *arguments: str) -> str:
         environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}

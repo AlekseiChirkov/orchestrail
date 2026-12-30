@@ -783,6 +783,20 @@ class ReopenedFinishTests(ClosureCase):
                 candidate = self.project.relocated(foreign, *archives, response=str(response))
                 self.assert_proven(candidate, created, *archives)
 
+    def test_other_bytes_of_the_same_closure_leave_only_that_finish_unresolved(self) -> None:
+        for stamps in (self.STAMPS, self.STAMPS[::-1]):
+            with self.subTest(first_archive=stamps[0]):
+                self.project.restore()
+                first, _ = self.finish(self.TIMES[0], stamps[0])
+                self.project.write_journal(created_at=self.TIMES[0], command_attempts=[attempt(1)])
+                self.project.archive(stamps[1])
+                second, right = self.finish(self.TIMES[1], stamps[2])
+                archives = [right.with_name(stamp) for stamp in stamps]
+                candidate = self.project.relocated(*archives, response=str(first))
+                for order in (candidate["archives"], candidate["archives"][::-1]):
+                    self.assert_unresolved({**candidate, "archives": order}, "journal_changed")
+                self.assert_proven({**candidate, "response": str(second)}, self.TIMES[1], right)
+
     def test_unusable_archive_proves_nothing_and_hides_no_intact_one(self) -> None:
         """The unusable archive holds the right journal, so a verifier that is less strict would accept it."""
         name = self.project.journal.relative_to(self.project.root)
