@@ -533,7 +533,7 @@ T-06-fix-dependency-sections | Dependencies across spellings of one section | at
   branch: fix/obligation-section-spellings
   base_branch: feat/obligation-coverage-command
   base_commit: 656c15341fb2b9090ef0734424634f5e947ecdcf
-  commits: 7026ecbefea6757858ee0aab9e08a8661a730cc9 test: follow obligation dependencies across section spellings, e4937e6d3399f6e755c6aedb2278b2fa32ce2113 test: keep unreadable sections and equal waivers apart, 366f6243feb9bff7d5e5cce4eb0da66d27a6f381 fix: follow obligation dependencies by the place of a section, aac06fc5907a4eca87b85646dcfb763f05452069 test: compare waived and required contracts of two arms, b486d642951c9666a91206a4220fd5d5b6d310a9 fix: deny arms when only one still requires a waived contract, 6a84fb4fa1256c70f67e731862882a84dd3330a0 chore: update task records
+  commits: 7026ecbefea6757858ee0aab9e08a8661a730cc9 test: follow obligation dependencies across section spellings, e4937e6d3399f6e755c6aedb2278b2fa32ce2113 test: keep unreadable sections and equal waivers apart, 366f6243feb9bff7d5e5cce4eb0da66d27a6f381 fix: follow obligation dependencies by the place of a section, aac06fc5907a4eca87b85646dcfb763f05452069 test: compare waived and required contracts of two arms, b486d642951c9666a91206a4220fd5d5b6d310a9 fix: deny arms when only one still requires a waived contract, 6a84fb4fa1256c70f67e731862882a84dd3330a0 chore: update task records, fd59eb67ebaa3c43555804f1e0c8a292b362589f chore: update task records
   pr: none
 
 ## Execution Report
