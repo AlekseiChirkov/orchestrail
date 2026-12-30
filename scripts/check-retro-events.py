@@ -649,6 +649,11 @@ class LeaseTests(RegistryFixture):
         self.assert_status(self.save(token, seconds=LEASE - 1), "saved")
         self.assert_stale(token, seconds=LEASE)
 
+    def test_token_of_a_closed_version_permits_no_more_work(self) -> None:
+        token = self.finish(*FIRST)
+        self.assert_refused("stale_token", lambda: self.save(token, seconds=3))
+        self.assert_refused("stale_token", lambda: self.start(token, seconds=3))
+
     def test_token_from_before_a_recovery_changes_nothing(self) -> None:
         self.register(*FIRST)
         old = self.claim()
@@ -929,6 +934,14 @@ class DirectoryTests(RegistryFixture):
         self.directory.chmod(0o755)
         with self.assert_no_write(), self.assertRaises(events.Blocked):
             self.register(*MORE, finish="finish-2")
+
+    def test_directory_that_became_public_refuses_every_operation(self) -> None:
+        self.register(*FIRST)
+        self.directory.chmod(0o755)
+        for name, action in {**self.operations(self.registry),
+                             "snapshot": self.registry.snapshot}.items():
+            with self.subTest(name), self.assert_no_write(), self.assertRaises(events.Blocked):
+                action()
 
 
 class StorageTests(RegistryFixture):
