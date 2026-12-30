@@ -1084,6 +1084,20 @@ class InterruptionTests(GuardCase):
                 self.assert_no_second_request()
                 self.assertEqual(self.receiver.submissions, [])
 
+    def test_clock_that_goes_back_between_the_writes_returns_no_request(self) -> None:
+        with self.session() as controller:
+            controller.wall_clock = itertools.count(START.timestamp() + 60, -1).__next__
+            with self.assertRaises(Blocked) as caught:
+                self.begin(controller, self.part())
+        self.assert_recoverable("prepared")
+        self.assertIn(recovery_decision.operation_key(self.latest()["identity"]), str(caught.exception))
+        self.clock.advance(120)
+        self.assert_no_second_request()
+        with self.session() as controller:
+            self.confirm(controller, self.pending_intent(), self.part("read-back"))
+        self.assertEqual(self.states(), ["verified-unapplied"])
+        self.assertEqual(self.request()["attempt"], 2)
+
     def test_no_further_write_happens_before_the_request_is_returned(self) -> None:
         self.assertFalse(self.crash(self.start_guarded, (3, "before")))
         self.assertEqual(self.states(), ["uncertain"])
@@ -1780,6 +1794,9 @@ class LaterModuleTests(GuardCase):
                 with self.subTest(accept=name):
                     self.assert_blocked(lease.accept, "draft", {"evidence": "text"}, recovery=value)
             applied = self.settled(current, "applied", f"{REPOSITORY}#31")
+            self.assert_blocked(lease.provider_pending, intent, True, recovery=[applied])
+            self.assert_blocked(lease.provider_pending, intent, False, recovery=[current])
+            self.assert_blocked(lease.accept, "draft", {"evidence": "text"}, recovery=[current])
             lease.accept("draft", {"evidence": "text"}, recovery=[applied])
         self.assertEqual((self.world.record()["stage"], self.operations()),
                          ("development", {recovery_decision.operation_key(row["identity"]): applied}))
