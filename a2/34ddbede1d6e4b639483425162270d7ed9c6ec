@@ -1,0 +1,53 @@
+.ai/adr/0071-task-050-delivery-report-authority.md
+  s_63be9490b4856b::t_6b41ea7c366834 15
+.ai/adr/index.md
+  s_63be9490b4856b::t_833af502086ba1 83
+.ai/finalization-records/050-delivery-cost-report.json
+  s_63be9490b4856b::t_a5e19da8513c3b 1-9
+.ai/memory/architecture.md
+  s_63be9490b4856b::t_f14dfcbc4efc45 24,152-155
+.ai/memory/progress.md
+  s_63be9490b4856b::t_61ef83239eceb7 763-766
+.ai/memory/state.md
+  s_63be9490b4856b::t_642d7574190ffa 119-120
+.ai/roadmap.md
+  s_63be9490b4856b::t_fb1f2e4f6323e4 12,16-17,22
+.ai/specs/051-role-obligation-coverage.md
+  s_63be9490b4856b::t_8bd269e22c389f 19
+.ai/specs/052-targeted-context-requests.md
+  s_63be9490b4856b::t_b405971f6a0409 19
+.ai/specs/053-verified-resume-and-reuse.md
+  s_63be9490b4856b::t_18cda0e5487fe9 19
+.ai/specs/054-finalization-event-recovery.md
+  s_63be9490b4856b::t_cbf353e162bd6a 19
+.ai/specs/055-independent-retrospective-review.md
+  s_63be9490b4856b::t_4f5e0260fe2e6c 19
+.ai/specs/056-role-cost-evaluation.md
+  s_63be9490b4856b::t_ce65e1497b0c7f 19
+.ai/specs/058-workflow-economics-pilot.md
+  s_63be9490b4856b::t_774a6ec24227d0 19
+.ai/specs/README.md
+  s_63be9490b4856b::t_7a922f3aafaa81 15-16,25,46,61
+.ai/specs/completed/050-delivery-cost-report.md
+  s_63be9490b4856b::t_56a7c89f790869 24,90,174
+.ai/tasks/completed/050-delivery-cost-report/state.md
+  s_63be9490b4856b::t_c1c7a478d96edf 1,11,562
+docs/analysis/2026-12-29-improvement-risk-review.md
+  s_63be9490b4856b::t_f52200fe2a8527 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a234ddbede1d6e4b639483425162270d7ed9c6ec",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
