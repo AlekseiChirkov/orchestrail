@@ -1,0 +1,2306 @@
+#!/usr/bin/env python3
+"""Offline checks for the absolute savings view that joins all parts of the protocol.
+
+A request is built from a plan and a price for every assignment. The expected table is
+summed here from the same prices, so the view cannot hide an error of its projection. The
+results of the parts are compared with direct calls. All names, digests, amounts and results
+are synthetic.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator, Mapping
+import builtins
+import copy
+from fractions import Fraction
+import functools
+import hashlib
+import importlib
+import importlib.util
+import itertools
+import json
+from pathlib import Path
+import random
+import socket
+import subprocess
+import sys
+import tempfile
+from types import ModuleType
+from typing import Any
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+Json = dict[str, Any]
+
+
+def load_module(name: str) -> ModuleType:
+    """Load a script by its file name."""
+    path = SCRIPTS / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+sys.path.insert(0, str(SCRIPTS))
+# These suites own the fixtures of a plan, of a coverage record and of malformed values.
+plans: Any = load_module("check-economics-protocol")
+covers: Any = load_module("check-obligation-coverage")
+shapes: Any = load_module("check-economics-planning")
+golden: Any = importlib.import_module("golden_report")
+protocol: Any = importlib.import_module("economics_protocol")
+ledger: Any = importlib.import_module("economics_ledger")
+statistics: Any = importlib.import_module("economics_statistics")
+planning: Any = importlib.import_module("economics_planning")
+decision: Any = importlib.import_module("economics_decision")
+coverage: Any = importlib.import_module("obligation_coverage")
+
+CUTOFF = "2030-01-10T00:00:00Z"
+AFTER = "2030-01-10T00:00:00.001Z"
+EARLY = "2030-01-05T00:00:00Z"
+FOLLOW_UP = "2030-01-09T00:00:00Z"
+REVIEWER = plans.REVIEWER
+CONTROL, SHADOW, CANDIDATE = ARMS = ("arm-a", "arm-b", "arm-c")
+PART_NAMES = ("economics_protocol", "economics_ledger", "economics_statistics",
+              "economics_planning", "economics_decision", "obligation_coverage")
+REPORT_FIELDS = (
+    "schema_version", "kind", "series_id", "project_id", "revision", "stage", "plan_digest",
+    "register_digest", "input_digest", "cutoff", "basis", "unit", "populations",
+    "exposure_groups", "ledger", "estimate", "planning", "safeguards", "diagnostics", "feedback",
+    "realized", "channel", "facts", "outcome", "reasons", "failed_arms", "adoption_scope",
+    "component", "portability", "export_allowed", "export_blockers", "broad_claim",
+    "denominators", "exclusions")
+VERDICT_FIELDS = REPORT_FIELDS[REPORT_FIELDS.index("outcome"):REPORT_FIELDS.index("denominators")]
+SUPPORTED = ("local_only", "eligible_for_owner_review")
+# Prices of six blocks. Every saving is near 4 and the recorded pairs are close together.
+WINNING = {CONTROL: (10, 11, 10, 9, 10, 10), SHADOW: (11, 11, 10, 10, 11, 10),
+           CANDIDATE: (6, 7, 6, 5, 6, 6)}
+ORDINARY = ((10, 9), (10, 11), (8, 8), (11, 10), (10, 10), (9, 10))
+
+sha, known, unknown = plans.sha, plans.known, plans.unknown
+canonical = plans.canonical
+
+
+def content_digest(value: Any) -> str:
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def sorted_rows(rows: Iterable[Any]) -> list[Any]:
+    return sorted(rows, key=canonical)
+
+
+# Plan and calibration
+
+def calibration_table(pairs: Iterable[tuple[Any, Any]] = ORDINARY, cell: str = "simple",
+                      minimum: int = 2) -> Json:
+    """Build a table of ordinary pairs with one task in one cell."""
+    return {"schema_version": 1, "kind": "economics_table", "arms": ["pair-1", "pair-2"],
+            "required_arms": ["pair-1", "pair-2"], "weights": {cell: "1"},
+            "minimum_blocks": {cell: minimum},
+            "blocks": [{"block_id": f"pair-block-{number}", "stratum_id": cell, "rows": [
+                {"arm_id": arm, "cell_id": cell, "assigned": 1, "accepted": 1, "cost": str(cost)}
+                for arm, cost in zip(("pair-1", "pair-2"), pair)]}
+                for number, pair in enumerate(pairs, 1)]}
+
+
+def calibration_digest(table: Json) -> str:
+    """Name a table without the order of its lists."""
+    blocks = [{**block, "rows": sorted_rows(block["rows"])} for block in table["blocks"]]
+    return content_digest({**table, "arms": sorted(table["arms"]), "blocks": sorted_rows(blocks),
+                           "required_arms": sorted(table["required_arms"])})
+
+
+def make_plan(stage: str = "confirmatory", blocks: int = 6, calibration: Json | None = None,
+              **changes: Any) -> Json:
+    """Freeze a plan with one cell whose first size is its own count of blocks."""
+    plan = plans.make_plan(stage, [plans.task_block(number) for number in range(1, blocks + 1)])
+    plan["cells"] = [plans.make_cell("simple", "1")]
+    plan["economics"]["adverse"] = [
+        {"kind": "lower_volume", "value": 5}, {"kind": "added_maintenance", "value": "1"},
+        {"kind": "cache_mix", "value": {"simple": "1"}}, {"kind": "rollback", "value": "4"}]
+    for number, size in enumerate(plan["statistics"]["sizes"], 1):
+        size["allocation"] = {"simple": blocks * number}
+    plan["statistics"]["calibration_digest"] = calibration_digest(
+        calibration_table() if calibration is None else calibration)
+    for safeguard in plan["safeguards"]:
+        safeguard.update(margin="0.99", minimum_units=min(blocks, 6))
+    return {**plan, **changes}
+
+
+def mixed_plan(simple: str = "9/10", complex_: str = "0.1") -> tuple[Json, Json]:
+    """Freeze a plan whose blocks have one simple and one complex task, with its calibration."""
+    blocks = [plans.task_block(number, "simple", "complex") for number in range(1, 7)]
+    stratum = "complex+simple"
+    table = calibration_table()
+    table.update(weights={"simple": simple, "complex": complex_}, minimum_blocks={stratum: 2})
+    for block in table["blocks"]:
+        block.update(stratum_id=stratum, rows=[
+            {**row, "cell_id": cell} for cell in ("simple", "complex") for row in block["rows"]])
+    plan = make_plan(calibration=table)
+    plan["cells"] = [plans.make_cell("simple", simple), plans.make_cell("complex", complex_)]
+    plan["economics"]["adverse"][2]["value"] = {"simple": "1/2", "complex": "0.5"}
+    plans.set_blocks(plan, blocks)
+    for number, size in enumerate(plan["statistics"]["sizes"], 1):
+        size["allocation"] = {stratum: 6 * number}
+    return plan, table
+
+
+# Coverage records of accepted results
+
+BASELINE = covers.review(*covers.WORK)
+COVERED_AT = "2026-01-03T00:00:00Z"
+
+
+@functools.cache
+def checked_record(variant: str) -> Json:
+    """Check one coverage input of the coverage suite."""
+    changes: Json = {
+        "complete": {}, "waived": {"waivers": [covers.waiver()]},
+        "gaps": {"evidence": [covers.evidence(item) for item in (covers.TESTED,
+                                                                 covers.IMPLEMENTED)]},
+        "before": {}}[variant]
+    value = covers.proven_input(review=BASELINE, **changes)
+    check = coverage.check_before if variant == "before" else coverage.check_after
+    return check(value, covers.MemoryReader(covers.READING_FILES),
+                 covers.engine.evaluate_condition)
+
+
+@functools.cache
+def record_bytes(row_id: str, project: str, task: str, variant: str) -> bytes:
+    return canonical(covers.sealed({**checked_record(variant), "record_id": row_id,
+                                    "project_id": project, "task_id": task}))
+
+
+def coverage_record(row: Json, variant: str = "complete", **changes: Any) -> Json:
+    """Return the finished coverage record of one result."""
+    record = json.loads(record_bytes(row["assignment_id"], row["project_id"], row["task_id"],
+                                     variant))
+    return covers.sealed({**record, **changes}) if changes else record
+
+
+def comparison_of(control: Json, candidate: Json, **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "coverage_comparison",
+            "baseline": copy.deepcopy(BASELINE),
+            "arms": {"control": control, "candidate": candidate}, "treatment_differences": [],
+            "resources": {"control": {}, "candidate": {}}, **changes}
+
+
+# Request
+
+Costs = Callable[[Json], Any]
+
+
+def block_number(row: Json) -> int:
+    return int(row["block_id"].split("-")[1])
+
+
+def costs_by_block(costs: Mapping[str, tuple[Any, ...]]) -> Costs:
+    return lambda row: costs[row["arm_id"]][block_number(row) - 1]
+
+
+def expense(name: str, amount: str | None, assignment: str | None, **changes: Any) -> Json:
+    return {"expense_id": name, "purpose": "recurring", "category": "execution",
+            "costs": [{"basis": "basis-1", "unit": "unit-1", "value": amount,
+                       "reason": None if amount is not None else "price_unverified"}],
+            "allocations": unknown("allocation_unknown") if assignment is None
+            else known([{"assignment_id": assignment, "share": "1"}]),
+            "source_digest": sha(f"source {name}"), "observed_at": EARLY, **changes}
+
+
+def decision_row(row: Json, kind: str, evidence: str) -> Json:
+    return {"result_id": row["result_id"], "kind": kind, "state": "accepted", "sequence": 1,
+            "evidence_digest": evidence, "observed_at": EARLY}
+
+
+def outcome_row(row: Json, accepted: bool = True) -> Json:
+    values = {"started": True, "first_accepted": accepted, "accepted": accepted,
+              "unscheduled_help": 0, "required_approvals": 1, "elapsed_ms": 100, "rework": 0,
+              "confirmed_regressions": 0, "seeded_defects": 2, "detected_defects": 2,
+              "follow_up_end": FOLLOW_UP}
+    return {**{name: row[name] for name in ("assignment_id", "arm_id", "cell_id", "block_id")},
+            **{name: known(value) for name, value in values.items()}}
+
+
+def make_audit() -> Json:
+    return {**{name: known(value) for name, value in (
+        ("audited", 20), ("missed", 3), ("findings", 8), ("duplicates", 2), ("hypotheses", 5),
+        ("tested", 4))}, "basis": "basis-1", "unit": "unit-1",
+        "levels": [{"level": "level-2", "cost": known("9"), "judgments": known(6)},
+                   {"level": "level-1", "cost": known("5"), "judgments": known(10)}]}
+
+
+def make_entry(name: str, kind: str, amount: str | None, **changes: Any) -> Json:
+    avoided = kind == "avoided_cost"
+    return {"entry_id": name, "kind": kind,
+            "amount": unknown("not_measured") if amount is None else known(amount),
+            "basis": "basis-1", "unit": "unit-1",
+            "effect_ids": [f"effect-{name}"] if avoided else [], "expense_ids": [],
+            "evidence_digest": sha(f"entry {name}"), **changes}
+
+
+def recorded_entries() -> list[Json]:
+    return [make_entry("benefit-1", "avoided_cost", "10/3", expense_ids=["charge-1"]),
+            make_entry("benefit-2", "avoided_cost", "5"),
+            make_entry("charge-1", "recurring", "2"), make_entry("charge-2", "one_time", "3")]
+
+
+def statement(**changes: Any) -> Json:
+    """Build a signed statement about two independent rehearsals of the channel."""
+    record = {"schema_version": 1, "kind": "channel_qualification",
+              "channel_protocol": "channel-1",
+              "runs": [{"root_identity": f"root-{number}", "operator": f"operator-{number}",
+                        "trace_digest": sha("trace"), "outcome_digest": sha("outcome")}
+                       for number in (1, 2)], "valid_until": "2030-06-01T00:00:00Z"}
+    signer = changes.pop("signer", "signer-1")
+    return {"schema_version": 1, "kind": "exchange_statement", "record": {**record, **changes},
+            "signer": signer, "signature": "signature-1"}
+
+
+def earlier_trial(**changes: Any) -> Json:
+    """Describe the supported single trial of the only factor."""
+    return {"series_id": "series-0", "stage": "single_factor", "treatment_factors": [REVIEWER],
+            "candidate_digest": sha("release prototype"), "holdout_family": "family-old",
+            "report_digest": sha("earlier report"), "component": "supported", **changes}
+
+
+def repeat_request(plan: Json, block: str = "block-1", **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "economics_repeat_request",
+            "plan_digest": protocol.plan_digest(plan), "block_id": block, "cause": "external",
+            "evidence_digest": sha("disruption"), "cost": known("20"), "spent": known("10"),
+            "requested_at": "2030-01-03T00:00:00Z", **changes}
+
+
+def pairs_of(rows: list[Json], control: str, candidate: str) -> list[tuple[Json, Json]]:
+    def key(row: Json) -> tuple[Any, ...]:
+        return row["task_id"], row["input_digest"], row["repetition"]
+
+    others = {key(row): row for row in rows if row["arm_id"] == candidate}
+    return [(row, others[key(row)]) for row in rows
+            if row["arm_id"] == control and key(row) in others]
+
+
+def make_request(plan: Json | None = None, costs: Costs | None = None, *,
+                 stopped: Callable[[Json], bool] = lambda row: False, investment: str = "4",
+                 calibration: Json | None = None, repeats: Iterable[Json] = ()) -> Json:
+    """Build the complete request of a series. A stopped assignment has costs and no result."""
+    plan = make_plan() if plan is None else plan
+    costs = costs or costs_by_block(WINNING)
+    repeats = list(repeats)
+    register = protocol.build_register(plan)
+    rows = list(register["rows"])
+    for item in repeats:
+        rows += protocol.plan_repeat(plan, item, lambda record: True)["rows"]
+    contrast, done = plan["contrast"], [row for row in rows if not stopped(row)]
+    records = {row["assignment_id"]: coverage_record(row) for row in done}
+    pairs = [(one, other) for one, other in pairs_of(rows, contrast["control"],
+                                                     contrast["candidate"])
+             if one in done and other in done]
+    frozen = plan["statistics"]["calibration_digest"]
+    return {
+        "schema_version": 1, "kind": "economics_request", "plan": plan,
+        "register_digest": content_digest(register),
+        "calibration": None if frozen is None
+        else calibration_table() if calibration is None else calibration,
+        "ledger_input": {
+            "schema_version": 1, "kind": "economics_ledger_input", "series_id": plan["series_id"],
+            "cutoff": CUTOFF, "basis": "basis-1", "unit": "unit-1",
+            "assignments": [{name: row[name] for name in ("assignment_id", "result_id", "arm_id")}
+                            for row in rows],
+            "expenses": [expense(f"x-{row['assignment_id']}", str(costs(row)),
+                                 row["assignment_id"]) for row in rows]
+            + [expense("x-pilot", investment, rows[0]["assignment_id"], purpose="one_time")],
+            "nonstarts": [], "measures": [],
+            "decisions": [item for row in done for item in (
+                decision_row(row, "technical", sha(f"test {row['result_id']}")),
+                decision_row(row, "procedural", records[row["assignment_id"]]["record_digest"]))]},
+        "exposure": [{"assignment_id": row["assignment_id"], "cache": known("cold"),
+                      "reading_mode": known("full"), "position": known(row["position"])}
+                     for row in rows],
+        "outcomes": {
+            "rows": [outcome_row(row, row in done) for row in rows],
+            "deliveries": [{"assignment_id": row["assignment_id"],
+                            "delivered_revision": known(covers.DELIVERED)} for row in done],
+            "events": [{"safeguard_id": item["safeguard_id"], "assignment_id": row["assignment_id"],
+                        "events": known(0)} for item in plan["safeguards"] for row in rows],
+            "critical_failures": []},
+        "coverage": {"records": [{"assignment_id": name, "record": record}
+                                 for name, record in records.items()],
+                     "comparisons": [{
+                         "control_id": one["assignment_id"], "candidate_id": other["assignment_id"],
+                         "comparison": comparison_of(records[one["assignment_id"]],
+                                                     records[other["assignment_id"]])}
+                         for one, other in pairs]},
+        "history": [earlier_trial()] if plan["stage"] in ("confirmatory", "replication") else [],
+        "replications": [], "channel": known(statement()), "audit": make_audit(),
+        "realized": recorded_entries(), "recomputation": unknown("not_supplied"),
+        "repeats": repeats}
+
+
+def accept(record: Json) -> bool:
+    return True
+
+
+def refusing(*refused: Json) -> Callable[[Json], bool]:
+    """Verify everything except these records."""
+    return lambda record: record not in refused
+
+
+# Independent expectation
+
+def planned_rows(request: Json) -> list[Json]:
+    rows = list(protocol.build_register(request["plan"])["rows"])
+    for item in request["repeats"]:
+        rows += protocol.plan_repeat(request["plan"], item, accept)["rows"]
+    return rows
+
+
+def table_of(request: Json) -> Json:
+    """Sum the price of every assignment by block, arm and cell from the request alone."""
+    plan = request["plan"]
+    prices: dict[str, Fraction] = {}
+    for item in request["ledger_input"]["expenses"]:
+        if item["purpose"] == "recurring":
+            for share in item["allocations"]["value"]:
+                name = share["assignment_id"]
+                prices[name] = prices.get(name, Fraction(0)) + (
+                    Fraction(item["costs"][0]["value"]) * Fraction(share["share"]))
+    results = {item["result_id"] for item in request["ledger_input"]["decisions"]}
+    blocks: dict[str, Json] = {}
+    for row in planned_rows(request):
+        block = blocks.setdefault(row["block_id"], {
+            "block_id": row["block_id"], "stratum_id": row["stratum_id"], "rows": {}})
+        entry = block["rows"].setdefault((row["arm_id"], row["cell_id"]), [0, 0, Fraction(0)])
+        entry[0] += 1
+        entry[1] += row["result_id"] in results
+        entry[2] += prices[row["assignment_id"]]
+    arms = sorted(arm["arm_id"] for arm in plan["arms"])
+    return {"schema_version": 1, "kind": "economics_table", "arms": arms, "required_arms": arms,
+            "weights": {cell["cell_id"]: cell["weight"] for cell in plan["cells"]},
+            "minimum_blocks": plan["minimum_blocks"],
+            "blocks": [{**block, "rows": [
+                {"arm_id": arm, "cell_id": cell, "assigned": entry[0], "accepted": entry[1],
+                 "cost": statistics.amount_text(entry[2])}
+                for (arm, cell), entry in sorted(block["rows"].items())]}
+                for _, block in sorted(blocks.items())]}
+
+
+def observations_of(request: Json) -> list[Json]:
+    rows = {row["assignment_id"]: row for row in planned_rows(request)}
+    return [{"safeguard_id": item["safeguard_id"], "events": item["events"],
+             "arm_id": rows[item["assignment_id"]]["arm_id"],
+             "block_id": rows[item["assignment_id"]]["block_id"]}
+            for item in request["outcomes"]["events"]]
+
+
+def direct(request: Json) -> Json:
+    """Call the parts on the expected table without the view."""
+    plan, table = request["plan"], table_of(request)
+    frozen, economics, contrast = plan["statistics"], plan["economics"], plan["contrast"]
+    draws = {"seed": frozen["seed"], "draws": frozen["draws"]}
+    arms = {"control": contrast["control"], "candidate": contrast["candidate"]}
+    shadow = next((arm["arm_id"] for arm in plan["arms"] if arm["role"] == "shadow"), None)
+    ordinary = table if request["calibration"] is None else request["calibration"]
+    pair = dict(zip(("first", "second"), sorted(ordinary["required_arms"])))
+    estimate = statistics.estimate_savings(table, shadow=shadow, **arms, **draws)
+    calibration = planning.calibrate(ordinary, **pair, **draws)
+    booked = {"investment": known(sum_of_investment(request)), "reserve": economics["risk_reserve"],
+              "forecast": economics["acceptance_forecast"]}
+    interval = estimate["interval"]
+    lower = known(interval["value"]["lower"]) if interval["value"] else interval
+    threshold = planning.threshold(noise=calibration["noise"], savings=estimate["savings"],
+                                   lower=lower, **booked)
+    budget = min(plan["limits"]["budget"], plan["authority"]["budget"], key=Fraction)
+    simulated = planning.simulate_sizes(ordinary, frozen, **pair, effect=contrast["effect"],
+                                        h=threshold["h"], budget=budget)
+    return {
+        "estimate": estimate, "calibration": calibration, "threshold": threshold,
+        "sensitivity": planning.stress(table, ordinary, economics["adverse"], **arms, **pair,
+                                       **draws, **booked),
+        "simulated": simulated,
+        "selection": planning.select_size(frozen, simulated, budget=budget,
+                                          minimum_blocks=plan["minimum_blocks"],
+                                          safeguards=plan["safeguards"]),
+        "precision": planning.check_precision(plan["safeguards"], observations_of(request),
+                                              **arms)}
+
+
+def sum_of_investment(request: Json) -> str:
+    return statistics.amount_text(sum((
+        Fraction(item["costs"][0]["value"]) for item in request["ledger_input"]["expenses"]
+        if item["purpose"] == "one_time"), Fraction(0)))
+
+
+def recomputed(request: Json, digest: str) -> Json:
+    """Let an independent analyst repeat the results for one input."""
+    parts = direct(request)
+    interval = parts["estimate"]["interval"]
+    bounds = {name: known(interval["value"][name]) if interval["value"] else interval
+              for name in ("lower", "upper")}
+    return {"schema_version": 1, "kind": "economics_recomputation", "input_digest": digest,
+            "analyst": "analyst-1", "prices": parts["estimate"]["prices"],
+            "savings": parts["estimate"]["savings"], **bounds,
+            **{name: parts["threshold"][name] for name in ("noise", "h", "net")}}
+
+
+def view(request: Json, verify: Callable[[Json], Any] = accept) -> Json:
+    return golden.absolute_savings_view(request, verify)
+
+
+def confirmed(request: Json) -> Json:
+    """Add the recomputation that fits the input of a request."""
+    digest = view({**request, "recomputation": unknown("not_supplied")})["input_digest"]
+    return {**request, "recomputation": known(recomputed(request, digest))}
+
+
+@functools.cache
+def _stored(kind: str) -> bytes:
+    request = confirmed(make_request(make_plan(kind)))
+    return canonical({"request": request, "report": view(request)})
+
+
+def winning(stage: str = "confirmatory") -> tuple[Json, Json]:
+    """Return a fresh copy of a series with good savings and complete evidence, and its report."""
+    stored = json.loads(_stored(stage))
+    return stored["request"], stored["report"]
+
+
+def changed(record: Json, *path: Any, value: Any) -> Json:
+    """Return a copy of a record with one other value."""
+    return plans.replaced(record, path, value)
+
+
+# Replications
+
+def replication_plan(name: str = "2") -> Json:
+    plan = make_plan("replication", series_id=f"series-{name}", project_id=f"project-{name}")
+    plan["holdout"]["family"] = f"family-{name}"
+    plan["authority"]["digest"] = sha(f"authority {name}")
+    return plan
+
+
+@functools.cache
+def _replicated(name: str, critical: str | None) -> bytes:
+    request = make_request(replication_plan(name))
+    if critical is not None:
+        row = next(row for row in planned_rows(request) if row["arm_id"] == critical)
+        request["outcomes"]["critical_failures"] = [
+            {"event_id": "event-1", "assignment_id": row["assignment_id"]}]
+    return canonical({"plan": request["plan"], "report": view(confirmed(request))})
+
+
+def replication(name: str = "2", critical: str | None = None, reason: str | None = None,
+                **changes: Any) -> Json:
+    """Register a trial of the same candidate in another project."""
+    trial = json.loads(_replicated(name, critical))
+    subject = trial["report"]["facts"]["subject"]
+    return {"schema_version": 1, "kind": "economics_replication",
+            "replication_id": f"replication-{name}", "project_id": subject["project_id"],
+            "candidate_digest": subject["candidate_digest"], "managed": True,
+            "authority_digest": subject["authority_digest"],
+            "registered_at": "2030-01-01T00:00:00Z", "plan": known(trial["plan"]),
+            "report": known(trial["report"]) if reason is None else unknown(reason), **changes}
+
+
+# Existing report
+
+def golden_attempt(variant: str, task: str, cost: str | None, outcome: str) -> Any:
+    record = {
+        "attempt_key": f"{variant}-{task}-1", "attempt_no": 1, "outcome": outcome,
+        "outcome_reason": None if outcome == golden.ACCEPTED else "golden-failed",
+        "ended_at": "2030-01-02T00:00:00.000Z", "elapsed_ms": 1000,
+        "missed_defects": [] if outcome == golden.ACCEPTED
+        else [{"severity": "important"}], "assertions": {"SA-05": "passed"},
+        "actual": {"model": "model-x"},
+        "isolation": {"hidden_material": "enforced", "network": "enforced", "reason": None},
+        "usage": {"cost_usd": cost, "coverage": "complete", "cost_source": "adapter", "calls": 2,
+                  "tokens": {"input": 5, "cached_input": 1, "cache_write": 0, "output": 3}}}
+    return golden.Observation(record, [], 0, False)
+
+
+def golden_input(dearest: str | None = "3") -> Any:
+    """Build an observed experiment of two variants and four tasks."""
+    costs = {"base": ("2", "4", "3", "5"), "new": ("1", "2", dearest, "2")}
+    units = []
+    for variant, values in costs.items():
+        for number, cost in enumerate(values, 1):
+            task = f"task-{number}"
+            failed = variant == "base" and number == 4
+            attempt = golden_attempt(variant, task, cost,
+                                     "golden-failed" if failed else golden.ACCEPTED)
+            key = attempt.record["attempt_key"]
+            units.append(golden.Unit(
+                {"unit_id": f"{variant}-{task}", "attempt_key": key, "task_id": task,
+                 "variant_id": variant, "repetition": 1, "split": "tuning",
+                 "case_digest": sha(task)}, {key}, {key}, True, False, [attempt]))
+    manifest = {
+        "experiment_id": "experiment-1", "baseline_variant": "base",
+        "tasks": [{"task_id": f"task-{number}", "split": "tuning"} for number in range(1, 5)],
+        "variants": [{"variant_id": name, "strategy": f"strategy-{name}",
+                      "availability": "executable"} for name in costs],
+        "environment": {"accepted_weaker_isolation": None},
+        "limits": {"accept_unverified_cost_cap": False}, "quality": {"delta": "0.2"},
+        "analysis": {"multiplicity": "bonferroni", "decision_split": "tuning", "seed": 7,
+                     "resamples": 40, "confidence": "0.95", "r_max": "0.9",
+                     "denominator": "planned", "selected_candidate": None}}
+    metadata = {"config_sha256": sha("config"), "retain_until": "2030-03-01T00:00:00.000Z",
+                "started_at": "2030-01-01T00:00:00.000Z"}
+    contracts = {f"task-{number}": f"contract-{number}" for number in range(1, 5)}
+    return golden.ReportInput(manifest, metadata, {"base": "V-00000001", "new": "V-00000002"},
+                              contracts, units)
+
+
+def golden_report(dearest: str | None = "3") -> Json:
+    return golden._report(golden_input(dearest), revealed=False, contamination=set())
+
+
+# Recorded from the module before it had a view.
+PINNED_ROW: Json = {
+    "candidate": "new", "baseline": "base", "decision_split": "tuning",
+    "quality_diff": {"estimate": "0.25", "lower": "0", "upper": "0.5"},
+    "cost_ratio": {"estimate": "3/7", "lower": "2/9", "upper": "11/13"},
+    "confidence_adjusted": "0.95",
+    "hard_constraints": {"no_critical_missed_defects": True, "test_first": True},
+    "verdict": "promote", "reasons": []}
+PINNED_OPEN_ROW: Json = {**PINNED_ROW, "cost_ratio": None, "verdict": "insufficient-data",
+                         "reasons": ["incomplete-cost-coverage"]}
+PINNED_FIELDS = [
+    "schema_version", "kind", "experiment_id", "config_sha256", "retain_until", "cost_basis",
+    "holdout_revealed", "blinding", "isolation", "weaker_designs", "variants", "contamination",
+    "comparisons", "disputes_open", "exclusions", "diagnostics"]
+PINNED_REPORT = "6ce5f286f1791ca99acf85a185475ddbdc86088c09d0a0149c327ffc9b807f2d"
+
+
+class ExistingReportTest(unittest.TestCase):
+    """Outputs that were recorded before the view existed."""
+
+    def test_comparison_row_and_intervals_are_as_recorded(self) -> None:
+        self.assertEqual(golden_report()["comparisons"], [PINNED_ROW])
+
+    def test_comparison_without_a_known_cost_is_as_recorded(self) -> None:
+        self.assertEqual(golden_report(None)["comparisons"], [PINNED_OPEN_ROW])
+
+    def test_fields_and_bytes_of_the_report_are_as_recorded(self) -> None:
+        report = golden_report()
+
+        self.assertEqual(list(report), PINNED_FIELDS)
+        self.assertEqual(content_digest(report), PINNED_REPORT)
+
+    def test_module_and_its_reports_need_no_part_of_the_view(self) -> None:
+        # The process refuses to import any part, as if the files did not exist.
+        program = f"""
+import importlib.util, sys
+sys.path.insert(0, {str(SCRIPTS)!r})
+for name in {PART_NAMES!r}:
+    sys.modules[name] = None
+import golden_report
+source = open({str(Path(__file__).resolve())!r}, encoding="utf-8").read()
+start = source.index("def golden_attempt(")
+fixture = source[start:source.index("class ExistingReportTest(")]
+import hashlib, json
+values = {{"golden": golden_report, "Any": object, "Json": dict,
+          "sha": lambda text: hashlib.sha256(text.encode()).hexdigest()}}
+exec("from __future__ import annotations\\n" + fixture, values)
+report = values["golden_report"]()
+print(hashlib.sha256(json.dumps(report, ensure_ascii=False, sort_keys=True,
+                                separators=(",", ":")).encode()).hexdigest())
+"""
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", program], capture_output=True,
+                                text=True, timeout=60, check=False)
+
+        self.assertEqual((result.stdout.strip(), result.stderr), (PINNED_REPORT, ""))
+
+
+class VocabularyTest(unittest.TestCase):
+    """Names that two parts write literally must be equal to those of their owner."""
+
+    def test_copies_of_the_plan_vocabulary_are_equal(self) -> None:
+        self.assertEqual(decision.STAGES, protocol.STAGES)
+        self.assertEqual(decision.ARM_ROLES, protocol.ARM_ROLES)
+        self.assertEqual(decision._COMPONENT_STAGES, protocol._COMPONENT_STAGES)
+        self.assertEqual(decision._RELEASE_STAGES, protocol._RELEASE_STAGES)
+        self.assertEqual(planning.ADVERSE_KINDS, protocol.ADVERSE_KINDS)
+        self.assertEqual(planning._CLAIMS, protocol.CLAIMS)
+        self.assertEqual(planning._SAFEGUARD_FIELDS, protocol._SAFEGUARD_FIELDS)
+        self.assertEqual(planning._METHOD, protocol._SAFEGUARD_METHOD)
+
+    def test_copies_of_the_verdict_and_ledger_vocabulary_are_equal(self) -> None:
+        self.assertEqual(protocol.COMPONENTS, decision.COMPONENTS)
+        self.assertEqual(set(planning._CHARGES), set(ledger.PURPOSES))
+        self.assertEqual(decision._LOCAL_REASONS.keys(),
+                         set(decision.PORTABILITY_STATES) - {"successful"})
+
+    def test_stratum_of_the_register_is_that_of_the_table(self) -> None:
+        plan, _ = mixed_plan()
+
+        table = table_of(make_request(plan, lambda row: 5, calibration=mixed_plan()[1]))
+
+        self.assertIs(statistics.validate_table(table), table)
+        self.assertEqual({block["stratum_id"] for block in table["blocks"]}, {"complex+simple"})
+
+
+# View
+
+class ViewCase(unittest.TestCase):
+    def setUp(self) -> None:
+        for name in ("absolute_savings_view", "validate_savings_view"):
+            if not hasattr(golden, name):
+                self.fail(f"scripts/golden_report.py has no {name}")
+
+    def assertRefused(self, request: Any, message: str = "") -> None:
+        with self.assertRaisesRegex(ValueError, message):
+            view(request)
+
+    def assertWithheld(self, report: Json, *reasons: str) -> None:
+        """Require exactly these reasons and nothing that a consumer could use as support."""
+        self.assertEqual((report["outcome"], report["reasons"]), ("inconclusive", sorted(reasons)))
+        self.assertEqual((report["adoption_scope"], report["export_allowed"],
+                          report["broad_claim"]), ("none", False, "withheld"))
+
+    def assertGate(self, report: Json, name: str, *reasons: str) -> None:
+        self.assertEqual(report["facts"]["gates"][name],
+                         {"passed": not reasons, "reasons": list(reasons)})
+
+
+def row_of(request: Json, arm: str, block: int = 1, repeated: bool = False) -> Json:
+    return next(row for row in planned_rows(request) if row["arm_id"] == arm
+                and block_number(row) == block and (row["repeat_of"] is not None) is repeated)
+
+
+def drop_result(request: Json, *rows: Json) -> Json:
+    """Take every claim of acceptance from some results. Their costs stay."""
+    names = {row["assignment_id"] for row in rows}
+    results = {row["result_id"] for row in rows}
+    request = copy.deepcopy(request)
+    value, outcomes, covered = (request[name] for name in ("ledger_input", "outcomes", "coverage"))
+    value["decisions"] = [item for item in value["decisions"] if item["result_id"] not in results]
+    outcomes["rows"] = [{**item, "first_accepted": known(False), "accepted": known(False)}
+                        if item["assignment_id"] in names else item for item in outcomes["rows"]]
+    outcomes["deliveries"] = [item for item in outcomes["deliveries"]
+                              if item["assignment_id"] not in names]
+    covered["records"] = [item for item in covered["records"]
+                          if item["assignment_id"] not in names]
+    covered["comparisons"] = [item for item in covered["comparisons"]
+                              if not names & {item["control_id"], item["candidate_id"]}]
+    return request
+
+
+class SupportedSeriesTest(ViewCase):
+    def test_complete_series_with_one_factor_is_supported_locally(self) -> None:
+        _, report = winning()
+
+        self.assertEqual((report["outcome"], report["reasons"]),
+                         ("local_only", ["replication_missing"]))
+        self.assertEqual((report["broad_claim"], report["export_allowed"], report["component"],
+                          report["portability"]["state"], report["exclusions"]),
+                         ("allowed", True, "not_applicable", "missing", []))
+        self.assertEqual({name for name, gate in report["facts"]["gates"].items()
+                          if gate != {"passed": True, "reasons": []}}, set())
+
+    def test_same_series_with_a_single_factor_stage_stays_inconclusive(self) -> None:
+        _, report = winning("single_factor")
+
+        self.assertWithheld(report, "stage_not_confirmatory")
+        self.assertEqual(report["component"], "supported")
+        self.assertEqual(report["estimate"]["savings"], winning()[1]["estimate"]["savings"])
+
+    def test_calibration_trial_reports_its_own_noise(self) -> None:
+        plan = make_plan("calibration")
+        plan["statistics"]["calibration_digest"] = None
+        request = make_request(plan, costs_by_block({
+            CONTROL: tuple(pair[0] for pair in ORDINARY),
+            SHADOW: tuple(pair[1] for pair in ORDINARY)}))
+
+        report = view(request)
+
+        expected = direct(request)
+        self.assertEqual(report["planning"]["calibration"], expected["calibration"])
+        self.assertEqual(report["planning"]["calibration"]["median"], known("1"))
+        self.assertIn("stage_not_confirmatory", report["reasons"])
+        self.assertRefused({**request, "calibration": calibration_table()})
+
+    def test_every_stage_has_all_gates(self) -> None:
+        for stage in protocol.STAGES:
+            with self.subTest(stage):
+                request = make_request(make_plan(stage), lambda row: 9)
+
+                report = view(request)
+
+                self.assertEqual(set(report["facts"]["gates"]), set(decision.GATES))
+                self.assertEqual(len(report["facts"]["gates"]), 16)
+                self.assertNotIn(report["outcome"], SUPPORTED)
+
+
+class ShapeTest(ViewCase):
+    def test_report_has_exactly_the_recorded_fields(self) -> None:
+        request, report = winning()
+
+        self.assertEqual(set(report), set(REPORT_FIELDS))
+        self.assertEqual((report["schema_version"], report["kind"]), (1, "economics_report"))
+        for name in ("series_id", "project_id", "revision", "stage"):
+            self.assertEqual(report[name], request["plan"][name])
+        self.assertEqual((report["cutoff"], report["basis"], report["unit"]),
+                         (CUTOFF, "basis-1", "unit-1"))
+        self.assertEqual(report["plan_digest"], protocol.plan_digest(request["plan"]))
+        self.assertEqual(report["register_digest"], request["register_digest"])
+        self.assertEqual(set(report["planning"]),
+                         {"calibration", "sizing", "threshold", "sensitivity", "precision"})
+        self.assertEqual(set(report["channel"]), {"reasons", "qualification_digest", "valid_until"})
+
+    def test_recorded_places_hold_the_values_of_a_consumer(self) -> None:
+        request, report = winning()
+        expected = direct(request)
+
+        self.assertEqual(report["estimate"]["interval"]["value"]["lower"],
+                         expected["estimate"]["interval"]["value"]["lower"])
+        self.assertEqual(report["planning"]["threshold"]["net"], expected["threshold"]["net"])
+        self.assertIs(report["facts"]["evidence"]["complete"], True)
+        self.assertIs(report["facts"]["channel_qualified"], True)
+
+    def test_subject_names_cells_by_their_joint_key(self) -> None:
+        request, report = winning()
+        cell = request["plan"]["cells"][0]
+        key = {name: cell[name] for name in ("task_class", "cache", "source_family", "difficulty",
+                                             "model", "load_band")}
+
+        self.assertEqual(report["facts"]["subject"], {
+            "project_id": "project-1", "authority_digest": sha("authority"),
+            "candidate_digest": sha("release candidate"), "cells": [content_digest(key)]})
+
+    def test_tasks_of_the_archived_blocks_come_from_the_register(self) -> None:
+        request, report = winning()
+
+        self.assertEqual(report["populations"]["blocks"], [
+            {"block_id": f"block-{number}", "task_ids": [f"task-{number}-simple"]}
+            for number in range(1, 7)])
+        archived = report["estimate"]["archive"]["strata"][0]["block_ids"]
+        self.assertEqual(archived, [row["block_id"] for row in report["populations"]["blocks"]])
+
+
+class PartsTest(ViewCase):
+    """Every reported part equals a direct call."""
+
+    def series(self) -> Iterator[tuple[str, Json, Json]]:
+        yield ("winning", *winning())
+        plan, table = mixed_plan()
+        mixed = make_request(plan, lambda row: {
+            "simple": {CONTROL: 10, SHADOW: 10, CANDIDATE: 9},
+            "complex": {CONTROL: 20, SHADOW: 20, CANDIDATE: 25}}[row["cell_id"]][row["arm_id"]],
+            calibration=table)
+        yield "mixed", mixed, view(mixed)
+        third = make_request(costs=lambda row: Fraction(row["position"] + 7, 2),
+                             stopped=lambda row: block_number(row) == 3)
+        for item in third["ledger_input"]["expenses"]:
+            value = Fraction(item["costs"][0]["value"])
+            item["costs"][0]["value"] = statistics.amount_text(value)
+        yield "stopped block", third, view(third)
+
+    def test_estimate_equals_a_direct_call_on_the_projected_table(self) -> None:
+        for name, request, report in self.series():
+            with self.subTest(name):
+                self.assertEqual(report["estimate"], direct(request)["estimate"])
+
+    def test_planning_equals_direct_calls(self) -> None:
+        for name, request, report in self.series():
+            with self.subTest(name):
+                expected, found = direct(request), report["planning"]
+                for part in ("calibration", "threshold", "sensitivity", "precision"):
+                    self.assertEqual(found[part], expected[part], part)
+                self.assertEqual(found["sizing"]["simulated"], expected["simulated"])
+                self.assertEqual(found["sizing"]["selection"], expected["selection"])
+
+    def test_verdict_equals_a_direct_call_with_the_recorded_facts(self) -> None:
+        for name, _, report in self.series():
+            with self.subTest(name):
+                self.assertEqual({field: report[field] for field in VERDICT_FIELDS},
+                                 decision.decide(report["facts"]))
+
+    def test_table_costs_equal_the_totals_of_the_ledger(self) -> None:
+        for name, request, report in self.series():
+            with self.subTest(name):
+                table, arms = table_of(request), report["ledger"]["arms"]
+                self.assertEqual(report["ledger"],
+                                 ledger.build_ledger(request["ledger_input"], accept))
+                self.assertEqual([{**block, "rows": [
+                    {**row, "cost": row["cost"]["value"]} for row in block["rows"]]}
+                    for block in report["denominators"]["blocks"]], table["blocks"])
+                for arm in arms:
+                    costs = [Fraction(row["cost"]) for block in table["blocks"]
+                             for row in block["rows"] if row["arm_id"] == arm["arm_id"]]
+                    self.assertEqual(Fraction(arm["prices"][0]["total"]), sum(costs))
+
+    def test_price_with_assigned_shares_equals_the_simple_price(self) -> None:
+        plan, table = mixed_plan("1/2", "0.5")
+        request = make_request(plan, lambda row: 7 if row["cell_id"] == "simple" else 9,
+                               stopped=lambda row: row["cell_id"] == "complex"
+                               and block_number(row) < 4, calibration=table)
+
+        report = view(request)
+
+        for arm in report["ledger"]["arms"]:
+            self.assertEqual(report["estimate"]["prices"][arm["arm_id"]]["value"],
+                             arm["prices"][0]["price"])
+
+    def test_safeguards_equal_direct_calls(self) -> None:
+        request, report = winning()
+        rows = request["outcomes"]["rows"]
+
+        self.assertEqual(report["safeguards"]["comparison"], decision.compare_safeguards(
+            rows, {"simple": "1"}, control=CONTROL, candidate=CANDIDATE,
+            max_mean_delay_ms=known(500)))
+        self.assertEqual(report["safeguards"]["outcomes"],
+                         decision.measure_outcomes(rows, {"simple": "1"}))
+
+    def test_changed_result_of_every_part_reaches_the_verdict(self) -> None:
+        # A part that the view did not use would leave the series supported.
+        bad = {"passed": False, "reasons": ["other"]}
+        request, _ = winning()
+        for module, name, code in (
+                (protocol, "check_controls", "controls_failed"),
+                (protocol, "check_order", "order_unbalanced"),
+                (protocol, "check_reading_modes", "reading_modes_invalid"),
+                (protocol, "classify_exposure", "exposure_mismatch"),
+                (planning, "select_size", "sizing_exploratory"),
+                (planning, "check_precision", "precision_unproven")):
+            original = getattr(module, name)
+
+            def adverse(*args: Any, original: Any = original, **options: Any) -> Json:
+                return {**original(*args, **options), "gate": bad}
+
+            with self.subTest(name), mock.patch.object(module, name, adverse), \
+                    mock.patch.object(golden, "validate_savings_view", lambda report: report):
+                self.assertEqual(view(request)["reasons"], [code])
+
+
+class RequestTest(ViewCase):
+    def test_changed_row_or_digest_of_the_register_is_refused(self) -> None:
+        request = make_request()
+        register = protocol.build_register(request["plan"])
+        register["rows"][4]["position"] += 1
+        self.assertRefused({**request, "register_digest": content_digest(register)}, "register")
+        self.assertRefused({**request, "register_digest": sha("other")}, "register")
+        self.assertRefused({**request, "register_digest": None})
+
+    def test_register_of_another_plan_is_refused(self) -> None:
+        request = make_request()
+        for path, value in ((("arms", 0, "release_digest"), sha("other control")),
+                            (("arms", 2, "release_digest"), sha("other candidate")),
+                            (("series_id",), "series-9"), (("revision",), 2),
+                            (("statistics", "target_power"), "0.7")):
+            with self.subTest(path):
+                self.assertRefused({**request, "plan": changed(request["plan"], *path,
+                                                               value=value)}, "register")
+
+    def test_calibration_that_the_plan_does_not_bind_is_refused(self) -> None:
+        request = make_request()
+        for name, table in {
+                "other cost": calibration_table((*ORDINARY[:5], (9, 9))),
+                "fewer pairs": calibration_table(ORDINARY[:5]),
+                "other minimum": calibration_table(minimum=1), "absent": None, "list": []}.items():
+            with self.subTest(name):
+                self.assertRefused({**request, "calibration": table})
+
+    def test_calibration_with_another_mix_is_refused(self) -> None:
+        table = calibration_table(cell="other")
+
+        request = make_request(make_plan(calibration=table), calibration=table)
+        for verify in (accept, lambda record: False):
+            with self.assertRaises(ValueError):
+                view(request, verify)
+
+    def test_unknown_field_version_or_kind_is_refused(self) -> None:
+        request = make_request()
+        self.assertRefused({**request, "extra": 1})
+        for name in request:
+            with self.subTest(name):
+                self.assertRefused({key: value for key, value in request.items() if key != name})
+        for name, value in (("schema_version", 2), ("schema_version", True),
+                            ("schema_version", "1"), ("kind", "economics_plan"), ("kind", None)):
+            with self.subTest(name, value=value):
+                self.assertRefused({**request, name: value})
+
+    def test_ledger_of_another_series_or_basis_is_refused(self) -> None:
+        request = make_request()
+        for name, value in (("series_id", "series-9"), ("basis", "basis-2"), ("unit", "unit-2")):
+            with self.subTest(name):
+                self.assertRefused(changed(request, "ledger_input", name, value=value))
+
+    def test_record_that_contradicts_the_register_is_refused(self) -> None:
+        request = make_request()
+        for path, value in (
+                (("ledger_input", "assignments", 0, "arm_id"), "arm-x"),
+                (("ledger_input", "assignments", 0, "result_id"), "result-x"),
+                (("outcomes", "rows", 0, "arm_id"), "arm-x"),
+                (("outcomes", "rows", 0, "block_id"), "block-x"),
+                (("outcomes", "rows", 0, "cell_id"), "complex")):
+            with self.subTest(path):
+                self.assertRefused(changed(request, *path, value=value))
+
+    def test_repeated_row_of_every_list_is_refused(self) -> None:
+        request = make_request()
+        request["replications"] = [replication()]
+        for path in (("exposure",), ("history",), ("replications",), ("outcomes", "rows"),
+                     ("outcomes", "deliveries"), ("outcomes", "events"), ("coverage", "records"),
+                     ("coverage", "comparisons"), ("ledger_input", "assignments")):
+            with self.subTest(path):
+                rows = functools.reduce(lambda value, name: value[name], path, request)
+                self.assertRefused(changed(request, *path, value=[*rows, rows[0]]))
+
+    def test_malformed_value_raises_only_value_errors(self) -> None:
+        # A value that a part accepts gives a valid report. No other error may leave the view.
+        # The suites of the parts own the values inside a plan and inside a finished record.
+        closed = {"plan", "record", "comparison"}
+        request = {**make_request(make_plan(blocks=1)),
+                   "replications": [replication(reason="running")]}
+        strange = [None, True, -1, 1.5, "", "\ud800", [], [None], {}, {1: 2, "a": 3},
+                   shapes.nested(), {"a"}, object()]
+        paths = {tuple(0 if type(step) is int else step for step in path): path
+                 for path in shapes.paths_of(request)
+                 if path and path[0] != "plan" and not closed & set(path[:-1])}
+        chosen = random.Random(5)
+        for path in paths.values():
+            for value in chosen.sample(strange, 1 if len(path) > 2 else 2):
+                try:
+                    view(shapes.replaced(request, path, value))
+                except ValueError:
+                    continue
+                except Exception as error:  # noqa: BLE001 - every other type is the finding
+                    self.fail(f"{path} = {type(value).__name__} raises {type(error).__name__}")
+
+    def test_malformed_request_or_verifier_is_refused(self) -> None:
+        for value in (None, [], "request", 1, {}, {1: 2}, shapes.nested()):
+            with self.subTest(type(value).__name__):
+                self.assertRefused(value)
+        for verify in (None, True, "verify"):
+            with self.subTest(verify=verify), self.assertRaises(ValueError):
+                view(make_request(), verify)
+
+    def test_request_above_a_limit_gives_no_result(self) -> None:
+        fine = make_plan()
+        for safeguard in fine["safeguards"]:
+            safeguard["margin"] = "0.0001"
+        many = make_plan()
+        many["statistics"]["draws"] = 10 ** 9
+        wide = make_plan()
+        wide["cells"] = [plans.make_cell("simple" if number == 0 else f"cell-{number}", "1/101")
+                         for number in range(101)]
+        wide["economics"]["adverse"][2]["value"] = {
+            cell["cell_id"]: "1/101" for cell in wide["cells"]}
+        for name, plan in {"margin": fine, "draws": many, "cells": wide}.items():
+            with self.subTest(name):
+                self.assertRefused(make_request(plan), "^work_limit$")
+
+    def test_too_many_diagnostic_arms_are_refused_before_their_orders_are_listed(self) -> None:
+        plan = make_plan("single_factor")
+        extra = [{**copy.deepcopy(plan["arms"][-1]), "arm_id": f"arm-x{number}"}
+                 for number in range(9)]
+        plan["arms"] += extra
+        plan["contrast"]["required_arms"] += [arm["arm_id"] for arm in extra]
+        request = {**make_request(make_plan("single_factor")), "plan": plan}
+
+        self.assertRefused(request, "^work_limit$")
+
+
+class EvidenceTest(ViewCase):
+    def test_each_failing_control_class_prevents_promotion_beside_good_savings(self) -> None:
+        failed = {"fault_detected": known(False)}
+        others = ({"alternative_accepted": known(False)}, {"fault_detected": unknown("timeout")},
+                  {"alternative_accepted": unknown("timeout")}, None)
+        cases = [*((number, failed) for number in range(len(plans.CLASSES))),
+                 *((0, change) for change in others)]
+        for number, change in cases:
+            with self.subTest(plans.CLASSES[number], change=change):
+                plan = make_plan()
+                if change is None:
+                    del plan["controls"][number]
+                else:
+                    plan["controls"][number].update(change)
+
+                report = view(make_request(plan))
+
+                self.assertWithheld(report, "controls_failed", "recomputation_absent")
+                self.assertGreater(Fraction(report["estimate"]["interval"]["value"]["lower"]),
+                                   Fraction(report["planning"]["threshold"]["h"]["value"]))
+
+    def test_exposures_have_own_groups_and_stay_in_the_primary_population(self) -> None:
+        request = make_request()
+        cases = {"repeated": {"cache": known("repeated")}, "unknown": {"cache": unknown("timeout")},
+                 "mode_violation": {"reading_mode": known("targeted")}}
+        changed_ids = {}
+        for number, (group, change) in enumerate(cases.items()):
+            request["exposure"][number].update(change)
+            changed_ids[group] = [request["exposure"][number]["assignment_id"]]
+
+        report = view(request)
+
+        groups = report["exposure_groups"]
+        self.assertEqual({name: groups[name]["assignment_ids"] for name in cases}, changed_ids)
+        self.assertEqual(len(groups["cold"]["assignment_ids"]), 15)
+        everyone = sorted(row["assignment_id"] for row in planned_rows(request))
+        self.assertEqual(report["populations"]["primary"]["assignment_ids"], everyone)
+        for index, arm in enumerate(report["populations"]["primary"]["arms"]):
+            parts = [groups[name]["arms"][index] for name in groups]
+            self.assertEqual({part["arm_id"] for part in parts}, {arm["arm_id"]})
+            self.assertEqual(sum(part["assigned"] for part in parts), arm["assigned"])
+            self.assertEqual(sum(part["accepted"] for part in parts), arm["accepted"])
+            self.assertEqual(sum(Fraction(part["cost"]["value"]) for part in parts),
+                             Fraction(arm["cost"]["value"]))
+            self.assertEqual(Fraction(arm["cost"]["value"]), sum(WINNING[arm["arm_id"]]))
+        self.assertEqual(report["estimate"], winning()[1]["estimate"])
+        self.assertIn("exposure_mismatch", report["reasons"])
+
+    def test_missing_identifier_of_the_control_makes_the_evidence_incomplete(self) -> None:
+        whole, _ = winning()
+        lost = row_of(whole, CONTROL)["assignment_id"]
+        for name, path in {"ledger": ("ledger_input", "assignments"),
+                           "outcome": ("outcomes", "rows")}.items():
+            with self.subTest(name):
+                request = make_request()
+                rows = request[path[0]][path[1]]
+                rows[:] = [item for item in rows if item["assignment_id"] != lost]
+
+                report = view(request)
+
+                self.assertEqual(report["outcome"], "inconclusive")
+                self.assertIn("evidence_incomplete", report["reasons"])
+                self.assertEqual(report["facts"]["evidence"]["missing_ids"], [lost])
+                self.assertIn(lost, report["populations"]["primary"]["assignment_ids"])
+                self.assertEqual(report["failed_arms"], [])
+
+    def test_missing_outcome_is_an_unknown_safeguard_and_not_a_smaller_base(self) -> None:
+        request = make_request()
+        request["outcomes"]["rows"].pop()
+
+        report = view(request)
+
+        self.assertIn("safeguard_unknown", report["reasons"])
+        self.assertEqual([arm["assigned"] for arm in report["safeguards"]["outcomes"]["arms"]],
+                         [6, 6, 6])
+
+    def test_missing_exposure_is_a_mismatch(self) -> None:
+        request = make_request()
+        lost = request["exposure"].pop()["assignment_id"]
+
+        report = view(request)
+
+        self.assertGate(report, "exposure", "exposure_missing")
+        self.assertIn(lost, report["exposure_groups"]["unknown"]["assignment_ids"])
+
+    def test_unregistered_identifier_is_listed_and_makes_the_evidence_incomplete(self) -> None:
+        base = make_request()
+        first = base["ledger_input"]["assignments"][0]
+        stranger = {"assignment_id": "a-stranger"}
+        cases = {
+            "ledger": (("ledger_input", "assignments"),
+                       {**first, **stranger, "result_id": "r-stranger"}),
+            "outcome": (("outcomes", "rows"), {**base["outcomes"]["rows"][0], **stranger}),
+            "event": (("outcomes", "events"), {**base["outcomes"]["events"][0], **stranger}),
+            "delivery": (("outcomes", "deliveries"),
+                         {**base["outcomes"]["deliveries"][0], **stranger}),
+            "failure": (("outcomes", "critical_failures"), {**stranger, "event_id": "event-1"}),
+            "record": (("coverage", "records"), {**base["coverage"]["records"][0], **stranger}),
+            "exposure": (("exposure",), {**base["exposure"][0], **stranger})}
+        for name, (path, item) in cases.items():
+            with self.subTest(name):
+                rows = functools.reduce(lambda value, key: value[key], path, base)
+
+                report = view(changed(base, *path, value=[*rows, item]))
+
+                self.assertIn("evidence_incomplete", report["reasons"])
+                self.assertEqual(report["facts"]["evidence"]["extra_ids"], ["a-stranger"])
+                self.assertEqual(report["exclusions"], [
+                    {"kind": "assignment", "id": "a-stranger", "reasons": ["not_registered"]}])
+                self.assertEqual(len(report["populations"]["primary"]["assignment_ids"]), 18)
+
+    def test_incomplete_ledger_makes_the_evidence_incomplete(self) -> None:
+        request = make_request()
+        request["ledger_input"]["decisions"][0]["observed_at"] = AFTER
+
+        report = view(request)
+
+        self.assertIn("evidence_incomplete", report["reasons"])
+        self.assertIn("ledger_incomplete", report["diagnostics"]["evidence_flags"])
+
+    def test_outcome_that_differs_from_the_ledger_makes_the_evidence_incomplete(self) -> None:
+        request, _ = winning()
+        row = next(item for item in request["outcomes"]["rows"] if item["arm_id"] == CONTROL)
+        row.update(accepted=known(False), first_accepted=known(False))
+
+        report = view(confirmed(request))
+
+        self.assertWithheld(report, "evidence_incomplete")
+        self.assertEqual(report["diagnostics"]["evidence_flags"], ["outcome_differs"])
+
+    def test_follow_up_must_have_its_length_before_the_cutoff(self) -> None:
+        for end, complete in (("2030-01-01T00:00:01Z", True), ("2030-01-01T00:00:00.999Z", False),
+                              (CUTOFF, True), (AFTER, False)):
+            with self.subTest(end):
+                request, _ = winning()
+                for row in request["outcomes"]["rows"]:
+                    row["follow_up_end"] = known(end)
+
+                report = view(request)
+
+                self.assertIs(report["facts"]["evidence"]["complete"], complete)
+                self.assertEqual("follow_up_incomplete" in report["diagnostics"]["evidence_flags"],
+                                 not complete)
+
+    def test_unverified_expense_has_no_cost_and_withholds_every_result(self) -> None:
+        request = make_request()
+        doubted = request["ledger_input"]["expenses"][0]
+
+        report = view(request, refusing(doubted))
+
+        self.assertGate(report, "cost_basis", "expense_unverified")
+        self.assertGate(report, "interval", "expense_unverified")
+        self.assertEqual(report["estimate"]["interval"], unknown("expense_unverified"))
+        self.assertEqual(report["planning"]["threshold"]["net"]["value"], None)
+        for code in ("cost_basis_unverified", "interval_withheld", "threshold_missing",
+                     "sensitivity_missing", "evidence_incomplete"):
+            self.assertIn(code, report["reasons"])
+        self.assertEqual(report["denominators"]["accepted"], 18)
+
+    def test_expense_without_shares_withholds_the_price_although_every_row_is_known(self) -> None:
+        for purpose, kept in (("recurring", False), ("one_time", True)):
+            with self.subTest(purpose):
+                request = make_request()
+                request["ledger_input"]["expenses"].append(
+                    expense("x-shared", "3", None, purpose=purpose))
+
+                report = view(request)
+
+                self.assertEqual({row["cost_state"] for row in report["ledger"]["rows"]}, {"known"})
+                self.assertGate(report, "cost_basis", "expense_unallocated")
+                self.assertIs(report["estimate"]["savings"]["value"] is not None, kept)
+                # Without its investment the trial has no H, and without its costs no net.
+                found = report["planning"]["threshold"]
+                self.assertIs(found["h"]["value"] is not None, not kept)
+                self.assertIsNone(found["net"]["value"])
+                self.assertIn("threshold_missing", report["reasons"])
+                costs = {arm["cost"]["value"] is not None
+                         for arm in report["populations"]["primary"]["arms"]}
+                self.assertEqual(costs, {kept})
+
+    def test_second_basis_is_shown_and_never_added(self) -> None:
+        request, expected = winning()
+        for item in request["ledger_input"]["expenses"]:
+            item["costs"].append({"basis": "basis-2", "unit": "unit-1", "value": None,
+                                  "reason": "price_unverified"})
+
+        report = view(confirmed(request))
+
+        self.assertEqual((report["outcome"], report["estimate"]),
+                         ("local_only", expected["estimate"]))
+        self.assertEqual([row["basis"] for row in report["ledger"]["arms"][0]["prices"]],
+                         ["basis-1", "basis-2"])
+
+    def test_unknown_outcome_of_a_timeout_withholds_the_safeguard(self) -> None:
+        request, _ = winning()
+        request["outcomes"]["rows"][0]["elapsed_ms"] = unknown("timeout")
+
+        report = view(confirmed(request))
+
+        self.assertWithheld(report, "safeguard_unknown")
+
+    def test_worse_safeguard_prevents_promotion_and_names_its_cell(self) -> None:
+        request, _ = winning()
+        row = next(item for item in request["outcomes"]["rows"] if item["arm_id"] == CANDIDATE)
+        row["rework"] = known(1)
+
+        report = view(confirmed(request))
+
+        self.assertWithheld(report, "safeguard_worse")
+        self.assertEqual(report["facts"]["losing_cells"], ["simple"])
+
+
+class StatisticsTest(ViewCase):
+    def small(self, blocks: int, costs: Mapping[str, tuple[Any, ...]], **options: Any) -> Json:
+        return make_request(make_plan(blocks=blocks), costs_by_block(costs), **options)
+
+    def test_recorded_series_has_its_recorded_interval(self) -> None:
+        request = self.small(3, {CONTROL: (10, 20, 8), SHADOW: (10, 20, 8),
+                                 CANDIDATE: (6, 18, 7)})
+
+        estimate = view(request)["estimate"]
+
+        self.assertEqual(estimate["savings"], known("7/3"))
+        self.assertEqual(estimate["interval"], known({
+            "lower": "2", "upper": "10/3", "level": "0.95", "draws": 8, "lower_rank": 1,
+            "upper_rank": 8}))
+
+    def test_undefined_draw_of_any_required_arm_withholds_the_interval(self) -> None:
+        for arm in ARMS:
+            with self.subTest(arm):
+                request = make_request(stopped=lambda row, arm=arm: row["arm_id"] == arm
+                                       and block_number(row) > 1)
+
+                report = view(request)
+
+                self.assertGate(report, "interval", "undefined_draw")
+                self.assertEqual(report["estimate"]["interval"], unknown("undefined_draw"))
+                self.assertGreater(report["estimate"]["undefined_draws"], 0)
+                self.assertEqual(len(report["estimate"]["archive"]["indices"]), 8)
+                self.assertEqual(report["outcome"], "inconclusive")
+                self.assertIn("interval_withheld", report["reasons"])
+
+    def test_undersized_stratum_or_missing_minimum_withholds_the_interval(self) -> None:
+        for minimum, reason in (({"simple": 7}, "stratum_undersized"), ({}, "minimum_missing")):
+            with self.subTest(reason):
+                plan = make_plan(minimum_blocks=minimum)
+
+                report = view(make_request(plan))
+
+                self.assertGate(report, "interval", reason)
+                self.assertEqual(report["outcome"], "inconclusive")
+                self.assertIsNotNone(report["estimate"]["savings"]["value"])
+
+    def test_shadow_arm_never_rescues_a_loss_against_ordinary_work(self) -> None:
+        for blocks in (1, 6):
+            with self.subTest(blocks):
+                request = self.small(blocks, {CONTROL: (100,) * 6, SHADOW: (104,) * 6,
+                                              CANDIDATE: (101,) * 6})
+
+                report = view(request)
+
+                self.assertEqual(report["estimate"]["savings"], known("-1"))
+                self.assertEqual(report["estimate"]["diagnostics"], {
+                    "shadow_overhead": known("4"), "difference_to_shadow": known("3")})
+                self.assertEqual(report["outcome"], "inconclusive")
+                if blocks == 6:
+                    self.assertGate(report, "threshold", "savings_not_above_threshold")
+
+    def test_outlier_stays_in_the_primary_result_beside_all_diagnostics(self) -> None:
+        costs = {**WINNING, CONTROL: (10, 11, 10, 9, 10, 70)}
+        request = make_request(costs=costs_by_block(costs))
+
+        report = view(request)
+
+        self.assertEqual(report["estimate"]["savings"], known("14"))
+        self.assertEqual(report["estimate"]["leave_one_out"],
+                         {"block_id": "block-6", "savings": known("4")})
+        feedback = report["feedback"]
+        self.assertEqual(feedback, decision.feedback_value(request["audit"]))
+        self.assertEqual([feedback[name]["value"] for name in (
+            "audit_miss_rate", "duplicate_rate", "tested_hypothesis_share")],
+            ["0.15", "0.25", "0.8"])
+        self.assertEqual([row["value"] for row in feedback["level_costs"]], ["0.5", "1.5"])
+        self.assertEqual(report["realized"]["net"], known("10/3"))
+
+    def test_changed_mix_reverses_the_saving_and_withholds_the_broad_claim(self) -> None:
+        def cost(row: Json) -> int:
+            table = {"simple": (10, 10, 9), "complex": (20, 20, 25)}
+            return table[row["cell_id"]][ARMS.index(row["arm_id"])]
+
+        plan, table = mixed_plan()
+        report = view(make_request(plan, cost, calibration=table))
+        even_plan, even_table = mixed_plan("1/2", "0.5")
+        even = view(make_request(even_plan, cost, calibration=even_table))
+
+        self.assertEqual(report["estimate"]["savings"], known("0.4"))
+        self.assertEqual(even["estimate"]["savings"], known("-2"))
+        mix = next(case for case in report["planning"]["sensitivity"]["cases"]
+                   if case["kind"] == "cache_mix")
+        self.assertEqual((mix["savings"], mix["sign_reversed"]), (known("-2"), True))
+        self.assertEqual(report["estimate"]["cells"]["complex"]["savings"], known("-5"))
+        for found in (report, even):
+            self.assertEqual(found["facts"]["losing_cells"], ["complex"])
+            self.assertEqual(found["broad_claim"], "withheld")
+        self.assertIs(report["facts"]["sign_reversed"], True)
+
+    def test_losing_cell_withholds_only_the_broad_claim_of_a_supported_series(self) -> None:
+        plan, table = mixed_plan()
+        plan["economics"]["adverse"][2]["value"] = {"simple": "9/10", "complex": "0.1"}
+        request = confirmed(make_request(
+            plan, lambda row: 10 if row["arm_id"] != CANDIDATE
+            else 5 if row["cell_id"] == "simple" else 11, calibration=table))
+
+        report = view(request)
+
+        self.assertEqual((report["outcome"], report["broad_claim"]), ("local_only", "withheld"))
+        self.assertEqual(report["facts"]["losing_cells"], ["complex"])
+
+    def test_saving_that_equals_the_threshold_is_not_enough(self) -> None:
+        request = make_request(costs=lambda row: 10 if row["arm_id"] != CANDIDATE else 6,
+                               investment="78")
+
+        report = view(request)
+
+        self.assertEqual(report["planning"]["threshold"]["h"], known("4"))
+        self.assertEqual(report["estimate"]["interval"]["value"]["lower"], "4")
+        self.assertGate(report, "threshold", "savings_not_above_threshold")
+        self.assertEqual(report["planning"]["threshold"]["net"], known("0"))
+
+    def test_missing_forecast_withholds_the_threshold(self) -> None:
+        plan = make_plan()
+        plan["economics"]["acceptance_forecast"] = unknown("not_forecast")
+
+        report = view(make_request(plan))
+
+        self.assertGate(report, "threshold", "threshold_missing")
+        self.assertGate(report, "sensitivity", "sensitivity_missing")
+        self.assertIsNotNone(report["planning"]["threshold"]["break_even_volume"]["value"])
+
+    def test_adverse_case_alone_prevents_promotion(self) -> None:
+        plan = make_plan()
+        plan["economics"]["adverse"][3]["value"] = "90"
+
+        report = view(confirmed(make_request(plan)))
+
+        self.assertWithheld(report, "sensitivity_failed")
+
+    def test_trial_with_fewer_blocks_than_its_size_is_exploratory(self) -> None:
+        plan = make_plan()
+        for number, size in enumerate(plan["statistics"]["sizes"]):
+            size["allocation"] = {"simple": 7 + number}
+
+        report = view(confirmed(make_request(plan)))
+
+        self.assertWithheld(report, "sizing_exploratory")
+        self.assertGate(report, "sizing", "blocks_below_size")
+        self.assertEqual(report["planning"]["sizing"]["selection"]["gate"]["passed"], True)
+
+    def test_smaller_budget_of_plan_and_authority_limits_the_size(self) -> None:
+        for path in (("limits", "budget"), ("authority", "budget")):
+            with self.subTest(path):
+                report = view(confirmed(make_request(changed(make_plan(), *path, value="10"))))
+
+                self.assertWithheld(report, "sizing_exploratory")
+
+    def test_unproven_precision_prevents_promotion(self) -> None:
+        plan = make_plan()
+        plan["safeguards"][1]["margin"] = "0.3"
+        request = make_request(plan)
+
+        report = view(confirmed(request))
+
+        self.assertGate(report, "precision", "limit_above_margin")
+        self.assertIn("precision_unproven", report["reasons"])
+
+    def test_missing_or_unknown_harm_count_leaves_a_safeguard_unproven(self) -> None:
+        for name in ("missing", "unknown"):
+            with self.subTest(name):
+                request, _ = winning()
+                events = request["outcomes"]["events"]
+                harmed = row_of(request, CANDIDATE)["assignment_id"]
+                index = next(number for number, item in enumerate(events)
+                             if item["assignment_id"] == harmed)
+                if name == "missing":
+                    del events[index]
+                else:
+                    events[index]["events"] = unknown("timeout")
+
+                report = view(confirmed_events(request))
+
+                self.assertWithheld(report, "precision_unproven")
+                self.assertGate(report, "precision", "event_unknown")
+
+
+def confirmed_events(request: Json) -> Json:
+    """Confirm a request whose harm counts are not complete. They are no recomputed value."""
+    digest = view({**request, "recomputation": unknown("not_supplied")})["input_digest"]
+    record = {**request["recomputation"]["value"], "input_digest": digest}
+    return {**request, "recomputation": known(record)}
+
+
+class ReleaseTest(ViewCase):
+    def test_tuning_sample_of_another_release_gives_no_eligibility(self) -> None:
+        request, _ = winning()
+        request["history"].append(earlier_trial(
+            series_id="series-t", holdout_family="family-new", report_digest=sha("tuning")))
+
+        report = view(confirmed(request))
+
+        self.assertWithheld(report, "release_not_exact", "holdout_used")
+        self.assertGate(report, "release", "release_not_exact")
+        fresh = view(winning()[0])
+        self.assertGate(fresh, "release")
+        self.assertEqual(fresh["outcome"], "local_only")
+
+    def test_factor_without_a_verified_single_trial_is_not_admitted(self) -> None:
+        request, _ = winning()
+        for name, verify, history in (
+                ("missing", accept, []), ("unverified", refusing(earlier_trial()), None),
+                ("doubtful", accept, [earlier_trial(component="doubtful")])):
+            with self.subTest(name):
+                value = request if history is None else confirmed({**request, "history": history})
+
+                report = view(value, verify)
+
+                self.assertWithheld(report, "contrast_not_admitted")
+
+    def test_unbalanced_order_prevents_promotion(self) -> None:
+        costs = {arm: values[:5] for arm, values in WINNING.items()}
+
+        report = view(confirmed(make_request(make_plan(blocks=5), costs_by_block(costs))))
+
+        self.assertWithheld(report, "order_unbalanced")
+
+    def test_other_mandatory_inputs_of_an_arm_prevent_promotion(self) -> None:
+        plan = make_plan()
+        plan["arms"][1]["mandatory_inputs_digest"] = sha("other")
+
+        report = view(confirmed(make_request(plan)))
+
+        self.assertWithheld(report, "reading_modes_invalid")
+
+
+class RepeatTest(ViewCase):
+    def test_repeated_triple_keeps_the_original_costs_in_its_block(self) -> None:
+        plan = make_plan()
+        request = confirmed(make_request(
+            plan, repeats=[repeat_request(plan)],
+            stopped=lambda row: block_number(row) == 1 and row["repeat_of"] is None))
+
+        report = view(request)
+
+        self.assertEqual(report["estimate"], direct(request)["estimate"])
+        self.assertEqual(report["estimate"]["independent_blocks"], 6)
+        block = report["denominators"]["blocks"][0]
+        self.assertEqual([(row["arm_id"], row["assigned"], row["accepted"], row["cost"]["value"])
+                          for row in block["rows"]],
+                         [(CONTROL, 2, 1, "20"), (SHADOW, 2, 1, "22"), (CANDIDATE, 2, 1, "12")])
+        originals = {row_of(request, arm)["assignment_id"] for arm in ARMS}
+        self.assertEqual({row["repeat_of"] for row in report["populations"]["repeats"]}, originals)
+        self.assertEqual(len(report["populations"]["primary"]["assignment_ids"]), 21)
+        self.assertEqual((report["outcome"], report["facts"]["evidence"]["complete"]),
+                         ("local_only", True))
+
+    def test_refused_repeat_gives_no_rows_and_no_support(self) -> None:
+        plan = make_plan()
+        for name, change, reason in (
+                ("internal", {"cause": "internal"}, "cause_not_external"),
+                ("budget", {"cost": known("41")}, "budget_exceeded"),
+                ("other plan", {"plan_digest": sha("other")}, "plan_differs"),
+                ("expired", {"requested_at": "2030-02-01T00:00:00Z"}, "authority_expired")):
+            with self.subTest(name):
+                request = make_request(plan, repeats=[repeat_request(plan)])
+                request["repeats"] = [repeat_request(plan, **change)]
+
+                report = view(request)
+
+                self.assertIn({"kind": "repeat", "id": "block-1", "reasons": [reason]},
+                              report["exclusions"])
+                self.assertEqual(len(report["facts"]["evidence"]["extra_ids"]), 3)
+                self.assertEqual(report["outcome"], "inconclusive")
+                self.assertIn("evidence_incomplete", report["reasons"])
+
+    def test_unverified_request_or_authority_permits_no_repeat(self) -> None:
+        plan = make_plan()
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        for record, reason in ((repeat_request(plan), "request_unverified"),
+                               (plan["authority"], "authority_unverified")):
+            with self.subTest(reason):
+                report = view(request, refusing(record))
+
+                self.assertIn({"kind": "repeat", "id": "block-1", "reasons": [reason]},
+                              report["exclusions"])
+                self.assertNotIn(report["outcome"], SUPPORTED)
+
+    def test_block_is_repeated_only_once_and_the_first_request_counts(self) -> None:
+        plan = make_plan()
+        # The later request is also too late, so an evaluation in another order shows less.
+        first, second = repeat_request(plan), repeat_request(
+            plan, requested_at="2030-02-01T00:00:00Z")
+        request = make_request(plan, repeats=[first])
+        reports = [view({**request, "repeats": repeats})
+                   for repeats in ([first, second], [second, first])]
+
+        self.assertEqual(reports[0], reports[1])
+        self.assertEqual(reports[0]["exclusions"],
+                         [{"kind": "repeat", "id": "block-1",
+                           "reasons": ["authority_expired", "repeat_used"]}])
+        self.assertEqual(len(reports[0]["populations"]["primary"]["assignment_ids"]), 21)
+        self.assertRefused({**request, "repeats": [first, first]})
+
+    def test_permitted_repeat_without_records_is_missing_evidence(self) -> None:
+        plan = make_plan()
+        request = {**make_request(plan), "repeats": [repeat_request(plan)]}
+
+        report = view(request)
+
+        self.assertEqual(len(report["facts"]["evidence"]["missing_ids"]), 3)
+        self.assertGate(report, "cost_basis", "cost_unobserved")
+        self.assertEqual(report["outcome"], "inconclusive")
+
+
+class FailureTest(ViewCase):
+    def without_results(self, arm: str) -> Json:
+        return make_request(stopped=lambda row: row["arm_id"] == arm)
+
+    def test_arm_without_accepted_results_fails_the_complete_series(self) -> None:
+        for arm, role in zip(ARMS, ("control", "shadow", "candidate")):
+            with self.subTest(arm):
+                report = view(self.without_results(arm))
+
+                self.assertEqual(report["outcome"], "failure")
+                self.assertEqual(report["failed_arms"], [
+                    {"arm_id": arm, "role": role, "reasons": ["no_accepted_results"]}])
+                self.assertIs(report["export_allowed"], False)
+
+    def test_same_series_without_one_control_identifier_is_only_inconclusive(self) -> None:
+        request = self.without_results(SHADOW)
+        request["ledger_input"]["assignments"].pop(0)
+
+        report = view(request)
+
+        self.assertEqual((report["outcome"], report["failed_arms"]), ("inconclusive", []))
+
+    def test_critical_failure_blames_only_its_own_arm(self) -> None:
+        for arm, role in zip(ARMS, ("control", "shadow", "candidate")):
+            with self.subTest(arm):
+                request, _ = winning()
+                request["outcomes"]["critical_failures"] = [
+                    {"event_id": "event-1",
+                     "assignment_id": row_of(request, arm)["assignment_id"]}]
+
+                report = view(confirmed_events(request))
+
+                self.assertEqual((report["outcome"], report["reasons"]),
+                                 ("failure", ["critical_failure"]))
+                self.assertEqual(report["failed_arms"], [
+                    {"arm_id": arm, "role": role, "reasons": ["critical_failure"]}])
+                self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_harm_under_a_hard_absolute_safeguard_fails_its_arm(self) -> None:
+        # The first safeguard is hard and the second one is not.
+        for safeguard, failed in (("safeguard-1", True), ("safeguard-2", False)):
+            for arm in ARMS:
+                with self.subTest(safeguard, arm=arm):
+                    request = make_request()
+                    name = row_of(request, arm)["assignment_id"]
+                    for item in request["outcomes"]["events"]:
+                        if (item["safeguard_id"], item["assignment_id"]) == (safeguard, name):
+                            item["events"] = known(2)
+
+                    report = view(request)
+
+                    self.assertEqual([row["arm_id"] for row in report["failed_arms"]],
+                                     [arm] if failed else [])
+
+    def test_hard_comparative_safeguard_fails_only_the_arm_with_more_harm(self) -> None:
+        plan = make_plan()
+        plan["safeguards"][0]["claim"] = "comparative"
+        request = make_request(plan)
+        for harmed, failed in ({CONTROL: 1}, []), ({CONTROL: 1, CANDIDATE: 1}, []), (
+                {CONTROL: 1, CANDIDATE: 2}, [CANDIDATE]), ({SHADOW: 1}, [SHADOW]):
+            with self.subTest(harmed):
+                value = copy.deepcopy(request)
+                names = {row_of(value, arm, block)["assignment_id"]
+                         for arm, count in harmed.items() for block in range(1, count + 1)}
+                for item in value["outcomes"]["events"]:
+                    if item["safeguard_id"] == "safeguard-1" and item["assignment_id"] in names:
+                        item["events"] = known(1)
+
+                report = view(value)
+
+                self.assertEqual([row["arm_id"] for row in report["failed_arms"]], failed)
+
+
+class CoverageTest(ViewCase):
+    def pair(self, request: Json) -> tuple[Json, Json]:
+        return row_of(request, CONTROL), row_of(request, CANDIDATE)
+
+    def with_record(self, request: Json, row: Json, record: Json) -> Json:
+        """Replace the record of one result, its decision and its place in the comparison."""
+        request = copy.deepcopy(request)
+        name = row["assignment_id"]
+        for item in request["coverage"]["records"]:
+            if item["assignment_id"] == name:
+                item["record"] = record
+        for item in request["ledger_input"]["decisions"]:
+            if (item["result_id"], item["kind"]) == (row["result_id"], "procedural"):
+                item["evidence_digest"] = record["record_digest"]
+        for item in request["coverage"]["comparisons"]:
+            for arm in ("control", "candidate"):
+                if item[f"{arm}_id"] == name:
+                    item["comparison"]["arms"][arm] = record
+        return request
+
+    def test_equal_pairs_pass_and_are_listed(self) -> None:
+        request, report = winning()
+
+        found = report["safeguards"]["obligations"]
+        self.assertEqual(found["gate"], {"passed": True, "reasons": []})
+        self.assertEqual(found["pairs"], sorted([
+            {"control_id": one["assignment_id"], "candidate_id": other["assignment_id"],
+             "state": "equal", "reasons": []}
+            for one, other in pairs_of(planned_rows(request), CONTROL, CANDIDATE)],
+            key=lambda row: row["control_id"]))
+
+    def test_missing_unknown_or_denied_pair_prevents_promotion(self) -> None:
+        for name, code, reasons in (
+                ("missing", "comparison_missing", []),
+                ("unknown", "obligations_unknown", [{"reason": "baseline_missing", "arm": None}]),
+                ("denied", "obligations_denied",
+                 [{"reason": "exclusion_differs", "arm": "candidate"}])):
+            with self.subTest(name):
+                request, _ = winning()
+                control, candidate = self.pair(request)
+                comparisons = request["coverage"]["comparisons"]
+                index = next(number for number, item in enumerate(comparisons)
+                             if item["control_id"] == control["assignment_id"])
+                if name == "missing":
+                    del comparisons[index]
+                elif name == "unknown":
+                    comparisons[index]["comparison"]["baseline"] = None
+                else:
+                    request = self.with_record(request, candidate,
+                                               coverage_record(candidate, "waived"))
+
+                report = view(confirmed_events(request))
+
+                self.assertWithheld(report, "obligations_unequal")
+                self.assertGate(report, "obligations", code)
+                pair = next(row for row in report["safeguards"]["obligations"]["pairs"]
+                            if row["control_id"] == control["assignment_id"])
+                self.assertEqual((pair["state"], pair["reasons"]), (name, reasons))
+
+    def test_pair_without_two_accepted_results_is_not_compared(self) -> None:
+        for arm in (CONTROL, CANDIDATE):
+            with self.subTest(arm):
+                request = make_request(stopped=lambda row, arm=arm: row["arm_id"] == arm
+                                       and block_number(row) == 1)
+
+                report = view(request)
+
+                self.assertGate(report, "obligations")
+                self.assertEqual([row["state"] for row in
+                                  report["safeguards"]["obligations"]["pairs"]].count(
+                                      "not_compared"), 1)
+
+    def test_series_without_any_compared_pair_does_not_pass(self) -> None:
+        report = view(make_request(stopped=lambda row: row["arm_id"] == CANDIDATE))
+
+        self.assertGate(report, "obligations", "comparison_missing")
+
+    def test_unusable_comparison_is_refused(self) -> None:
+        request = make_request()
+        control, candidate = self.pair(request)
+        item = next(row for row in request["coverage"]["comparisons"]
+                    if row["control_id"] == control["assignment_id"])
+        others = [row for row in request["coverage"]["comparisons"] if row is not item]
+        shadow = row_of(request, SHADOW)
+        cases = {
+            "finished result": {**item, "comparison": coverage.compare_arms(item["comparison"])},
+            "other digest": {**item, "comparison": comparison_of(
+                coverage_record(control), coverage_record(candidate, revision=2))},
+            "record of another task": {**item, "comparison": comparison_of(
+                coverage_record(control), coverage_record(row_of(request, CANDIDATE, 2)))},
+            "swapped arms": {**item, "control_id": item["candidate_id"],
+                             "candidate_id": item["control_id"]},
+            "shadow arm": {**item, "candidate_id": shadow["assignment_id"],
+                           "comparison": comparison_of(coverage_record(control),
+                                                       coverage_record(shadow))},
+            "other block": {**item, "candidate_id": row_of(request, CANDIDATE, 2)["assignment_id"],
+                            "comparison": comparison_of(coverage_record(control), coverage_record(
+                                row_of(request, CANDIDATE, 2)))},
+            "unknown field": {**item, "extra": 1}}
+        for name, value in cases.items():
+            with self.subTest(name):
+                self.assertRefused(changed(request, "coverage", "comparisons",
+                                           value=[*others, value]))
+
+    def test_record_that_proves_no_acceptance_takes_the_result_away(self) -> None:
+        request = make_request()
+        row = row_of(request, SHADOW)
+        cases = {
+            "coverage_incomplete": coverage_record(row, "gaps"),
+            "coverage_after_cutoff": coverage_record(row, cutoff=AFTER),
+            "revision_differs": coverage_record(row, delivered_revision=known("commit-2"))}
+        for reason, record in cases.items():
+            with self.subTest(reason):
+                report = view(self.with_record(request, row, record))
+
+                self.assertEqual(report["exclusions"], [
+                    {"kind": "coverage", "id": row["assignment_id"], "reasons": [reason]}])
+                entry = next(item for item in report["ledger"]["rows"]
+                             if item["assignment_id"] == row["assignment_id"])
+                self.assertIs(entry["accepted"], False)
+                self.assertEqual(entry["decisions"]["procedural"]["reason"], "decision_unverified")
+                self.assertIn("evidence_incomplete", report["reasons"])
+
+    def test_record_before_the_action_proves_nothing(self) -> None:
+        request = make_request()
+        row = row_of(request, SHADOW)
+
+        report = view(self.with_record(request, row, coverage_record(row, "before")))
+
+        self.assertIn("check_not_after", report["exclusions"][0]["reasons"])
+        self.assertIn("evidence_incomplete", report["reasons"])
+
+    def test_acceptance_needs_the_named_record_and_a_known_revision(self) -> None:
+        base = make_request()
+        row = row_of(base, SHADOW)
+        name = row["assignment_id"]
+
+        def edit(kind: str) -> Json:
+            request = copy.deepcopy(base)
+            if kind == "no record":
+                request["coverage"]["records"] = [item for item in request["coverage"]["records"]
+                                                  if item["assignment_id"] != name]
+            elif kind == "input digest":
+                for item in request["ledger_input"]["decisions"]:
+                    if (item["result_id"], item["kind"]) == (row["result_id"], "procedural"):
+                        item["evidence_digest"] = coverage_record(row)["input_digest"]
+            else:
+                for item in request["outcomes"]["deliveries"]:
+                    if item["assignment_id"] == name:
+                        item["delivered_revision"] = unknown("not_recorded")
+            return request
+
+        for kind in ("no record", "input digest", "unknown revision"):
+            with self.subTest(kind):
+                report = view(edit(kind))
+
+                self.assertEqual(report["denominators"]["accepted"], 17)
+                self.assertNotIn(report["outcome"], SUPPORTED)
+
+    def test_changed_record_or_record_of_another_task_is_refused(self) -> None:
+        request = make_request()
+        row = row_of(request, SHADOW)
+        other = row_of(request, SHADOW, 2)
+        for name, record in {
+                "changed": {**coverage_record(row), "revision": 2},
+                "task": coverage_record({**other, "assignment_id": row["assignment_id"]}),
+                "project": coverage_record({**row, "project_id": "project-9"}),
+                "input": covers.proven_input()}.items():
+            with self.subTest(name):
+                records = [{**item, "record": record}
+                           if item["assignment_id"] == row["assignment_id"] else item
+                           for item in request["coverage"]["records"]]
+                self.assertRefused(changed(request, "coverage", "records", value=records))
+
+
+class RealizedTest(ViewCase):
+    def test_realized_net_equals_a_direct_call(self) -> None:
+        request, report = winning()
+
+        self.assertEqual(report["realized"], planning.realized_net(
+            request["realized"], basis="basis-1", unit="unit-1"))
+        self.assertEqual(report["realized"]["net"], known("10/3"))
+
+    def test_unproven_or_absent_entries_change_only_the_realized_net(self) -> None:
+        request, expected = winning()
+        doubted = request["realized"][2]
+        for name, value, verify, reason in (
+                ("unverified", request, refusing(doubted), "evidence_missing"),
+                ("without evidence", changed(request, "realized", 2, "evidence_digest", value=None),
+                 accept, "evidence_missing"),
+                ("absent", {**request, "realized": []}, accept, "no_entries"),
+                ("other basis", changed(request, "realized", 0, "basis", value="basis-2"), accept,
+                 "basis_mismatch")):
+            with self.subTest(name):
+                report = view(value if value is request else confirmed(value), verify)
+
+                self.assertEqual(report["realized"]["gate"]["reasons"], [reason])
+                self.assertEqual(report["realized"]["net"], unknown(reason))
+                for field in VERDICT_FIELDS:
+                    self.assertEqual(report[field], expected[field])
+
+    def test_verifier_is_not_asked_about_an_entry_without_evidence(self) -> None:
+        request = changed(make_request(), "realized", 2, "evidence_digest", value=None)
+        asked: list[Json] = []
+
+        view(request, lambda record: asked.append(record) or True)
+
+        self.assertIn(request["realized"][0], asked)
+        self.assertNotIn(request["realized"][2], asked)
+
+
+class RecomputationTest(ViewCase):
+    def test_absent_record_is_inconclusive(self) -> None:
+        self.assertWithheld(view(make_request()), "recomputation_absent")
+
+    def test_every_different_value_is_a_conflict(self) -> None:
+        request, _ = winning()
+        cases = [*(((name,), known("99")) for name in ("savings", "lower", "upper", "noise", "h",
+                                                       "net")),
+                 (("net",), unknown("not_defined")), (("prices", SHADOW), known("99")),
+                 (("prices", "arm-x"), known("99"))]
+        for path, value in cases:
+            with self.subTest(path, value=value):
+                report = view(changed(request, "recomputation", "value", *path, value=value))
+
+                self.assertWithheld(report, "recomputation_conflict")
+                self.assertEqual(report["diagnostics"]["recomputation"]["differences"], [path[0]])
+
+    def test_record_for_another_input_is_a_conflict(self) -> None:
+        request, _ = winning()
+        request["audit"]["missed"] = known(4)
+
+        report = view(request)
+
+        self.assertWithheld(report, "recomputation_conflict")
+        self.assertEqual(report["diagnostics"]["recomputation"]["differences"], ["input_digest"])
+
+    def test_unverified_record_counts_as_absent_and_still_shows_a_conflict(self) -> None:
+        request, _ = winning()
+        record = request["recomputation"]["value"]
+        self.assertWithheld(view(request, refusing(record)), "recomputation_absent")
+        other = changed(record, "net", value=known("99"))
+
+        report = view({**request, "recomputation": known(other)}, refusing(other))
+
+        self.assertWithheld(report, "recomputation_absent", "recomputation_conflict")
+
+    def test_malformed_record_is_refused(self) -> None:
+        request, _ = winning()
+        for path, value in (("schema_version", 2), ("kind", "other"), ("analyst", ""),
+                            ("prices", []), ("net", "1"), ("net", known("01")),
+                            ("input_digest", None), ("extra", 1)):
+            with self.subTest(path):
+                record = {**request["recomputation"]["value"], path: value}
+                self.assertRefused({**request, "recomputation": known(record)})
+
+
+class ReplicationTest(ViewCase):
+    def report_with(self, *items: Json, verify: Callable[[Json], Any] = accept) -> Json:
+        request, _ = winning()
+        request["replications"] = list(items)
+        return view(confirmed_events(request), verify)
+
+    def test_success_in_an_independent_project_makes_a_series_eligible(self) -> None:
+        one = self.report_with(replication())
+        two = self.report_with(replication("3"), replication("2"))
+
+        self.assertEqual((one["outcome"], one["reasons"], one["adoption_scope"]),
+                         ("eligible_for_owner_review", [], "project"))
+        self.assertEqual((two["outcome"], two["adoption_scope"]),
+                         ("eligible_for_owner_review", "central"))
+
+    def test_failed_running_and_absent_trials_have_own_states(self) -> None:
+        for name, items, state, allowed in (
+                ("failed", [replication(critical=CANDIDATE)], "failed", False),
+                ("running", [replication(reason="running")], "incomplete", True),
+                ("without a plan", [replication(reason="not_started",
+                                                plan=unknown("not_started"))], "incomplete", True),
+                ("only the control failed", [replication(critical=CONTROL)], "incomplete", True),
+                ("absent", [], "missing", True)):
+            with self.subTest(name):
+                report = self.report_with(*items)
+
+                self.assertEqual((report["portability"]["state"], report["export_allowed"]),
+                                 (state, allowed))
+                self.assertEqual((report["outcome"], report["reasons"]),
+                                 ("local_only", [f"replication_{state}"]))
+                self.assertEqual(report["export_blockers"],
+                                 ["replication-2"] if name == "failed" else [])
+                self.assertIs(report["facts"]["channel_qualified"], True)
+
+    def test_unverified_failure_stays_listed_and_blocks_the_export(self) -> None:
+        failed = replication(critical=CANDIDATE)
+
+        report = self.report_with(failed, replication("3"), verify=refusing(failed))
+
+        self.assertEqual([row["state"] for row in report["portability"]["rows"]],
+                         ["excluded", "successful"])
+        self.assertEqual((report["export_allowed"], report["export_blockers"], report["outcome"]),
+                         (False, ["replication-2"], "local_only"))
+
+    def test_unverified_success_does_not_count(self) -> None:
+        item = replication()
+
+        report = self.report_with(item, verify=refusing(item))
+
+        self.assertEqual((report["outcome"], report["portability"]["rows"][0]["reasons"]),
+                         ("local_only", ["replication_unverified"]))
+
+    def test_facts_hold_the_plain_row_of_a_trial(self) -> None:
+        item = replication()
+
+        row = self.report_with(item)["facts"]["replications"][0]
+
+        trial = item["report"]["value"]
+        self.assertEqual(row, {
+            "replication_id": "replication-2", "verified": True, "project_id": "project-2",
+            "authority_digest": sha("authority 2"), "managed": True,
+            "candidate_digest": sha("release candidate"), "stage": "replication",
+            "prior_uses": [], "cells": trial["facts"]["subject"]["cells"],
+            "report": known({"outcome": "local_only", "reasons": ["replication_missing"],
+                             "evidence_complete": True, "failed_arms": []})})
+
+    def test_equal_cell_identifier_of_other_work_supports_nothing(self) -> None:
+        request = make_request(replication_plan())
+        request["plan"]["cells"][0]["difficulty"] = "band-2"
+        request["register_digest"] = content_digest(protocol.build_register(request["plan"]))
+        trial = view(confirmed(request))
+
+        report = self.report_with(replication(plan=known(request["plan"]), report=known(trial)))
+
+        self.assertEqual((report["outcome"], report["portability"]["rows"][0]["reasons"]),
+                         ("local_only", ["cells_unsupported"]))
+
+    def test_trial_that_contradicts_its_plan_or_report_is_refused(self) -> None:
+        request = make_request()
+        trial = replication()
+        cases = {
+            "project": {"project_id": "project-9"}, "candidate": {"candidate_digest": sha("x")},
+            "authority": {"authority_digest": sha("x")},
+            "plan of another trial": {"plan": replication("3")["plan"]},
+            "report of another trial": {"report": replication("3")["report"]},
+            "other plan of the same project": {"plan": known(changed(
+                trial["plan"]["value"], "revision", value=2))},
+            "report without its plan and other project": {
+                "plan": unknown("unavailable"), "project_id": "project-9"},
+            "plan without a report and other project": {
+                "report": unknown("running"), "project_id": "project-9"},
+            "changed number": {"report": known(changed(
+                trial["report"]["value"], "estimate", "savings", "value", value="99"))},
+            "registered after its cutoff": {"registered_at": AFTER},
+            "changed report": {"report": known({**trial["report"]["value"],
+                                                "outcome": "eligible_for_owner_review"})},
+            "reason": {"report": unknown("lost")}, "managed": {"managed": 1},
+            "version": {"schema_version": 2}, "kind": {"kind": "replication"},
+            "time": {"registered_at": "yesterday"}, "extra": {"extra": 1}}
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.assertRefused({**request, "replications": [{**trial, **change}]})
+
+
+class ChannelTest(ViewCase):
+    def test_channel_equals_a_direct_call(self) -> None:
+        request, report = winning()
+
+        expected = decision.check_channel(request["channel"], CUTOFF, True)
+        self.assertEqual(report["facts"]["channel_qualified"], expected.pop("channel_qualified"))
+        self.assertEqual(report["channel"], expected)
+        self.assertEqual(report["channel"]["qualification_digest"],
+                         known(content_digest(statement())))
+
+    def test_other_signer_or_validity_changes_both_digests(self) -> None:
+        _, report = winning()
+        digests = {(report["channel"]["qualification_digest"]["value"], report["input_digest"])}
+        for change in ({"signer": "signer-2"}, {"valid_until": "2030-07-01T00:00:00Z"},
+                       {"channel_protocol": "channel-2"}):
+            request = {**make_request(), "channel": known(statement(**change))}
+            found = view(request)
+            digests.add((found["channel"]["qualification_digest"]["value"], found["input_digest"]))
+
+        self.assertEqual([len({pair[index] for pair in digests}) for index in (0, 1)], [4, 4])
+
+    def test_unqualified_channel_closes_only_the_export(self) -> None:
+        request, _ = winning()
+        for name, channel, verify, reason in (
+                ("absent", unknown("not_attempted"), accept, "channel_not_attempted"),
+                ("unverified", known(statement()), refusing(statement()), "channel_unverified"),
+                ("expired", known(statement(valid_until=CUTOFF)), accept, "channel_expired")):
+            with self.subTest(name):
+                report = view(confirmed_events({**request, "channel": channel}), verify)
+
+                self.assertEqual((report["outcome"], report["export_allowed"]),
+                                 ("local_only", False))
+                self.assertEqual(report["channel"]["reasons"], [reason])
+
+
+class PurityTest(ViewCase):
+    def shuffled(self, request: Json, source: random.Random) -> Json:
+        """Change the order of every list without a meaning of order."""
+        def mix(value: Any, name: str = "") -> Any:
+            if isinstance(value, dict):
+                keys = list(value)
+                source.shuffle(keys)
+                # A finished record and a signed statement are opaque and keep their bytes.
+                return {key: value[key] if key in ("record", "comparison", "channel", "report")
+                        else mix(value[key], key) for key in keys}
+            if isinstance(value, list):
+                items = [mix(item) for item in value]
+                if name not in plans.ORDERED:
+                    source.shuffle(items)
+                return items
+            return value
+
+        return mix(request)
+
+    def test_order_of_the_input_changes_no_byte(self) -> None:
+        plan = make_plan()
+        plan["controls"][0]["fault_detected"] = known(False)
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        request["repeats"].append(repeat_request(plan, requested_at="2030-01-04T00:00:00Z"))
+        request["replications"] = [replication(), replication("3", reason="running")]
+        request["exposure"].pop()
+        request["outcomes"]["rows"].pop()
+        expected = canonical(view(request))
+
+        for seed in range(4):
+            with self.subTest(seed):
+                mixed = self.shuffled(request, random.Random(seed))
+                self.assertEqual(canonical(view(mixed)), expected)
+        self.assertEqual(canonical(view(request)), expected)
+
+    def test_observation_time_is_no_part_of_the_result(self) -> None:
+        request = make_request()
+        disputed = copy.deepcopy(request["ledger_input"]["expenses"][0])
+        disputed["costs"][0]["value"] = "77"
+        request["ledger_input"]["expenses"].append(disputed)
+        moved = copy.deepcopy(request)
+        for name in ("expenses", "decisions"):
+            for item in moved["ledger_input"][name]:
+                item["observed_at"] = "2030-01-06T07:08:09Z"
+
+        first, second = view(request), view(moved)
+
+        self.assertEqual(canonical(first), canonical(second))
+        self.assertEqual(len(first["ledger"]["conflicts"][0]["claims"]), 2)
+        self.assertNotIn(b"observed_at", canonical(first))
+
+    def test_record_that_moves_behind_the_cutoff_is_another_input(self) -> None:
+        request = make_request()
+        late = copy.deepcopy(request)
+        late["ledger_input"]["decisions"][0]["observed_at"] = AFTER
+
+        self.assertNotEqual(view(request)["input_digest"], view(late)["input_digest"])
+
+    def test_every_part_of_the_request_except_the_recomputation_changes_the_digest(self) -> None:
+        request, report = winning()
+        changes: dict[str, Json] = {
+            "exposure": changed(request, "exposure", 0, "cache", value=known("repeated")),
+            "outcomes": changed(request, "outcomes", "rows", 0, "rework", value=known(1)),
+            "ledger_input": changed(request, "ledger_input", "expenses", 0, "category",
+                                    value="other"),
+            "history": {**request, "history": []}, "realized": {**request, "realized": []},
+            "replications": {**request, "replications": [replication()]},
+            "coverage": changed(request, "coverage", "comparisons", 0, "comparison", "baseline",
+                                value=None),
+            "audit": changed(request, "audit", "missed", value=known(0)),
+            "repeats": {**request, "repeats": [repeat_request(request["plan"],
+                                                              cause="internal")]}}
+        digests = {name: view(value)["input_digest"] for name, value in changes.items()}
+
+        self.assertEqual(len({*digests.values(), report["input_digest"]}), len(changes) + 1)
+        without = {**request, "recomputation": unknown("not_supplied")}
+        self.assertEqual(view(without)["input_digest"], report["input_digest"])
+
+    def test_view_changes_no_input_and_shares_no_part_with_it(self) -> None:
+        request, _ = winning()
+        request["replications"] = [replication()]
+        before = canonical(request)
+
+        def greedy(record: Json) -> bool:
+            for value in record.values():
+                if isinstance(value, (dict, list)):
+                    value.clear()
+            record.clear()
+            return True
+
+        report = view(request, greedy)
+
+        self.assertEqual(canonical(request), before)
+        self.assertEqual(shapes.containers(report) & shapes.containers(request), set())
+        self.assertEqual(canonical(view(request)), canonical(report))
+
+    def test_only_the_answer_true_verifies(self) -> None:
+        request, _ = winning()
+        for answer in (1, "yes", None, [1]):
+            with self.subTest(answer=answer):
+                report = view(request, lambda record, answer=answer: answer)
+
+                self.assertEqual(report["outcome"], "inconclusive")
+                self.assertEqual(report["denominators"]["accepted"], 0)
+                self.assertIn("channel_unverified", report["channel"]["reasons"])
+
+    def test_exception_of_the_verifier_ends_the_call(self) -> None:
+        def broken(record: Json) -> bool:
+            raise OSError("unavailable")
+
+        with self.assertRaises(OSError):
+            view(make_request(), broken)
+
+    def test_view_opens_no_file_and_uses_no_clock_or_network(self) -> None:
+        request, expected = winning()
+        denied = mock.Mock(side_effect=AssertionError("not allowed"))
+
+        with mock.patch.object(builtins, "open", denied), \
+                mock.patch.object(socket, "socket", denied), \
+                mock.patch("time.time", denied), mock.patch("os.open", denied):
+            report = view(request)
+
+        self.assertEqual(report, expected)
+
+    def test_enabled_view_changes_no_input_file_and_no_existing_report(self) -> None:
+        request, _ = winning()
+        with tempfile.TemporaryDirectory() as directory:
+            files = {name: Path(directory, f"{name}.json") for name in request}
+            for name, path in files.items():
+                path.write_bytes(canonical(request[name]))
+
+            def digests() -> dict[str, str]:
+                return {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                        for name, path in files.items()}
+
+            before, disabled = digests(), golden_report()
+            loaded = {name: json.loads(path.read_bytes()) for name, path in files.items()}
+            report = view(loaded)
+
+            self.assertEqual((digests(), golden_report()), (before, disabled))
+            self.assertEqual(content_digest(disabled), PINNED_REPORT)
+            self.assertEqual(report["outcome"], "local_only")
+
+
+class FinishedReportTest(ViewCase):
+    def check(self, report: Any) -> Any:
+        return golden.validate_savings_view(report)
+
+    def assertInvalid(self, report: Any) -> None:
+        with self.assertRaises(ValueError):
+            self.check(report)
+
+    def reports(self) -> Iterator[tuple[str, Json]]:
+        for stage in ("confirmatory", "single_factor"):
+            yield stage, winning(stage)[1]
+        plan = make_plan()
+        yield "repeat", view(make_request(plan, repeats=[repeat_request(plan)]))
+        yield "refused repeat", view({**make_request(plan), "repeats": [
+            repeat_request(plan, cause="internal")]})
+        yield "no result", view(make_request(stopped=lambda row: True))
+        base = make_request()
+        yield "unknown costs", view(base, refusing(base["ledger_input"]["expenses"][0]))
+        yield "nothing verified", view(base, lambda record: False)
+        base["ledger_input"].update(expenses=[], decisions=[])
+        base.update(exposure=[], realized=[], history=[], channel=unknown("failed"),
+                    outcomes={"rows": [], "deliveries": [], "events": [], "critical_failures": []},
+                    coverage={"records": [], "comparisons": []})
+        yield "no records", view(base)
+        for critical in ARMS:
+            yield f"replication {critical}", json.loads(_replicated("2", critical))["report"]
+
+    def test_every_built_report_is_returned_unchanged(self) -> None:
+        for name, report in self.reports():
+            with self.subTest(name):
+                before = canonical(report)
+
+                self.assertIs(self.check(report), report)
+                self.assertEqual(canonical(report), before)
+
+    def test_value_that_is_no_report_is_refused(self) -> None:
+        for value in (None, [], "report", 1, {}, {1: 2}, make_request(), shapes.nested()):
+            with self.subTest(type(value).__name__):
+                self.assertInvalid(value)
+
+    def is_accepted(self, report: Any) -> bool:
+        try:
+            self.check(report)
+        except ValueError:
+            return False
+        return True
+
+    def test_unknown_missing_or_malformed_field_is_refused_everywhere(self) -> None:
+        # These objects have IDs as keys, so another key is checked by its value.
+        by_id = ("prices", "cells", "modes", "allocation", "units", "events", "archives", "value")
+        report = json.loads(canonical(winning()[1]))
+        # Equal ends of two paths have the same rule, so one of them is enough.
+        paths = {tuple("*" if type(step) is int else step for step in path)[-2:]: path
+                 for path in shapes.paths_of(report)}
+        self.assertGreater(len(paths), 200)
+        accepted = []
+        strange = itertools.cycle([1.5, {"a"}, shapes.nested()])
+        for path in paths.values():
+            value = functools.reduce(lambda item, step: item[step], path, report)
+            others = ["\ud800" if isinstance(value, str) else next(strange)]
+            if isinstance(value, dict):
+                named = bool(path) and path[-1] in by_id and "reason" not in value
+                others.append({**value, "extra": 1.5 if named else 1})
+                others += [{key: item for key, item in value.items() if key != name}
+                           for name in list(value)[:1] if path[-1:] != ("archives",)]
+            accepted += [(path, number) for number, other in enumerate(others)
+                         if self.is_accepted(shapes.replaced(report, path, other))]
+        self.assertEqual(accepted, [])
+
+    def test_other_version_or_kind_is_refused(self) -> None:
+        _, report = winning()
+        for name, value in (("schema_version", 2), ("schema_version", True), ("kind", "observed")):
+            with self.subTest(name, value=value):
+                self.assertInvalid({**report, name: value})
+
+    def test_changed_result_is_refused(self) -> None:
+        _, report = winning()
+        cases = {
+            ("outcome",): "eligible_for_owner_review", ("reasons",): [],
+            ("failed_arms",): [{"arm_id": CONTROL, "role": "control",
+                                "reasons": ["critical_failure"]}],
+            ("adoption_scope",): "project", ("component",): "supported",
+            ("portability", "state"): "successful", ("export_allowed",): False,
+            ("export_blockers",): ["replication-2"], ("broad_claim",): "withheld",
+            ("stage",): "replication", ("project_id",): "project-9", ("series_id",): "series-9",
+            ("basis",): "basis-9", ("unit",): "unit-9", ("cutoff",): EARLY}
+        for path, value in cases.items():
+            with self.subTest(path):
+                self.assertInvalid(changed(report, *path, value=value))
+
+    def test_changed_number_is_refused(self) -> None:
+        _, report = winning()
+        cases = {
+            ("estimate", "interval", "value", "lower"): "3.9",
+            ("estimate", "savings", "value"): "5", ("estimate", "prices", CONTROL, "value"): "11",
+            ("estimate", "cells", "simple", "savings", "value"): "5",
+            ("planning", "threshold", "h", "value"): "0.4",
+            ("planning", "threshold", "net", "value"): "1000",
+            ("planning", "threshold", "noise", "value"): "0.01",
+            ("planning", "threshold", "break_even_volume", "value"): 1,
+            ("planning", "threshold", "investment", "value"): "0",
+            ("planning", "calibration", "noise", "value"): "0.01",
+            ("planning", "sensitivity", "cases", 0, "threshold", "h", "value"): "0.1",
+            ("planning", "sensitivity", "base", "savings", "value"): "9",
+            ("realized", "net", "value"): "4", ("realized", "charged", "value"): "1",
+            ("denominators", "accepted"): 17, ("denominators", "independent_blocks"): 7,
+            ("denominators", "blocks", 0, "rows", 0, "cost", "value"): "1",
+            ("populations", "primary", "arms", 0, "cost", "value"): "1",
+            ("populations", "primary", "arms", 0, "assigned"): 7,
+            ("ledger", "arms", 0, "accepted"): 5,
+            ("facts", "accepted", 0, "count"): 5}
+        for path, value in cases.items():
+            with self.subTest(path):
+                self.assertInvalid(changed(report, *path, value=value))
+
+    def test_lower_bound_above_the_upper_one_is_refused(self) -> None:
+        _, report = winning()
+        upper = Fraction(report["estimate"]["interval"]["value"]["upper"])
+        self.assertInvalid(changed(report, "estimate", "interval", "value", "lower",
+                                   value=statistics.amount_text(upper + 1)))
+
+    def test_changed_fact_is_refused_also_with_its_own_verdict(self) -> None:
+        # The verdict fits the changed facts, but the facts no longer fit the other parts.
+        request = make_request(costs=lambda row: 10)
+        report = view(request)
+        self.assertIn("savings_not_above_threshold", report["reasons"])
+        passed = {"passed": True, "reasons": []}
+        failed = {name: gate for name, gate in report["facts"]["gates"].items()
+                  if not gate["passed"]}
+        self.assertLessEqual({"threshold", "sensitivity", "recomputation"}, set(failed))
+        for name in failed:
+            with self.subTest(name):
+                facts = changed(report["facts"], "gates", name, value=passed)
+                self.assertInvalid({**report, "facts": facts, **decision.decide(facts)})
+        for name, facts in {
+                "missing gate": plans.without(report["facts"], ("gates", "order")),
+                "channel": {**report["facts"], "channel_qualified": False},
+                "losing cells": {**report["facts"], "losing_cells": []},
+                "sign": {**report["facts"],
+                         "sign_reversed": not report["facts"]["sign_reversed"]},
+                "evidence": changed(report["facts"], "evidence", "complete",
+                                    value=False)}.items():
+            with self.subTest(name):
+                self.assertInvalid({**report, "facts": facts, **decision.decide(facts)})
+
+    def test_changed_archive_is_refused(self) -> None:
+        _, report = winning()
+        for path in (("estimate", "archive"), ("planning", "calibration", "archive"),
+                     ("planning", "sensitivity", "archives", "noise")):
+            with self.subTest(path):
+                index = functools.reduce(lambda item, step: item[step], path, report)[
+                    "indices"][0][0][0]
+                self.assertInvalid(changed(report, *path, "indices", 0, 0, 0,
+                                           value=(index + 1) % 6))
+
+    def test_exposure_groups_hold_every_assignment_once(self) -> None:
+        _, report = winning()
+        cold = report["exposure_groups"]["cold"]["assignment_ids"]
+        self.assertInvalid(changed(report, "exposure_groups", "cold", "assignment_ids",
+                                   value=cold[1:]))
+        self.assertInvalid(changed(report, "exposure_groups", "repeated", "assignment_ids",
+                                   value=cold[:1]))
+
+
+if __name__ == "__main__":
+    unittest.main()
