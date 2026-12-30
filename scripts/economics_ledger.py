@@ -26,9 +26,11 @@ Limits, because the records cannot show it:
 - The totals of a row do not show an expense without shares. Read `complete` or the arm.
 - The purpose of an expense that is not verified is taken as stated. Its gap is
   `expense_unverified`.
-- A delivery report counts when some verifier could have produced it from its envelope. It is
-  not visible whether the real verifier would refuse evidence that the report calls confirmed,
-  or whether it confirmed a record that the report leaves out.
+- A delivery report counts when some verifier could have produced it from its envelope. A
+  verifier gives one answer for all records of one file and one place. Claims of no work are
+  the exception, because the report cites no file for them. It is not visible whether the real
+  verifier would refuse evidence that the report calls confirmed, or whether it confirmed a
+  record that the report leaves out.
 - The ledger does not know which arm is the control, so it states no difference or saving.
 """
 from __future__ import annotations
@@ -72,6 +74,8 @@ _MEASURE_FIELDS = {"measure_id", "assignment_id", "measure", "unit", "quantity",
                    "observed_at"}
 _DECISION_FIELDS = {"result_id", "kind", "state", "sequence", "evidence_digest", "observed_at"}
 _NONSTART_FIELDS = {"assignment_id", "evidence_digest", "observed_at"}
+
+
 # Validation
 
 def _refuse(condition: bool, reason: str) -> None:
@@ -692,9 +696,16 @@ def _is_reproducible(envelope: Json, report: Json) -> bool:
     cited = {(row["result_id"], row["obligation_id"]): row["evidence"]
              for row in report["decisions"]}
     claims = _confirmed_claims(envelope, report)
-    # Two reports are rebuilt, because a refused doubt about the whole delivery looks confirmed
-    # when every assignment has an equal one. Only an unlisted result can show the difference.
-    hidden = [claim for claim in claims if "result_id" in claim or claim["state"] == "complete"]
+    # Two reports are rebuilt, because one refused doubt can look confirmed: a doubt about the
+    # usage of the whole delivery, when every assignment has an equal one. Only an unlisted
+    # result then shows the refusal, because its reason `shared_expense_only` disappears when
+    # all counted usage claims are complete. No other flag has such a reason. A refused file
+    # loses all its claims about the usage of the delivery, because it has one answer for them.
+    usage = [claim for claim in claims
+             if claim["subject"] == "usage" and "result_id" not in claim]
+    refused = {claim["evidence_digest"] for claim in usage if claim["state"] != "complete"}
+    hidden = [claim for claim in claims
+              if claim not in usage or claim["evidence_digest"] not in refused]
 
     def rebuilt(confirmed: list[Json]) -> Json:
         known = set(map(contract.canonical_bytes, confirmed))
@@ -703,7 +714,7 @@ def _is_reproducible(envelope: Json, report: Json) -> bool:
                 (item["result_id"], item["obligation_id"]), ()),
             lambda item: contract.canonical_bytes(item) in known)
 
-    return report in (rebuilt(claims), rebuilt(hidden))
+    return any(report == rebuilt(confirmed) for confirmed in (claims, hidden))
 
 
 def delivery_expenses(envelope: Any, report: Any) -> Json:
