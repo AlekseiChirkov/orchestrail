@@ -15,11 +15,17 @@ A proof does not show:
 - that the target branch was where a receipt observed it before or after a merge;
 - in standalone mode, that the state file has the exact bytes of the finish, because only its normalized
   text is bound. In managed mode the receipt holds the exact digest, and only line endings can differ;
-- that the answer repeats every other field of its journal: the proof takes them from the journal. The
-  `repositories` of the finish are such a copy and are not compared with the pull requests of the delivery;
-- that a closure holds every file that it should: whether Git tracked an archived file or the finalization
-  record is not recorded, and neither is the text that an owner committed before the finish. A shared
-  file can be missing from a rebuilt closure, because the later base may already hold its text;
+- that the `repositories` of the finish name the pull requests of the delivery;
+- that a closure holds every file that it should. It must hold each file whose object on the base the
+  receipts prove. A file can be missing without a reason, or start from another object, if:
+  - it is archived, and neither the pull requests nor the original specification name its object. That
+    is so for a file that the delivery did not change, and for every file if the closure started after the
+    accepted target, or if the base moved before the merge of a later pull request that does not name it;
+  - it is the finalization record, which the base may already hold;
+  - an owner committed knowledge texts before the finish, so that the index moved;
+  - it is a shared file of a rebuilt closure, because the later base may already hold its text;
+- which version of the writers made a record, beyond the fields that it has. A record without the fields
+  that a later version introduced is read as an older one, which proves less;
 - that a value is genuine which only one place records, such as the time of a merge, the texts of a
   rebuilt closure or an additional field;
 - that the history agrees with itself. Refused requests, superseded plans and the closure attempts before
@@ -28,12 +34,15 @@ A proof does not show:
 - that the testing policy was met: the `testing_*` fields and each `candidate_digest` are not compared;
 - that the reviewer of a rebuilt closure recorded none of its changes.
 
-Four genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
+Six genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
 far behind the local one that its merge seems older than its review. A delivery whose draft was revised
 without a recorded write is, because only the first version of the controller accepted that. The first
 closure of a delivery in a workspace is, if it starts after the accepted tip, because an earlier version of
 the controller did not refuse that. And a closure is, if a changed knowledge file has no row in it because
-the finish only undid the line endings that a Git filter wrote into the checkout.
+the finish only undid the line endings that a Git filter wrote into the checkout. So is a finish that a
+controller accepted before it recorded a knowledge baseline, if a later one published the closure with recorded
+attempts. And so is a delivery whose pull requests were merged outside it, if somebody else changed
+one of their files on the base between two of those merges, because no receipt names that change.
 """
 from __future__ import annotations
 
@@ -79,10 +88,42 @@ CANDIDATE_FIELDS = {"project_id", "task_id", "mode", "response", "delivery_recor
 CORRECTION_FIELDS = {"correction_id", "decision", "finish_revision", "authority", "evidence_digest", "recorded_at"}
 MANIFEST_ROW_FIELDS = {"path", "size", "sha256"}
 CLOSURE_IDENTITY = ("id", "task_original", "spec_original", "created_at", "manifest", "snapshot_path")
-# What a finish repeats from its journal, with the value that stands for an absent field.
-REPEATED_FIELDS: tuple[tuple[str, Any], ...] = (("manifest", None), ("knowledge_changes", []), ("outcomes", {}))
+# What the helper copies from the journal into its answer.
+COPIED_FIELDS = (
+    "repositories", "actions", "outcomes", "manifest", "snapshot_path", "plan_digest", "action_receipts",
+    "validation_evidence", "trust_limitations", "attestations", "action_history", "recovery", "recovery_actions",
+    "operations", "command_attempts", "remote_rebindings", "retroactive_bindings", "knowledge_files",
+    "knowledge_indexes", "knowledge_indexes_original", "knowledge_index_history", "knowledge_changes",
+    "knowledge_change_history", "knowledge_rendering", "knowledge_rendering_history", "knowledge_rendered_at",
+    "knowledge_delta_replacements")
+BINDING_FIELDS = ("composite", "decision", "subject_digest")  # what the answer repeats of a retroactive binding
+FILE_MODES = ("100644", "100755", "120000")
 RESOLVED_PATHS = (("task_path", "task_current"), ("original_task_path", "task_original"),
                   ("spec_path", "spec_current"))
+
+
+class Generation(NamedTuple):
+    """A field that a version of the writers introduced, and the fields that each of its records has."""
+
+    part: str
+    mark: str
+    needs: dict[str, tuple[str, ...]]
+
+
+# In the order of the Git history. A delivery can be resumed by a later version, so a field of the record proves
+# which version created the record, and an attempt which version published the closure.
+GENERATIONS = (
+    Generation("finish", "finalization_record", {"finish": ("knowledge_baseline",)}),
+    Generation("record", "testing_policy", {
+        "record": ("pending_provider_effects", "provider_retry_deadlines"),
+        "finish": ("schema_version", "retroactive_bindings", "knowledge_baseline")}),
+    Generation("record", "checkout", {"record": ("testing_policy",)}),
+    Generation("record", "workspace", {"record": ("checkout",)}),
+    Generation("finish", "knowledge_delta_replacements", {"finish": ("knowledge_baseline",)}),
+    Generation("record", "closure_attempts", {
+        "finish": ("knowledge_baseline",),
+        "attempt": ("branch", "parent", "tree", "head", "number", "state", "replacements", "review", "superseded_at")}),
+)
 
 
 class Reason(StrEnum):
@@ -418,12 +459,33 @@ def _validated_journal(source: Evidence, recorded: Path) -> Journal:
     return Journal(source, document, created_at, _last_time(document), task, spec, original_spec)
 
 
+def _is_copy(answer: Json, journal: Json) -> bool:
+    """Tell whether the answer repeats every field that the helper copies from the journal, and no other value.
+
+    The helper shortens the retroactive bindings and names them in a further limitation. It computes the recovery
+    actions when the journal has none, and one of its versions did not copy the time of the rendering.
+    """
+    copied = {name: journal[name] for name in COPIED_FIELDS if name in journal}
+    found = {name: answer[name] for name in COPIED_FIELDS if name in answer}
+    bindings = [{name: row[name] for name in BINDING_FIELDS} for row in copied.get("retroactive_bindings") or []]
+    copied["retroactive_bindings"] = bindings
+    found.setdefault("retroactive_bindings", [])
+    if bindings:
+        line, known = found["trust_limitations"][-1], copied.get("trust_limitations", [])
+        if line not in known and line.endswith(": " + ", ".join(str(row["composite"]) for row in bindings)):
+            copied["trust_limitations"] = [*known, line]
+    if "recovery_actions" not in copied:
+        found.pop("recovery_actions", None)
+    if "knowledge_rendered_at" not in found:
+        copied.pop("knowledge_rendered_at", None)
+    return _is_same(found, copied)
+
+
 def _bound_journal(source: Evidence, answer: Json) -> Journal:
     """Bind the answer to the exact journal bytes, as the delivery controller does."""
     _need(source.digest == answer.get("revision"), Reason.JOURNAL_CHANGED)
     journal = _validated_journal(source, Path(answer["journal_path"]))
-    _need(all(answer.get(name, absent) == journal.document.get(name, absent) for name, absent in REPEATED_FIELDS),
-          Reason.OUTCOME_MISMATCH)
+    _need(_holds(lambda: _is_copy(answer, journal.document)), Reason.OUTCOME_MISMATCH)
     resolution = answer.get("resolution")
     _need(isinstance(resolution, dict)
           and all(resolution.get(name) == journal.document[key] for name, key in RESOLVED_PATHS),
@@ -582,11 +644,20 @@ def _record_name(finish: Json, root: Path) -> str:
     return record_path(root, Path(finish["resolution"]["task_path"]).name).relative_to(root).as_posix()
 
 
-def _finish_values(finish: Json, root: Path) -> Iterator[tuple[Any, Json]]:
-    """Name what the accepted finish repeats within itself."""
+def _generation_values(record: Json, part: str, document: Json) -> Iterator[tuple[Any, Json]]:
+    """Require the fields that every version since the one that wrote the record writes into this part of it."""
+    parts = {"record": record, "finish": record["receipts"][-2]["evidence"]}
+    for generation in GENERATIONS:
+        if generation.mark in parts[generation.part]:
+            needed = generation.needs.get(part, ())
+            yield {"absent": [name for name in needed if name not in document]}, {"absent": []}
+
+
+def _finish_values(finish: Json, journal: Json, root: Path) -> Iterator[tuple[Any, Json]]:
+    """Name what the accepted finish repeats within itself and from the journal."""
     yield finish, {"id": Path(finish["journal_path"]).parent.name}
     if "knowledge_baseline" in finish:
-        inventory = {row["path"] for row in finish.get("knowledge_files", [])}
+        inventory = {row["path"] for row in journal.get("knowledge_files", [])}
         yield {"paths": sorted(finish["knowledge_baseline"])}, {"paths": sorted(inventory)}
     # A repeated answer of the helper names neither the record nor its file.
     if "finalization_record" in finish or "untracked_files" in finish:
@@ -595,7 +666,8 @@ def _finish_values(finish: Json, root: Path) -> Iterator[tuple[Any, Json]]:
         yield finish, {"untracked_files": [name]}
 
 
-def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...]) -> Iterator[tuple[Any, Json]]:
+def _receipt_values(record: Json, journal: Json, delivery: Checkpoints,
+                    stack: tuple[Entry, ...]) -> Iterator[tuple[Any, Json]]:
     """Name every repeated value up to the finalization: a document and what it must repeat."""
     binding, begun = delivery.binding, cast(RetainedLease, delivery.lease).begun
     draft, development, *merges, final, _ = record["receipts"]
@@ -637,7 +709,9 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
         parent, tip = pull.branch, merge["accepted_target"]
         earlier.append((pull.number, pull.head))
     yield final["intent"], begun["finalization"]
-    yield from _finish_values(final["evidence"], binding.root)
+    yield from _generation_values(record, "record", record)
+    yield from _generation_values(record, "finish", final["evidence"])
+    yield from _finish_values(final["evidence"], journal, binding.root)
     rows = {row["intent"]["number"]: row["intent"] for row in merges}
     for plan in record.get("superseded_plans", []):
         if "publication" not in plan:
@@ -650,74 +724,132 @@ def _receipt_values(record: Json, delivery: Checkpoints, stack: tuple[Entry, ...
         for entry in stack}, binding.base)
 
 
-def _moves(finish: Json, root: Path) -> Iterator[tuple[str, str, bool]]:
-    """Name each file that the archive moves: its old and new path, and whether its text stays the same."""
-    resolution, links = finish["resolution"], finish.get("archive_intent", {}).get("moving_links", [])
-    relinked = {(row["kind"], row["name"]) for row in links}
-    old, new = (os.path.relpath(resolution[name], root) for name in ("original_task_path", "task_path"))
-    for name in finish["manifest"]["task_files"]:
-        yield f"{old}/{name}", f"{new}/{name}", name != "state.md" and ("task", name) not in relinked
-    source, target = (os.path.relpath(path, root) for path in (finish["spec_original"], resolution["spec_path"]))
-    if source != target:
-        yield source, target, "spec" not in {kind for kind, _ in relinked}
+# The files of the closure
+
+MUST, MAY = "must", "may"
+Known = dict[str, list[str | None] | None]
 
 
-def _linked_files(finish: Json) -> set[str]:
-    """Name the files whose links the finish moved."""
-    return {row["path"] for row in finish.get("archive_intent", {}).get("current_links", [])}
+class ClosureRow(NamedTuple):
+    """One file that a closure changes, with the reason and with what the evidence knows of it.
 
-
-def _shared_files(finish: Json, *, rebuilt: bool) -> set[str]:
-    """Name the shared files, which a rebuilt closure renders again on a later base."""
-    return {*OPERATIONS, *LINK_FILES, *_linked_files(finish)} if rebuilt else set()
-
-
-def _delta_values(delta: list[Json], finish: Json, root: Path, *, rebuilt: bool) -> Iterator[tuple[Any, Json]]:
-    """Name what the changed files of a closure repeat from the finish and from each other.
-
-    A rebuilt closure renders all shared files again on a later base, so any of them can change, and none
-    must start as the finish saw it. The base may not change the other files.
+    `before` and `after` are the mode and the Git object. An object that no evidence names is None in `after`.
+    The partner is a file that must change with this one.
     """
-    rows = {row["path"]: row for row in delta}
-    yield {"paths": [row["path"] for row in delta]}, {"paths": sorted(rows)}
-    for source, target, same in _moves(finish, root):
-        if source in rows or target in rows:
-            gone, added = rows.pop(source), rows.pop(target)
-            mode, text = gone["before"]
-            yield gone, {"after": None}
-            yield added, {"before": None, "after": [mode, text if same else added["after"][1]]}
-    if "finalization_record" in finish and _record_name(finish, root) in rows:
-        added = rows.pop(_record_name(finish, root))
-        yield added, {"before": None, "after": ["100644", added["after"][1]]}
-    shared = _shared_files(finish, rebuilt=rebuilt)
-    known = {row["path"] for row in finish.get("knowledge_changes", [])} | _linked_files(finish) | shared
-    yield {"unknown": sorted(rows.keys() - known)}, {"unknown": []}
-    baseline = finish.get("knowledge_baseline", {})
-    for path, row in rows.items():
-        yield row, {"after": [row["before"][0], row["after"][1]]}
-        if path in baseline and path not in shared:
-            yield row, {"before": baseline[path]}
+
+    reason: str
+    need: str
+    before: list[str | None] | None
+    after: list[str | None] | None
+    partner: str | None = None
 
 
-def _missing_values(delta: list[Json], finish: Json, root: Path, *, rebuilt: bool) -> Iterator[tuple[Any, Json]]:
-    """Name the knowledge files that a closure must change.
+def _known_files(record: Json) -> Known:
+    """Name the files whose Git objects the receipts prove for the base of the first closure.
 
-    A later base can already hold the new text of a shared file. The controller refuses a base that changed
-    another file of the finish, so a rebuilt closure still changes that one.
+    None stands for a file that Git does not track there. The mode of an unchanged specification is not recorded.
     """
-    index = finish.get("knowledge_indexes", {}).get(str(root), {})
+    _, development, *merges, _, closure = record["receipts"]
+    intent, attempts, accepted = closure["intent"], record.get("closure_attempts", []), record["starting_tip"]
+    blob = record["original_blob"]
+    known: Known = {record["identity"]["spec"]: None if blob is None else [None, blob]}
+    for entry, merge in zip(development["evidence"]["stack"], merges, strict=True):
+        if merge["intent"]["target_tip"] != accepted:
+            known.clear()  # somebody else changed the base, and no receipt names the files
+        known.update(entry["changes"])
+        accepted = merge["evidence"]["accepted_target"]
+    return known if accepted == (intent["tip"] if len(attempts) < 2 else attempts[0]["parent"]) else {}
+
+
+def _completed(known: list[str | None] | None, path: str, delta: dict[str, Json]) -> list[str | None]:
+    """Complete what the evidence knows of a file with what the closure alone says about it."""
+    said = (delta[path]["before"] if path in delta else None) or [None, None]
+    parts = [None, None] if known is None else known
+    return [said[index] if value is None else value for index, value in enumerate(parts)]
+
+
+def _archive_rows(journal: Json, known: Known, delta: dict[str, Json]) -> Iterator[tuple[str, ClosureRow]]:
+    """Derive both halves of each move into the archive. Git moves only a file that it tracks."""
+    root = Path(journal["project_root"])
+    relinked = {(row["kind"], row["name"]) for row in journal.get("archive_intent", {}).get("moving_links", [])}
+    old, new, spec, archived = (os.path.relpath(journal[name], root) for name in (
+        "task_original", "task_current", "spec_original", "spec_current"))
+    moves = [(f"{old}/{name}", f"{new}/{name}", name != "state.md" and ("task", name) not in relinked)
+             for name in journal["manifest"]["task_files"]]
+    if spec != archived:
+        moves.append((spec, archived, "spec" not in {kind for kind, _ in relinked}))
+    for source, target, same in moves:
+        if source in known and known[source] is None:
+            continue
+        need, (mode, blob) = MUST if source in known else MAY, _completed(known.get(source), source, delta)
+        yield source, ClosureRow("archive", need, [mode, blob], None, target)
+        yield target, ClosureRow("archive", need, None, [mode, blob if same else None])
+
+
+def _knowledge_rows(journal: Json, known: Known, delta: dict[str, Json]) -> Iterator[tuple[str, ClosureRow]]:
+    """Derive the files whose text or links the finish changed."""
+    index = journal.get("knowledge_indexes", {}).get(journal["project_root"], {})
     # An owner can commit the new texts before the finish. The index then moves, and only Git shows the texts.
-    if any(earlier[str(root)]["head"] != index["head"] for earlier in finish.get("knowledge_index_history", [])):
-        return
+    moved = any(earlier[journal["project_root"]]["head"] != index["head"]
+                for earlier in journal.get("knowledge_index_history", []))
     first: dict[str, str] = {}
     last: dict[str, str] = {}
-    for row in [*finish.get("knowledge_changes", []), *finish.get("archive_intent", {}).get("current_links", [])]:
+    for row in [*journal.get("knowledge_changes", []), *journal.get("archive_intent", {}).get("current_links", [])]:
         first.setdefault(row["path"], row["before_sha256"])
         last[row["path"]] = row["after_sha256"]
-    baseline = finish.get("knowledge_baseline", {})
-    written = {path for path in first if first[path] != last[path] and baseline.get(path) is not None}
-    required = written - _shared_files(finish, rebuilt=rebuilt)
-    yield {"missing": sorted(required - {row["path"] for row in delta})}, {"missing": []}
+    for path in first:
+        if path not in known or known[path] is not None:
+            must = path in known and first[path] != last[path] and not moved
+            before = _completed(known.get(path), path, delta)
+            yield path, ClosureRow("knowledge", MUST if must else MAY, before, [before[0], None])
+
+
+def _closure_rows(record: Json, journal: Json, delta: dict[str, Json]) -> dict[str, ClosureRow]:
+    """Derive from the journal and the receipts every file that the closure must or may change.
+
+    The delta completes only values that no other evidence has. A rebuilt closure renders the shared files again
+    on a later base, which can already hold their text. The controller refuses a base that changed another file
+    of the first closure, so every other row stays as it was.
+    """
+    finish = record["receipts"][-2]["evidence"]
+    known = {**_known_files(record), **finish.get("knowledge_baseline", {})}
+    rows = dict([*_archive_rows(journal, known, delta), *_knowledge_rows(journal, known, delta)])
+    if "finalization_record" in finish:
+        name = _record_name(finish, Path(record["root"]))
+        rows[name] = ClosureRow("record", MAY, None, ["100644", None])
+    if len(record.get("closure_attempts", [])) > 1:
+        links = {row["path"] for row in journal.get("archive_intent", {}).get("current_links", [])}
+        for path in {*OPERATIONS, *LINK_FILES, *links}:
+            before = _completed(None, path, delta)
+            rows[path] = ClosureRow("shared", MAY, before, [before[0], None])
+    return rows
+
+
+def _is_file(identity: Any) -> bool:
+    return isinstance(identity, list) and len(identity) == 2 and identity[0] in FILE_MODES and _is_oid(identity[1])
+
+
+def _delta_values(record: Json, journal: Json, delta: list[Json]) -> Iterator[tuple[Any, Json]]:
+    """Compare the changed files of a closure with the derived ones."""
+    found = {row["path"]: row for row in delta}
+    proven, baseline = _known_files(record), record["receipts"][-2]["evidence"].get("knowledge_baseline", {})
+    yield baseline, {path: proven[path] for path in proven.keys() & baseline.keys()}
+    rows = _closure_rows(record, journal, found)
+    yield {"paths": [row["path"] for row in delta]}, {"paths": sorted(found)}
+    yield {"unknown": sorted(found.keys() - rows.keys())}, {"unknown": []}
+    needed = {path for path, row in rows.items() if row.need == MUST}
+    needed |= {partner for path in found if (partner := rows[path].partner) is not None}
+    yield {"missing": sorted(needed - found.keys())}, {"missing": []}
+    for path, row in found.items():
+        before, after = rows[path].before, rows[path].after
+        if after is not None and after[1] is None:
+            after = [after[0], row["after"][1]]
+        yield row, {"before": before, "after": after}
+        files = [one for one in (before, after) if one is not None]
+        yield {"files": all(map(_is_file, files)), "changed": before != after}, {"files": True, "changed": True}
+
+
+# The publication of the closure
 
 
 def _plan_values(plan: Json, target: Json) -> Iterator[tuple[Any, Json]]:
@@ -730,26 +862,27 @@ def _plan_values(plan: Json, target: Json) -> Iterator[tuple[Any, Json]]:
             yield plan["merge"], {"tree": publication["tree"]}
 
 
-def _attempt_values(record: Json, intent: Json, target: Json) -> Iterator[tuple[Any, Json]]:
+def _attempt_values(record: Json, journal: Json, intent: Json, target: Json) -> Iterator[tuple[Any, Json]]:
     """Name what the attempts, the earlier plans and the refused requests repeat of the closures."""
     publication, base = intent["publication"], target["base"]
     names = ("branch", "parent", "tree")
     last = {"state": "published", **intent["merge"], **{name: publication[name] for name in names}}
     del last["tip"]
-    finish = record["receipts"][-2]["evidence"]
-    replacements = finish.get("knowledge_delta_replacements", [])
+    replacements = journal.get("knowledge_delta_replacements", [])
     # The record of an earlier controller lists no attempts.
     attempts = record.get("closure_attempts", [{**last, "replacements": replacements}])
     *earlier, current = attempts
+    for attempt in record.get("closure_attempts", []):
+        yield from _generation_values(record, "attempt", attempt)
     yield current, last
     yield from ((attempt, {"state": "superseded"}) for attempt in earlier)
     yield {"superseded_at": current.get("superseded_at")}, {"superseded_at": None}
-    yield from _delta_values(intent["delta"], finish, Path(record["root"]), rebuilt=bool(earlier))
-    yield from _missing_values(intent["delta"], finish, Path(record["root"]), rebuilt=bool(earlier))
     if not earlier:
         # Whoever rebuilds a closure can choose other texts.
         yield {"replacements": current.get("replacements", [])}, {"replacements": replacements}
-    if earlier or "workspace" in record:
+    # The closure starts after the last merge, so a branch from the accepted target leaves no other start.
+    accepted = record["receipts"][-2]["intent"]["target_tip"]
+    if earlier or "workspace" in record or publication["parent"] == accepted:
         yield intent, {"tip": publication["parent"]}
     branches = {attempt["branch"]: attempt for attempt in attempts}
     for plan in record.get("superseded_plans", []):
@@ -767,12 +900,14 @@ def _attempt_values(record: Json, intent: Json, target: Json) -> Iterator[tuple[
                             "head": attempt["head"], "original_base": base} for attempt in attempts}, base)
 
 
-def _closure_values(record: Json, delivery: Checkpoints) -> Iterator[tuple[Any, Json]]:
+def _closure_values(record: Json, journal: Json, delivery: Checkpoints) -> Iterator[tuple[Any, Json]]:
     """Name every repeated value of the closure: a document and what it must repeat."""
     intent, closure = record["receipts"][-1]["intent"], record["receipts"][-1]["evidence"]
+    yield from _delta_values(record, journal, intent["delta"])
     if closure["outcome"] == "verified-no-op":
         yield intent, {"tip": closure["tip"], "delta": []}
-        yield from _missing_values([], record["receipts"][-2]["evidence"], Path(record["root"]), rebuilt=False)
+        published = [plan for plan in record.get("superseded_plans", []) if "publication" in plan]
+        yield {"attempts": [*record.get("closure_attempts", []), *published]}, {"attempts": []}
         return
     target = {"repository": delivery.binding.origin, "base": delivery.binding.base}
     yield closure, {**target, "outcome": "published", "state": "merged", "draft": False}
@@ -780,17 +915,17 @@ def _closure_values(record: Json, delivery: Checkpoints) -> Iterator[tuple[Any, 
     if "merged" in intent:
         yield intent["merged"], _pull_fields(closure)
     yield from _plan_values(intent, target)
-    yield from _attempt_values(record, intent, target)
+    yield from _attempt_values(record, journal, intent, target)
 
 
-def _has_whole_receipts(record: Json, delivery: Checkpoints) -> bool:
+def _has_whole_receipts(record: Json, journal: Json, delivery: Checkpoints) -> bool:
     """Tell whether every stage has its receipt, once and in order, and none contradicts another one."""
     count = len(_stage_receipts(record, "integration"))
     if [row["stage"] for row in record["receipts"]] != ["draft", "development", *["integration"] * count,
                                                         "finalization", "closure"]:
         return False
     stack = delivery.frozen_stack()
-    return (all(_agrees(document, expected) for document, expected in _receipt_values(record, delivery, stack))
+    return (all(_agrees(document, expected) for document, expected in _receipt_values(record, journal, delivery, stack))
             and _is_text(record["receipts"][0]["evidence"]["reviewed_digest"])
             and bool(record["receipts"][0]["evidence"]["review_evidence"].strip())
             and all(_is_ready(entry.pull) and _is_oid(entry.point) and entry.changes for entry in stack)
@@ -799,10 +934,10 @@ def _has_whole_receipts(record: Json, delivery: Checkpoints) -> bool:
             and all(map(_is_merge, _stage_evidence(record, "integration"))))
 
 
-def _is_confirmed(record: Json, delivery: Checkpoints) -> bool:
+def _is_confirmed(record: Json, journal: Json, delivery: Checkpoints) -> bool:
     """Tell whether the closure changed nothing, or is the merged pull request of its own intent."""
     intent, closure = record["receipts"][-1]["intent"], record["receipts"][-1]["evidence"]
-    if not all(_agrees(document, expected) for document, expected in _closure_values(record, delivery)):
+    if not all(_agrees(document, expected) for document, expected in _closure_values(record, journal, delivery)):
         return False
     if closure["outcome"] == "verified-no-op":
         return _is_oid(closure["tip"])
@@ -843,7 +978,7 @@ def _holds(check: Callable[[], bool]) -> bool:
         return False
 
 
-def _open_cause(record: Json) -> str | None:
+def _open_cause(record: Json, journal: Json) -> str | None:
     """Return why the evidence of a delivery is not whole, or None when it is."""
     if record["stage"] != "complete" or is_unresolved(record):
         return "stage_open"
@@ -852,21 +987,21 @@ def _open_cause(record: Json) -> str | None:
     except (KeyError, TypeError):
         return "receipt_missing"
     delivery = Checkpoints(lease.binding, cast(Lease, lease))
-    if not _holds(lambda: _has_whole_receipts(record, delivery)):
+    if not _holds(lambda: _has_whole_receipts(record, journal, delivery)):
         return "receipt_missing"
-    if not _holds(lambda: _is_confirmed(record, delivery)):
+    if not _holds(lambda: _is_confirmed(record, journal, delivery)):
         return "closure_unconfirmed"
     if not _holds(lambda: _is_same(record["terminal_report"], delivery.report())):
         return "terminal_report_incomplete"
     return None
 
 
-def _delivery(record: Json | None) -> Json:
+def _delivery(record: Json | None, journal: Json) -> Json:
     if record is None:
         return {"status": "not_managed", "reason": None}
     if "abandonment" in record:
         return {"status": "abandoned", "reason": "delivery_abandoned"}
-    cause = _open_cause(record)
+    cause = _open_cause(record, journal)
     return {"status": "complete" if cause is None else "provisional", "reason": cause}
 
 
@@ -900,10 +1035,10 @@ def _closure_id(journal: Journal) -> str:
     return digest(encoded({name: journal.document[name] for name in CLOSURE_IDENTITY}))
 
 
-def _delivery_facts(record: Json) -> list[tuple[str, Json]]:
+def _delivery_facts(record: Json, journal: Json) -> list[tuple[str, Json]]:
     facts = [("stage_receipt", row) for row in record["receipts"]]
     # The report is a fact only when it completes the delivery, so that the status never changes without a fact.
-    if _open_cause(record) is None:
+    if _open_cause(record, journal) is None:
         facts.append(("terminal_report", record["terminal_report"]))
     if "abandonment" in record:
         facts.append(("abandonment", record["abandonment"]))
@@ -914,7 +1049,7 @@ def _facts(journal: Journal, record: Json | None, corrections: list[Json]) -> li
     """Return what was proven, without paths, journal revision or parent run."""
     documents = [("command_attempt", row) for row in journal.document.get("command_attempts", [])]
     documents += [("correction", row) for row in corrections]
-    documents += [] if record is None else _delivery_facts(record)
+    documents += [] if record is None else _delivery_facts(record, journal.document)
     found = {("closure", _closure_id(journal)), *((kind, digest(encoded(row))) for kind, row in documents)}
     return [{"kind": kind, "digest": value} for kind, value in sorted(found)]
 
@@ -944,7 +1079,7 @@ def _prove(candidate: Json, read_bytes: Reader) -> Json:
                    "created_at": journal.created_at.isoformat().replace("+00:00", "Z"),
                    "revision": source.digest, "source_digest": finish.source.digest},
         "facts": _facts(journal, finish.record, corrections),
-        "delivery": _delivery(finish.record),
+        "delivery": _delivery(finish.record, journal.document),
         "parent_run": dict(candidate["parent_run"] or {"status": None, "reason": "not_observed"}),
         "corrections": corrections,
         "evidence": sorted(evidence, key=lambda item: (item["role"], item["path"])),
