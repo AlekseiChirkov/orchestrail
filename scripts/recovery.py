@@ -47,6 +47,7 @@ from collections.abc import Callable, Iterator  # noqa: E402
 from pathlib import Path  # noqa: E402
 import re  # noqa: E402
 import signal  # noqa: E402
+import stat  # noqa: E402
 import subprocess  # noqa: E402
 from typing import Any, NoReturn  # noqa: E402
 
@@ -61,6 +62,8 @@ Json = dict[str, Any]
 MAXIMUM_INPUT_BYTES = 4 * 1024 * 1024
 STATUS_SECONDS = 60
 LEAF = r"T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?"
+LEAF_ROW = re.compile(rf"^ {{0,3}}(?:[-*+] +)?(?:\[composite\] +)?[`*]*({LEAF})[`*]*[ \t]*\|", re.MULTILINE)
+TASK_STORES = ("checkpoints", "repairs")
 NOT_SUPPLIED = "not_supplied"
 NO_PIN = "no pin is saved: the owner of the run creates it with the action pin"
 COVERAGE_REASONS = (NOT_SUPPLIED, "coverage_invalid", "coverage_unavailable")
@@ -255,6 +258,36 @@ def status_of(script: str, *arguments: str) -> Json:
         return missing(f"{script} gave no answer")
 
 
+def listed(directory: Path) -> list[str] | None:
+    """Return the names in a directory, or None only if nothing exists under its name.
+
+    Everything else raises OSError: a closed directory, a file in its place and also a link.
+    """
+    try:
+        if not stat.S_ISDIR(directory.lstat().st_mode):
+            raise NotADirectoryError(directory)
+        return sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return None
+
+
+def is_readable_task(task: Path) -> bool:
+    """Look into every directory, because the status commands take a closed one for an empty one."""
+    def refuse(error: OSError) -> NoReturn:
+        raise error
+
+    try:
+        for store in TASK_STORES:
+            for name in listed(task / store) or []:
+                if "." not in name:  # Every part of a store is a directory, and a file has a suffix.
+                    listed(task / store / name)
+        for _ in os.walk(task, onerror=refuse):
+            pass
+    except OSError:
+        return False
+    return True
+
+
 def task_text(task: Path) -> str | None:
     try:
         return (task / "state.md").read_text(encoding="utf-8")
@@ -263,8 +296,8 @@ def task_text(task: Path) -> str | None:
 
 
 def leaves_of(text: str | None, checkpoint: Json) -> list[str]:
-    """Name every leaf of the progress list and of the checkpoints."""
-    found = set(re.findall(rf"^(?:\[composite\] )?({LEAF}) \| ", text or "", re.MULTILINE))
+    """Name every leaf of the progress list, in any form of a list row, and of the checkpoints."""
+    found = set(LEAF_ROW.findall(text or ""))
     events = checkpoint["document"].get("events") if isinstance(checkpoint["document"], dict) else None
     for event in events if isinstance(events, list) else []:
         attempt = event.get("attempt_id") if isinstance(event, dict) else None
@@ -281,44 +314,69 @@ def classification_of(task: Path, status: Json) -> Json:
     name = episode.get("episode_id") if isinstance(episode, dict) else None
     if not isinstance(name, str) or re.fullmatch(rf"{LEAF}\.E[1-9][0-9]*", name) is None:
         return missing("no classification")
-    paths = {int(path.stem.rpartition(".C")[2]): path
-             for path in (task / "repairs/classifications").glob(f"{name}.C*.json")
-             if re.fullmatch(r"[1-9][0-9]*", path.stem.rpartition(".C")[2])}
-    if not paths:
-        return missing("no classification")
+    directory = task / "repairs/classifications"
     try:
-        return supplied(parsed(paths[max(paths)].read_bytes()))
+        numbers = [int(match[1]) for entry in listed(directory) or []
+                   if (match := re.fullmatch(rf"{re.escape(name)}\.C([1-9][0-9]*)\.json", entry))]
+        if not numbers:
+            return missing("no classification")
+        return supplied(parsed((directory / f"{name}.C{max(numbers)}.json").read_bytes()))
     except (OSError, ValueError):
-        return supplied("unreadable")
+        return supplied({"problem": "the classification cannot be read"})
 
 
-def delivery_of(common: Path, text: str | None) -> Json:
-    """Return the delivery of the specification, and `missing` only when there never was one.
+def specification_of(root: Path, text: str) -> str | None:
+    """Return the specification of a task as a path below the work tree, or None if it names none."""
+    from finalization_support import Refusal, field
+    try:
+        value = field(text, "spec_path", top=True)
+    except Refusal:
+        return None
+    if not value:
+        return None
+    path = os.path.normpath(root / value)
+    for place in (path, os.path.realpath(path)):
+        if Path(place).is_relative_to(root):
+            return Path(place).relative_to(root).as_posix()
+    return None
 
-    A record that cannot be read or told apart is supplied as one that cannot be used, because it
-    may hide what concerns every role.
+
+def fitting_delivery(root: Path, text: str | None, records: list[Json]) -> Json | None:
+    """Return the delivery of the specification of a task, or None if it never had one.
+
+    Raises ValueError when the task or the records do not show which one it is.
+    """
+    from delivery_locks import spec_identity, spec_locations
+    from delivery_state import Work, touches_specification
+    name = None if text is None else specification_of(root, text)
+    require(name is not None, "the task names no specification")
+    assert name is not None
+    found = [record for record in records
+             if touches_specification(Work("write", root, spec=name), record)]
+    if not found:
+        require(any(os.path.lexists(root / place) for place in spec_locations(spec_identity(name))),
+                "the specification of the task does not exist")
+        return None
+    live = [record for record in found if "abandonment" not in record] or found
+    require(len(live) == 1, "several deliveries fit")
+    return live[0]
+
+
+def delivery_of(root: Path, common: Path, text: str | None) -> Json:
+    """Return the delivery of the task, and `missing` only when there never was one.
+
+    What cannot be read or told apart is supplied as a document that cannot be used. It may hide
+    an open request, which concerns every role.
     """
     from delivery_state import GATE_DIRECTORY, Blocked, load_filed_record
-    paths = sorted((common / GATE_DIRECTORY).glob("*.json"))
-    if not paths:
-        return missing("never_started")
-    named = re.search(r"^spec_path:[ \t]*(\S.*?)[ \t]*$", text or "", re.MULTILINE)
-    if named is None:
-        return supplied({"problem": "the task names no specification"})
-    found = []
-    for path in paths:
-        try:
-            record = load_filed_record(path)
-        except Blocked:
-            return supplied({"problem": "a delivery record cannot be read"})
-        spec = Path(str(record["identity"].get("spec")))
-        if named[1] in (str(spec), record.get("spec_current"),
-                        (spec.parent / "completed" / spec.name).as_posix()):
-            found.append(record)
-    live = [record for record in found if "abandonment" not in record] or found
-    if not live:
-        return missing("never_started")
-    return supplied(live[0] if len(live) == 1 else {"problem": "several deliveries fit"})
+    place = common / GATE_DIRECTORY
+    try:
+        records = [load_filed_record(place / name) for name in listed(place) or []
+                   if name.endswith(".json")]
+        record = fitting_delivery(root, text, records) if records else None
+    except (Blocked, OSError, ValueError):
+        return supplied({"problem": "the delivery of the task cannot be determined"})
+    return missing("never_started") if record is None else supplied(record)
 
 
 def journal_of(options: argparse.Namespace, request: Json) -> Json:
@@ -330,6 +388,8 @@ def journal_of(options: argparse.Namespace, request: Json) -> Json:
         if error.code == "not-a-repository":
             raise
         return missing(error.code)
+    except OSError:
+        return missing("store-unsafe")
 
 
 def runtime_of(path: Path) -> Json:
@@ -438,16 +498,19 @@ def resume_action(options: argparse.Namespace, document: Any) -> tuple[int, Json
     task = Path(os.path.realpath(options.task))
     require(task.is_dir() and task.is_relative_to(root), "expected a task directory below --work")
     text = task_text(task)
-    checkpoint = status_of("controller-step.py", "reconcile", "--work", str(root), "--task", str(task))
+    closed = None if is_readable_task(task) else supplied(
+        {"problem": "a directory of the task cannot be read"})
+    checkpoint = closed or status_of("controller-step.py", "reconcile", "--work", str(root),
+                                     "--task", str(task))
     policy = (["--policy", str(options.policy)] if options.policy
               else ["--no-policy"] if options.no_policy else [])
     repair = []
     for leaf in leaves_of(text, checkpoint):
-        status = status_of("repair-episode.py", "status", "--work", str(root), "--task", str(task),
-                           "--leaf", leaf, "--harness", options.harness, *policy)
+        status = closed or status_of("repair-episode.py", "status", "--work", str(root), "--task",
+                                     str(task), "--leaf", leaf, "--harness", options.harness, *policy)
         repair.append({"leaf_id": leaf, "status": status,
                        "classification": classification_of(task, status)})
-    delivery, journal = delivery_of(common, text), journal_of(options, request)
+    delivery, journal = delivery_of(root, common, text), journal_of(options, request)
     runtime = runtime_of(options.pin)
     records = {operation_key(row["identity"]): row
                for row in saved_records(delivery, journal, request)}

@@ -79,8 +79,11 @@ JSON
 ```
 
 Locations must be physical paths of the installation that runs the command, because a helper
-is compared with the file that the command really uses. Compiled Python files change a pinned
-directory. Start the programs in it with `-B`, or name each file instead of the directory.
+is compared with the file that the command really uses. The directory of the pin file must be a
+physical path too. Below a link, such as `/tmp` on macOS, `pin` returns 3 with `not-saved`.
+
+Compiled Python files change a pinned directory. Start the programs in it with `-B`, or name each
+file instead of the directory.
 
 Only `pin` creates the pin, and only the owner of the run calls it. Without a pin file `prepare`
 and `check` stop with exit code 1 and `runtime_unknown`, and their `message` says so. `resume`
@@ -136,8 +139,8 @@ worker did nothing. The action settles workers only. A check settles itself, and
 operation is settled by the delivery controller.
 
 ```bash
-NOW="$(python3 -c 'from datetime import datetime, timezone
-print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))')"
+SETTLED_AT="${SETTLED_AT:-$(python3 -c 'from datetime import datetime, timezone
+print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))')}"
 python3 -I -B "$RECOVERY" settle --work "$WORK" <<JSON
 {"schema_version": 1, "kind": "recovery_settlement",
  "identity": {"project_id": "example", "task_id": "task-01-demo", "assignment_id": "T-01",
@@ -147,9 +150,13 @@ python3 -I -B "$RECOVERY" settle --work "$WORK" <<JSON
   "digest": "0000000000000000000000000000000000000000000000000000000000000003",
   "authoritative": true, "target": "T-01",
   "payload_digest": "0000000000000000000000000000000000000000000000000000000000000001",
-  "external_reference": {"value": null, "reason": "not_external"}, "observed_at": "$NOW"}}
+  "external_reference": {"value": null, "reason": "not_external"}, "observed_at": "$SETTLED_AT"}}
 JSON
 ```
+
+Repeat `settle` with the same evidence, also the same `observed_at`, and it returns the saved
+record. The variable keeps the time for that. Unset it for the next worker. Other evidence for a
+settled operation gives `revision-conflict`.
 
 ### Run or reuse a check
 
@@ -212,7 +219,9 @@ JSON
 | `authorizes_retry` | Always false. No output of `resume` is a grant |
 
 Exit 0 means that the reading is complete, also with holds. A task without checkpoints or without
-a delivery shows `checkpoint_absent` or `delivery_missing`. Use the coverage reason
+a delivery shows `checkpoint_absent` or `delivery_missing`. A delivery directory, record or
+`spec_path` that cannot be read or matched shows `delivery_refused` and stops every role, because an
+open request may be hidden there. Use the coverage reason
 `not_supplied` only if no [coverage record](OBLIGATION-COVERAGE.md) was requested, and
 `coverage_invalid` or `coverage_unavailable` after exit code 2 or 3 of that call.
 
