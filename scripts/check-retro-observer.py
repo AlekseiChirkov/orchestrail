@@ -69,6 +69,7 @@ ROW_FIELDS = {"sources", "task_id", "mode", "status", "reasons", "closure_id", "
               "delivery", "parent_run", "cost_status", "event"}
 PROCESS_LIMIT = 30
 VARIANTS = 12  # enough file names to find both orders of two sources
+JOURNAL_GAP = ("unresolved", ["finish_response_missing"])  # the row of a complete journal without a proof
 WRITERS = ("claim", "save-result", "acknowledge", "start-effect", "settle-effect", "confirm-clock")
 
 
@@ -387,7 +388,7 @@ class ClosurePassTests(ObserverCase):
                                      ("still validating", in_validation, "state_changed")):
             with self.subTest(name), self.assert_no_write_after(change):
                 result = self.reconcile("incomplete", "closures_unresolved")
-                self.assertEqual(self.rows(result), [("unresolved", [reason])])
+                self.assertEqual(self.rows(result), [("unresolved", [reason]), JOURNAL_GAP])
                 self.assertIsNone(result["closures"][0]["event"])
 
     @contextmanager
@@ -453,7 +454,7 @@ class ClosurePassTests(ObserverCase):
         self.other.response.unlink()
         self.policy["closures"] = [self.candidate_of_other(), self.project.candidate()]
         result = self.reconcile("incomplete", "closures_unresolved")
-        self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"]), ("verified", [])])
+        self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"]), ("verified", []), JOURNAL_GAP])
         self.assertEqual([event["event_id"] for event in self.document()["events"]], [event_key()])
 
     def test_one_failing_candidate_stops_no_other(self) -> None:
@@ -472,7 +473,7 @@ class ClosurePassTests(ObserverCase):
                 self.registry.mkdir(mode=0o700)
                 self.policy["closures"] = [self.project.candidate(), bad, self.candidate_of_other()]
                 result = self.reconcile("incomplete", "closures_unresolved")
-                unnamed = [("unresolved", ["finish_response_missing"])] * (name in ("malformed", "no object"))
+                unnamed = [JOURNAL_GAP] * (name in ("malformed", "no object", "missing", "directory"))
                 self.assertEqual(self.rows(result), [("verified", []), ("unresolved", [reason]), ("verified", []),
                                                      *unnamed])
                 self.assertEqual({event["event_id"] for event in self.document()["events"]},
@@ -482,13 +483,13 @@ class ClosurePassTests(ObserverCase):
         self.project.response.chmod(0)
         self.policy["closures"].append(self.candidate_of_other())
         result = self.reconcile("incomplete", "closures_unresolved")
-        self.assertEqual(self.rows(result), [("unresolved", ["evidence_unavailable"]), ("verified", [])])
+        self.assertEqual(self.rows(result), [("unresolved", ["evidence_unavailable"]), ("verified", []), JOURNAL_GAP])
 
     def test_marker_and_journal_without_a_response_are_visible_and_never_leased(self) -> None:
         self.policy["closures"] = [self.project.candidate(response=None)]
         for _ in range(2):
             result = self.reconcile("incomplete", "closures_unresolved")
-            self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"])])
+            self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"]), JOURNAL_GAP])
         self.operate("claim", 1, "not_pending", event=event_key(), version=1)
         self.assertEqual(self.document()["events"], [])
 
@@ -1133,7 +1134,7 @@ class FailureTests(ObserverCase):
         self.policy.update(closures=[self.project.candidate(response=str(inside))], roster=str(roster))
         with mock.patch.dict(os.environ, {"ORCHESTRAIL_LOG_ROOT": str(store)}):
             result = self.reconcile("incomplete", "closures_unresolved", "roster_unavailable")
-        self.assertEqual(self.rows(result), [("unresolved", ["evidence_unavailable"])])
+        self.assertEqual(self.rows(result), [("unresolved", ["evidence_unavailable"]), JOURNAL_GAP])
 
 
 class HintTests(ObserverCase):
@@ -1228,15 +1229,13 @@ class HintTests(ObserverCase):
                 shutil.rmtree(self.registry / "hints", ignore_errors=True)
                 self.save_hint(**changes)
                 result = self.reconcile("incomplete", "closures_unresolved")
-                unnamed = [("unresolved", ["finish_response_missing"])] * (
-                    name in ("unmapped checkout", "other specification"))
-                self.assertEqual(self.rows(result), [("unresolved", [reason]), *unnamed])
+                self.assertEqual(self.rows(result), [("unresolved", [reason]), JOURNAL_GAP])
         with self.subTest("receipt not saved yet"):
             shutil.rmtree(self.registry / "hints")
             self.save_hint(mode="managed")
             self.project.record(self.project.receipts()[:-2], stage="finalization")
             result = self.reconcile("incomplete", "closures_unresolved")
-            self.assertEqual(self.rows(result), [("unresolved", ["receipt_missing"])])
+            self.assertEqual(self.rows(result), [("unresolved", ["receipt_missing"]), JOURNAL_GAP])
         self.assertEqual(self.document()["events"], [])
 
     def test_hint_that_contradicts_its_response_is_reported_beside_it(self) -> None:
@@ -1658,14 +1657,14 @@ class SourceTests(ObserverCase):
         self.policy["closures"] = []
         self.save_hint(mode="managed", checkout=str(self.project.second))
         self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
-                         [("unresolved", ["receipt_missing"]), ("unresolved", ["finish_response_missing"])])
+                         [("unresolved", ["receipt_missing"]), JOURNAL_GAP])
 
     def test_unreadable_delivery_record_is_named_as_unavailable(self) -> None:
         self.policy["closures"] = []
         self.save_hint(mode="managed")
         self.project.write(self.record, b"{")
         self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
-                         [("unresolved", ["evidence_unavailable"])])
+                         [("unresolved", ["evidence_unavailable"]), JOURNAL_GAP])
 
     def test_entry_with_another_name_is_reported(self) -> None:
         for folder, reason in (("hints", "hint_invalid"), ("responses", "response_invalid")):
@@ -1713,7 +1712,7 @@ class SourceTests(ObserverCase):
         self.save_named("responses", b"{")
         self.save_hint(response_digest=digest(b"{"))
         self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
-                         [("unresolved", ["response_invalid"])] * 2)
+                         [("unresolved", ["response_invalid"])] * 2 + [JOURNAL_GAP])
 
 
 class AgreementTests(ObserverCase):
@@ -1885,13 +1884,13 @@ class AgreementTests(ObserverCase):
 class LimitTests(ObserverCase):
     """What the registry refuses about one candidate is the answer for that candidate only."""
 
-    def check_refused(self, candidate: Json, reason: str) -> None:
+    def check_refused(self, candidate: Json, reason: str, *others: tuple[str, list[str]]) -> None:
         for order in (1, -1):
             shutil.rmtree(self.registry)
             self.registry.mkdir(mode=0o700)
             self.policy["closures"] = [candidate, self.candidate_of_other()][::order]
             result = self.reconcile("incomplete", "closures_unresolved")
-            self.assertEqual(self.rows(result), [("unresolved", [reason]), ("verified", [])][::order])
+            self.assertEqual(self.rows(result), [*[("unresolved", [reason]), ("verified", [])][::order], *others])
             self.assertEqual([event["task_id"] for event in self.document()["events"]], [OTHER_TASK])
 
     def test_every_field_of_a_proof_has_the_limit_of_the_registry(self) -> None:
@@ -1917,7 +1916,7 @@ class LimitTests(ObserverCase):
         for root in (self.project.root, self.project.second):
             self.project.write(root / closures.ARCHIVED_TASK / "state.md", state)
         self.project.write_journal(spec_current=spec, spec_original=spec.replace("completed/", ""))
-        self.check_refused(self.project.candidate(), "evidence_unavailable")
+        self.check_refused(self.project.candidate(), "evidence_unavailable", ("unresolved", ["evidence_unavailable"]))
 
     def test_size_of_a_proof_and_of_the_registry_is_the_answer_of_its_candidate(self) -> None:
         self.policy["closures"] = [self.candidate_of_other()]
@@ -2279,8 +2278,6 @@ class ProcessTests(ObserverCase):
 class UnnamedFinishTests(ObserverCase):
     """A complete journal of a listed task is a visible gap until something proves its finish."""
 
-    GAP = ("unresolved", ["finish_response_missing"])
-
     def setUp(self) -> None:
         super().setUp()
         self.policy.update(closures=[], hints=True)
@@ -2362,12 +2359,12 @@ class UnnamedFinishTests(ObserverCase):
         with self.subTest("earlier response that was never registered"):
             self.finish_again()
             self.assertCountEqual([(row["status"], row["reasons"]) for row in self.gaps()],
-                                  [("unresolved", ["journal_changed"]), self.GAP])
+                                  [("unresolved", ["journal_changed"]), JOURNAL_GAP])
         with self.subTest("entry for the earlier response"):
             self.policy["closures"] = [self.project.candidate()]
             shutil.rmtree(self.registry / "responses")
             self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()],
-                             [("unresolved", ["journal_changed"]), self.GAP])
+                             [("unresolved", ["journal_changed"]), JOURNAL_GAP])
             self.policy["closures"] = []
         self.project.restore()
         self.save_named("responses", self.project.response.read_bytes())
@@ -2375,10 +2372,10 @@ class UnnamedFinishTests(ObserverCase):
         events = self.document()["events"]
         self.finish_again()
         with self.subTest("registered response"):
-            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [("verified", []), self.GAP])
+            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [("verified", []), JOURNAL_GAP])
         shutil.rmtree(self.registry / "responses")
         with self.subTest("registry alone"):
-            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [self.GAP])
+            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [JOURNAL_GAP])
         with self.subTest("earlier dry run"):
             self.project.write(self.project.journal, self.document_bytes)
             answer = closures.encoded(self.project.answer(status="ready"))
@@ -2386,30 +2383,90 @@ class UnnamedFinishTests(ObserverCase):
             self.save_hint(response_digest=digest(answer))
             self.finish_again()
             self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()],
-                             [("unresolved", ["dry_run_response"])] * 2 + [self.GAP])
+                             [("unresolved", ["dry_run_response"])] * 2 + [JOURNAL_GAP])
         self.assertEqual(self.document()["events"], events)
 
-    def test_refused_source_that_names_the_finish_is_its_only_row(self) -> None:
-        names: dict[str, tuple[Callable[[], Any], str]] = {
-            "entry without a response": (lambda: self.policy["closures"].append(self.project.candidate(response=None)),
-                                         "finish_response_missing"),
+    def kinds(self) -> list[tuple[str, str | None, str]]:
+        """Return the kind of the first source, the task and the first reason of every unresolved row."""
+        return [(row["sources"][0]["kind"], row["task_id"], row["reasons"][0]) for row in self.gaps()
+                if row["status"] == "unresolved"]
+
+    def test_only_the_digest_of_the_journal_puts_the_gap_into_the_row_of_a_refused_source(self) -> None:
+        missing = "finish_response_missing"
+        names: dict[str, tuple[Callable[[], Any], list[tuple[str, str | None, str]]]] = {
             "dry run": (lambda: self.save_named("responses", closures.encoded(self.project.answer(status="ready"))),
-                        "dry_run_response"),
-            "hint without a response": (self.save_hint, "finish_response_missing"),
-            "hint without a receipt": (lambda: self.save_hint(mode="managed", task_path=None), "receipt_missing"),
-            "hint with the archived path": (lambda: self.save_hint(spec_path=closures.ARCHIVED_SPEC),
-                                            "finish_response_missing")}
-        for name, (leave, reason) in names.items():
+                        [("response", TASK, "dry_run_response")]),
+            "proof of another project": (lambda: self.policy["closures"].append(
+                self.project.candidate(project_id="project-b")), [("policy", TASK, "project_unmapped")]),
+            "entry": (lambda: self.policy["closures"].append(self.project.candidate(response=None)),
+                      [("policy", TASK, missing), ("journal", TASK, missing)]),
+            "hint": (self.save_hint, [("hint", None, missing), ("journal", TASK, missing)]),
+            "managed hint": (lambda: self.save_hint(mode="managed", task_path=None),
+                             [("hint", None, "receipt_missing"), ("journal", TASK, missing)])}
+        for name, (leave, expected) in names.items():
             with self.subTest(name):
-                leave()
-                self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [("unresolved", [reason])])
                 self.policy["closures"] = []
                 for folder in ("responses", "hints"):
                     shutil.rmtree(self.registry / folder, ignore_errors=True)
-        with self.subTest("entry for the finish of another task"):
-            self.policy["closures"] = [self.candidate_of_other(response=None)]
-            self.assertEqual([(row["task_id"], row["reasons"]) for row in self.gaps()],
-                             [(OTHER_TASK, ["finish_response_missing"]), (TASK, ["finish_response_missing"])])
+                leave()
+                self.assertEqual(self.kinds(), expected)
+
+    def test_hint_for_one_task_hides_no_finish_of_another_task_of_its_specification(self) -> None:
+        root, document = self.project.root, self.project.document
+        original = root / ".ai/tasks/todo/009-next"
+        journal = closures.journal_path(root, closures.identity(root, original))
+        self.project.write(journal, closures.encoded({
+            **document, "id": journal.parent.name, "task_original": str(original),
+            "task_current": str(root / ".ai/tasks/completed/009-next"),
+            "authorization": {**document["authorization"], "task_path": str(original)}}))
+        self.policy["tasks"].append({"task_id": "next-task", "aliases": [".ai/tasks/todo/009-next"], "result_ids": []})
+        self.save_named("responses", self.project.response.read_bytes())
+        self.save_hint()
+        self.assertEqual(self.kinds(), [("hint", None, "finish_response_missing"),
+                                        ("journal", "next-task", "finish_response_missing")])
+
+    def test_trace_of_a_registered_finish_hides_no_later_one(self) -> None:
+        data = self.project.response.read_bytes()
+        traces: dict[str, Callable[[], Any]] = {
+            "hint": lambda: self.save_hint(response_digest=digest(data)),
+            "policy": lambda: self.policy["closures"].append(
+                self.project.candidate(response=str(self.registry / f"responses/{digest(data)}.json")))}
+        for kind, leave in traces.items():
+            with self.subTest(kind):
+                self.project.restore()
+                self.save_named("responses", data)
+                leave()
+                self.assertTrue(all(row["status"] == "verified" for row in self.reconcile()["closures"]))
+                shutil.rmtree(self.registry / "responses")
+                before = [row for row in self.kinds() if row[0] == "journal"]
+                self.finish_again()
+                after = [row for row in self.kinds() if row[0] == "journal"]
+                self.assertEqual((before, after), ([], [("journal", TASK, "finish_response_missing")]))
+                shutil.rmtree(self.registry / "hints", ignore_errors=True)
+
+    def test_checkout_that_cannot_be_read_is_one_row(self) -> None:
+        self.write_policy()
+        for name in (".ai/context", ".ai/context/finalization"):
+            with self.subTest(name):
+                folder = self.project.root / name
+                folder.chmod(0)
+                try:
+                    code, result = self.answer("reconcile")
+                finally:
+                    folder.chmod(0o755)
+                self.assertEqual((code, result["reasons"]), (1, ["closures_unresolved"]))
+                self.assertEqual([(row["sources"], row["reasons"], row["task_id"]) for row in result["closures"]], [
+                    ([{"kind": "journal", "reference": str(self.project.root)}], ["evidence_unavailable"], None)])
+
+    def test_source_without_a_digest_does_not_hide_an_unreadable_journal(self) -> None:
+        self.project.journal.chmod(0)
+        self.save_hint()
+        self.assertEqual(self.kinds(), [("hint", None, "finish_response_missing"),
+                                        ("journal", TASK, "evidence_unavailable")])
+
+    def test_status_does_not_look_for_a_finish_without_a_proof(self) -> None:
+        self.gaps()
+        self.assertEqual((self.status(0)["status"], self.status(0)["reasons"]), ("complete", []))
 
     def test_unfinished_journal_is_silent_and_an_unusable_one_is_named(self) -> None:
         journal, document = self.project.journal, self.project.document
@@ -2453,11 +2510,12 @@ class UnnamedFinishTests(ObserverCase):
             return call
 
         self.policy["checkouts"] = self.policy["checkouts"][:2]
+        self.copied(self.project.second)  # A checkout without the folder of the journals is not searched.
         self.write_policy()
         with mock.patch.multiple(os, **{name: recorded(getattr(os, name)) for name in (
                 "open", "stat", "lstat")}):
             code, result = self.answer("reconcile")
-        self.assertEqual((code, self.rows(result)), (1, [self.GAP]))
+        self.assertEqual((code, self.rows(result)), (1, [JOURNAL_GAP]))
         roots = [self.project.root, self.project.second]
         self.assertEqual(used, {
             str(checkout / closures.journal_path(root, closures.identity(root, root / alias)).relative_to(root))
@@ -2752,7 +2810,7 @@ class RelayTests(HintCommandCase):
                 shutil.rmtree(self.registry / folder)
             removed.rename(self.registry / hint)
             result = self.reconcile("incomplete", "closures_unresolved")
-            self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"])])
+            self.assertEqual(self.rows(result), [("unresolved", ["finish_response_missing"]), JOURNAL_GAP])
             self.assertEqual(self.document()["events"], [])
 
     def test_every_fault_of_the_owner_leaves_the_finish_and_the_files_as_they_are(self) -> None:
@@ -3220,6 +3278,18 @@ class GuideTests(ObserverCase):
                 "`closures`, or leave its task out of the policy."):
             with self.subTest(sentence[:40]):
                 self.assertIn(sentence, flat(self.text))
+
+    def test_guide_separates_the_status_from_a_pass(self) -> None:
+        text = flat(self.text)
+        for sentence in (
+                "It does not read the evidence. Only a pass finds unresolved sources and finishes without a proof, so "
+                "`status` can end with 0 while a pass ends with 1.",
+                "One finish can have two rows",
+                "Only a refused source that names the digest of the same journal shows the gap in its own row instead."):
+            with self.subTest(sentence[:40]):
+                self.assertIn(sentence, text)
+        self.assertNotIn("| 0 | Nothing is open, or", text)
+        self.assertNotIn("everything that is open", text)
 
     def test_guide_gives_every_option_and_mode_that_a_command_needs(self) -> None:
         text = flat(self.text)
