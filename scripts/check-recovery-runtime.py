@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+import contextlib
 import copy
 import hashlib
 import importlib
@@ -16,10 +17,12 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 from typing import Any
 import unittest
 from unittest import mock
+import warnings
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -1180,8 +1183,17 @@ class MeasureArgumentTests(RuntimeCase):
 
 
 class DefaultProbeTests(RuntimeCase):
+    shared: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Share one program file, because macOS examines each new one when it first starts."""
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.shared = Path(temporary.name).resolve() / "program"
+
     def ask(self, body: str, **changes: Any) -> Any:
-        path = program(self.root / "program", body)
+        path = program(self.shared, body)
         return runtime.probe_version(self.component(path), **changes)
 
     def component(self, path: Path) -> Json:
@@ -1347,8 +1359,8 @@ class DefaultProbeTests(RuntimeCase):
                 held.append(False)
             signal_group(group, number)
 
-        for body, limit in (("echo 1.0", 10), ("exit 3", 10), ("exec sleep 30", 0.2),
-                            ("exec >&-; exec sleep 30", 0.5)):
+        for body, limit in (("echo 1.0", 10), ("exit 3", 10), ("exec sleep 30", 0.1),
+                            ("exec >&-; exec sleep 30", 0.2)):
             with self.subTest(body), mock.patch.object(os, "killpg", observe):
                 started = time.monotonic()
                 answer = self.ask(body, limit=limit)
@@ -1370,6 +1382,102 @@ class DefaultProbeTests(RuntimeCase):
         self.assert_silent(self.ask("exec sleep 30", limit=0.2))
         self.assertLess(time.monotonic() - started, 20, "the program was awaited")
 
+    def test_no_program_starts_while_the_caller_handles_ended_children(self) -> None:
+        def collect(number: int, frame: object) -> None:
+            with contextlib.suppress(ChildProcessError):
+                while os.waitpid(-1, os.WNOHANG)[0]:
+                    pass
+
+        started = self.root / "started"
+        body = f"echo x > '{started}'; echo 1.0"
+        self.addCleanup(signal.signal, signal.SIGCHLD, signal.getsignal(signal.SIGCHLD))
+        for case, handler in (("collecting", collect), ("idle", lambda number, frame: None),
+                              ("ignoring", signal.SIG_IGN)):
+            with self.subTest(case):
+                signal.signal(signal.SIGCHLD, handler)
+                answer = self.ask(body)
+                signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+                self.assert_silent(answer)
+                self.assertIn("children", answer["reason"])
+                self.assertFalse(started.exists(), "the program was started")
+        with self.subTest("handler of another library"), mock.patch.object(
+                signal, "getsignal", return_value=None):
+            self.assert_silent(self.ask(body))
+            self.assertFalse(started.exists(), "the program was started")
+        self.assertEqual(self.ask(body), known("1.0"))
+
+    def test_exit_code_that_is_lost_at_the_last_moment_is_no_success(self) -> None:
+        def collect_first(group: int, number: int) -> None:
+            os.waitpid(group, 0)
+            raise ProcessLookupError
+
+        for body in ("echo 1.0; exit 3", "echo 1.0"):
+            with self.subTest(body), mock.patch.object(os, "killpg", collect_first):
+                self.assert_silent(self.ask(body))
+
+        def signal_and_collect(group: int, number: int) -> None:
+            os.waitpid(group, 0)
+
+        with mock.patch.object(os, "killpg", signal_and_collect):
+            self.assert_silent(self.ask("echo 1.0; exit 3"))
+
+    def test_program_that_another_thread_collects_is_unknown_and_not_signalled(self) -> None:
+        pipe = self.root / "collected"
+        os.mkfifo(pipe)
+
+        def collect() -> None:
+            """Take the program away, and let its output end only after that."""
+            while True:
+                try:
+                    os.waitpid(-1, 0)
+                    break
+                except ChildProcessError:
+                    time.sleep(0.001)
+            pipe.write_text("done\n", encoding="utf-8")
+
+        for body in ("exit 3", "exit 0"):
+            with self.subTest(body), mock.patch.object(os, "killpg") as signal_group:
+                collector = threading.Thread(target=collect)
+                collector.start()
+                answer = self.ask(f"echo 1.0\n(read line < '{pipe}') &\n{body}")
+                collector.join()
+                self.assert_silent(answer)
+                signal_group.assert_not_called()
+
+    def test_program_that_closes_its_output_first_is_awaited(self) -> None:
+        self.assertEqual(self.ask("echo 1.0; exec >&-; sleep 0.2"), known("1.0"))
+        self.assert_silent(self.ask("echo 1.0; exec >&-; sleep 0.05; exit 3"))
+
+    def test_every_program_is_reaped(self) -> None:
+        for body, limit in (("echo 1.0", 10), ("exit 3", 10), ("exec sleep 30", 0.1)):
+            with self.subTest(body):
+                self.ask(body, limit=limit)
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(-1, os.WNOHANG)
+
+    def test_program_that_may_not_be_stopped_is_not_awaited(self) -> None:
+        signal_group, refused = os.killpg, []
+
+        def refuse(group: int, number: int) -> None:
+            refused.append(group)
+            raise PermissionError
+
+        def end_program() -> None:
+            for group in refused:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    signal_group(group, signal.SIGKILL)
+                with contextlib.suppress(ChildProcessError):
+                    os.waitpid(group, 0)
+
+        self.addCleanup(end_program)
+        started = time.monotonic()
+        with mock.patch.object(os, "killpg", refuse), warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            self.assert_silent(self.ask("exec sleep 8", limit=0.1))
+
+        self.assertLess(time.monotonic() - started, 5, "the program was awaited")
+        self.assertEqual(len(refused), 1)
+
     def test_program_that_cannot_run_is_unknown(self) -> None:
         plain = self.root / "plain"
         plain.write_text("no program", encoding="utf-8")
@@ -1388,6 +1496,25 @@ class DefaultProbeTests(RuntimeCase):
         self.assert_refused(lambda: runtime.probe_version(None))
         self.assert_refused(lambda: runtime.probe_version({}))
         self.assert_refused(lambda: runtime.probe_version(self.component(Path("relative"))))
+
+    def test_failing_programs_are_never_unchanged_for_a_collecting_caller(self) -> None:
+        broken = self.root / "broken"
+        for name in VERSIONS:
+            program(self.release / name, f"sleep 30 >/dev/null 2>&1 &\necho {name}\n"
+                                         f"[ ! -e '{broken}' ]")
+        pin = runtime.create_pin(self.components(), release=RELEASE, now=NOW,
+                                 probe=runtime.probe_version)
+        broken.touch()
+
+        def collect(number: int, frame: object) -> None:
+            with contextlib.suppress(ChildProcessError):
+                while os.waitpid(-1, os.WNOHANG)[0]:
+                    pass
+
+        self.addCleanup(signal.signal, signal.SIGCHLD, signal.signal(signal.SIGCHLD, collect))
+        for _ in range(3):
+            result = runtime.measure(pin, runtime.probe_version, self.loaded())
+            self.assert_found(result, ("harness", "unmeasured"), ("tool", "unmeasured"))
 
     def test_measurement_with_real_programs(self) -> None:
         library = self.release / "library"
