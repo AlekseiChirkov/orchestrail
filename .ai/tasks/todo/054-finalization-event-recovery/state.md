@@ -555,7 +555,7 @@ T-07-fix-reviewed-audit-record | Reviewed audit record of retained names | atomi
   branch: fix/reviewed-audit-record
   base_branch: fix/reopened-finish-evidence
   base_commit: 44f175518f8c203a579af4d690d684d94091d556
-  commits: 096b18c1e52f7de085da451137aa9087edda1bdb test: accept the reviewed audit rows of the closure observer, 7b21d8b541380afef76c9de8de9f65c9305a8192 chore: update task records
+  commits: 096b18c1e52f7de085da451137aa9087edda1bdb test: accept the reviewed audit rows of the closure observer, 7b21d8b541380afef76c9de8de9f65c9305a8192 chore: update task records, 31637ba8d6f102fe541c153fa187f7b1fa37b379 docs: record verified finalization events and their limits
   pr: none
 
 ## Execution Report
