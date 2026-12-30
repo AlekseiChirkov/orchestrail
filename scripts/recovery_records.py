@@ -23,10 +23,18 @@ Limits:
 - A digest shows equal bytes and never who wrote them. Whoever can write the journal can forge it.
 - The helper has no call that only tells whether it would reuse a receipt. The digest of the inputs
   and the state of a receipt are read with functions of the helper, the last time directly before
-  its call. If a receipt or an input changes after that look, the helper starts the check although
-  reuse was decided. That start is counted and reported. Beyond the launch limit the result is a
-  blocker, and its receipt never counts as evidence.
+  its call. If a receipt or an input that the helper reads changes after that look, the helper
+  starts the check although reuse was decided. That start is counted and reported. Beyond the launch
+  limit the result is a blocker, and its receipt never counts as evidence.
+- The helper does not read the other inputs, which are the policy, the requirements, the declared
+  files, the tools and the pinned runtime. It reuses the receipt although one of them changes after
+  that look. All inputs are measured again after a run and after a reuse, and a change gives stale
+  evidence. A later change is found only by the next call.
 - The caller supplies the reference of the review. Another reference has its own launches.
+- An input that the helper cannot determine, such as a link out of the work tree, makes the evidence
+  of every run stale. Each call then starts a fresh run until the launch limit stops the review.
+- A check that ignores the request to stop can outlive the time limit, because only the helper knows
+  its process. Its review stays stopped, but a check of another review can start beside it.
 - A file that changes during a check and is restored before its end is not seen.
 - The helper loads its engine from the directory of its entry file. A change of the engine is seen
   only if the pin names that file or directory as well.
@@ -56,9 +64,9 @@ from typing import IO, Any
 import atomic_filesystem
 import delivery_locks
 from recovery_decision import (IDENTITY_FIELDS, MAXIMUM_LAUNCHES, OPEN_STATES, SCHEMA_VERSION,
-                               _fields, _identity, _list, _observation, _operation, _positive,
-                               _require, _text, _time, _unique, decide, operation_key, prepare,
-                               transition, validate_record)
+                               SETTLED_STATES, _choice, _evidence, _fields, _identity, _list,
+                               _observation, _operation, _positive, _require, _text, _time, _unique,
+                               decide, operation_key, prepare, transition, validate_record)
 from recovery_runtime import (_canonical_digest, _content, _known, _line, _unknown,
                               _validate_loaded, _validate_pin, measure, probe_version)
 
@@ -90,11 +98,27 @@ REFUSALS = {
     "store-unsafe": "a directory or lock of the journal is not private",
 }
 
+# Refusals of the helper that prove, together with `started: false`, that no check began. The helper
+# gives other codes, such as `state-unreadable`, also for errors after the check, and then it denies
+# the start without knowing it.
+NOT_STARTED = {
+    "runtime-unavailable": "the entry file gives it before it has an engine to start a check",
+    "disabled": "the switch is judged before the arguments are read",
+    "usage": "only the arguments give it, and they are read before the run",
+    "not-a-repository": "the repository is opened before the check, and a later error of this kind "
+                        "carries the recorded fact of the start",
+    "path-invalid": "the task is resolved before the check, and each later error of this kind "
+                    "carries the recorded fact of the start",
+    "check-undefined": "the command is looked up only once, before the check",
+    "store-unwritable": "it always carries the recorded fact of the start",
+}
+
 _NAME = re.compile(r"[0-9a-f]{64}")
 _REVISION = re.compile(r"[0-9]{8}\.json")
 _QUARANTINED = re.compile(r"[0-9a-f]{64}\.json")
 _REVIEW_LOCK = re.compile(r"review-[0-9a-f]{64}\.lock")
 _STAGING = re.compile(r"\.record-[0-9a-f]{32}\.tmp")
+_ATTEMPT_NUMBER = re.compile(r"(?:.*\.)?([0-9]+)")
 _RECEIPT = re.compile(r"sha256:([0-9a-f]{64})")
 _ANSWER = "answer.json"
 _EPOCH = "1970-01-01T00:00:00Z"
@@ -156,10 +180,20 @@ def _parsed(data: bytes) -> Any:
 
 # Files
 
+def _path_text(value: Any) -> str:
+    """Return a path as text, or raise ValueError."""
+    try:
+        path = os.fspath(value)
+    except TypeError:
+        raise ValueError("expected a path") from None
+    _require(isinstance(path, str) and path != "" and "\0" not in path, "expected a path as text")
+    os.fsencode(path)
+    return path
+
+
 def _repository(work: Any) -> tuple[Path, Path]:
     """Return the work directory and the Git common directory as physical paths."""
-    _require(isinstance(work, (str, os.PathLike)), "expected a path")
-    root = os.path.realpath(work)
+    root = os.path.realpath(_path_text(work))
     environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:
         found = subprocess.run(
@@ -510,6 +544,14 @@ def _worker_attempts(records: list[Json], identity: Json) -> list[Json]:
                   key=_is_open)
 
 
+def _require_next_number(identity: Json, attempts: list[Json]) -> None:
+    """Refuse a new attempt whose number would leave a gap, because a gap means a lost attempt."""
+    match = _ATTEMPT_NUMBER.fullmatch(identity["attempt_id"])
+    if match is None or any(record["identity"] == identity for record in attempts):
+        return
+    _require(int(match[1]) <= len(attempts) + 1, "the number of the attempt leaves a gap")
+
+
 def _validate_worker(request: Any) -> None:
     _fields(request, _WORKER_FIELDS)
     _identity(request["identity"])
@@ -526,7 +568,12 @@ def prepare_operation(work: Any, request: Any, *, probe: Any = probe_version, cl
     _validate_options(probe, clock, lock_seconds)
     _validate_worker(request)
     identity, operation = request["identity"], request["operation"]
-    store = _create_task_store(_repository(work)[1], identity)
+    common = _repository(work)[1]
+    existing = _task_store(common, identity["project_id"], identity["task_id"])
+    # Attempts are never removed, so a number that fits now still fits under the lock.
+    _require_next_number(identity, [] if existing is None
+                         else _worker_attempts(_load(existing), identity))
+    store = _create_task_store(common, identity)
     with _locked(store / "lock", lock_seconds):
         records = _load(store)
         attempts = _worker_attempts(records, identity)
@@ -545,13 +592,22 @@ def prepare_operation(work: Any, request: Any, *, probe: Any = probe_version, cl
             "record": latest, "independent_review": "required"}
 
 
+def _validate_settlement(state: Any, evidence: Any) -> None:
+    _choice(state, ("uncertain", *SETTLED_STATES))
+    _require((evidence is None) == (state == "uncertain"),
+             "exactly a settled operation has evidence")
+    if evidence is not None:
+        _evidence(evidence)
+        _encoded(evidence)
+
+
 def settle_operation(work: Any, identity: Any, expected_revision: Any, state: Any, evidence: Any, *,
                      clock: Any = utc_now, lock_seconds: Any = LOCK_SECONDS) -> Json:
     """Save the next state of a worker operation, or return the saved one for an equal repeat."""
     _validate_options(probe_version, clock, lock_seconds)
     key = operation_key(identity)
     _positive(expected_revision)
-    _encoded(evidence)
+    _validate_settlement(state, evidence)
     store = _task_store(_repository(work)[1], identity["project_id"], identity["task_id"])
     if store is None:
         raise JournalRefused("operation-missing")
@@ -560,8 +616,10 @@ def settle_operation(work: Any, identity: Any, expected_revision: Any, state: An
         if saved is None:
             raise JournalRefused("operation-missing")
         _require(saved["operation"]["type"] == "worker", "only a worker is settled here")
+        is_next = expected_revision == saved["revision"]
+        now = _next_time([saved], clock) if is_next else clock()
         try:
-            record = transition(saved, expected_revision, state, evidence, clock())
+            record = transition(saved, expected_revision, state, evidence, now)
         except ValueError as error:
             if str(error) != "revision-conflict":
                 raise
@@ -783,8 +841,9 @@ def _judge_answer(data: bytes, record: Json, code: int | None) -> _Outcome:
         if answer["ok"]:
             return _judge_report(answer, record)
         _line(answer["error"])
-        return _Outcome("verified-unapplied", "not-started",
-                        answer["error"]) if answer["started"] is False else _UNREAD
+        if answer["started"] is False and answer["error"] in NOT_STARTED:
+            return _Outcome("verified-unapplied", "not-started", answer["error"])
+        return _UNREAD
     except (_Damaged, KeyError, TypeError, ValueError):
         return _UNREAD
 
@@ -878,19 +937,26 @@ class _Guard:
         launch = self.last_launch(records)
         receipt = _receipt(found, launch)
         before = launch or (own[-1] if own else None)
-        now = _next_time(records, self.clock)
-        decision = self.decide(check, found.snapshot, now, records, before, receipt, {
-            "launches": self.launches(records, check), "attempts": len(own),
-            "input_changes": _input_changes(in_review, found.snapshot,
-                                            self.request["policy_generation"])})
-        if decision["decision"] == "stop":
-            return self.result(decision, before, _NO_ATTEMPT)
-        record = _prepared(
-            self.request, _check_identity(self.request, len(own) + 1),
-            _check_operation(self.request, check, found.snapshot), found.snapshot, now,
-            effect=_unknown("not_known_before_the_run"), runtime=self.runtime, before=before)
-        reused = receipt if decision["decision"] == "reuse" else None
-        return self.carry_out(decision, record, reused)
+        counters = {"launches": self.launches(records, check), "attempts": len(own),
+                    "input_changes": _input_changes(in_review, found.snapshot,
+                                                    self.request["policy_generation"])}
+        with self.task_locked():
+            # Another review may have used the grant during the measurement.
+            records = _load(self.store)
+            now = _next_time(records, self.clock)
+            decision = self.decide(check, found.snapshot, now, records, before, receipt, counters)
+            if decision["decision"] == "stop":
+                return self.result(decision, before, _NO_ATTEMPT)
+            record = _prepared(
+                self.request, _check_identity(self.request, len(own) + 1),
+                _check_operation(self.request, check, found.snapshot), found.snapshot, now,
+                effect=_unknown("not_known_before_the_run"), runtime=self.runtime, before=before)
+            answer = self.save_intent(record)
+        try:
+            return self.carry_out(decision, record, answer,
+                                  receipt if decision["decision"] == "reuse" else None)
+        finally:
+            os.close(answer)
 
     # Saved attempts
 
@@ -982,16 +1048,35 @@ class _Guard:
 
     # Run
 
-    def carry_out(self, decision: Json, record: Json, reused: Json | None) -> Json:
-        """Save the intent, call the helper as decided, and save what its answer proves."""
-        with self.opened_answer(record) as answer:
-            with _locked(self.store / "lock", self.lock_seconds):
-                _save(self.store, record)
-            if reused is not None and not self.is_reusable(record, reused):
-                outcome, data = _Outcome("verified-unapplied", "not-started",
-                                         "receipt-exchanged"), b""
-            else:
-                outcome, data = self.call(record, answer, reused is not None)
+    def task_locked(self) -> contextlib.AbstractContextManager[int]:
+        return _locked(self.store / "lock", self.lock_seconds)
+
+    def save_intent(self, record: Json) -> int:
+        """Save the intent and return the open file for the answer of the helper.
+
+        The file comes first, so that a failure leaves no intent.
+        """
+        directory = self.store / operation_key(record["identity"])
+        _make_directory(directory)
+        _is_private_directory(directory)
+        try:
+            answer = delivery_locks.open_private(
+                directory / _ANSWER, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, "answer")
+        except (OSError, delivery_locks.Blocked):
+            raise JournalRefused("not-saved") from None
+        try:
+            _save(self.store, record)
+        except BaseException:
+            os.close(answer)
+            raise
+        return answer
+
+    def carry_out(self, decision: Json, record: Json, answer: int, reused: Json | None) -> Json:
+        """Call the helper as decided, and save what its answer proves."""
+        if reused is not None and not self.is_reusable(record, reused):
+            outcome, data = _Outcome("verified-unapplied", "not-started", "receipt-exchanged"), b""
+        else:
+            outcome, data = self.call(record, answer, reused is not None)
         if outcome.action == "reused" and (reused is None or outcome.receipt is None
                                            or outcome.receipt["digest"] != reused["digest"]):
             outcome = replace(outcome, receipt=None, blocker="receipt-exchanged")
@@ -1006,29 +1091,13 @@ class _Guard:
                 receipt, {"launches": self.launches(records, self.request["check"])})
         return self.result(decision, record, outcome)
 
-    @contextlib.contextmanager
-    def opened_answer(self, record: Json) -> Iterator[int]:
-        """Create the file for the answer before the intent, so that a failure leaves no intent."""
-        directory = self.store / operation_key(record["identity"])
-        _make_directory(directory)
-        _is_private_directory(directory)
-        try:
-            descriptor = delivery_locks.open_private(
-                directory / _ANSWER, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, "answer")
-        except (OSError, delivery_locks.Blocked):
-            raise JournalRefused("not-saved") from None
-        try:
-            yield descriptor
-        finally:
-            os.close(descriptor)
-
     def is_reusable(self, record: Json, reused: Json) -> bool:
         """Look at inputs and receipt once more, because the helper would start the check itself."""
         try:
             found = self.measured(self.request["check"])
             inputs = record["snapshot"]["inputs"]["value"]
             return found.snapshot == record["snapshot"] and _look_up(found, inputs) == reused
-        except JournalRefused:
+        except (JournalRefused, ValueError):  # Also a probe that gives no valid answer any more.
             return False
 
     def call(self, record: Json, answer: int, is_reuse: bool) -> tuple[_Outcome, bytes]:
@@ -1064,19 +1133,19 @@ class _Guard:
     def is_current(self, record: Json) -> bool:
         try:
             return self.measured(record["operation"]["target"]).snapshot == record["snapshot"]
-        except JournalRefused:
+        except (JournalRefused, ValueError):
             return False
 
     def settle(self, record: Json, outcome: _Outcome, data: bytes) -> tuple[Json, _Outcome]:
         """Save what is proven, and return it with the outcome as it counts from now on."""
-        if outcome.state == "applied" and (self.is_excess(record, outcome)
-                                           or not self.is_current(record)):
+        has_result = outcome.state == "applied" or outcome.action == "reused"
+        if has_result and (self.is_excess(record, outcome) or not self.is_current(record)):
             outcome = replace(outcome, is_current=False)
         now = _next_time([record], self.clock)
         evidence = (None if outcome.state == "uncertain"
                     else self.evidence(record, outcome, data, now))
         settled = transition(record, record["revision"], outcome.state, evidence, now)
-        with _locked(self.store / "lock", self.lock_seconds):
+        with self.task_locked():
             _save(self.store, settled)
         return settled, outcome
 
@@ -1115,8 +1184,8 @@ def run_check(work: Any, request: Any, *, helper: Any = HELPER, probe: Any = pro
     The intent is saved first. An attempt without a provable end stops all checks of its review.
     """
     _validate_options(probe, clock, limit, lock_seconds)
-    _require(isinstance(helper, (str, os.PathLike)) and os.path.isabs(helper),
-             "expected an absolute path of the helper")
+    helper = Path(_path_text(helper))
+    _require(helper.is_absolute(), "expected an absolute path of the helper")
     _validate_check(request)
     if signal.getsignal(signal.SIGCHLD) is not signal.SIG_DFL:
         raise JournalRefused("children-handled")
@@ -1124,5 +1193,4 @@ def run_check(work: Any, request: Any, *, helper: Any = HELPER, probe: Any = pro
     store = _create_task_store(common, request["identity"])
     name = f"review-{_canonical_digest(request['review']['value'])}.lock"
     with _locked(store / name, lock_seconds) as lock:
-        return _Guard(request, root, store, Path(helper), probe, clock, limit, lock_seconds,
-                      lock).run()
+        return _Guard(request, root, store, helper, probe, clock, limit, lock_seconds, lock).run()
