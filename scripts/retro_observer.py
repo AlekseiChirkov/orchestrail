@@ -9,7 +9,8 @@ proves nothing stays in the result with its reason, so a gap is visible in every
 
 A pass also reads the finalization journal of each task of the policy at its fixed places in the
 listed checkouts. A complete one whose finish no source and no registered proof covers is a gap. It
-is never a proof.
+is never a proof. The name of a journal is a digest of the physical path of its checkout. So an existing
+checkout that is listed in another spelling is a gap of its own, and nothing is read through it.
 
 Each source of evidence is judged on its own, and only accepted ones are joined. What the
 registry refuses about one candidate is the answer for that candidate, and the pass goes on.
@@ -41,6 +42,7 @@ import re
 import stat
 import sys
 from typing import Any, NamedTuple, NoReturn, TextIO
+import unicodedata
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -64,6 +66,7 @@ JOURNALS = Path(".ai/context/finalization")
 # A lease or a deadline of at most a hundred years. A longer one can lead to a time that no
 # `datetime` holds, and the refusal would then blame the arguments of a command.
 DURATION_LIMIT = 100 * 366 * 24 * 60 * 60
+NOT_PHYSICAL = "checkout_not_physical"
 ATTEMPTS = 3  # for a lock that another writer holds for one short change
 
 _POLICY_FIELDS = {"schema_version", "kind", "policy_id", "revision", "enabled", "project_id",
@@ -167,6 +170,48 @@ def _loads(data: bytes) -> Json:
     if not isinstance(document, dict):
         raise ValueError("not an object")
     return document
+
+
+# Checkouts
+
+def _folded(name: str) -> str:
+    """Return what all spellings of a name share that differ in letter case or Unicode form."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _is_other_spelling(path: Path) -> bool:
+    """Tell whether the parent lists this name only in another spelling.
+
+    A parent that cannot be listed shows no difference, and neither does one that lists no such name.
+    """
+    try:
+        names = os.listdir(path.parent)
+    except OSError:
+        return False
+    return path.name not in names and _folded(path.name) in map(_folded, names)
+
+
+def _is_misnamed(checkout: str | Path) -> bool:
+    """Tell whether an existing checkout has another physical path. One that does not exist has none."""
+    path = Path(checkout)
+    if not path.exists():
+        return False
+    return os.path.realpath(path) != str(path) or any(map(_is_other_spelling, (path, *path.parents[:-1])))
+
+
+def _named_checkouts(candidate: Json) -> set[Path]:
+    """Return the checkouts that the paths of a candidate name."""
+    found = {Path(candidate[field].rpartition("/.ai/")[0] or "/") for field in ("journal", "state")
+             if candidate[field] is not None}
+    return found - {Path("/")}
+
+
+def _verify(candidate: Any, evidence: Evidence) -> Json:
+    """Verify a candidate, and refuse one that names a checkout by another path than its physical one."""
+    answer = verify_candidate(candidate, evidence.read)
+    if any(map(_is_misnamed, _named_checkouts(candidate))):
+        return {"status": "unresolved", "reasons": [NOT_PHYSICAL], "proof": None}
+    return answer
 
 
 # Policy
@@ -337,7 +382,9 @@ class Discovery:
     def __init__(self, policy: Policy) -> None:
         self.policy = policy
         self.directory = Path(policy["registry"])
-        self.commons = sorted({common for path in policy["checkouts"]
+        self.misnamed = [path for path in policy["checkouts"] if _is_misnamed(path)]
+        self.checkouts = [path for path in policy["checkouts"] if path not in self.misnamed]
+        self.commons = sorted({common for path in self.checkouts
                                if (common := _common_directory(Path(path))) is not None})
 
     def finishes(self) -> list[Finish]:
@@ -346,8 +393,8 @@ class Discovery:
         The name and the content of a journal contain the checkout of its finish. A copy in another
         checkout has the same name, so one closure is one finish with all its places.
         """
-        found: dict[str, Finish] = {}
-        checkouts, readable = [Path(path) for path in self.policy["checkouts"]], []
+        found = {path: Finish(Entry("journal", path, reason=NOT_PHYSICAL)) for path in self.misnamed}
+        checkouts, readable = [Path(path) for path in self.checkouts], []
         for checkout in checkouts:
             try:
                 os.lstat(f"{checkout / JOURNALS}/.")
@@ -531,7 +578,7 @@ class Discovery:
         original, final, spec = (
             Path(resolution[name]).relative_to(root).as_posix()
             for name in ("original_task_path", "task_path", "spec_path"))
-        checkouts = sorted(self.policy["checkouts"], key=lambda path: path != str(root))
+        checkouts = [str(root), *(path for path in self.checkouts if path != str(root))]
         states = [Path(checkout) / final / "state.md" for checkout in checkouts]
         owner = hashlib.sha256(spec_identity(spec).encode()).hexdigest()
         return {"project_id": self.policy["project_id"], "task_id": self.policy.task_of(original),
@@ -671,7 +718,7 @@ class Pass:
             return
         evidence = Evidence()
         try:
-            answer = verify_candidate(entry.candidate, evidence.read)
+            answer = _verify(entry.candidate, evidence)
             if answer["proof"] is None:
                 entry.refuse(answer["reasons"][0])
                 return
@@ -1027,7 +1074,7 @@ def _parse_arguments(arguments: list[str]) -> argparse.Namespace:
 def _check(options: argparse.Namespace) -> Json:
     """Verify one candidate for a manual review. It needs no policy and stores nothing."""
     try:
-        answer = verify_candidate(_decode(_read_private(options.candidate)), Evidence().read)
+        answer = _verify(_decode(_read_private(options.candidate)), Evidence())
     except OSError:
         raise Stop("invalid", "candidate_unavailable") from None
     except ValueError:

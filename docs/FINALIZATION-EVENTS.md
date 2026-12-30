@@ -50,7 +50,7 @@ All fields are required and no others are accepted.
 | `enabled` | Permits passes and new leases |
 | `project_id` | Identity of the project. A registry belongs to one project |
 | `registry` | Absolute path of an existing private directory (mode 0700), one for each project |
-| `checkouts` | Absolute paths of all worktrees of the project whose evidence counts |
+| `checkouts` | Absolute physical paths of all worktrees of the project whose evidence counts. `cd <checkout> && /bin/pwd -P` prints the path. See [Limits](#limits-of-the-evidence) |
 | `tasks` | Stable task ID, its relative task paths and the results of its assignments |
 | `closures` | Finishes that you name yourself, with the paths of their evidence |
 | `roster` | Absolute path of the assignment roster, or null |
@@ -176,11 +176,45 @@ Put a late defect or a proven reopening into `corrections` of the entry in `clos
 finish has a delivery record, put it on the `managed` entry. A correction on a `standalone` entry
 beside it gives `facts_incomparable`, and a later closure then stays `reopening_unproven`.
 
+Register a reopening with a pass before the task is finished again. The second finish replaces the
+journal at the same place, and its closure replaces the state file. After that the correction is refused,
+for example with `journal_changed` or `state_changed`, and the second finish stays
+`reopening_unproven`.
+
+`recorded_at` is the time of the reopening and not of its registration. It is later than the first
+finish and earlier than the start of the second finalization.
+
+Once its finish and its corrections are registered, you can remove an entry from `closures`. If the task
+is finished again, remove it, because the entry then becomes unresolved in every pass.
+
+### Late reopening
+
+If the task was finished again before its reopening was registered:
+
+1. Wait until the cleanup removed the worktree of the second finish. While its journal is in place, the
+   first finish gives `journal_changed`. Keep the archives of both cleanups.
+2. Get a checkout of the first closure. The first command lists the closures of the task with the
+   latest one first. Take the commit of the closure that belongs to the first finish.
+   `<completed-task>` is the relative path of the archived task, and `<closure-checkout>` a new
+   physical path outside every other checkout:
+
+   ```bash
+   git -C <checkout> log --format='%H %cI %s' -- <completed-task>/state.md
+   git -C <checkout> worktree add --detach <closure-checkout> <commit>
+   ```
+
+3. Add `<closure-checkout>` to `checkouts`. Name the first finish in `closures` with its response or
+   delivery record, `<closure-checkout>/<completed-task>/state.md` as `state`, the archives of the
+   specification as `archives` and the reopening in `corrections`.
+4. Run a pass. It registers the reopening and then the second finish, if its response or receipt is kept.
+5. Remove the entry and `<closure-checkout>` from the policy. Then you can remove this worktree.
+
 ## Retention
 
 Keep the registry, the saved responses, the delivery records, the journals and the cleanup archives
 for as long as somebody can review or dispute a finish. The observer deletes nothing. A lost hint
-costs nothing if the response, the receipt or an entry in `closures` is kept. A response that is
+costs nothing if its response is still in `responses`, or if an entry in `closures` names the response
+or the delivery record. A pass finds a delivery record only through a hint or an entry. A response that is
 lost before a pass registered its finish leaves a standalone finish unresolved, and nobody may write
 a replacement. If the journal is lost too and nothing else names the finish, no pass shows it.
 
@@ -231,6 +265,16 @@ A clock that is only too fast cannot be detected.
   `checkouts`. It reads only the fixed places of the journals and searches nothing. If the checkout
   of a finish was removed and no listed checkout has a copy of its journal, only a saved response, a
   receipt, a hint or an entry in `closures` can show the finish.
+- The name of a journal comes from the physical path of its checkout. An existing checkout that is listed
+  through a symbolic link, in other letter case or in another Unicode form is one gap with
+  `checkout_not_physical`, and no journal is read through it. An entry of `closures` whose `journal` or
+  `state` is below such a path has the same cause, also in `check`. If a directory above a checkout cannot
+  be listed, a pass finds a link in its path, but no other letter case or Unicode form. It does not
+  recognize a second mount of the same directory.
+- After the cleanup the digest in the response or receipt chooses the journal among the archives. If two
+  intact archives hold different bytes of the same closure, its finish stays unresolved with
+  `journal_changed`. If you know which one the cleanup of this finish made, name only that archive in
+  `closures`.
 - Finishes from before the observer was enabled are shown too. To settle one, name its evidence in
   `closures`, or leave its task out of the policy. An entry without a saved response or a receipt
   stays a gap, and without the task no later finish of it is found either.

@@ -8,6 +8,11 @@ The caller supplies the reader of the evidence, which limits size and access. A 
 that the evidence agrees with itself. It repeats the project and task ID of the candidate, and
 the caller compares `task_path` with its own mapping.
 
+If the worktree is gone, the digest that the finish names chooses the journal among the archives, because a
+reopened task is finished again at the same place. An archive that is damaged or belongs to another worktree
+proves nothing and hides no other one. But if two intact archives hold different bytes of the same closure, its
+finish stays unresolved.
+
 A proof does not show:
 - who wrote the evidence;
 - that a recorded commit, tree, branch or changed file exists in Git, that one commit contains
@@ -150,6 +155,11 @@ class Reason(StrEnum):
     RECEIPT_MISSING = "receipt_missing"
     CORRECTION_INVALID = "correction_invalid"
     EVIDENCE_UNAVAILABLE = "evidence_unavailable"
+
+
+# What unusable archives say together, whatever their order is. An archive that nobody could read is named first,
+# because it can hold the right journal.
+ARCHIVE_REASONS = (Reason.EVIDENCE_UNAVAILABLE, Reason.RECORD_INVALID, Reason.JOURNAL_CHANGED, Reason.IDENTITY_MISMATCH)
 
 
 class Unresolved(Exception):
@@ -369,31 +379,54 @@ def _manifest_rows(manifest: Evidence) -> tuple[Any, dict[str, Json]]:
     return document.get("worktree"), listed
 
 
-def _archived_journal(read_bytes: Reader, root: Path, name: str, archives: list[str]) -> list[Evidence]:
-    """Return the journal and the manifests that list it.
+def _kept_journal(read_bytes: Reader, directory: str, root: Path, name: str) -> tuple[Evidence, Evidence]:
+    """Return the journal that one archive of this worktree keeps, and the manifest that lists its exact bytes."""
+    manifest = _read(read_bytes, "archive_manifest", str(Path(directory) / MANIFEST), Reason.EVIDENCE_UNAVAILABLE)
+    worktree, listed = _manifest_rows(manifest)
+    _need(worktree == str(root), Reason.IDENTITY_MISMATCH)
+    _need(name in listed, Reason.JOURNAL_MISSING)
+    journal = _read(read_bytes, "journal", str(Path(directory) / name), Reason.JOURNAL_MISSING)
+    _need((len(journal.data), journal.digest) == (listed[name]["size"], listed[name]["sha256"]),
+          Reason.JOURNAL_CHANGED)
+    return journal, manifest
 
-    Archives that contradict each other are not ordered by their names, because no name proves
-    which bytes the finish accepted.
+
+def _is_same_closure(journal: Evidence, other: Evidence) -> bool:
+    """Tell whether two journals name one closure. Bytes that are no journal name none."""
+    try:
+        documents = [_parse(source.data, Reason.JOURNAL_INVALID) for source in (journal, other)]
+    except Unresolved:
+        return False
+    first, second = ({name: document.get(name) for name in CLOSURE_IDENTITY} for document in documents)
+    return _is_same(first, second)
+
+
+def _archived_journal(read_bytes: Reader, root: Path, name: str, archives: list[str], revision: Any) -> list[Evidence]:
+    """Return the journal with the accepted digest and the manifests that list it.
+
+    A reopened task is finished again at the same place, so archives can hold the journals of several closures.
+    Only the digest chooses, and an archive that cannot be used hides no other one. Different bytes of the same
+    closure contradict each other.
     """
-    journals, manifests, foreign = [], [], False
+    kept, refused = [], set()
     for directory in sorted(set(archives)):
-        manifest = _read(read_bytes, "archive_manifest", str(Path(directory) / MANIFEST), Reason.EVIDENCE_UNAVAILABLE)
-        worktree, listed = _manifest_rows(manifest)
-        if worktree != str(root):
-            foreign = True
-        elif name in listed:
-            journal = _read(read_bytes, "journal", str(Path(directory) / name), Reason.JOURNAL_MISSING)
-            _need((len(journal.data), journal.digest) == (listed[name]["size"], listed[name]["sha256"]),
-                  Reason.JOURNAL_CHANGED)
-            journals.append(journal)
-            manifests.append(manifest)
-    _need(journals, Reason.IDENTITY_MISMATCH if foreign else Reason.JOURNAL_MISSING)
-    _need(len({journal.data for journal in journals}) == 1, Reason.JOURNAL_CHANGED)
-    return [journals[0], *manifests]
+        try:
+            kept.append(_kept_journal(read_bytes, directory, root, name))
+        except Unresolved as error:
+            refused.add(error.reason)
+    chosen = [pair for pair in kept if pair[0].digest == revision]
+    if not chosen:
+        refused |= {Reason.JOURNAL_CHANGED} if kept else set()
+        raise Unresolved(next((reason for reason in ARCHIVE_REASONS if reason in refused), Reason.JOURNAL_MISSING))
+    journal = chosen[0][0]
+    _need(not any(other.digest != revision and _is_same_closure(journal, other) for other, _ in kept),
+          Reason.JOURNAL_CHANGED)
+    return [journal, *(manifest for _, manifest in chosen)]
 
 
-def _find_journal(read_bytes: Reader, candidate: Json, recorded: Any) -> list[Evidence]:
+def _find_journal(read_bytes: Reader, candidate: Json, answer: Json) -> list[Evidence]:
     """Read the journal at its recorded place, and in an archive only when that place is empty."""
+    recorded = answer.get("journal_path")
     _need(_is_path(recorded) and candidate["journal"] in (None, recorded), Reason.IDENTITY_MISMATCH)
     path = Path(recorded)
     # <root>/.ai/context/finalization/<id>/journal.json
@@ -404,7 +437,8 @@ def _find_journal(read_bytes: Reader, candidate: Json, recorded: Any) -> list[Ev
         if error.reason is not Reason.JOURNAL_MISSING:
             raise
     root = path.parents[4]
-    return _archived_journal(read_bytes, root, path.relative_to(root).as_posix(), candidate["archives"])
+    return _archived_journal(read_bytes, root, path.relative_to(root).as_posix(), candidate["archives"],
+                             answer.get("revision"))
 
 
 def _aware(value: Any) -> datetime:
@@ -1081,7 +1115,7 @@ def _prove(candidate: Json, read_bytes: Reader) -> Json:
         finish = _standalone_finish(read_bytes, candidate["response"])
     else:
         finish = _managed_finish(read_bytes, candidate["delivery_record"])
-    source, *manifests = _find_journal(read_bytes, candidate, finish.answer.get("journal_path"))
+    source, *manifests = _find_journal(read_bytes, candidate, finish.answer)
     journal = _bound_journal(source, finish.answer)
     if finish.record is not None:
         _check_record_identity(finish.record, journal)
