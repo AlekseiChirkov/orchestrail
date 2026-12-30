@@ -1,0 +1,25 @@
+.ai/tasks/todo/054-finalization-event-recovery/T-07-fix-reviewed-audit-record/description.md
+  s_63be9490b4856b::t_1ec6fa09ae00fc 1-34
+.ai/tasks/todo/054-finalization-event-recovery/knowledge-deltas.json
+  s_63be9490b4856b::t_94dfc6e02f3a3f 4
+.ai/tasks/todo/054-finalization-event-recovery/plan.md
+  s_63be9490b4856b::t_552fbf7bc67fba 11
+.ai/tasks/todo/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_d166aba71de503 537-558,568,623,627-628,632-633,658-664,667,684-685,692-693,697-698,708,799-809,811,831,840
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7b21d8b541380afef76c9de8de9f65c9305a8192",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
