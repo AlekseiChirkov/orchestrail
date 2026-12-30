@@ -1765,6 +1765,8 @@ class RepeatedValueTests(ClosureCase):
                 receipts = changed(self.project.receipts(), finish, recorded)
                 cause = self.cause(receipts, closure_attempts=changed(attempts, (0, "replacements"), repeated))
                 self.assertEqual(cause, None if accepted else "closure_unconfirmed")
+        with self.subTest("the record of an earlier controller lists no attempts"):
+            self.assertIsNone(self.cause(changed(self.project.receipts(), finish, texts)))
         with self.subTest("a rebuilt closure can have other texts"):
             receipts, fields = self.rebuilt()
             self.assertIsNone(self.cause(changed(receipts, finish, texts), **fields))
@@ -1797,6 +1799,78 @@ class RepeatedValueTests(ClosureCase):
                            "the same file twice": [gone, gone, added]}.items():
             with self.subTest(name):
                 self.assertEqual(self.cause(changed(self.project.receipts(), delta, rows)), "closure_unconfirmed")
+
+    def test_archived_task_files_change_only_as_the_finish_says(self) -> None:
+        """The finish writes the state file and the links that move. Every other file keeps its text."""
+        manifest = {**self.project.document["manifest"], "task_files": dict.fromkeys(
+            ("state.md", "plan.md", "notes.md"), digest(ORIGINAL_STATE.encode()))}
+        link = {"kind": "task", "name": "plan.md", "before_sha256": "1" * 64, "after_sha256": "2" * 64}
+        fields = {"manifest": manifest,
+                  "archive_intent": {**self.project.document["archive_intent"], "moving_links": [link]}}
+        self.project.write_journal(**fields)
+        receipts = self.project.receipts(accepted_finish(self.project.root, self.project.answer(**fields)))
+        source = self.project.original_task.relative_to(self.project.root).as_posix()
+        for name, text, accepted in (("state.md", "c", True), ("plan.md", "c", True), ("notes.md", "a", True),
+                                     ("notes.md", "c", False), ("other.md", "a", False)):
+            with self.subTest(name=name, text=text):
+                rows = [{"path": f"{source}/{name}", "before": ["100644", "a" * 40], "after": None},
+                        {"path": f"{ARCHIVED_TASK}/{name}", "before": None, "after": ["100644", text * 40]}]
+                delta = sorted([*receipts[5]["intent"]["delta"], *rows], key=lambda one: one["path"])
+                self.assertEqual(self.cause(changed(receipts, (5, "intent", "delta"), delta)),
+                                 None if accepted else "closure_unconfirmed")
+
+    def test_closure_can_change_the_links_that_the_finish_moved(self) -> None:
+        path, archive = "docs/guide.md", self.project.document["archive_intent"]
+        links = [{"path": path, "before_sha256": "1" * 64, "after_sha256": "2" * 64}]
+        spec = [{"kind": "spec", "name": "007-sample.md", "before_sha256": "1" * 64, "after_sha256": "2" * 64}]
+        self.project.write_journal(archive_intent={**archive, "current_links": links, "moving_links": spec})
+        for rebuilt in (False, True):
+            with self.subTest(rebuilt=rebuilt):
+                receipts, fields = self.rebuilt() if rebuilt else (self.project.receipts(), {})
+                # The base can move a file with links before the closure is rebuilt.
+                receipts[4]["evidence"].update(knowledge_files=[{"path": path, "before_sha256": "1" * 64}],
+                                               knowledge_baseline={path: ["100644", ("d" if rebuilt else "c") * 40]})
+                gone, added = receipts[5]["intent"]["delta"]
+                delta = [gone, {**added, "after": ["100644", "c" * 40]},
+                         {"path": path, "before": ["100644", "c" * 40], "after": ["100644", "e" * 40]}]
+                self.assertIsNone(self.cause(changed(receipts, (5, "intent", "delta"), delta), **fields))
+
+    def test_closure_adds_only_the_record_that_the_finish_names(self) -> None:
+        path = f".ai/finalization-records/{self.project.task.name}.json"
+        fields = {"finalization_record": {"path": path, "sha256": "7" * 64}, "untracked_files": [path]}
+        for named in (True, False):
+            with self.subTest(named=named):
+                receipts = self.project.receipts()
+                receipts[4]["evidence"].update(fields if named else {})
+                row = {"path": path, "before": None, "after": ["100644", "e" * 40]}
+                delta = sorted([*receipts[5]["intent"]["delta"], row], key=lambda one: one["path"])
+                self.assertEqual(self.cause(changed(receipts, (5, "intent", "delta"), delta)),
+                                 None if named else "closure_unconfirmed")
+
+    def test_finish_of_an_earlier_controller_names_no_knowledge_baseline(self) -> None:
+        receipts = self.with_knowledge(self.project.receipts(), "AGENTS.md", ["100644", "d" * 40])
+        del receipts[4]["evidence"]["knowledge_baseline"]
+        self.assertIsNone(self.cause(receipts))
+
+    def test_delivery_that_merges_itself_needs_the_receipt_of_a_new_base(self) -> None:
+        receipts = self.project.receipts()
+        del receipts[3]["intent"]["retarget"]
+        receipts[3]["evidence"]["retarget"] = None
+        self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_rebuilt_closure_can_also_change_a_shared_file(self) -> None:
+        """A rebuild renders all shared files on the later base, also those that the finish did not change."""
+        named = {row["path"] for row in self.project.document["knowledge_changes"]}
+        for path, shared in ((".ai/memory/progress.md", True), (".ai/README.md", True), ("AGENTS.md", False),
+                             ("src/other.py", False)):
+            self.assertNotIn(path, named)
+            for rebuilt in (True, False):
+                with self.subTest(path=path, rebuilt=rebuilt):
+                    receipts, fields = self.rebuilt() if rebuilt else (self.project.receipts(), {})
+                    row = {"path": path, "before": ["100644", "c" * 40], "after": ["100644", "e" * 40]}
+                    delta = sorted([*receipts[5]["intent"]["delta"], row], key=lambda one: one["path"])
+                    self.assertEqual(self.cause(changed(receipts, (5, "intent", "delta"), delta), **fields),
+                                     None if shared and rebuilt else "closure_unconfirmed")
 
     def test_closure_keeps_the_mode_of_a_shared_file(self) -> None:
         receipts = self.with_knowledge(self.project.receipts(), "AGENTS.md", ["100644", "c" * 40])
