@@ -1,0 +1,21 @@
+scripts/check-retro-events.py
+  s_63be9490b4856b::t_e152bbf5c658ae 1203-1322
+scripts/check-retro-observer.py
+  s_63be9490b4856b::t_714da9f99460d7 1-1493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf94dd49ec00cfb8c85bcae765d7a205b89c9415",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
