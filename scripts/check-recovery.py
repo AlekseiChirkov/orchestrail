@@ -1706,6 +1706,28 @@ class InstructionTests(unittest.TestCase):
         self.assert_statement(self.route(), "reused check never replaces the independent review")
         self.assert_statement(self.route(), "verdict", "`evidence: current`", "without a `blocker`")
 
+    def test_usable_evidence_is_never_called_a_passed_check(self) -> None:
+        guide = GUIDE.read_text(encoding="utf-8")
+        exits = section(guide, "## Actions").partition("### ")[0]
+        for name, text in (("route", self.route()), ("exit codes", exits),
+                           ("checks", section(guide, "### Run or reuse a check"))):
+            with self.subTest(name):
+                self.assert_statement(text, "0", "usable evidence", "not", "passed")
+        for name, text in (("route", self.route()), ("checks", section(guide, "### Run or reuse a check"))):
+            with self.subTest(name):
+                self.assert_statement(text, "`command_status`", "nonzero `code`", "is a finding")
+
+    def test_every_form_of_the_command_status_is_described(self) -> None:
+        checks = section(GUIDE.read_text(encoding="utf-8"), "### Run or reuse a check")
+        forms = {"exit": {"code": 1}, "signal": {"signal": 9}, "start-error": {"detail": "missing"},
+                 "aborted": {"label": "unknown"}}
+        engine = load_script("scoped_verification_engine")
+        for kind, value in forms.items():
+            with self.subTest(kind):
+                self.assertTrue(engine.valid_status({"kind": kind, **value}))
+                self.assertRegex(checks, rf"(?m)^\| `{kind}` with `{next(iter(value))}` \|")
+        self.assertRegex(checks, r"(?m)^\| `null` \|")
+
     def test_missing_decision_leads_to_the_guard_by_hand(self) -> None:
         route = self.route()
         self.assert_statement(route, "Exit 3", "any other unlisted exit code", "not one JSON object",
@@ -1834,7 +1856,8 @@ class GuideTests(CommandCase):
                       ("renamed review reference", "new launch budget"),
                       ("after the second look", "one counted check"), ("Only the direct output mode",),
                       ("removed journal row", "another row names it"), ("5,000 operations",), ("64 KiB",),
-                      ("slow version probe", "shared lock busy")):
+                      ("slow version probe", "shared lock busy"), ("hard link", "`delivery_missing`"),
+                      ("closure proof", "does not read the guarded attempts", "open attempt")):
             for word in words:
                 self.assertIn(word, limits)
         text = plain(self.text())
@@ -1845,7 +1868,9 @@ class GuideTests(CommandCase):
                       "`policy` and one `requirements` path the inputs count as unknown and nothing is reused",
                       "shows `checkpoint_absent` or `delivery_missing`", "settles workers only",
                       "Only `pin` creates the pin", "Repeat `settle` with the same evidence",
-                      "`pin` returns 3 with `not-saved`", "leads through a link inside the repository"):
+                      "`pin` returns 3 with `not-saved`", "leads through a link inside the repository",
+                      "`delivery-session.py` started without `-B`", "Settle every open guarded request before",
+                      "stays `uncertain` for good"):
             self.assertIn(words, text)
 
     def test_guide_is_linked_and_its_links_exist(self) -> None:

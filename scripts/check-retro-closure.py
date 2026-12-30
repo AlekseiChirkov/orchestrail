@@ -5,14 +5,16 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import copy
 from dataclasses import asdict, replace
+from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from functools import partial
 import hashlib
 import importlib.util
 import inspect
-from itertools import combinations, product
+from itertools import combinations, count, product
 import json
 import os
 from pathlib import Path
@@ -39,6 +41,8 @@ from delivery_workspace import save_workspace
 from finalization_archive import identity, journal_path
 from finalization_record import build_record, record_path, write_record
 from finalization_support import Refusal, digest, edit_current_state, encoded, normalized_state
+import recovery_decision
+import recovery_runtime
 
 MODULE = SCRIPTS / "retro_closure.py"
 READ_LIMIT = 8 * 1024 * 1024
@@ -991,6 +995,7 @@ class ManagedDeliveryTests(ClosureCase):
                 record = {"stage": "finalization", "intent": {"task": "task"}, "receipts": []}
                 lease = SimpleNamespace(read=lambda: record, write=lambda value: None,
                                         binding=SimpleNamespace(root=self.project.root, spec=SPEC))
+                lease.merge_recovery = partial(Lease.merge_recovery, lease)
                 accept = partial(Lease.accept, lease, "finalization", {"status": "complete"},
                                  current_spec=self.project.root / place)
                 if place in (SPEC, ARCHIVED_SPEC):
@@ -2646,7 +2651,20 @@ UNCOMPARED = {
         HISTORY, f"{CONTROLLER}.publication_intent", "the plan of that time repeats it", only=("retargeted",)),
     "recovered_errors.#.outcome": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
     "recovered_errors.#.retry_not_before": Uncompared(REPORT, f"{LEASE}.provider_pending", "",
-                                                      only=("retargeted",))}
+                                                      only=("retargeted",)),
+    # A guarded attempt decides whether a request may be sent. The receipts alone show what the provider did.
+    **{f"recovery_operations.#.{name}*": Uncompared(
+        HISTORY, f"{CONTROLLER}.{writer}", "the pull request, the refused request or the attempt itself repeats it",
+        only=("retargeted",)) for writer, names in {
+        "prepare_attempt": ("schema_version", "kind", "identity", "operation", "pin", "snapshot", "lineage", "reason",
+                            "prepared_at"),
+        "settled_attempt": ("revision", "state", "evidence", "observed_effect", "updated_at")}.items()
+       for name in names},
+    **{f"recovery_operations.#.{name}*": Uncompared(
+        ONCE, f"{CONTROLLER}.prepare_attempt", "the caller of the request gives it, and only the attempt keeps it",
+        only=("retargeted",)) for name in (
+        "grant", "artifact", "obligations", "repair_budget", "review", "cost_reference", "measurements",
+        "policy_generation", "expected_effect")}}
 
 
 # Every row, field or value whose absence or empty value leaves a real record complete, beyond the places above.
@@ -2697,7 +2715,11 @@ MISSING = {
     "decisions.#": Uncompared(REPORT, f"{CONTROLLER}.record_decision", "", only=("retargeted", "advanced")),
     "recovered_errors": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
     "recovered_errors.#": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
-    "recovered_errors.#.operation": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",))}
+    "recovered_errors.#.operation": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
+    "recovery_operations": Uncompared(ONCE, f"{LEASE}.merge_recovery", "a delivery without guarded requests has none",
+                                      only=("retargeted",)),
+    "recovery_operations.#": Uncompared(HISTORY, f"{LEASE}.merge_recovery", "the receipts alone show the effect",
+                                        only=("retargeted",))}
 
 
 def names_in(table: dict[str, Uncompared], delivery: str) -> dict[str, Uncompared]:
@@ -2896,14 +2918,62 @@ def land(work: Any, controller: Checkpoints, opened: Pull, tip: str, *, advance:
     return merged
 
 
+def known(value: Any) -> Json:
+    return {"value": value, "reason": None}
+
+
+def guard_requests(work: Any, controller: Checkpoints) -> None:
+    """Give every request of the controller a recovery part, as a caller does that guards its requests."""
+    kinds = ("helper", "rules", "profile", "tool", "harness")
+    runtime = work.root / ".git/runtime"
+    runtime.mkdir()
+    for kind in kinds[1:]:
+        (runtime / kind).write_text(kind)
+    pin = recovery_runtime.create_pin(
+        [{"component_id": kind, "kind": kind, "location": str(runtime / kind if index else MODULE.with_name(
+            "delivery_controller.py"))} for index, kind in enumerate(kinds)],
+        release="release-1", now="2026-12-05T00:00:00Z", probe=lambda component: known("version 1"))
+    # Every step has its own later time. The provider accepts nothing here, so no wait depends on the clock.
+    seconds, numbers = count(datetime(2026, 12, 5, 2, tzinfo=timezone.utc).timestamp()), count(1)
+    controller.wall_clock = lambda: next(seconds)
+    begin = controller.begin_publication
+
+    def guarded(opened: Pull, tip: str, policy: Json) -> Json:
+        number = next(numbers)
+        names = ("inputs", "dependencies", "requirements", "policy", "command", "environment")
+        return begin(opened, tip, policy, {
+            "schema_version": 1, "kind": "recovery_part", "project_id": "sample", "task_id": TASK,
+            "policy_generation": known(3), "pin": pin, "purpose": "ordinary", "remaining_reservation": known("10.5"),
+            "grant": {"schema_version": 1, "kind": "recovery_grant", "grant_id": f"submit-{number}",
+                      "operation": "submit", "project_id": "sample",
+                      "target": f"{opened.repository}#{opened.number}:dev", "policy_generation": 3,
+                      "issued_at": "2026-12-05T01:59:00Z", "expires_at": "2026-12-05T09:00:00Z", "revoked": False,
+                      "authority": {"reference": "approvals/1", "digest": digest(b"approval")}},
+            "snapshot": {**{name: known(digest(name.encode())) for name in names},
+                         "runtime": {"value": None, "reason": "measured by the controller"}},
+            "artifact": known({"reference": "artifacts/1", "digest": digest(b"artifact")}),
+            "obligations": [{"obligation_id": "review-change", "role": "reviewer"}],
+            "repair_budget": known({"local": {"used": 1, "limit": 2}, "escalated": {"used": 0, "limit": 0}}),
+            "review": known("reviews/1"),
+            "cost_reference": known({"reference": "costs/1", "amount": "0.25", "unit": "USD", "basis": "reserved"}),
+            "measurements": {"coverage": known("complete"), "duration": known(12),
+                             "expense_references": ["expenses/1"]}})
+    controller.begin_publication = guarded
+
+
 def drive_merges(work: Any, *, retargeted: bool) -> Json:
     """Deliver through the real controller and return the retained files.
 
-    One delivery merges a stack of two pull requests, so the second one gets a new base. In the other one
-    the base advances before each merge lands, so that the controller binds the confirmed merge again.
+    One delivery merges a stack of two pull requests, so the second one gets a new base, and it guards all its
+    requests against a second effect. In the other one the base advances before each merge lands, so that the
+    controller binds the confirmed merge again.
     """
-    with Lease(work.binding) as lease:
+    # No other delivery measures a runtime, so the replaced probe reaches this one alone.
+    probe = mock.patch.object(recovery_runtime, "probe_version", lambda component: known("version 1"))
+    with Lease(work.binding) as lease, probe if retargeted else nullcontext():
         controller = Checkpoints(work.binding, lease)
+        if retargeted:
+            guard_requests(work, controller)
         accept_stack = controller.ready_stack
 
         def ready_stack(*arguments: Any) -> Any:
@@ -3160,6 +3230,8 @@ def named_place(record: Json, place: Place) -> str:
         names[:2] = [record["receipts"][place[1]]["stage"]]
     if place[0] == "closure_attempts" and len(place) > 1:
         names[:2] = ["current_attempt" if place[1] == len(record["closure_attempts"]) - 1 else "earlier_attempts"]
+    if place[0] == "recovery_operations" and len(place) > 1:
+        names[1] = "#"
     return ".".join(names)
 
 
@@ -3328,6 +3400,15 @@ class RealDeliveryTests(unittest.TestCase):
         self.assertIn("merged", merges["advanced"][0])
         self.assertIn("merged", self.deliveries["advanced"]["record"]["receipts"][-1]["intent"])
         self.assertEqual([row["external"] for row in merges["outside"]], [True, True])
+        guarded = self.deliveries["retargeted"]["record"]["recovery_operations"]
+        for key, row in guarded.items():
+            recovery_decision.validate_record(row)
+            self.assertEqual(recovery_decision.operation_key(row["identity"]), key)
+        attempts = sorted(guarded.values(), key=lambda row: row["prepared_at"])
+        self.assertEqual([(row["operation"]["external_reference"]["value"].split(":")[0], row["state"])
+                          for row in attempts], [("merge", "applied"), ("retarget", "applied"),
+                                                 ("merge", "verified-unapplied"), ("merge", "applied"),
+                                                 ("merge", "applied")])
         outside, rebuilt = (self.deliveries[name]["record"] for name in ("outside", "rebuilt"))
         self.assertIn("workspace", outside)
         self.assertEqual([len(record["closure_attempts"]) for record in (outside, rebuilt)], [1, 2])
