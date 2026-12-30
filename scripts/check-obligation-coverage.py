@@ -4828,6 +4828,377 @@ class ReferenceTests(ChangeCase):
             self.assertEqual(self.row(result, restriction, role)["surfaces"], [])
 
 
+RULE = "work:docs/rule.md"
+TABLE = "work:docs/table.md"
+SPELLED_FILES = {
+    **READING_FILES, TABLE: b"# Table\n\n## Rows\n\nOne row.\n\n## Report\n\nNo column.\n",
+    RULE: (b"# Rule\n\n## Keep evidence\n\nKeep it.\n\n### Detail\n\nSee the table.\n\n"
+           b"## Beside\n\n### Other\n\nNothing depends on this.\n")}
+EDITED_TABLE = {**SPELLED_FILES, TABLE: SPELLED_FILES[TABLE].replace(b"One row.", b"Two rows.")}
+# Every list holds the accepted spellings of one section.
+KEEP = ("## Keep evidence", "# Rule → ## Keep evidence")
+DETAIL = ("### Detail", "# Rule → ### Detail", "## Keep evidence → ### Detail",
+          "# Rule → ## Keep evidence → ### Detail")
+BESIDE = ("## Beside", "# Rule → ## Beside", "### Other", "# Rule → ## Beside → ### Other")
+
+
+def spelled_scopes(*without: str) -> list[Json]:
+    """Return scopes that may read the rule and the table, except these roles the rule."""
+    return [{**item, "authorized_paths": [*item["authorized_paths"], TABLE,
+                                          *([] if item["role"] in without else [RULE])]}
+            for item in change_scopes()]
+
+
+def recorded(record: Json, rows: Iterable[Json], files: Mapping[str, bytes]) -> Json:
+    """Return an input with a receipt and evidence for every readable section of these rows."""
+    reader = MemoryReader(files)
+    receipts, proofs = [], []
+    for row in rows:
+        places = {(source["path"], source["heading"]) for source in (row["source"],
+                                                                     *row["depends_on"])}
+        sources = [{**reference(*place), "digest": reader.section(*place)["digest"]}
+                   for place in sorted(places, key=repr)]
+        sources = [source for source in sources if source["digest"] is not None]
+        name = f"receipt-{row['role']}-{row['obligation_id']}"
+        receipts += [receipt(row, receipt_id=f"{name}-{number}", source=source)
+                     for number, source in enumerate(sources)]
+        if row["proof"] != "reading":
+            proofs.append(evidence(row, inputs=sources))
+    return {**record, "receipts": receipts, "evidence": proofs}
+
+
+def renewed(old: Json, new: Json, role: str = "implementer") -> Json:
+    """Return the old input in which one role alone has read and proven everything again."""
+    return {**old, **{name: [after if after["role"] == role else before
+                             for before, after in zip(old[name], new[name], strict=True)]
+                      for name in ("receipts", "evidence")}}
+
+
+def respelled(record: Json, spelling: Mapping[tuple[str, str | None], str | None]) -> Json:
+    """Return a copy in which receipts and evidence name some sections in another way."""
+    def apply(source: Json) -> Json:
+        place = source["path"], source["heading"]
+        return {**source, "heading": spelling.get(place, source["heading"])}
+
+    return {**record,
+            "receipts": [{**item, "source": apply(item["source"])} for item in record["receipts"]],
+            "evidence": [{**item, "inputs": list(map(apply, item["inputs"]))}
+                         for item in record["evidence"]]}
+
+
+class SpellingCase(ChangeCase):
+    """A section has several accepted headings, because a path may leave out its first levels."""
+
+    CODE = change()
+
+    def owner(self, heading: str | None, needed: Json = reference(TABLE), path: str = RULE,
+              name: str = "keep-rule") -> Json:
+        return obligation(name, path=path, heading=heading, depends_on=[needed])
+
+    def items(self, *depends_on: Json) -> list[Json]:
+        """Return the obligations for the surfaces of the change with these dependencies."""
+        return [{**item, "depends_on": list(depends_on)} for item in surface_items(self.CODE)]
+
+    def spelled(self, *items: Json, files: Mapping[str, bytes] = SPELLED_FILES,
+                **fields: Any) -> Json:
+        """Build an input in which every row of the expected map is read and proven."""
+        record = change_input(*items, files=files, **{
+            "changes": [self.CODE], "scopes": spelled_scopes(), **fields})
+        rows = self.build({**record, "receipts": [], "evidence": []}, MemoryReader(files))
+        return recorded(record, rows["expected"], files)
+
+    def check(self, record: Json, files: Mapping[str, bytes] = SPELLED_FILES) -> Json:
+        return self.after(record, MemoryReader(files))
+
+    def places(self, result: Json, item: Json) -> list[tuple[str, int, int]]:
+        """Return the range of every dependency of a row, without the spelling of any."""
+        reader = MemoryReader(SPELLED_FILES)
+        row = self.row(result, item["obligation_id"], item["role"])
+        found = [(source["path"], reader.section(**source)) for source in row["depends_on"]]
+        return sorted((path, section["start"], section["end"]) for path, section in found)
+
+    def place(self, path: str, heading: str | None = None) -> tuple[str, int, int]:
+        section = MemoryReader(SPELLED_FILES).section(path, heading)
+        self.assertEqual(section["status"], "found", msg=repr((path, heading)))
+        return path, section["start"], section["end"]
+
+
+class SpellingTests(SpellingCase):
+    def assert_table_makes_stale(self, owner: Json, depends_on: Json) -> None:
+        """Change the table and let only the owner of the rule read and prove it again."""
+        items = self.items(depends_on)
+        old, new = (self.spelled(owner, *items, files=files)
+                    for files in (SPELLED_FILES, EDITED_TABLE))
+
+        first = self.check(old)
+        result = self.check(renewed(old, new), EDITED_TABLE)
+
+        self.assert_complete(first)
+        self.assertEqual(result["decision"], "gaps")
+        self.assertEqual({row["obligation_id"]: row["reasons"] for row in result["stale"]},
+                         {item["obligation_id"]: ["dependency_stale", "input_changed"]
+                          for item in items})
+        self.assertEqual(self.route(result)["decision"], "gaps")
+        self.assert_complete(self.check(new, EDITED_TABLE))
+
+    def test_dependency_and_owner_in_different_spellings_share_what_the_owner_needs(self) -> None:
+        for owned, named in itertools.product(KEEP, KEEP):
+            with self.subTest(owner=owned, dependency=named):
+                self.assert_table_makes_stale(self.owner(owned), reference(RULE, named))
+
+    def test_owner_of_a_child_is_followed_in_every_spelling(self) -> None:
+        for owned, named in itertools.product(DETAIL, KEEP):
+            with self.subTest(owner=owned, dependency=named):
+                self.assert_table_makes_stale(self.owner(owned), reference(RULE, named))
+
+    def test_only_a_part_of_a_dependency_brings_its_own_dependencies(self) -> None:
+        beside = [(owned, named) for owned in BESIDE for named in (*KEEP, *DETAIL)]
+        parents = list(itertools.product((None, "# Rule", *KEEP), DETAIL))
+        inside = list(itertools.product((*KEEP, *DETAIL), ("# Rule", None)))
+        for followed, pairs in ((False, beside + parents), (True, inside)):
+            for owned, named in pairs:
+                with self.subTest(owner=owned, dependency=named):
+                    items = self.items(reference(RULE, named))
+                    result = self.check(self.spelled(self.owner(owned), *items))
+
+                    needed = [self.place(TABLE)] if followed else []
+                    self.assertEqual(self.places(result, items[0]), sorted(
+                        [self.place(RULE, named), self.place(PARSER), *needed]))
+
+    def test_owner_of_a_whole_file_is_followed_from_the_heading_that_holds_all_of_it(self) -> None:
+        self.assert_table_makes_stale(self.owner(None), reference(RULE, "# Rule"))
+
+    def test_sections_with_equal_headings_stay_apart(self) -> None:
+        limits, reviewing = "## Limits → ### Scope", "# Testing → ## Review → ### Scope"
+        owner = self.owner(limits, path=TESTING)
+        for named, followed in ((reviewing, False), ("# Testing → " + limits, True)):
+            with self.subTest(named):
+                items = self.items(reference(TESTING, named))
+
+                result = self.check(self.spelled(owner, *items))
+
+                self.assert_complete(result)
+                self.assertEqual(self.place(TABLE) in self.places(result, items[0]), followed)
+
+    def test_chain_and_cycle_with_mixed_spellings_name_each_section_once(self) -> None:
+        owners = [self.owner("### Detail", reference(STYLE, "# Style → ## Names")),
+                  self.owner("## Names", reference(TABLE, "## Rows"), STYLE, "keep-names"),
+                  self.owner("# Table → ## Rows", reference(RULE, "## Keep evidence"), TABLE,
+                             "keep-rows")]
+        items = self.items(reference(RULE, "# Rule → ## Keep evidence"))
+        record = self.spelled(*owners, *items)
+        listed = record["author"]["obligations"]
+        permuted = {**record, "author": author(*listed[::-1]), "scopes": record["scopes"][::-1]}
+        reader = MemoryReader(SPELLED_FILES)
+
+        result = self.after(record, reader)
+
+        self.assert_complete(result)
+        self.assertEqual(self.places(result, items[0]), sorted([
+            self.place(RULE, "## Keep evidence"), self.place(STYLE, "## Names"),
+            self.place(TABLE, "## Rows"), self.place(PARSER)]))
+        self.assertEqual(self.check(permuted), result)
+        self.assertEqual(len(reader.section_calls), len(set(reader.section_calls)))
+
+    def test_revoked_file_behind_another_spelling_blocks(self) -> None:
+        items = self.items(reference(RULE, KEEP[1]))
+        scopes = spelled_scopes()
+        for item in scopes:
+            item["effective"]["revoked"] = [reference(TABLE)] if item["role"] == "planner" else []
+
+        result = self.check(self.spelled(self.owner(KEEP[0]), *items, scopes=scopes))
+
+        self.assertEqual({row["role"] for row in result["scopes"] if row["differences"]},
+                         {"implementer", "reviewer"})
+
+
+class OneSectionTests(SpellingCase):
+    """Whoever read or proved a section once is not asked again because of its spelling."""
+
+    def test_records_that_differ_only_in_a_spelling_have_the_same_rows(self) -> None:
+        def view(named: str, needed: str) -> list[Json]:
+            items = self.items(reference(RULE, named))
+            owner = self.owner("## Keep evidence", reference(TABLE, needed))
+            usual = self.spelled(self.owner("## Keep evidence", reference(TABLE, "## Rows")),
+                                 *self.items(reference(RULE, "## Keep evidence")))
+            lists = {"author": author(*WORK, owner, *items), "review": review(*WORK, owner, *items)}
+            result = self.check({**usual, **lists})
+            self.assert_complete(result)
+            rows = json.loads(json.dumps(result["expected"]))
+            for row in rows:
+                for source in (*row["depends_on"], *(item["source"]
+                                                     for item in row["dependencies"])):
+                    source["heading"] = self.place(**source)[1:]
+                for name in ("depends_on", "dependencies"):
+                    row[name].sort(key=repr)
+            return rows
+
+        expected = view("## Keep evidence", "## Rows")
+        for named, needed in itertools.product(KEEP, ("## Rows", "# Table → ## Rows")):
+            with self.subTest(dependency=named, needed=needed):
+                self.assertEqual(view(named, needed), expected)
+
+    def test_two_lists_with_two_spellings_name_one_dependency(self) -> None:
+        for names in itertools.permutations(KEEP):
+            with self.subTest(names):
+                first, second = ([self.owner("## Beside", reference(TABLE)),
+                                  *self.items(reference(RULE, name))] for name in names)
+                record = self.spelled(*first)
+                record["review"] = review(*WORK, *second)
+
+                result = self.check(record)
+
+                self.assert_complete(result)
+                self.assertEqual(self.places(result, first[1]),
+                                 sorted([self.place(RULE, names[0]), self.place(PARSER)]))
+
+    def test_changed_file_and_the_heading_that_holds_all_of_it_are_one_dependency(self) -> None:
+        self.CODE = change(path=RULE)
+        items = self.items(reference(RULE, "# Rule"))
+        record = self.spelled(*self.items())
+        record.update(author=author(*WORK, *items), review=review(*WORK, *items))
+
+        result = self.check(record)
+
+        self.assert_complete(result)
+        self.assertEqual(self.row(result, items[0]["obligation_id"], "reviewer")["depends_on"],
+                         [reference(RULE)])
+        longer = {**SPELLED_FILES, RULE: SPELLED_FILES[RULE] + b"\n# Annex\n\nMore.\n"}
+        both = self.check(self.spelled(*items, files=longer), longer)
+        self.assertEqual(self.row(both, items[0]["obligation_id"], "reviewer")["depends_on"],
+                         [reference(RULE, "# Rule"), reference(RULE)])
+
+    def test_receipt_and_evidence_count_for_every_spelling_of_their_section_alone(self) -> None:
+        items = self.items(reference(RULE, KEEP[1]))
+        record = self.spelled(*items)
+        self.assert_complete(self.check(record))
+        place = (RULE, KEEP[1])
+
+        self.assert_complete(self.check(respelled(record, {place: KEEP[0]})))
+
+        reader = MemoryReader(SPELLED_FILES)
+        for heading in (None, "### Detail", "## Beside", "## Gone"):
+            with self.subTest(heading):
+                other = respelled(record, {place: heading})
+                for source in (*(item["source"] for item in other["receipts"]),
+                               *(source for item in other["evidence"]
+                                 for source in item["inputs"])):
+                    if source["path"] == RULE:
+                        source["digest"] = (reader.section(RULE, heading)["digest"]
+                                            or source["digest"])
+
+                result = self.check(other)
+
+                row = self.row(result, items[0]["obligation_id"], "reviewer")
+                self.assertEqual((row["reading"], row["reason"], row["technical"]),
+                                 ("missing", "dependency_missing", "missing"))
+
+    def test_old_receipt_and_evidence_in_another_spelling_are_stale(self) -> None:
+        items = self.items(reference(RULE, KEEP[1]))
+        record = respelled(self.spelled(*items), {(RULE, KEEP[1]): KEEP[0]})
+        edited = {**SPELLED_FILES, RULE: SPELLED_FILES[RULE].replace(b"Keep it.", b"Keep all.")}
+
+        result = self.check(record, edited)
+
+        self.assertEqual(self.states(result, items[0]),
+                         ("stale", "stale", "not_required", "input_changed"))
+
+
+class UnreadableSectionTests(SpellingCase):
+    def test_section_that_only_another_role_may_read_is_still_followed(self) -> None:
+        items = self.items(reference(RULE, KEEP[1]))
+        owner = self.owner(KEEP[0])
+
+        result = self.check(self.spelled(owner, *items, scopes=spelled_scopes("reviewer")))
+
+        row = self.row(result, items[0]["obligation_id"], "reviewer")
+        self.assertIn(reference(TABLE), row["depends_on"])
+        self.assertEqual({entry["source"]["path"]: entry["reason"] for entry in
+                          row["dependencies"]}, {RULE: "source_unauthorized", PARSER: None,
+                                                 TABLE: None})
+        self.assertEqual(result["decision"], "gaps")
+
+    def test_headings_alone_decide_when_a_section_cannot_be_read(self) -> None:
+        text = SPELLED_FILES[RULE]
+        twice = {**SPELLED_FILES, RULE: text + b"\n## Keep evidence\n\nAgain.\n"}
+        renamed = {**SPELLED_FILES, RULE: text.replace(b"## Keep evidence", b"## Keep proof")}
+        deleted = {path: raw for path, raw in SPELLED_FILES.items() if path != RULE}
+        roles = [item["role"] for item in change_scopes()]
+        cases = {"repeated": (twice, ()), "missing": (renamed, ()), "deleted": (deleted, ()),
+                 "unauthorized": (SPELLED_FILES, roles)}
+        for (name, (files, without)), owned in itertools.product(cases.items(), (
+                "## Keep evidence", "## Keep evidence → ### Detail")):
+            with self.subTest(name, owner=owned):
+                items = self.items(reference(RULE, "## Keep evidence"))
+                record = self.spelled(self.owner(owned), *items, files=files,
+                                      scopes=spelled_scopes(*without))
+                reader = MemoryReader(files)
+
+                result = self.after(record, reader)
+
+                row = self.row(result, items[0]["obligation_id"], "reviewer")
+                self.assertEqual(row["depends_on"], [reference(RULE, "## Keep evidence"),
+                                                     reference(TABLE), reference(PARSER)])
+                self.assertEqual((result["decision"], row["reading"]), ("gaps", "missing"))
+                self.assertEqual(RULE in {path for path, _ in reader.section_calls},
+                                 name != "unauthorized")
+
+
+class SpelledArmTests(SpellingCase):
+    """A comparison reads no file, so an exclusion counts for every heading of its contract."""
+
+    def arm(self, name: str, contract: Json, *waived: str) -> Json:
+        """Return a complete arm whose interface has this contract for its consumer."""
+        parties = interface()["parties"]
+        parties[1] = {**parties[1], "contract": contract}
+        waivers = [{**waiver(contract_id(contract)), "waiver_id": f"waiver-{role}", "role": role,
+                    "phase": phase} for role, phase in (("implementer", "implementation"),
+                                                        ("reviewer", "review")) if role in waived]
+        self.CODE = change(interfaces=["report-format"])
+        result = self.check(self.spelled(*self.items(), record_id=name, waivers=waivers,
+                                         interfaces=[interface(parties=parties)]))
+        self.assert_complete(result)
+        self.assertEqual({row["role"] for row in result["excluded"]}, set(waived))
+        return result
+
+    def compare(self, control: Json, candidate: Json) -> tuple[str, list[tuple[str, str]]]:
+        self.CODE = change(interfaces=["report-format"])
+        result = coverage.compare_arms({
+            "schema_version": 1, "kind": "coverage_comparison",
+            "baseline": review(*WORK, *self.items()), "treatment_differences": [],
+            "arms": {"control": control, "candidate": candidate},
+            "resources": {"control": {}, "candidate": {}}})
+        return result["equivalence"], [(row["reason"], row["arm"]) for row in result["reasons"]]
+
+    def test_contract_that_one_arm_excludes_and_the_other_requires_is_denied(self) -> None:
+        for one, other in itertools.product(("## Report", "# Contracts → ## Report"), repeat=2):
+            with self.subTest(excluded=one, required=other):
+                excluding = self.arm("one", reference(CONTRACTS, one), "reviewer")
+                requiring = self.arm("other", reference(CONTRACTS, other))
+
+                self.assertEqual(self.compare(excluding, requiring),
+                                 ("denied", [("exclusion_differs", "control")]))
+                self.assertEqual(self.compare(requiring, excluding),
+                                 ("denied", [("exclusion_differs", "candidate")]))
+
+    def test_exclusions_of_other_contracts_or_roles_do_not_decide(self) -> None:
+        full, short = (reference(CONTRACTS, heading) for heading in (
+            "# Contracts → ## Report", "## Report"))
+        scope_, other = (reference(TESTING, f"# Testing → {name} → ### Scope")
+                         for name in ("## Limits", "## Review"))
+        pairs = {"both excluded": (self.arm("one", full, "reviewer"),
+                                   self.arm("other", short, "reviewer")),
+                 "same last heading": (self.arm("one", scope_, "reviewer"),
+                                       self.arm("other", other)),
+                 "child": (self.arm("one", reference(TESTING, "## Limits"), "reviewer"),
+                           self.arm("other", reference(TESTING, "## Limits → ### Scope"))),
+                 "other file": (self.arm("one", short, "reviewer"),
+                                self.arm("other", reference(TABLE, "## Report")))}
+        for name, pair in pairs.items():
+            with self.subTest(name):
+                self.assertEqual(self.compare(*pair), ("equal", []))
+
+
 class ExcludedSurfaceTests(ChangeCase):
     def record(self) -> Json:
         """Build a result with a waived surface and a waived obligation without a surface."""
@@ -5894,6 +6265,37 @@ class CoverageCommandTests(LiveCase):
 
                 self.assertEqual((code, "source_unavailable" in output),
                                  (1, True) if path == TESTING else (3, False), msg=errors)
+
+
+class SpelledCommandTests(LiveCase):
+    def test_changed_dependency_of_a_repaired_owner_makes_every_surface_stale(self) -> None:
+        finding = change(after_finding="finding-1", reuse_sites=known(["site-a"]))
+        names = [name for name in SURFACES["repair"] if name != "reuse_sites"]
+        surfaces = [*surface_items(finding), *surface_items(finding, *names),
+                    surface_item("reuse_sites", finding, "site-a")]
+        files = {**LIVE_FILES, **{path: SPELLED_FILES[path] for path in (RULE, TABLE)}}
+        edited = {**files, TABLE: EDITED_TABLE[TABLE]}
+        for owned, named in ((KEEP[0], KEEP[1]), (KEEP[1], KEEP[0]), (DETAIL[0], KEEP[0])):
+            with self.subTest(owner=owned, dependency=named):
+                items = [obligation("fix", path=RULE, heading=owned,
+                                    depends_on=[reference(TABLE)]),
+                         *({**item, "depends_on": [reference(RULE, named)]} for item in surfaces)]
+                for path in (RULE, TABLE):
+                    self.write(path, files[path])
+                record = live_input(change_input(*items, changes=[finding], files=files,
+                                                 scopes=spelled_scopes()), files)
+                rows = json.loads(self.cover(record)[1])["expected"]
+                old, new = (recorded(record, rows, version) for version in (files, edited))
+                self.assert_complete(self.result(old, code=0))
+                self.write(TABLE, edited[TABLE])
+
+                result = self.result(renewed(old, new), code=1)
+
+                self.assertEqual({row["obligation_id"]: row["reasons"] for row in result["stale"]},
+                                 {item["obligation_id"]: ["dependency_stale", "input_changed"]
+                                  for item in surfaces})
+                self.assertEqual(result["missing"], [])
+                self.assert_complete(self.result(new, code=0))
 
 
 class ListedLoadTests(LiveCase):
