@@ -32,6 +32,12 @@ branch_model: per-composite
 - Which surfaces are fixed → options: (a) closed tables in the module for the documentation, code and repair routes, (b) tables supplied by the caller, who could omit a surface. Option (a), recommended option applied under the owner's delegation. The tables list exactly the items that the specification names.
 - Do workflows call the operation now → options: (a) no caller, only guidance, (b) an optional call in the validation workflows, which changes mandatory instructions. Option (a) keeps the increment off by default, recommended option applied under the owner's delegation.
 - Which overview text does the inventory delta expect → the text with 180 Python files. The closure of the preceding task sets this count, so the earlier note about a new `before` is settled. (source: orchestrator, 2026-12-30)
+- How a later change of a finished coverage record is noticed → the record holds `record_digest`, the SHA-256 of its canonical form without that field. It shows accidental change, not authorship. Rows of `interfaces` and `routes` are added before the digest is computed. (source: acceptance evidence leaf)
+- What `review_digest` covers → the whole review object with verifier, seal time, assignment and revisions, so that an arm uses the baseline only if all of them match. (source: acceptance evidence leaf)
+- Which inputs evidence must name → the owner section and every dependency of the item with the live digest, otherwise `inputs_incomplete`. Without this rule a changed source would not make evidence stale. (source: acceptance evidence leaf, Step 2)
+- Which outcome wins in a comparison with several faults → `unknown` before `denied`, and every reason is listed. (source: acceptance evidence leaf, Step 7)
+- Whether a higher evidence revision may change more than the verdict → no. Obligation, role, phase, attempt, epoch, delivered revision, kind and actor stay the same, and the observation time does not go back. Otherwise the ID is in conflict, so that nobody replaces the fail of a reviewer with an own pass. New work gets a new evidence ID. (source: check of the acceptance evidence leaf, REQ-13)
+- Whether a sealed baseline must list derived loads → yes, this is the duty of its verifier, because the comparison reconciles each arm against that inventory alone. An obligation that only one arm knows is shown as `extra` and does not decide. The guidance states this. (source: REQ-14, comparison Step 7)
 
 ## Open Questions (batch)
 None
@@ -245,14 +251,42 @@ T-02 | Reading receipts, task pin and transfers | atomic-tests: green | atomic-e
   branch: feat/obligation-reading-receipts
   base_branch: feat/obligation-ownership-map
   base_commit: 669d68b6823b81981e0a35579ca6a6b63186c443
-  commits: 8c346898c4a06ab544d63dee79d7ed15dca9ae12 test: require current receipts of the acting role before an action, 19b3892d3df2e2a6463a929e3ed40bc1d03a21c2 feat: require current receipts of the acting role before an action, b3d6a990444a6c30d3535752636e8500e20ebe00 test: apply a revoked reference to every scope that uses it, e7a2b2381fb78f533b9e99ff7ca895a9ba271811 fix: apply a revoked reference to every scope that uses it
+  commits: 8c346898c4a06ab544d63dee79d7ed15dca9ae12 test: require current receipts of the acting role before an action, 19b3892d3df2e2a6463a929e3ed40bc1d03a21c2 feat: require current receipts of the acting role before an action, b3d6a990444a6c30d3535752636e8500e20ebe00 test: apply a revoked reference to every scope that uses it, e7a2b2381fb78f533b9e99ff7ca895a9ba271811 fix: apply a revoked reference to every scope that uses it, d40adab39fc2756dd80bc973beb925bcce7a6160 chore: update task records
   pr: none
 
-T-03 | Acceptance evidence and arm comparison | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
-  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py
+T-03 | Acceptance evidence and arm comparison | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — all 6 criteria met, no critical or important finding, 7 proposals recorded, none applied
+  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py, scripts/README.md
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+  notes: accepted follow-ups: six missing tests and the next current waiver from the previous review; revoked authority also in the check after an action; text that cannot be encoded as UTF-8 is invalid input; an empty map is never complete
+  notes: tdd: unit, contract — 86 failing tests, AC coverage 6/6, plus 6 pins of existing behaviour
+         tdd: red digest — AC-06 → AfterDecisionTests test_requirement_that_the_author_omits_is_open_until_it_is_proven, test_renamed_owner_heading_is_open_until_it_resolves; AC-09 → AfterDecisionTests test_obligation_of_the_review_list_alone_closes_with_a_verified_exclusion; AC-13 → ComparisonTests test_cheaper_arm_without_verifier_evidence_is_denied; AC-14 → ComparisonTests test_verdict_that_both_arms_omit_is_missing_in_both; reading-view → EvidenceTests (21); revisions → EvidenceRevisionTests (6); after decision → AfterDecisionTests (15); coverage-record → CoverageRecordTests (14); invalid evidence and measurements → EvidenceInputTests (4); arms → ComparisonTests (24); unencodable text → InputValidationTests test_text_that_cannot_be_encoded_is_rejected_everywhere; second waiver → PinTests test_current_waiver_is_enough_next_to_one_with_a_revoked_authority, all in scripts/check-obligation-coverage.py
+         tdd: characterize — 6 tests pass on unchanged code, and each fails for its own mutant: ReceiptTransferTests test_named_transfer_of_another_file_with_the_same_range_does_not_count, test_disputed_receipt_is_named_before_a_stale_one; ReceiptTests test_gap_in_the_last_of_several_dependencies_is_found, test_missing_section_decides_before_a_stale_one; PinTests test_load_that_the_author_also_lists_must_be_pinned; ConditionTests test_second_waiver_counts_when_the_first_is_not_current
+         tdd: red output — OUTPUT 32242b867bb37d57f0de8472bc8b9c98 | sha256:b77fb7f1dfd09ca110619c0382d89dc99add44c3d92d0a2dd4ba3dbf10cfb131 | exit:1 | capture:complete
+  notes: context-packet: implementer successor none — no-packet
+  notes: tdd: 2 tests added during GREEN for validator rules whose loss no test detected or that were missing; the frozen tests are unchanged
+         tdd: green output — OUTPUT b617ba3428d528c228bcee6d5f853ebe | sha256:0248c34b25ff80e0fc8f48cdffcfc1cf847f18253c0413616758e0af576c9714 | exit:0 | capture:complete
+         verification: 221 of 221 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, 66 of 66 mutants detected; validator, lint and the deferred suites not run
+         verification: 39000 random records against the module at the base commit — the check before an action differs only in the new fields and in 76 records with a replaced revoked waiver, 13 of them from gaps to complete
+         verification: 39000 random records and 39000 pairs of arms against an independent decision — no wrong complete and no wrong equal; one changed node raises only ValueError
+         api: check_before, check_after(record, reader, evaluate), validate_coverage(record) raises ValueError, compare_arms(comparison)
+         open: the lists interfaces and changes of an input have no effect on a decision, so complete says nothing about changes; interfaces and routes of the record are always [] and the validator accepts any list of objects there, so the next leaf must define and tighten their rows
+         record: record_digest is the digest of the canonical record without this field, so new fields are added before it is computed; review_digest covers the whole review object; every gap of a new kind must be in gaps, because the decision follows from gaps and the sets
+         rows: expected adds technical, procedural (not_required, pending, passed, failed, inconclusive, conflicting, stale, missing), evidence and evidence_reason; a set row follows from its expected row alone through _placement, which the validator repeats
+         reasons of evidence: evidence_missing, evidence_conflict, verdict_fail, verdict_inconclusive, proof_mismatch, epoch_old, epoch_later, revision_other, revision_unknown, input_changed, inputs_incomplete, decision_dependent, source_revoked, the source reasons and the authority reasons
+         reasons of gaps after an action: review_absent, review_changed, review_empty, review_dependent, review_late, evidence_conflict; reasons of a comparison: baseline_missing, baseline_changed, baseline_empty, baseline_late, baseline_not_used, task_differs, action_differs, cutoff_differs, arm_repeated, obligation_missing, arm_incomplete, exclusion_differs
+         open: input that is nested too deeply still raises RecursionError, the depth limit belongs to the command
+         architecture: delta returned, not applied
+  notes: proposals: 2 Do Now, 2 Do Later, 3 Optional, none applied
+         Do Later: decide whether a higher evidence revision may change actor, attempt or delivered revision; require derived loads in a sealed baseline or compare them between the arms
+         Optional: tests for two validator rules, tighter cross-checks of a finished record, two revisions of one record as arms
+  notes: context-packet: validator none — unavailable; verification: review T-03 check none — unavailable
+  branch: feat/obligation-acceptance-evidence
+  base_branch: feat/obligation-reading-receipts
+  base_commit: d40adab39fc2756dd80bc973beb925bcce7a6160
+  commits: 367076c2b997dfe877703872eafc27463423e9a9 test: accept an obligation only with independent passing evidence, 246b69292a6af237a31bb57bb80abb5441002c3d feat: judge acceptance evidence and compare two arms
+  pr: none
 
 T-04 | Change expansion and separate routes | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action:
@@ -275,6 +309,8 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 - T-02.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-02.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-02.validator.2 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-03.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-03.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 487f3cd1d8d4472f8bfae8f1fbcae793
@@ -298,3 +334,16 @@ None
 - Accept the next current waiver when the authority of the first one is revoked. Accepted for T-03, because the check after an action needs the same rule.
 - Decide whether an ordinary action should report a revoked authority that it names. Not adopted: an ordinary action needs no authority.
 - Reject or resolve one file named through two bases in the live reader, so that a revocation covers both names. Accepted for T-05.
+grant: T-03.implementer.1 execution_id 8372372ffad34fe0a05439365a6eb23a
+
+## Improvement Proposals (T-03)
+### Do Now
+- Check that a finished record is plain JSON before its rows are sorted, so that validate_coverage raises ValueError and not TypeError. Accepted for T-04.
+- Correct the compare_arms docstring: an obligation that only one arm knows is shown as extra, and only an exclusion of what the other arm requires is denied. Accepted for T-04.
+### Do Later
+- Decide whether a higher evidence revision may change the actor, attempt or delivered revision. Decided: no. Accepted for T-04.
+- Decide whether a sealed baseline must list derived loads. Decided: yes, as a duty of its verifier. Accepted for the guidance in T-05.
+### Optional
+- Add tests for two validator rules whose loss no test detects: a pass names its evidence, and a current reading names its receipt. Accepted for T-04.
+- Tighten validate_coverage for records with a recomputed digest: judged rows need a scope row, and passed evidence needs a known delivered revision. Accepted for T-04.
+- Decide whether two revisions of one record, or exclusions for different reasons, may count as equal arms. Two revisions of one record are not two arms, accepted for T-04. Different reasons of an exclusion stay allowed.
