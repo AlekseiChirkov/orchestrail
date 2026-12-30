@@ -164,11 +164,19 @@ def finished(result: str, *reasons: str, complete: bool = True,
                   "failed_arms": list(arms)})
 
 
+def fitting_stages(report: Json | None) -> tuple[str, ...]:
+    """List the stages whose verdict can be this report, the preferred one first."""
+    value = report["value"] if report else None
+    if value and "stage_not_confirmatory" in value["reasons"]:
+        return ("joint", "interaction", "single_factor", "calibration")
+    return ("replication", "confirmatory")
+
+
 def replication(name: str = "r1", report: Json | None = None, **changes: Any) -> Json:
     """Build an independent managed replication, successful unless something is changed."""
     return {"replication_id": name, "verified": True, "project_id": f"project-{name}",
             "authority_digest": sha(f"authority {name}"), "managed": True,
-            "candidate_digest": CANDIDATE, "stage": "replication", "prior_uses": [],
+            "candidate_digest": CANDIDATE, "stage": fitting_stages(report)[0], "prior_uses": [],
             "cells": ["c1", "c2"],
             "report": finished("local_only", "replication_missing") if report is None else report,
             **changes}
@@ -421,16 +429,18 @@ def random_facts(source: random.Random) -> Json:
     chosen = source.sample(list(gate_conditions()), source.choice((0, 0, 1, 4)))
     facts = with_gates(facts, **dict(chosen))
     reports = list(report_table())
+    chosen_reports = [source.choice((None, None, source.choice(reports)))
+                      for _ in range(source.randrange(5))]
     facts["replications"] = [
-        replication(f"r{number}", source.choice((None, None, source.choice(reports))),
+        replication(f"r{number}", report,
                     verified=source.random() < 0.9, managed=source.random() < 0.8,
                     candidate_digest=sha("tree") if source.random() < 0.1 else CANDIDATE,
                     project_id=f"project-{source.randrange(5)}",
                     authority_digest=sha(f"authority {source.randrange(5)}"),
-                    stage=source.choice(("replication",) * 5 + ("confirmatory",)),
+                    stage=source.choice(fitting_stages(report)[:1] * 4 + fitting_stages(report)),
                     prior_uses=source.choice(([], [], [], ["use-1"])),
                     cells=source.choice((["c1", "c2"], ["c1", "c2", "c3"], ["c1"])))
-        for number in range(source.randrange(5))]
+        for number, report in enumerate(chosen_reports)]
     facts.update(channel_qualified=source.random() < 0.7, sign_reversed=source.random() < 0.2,
                  losing_cells=source.sample(["c1", "c2"], source.choice((0, 0, 2))))
     return facts
@@ -1009,8 +1019,9 @@ class ReplicationTest(DecisionCase):
     def test_all_reasons_of_an_exclusion_are_listed(self) -> None:
         self.assert_row(replication(verified=False, candidate_digest=sha("tree")),
                         "excluded", "candidate_differs", "replication_unverified")
-        self.assert_row(replication(project_id="project-0", prior_uses=["use-1"], stage="joint",
-                                    cells=["c3"]), "excluded", "cells_unsupported",
+        self.assert_row(replication(project_id="project-0", prior_uses=["use-1"],
+                                    stage="confirmatory", cells=["c3"]),
+                        "excluded", "cells_unsupported",
                         "holdout_used", "project_not_independent", "stage_not_replication")
 
     def test_failure_on_a_dependent_or_unmanaged_project_still_counts(self) -> None:
@@ -1042,11 +1053,11 @@ class ReplicationTest(DecisionCase):
     def test_every_report_and_row_condition_equals_the_plain_reading(self) -> None:
         changes = ({}, {"verified": False}, {"candidate_digest": sha("tree")},
                    {"project_id": "project-0"}, {"managed": False}, {"prior_uses": ["use-1"]},
-                   {"stage": "confirmatory"}, {"cells": ["c2"]},
+                   {"cells": ["c2"]},
                    {"stage": None, "prior_uses": None, "cells": None})
         states = set()
         for report in report_table():
-            for change in changes:
+            for change in (*changes, {"stage": fitting_stages(report)[1]}):
                 rows = [replication(report=report, **change), replication("r2")]
                 result = decision.judge_replication(rows, make_subject())
                 self.assertEqual(result, plain_portability(rows, make_subject()))
@@ -1103,7 +1114,7 @@ class ReplicationTest(DecisionCase):
 
 
 ReportArm = tuple[str, frozenset[str]]
-ReportKey = tuple[str, frozenset[str], bool, tuple[ReportArm, ...]]
+ReportKey = tuple[bool, str, frozenset[str], bool, tuple[ReportArm, ...]]
 
 
 def subsets(values: Iterable[str], least: int = 0) -> list[frozenset[str]]:
@@ -1116,7 +1127,8 @@ class ReportFormTest(DecisionCase):
     """A replication report is accepted exactly when a verdict can give it.
 
     The possible reports of each small set come from `decide` itself. Every other combination
-    of the same outcomes, reasons, evidence and failed arms must be refused.
+    of the same outcomes, reasons, evidence and failed arms must be refused, and also a
+    possible one in a row whose own stage never gives it.
     """
     @staticmethod
     def arm_sets(failures: tuple[str, ...], roles: tuple[str, ...],
@@ -1142,9 +1154,9 @@ class ReportFormTest(DecisionCase):
         return facts
 
     @staticmethod
-    def key(result: str, reasons: Iterable[str], complete: bool,
+    def key(stage: str, result: str, reasons: Iterable[str], complete: bool,
             arms: Iterable[ReportArm]) -> ReportKey:
-        return result, frozenset(reasons), complete, tuple(arms)
+        return stage in RELEASE_STAGES, result, frozenset(reasons), complete, tuple(arms)
 
     def possible(self, codes: tuple[str, ...], gate_name: str, states: tuple[str, ...],
                  arm_sets: list[tuple[ReportArm, ...]]) -> set[ReportKey]:
@@ -1164,7 +1176,7 @@ class ReportFormTest(DecisionCase):
                     result = decision.decide(facts)
                 except ValueError:
                     break  # The stage does not allow these roles.
-                found.add(self.key(result["outcome"], result["reasons"],
+                found.add(self.key(stage, result["outcome"], result["reasons"],
                                    facts["evidence"]["complete"],
                                    ((arm["role"], frozenset(arm["reasons"]))
                                     for arm in result["failed_arms"])))
@@ -1177,20 +1189,26 @@ class ReportFormTest(DecisionCase):
         possible = self.possible(codes, gate_name, states, arm_sets)
         names = (*failures, *codes, "stage_not_confirmatory", "evidence_incomplete",
                  *(f"replication_{state}" for state in states))
-        accepted = set()
+        accepted = {stage: set() for stage in ("replication", "joint", None)}
         for result, reasons, complete, arms in itertools.product(
                 ("failure", "inconclusive", *SUPPORTED), subsets(names), (True, False), arm_sets):
             report = finished(result, *sorted(reasons), complete=complete, arms=[
                 {"arm_id": f"x-{number}", "role": role, "reasons": sorted(blamed)}
                 for number, (role, blamed) in enumerate(arms)])
-            try:
-                decision.judge_replication([replication(report=report)], make_subject())
-            except ValueError:
-                continue
-            accepted.add(self.key(result, reasons, complete, arms))
+            for stage, found in accepted.items():
+                plan = {} if stage else {"prior_uses": None, "cells": None}
+                try:
+                    decision.judge_replication(
+                        [replication(report=report, stage=stage, **plan)], make_subject())
+                except ValueError:
+                    continue
+                found.add(self.key(stage, result, reasons, complete, arms))
         self.assertTrue(possible)
-        self.assertEqual(accepted - possible, set(), "a report that no verdict gives")
-        self.assertEqual(possible - accepted, set(), "a report of a verdict is refused")
+        for stage, found in accepted.items():
+            expected = ({key for key in possible if key[0] == (stage in RELEASE_STAGES)} if stage
+                        else {(False, *key[1:]) for key in possible})
+            self.assertEqual(found - expected, set(), f"no verdict gives it in {stage}")
+            self.assertEqual(expected - found, set(), f"a verdict of {stage} is refused")
 
     def test_every_pair_of_failed_arms_is_accepted_as_the_verdict_gives_it(self) -> None:
         self.check_every_form((), "threshold", ("critical_failure", "no_accepted_results"),
@@ -1213,6 +1231,43 @@ class ReportFormTest(DecisionCase):
         self.check_every_form(("savings_not_above_threshold",), "threshold",
                               ("critical_failure",), ("candidate",), 1,
                               ("missing", "incomplete", "failed"))
+
+    def test_reason_of_the_stage_fits_the_stage_of_the_row(self) -> None:
+        source = random.Random(31)
+        seen = set()
+        for _ in range(400):
+            facts = random_facts(source)
+            result = decision.decide(facts)
+            is_named = "stage_not_confirmatory" in result["reasons"]
+            self.assertEqual(is_named, facts["stage"] not in RELEASE_STAGES)
+            seen.add((facts["stage"], result["outcome"]))
+            evidence = facts["evidence"]
+            report = known({"evidence_complete": evidence["complete"]
+                            and not evidence["missing_ids"] and not evidence["extra_ids"],
+                            **{name: result[name]
+                               for name in ("outcome", "reasons", "failed_arms")}})
+            for stage in STAGES:
+                for verified in (True, False):
+                    row = replication(report=report, stage=stage, verified=verified)
+                    if is_named == (stage in RELEASE_STAGES):
+                        self.assert_refused(decision.judge_replication, [row], make_subject())
+                    else:
+                        decision.judge_replication([row], make_subject())
+            decision.judge_replication([replication(
+                report=report, stage=None, prior_uses=None, cells=None)], make_subject())
+        self.assertLessEqual(set(itertools.product(STAGES, ("failure", "inconclusive"))), seen)
+
+    def test_row_without_a_finished_report_can_have_every_stage(self) -> None:
+        for stage, reason in itertools.product(STAGES, OPEN_REASONS):
+            self.assertEqual(decision.judge_replication(
+                [running(reason=reason, stage=stage)], make_subject())["state"], "incomplete")
+
+    def test_report_of_another_stage_cannot_void_a_low_saving(self) -> None:
+        report = finished("failure", "critical_failure", "savings_not_above_threshold",
+                          "stage_not_confirmatory", arms=[failed_arm("R", "critical_failure")])
+        for stage in RELEASE_STAGES:
+            self.assert_refused(decision.decide, make_facts(replications=[
+                replication(report=report, stage=stage), replication("r2")]))
 
     def test_impossible_report_cannot_void_a_low_saving(self) -> None:
         low = "savings_not_above_threshold"
@@ -1433,7 +1488,7 @@ class VerdictTest(DecisionCase):
                             and not facts["evidence"]["extra_ids"], **{
                                 name: result[name]
                                 for name in ("outcome", "reasons", "failed_arms")}})
-            row = replication(report=report)
+            row = replication(report=report, stage=facts["stage"])
             self.assertEqual(decision.judge_replication([row], make_subject()),
                              plain_portability([row], make_subject()))
 
@@ -1543,7 +1598,7 @@ class OneMoreFactTest(DecisionCase):
             report = row["report"]["value"]
             if row["stage"] is not None and report and report["outcome"] in SUPPORTED:
                 for change in ({"verified": False}, {"managed": False}, {"cells": ["c1"]},
-                               {"prior_uses": ["use-1"]}, {"stage": "joint"},
+                               {"prior_uses": ["use-1"]}, {"stage": "confirmatory"},
                                {"report": unknown("unavailable")},
                                {"report": finished("inconclusive", "holdout_used")},
                                {"stage": None, "prior_uses": None, "cells": None}):
@@ -1575,7 +1630,8 @@ class OneMoreFactTest(DecisionCase):
         """Lose the verification, the evidence, the plan or the independence of one failure."""
         for change in ({"verified": False}, {"managed": False}, {"project_id": "project-0"},
                        {"stage": None, "prior_uses": None, "cells": None},
-                       {"stage": "joint", "prior_uses": ["use-1"], "cells": []}):
+                       {"stage": fitting_stages(row["report"])[1], "prior_uses": ["use-1"],
+                        "cells": []}):
             yield {**row, **change}
         if "evidence_incomplete" not in row["report"]["value"]["reasons"]:
             for report in without_evidence(row["report"]):
