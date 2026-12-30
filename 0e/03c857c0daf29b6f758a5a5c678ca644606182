@@ -1,0 +1,19 @@
+scripts/check-recovery-decision.py
+  s_63be9490b4856b::t_fae93d9fdb979c 178-193,208-217,353-377,385-438,570-578,678-682,830-831,913-936
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e03c857c0daf29b6f758a5a5c678ca644606182",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
