@@ -52,6 +52,7 @@ if [ -f ../act.sh ]; then . ../act.sh; fi
 exit 0
 """
 FAKE_HELPER = """import importlib.util, sys
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("real_helper", {real!r})
 real = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(real)
@@ -482,23 +483,64 @@ class ReuseTests(PublishedCase):
                 reason, = (fact["reason"] for fact in facts if fact["value"] is None)
                 self.assertTrue(reason)
 
-    def test_check_that_the_helper_starts_in_spite_of_the_decision_is_counted(self) -> None:
+    def withdraw_the_review(self) -> None:
+        shutil.rmtree(self.task / "verification")
+
+    def run_with_a_late_withdrawal(self) -> Json:
+        """Withdraw the review after the last look, so that the helper starts the check itself."""
+        start = subprocess.Popen
+
+        def late(command: Any, *arguments: Any, **options: Any) -> Any:
+            if "--reuse" in command:
+                self.withdraw_the_review()
+            return start(command, *arguments, **options)
+
+        with mock.patch.object(subprocess, "Popen", late):
+            return self.run_check()
+
+    def test_receipt_or_input_that_changes_after_the_decision_starts_nothing(self) -> None:
         real = recovery_decision.decide
+        for name, change in (
+                ("receipt", self.withdraw_the_review),
+                ("input", lambda: write(self.repo / "ignored/dependency.txt", "dependency 2\n"))):
+            def change_after(asked: Json, change: Callable[[], object] = change) -> Json:
+                answer = real(asked)
+                if answer["decision"] == "reuse":
+                    change()
+                return answer
 
-        def withdraw_the_review(asked: Json) -> Json:
-            answer = real(asked)
-            if answer["decision"] == "reuse":
-                shutil.rmtree(self.task / "verification")
-            return answer
+            with self.subTest(changed=name):
+                self.begin(11)
+                with mock.patch.object(records, "decide", change_after):
+                    result = self.run_check()
 
-        with mock.patch.object(records, "decide", withdraw_the_review):
-            result = self.run_check()
+                self.assert_result(result, "reuse", "receipt_current", "not-started")
+                self.assertEqual((result["blocker"], result["receipt"], result["evidence"]),
+                                 ("receipt-exchanged", None, None))
+                self.assertEqual(result["record"]["state"], "verified-unapplied")
+                self.assertEqual(self.launches(), ["test"])
+                self.assertEqual(self.run_check()["action"], "executed")
+
+    def test_check_that_the_helper_starts_in_spite_of_the_decision_is_counted(self) -> None:
+        result = self.run_with_a_late_withdrawal()
         self.assert_result(result, "reuse", "receipt_current", "executed")
         self.assertEqual((result["record"]["state"], result["reuse_refused"]),
                          ("applied", ["not-referenced"]))
 
         self.assertEqual(self.decided(), ("stop", "launch_limit"))
         self.assertEqual(self.launches(), ["test", "test"])
+
+    def test_start_beyond_the_limit_is_a_blocker_and_never_evidence(self) -> None:
+        self.publish_review(self.run_check(self.check_request(new_risk=True)))
+
+        result = self.run_with_a_late_withdrawal()
+
+        self.assertEqual(self.launches(), ["test"] * 3)
+        self.assert_result(result, "stop", "launch_limit", "executed")
+        self.assertEqual((result["blocker"], result["evidence"]), ("launch_limit", "stale"))
+        self.publish_review(result)
+        self.assert_result(self.run_check(), "stop", "launch_limit", "none")
+        self.assertEqual(self.decided(review=known("reviews/2")), ("rerun", "receipt_refused"))
 
     def test_new_risk_refuses_reuse_and_widens_the_review(self) -> None:
         result = self.run_check(self.check_request(new_risk=True))
@@ -578,6 +620,7 @@ class PrintedCase(JournalCase):
     def calls(self) -> list[str]:
         path = self.root / "calls"
         return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
 
 class CounterTests(PrintedCase):
     """Uses a helper that only counts a start and reports a passed check."""
@@ -832,6 +875,42 @@ class InterruptionTests(JournalCase):
         leftover.write_bytes(b"{")
         self.assert_code("store-damaged", self.operations)
 
+    def test_reader_beside_a_writer_sees_no_damage(self) -> None:
+        self.run_check()
+        listed = os.listdir
+
+        def before_the_intent(path: Any) -> list[str]:
+            return [name for name in listed(path) if name != FIRST and not name.startswith("0000")]
+
+        def with_a_vanished_file(path: Any) -> list[str]:
+            left = [".record-" + "0" * 32 + ".tmp"] if FIRST in listed(path) else []
+            return [*listed(path), *left]
+
+        saved = self.operations()
+        with mock.patch.object(os, "listdir", before_the_intent):
+            self.assertEqual(self.operations(), [])
+        with mock.patch.object(os, "listdir", with_a_vanished_file):
+            self.assertEqual(self.operations(), saved)
+
+    def test_interruption_after_the_settlement_loses_nothing(self) -> None:
+        install, saved = atomic_filesystem.install_publication_file, []
+
+        def interrupted(*arguments: Any) -> None:
+            install(*arguments)
+            saved.append(arguments[2])
+            if len(saved) == 2:
+                raise Stopped
+
+        with mock.patch.object(atomic_filesystem, "install_publication_file", interrupted), \
+                self.assertRaises(Stopped):
+            self.run_check()
+
+        record, = self.operations()
+        self.assertEqual((record["state"], record["revision"]), ("applied", 2))
+        self.assert_result(self.run_check(), "rerun", "receipt_refused", "executed")
+        self.assert_result(self.run_check(), "stop", "launch_limit", "none")
+        self.assertEqual(self.launches(), ["test", "test"])
+
     def test_new_process_reads_the_intent_of_a_worker(self) -> None:
         def crash_after_the_save() -> object:
             self.prepare()
@@ -853,9 +932,7 @@ class InterruptionTests(JournalCase):
 
 
 class AnswerTests(PrintedCase):
-    """What the answer of the helper proves, also if its input functions are not available."""
-
-    engine = "None"
+    """What the answer of the helper proves about an attempt."""
 
     def test_only_a_proven_end_or_a_proven_refusal_settles_the_attempt(self) -> None:
         applied, unapplied = ("applied", "executed"), ("verified-unapplied", "not-started")
@@ -966,6 +1043,42 @@ class AnswerTests(PrintedCase):
         other = self.root / "other/scoped-verification.py"
         self.assert_code("helper-not-pinned", lambda: self.run_check(helper=other))
         self.assertEqual((self.calls(), self.operations()), ([], []))
+
+
+class HelperTests(PrintedCase):
+    """Functions of the helper that do not behave as expected."""
+
+    def test_nothing_starts_without_every_function_of_the_helper(self) -> None:
+        changed = ("lambda: __import__('types').SimpleNamespace("
+                   "**{{**vars(real.load_engine()), {name!r}: {value}}})")
+        engines = {"no engine": "None", "empty engine": "object",
+                   "failing engine": "lambda: 1 / 0"}
+        for name in ("Repository", "check_inputs", "reuse_receipt", "capture_helper"):
+            engines[f"{name} is missing"] = changed.format(name=name, value="None")
+        for name, value in (("check_inputs", "lambda *_: ({}, {}, set())"),
+                            ("reuse_receipt", "lambda *_: (None, None, None)"),
+                            ("reuse_receipt", "lambda *_: ({}, None, [])")):
+            engines[f"{name} as {value}"] = changed.format(name=name, value=value)
+        for name, engine in engines.items():
+            with self.subTest(engine=name):
+                self.engine = engine
+                self.setUp()
+                self.body(encoded(self.answer()))
+                self.assert_code("helper-unavailable", self.run_check)
+                self.assertEqual((self.calls(), self.operations()), ([], []))
+
+    def test_nothing_starts_while_the_helper_would_capture_the_output(self) -> None:
+        self.body(encoded(self.answer()))
+        write(self.root / "home/scripts/capture-output.sh", "exit 1\n")
+        for mode in ("", "on"):
+            with self.subTest(mode=mode), mock.patch.dict(
+                    os.environ, ORCHESTRAIL_OUTPUT_CAPTURE=mode,
+                    ORCHESTRAIL_HOME=str(self.root / "home")):
+                self.assert_code("capture-mode", self.run_check)
+        self.assertEqual((self.calls(), self.operations()), ([], []))
+
+        with mock.patch.dict(os.environ, ORCHESTRAIL_HOME=str(self.root / "home")):
+            self.assertEqual(self.run_check()["action"], "executed")
 
 
 class RuntimeTests(PublishedCase):
@@ -1200,6 +1313,11 @@ class JournalTests(JournalCase):
             path.unlink()
             path.mkdir(0o700)
 
+        def lose_the_intent(path: Path) -> None:
+            path.with_name("answer.json").touch(0o600)
+            path.with_name("answer.json").write_bytes(b"{}")
+            path.unlink()
+
         def lock(path: Path) -> Path:
             return path.parent.parent / "lock"
 
@@ -1226,6 +1344,7 @@ class JournalTests(JournalCase):
             "empty file": ("unreadable", lambda path: path.write_bytes(b"")),
             "deep file": ("unreadable", lambda path: path.write_bytes(b"[" * 100_000)),
             "large file": ("too-large", lambda path: path.write_bytes(b" " * (1024 * 1024 + 1))),
+            "answer without an intent": ("revision-missing", lose_the_intent),
             "missing revision": ("invalid-record",
                                  lambda path: path.rename(path.with_name("00000002.json")))}
 
