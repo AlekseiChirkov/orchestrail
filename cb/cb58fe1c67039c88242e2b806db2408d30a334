@@ -1,0 +1,37 @@
+.ai/adr/0073-task-052-targeted-lookup.md
+  s_63be9490b4856b::t_3865137d93236e 1-136
+.ai/tasks/todo/052-targeted-context-requests/T-01-targeted-query/description.md
+  s_63be9490b4856b::t_d703c6f9857ae7 1-55
+.ai/tasks/todo/052-targeted-context-requests/T-02-boundary-checks/description.md
+  s_63be9490b4856b::t_22fbec8d42560c 1-46
+.ai/tasks/todo/052-targeted-context-requests/T-03-read-pairs/description.md
+  s_63be9490b4856b::t_13cf3a1343ed8e 1-41
+.ai/tasks/todo/052-targeted-context-requests/T-04-context-commands/description.md
+  s_63be9490b4856b::t_035f303f963471 1-62
+.ai/tasks/todo/052-targeted-context-requests/knowledge-deltas.json
+  s_63be9490b4856b::t_ffd44494c8d234 1-83
+.ai/tasks/todo/052-targeted-context-requests/parallel-plan.json
+  s_63be9490b4856b::t_ab3a20b0a6aa58 1-283
+.ai/tasks/todo/052-targeted-context-requests/plan.md
+  s_63be9490b4856b::t_f732c13d166b45 1-61
+.ai/tasks/todo/052-targeted-context-requests/state-archive.md
+  s_63be9490b4856b::t_472879cd6248f1 1-44
+.ai/tasks/todo/052-targeted-context-requests/state.md
+  s_63be9490b4856b::t_53b335dc6618b6 1-307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbcb58fe1c67039c88242e2b806db2408d30a334",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
