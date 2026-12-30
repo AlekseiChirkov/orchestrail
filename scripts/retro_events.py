@@ -387,9 +387,12 @@ class Registry:
     def proof(self, digest: str) -> Json:
         """Return a stored proof that the registry names, or raise OSError without it."""
         try:
-            return self._load_proof(digest)
+            proof = self._load_proof(digest)
         except _Refusal:
             raise OSError(errno.EIO, "a stored proof is missing or damaged") from None
+        if self.project_id not in (None, proof["project_id"]):
+            raise OSError(errno.EPERM, "the registry belongs to another project")
+        return proof
 
     # Registration
 

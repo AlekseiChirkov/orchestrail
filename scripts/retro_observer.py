@@ -294,13 +294,6 @@ class Entry:
     def refuse(self, reason: str) -> None:
         self.reason = reason
 
-    def key(self) -> tuple[str, ...] | None:
-        """Identify the completion that a proof states."""
-        if self.proof is None:
-            return None
-        finish = self.proof["finish"]
-        return self.proof["task_id"], self.proof["mode"], finish["closure_id"], finish["revision"]
-
     def row(self) -> Json:
         """Describe the closure. The reasons explain every field that is null."""
         candidate = self.candidate if isinstance(self.candidate, dict) else {}
@@ -644,23 +637,23 @@ class Pass:
         return _available(answer)
 
     def _register(self) -> None:
-        """Register in the order of creation, so that a reopening precedes its next closure.
+        """Register every proof, and let the registry decide which ones agree.
 
-        A pointer to a finish that is already registered in this pass only adds its source. A
-        refused entry is never joined, so it neither hides another source nor is hidden by it.
+        Only `unchanged` says that the version of a row already holds everything that a found
+        source proves. A policy entry always keeps its own row, which names that version.
         """
         proven = [entry for entry in self.entries if entry.proof is not None]
-        proven.sort(key=lambda entry: _instant(entry.proof["finish"]["created_at"]))
-        accepted: dict[tuple[str, ...], Entry] = {}
+        proven.sort(key=_registration_order)
+        rows: dict[tuple[str, int], Entry] = {}
         for entry in proven:
-            known = accepted.get(entry.key())
-            if known is not None and entry.sources[0]["kind"] != "policy":
+            self._register_entry(entry)
+            if entry.reason is not None:
+                continue
+            known = rows.setdefault((entry.event["event_id"], entry.event["version"]), entry)
+            if (known is not entry and entry.event["status"] == "unchanged"
+                    and entry.sources[0]["kind"] != "policy"):
                 known.sources += entry.sources
                 self.entries.remove(entry)
-                continue
-            self._register_entry(entry)
-            if entry.reason is None:
-                accepted.setdefault(entry.key(), entry)
 
     def _register_entry(self, entry: Entry) -> None:
         try:
@@ -686,6 +679,18 @@ class Pass:
         self.triage = _triage(self.policy, stored, lambda *inputs: self._attempt(
             lambda now: self.registry.sweep(*inputs, now, self.policy["deadline_seconds"])))
         self.coverage["roster"] = self.triage.coverage
+
+
+def _registration_order(entry: Entry) -> tuple[Any, ...]:
+    """Order by creation, so that a reopening precedes its next closure, and then by content.
+
+    With more facts first, an older copy in the same pass adds no version of its own. The content
+    decides between contradicting proofs, so that the kind and the name of a source never do.
+    """
+    finish, facts = entry.proof["finish"], entry.proof["facts"]
+    # No pass is known in which two proofs with equal facts reach the revision.
+    return (_instant(finish["created_at"]), -len(facts), contract.content_id(facts),
+            finish["revision"])
 
 
 def _instant(value: str) -> datetime:
