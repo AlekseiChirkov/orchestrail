@@ -114,6 +114,13 @@ def slots(local: int = 0, escalated: int = 0, limit: int = 1) -> Json:
             "escalated": {"used": escalated, "limit": limit}}
 
 
+def opened(episode: str = EPISODE, earlier: str = "none") -> str:
+    """Return the first line of an episode as the ledger writes it."""
+    sha = "sha256:" + "0" * 64
+    return (f"{episode} | opened | contract {sha} | review #1 {sha} | policy bounded-local@1 file none"
+            f" | branch topic | worktree {sha} | prior {earlier}")
+
+
 def repair_status(action: str, line: str | None = None, *, local: int = 0, escalated: int = 0,
                   detail: str | None = None, following: str | None = None, leaf: str = "T-01") -> Json:
     episode = None if line is None else {
@@ -368,7 +375,10 @@ class SourceTests(unittest.TestCase):
                 body(self)
 
         outcome = unittest.TestResult()
-        Scenario().run(outcome)
+        # Background maintenance of the repository would write while its directory is removed.
+        with mock.patch.dict("os.environ", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="maintenance.auto",
+                             GIT_CONFIG_VALUE_0="false"):
+            Scenario().run(outcome)
         self.assertEqual((outcome.testsRun, outcome.errors, outcome.failures), (1, [], []))
 
     def same(self, live: Json, saved: Json, *paths: Path) -> None:
@@ -506,133 +516,287 @@ class SourceTests(unittest.TestCase):
 # Every state that the ledger command can print, made by its own functions
 
 class LedgerWriter:
-    """Run the status, outcome and terminal functions of the ledger on invented episodes."""
+    """Follow every episode that the commands of the ledger can write, and ask for its status.
 
-    CONFIGURATIONS = (None, {"start": "local", "escalation": ["claude"]},
-                      {"start": "escalated", "escalation": ["claude"]})
+    The commands, the reader of the ledger and the rules between them are the real ones. Invented
+    are only the facts from outside: the repository, the reviews, the policy and the saved files.
+    """
+
+    TASK_DIRECTORY = SCRIPTS  # Any directory will do, because the state file is invented.
+    BRANCH, HEAD, WORKTREE = "topic", "a" * 40, "sha256:" + "b" * 64
+    CONTRACT, POLICY = "sha256:" + "c" * 64, f"team@1.0 sha256:{'d' * 64}"
+    CONFIGURATIONS = (None, *({"start": start, "escalation": escalation} for start in ("local", "escalated")
+                              for escalation in ((), ("claude",))))
     CANCELLATIONS = ("spawn-refused", "provider-limit", "owner-confirmed-undispatched",
                      "permission-denied")
+    CLOSES = (("ineligible", "intent-unresolved"), ("stopped", "tree-changed"),
+              *(("escalation-unavailable", detail) for detail in (
+                  "escalation-unauthorized", "escalation-identical", "model-unresolved",
+                  "effort-not-applied", "resolver-unusable")))
+    RELEASES = (("ready", "none"), ("ready", "T-02"), ("composite-stop", "T-02"))
 
     def __init__(self) -> None:
         self.ledger: Any = load_module(SCRIPTS / "repair-episode.py")
+        self.saved: dict[str, Json] = {}
+        self.facts: Json = {}
 
-    def entry(self, last: str, body: str, **parts: Any) -> Json:
-        return {"opened": ("contract", "1", "review", "label", "branch", "tree", "none"),
-                "attempts": {}, "attempt": 1, "seq": 1, "last": last, "line": f"- {EPISODE}{body}",
-                "classification": {"eligible": True, "reasons": [], "review": {"seq": 1}},
-                "contracts": {"leaf_id": "T-01", "attempt_id": f"{EPISODE}.A1", "episode_id": EPISODE,
-                              "slot": "local", "contract_digest": "contract", "review": {"seq": 1}},
-                **parts}
+    # Facts from outside
 
-    def status(self, entry: Json, config: Json | None = None, *, outside: bool = False,
-               owner: bool = False, pending: str = "dispatched-pending") -> Json | None:
-        """Return what the status command prints, or None where it refuses the state."""
-        arguments = self.ledger.argparse.Namespace(harness="claude", recovery_only=False,
-                                                   leaf="T-01", work=".")
-        with mock.patch.multiple(
-                self.ledger, policy=lambda *_: (config, "label"), outside=lambda *_: outside,
-                owner_cancel=lambda *_: owner, dispatched_status=lambda *_: pending,
-                accepted_candidate=lambda *_: {}, next_number=lambda *_: 2):
-            try:
-                result = self.ledger.status(arguments, Path("."), "", {"atomic-validation": "failed"},
-                                            {EPISODE: entry}, [EPISODE])
-            except self.ledger.Failure:
-                return None
-        return {"ok": True, "subcommand": "status", **result}
+    def reference(self, number: int, verdict: str) -> Json:
+        return {"seq": number, "file_sha256": "sha256:" + digest(number), "verdict": verdict,
+                "contract_digest": self.CONTRACT, "subject_head": self.HEAD}
 
-    def attempts(self) -> Iterator[Json]:
-        """Return the slots that attempts before the last line may have taken or given back."""
-        spent = {"slot": "local"}
-        yield {}
-        yield {"A1": spent}
+    def review(self, *_: Any) -> tuple[Json, Json]:
+        """Return the review that the command has to answer: the opening one or that of the outcome."""
+        record = {"verdict": "NEEDS WORK", "findings": [], "obligations": [], **self.facts.get("record", {})}
+        return record, self.reference(self.facts["review"], "NEEDS WORK")
+
+    def recheck(self, *_: Any) -> tuple[Json, Json | None, Json | None]:
+        """Return the review before a repair and, if there is one, the review after it."""
+        prior = {"findings": [{"id": "T-01/F1", "status": "open"}], "scope": [], "minimum_scope": [],
+                 "obligations": [{"id": "AC-1", "state": "verified"}]}
+        found = self.facts.get("recheck")
+        if found is None:
+            return prior, None, None
+        verdict, contract, result, state = found
+        record = {"seq": 2, "verdict": verdict, "contract": {"contract_digest": contract}, "findings": [],
+                  "outcomes": [{"finding": "T-01/F1", "outcome": result}],
+                  "obligations": [{"id": "AC-1", "state": state}]}
+        return prior, record, self.reference(2, verdict)
+
+    def attach(self, _task: Any, episode: str, entry: Json, _state: str) -> None:
+        for directory, _, saved, _ in entry["files"]:
+            entry["classification" if directory == "classifications" else directory] = self.saved[saved]
+
+    def reserve(self, args: Any, _task: Any, episode: str, entry: Json, *_: Any) -> Json:
+        """Write the line of a reservation whose rules the command has already applied."""
+        name = f"{episode}.A{entry['attempt'] + 1}"
+        model, effort = self.facts["dispatch"]
+        record = {"slot": args.slot, "contract_digest": self.CONTRACT, "leaf_id": "T-01", "attempt_id": name,
+                  "episode_id": episode, "review": entry["classification"]["review"]}
+        return {"record": record, "line": f"- {name} | reserved | slot {args.slot} | model {model}"
+                                          f" | effort {effort} | record {self.digest(record)}"}
+
+    def digest(self, record: Json) -> str:
+        return self.ledger.digest(self.ledger.canonical(record))
+
+    def closing(self, _task: Any, _entry: Json, _current: Json, state: str) -> Json:
+        release, parent = self.facts["release"]
+        return {"result": {"leaf_delta": {}}, "result_hash": "r", "applied_hash": "sha256:" + "0" * 64,
+                "applied": {"schema_version": 1, "result_sha256": "r", "plan_sha256": "p",
+                            "task_state_sha256": self.ledger.digest(state.encode()),
+                            "release": release, "composite_id": parent}}
+
+    def outside(self, _work: Any, _task: Any, _state: Any, _episode: Any, entry: Json, _block: Any) -> bool:
+        """Return whether the owner settled the work elsewhere, which never holds for a started attempt."""
+        return entry["last"] not in ("reserved", "dispatched") and self.facts.get("outside", False)
+
+    def outside_world(self) -> Any:
+        facts = self.facts
+        place = {"head": self.HEAD, "branch": self.BRANCH, "worktree_id": self.WORKTREE}
+        return mock.patch.multiple(
+            self.ledger, read=lambda *_: facts["state"].encode(), verify_saved=self.attach,
+            blocks=lambda _: {"T-01": {"atomic-execution": "complete", "branch": self.BRANCH,
+                                       "atomic-validation": facts.get("validation", "failed"),
+                                       "blocker": facts.get("blocker", "")}},
+            policy=lambda _: (facts["policy"], self.POLICY if facts["policy"] else "none"),
+            git=lambda *_, **__: b"/", location=lambda *_, **__: place, review=self.review,
+            reviewed_candidate=self.recheck, accepted_candidate=lambda *_: place, reserve=self.reserve,
+            paths=lambda *_: (Path("/"), set(), {"allowed"}, set(), None, facts.get("tested", True)),
+            draft=lambda *_: facts["draft"], mode=lambda _: "ordinary",
+            outside=self.outside, owner_cancel=lambda *_: facts.get("owner", False),
+            dispatched_status=lambda *_: facts["pending"],
+            attempt_changes=lambda *_: (facts.get("commits", []), facts.get("foreign", []),
+                                        facts.get("scope", [])),
+            stage_check=lambda *_: {"dirty": facts.get("dirty", []),
+                                    "violations": facts.get("violations", []),
+                                    "frozen_tests": facts.get("frozen", "unchanged")},
+            check_marker=lambda *_: (None, facts.get("marker")), verify_check=lambda *_: None,
+            rejected_effort=lambda *_: False, plan_reviewed=lambda *_: True, file_hash=lambda _: "p",
+            close_results=self.closing, parent_result=lambda *_: facts["release"])
+
+    # Commands
+
+    def run(self, command: str, text: str, harness: str = "claude", facts: Json | None = None,
+            **options: Any) -> Json | None:
+        """Return the answer of one command, or None where the ledger refuses it."""
+        names = ("review", "slot", "attempt", "reason", "worker", "blocker", "worker_ref",
+                 "terminal", "detail", "initial_verdict")
+        arguments = self.ledger.argparse.Namespace(
+            **{**dict.fromkeys(names), "task": str(self.TASK_DIRECTORY), "work": str(SCRIPTS), "leaf": "T-01",
+               "episode": EPISODE, "draft": "draft", "harness": harness, "recovery_only": False,
+               "recheck_unrecorded": False, **options})
+        self.facts.clear()
+        self.facts.update({"state": text, "policy": self.config, "review": 1, **(facts or {})})
+        try:
+            return self.ledger.decide(command, arguments)
+        except self.ledger.Failure:
+            return None
+
+    def reviews(self) -> Iterator[Json]:
+        """Return the facts for a classification: every mix of what makes a repair ineligible."""
+        def finding(number: int, **changes: Any) -> Json:
+            return {"id": f"T-01/F{number}", "status": "open", "severity": "important", "check": None,
+                    "obligations": [], "locations": [{"path": "allowed"}], **changes}
+
+        def row(kind: str = "missing-context", reproduction: str = "new-test") -> Json:
+            return {"class": kind, "reproduction": {"kind": reproduction, "test": None, "check": None}}
+
+        problems = ((finding(2), row("hard-stop")), (finding(3, locations=[{"path": "frozen"}]), row()),
+                    (finding(4), row(reproduction="inspection")))
+        mixes = [[(finding(1), row()), *chosen] for count in range(4)
+                 for chosen in itertools.combinations(problems, count)]
+        cases = [([item for item, _ in mix], [item for _, item in mix]) for mix in [*mixes, []]]
+        cases += [([finding(1)], None), ([], None)]
+        for (found, draft), unlinked, waiting, tested in itertools.product(cases, *([(False, True)] * 3)):
+            findings = list(found)
+            findings += [finding(9, status="owner-decision")] if waiting else []
+            state = "failed" if unlinked else "verified"
+            obligations = [{"id": "AC-1", "state": state, "risks": []}]
+            yield {"record": {"findings": findings, "obligations": obligations},
+                   "draft": draft, "tested": tested}
+
+    def ends(self) -> Iterator[tuple[Json, Json]]:
+        """Return the options and facts for an outcome: every finding about the work of a repair."""
+        done = {"commits": [{"sha": "a", "type": "fix"}]}
+        for facts in ({"foreign": ["a"]}, {"frozen": "changed"}, {"scope": ["file"]},
+                      {"violations": ["contract-changed"]}, {"dirty": ["file"]}):
+            yield {"worker": "reported"}, facts
+        yield {"worker": "provider-stopped"}, {}
+        for blocker in self.ledger.BLOCKERS:
+            yield {"worker": "blocked", "blocker": blocker}, {}
+        for worker in ("reported", "lost"):
+            yield {"worker": worker}, {}
+            yield {"worker": worker}, {"blocker": "verification check x"}
+            yield {"worker": worker}, {**done, "marker": "none \u2014 unavailable"}
+            yield {"worker": worker, "recheck_unrecorded": True}, done
+            for found in itertools.product(("DONE", "NEEDS WORK"), (self.CONTRACT, "other"),
+                                           ("resolved", "remains"), ("verified", "failed")):
+                yield {"worker": worker}, {**done, "marker": "#2", "recheck": found}
+        yield {"worker": "lost"}, {"dirty": ["file"]}
+
+    @staticmethod
+    def until_refused(answers: Iterator[Json | None]) -> Iterator[Json | None]:
+        """Skip the other facts if the ledger refuses the first ones, which suit every open state."""
+        first = next(answers)
+        if first is not None:
+            yield first
+            yield from answers
+
+    def steps(self, text: str, entry: Json) -> Iterator[Json | None]:
+        """Try every command that writes a line after this one. The ledger refuses the wrong ones."""
+        attempt = f"{EPISODE}.A{entry['attempt']}"
+        last = entry.get("outcomes") or {}
+        answered = {"review": (last.get("review") or {"seq": 1})["seq"]}
+        after = {**answered, "recheck": ("NEEDS WORK", self.CONTRACT, "remains", "verified")}
+        yield from self.until_refused(self.run("classify", text, facts={**after, **facts})
+                                      for facts in self.reviews())
+        dispatches = list(itertools.product(("session-default", "anthropic/model-1"),
+                                            ("none", f"T-01.implementer.{entry['attempt'] + 1}")))
+        for slot, harness in itertools.product(SLOT_NAMES, ("claude", "codex")):
+            yield from self.until_refused(
+                self.run("reserve", text, harness, {**answered, "dispatch": dispatch}, slot=slot)
+                for dispatch in dispatches)
+        for worker in (None, "repair"):
+            yield self.run("dispatch", text, attempt=attempt, worker_ref=worker)
         for reason in self.CANCELLATIONS:
-            for slot, before in (("local", {}), ("escalated", {}), ("escalated", {"A1": spent})):
-                once = {"slot": slot, "cancelled": (reason,)}
-                yield {**before, "A2": once}
-                yield {**before, "A2": once, "A3": once}
+            yield self.run("cancel", text, facts={"owner": True}, attempt=attempt, reason=reason)
+        yield from self.until_refused(
+            self.run("outcome", text, harness, facts, attempt=attempt, **options)
+            for (options, facts), harness in itertools.product(self.ends(), ("claude", "codex")))
+        for facts in ({}, {"outside": True}):
+            yield self.run("close", text, facts=facts)
+        for terminal, detail in self.CLOSES:
+            yield self.run("close", text, terminal=terminal, detail=detail)
+        for release in self.RELEASES:
+            yield self.run("finalize", text, facts={"release": release})
 
-    def outcomes(self) -> Iterator[tuple[Json, Json | None]]:
-        """Run the outcome function for each finding about the work of a repair."""
-        clean = {"dirty": [], "frozen_tests": "unchanged", "violations": []}
-        done = {"commits": [{"sha": "a"}], "review": {"seq": 2, "verdict": "DONE"}}
-        cases = [{}, {"worker": "lost"}, {"worker": "lost", "dirty": ["file"]}, {"foreign": ["a"]},
-                 {"frozen_tests": "changed"}, {"scope": ["file"]}, {"violations": ["contract-changed"]},
-                 {"worker": "provider-stopped"}, {"worker": "blocked"}, {"blocker": "verification check x"},
-                 {"commits": [{"sha": "a"}], "marker": "none \u2014 unavailable"}, done,
-                 {**done, "review": {"seq": 2, "verdict": "NEEDS WORK"}}, {**done, "contract": "other"}]
-        for case, config, slot, before in itertools.product(
-                cases, self.CONFIGURATIONS, SLOT_NAMES, ({}, {"A0": {"slot": "local"}})):
-            if slot == "local" and before:
-                continue
-            entry = self.entry("dispatched", "", attempts={**before, "A1": {"slot": slot}},
-                               dispatched=(None,))
-            entry["contracts"]["slot"] = slot
-            worker, review = case.get("worker", "reported"), case.get("review")
-            arguments = self.ledger.argparse.Namespace(
-                worker=worker, blocker="repair-scope" if worker == "blocked" else None, review=None,
-                recheck_unrecorded=False, harness="claude", work=".")
-            reviewed = {"contract": {"contract_digest": case.get("contract", "contract")}}
-            block = {"blocker": case.get("blocker", "")}
-            changes = case.get("commits", []), case.get("foreign", []), case.get("scope", [])
-            with mock.patch.multiple(
-                    self.ledger, policy=lambda *_: (config, "label"), blocks=lambda _: {"T-01": block},
-                    git=lambda *_: b"/", location=lambda *_, **__: {"head": "a"},
-                    attempt_changes=lambda *_: changes, check_marker=lambda *_: (None, case.get("marker")),
-                    stage_check=lambda *_: {name: case.get(name, clean[name]) for name in clean},
-                    reviewed_candidate=lambda *_: ({"scope": [], "minimum_scope": []}, review and reviewed,
-                                                   review),
-                    progress=lambda *_: {"progress": "not-assessed"}):
-                reply = self.ledger.outcome(arguments, Path("."), "", entry)
-            saved = {**entry, "last": "outcome", "line": reply["line"], "outcomes": reply["record"]}
-            yield saved, config
-            if reply["close_line"]:
-                yield self.closed(saved, reply["close_line"]), config
-
-    def closed(self, entry: Json, line: str) -> Json:
-        return {**entry, "last": "closed", "line": line, "closed": tuple(line.split(" | ")[2:])}
-
-    def entries(self) -> Iterator[tuple[Json, Json | None]]:
-        yield from self.outcomes()
-        yield self.entry("opened", " | opened | contract"), None
-        for attempts, config in itertools.product(self.attempts(), self.CONFIGURATIONS):
-            for why in ([], ["hard-stop"], ["test-basis", "hard-stop"]):
-                body = (f" | classified | C1 {RECORD} | review #1 | eligible {'no' if why else 'yes'}"
-                        f" | reasons {','.join(why) or 'none'}")
-                found = self.entry("classified", body, attempts=attempts,
-                                   classification={"eligible": not why, "reasons": why,
-                                                   "review": {"seq": 1}},
-                                   outcomes={"terminal": None, "next_action": "classify", "detail": None,
-                                             "review": {"seq": 1}})
-                yield found, config
-            last = next(reversed(attempts.values()), {})
-            if "cancelled" in last:
-                found = self.entry("cancelled", f".A2 | cancelled | {last['cancelled'][0]}",
-                                   attempts=attempts,
-                                   outcomes={"terminal": None, "next_action": "reserve-escalated",
-                                             "detail": None, "review": {"seq": 1}})
-                yield found, config
-        for slot in SLOT_NAMES:
-            attempts = {"A1": {"slot": slot}}
-            yield self.entry("reserved", f".A1 | reserved | slot {slot} | model session-default"
-                             f" | effort none | {RECORD}", attempts=attempts), None
-            for worker in ("", " | worker repair"):
-                yield self.entry("dispatched", f".A1 | dispatched{worker}", attempts=attempts), None
-            done = self.entry("finalized", f" | finalized | head {'a' * 40} | release ready"
-                              f" | composite none | evidence sha256:{'0' * 64}", attempts=attempts)
-            yield {**done, "closed": ("accepted", "recheck-done"), "finalized": ()}, None
+    def situation(self, entry: Json) -> str:
+        """Return what decides about the next commands, so that equal situations are tried once."""
+        ledger, last, classified = self.ledger, entry.get("outcomes"), entry.get("classification")
+        if "closed" in entry:  # Nothing but the finalization can follow, and it looks at the close only.
+            return canonical([entry["closed"], ledger.slots(entry), "finalized" in entry])
+        return canonical([
+            entry["last"], ledger.slots(entry), ledger.cancellation_stop(entry), ledger.terminal(entry),
+            [entry["attempts"][name]["slot"] for name in entry["attempts"]
+             if entry["attempts"][name].get("cancelled") == ("spawn-refused",)],
+            [last[name] for name in ("terminal", "next_action")] if last else None,
+            [classified["review"]["seq"],
+             any(row["class"] == "missing-context" for row in classified["findings"]),
+             classified["eligible"]] if classified else None])
 
     def states(self) -> Iterator[Json]:
-        for entry, config in self.entries():
-            for options in ({}, {"outside": True}, {"owner": True}, {"pending": "outcome"},
-                            {"pending": "red-checkpoint"}, {"pending": "recheck"}):
-                if options.get("outside") and entry["last"] in ("reserved", "dispatched"):
+        """Return what the status command prints for every episode, in every situation around it."""
+        with self.outside_world():
+            for self.config in self.CONFIGURATIONS:
+                yield from self.episodes()
+
+    def episodes(self) -> Iterator[Json]:
+        heading = "## Repair Episodes\n\n"
+        found = self.run("open", heading)
+        assert found is not None
+        waiting, known_situations, shown = [f"{heading}{found['line']}\n"], set(), set()
+        while waiting:
+            text = waiting.pop()
+            self.facts.update(state=text)
+            entry = self.ledger.ledger(self.TASK_DIRECTORY, text)[EPISODE]
+            situation = self.situation(entry)
+            look = ledger_form(entry["line"]), situation
+            if look not in shown:
+                shown.add(look)
+                yield from self.statuses(text, entry["last"])
+            if situation in known_situations:
+                continue
+            known_situations.add(situation)
+            for answer in self.steps(text, entry):
+                if answer is None:
                     continue
-                state = self.status(entry, config, **options)
-                if state is not None:
-                    yield state
+                if "record" in answer:
+                    self.saved[self.digest(answer["record"])] = answer["record"]
+                waiting.append(f"{text}{answer['line']}\n")
+
+    def statuses(self, text: str, last: str) -> Iterator[Json]:
+        """Ask for the status with every fact that the command looks at after this kind of line."""
+        both = (False, True)
+        around = {"dispatched": [{"pending": pending} for pending in (
+                      "dispatched-pending", "outcome", "red-checkpoint", "recheck")],
+                  "reserved": [{"owner": owner} for owner in both],
+                  "closed": [{"validation": state} for state in ("failed", "complete")]}
+        around["finalized"] = around["closed"]
+        for facts, harness in itertools.product(
+                around.get(last, [{"outside": outside} for outside in both]), ("claude", "codex")):
+            result = self.run("status", text, harness, facts)
+            if result is not None:
+                yield {"ok": True, "subcommand": "status", **result}
+
+
+def ledger_form(line: str) -> str:
+    """Return a line of the ledger without its episode, numbers and digests."""
+    text = HEX.sub("0", re.sub(rf"^- {re.escape(EPISODE)}(?:\.A[0-9]+)? \| ", "", line))
+    return re.sub(r"(#|\bC|implementer\.)[0-9]+", r"\g<1>1", text)
+
+
+@functools.cache
+def written_states() -> tuple[Json, ...]:
+    """Return all states of the ledger once, because following every episode takes seconds."""
+    # Digests and the numbers of attempts differ between episodes that are equal otherwise.
+    texts = {re.sub(r"\.A[0-9]+", ".A1", HEX.sub("0" * 64, canonical({**state, "next_attempt_id": None})))
+             for state in LedgerWriter().states()}
+    return tuple(json.loads(text) for text in sorted(texts))
 
 
 SLOT_NAMES = ("local", "escalated")
+
+
+class States(list[Json]):
+    """Many states that can be searched quickly."""
+
+    @functools.cached_property
+    def texts(self) -> set[str]:
+        return {canonical(state) for state in self}
+
+    def __contains__(self, state: object) -> bool:
+        return canonical(state) in self.texts
 
 
 class LedgerTests(ResumeCase):
@@ -640,21 +804,25 @@ class LedgerTests(ResumeCase):
 
     def setUp(self) -> None:
         super().setUp()
-        # The digest of a saved record differs, but the status does not say what it covers.
-        states = (json.loads(HEX.sub("0" * 64, canonical({**state, "next_attempt_id": None})))
-                  for state in LedgerWriter().states())
-        self.written = {canonical(state): state for state in states}
+        # After a close, the state of the plan decides between nothing and a new episode.
+        self.written = {canonical(state): state for state in written_states()
+                        if state["next_action"] != "none"}
 
-    def doubted(self, states: list[Json]) -> list[Json]:
+    # What the view answered for each state, because the tests ask for many states more than once
+    answers: dict[str, bool] = {}
+
+    def doubted(self, states: list[Json]) -> States:
         """Return the states that the view calls contradictory, asking for many leaves at once."""
-        found: set[str] = set()
-        named = [(f"T-{number:04}", state) for number, state in enumerate(states)]
-        for start in range(0, len(named), 40):
-            entries = [leaf_repair(json.loads(canonical(state).replace("T-01", leaf)), leaf=leaf)
-                       for leaf, state in named[start:start + 40]]
-            found |= {hold["leaf_id"] for hold in self.project(repair=entries)["holds"]
+        texts = [canonical(state) for state in states]
+        new = [text for text in dict.fromkeys(texts) if text not in self.answers]
+        for start in range(0, len(new), 40):
+            batch = {f"T-{number:04}": text for number, text in enumerate(new[start:start + 40])}
+            entries = [leaf_repair(json.loads(text.replace("T-01", leaf)), leaf=leaf)
+                       for leaf, text in batch.items()]
+            leaves = {hold["leaf_id"] for hold in self.project(repair=entries)["holds"]
                       if hold["reason"] == "repair_contradictory"}
-        return [state for leaf, state in named if leaf in found]
+            self.answers.update((text, leaf in leaves) for leaf, text in batch.items())
+        return States(state for state, text in zip(states, texts) if self.answers[text])
 
     def test_every_state_that_the_ledger_prints_is_believed(self) -> None:
         self.assertEqual({state["episode"]["last_line"].split("|")[1].split()[0]
@@ -681,6 +849,131 @@ class LedgerTests(ResumeCase):
         self.assertGreater(len(invented), 1000)
         doubted = self.doubted(invented)
         self.assertEqual([state for state in invented if state not in doubted][:3], [])
+
+    @staticmethod
+    def seen(state: Json) -> tuple[str, str | None, str, tuple[int, int]]:
+        """Return the action, the detail, the form of the last line and the used slots."""
+        episode = state["episode"]
+        used = [episode["slots"][name]["used"] for name in SLOT_NAMES]
+        return state["next_action"], state["detail"], ledger_form(episode["last_line"]), (used[0], used[1])
+
+    @staticmethod
+    def state(action: str, detail: str | None, form: str, used: tuple[int, int]) -> Json:
+        number = ".A1" if form.split()[0] in ("reserved", "dispatched", "cancelled", "outcome") else ""
+        line = re.sub(r"(?<=sha256:)0", "0" * 64, form).replace("head 0", "head " + "0" * 40)
+        return repair_status(action, f"{EPISODE}{number} | {line}", local=used[0], escalated=used[1],
+                             detail=detail)
+
+    def invented_forms(self, printed: set[str]) -> set[str]:
+        """Return the forms of all lines that could be made of the words of the ledger."""
+        ledger: Any = load_module(SCRIPTS / "repair-episode.py")
+        words = {form.split(" | ")[2] for form in printed if form.startswith("closed")}
+        codes = sorted({code for form in printed if " reasons " in form
+                        for code in form.split(" reasons ")[1].split(",")} | {"hard-stop"})
+        forms = {f"closed | {terminal} | {detail}" for terminal in (*ledger.TERMINALS, "unheard-of")
+                 for detail in (*words, "worker-blocked-other", "detail")}
+        forms |= {f"outcome {name} | review {review} | source {source} | progress {progress}"
+                  " | record sha256:0"
+                  for name in ledger.OUTCOMES for review in ("none", "#1")
+                  for source in ("review", "unchanged-tree", "none")
+                  for progress in ("resolved", "progress", "no-progress", "regression", "not-assessed")}
+        # Whether reasons can stand together, and in which order, depends on each pair of them.
+        reasons = [*codes, *map(",".join, itertools.permutations(codes, 2)), "none,none"]
+        forms |= {f"classified | C1 record sha256:0 | review #1 | eligible {eligible} | reasons {why}"
+                  for eligible, whys in (("yes", codes), ("no", reasons)) for why in whys}
+        forms |= {f"finalized | head 0 | release {release} | composite {parent} | evidence sha256:0"
+                  for release in ("ready", "composite-stop", "other") for parent in ("none", "T-02")}
+        forms |= {"dispatched | repair", "dispatched | worker ", "cancelled | hard-stop", "opened | contract",
+                  "opened | contract sha256:0", "reserved | slot third", "finished | detail"}
+        return forms | printed
+
+    def test_believed_states_are_exactly_the_printed_ones(self) -> None:
+        printed = {self.seen(state) for state in written_states()}
+        pairs: dict[str, set[tuple[str, str | None]]] = {}
+        for action, detail, form, _ in printed:
+            pairs.setdefault(form.split()[0], set()).add((action, detail))
+        everywhere = {(action, None) for action, *_ in printed} | {
+            ("close", "detail"), ("close", "worker-blocked-other"), ("none", "detail")}
+        candidates = {(action, detail, form, used)
+                      for form in self.invented_forms({form for _, _, form, _ in printed})
+                      for action, detail in pairs.get(form.split()[0], set()) | everywhere
+                      for used in itertools.product((0, 1), repeat=2)}
+        self.assertEqual(printed - candidates, set())
+        order = sorted(candidates, key=str)
+        states = [self.state(*candidate) for candidate in order]
+        doubted = self.doubted(states)
+        believed = {seen for seen, state in zip(order, states) if state not in doubted}
+        self.assertEqual(sorted(believed - printed, key=str)[:5], [], "believed but never printed")
+        self.assertEqual(sorted(printed - believed, key=str)[:5], [], "printed but not believed")
+
+    def test_shortened_line_that_the_ledger_never_prints_is_a_stop(self) -> None:
+        for status in (repair_status("none", f"{EPISODE} | closed | accepted | detail", local=1),
+                       repair_status("none", f"{EPISODE} | closed | resolved-outside | detail", local=1),
+                       repair_status("classify", f"{EPISODE} | opened | contract")):
+            with self.subTest(status["episode"]["last_line"]):
+                result = self.project(repair=[leaf_repair(status, CLASSIFICATION)])
+                self.assertEqual(reasons(result), ["repair_contradictory", "repair_stopped"])
+                self.assertEqual(self.repair(result)["decision"], "stop")
+
+    def test_names_and_numbers_inside_a_line_have_the_form_of_the_ledger(self) -> None:
+        head = (f"{EPISODE} | finalized | head {'a' * 64} | release ready | composite T-02b-fix-one-2"
+                f" | evidence sha256:{'0' * 64}")
+        full = next(state["episode"]["last_line"].removeprefix("- ") for state in self.written.values()
+                    if "| opened |" in state["episode"]["last_line"] and "file none" in canonical(state))
+        reserved, classified = (state["episode"]["last_line"].removeprefix("- ")
+                                for state in (RESERVED, CLASSIFIED))
+        dispatched = f"{EPISODE}.A1 | dispatched | worker repair"
+        opened = [repair_status("classify", full.replace(old, new)) for old, new in (
+            ("review #1", "review #12"), ("branch topic", "branch feature/x-1"),
+            ("prior none", "prior T-01.E1"), ("prior none", "prior T-01.E1,T-01.E2"),
+            ("file none", f"file team@2 sha256:{'1' * 64}"))]
+        good = [*opened, repair_status("classify", full),
+                *(repair_status("stop", reserved.replace(old, new), local=1, detail="dispatch-unknown")
+                  for old, new in (("session-default", "openai/x.1"), (".A1", ".A12"),
+                                   ("effort none", "effort T-01.implementer.12"))),
+                repair_status("open", head, local=1),
+                repair_status("reserve-local", classified.replace("C1", "C10")),
+                repair_status("recheck", dispatched.replace("repair", "a:B_1.2-3"), local=1)]
+        bad = [*(repair_status("classify", full.replace(old, new)) for old, new in (
+                   ("review #1", "review #0"), ("branch topic", "branch a b"), ("prior none", "prior T-01"),
+                   ("prior none", "prior T-1.E1"), ("prior none", "prior T-01.E0"),
+                   ("prior none", "prior T-01.E1,T-1.E2"), ("prior none", "prior T-01.E1,T-01.E0"),
+                   ("file none", "file team@2"), ("bounded-local@1", "other@1"),
+                   ("worktree sha256:", "worktree "), ("prior none", "prior none | more"),
+                   (EPISODE, f"{EPISODE}.A1"))),
+               *(repair_status("stop", reserved.replace(old, new), local=1, detail="dispatch-unknown")
+                 for old, new in (("session-default", "other/x"), ("effort none", "effort some"),
+                                  ("effort none", "effort T-01.validator.1"), (RECORD, "record none"),
+                                  (f"{EPISODE}.A1", EPISODE))),
+               repair_status("reserve-local", classified.replace("C1", "C0")),
+               repair_status("recheck", dispatched.replace("repair", "a b"), local=1),
+               *(repair_status("open", head.replace("a" * 64, digits), local=1)
+                 for digits in ("a" * 63 + "x", "x" + "a" * 63, "A" * 64, "a" * 63, "a" * 65,
+                                "a" * 39 + "x")),
+               repair_status("recheck", dispatched + "\n", local=1),
+               *(repair_status("recheck", dispatched, local=local, escalated=escalated)
+                 for local, escalated in ((2, 0), (1, 2), (0, 11), (11, 0))),
+               *({**CLASSIFIED, "episode": {**CLASSIFIED["episode"], "slots": slots(limit=limit)}}
+                 for limit in (0, 2))]
+        doubted = self.doubted([*good, *bad])
+        self.assertEqual([self.seen(state) for state in good if state in doubted], [])
+        self.assertEqual([self.seen(state) for state in bad if state not in doubted], [])
+
+    def test_damaged_name_or_number_is_noticed_in_every_line(self) -> None:
+        damages = (("sha256:0", "sha256:x"), ("sha256:", ""), ("head 0", "head x"), ("#1", "#0"),
+                   ("#2", "#0"), ("C1 ", "C0 "), (" none", " nothing"), ("team@", "Team@"),
+                   ("composite T-02", "composite T-2"), ("implementer.1", "implementer.0"),
+                   ("T-01.impl", "T-1.impl"),
+                   (f"{EPISODE}.A1 |", f"{EPISODE} |"), (f"{EPISODE} |", f"{EPISODE}.A1 |"))
+        damaged = []
+        for state in written_states():
+            line = state["episode"]["last_line"]
+            damaged += [{**state, "episode": {**state["episode"],
+                                              "last_line": line[:at.start()] + new + line[at.end():]}}
+                        for old, new in damages for at in re.finditer(re.escape(old), line)]
+        self.assertGreater(len(damaged), 2000)
+        doubted = self.doubted(damaged)
+        self.assertEqual([self.seen(state) for state in damaged if state not in doubted][:3], [])
 
 
 # What the view returns
@@ -1380,6 +1673,90 @@ class DecisionTests(ResumeCase):
                                       requests=[request(latest, attempts=2)])
                 self.assertIn("request_disagrees", reasons(result))
 
+    def check_run(self, number: int, role: str = "validator", state: str = "applied", *, review: str = "1",
+                  kind: str = "check", after: Json | None = None) -> Json:
+        """Return an attempt as the journal saves it: numbered for one check of one review."""
+        operation = digest({"check": "test", "review": f"reviews/{review}"})
+        return record(state, local_fields(
+            kind, role, identity={"assignment_id": f"assignment-{role}", "operation_id": operation,
+                                  "attempt_id": f"{operation}.{number}"},
+            review=known(f"reviews/{review}"), lineage=after and key_of(after),
+            prepared_at=f"{PREPARED[:-1]}.{review}{number}Z"))
+
+    def journal_of(self, *rows: Json, **changes: Any) -> Json:
+        return self.project(journal=supplied(list(rows)), runtime=supplied(measurement()), **changes)
+
+    def test_launches_of_one_check_count_across_roles_and_assignments(self) -> None:
+        first = self.check_run(1)
+        second = self.check_run(2, "reviewer", after=first)
+        result = self.journal_of(first, second)
+        self.assertEqual((reasons(result), actions(result)), ([], []))
+        third = self.check_run(3, "arbiter", "verified-unapplied", after=second)
+        result = self.journal_of(first, second, third)
+        self.assertEqual((reasons(result), self.row(result, third)["reason"], actions(result)),
+                         ([], "launch_limit", [("check", "record_blocker")]))
+        for launches, expected in ((0, ["request_disagrees"]), (1, ["request_disagrees"]), (2, [])):
+            asked = request(third, attempts=1, launches=launches)
+            result = self.journal_of(first, second, third, requests=[asked])
+            self.assertEqual((reasons(result), self.row(result, third)["reason"]),
+                             (expected, "launch_limit"), launches)
+
+    def test_attempt_of_another_role_replaces_or_blocks_the_earlier_one(self) -> None:
+        idle = self.check_run(1, state="verified-unapplied")
+        result = self.journal_of(idle, self.check_run(2, "reviewer", after=idle))
+        self.assertEqual((reasons(result), actions(result), self.row(result, idle)["next_action"]),
+                         ([], [], None))
+        begun = self.check_run(1, state="uncertain")
+        later = self.check_run(2, "reviewer", "verified-unapplied", after=begun)
+        result = self.journal_of(begun, later)
+        self.assertEqual(self.hold(result, "attempts_disagree")["subject"], key_of(later))
+        self.assertNotIn(("check", "run_check"), actions(result))
+
+    def test_lost_launch_of_a_check_is_held_whichever_role_started_the_others(self) -> None:
+        first, third = self.check_run(1), self.check_run(3, "reviewer")
+        for rows in ((first, third), (third,), (first, self.check_run(1, "arbiter"), third)):
+            result = self.journal_of(*rows)
+            self.assertEqual(self.hold(result, "attempt_missing")["subject"], key_of(third))
+
+    def test_each_review_has_its_own_launches_of_a_check(self) -> None:
+        first = self.check_run(1)
+        second = self.check_run(2, "reviewer", after=first)
+        fresh = self.check_run(1, "validator", "verified-unapplied", review="2", after=second)
+        result = self.journal_of(first, second, fresh)
+        self.assertEqual((reasons(result), self.row(result, fresh)["reason"]), ([], "receipt_missing"))
+        result = self.journal_of(first, second, fresh, requests=[request(fresh, launches=0)])
+        self.assertEqual(reasons(result), [])
+        again = self.check_run(2, "reviewer", review="2", after=second)
+        result = self.journal_of(first, second, fresh, again)
+        self.assertEqual((reasons(result), actions(result)), ([], []))
+        result = self.journal_of(first, fresh)
+        self.assertEqual(self.hold(result, "attempt_missing")["subject"], key_of(fresh))
+
+    def test_grant_counts_as_used_only_by_another_operation(self) -> None:
+        def granted(number: int, name: str) -> Json:
+            return record("uncertain", provider_fields(1, {**EFFECT, "number": number},
+                                                       grant=saved_grant(name)))
+
+        disagrees = ["request_disagrees"]
+        for names, expected in ((("grant-1", "grant-2"), []), (("grant-1", "grant-1"), disagrees)):
+            rows = [granted(number, name) for number, name in enumerate(names, 1)]
+            for used, reason in ((["grant-2"], []), ([], disagrees)):
+                asked = {**request(rows[0]), "used_grant_ids": used}
+                found = reasons(self.project(delivery=supplied(delivery(*rows)), requests=[asked]))
+                self.assertEqual([name for name in found if name == "request_disagrees"], expected or reason)
+
+    def test_workers_keep_the_count_of_their_own_role_and_assignment(self) -> None:
+        checks = [self.check_run(1), self.check_run(2, "reviewer")]
+        workers = [self.check_run(number, role, kind="worker") for role in ("implementer", "tester")
+                   for number in (1, 2)]
+        result = self.journal_of(*checks, *workers)
+        self.assertEqual((reasons(result), actions(result)), ([], []))
+        lost = self.check_run(2, "auditor", kind="worker")
+        result = self.journal_of(*checks, *workers, lost)
+        self.assertEqual(self.hold(result, "attempt_missing")["subject"], key_of(lost))
+        result = self.journal_of(self.check_run(1, kind="worker"), checks[1])
+        self.assertEqual(self.hold(result, "attempt_missing")["subject"], key_of(checks[1]))
+
     def test_facts_without_a_saved_operation_are_held(self) -> None:
         unsaved = record("prepared", local_fields())
         result = self.project(requests=[request(unsaved)])
@@ -1596,9 +1973,11 @@ class RepairTests(ResumeCase):
             row = self.repair(self.project(repair=[leaf_repair(status, CLASSIFICATION)]))
             self.assertEqual((row["decision"], row["unresolved_findings"]["value"]),
                              ("stop", [FINDING]), terminal)
-        for terminal in ("accepted", "resolved-outside"):
+        finalized = (f"finalized | head {'a' * 40} | release ready | composite none"
+                     f" | evidence sha256:{'0' * 64}")
+        for line in (finalized, "closed | resolved-outside | leaf-complete"):
             for classification in (CLASSIFICATION, None):
-                status = repair_status("none", f"{EPISODE} | closed | {terminal} | detail", local=1)
+                status = repair_status("none", f"{EPISODE} | {line}", local=1)
                 result = self.project(repair=[leaf_repair(status, classification)])
                 self.assertEqual((self.repair(result)["decision"], reasons(result),
                                   self.repair(result)["unresolved_findings"]), ("none", [], known([])))
@@ -1648,15 +2027,14 @@ class RepairTests(ResumeCase):
             self.assertIn("repair_contradictory", reasons(result))
 
     def test_action_that_does_not_follow_the_last_line_is_a_stop(self) -> None:
-        opened = f"{EPISODE} | opened | contract"
         closed = CLOSED["episode"]["last_line"].removeprefix("- ")
         reserved = RESERVED["episode"]["last_line"].removeprefix("- ")
         cases = [repair_status(action, f"{EPISODE}.A1 | dispatched | worker repair", local=1)
                  for action in ("none", "open", "finalize", "classify", "cancel")]
         cases += [repair_status("none", line, local=1) for line in (
-            opened, UNCHANGED_TREE, reserved, CANCELLED["episode"]["last_line"].removeprefix("- "),
+            opened(), UNCHANGED_TREE, reserved, CANCELLED["episode"]["last_line"].removeprefix("- "),
             CLASSIFIED["episode"]["last_line"].removeprefix("- "), f"{EPISODE} | finished | detail")]
-        cases += [repair_status("outcome", opened), repair_status("classify", closed, local=1),
+        cases += [repair_status("outcome", opened()), repair_status("classify", closed, local=1),
                   repair_status("close", UNCHANGED_TREE, local=1, detail="recheck-done"),
                   repair_status("cancel", reserved), repair_status("recheck", f"{EPISODE}.A1 | dispatched")]
         for status in cases:
@@ -1680,7 +2058,7 @@ class RepairTests(ResumeCase):
                  repair_status("open", f"{EPISODE} | closed | contract-changed | contract-changed"),
                  repair_status("cancel", reserved, escalated=1),
                  repair_status("close", UNCHANGED_TREE, escalated=1, detail="local"),
-                 repair_status("classify", f"{EPISODE} | opened | contract", local=1)]
+                 repair_status("classify", opened(), local=1)]
         cases += [repair_status("reserve-escalated", UNCHANGED_TREE.replace("no-change", outcome), local=1)
                   for outcome in ("accepted", "rejected", "provider-stopped", "scope-exceeded",
                                   "frozen-tests-changed", "foreign-change", "contract-changed",
@@ -1706,7 +2084,7 @@ class RepairTests(ResumeCase):
                                  ([], decision, findings))
 
     def test_findings_of_an_episode_that_is_not_classified_are_unknown(self) -> None:
-        for status in (repair_status("open"), repair_status("classify", f"{EPISODE} | opened | contract")):
+        for status in (repair_status("open"), repair_status("classify", opened())):
             result = self.project(repair=[leaf_repair(status)])
             self.assertEqual((reasons(result), self.repair(result)["unresolved_findings"]),
                              ([], unknown("not_classified")))
@@ -1715,7 +2093,7 @@ class RepairTests(ResumeCase):
         for other in (leaf_repair(None), leaf_repair(REFUSED)):
             row = self.repair(self.project(repair=[leaf_repair(ONE_LEFT, CLASSIFICATION), other]))
             self.assertEqual((row["decision"], row["remaining"]), ("stop", 0))
-        renewed = leaf_repair(repair_status("classify", "T-01.E2 | opened | contract"))
+        renewed = leaf_repair(repair_status("classify", opened("T-01.E2", EPISODE)))
         saved = record("applied", local_fields(repair_budget=known(slots(local=1))))
         for turn in (1, -1):
             result = self.project(repair=[renewed, leaf_repair(None)][::turn], journal=supplied([saved]))
@@ -1728,8 +2106,9 @@ class RepairTests(ResumeCase):
     def test_disputed_later_episode_does_not_excuse_a_lost_slot(self) -> None:
         saved = record("applied", local_fields(repair_budget=known(slots(local=1))))
         earlier = leaf_repair(CANCELLED, CLASSIFICATION)
-        for status in (repair_status("classify", "T-01.E2 | opened | contract"),
-                       repair_status("classify", "T-01.E10 | opened | contract"),
+        nine = ",".join(f"T-01.E{number}" for number in range(1, 10))
+        for status in (repair_status("classify", opened("T-01.E2", EPISODE)),
+                       repair_status("classify", opened("T-01.E10", nine)),
                        repair_status("none", "T-01.E2 | closed | accepted | recheck-done")):
             result = self.project(journal=supplied([saved]), repair=[earlier, leaf_repair(status)])
             self.assertEqual(self.repair(result)["slots"], slots(local=1))
@@ -1820,7 +2199,7 @@ class RepairTests(ResumeCase):
         saved = record("applied", local_fields(repair_budget=known(slots())))
         result = self.project(journal=supplied([saved]), repair=[leaf_repair(ONE_LEFT, CLASSIFICATION)])
         self.assertEqual((reasons(result), self.repair(result)["remaining"]), ([], 1))
-        second = repair_status("classify", "T-01.E2 | opened | contract")
+        second = repair_status("classify", opened("T-01.E2", EPISODE))
         for state, expected in (("applied", []), ("uncertain", ["repair_budget_disagrees",
                                                                 "repair_stopped"])):
             saved = record(state, local_fields(repair_budget=known(slots(local=1))))
