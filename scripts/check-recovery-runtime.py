@@ -11,6 +11,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import signal
 import sys
@@ -739,6 +740,100 @@ class DirectoryTests(RuntimeCase):
             self.assert_change(
                 lambda rules: (rules / "nested/added").symlink_to("../../profile"), "unreadable")
 
+    def outside_links(self) -> dict[str, str]:
+        """Return links that end in the directory but depend on a place outside of it."""
+        rules = self.release / "rules"
+        (rules / "nested/first.md").write_text("three", encoding="utf-8")
+        (self.release / "side").mkdir()
+        for name, target in (("file-hop", rules / "first.md"), ("hop", rules),
+                             ("nested-hop", rules / "nested")):
+            (self.root / name).symlink_to(target)
+        (self.release / "rules-hop").symlink_to(rules)
+        (rules / "alias").symlink_to("nested")
+        return {"link outside": "../../file-hop", "link to a directory": "../../nested-hop",
+                "link in the middle": "../../hop/first.md",
+                "absolute link in the middle": str(self.root / "hop/first.md"),
+                "absolute link outside": str(self.root / "file-hop"),
+                "neighbour with a longer name": "../rules-hop/first.md",
+                "place outside after a link inside": "alias/../../../hop/first.md",
+                "directory outside": "../side/../rules/first.md"}
+
+    def test_link_that_depends_on_a_place_outside_the_directory_allows_no_pin(self) -> None:
+        link = self.release / "rules/link"
+        for case, target in self.outside_links().items():
+            with self.subTest(case):
+                link.symlink_to(target)
+                self.assertTrue(link.exists())
+                try:
+                    self.assert_refused(self.create)
+                finally:
+                    link.unlink()
+
+    def test_link_that_depends_on_a_place_outside_the_directory_is_unreadable(self) -> None:
+        for case, target in self.outside_links().items():
+            with self.subTest(case):
+                self.assert_change(lambda rules: (rules / "link").symlink_to(target), "unreadable")
+        with self.subTest("behind a link inside"):
+            self.assert_change(lambda rules: (
+                (rules / "link").symlink_to("nested/other"),
+                (rules / "nested/other").symlink_to("../../../hop/first.md")), "unreadable")
+
+    def test_link_through_a_file_has_no_target(self) -> None:
+        self.assert_change(
+            lambda rules: (rules / "link").symlink_to("first.md/../nested/second.md"), "unreadable")
+
+    def test_link_that_only_the_directory_decides_is_measured(self) -> None:
+        rules = self.release / "rules"
+        (rules / "alias").symlink_to("nested")
+        for number, target in enumerate(("./first.md", "alias/second.md", "alias", ".", "nested/..",
+                                         "../rules/first.md", str(rules / "first.md"))):
+            with self.subTest(number):
+                (rules / "link").symlink_to(target)
+                self.assert_change(lambda rules: (rules / "first.md").write_bytes(b"ONE"))
+                (rules / "link").unlink()
+
+    def test_other_text_of_a_link_counts_with_the_same_target(self) -> None:
+        (self.release / "rules/link").symlink_to("first.md")
+
+        def respell(rules: Path) -> None:
+            (rules / "link").unlink()
+            (rules / "link").symlink_to("./first.md")
+
+        self.assert_change(respell)
+
+    def test_file_that_moves_into_the_directory_before_it_is_found(self) -> None:
+        rules = self.release / "rules"
+        (rules / "sub").mkdir()
+        (rules / "t").write_text("moved", encoding="utf-8")
+
+        self.assert_change(lambda rules: (rules / "t").rename(rules / "sub/t"))
+
+    def test_directory_digest_covers_its_canonical_listing(self) -> None:
+        (self.release / "rules/link").symlink_to("first.md")
+        listing = ('{"entries":[["first.md","file","' + sha256(b"one") + '"],'
+                   '["link","link","first.md"],["nested","directory",null],'
+                   '["nested/second.md","file","' + sha256(b"two") + '"]],"kind":"directory"}')
+
+        rows = {row["component_id"]: row for row in self.create()["components"]}
+
+        self.assertEqual(rows["rules"]["digest"], known(sha256(listing.encode())))
+
+    def test_chain_of_links_that_the_system_refuses_is_unreadable(self) -> None:
+        chain = self.root / "chain"
+        chain.mkdir()
+        length = sys.getrecursionlimit() + 100
+        for number in range(length):
+            (chain / str(number)).symlink_to(str(number + 1))
+        (chain / str(length)).write_text("helper", encoding="utf-8")
+        pin = self.create()
+        self.repoint("helper", chain / "0")
+
+        self.assert_found(self.measure(pin), ("helper", "unreadable"))
+
+        self.repoint("helper", self.release / "helper")
+        self.repoint("rules", chain)
+        self.assert_found(self.measure(pin), ("rules", "target_moved"), ("rules", "unreadable"))
+
     def test_pipe_in_the_directory_is_unreadable(self) -> None:
         self.assert_change(lambda rules: os.mkfifo(rules / "pipe"), "unreadable")
 
@@ -1059,6 +1154,14 @@ class MeasureArgumentTests(RuntimeCase):
                 self.assert_refused(lambda: runtime.measure(self.pin, probe, self.loaded()))
                 self.assert_refused(lambda: runtime.measure(None, probe, self.loaded()))
 
+    def test_reason_that_canonical_json_cannot_hold_is_refused(self) -> None:
+        broken = unknown("\ud800")
+        index = [row["component_id"] for row in self.pin["components"]].index("helper")
+        self.assert_pin_refused(replaced(self.pin, ("components", index, "version"), broken))
+        self.assert_refused(lambda: runtime.measure(self.pin, self.probe, {"helper": broken}))
+        self.probe.answers["tool"] = broken
+        self.assert_refused(lambda: runtime.measure(self.pin, self.probe, self.loaded()))
+
     def test_malformed_answer_of_the_probe_is_refused(self) -> None:
         wrong: dict[str, Any] = {
             "null": None, "bare text": VERSIONS["tool"], "nothing": known(""), "blank": known("  "),
@@ -1128,6 +1231,110 @@ class DefaultProbeTests(RuntimeCase):
         self.assert_silent(answer)
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(inspect.signature(runtime.probe_version).parameters["limit"].default, 10)
+
+    def test_limit_that_is_no_usable_number_is_refused_before_the_start(self) -> None:
+        started = self.root / "started"
+        path = program(self.root / "program", f"echo x > '{started}'; echo 1.0")
+        unresolved = {**self.component(path), "resolved": unknown("target_missing")}
+        wrong: dict[str, Any] = {
+            **malformed(), "null": None, "text": "1", "list": [1], "negative": -1,
+            "small negative": -0.001, "not a number": float("nan"), "infinite": float("inf"),
+            "long": 1e30, "very long": 10 ** 400, "above a day": 24 * 60 * 60 + 1}
+        for case, limit in wrong.items():
+            for component in (self.component(path), unresolved):
+                with self.subTest(case, resolved=component is not unresolved):
+                    try:
+                        self.assert_refused(lambda: runtime.probe_version(component, limit=limit))
+                    except OverflowError:
+                        self.fail("OverflowError instead of a refusal")
+                    self.assertFalse(started.exists(), "the program was started")
+                started.unlink(missing_ok=True)
+
+    def test_usable_limits_are_accepted(self) -> None:
+        self.assertEqual(self.ask("echo 1.0", limit=24 * 60 * 60), known("1.0"))
+        self.assertEqual(self.ask("echo 1.0", limit=59.5), known("1.0"))
+        self.assert_silent(self.ask("exec sleep 30", limit=0))
+
+    def test_answer_above_the_size_limit_is_unknown(self) -> None:
+        size = 64 * 1024
+        body = "head -c {} /dev/zero | tr '\\0' x"
+        self.assertEqual(self.ask(body.format(size)), known("x" * size))
+        self.assert_silent(self.ask(body.format(size + 1)))
+
+    def test_program_with_too_much_output_is_stopped_and_not_awaited(self) -> None:
+        started = time.monotonic()
+
+        answer = self.ask("head -c 100000 /dev/zero | tr '\\0' x; exec sleep 30", limit=6)
+
+        self.assert_silent(answer)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def leave_child(self, ending: str) -> tuple[str, int]:
+        """Return a program that leaves a child, and a pipe that ends together with this child.
+
+        The child ignores every signal that it can ignore. It is started before the program goes on.
+        """
+        pipe = Path(tempfile.mkdtemp(dir=self.root)) / "child"
+        os.mkfifo(pipe)
+        reader = os.open(pipe, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        return (f"trap '' TERM HUP INT\nexec 9>'{pipe}'\nsleep 30 >/dev/null 2>&1 &\n"
+                f"echo $! >&9\nexec 9>&-\n{ending}"), reader
+
+    def assert_child_ends(self, reader: int) -> None:
+        self.assert_process_ends(reader, int(os.read(reader, 100)))
+
+    def assert_process_ends(self, reader: int, child: int) -> None:
+        ended = bool(select.select([reader], [], [], 5)[0])
+        if not ended:
+            os.kill(child, signal.SIGKILL)
+        self.assertTrue(ended, "a child of the program stayed")
+        self.assertEqual(os.read(reader, 100), b"")
+
+    def test_no_child_of_the_program_stays_after_any_answer(self) -> None:
+        for case, ending, limit, answer in (
+                ("success", "echo 1.0", 10, "1.0"), ("failure", "echo 1.0; exit 3", 10, None),
+                ("no output", "exit 0", 10, None),
+                ("too much output", "head -c 100000 /dev/zero; exec sleep 30", 6, None)):
+            with self.subTest(case):
+                body, reader = self.leave_child(ending)
+                self.assertEqual(self.ask(body, limit=limit)["value"], answer)
+                self.assert_child_ends(reader)
+
+    def test_no_child_of_the_program_stays_after_the_time_limit(self) -> None:
+        for limit in (0.3, 1, 5):
+            body, reader = self.leave_child("exec sleep 30")
+            self.assert_silent(self.ask(body, limit=limit))
+            if child := os.read(reader, 100):
+                self.assert_process_ends(reader, int(child))
+                return
+        self.fail("the program never started its child")
+
+    def test_no_child_of_the_program_stays_after_an_exception(self) -> None:
+        class Interruption(BaseException):
+            pass
+
+        def interrupt(number: int, frame: Any) -> None:
+            """Raise as soon as the probe waits, and look again while the program is started."""
+            inner = []
+            while frame is not None and frame.f_code.co_name != "probe_version":
+                inner.append(frame.f_code.co_name)
+                frame = frame.f_back
+            if frame is not None and inner and "__init__" not in inner:
+                raise Interruption
+            signal.setitimer(signal.ITIMER_REAL, 0.01)
+
+        previous = signal.signal(signal.SIGALRM, interrupt)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+        body, reader = self.leave_child("kill -ALRM $PPID; exec sleep 30")
+
+        started = time.monotonic()
+        with self.assertRaises(Interruption):
+            self.ask(body)
+
+        self.assertLess(time.monotonic() - started, 20, "the program was awaited")
+        self.assert_child_ends(reader)
 
     def test_program_that_cannot_run_is_unknown(self) -> None:
         plain = self.root / "plain"
