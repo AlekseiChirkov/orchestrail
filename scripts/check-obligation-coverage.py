@@ -1043,6 +1043,24 @@ class ReceiptTransferTests(ReadingCase):
 
         self.assertEqual(self.view(result), ("stale", "receipt-z", "source_changed"))
 
+    def test_receipt_from_before_its_transfer_does_not_count(self) -> None:
+        for time in ("2026-01-02T00:00:00.5Z", "2026-01-02T06:00:00Z"):
+            with self.subTest(time):
+                result = self.delivered(transfer(observed_at=time))
+
+                self.assertEqual(self.ids(result, "missing"), ["keep-evidence"])
+                self.assertEqual(self.view(result), (
+                    "missing", "receipt-implementer-keep-evidence", "transfer_mismatch"))
+
+    def test_receipt_counts_from_the_first_observation_of_its_transfer(self) -> None:
+        early = transfer(observed_at="2026-01-01T00:00:00Z")
+        equal = transfer(observed_at="2026-01-02T00:00:00.000Z")
+        replayed = transfer(observed_at="2026-01-02T06:00:00Z")
+        for name, transfers in (("earlier", [early]), ("equal", [equal]),
+                                ("replayed", [equal, replayed]), ("reversed", [replayed, equal])):
+            with self.subTest(name):
+                self.assert_complete(self.delivered(*transfers))
+
     def test_malformed_range_digest_is_rejected(self) -> None:
         for answer in ("abc", "", 0, False, b"0" * 64):
             with self.subTest(repr(answer)):
@@ -1317,6 +1335,18 @@ class PhaseTests(ReadingCase):
 
         self.assert_only_gap(result, gap("obligations_missing", "reviewer", "review"))
 
+    def test_obligation_of_another_phase_or_role_is_not_one_of_the_acting_role(self) -> None:
+        repairs = self.before(reading_input(
+            *map(receipt, (*CHAIN, REVIEWED)), obligations=(*CHAIN, REVIEWED),
+            scopes=[*chain_scopes(), reading_scope("reviewer", "repair")],
+            action=acting("reviewer", "repair")))
+        shares = self.before(reading_input(
+            *map(receipt, (PLANNED, TESTED, SHARED)), obligations=(PLANNED, TESTED, SHARED),
+            scopes=[*chain_scopes(), reading_scope("writer", "implementation")]))
+
+        self.assert_only_gap(repairs, gap("obligations_missing", "reviewer", "repair"))
+        self.assert_only_gap(shares, gap("obligations_missing", "implementer", "implementation"))
+
     def test_acting_role_with_only_a_conflicting_obligation_has_no_second_gap(self) -> None:
         rival = obligation(path=STYLE, heading="## Names")
 
@@ -1415,8 +1445,10 @@ class PinTests(ReadingCase):
         for heading in (None, "## Evidence", "## Limits"):
             with self.subTest(heading):
                 revoked = reference(TESTING, heading)
+                record = reading_input(receipt(TESTED), receipt(IMPLEMENTED),
+                                       obligations=(TESTED, IMPLEMENTED))
 
-                result, state = self.resume(revoked=[revoked])
+                result, state = self.resume(record=record, revoked=[revoked])
 
                 self.assert_blocked(result, "source_revoked", revoked, None, None)
                 self.assertEqual(state["eligible_sources"], [pinned_source(STYLE)])
@@ -1426,16 +1458,61 @@ class PinTests(ReadingCase):
         dependent = obligation("keep-names", path=STYLE, heading="## Names",
                                depends_on=[revoked])
         waived = complete_input(waivers=[waiver()])
-        cases = {"owner": (complete_input(), revoked),
+        cases = {"owner": (reading_input(receipt(TESTED), receipt(IMPLEMENTED),
+                                         obligations=(TESTED, IMPLEMENTED)), revoked),
                  "dependency": (reading_input(
-                     *map(receipt, (PLANNED, TESTED, dependent)),
-                     receipt(IMPLEMENTED), obligations=(PLANNED, TESTED, dependent)), revoked),
+                     *map(receipt, (TESTED, dependent)),
+                     receipt(IMPLEMENTED), obligations=(TESTED, dependent)), revoked),
                  "waiver": (waived, reference(WAIVER))}
         for name, (record, reference_) in cases.items():
             with self.subTest(name):
                 result, _ = self.resume(sources=[], record=record, revoked=[reference_])
 
                 self.assert_blocked(result, "source_revoked", reference_, None, None)
+
+    def test_reference_revoked_in_any_scope_blocks_the_scope_that_uses_it(self) -> None:
+        revoked = reference(STYLE, "## Names")
+        for revoking in (("implementer",), ("planner", "implementer", "reviewer")):
+            with self.subTest(revoking):
+                scopes = chain_scopes()
+                for item in scopes:
+                    if item["role"] in revoking:
+                        item["effective"]["revoked"] = [revoked]
+
+                result = self.before(complete_input(scopes=scopes))
+
+                self.assert_only_gap(result, gap("pin_changed", "tester", "tests"))
+                self.assertEqual(
+                    {item["role"]: item["differences"] for item in result["scopes"]},
+                    {"planner": [], "implementer": [], "reviewer": [], "tester": [
+                        {"reason": "source_revoked", "source": revoked, "pinned": None,
+                         "effective": None}]})
+
+    def test_source_revoked_in_any_scope_is_eligible_in_none(self) -> None:
+        for index, revoking in enumerate(("planner", "tester", "implementer", "reviewer")):
+            with self.subTest(revoking):
+                scopes = chain_scopes()
+                for item in scopes:
+                    item["pin"]["sources"] = list(self.SOURCES)
+                scopes[index]["effective"]["revoked"] = [reference(STYLE)]
+
+                result = self.before(complete_input(scopes=scopes))
+
+                self.assert_only_gap(result, gap("pin_changed", "implementer", "implementation"),
+                                     gap("pin_changed", "planner", "planning"),
+                                     gap("pin_changed", "reviewer", "review"),
+                                     gap("pin_changed", "tester", "tests"))
+                self.assertEqual([item["eligible_sources"] for item in result["scopes"]],
+                                 [[pinned_source(TESTING)]] * 4)
+
+    def test_waiver_with_an_authority_revoked_in_another_scope_blocks(self) -> None:
+        waived = {**waiver("write-tests"), "role": "tester", "phase": "tests"}
+
+        result = self.before(complete_input(
+            waivers=[waived], scopes=chain_scopes(implementer(revoked=[reference(WAIVER)]))))
+
+        self.assertEqual(self.ids(result, "excluded"), ["write-tests"])
+        self.assert_only_gap(result, gap("pin_changed", "tester", "tests"))
 
     def test_revoked_reference_that_the_scope_does_not_use_changes_nothing(self) -> None:
         result, state = self.resume(revoked=[reference(REVIEWING)])
@@ -1531,6 +1608,19 @@ class PurposeTests(ReadingCase):
                 self.assertIs(result["protective_action_allowed"], False)
                 self.assertEqual(result["decision"], "gaps")
                 self.assertIn(gap(reason, "implementer", "implementation"), result["gaps"])
+
+    def test_authority_revoked_in_another_scope_is_not_current(self) -> None:
+        for purpose in ("research", "protective"):
+            with self.subTest(purpose):
+                scopes = chain_scopes()
+                scopes[0]["effective"]["revoked"] = [reference(GRANT)]
+
+                result = self.before(complete_input(scopes=scopes, action=acting(
+                    purpose=purpose, authority=pinned_source(GRANT), remaining_reservation="1")))
+
+                self.assert_only_gap(
+                    result, gap("authority_revoked", "implementer", "implementation"))
+                self.assertIs(result["protective_action_allowed"], False)
 
     def test_other_purposes_never_allow_a_protective_action(self) -> None:
         for purpose in ("ordinary", "research"):
