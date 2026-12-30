@@ -1,0 +1,165 @@
+.ai/adr/0073-task-052-targeted-lookup.md
+  s_63be9490b4856b::t_a41bc5b80db8df 1-138
+.ai/adr/0074-task-054-recoverable-finalization-events.md
+  s_63be9490b4856b::t_a73b94acecb513 1-103
+.ai/adr/index.md
+  s_63be9490b4856b::t_f3dd5583396657 85-86
+.ai/finalization-records/052-targeted-context-requests.json
+  s_63be9490b4856b::t_1273323141d80d 1-9
+.ai/finalization-records/054-finalization-event-recovery.json
+  s_63be9490b4856b::t_6e5714fad6302e 1-9
+.ai/memory/architecture.md
+  s_63be9490b4856b::t_71f267734fb825 24,132,157-164
+.ai/memory/progress.md
+  s_63be9490b4856b::t_23ac628f333a2d 771-778
+.ai/memory/state.md
+  s_63be9490b4856b::t_6668437cc793d4 5,17,19,123-126
+.ai/roadmap.md
+  s_63be9490b4856b::t_9729938573f7a3 12,17,23-24
+.ai/specs/053-verified-resume-and-reuse.md
+  s_63be9490b4856b::t_aa4c1e66071830 19
+.ai/specs/055-independent-retrospective-review.md
+  s_63be9490b4856b::t_c8cb72b8f3babb 19
+.ai/specs/056-role-cost-evaluation.md
+  s_63be9490b4856b::t_997799ae9328d3 19
+.ai/specs/057-improvement-decision-registry.md
+  s_63be9490b4856b::t_e1cab4221135b0 19
+.ai/specs/058-workflow-economics-pilot.md
+  s_63be9490b4856b::t_ae4867c2c40ea9 19
+.ai/specs/README.md
+  s_63be9490b4856b::t_b9f01da5d9174e 15,27-28,46,61
+.ai/specs/completed/050-delivery-cost-report.md
+  s_63be9490b4856b::t_37c30142c8f89d 24
+.ai/specs/completed/051-role-obligation-coverage.md
+  s_63be9490b4856b::t_c49706c29f81c6 24
+.ai/specs/completed/052-targeted-context-requests.md
+  s_63be9490b4856b::t_8f589c818c2f26 1-5,24,72,78,152-155
+.ai/specs/completed/054-finalization-event-recovery.md
+  s_63be9490b4856b::t_3a24e3da70681b 1-5,24,74,80,156,166-169
+.ai/tasks/completed/052-targeted-context-requests/T-01-targeted-query/description.md
+  s_63be9490b4856b::t_40dea105e31b70 1-55
+.ai/tasks/completed/052-targeted-context-requests/T-02-boundary-checks/description.md
+  s_63be9490b4856b::t_cdfabfee07ac2d 1-46
+.ai/tasks/completed/052-targeted-context-requests/T-03-read-pairs/description.md
+  s_63be9490b4856b::t_75eedfb1f25814 1-41
+.ai/tasks/completed/052-targeted-context-requests/T-04-context-commands/description.md
+  s_63be9490b4856b::t_c5a82e028c77ef 1-66
+.ai/tasks/completed/052-targeted-context-requests/T-05-fix-boundary-sources/description.md
+  s_63be9490b4856b::t_5afe663625e3d0 1-39
+.ai/tasks/completed/052-targeted-context-requests/knowledge-deltas.json
+  s_63be9490b4856b::t_c18a2d2acf3977 1-92
+.ai/tasks/completed/052-targeted-context-requests/parallel-plan.json
+  s_63be9490b4856b::t_dd34e703aa3346 1-283
+.ai/tasks/completed/052-targeted-context-requests/plan.md
+  s_63be9490b4856b::t_3af6c5065070e0 1-62
+.ai/tasks/completed/052-targeted-context-requests/state-archive.md
+  s_63be9490b4856b::t_d7f61e242d52f4 1-44
+.ai/tasks/completed/052-targeted-context-requests/state.md
+  s_63be9490b4856b::t_aa84f3401a943b 1-675
+.ai/tasks/completed/054-finalization-event-recovery/T-01-closure-verification/description.md
+  s_63be9490b4856b::t_a6e0a7d575556f 1-56
+.ai/tasks/completed/054-finalization-event-recovery/T-02-event-registry/description.md
+  s_63be9490b4856b::t_3ce4515dd1b6ef 1-54
+.ai/tasks/completed/054-finalization-event-recovery/T-03-assignment-sweep/description.md
+  s_63be9490b4856b::t_72aa0e6f20730c 1-51
+.ai/tasks/completed/054-finalization-event-recovery/T-04-observer-reconciliation/description.md
+  s_63be9490b4856b::t_ca3129ee9701e3 1-74
+.ai/tasks/completed/054-finalization-event-recovery/T-05-optional-hints-and-guide/description.md
+  s_63be9490b4856b::t_d42a45bffe9261 1-54
+.ai/tasks/completed/054-finalization-event-recovery/T-06-fix-reopened-finish-evidence/description.md
+  s_63be9490b4856b::t_326e46fa38c0ed 1-42
+.ai/tasks/completed/054-finalization-event-recovery/T-07-fix-reviewed-audit-record/description.md
+  s_63be9490b4856b::t_639a2a018581b9 1-34
+.ai/tasks/completed/054-finalization-event-recovery/knowledge-deltas.json
+  s_63be9490b4856b::t_29d3a36338aa11 1-104
+.ai/tasks/completed/054-finalization-event-recovery/parallel-plan.json
+  s_63be9490b4856b::t_bab511e2a142f0 1-344
+.ai/tasks/completed/054-finalization-event-recovery/plan.md
+  s_63be9490b4856b::t_e4eb23a854468a 1-70
+.ai/tasks/completed/054-finalization-event-recovery/state-archive.md
+  s_63be9490b4856b::t_be0443caf95817 1-43
+.ai/tasks/completed/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_935ac6b187916a 1-871
+docs/CONTEXT-REQUESTS.md
+  s_63be9490b4856b::t_1ca69e3189ddf8 1-301
+docs/FINALIZATION-EVENTS.md
+  s_63be9490b4856b::t_ff2bd8fa3cf200 1-309
+docs/README.md
+  s_63be9490b4856b::t_66ba57333ad1c9 24-25
+docs/USAGE.md
+  s_63be9490b4856b::t_03e68a8ae91e96 674-676,932-934
+docs/audits/2026-11-25-rule-migration-map.md
+  s_63be9490b4856b::t_1d4e07347c6867 388-397
+scripts/README.md
+  s_63be9490b4856b::t_2676aec20641ba 44,48-63
+scripts/check-context-boundary.py
+  s_63be9490b4856b::t_df0508bc9c3954 1-2615
+scripts/check-context-query.py
+  s_63be9490b4856b::t_61532a74cda6fb 1-2050
+scripts/check-context-reads.py
+  s_63be9490b4856b::t_cea719a6c96ddf 1-1293
+scripts/check-delivery-closure.py
+  s_63be9490b4856b::t_ab44711940c62e 33-34
+scripts/check-lint-instructions.py
+  s_63be9490b4856b::t_563557d192c8f0 3006-3007,3013-3015
+scripts/check-retro-closure.py
+  s_63be9490b4856b::t_a2206d9a085b32 1-3562
+scripts/check-retro-events.py
+  s_63be9490b4856b::t_6525bad0ce533b 1-1457
+scripts/check-retro-observer.py
+  s_63be9490b4856b::t_4a058acf910285 1-3760
+scripts/check-retro-sweep.py
+  s_63be9490b4856b::t_c8e23761345c3b 1-807
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_9b80a0192e1374 221-227,879-880,882-883
+scripts/context-pack.py
+  s_63be9490b4856b::t_53afe8c32e308d 4-7,13-14,17-18,27-28,96-100,120-121,123-124,1429-1580,1588-1589,1594-1600,1612-1615
+scripts/context-pack.sh
+  s_63be9490b4856b::t_9b710543085004 3
+scripts/context_boundary.py
+  s_63be9490b4856b::t_d9e7f90c102562 1-537
+scripts/context_query.py
+  s_63be9490b4856b::t_6ceab8de68f411 1-569
+scripts/context_reads.py
+  s_63be9490b4856b::t_62a28634d15381 1-379
+scripts/delivery_closure.py
+  s_63be9490b4856b::t_c3ed7225e8f97c 5,7,9-10,535-887
+scripts/measure-context.py
+  s_63be9490b4856b::t_1645973bcd6ac9 7,19,2266-2267,2270,2283-2286,2357-2521,2560-2564,2595-2596
+scripts/retro_closure.py
+  s_63be9490b4856b::t_c1bb262ec9acee 1-1153
+scripts/retro_events.py
+  s_63be9490b4856b::t_98afd543fe754d 1-813
+scripts/retro_hint.py
+  s_63be9490b4856b::t_beb4b14967eb72 1-267
+scripts/retro_observer.py
+  s_63be9490b4856b::t_e30e6fdfef4cfc 1-1171
+scripts/test-set.json
+  s_63be9490b4856b::t_f8bd978e5c44ba 1624-1798
+tests/fixtures/validator-runtime/source_guard.py
+  s_63be9490b4856b::t_f62c59991ee044 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_63be9490b4856b::t_b24cabe69a70f2 5655,5691,5727,5773,5809,5845,5921
+workflows/context-pack.md
+  s_63be9490b4856b::t_93be206a4ba285 63-71
+workflows/deliver-spec.md
+  s_63be9490b4856b::t_b2fbe10b146932 167-175
+workflows/finalization.md
+  s_63be9490b4856b::t_9646b15f6af80b 271-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a6f3713234d08fc3fd38634eb0cc4254e5f6187",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
