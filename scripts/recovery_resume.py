@@ -11,18 +11,24 @@ What the result cannot show, so that the caller has to know it:
   specification. Documents of another task are not detected there.
 - A delivery that is passed as missing stops provider work only. If there was one, its refused
   records and the used repair slots that only it had saved are lost with it.
-- A leaf whose repair documents are left out is noticed only if a checkpoint names the leaf.
+- Coverage that is passed as not supplied is no hold, and its open obligations are not shown.
+- A row that was cut out of a document is noticed only if another row names it: a leaf by its
+  checkpoint, an attempt by its successor or by a higher number at the end of an attempt ID.
 - Without a request the counters, the purpose and the reservation of an operation are unknown.
   A shown next action may then be one that these facts would stop. It never permits anything.
+  This concerns also an operation that was verified as unapplied. A row that was judged with a
+  request names `requests` among its sources, and any other row does not.
 - A saved slot count names no leaf. It is compared with the highest count of all leaves, and
   not at all for a settled operation once any leaf has a later repair episode. A leaf whose
   status is unusable, disputed or contradictory explains no used slot.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from datetime import datetime
 import hashlib
 import importlib
+import itertools
 import json
 import math
 import re
@@ -34,10 +40,12 @@ Json = dict[str, Any]
 
 SCHEMA_VERSION = 1
 MAXIMUM_DEPTH = 100
+MAXIMUM_VALUES = 1_000_000
 NOT_SUPPLIED = "not_supplied"
 SOURCES = ("checkpoint", "delivery", "journal", "coverage", "runtime")
 OPTIONAL = ("coverage", "runtime")
 COVERAGE_FAILURES = ("coverage_invalid", "coverage_unavailable")
+STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
 COVERAGE_SETS = ("missing", "stale", "conflicting", "pending")
 SLOTS = ("local", "escalated")
 OPEN_STATES = decisions.OPEN_STATES
@@ -59,15 +67,37 @@ CHECKPOINT_ACTIONS = {
     "receipt-contradicted": ("stop",)}
 UNREPORTED_STATES = ("dispatched", "manual-route", "invalid")
 OFFERS = {"classify": SLOTS, "reserve-local": ("local",), "reserve-escalated": ("escalated",)}
-# The actions that the repair ledger gives after each kind of last line
-LEDGER_ACTIONS = {
-    "opened": ("classify", "close"), "classified": ("reserve-local", "reserve-escalated", "close"),
-    "reserved": ("cancel", "stop"),
-    "dispatched": ("outcome", "red-checkpoint", "recheck", "dispatched-pending"),
-    "cancelled": ("reserve-local", "reserve-escalated", "close"),
-    "outcome": ("classify", "reserve-local", "reserve-escalated", "close"),
-    "closed": ("none", "open", "finalize"), "finalized": ("none", "open")}
-SPENDING_LINES = ("reserved", "dispatched", "outcome")
+LEDGER_ACTIONS = (*OFFERS, "none", "open", "close", "stop", "cancel", "finalize", "outcome",
+                  "red-checkpoint", "recheck", "dispatched-pending")
+# Everything that the repair ledger can print, as action, detail and last line of the episode
+LEDGER_STATES = re.compile("|".join((
+    r"classify  \| opened \| .*",
+    r"close resolved-outside \| (?:opened|classified|cancelled|outcome) .*",
+    r"reserve-(?:local|escalated)  \| classified \| .* \| eligible yes \| .*",
+    r"close ([a-z-]+) \| classified \| .* \| eligible no \| reasons \1(?:,.*)?",
+    r"close (?:provider-stopped|permission-denied|dispatch-refused) \| classified \| .*",
+    r"(?:cancel |stop dispatch-unknown) \| reserved \| .*",
+    r"(?:outcome|red-checkpoint|recheck|dispatched-pending)  \| dispatched(?: \| .*)?",
+    r"reserve-(?:local|escalated)  \| cancelled \| (?:spawn-refused|owner-confirmed-undispatched)",
+    r"close dispatch-refused \| cancelled \| spawn-refused",
+    r"close provider-stopped \| cancelled \| provider-limit",
+    r"close permission-denied \| cancelled \| permission-denied",
+    r"classify  \| outcome rejected \| .*",
+    r"close (?:local|escalated) \| outcome rejected \| .*",
+    r"(?:reserve-escalated |close (?:local|escalated)) \| outcome (?:no-change|worker-lost)"
+    r" \| [^|]+ \| source unchanged-tree \| .*",
+    r"close worker-lost-dirty \| outcome worker-lost \| [^|]+ \| source none \| .*",
+    r"close worker-blocked-[a-z-]+ \| outcome worker-blocked \| .*",
+    r"close recheck-done \| outcome accepted \| .*",
+    r"close (provider-stopped|scope-exceeded|frozen-tests-changed|foreign-change|contract-changed"
+    r"|recheck-blocked|recheck-unrecorded) \| outcome \2 \| .*",
+    r"finalize  \| closed \| accepted \| recheck-done",
+    r"(?:none|open)  \| closed \| (?!accepted \| recheck-done).*",
+    r"(?:none|open)  \| finalized \| .*")))
+# What the last line or the detail says about the used slots
+SPENT = re.compile(r"reserved|dispatched|outcome|finalized"
+                   r"|closed \| (?:accepted|exhausted|violation|contract-changed)")
+NAMED_SLOT = re.compile(r"(?:reserved \| slot|closed \| exhausted \|) (local|escalated)\b")
 RESOLVED_TERMINALS = ("accepted", "resolved-outside")
 RESOLVED_DETAILS = ("recheck-done", "resolved-outside")
 
@@ -77,7 +107,7 @@ _STATUS_FIELDS = {"ok", "subcommand", "schema_version", "kind", "leaf_id", "epis
                   "next_action", "next_attempt_id"}
 _EVENT_FIELDS = {"attempt_id", "event_id", "expected", "state", "next_action", "details"}
 _ATTEMPT = re.compile(r"(T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?)"
-                      r"\.(implementer|validator)\.[1-9][0-9]*")
+                      r"\.(implementer|validator)\.([1-9][0-9]*)")
 
 
 class _Refused(Exception):
@@ -94,17 +124,18 @@ def _accept(holds: bool, reason: str = "refused") -> None:
         raise _Refused(reason)
 
 
-def _plain(value: Any, depth: int = 0) -> None:
-    """Accept only what JSON can hold without a change."""
+def _plain(value: Any, count: Iterator[int], depth: int = 0) -> None:
+    """Accept only what JSON can hold without a change. A shared part counts at each place."""
     _require(depth <= MAXIMUM_DEPTH, "the documents are nested too deeply")
+    _require(next(count) < MAXIMUM_VALUES, "the documents have too many values")
     if type(value) is dict:
         _require(all(type(name) is str for name in value), "a field name is no text")
         for name, item in value.items():
-            _plain(name, depth + 1)
-            _plain(item, depth + 1)
+            _plain(name, count, depth + 1)
+            _plain(item, count, depth + 1)
     elif type(value) is list:
         for item in value:
-            _plain(item, depth + 1)
+            _plain(item, count, depth + 1)
     elif type(value) is float:
         _require(math.isfinite(value), "a number is not finite")
     else:
@@ -121,7 +152,7 @@ def _digest(value: Any) -> str:
 
 def _copy(value: Any) -> Any:
     """Return an equal value that shares no part, or raise ValueError."""
-    _plain(value)
+    _plain(value, itertools.count())
     try:
         text = _canonical(value)
         text.encode()
@@ -263,8 +294,6 @@ def _checkpoints(document: Json | None, holds: list[Json], actions: list[Json]) 
     if document["journal"] == "absent":
         holds.append(_hold("checkpoint_absent", "checkpoint"))
     rows = []
-    receipted = {(*event["attempt_id"].split(".")[:2], event["expected"])
-                 for event in document["events"] if event["state"] == "receipted"}
     for event in sorted(document["events"], key=lambda row: (row["attempt_id"], row["expected"])):
         match = _ATTEMPT.fullmatch(event["attempt_id"])
         assert match is not None
@@ -272,9 +301,9 @@ def _checkpoints(document: Json | None, holds: list[Json], actions: list[Json]) 
                  "leaf_id": match[1]}
         subject = event["event_id"] or event["attempt_id"]
         action = event["next_action"]
-        proven = event["event_id"] is not None or (match[1], match[2], event["expected"]) not in receipted
-        if event["state"] == "dispatched" or event["state"] == "manual-route" and not proven:
-            # The outcome of the worker is unknown, also if only an earlier attempt has its proof.
+        if event["state"] == "dispatched" or (
+                event["state"] == "manual-route" and event["event_id"] is None and match[3] != "1"):
+            # The outcome is unknown. The leaf may look complete by the work of an earlier worker.
             action = "read_back"
         if action == "stop":
             holds.append(_hold("checkpoint_" + event["state"].replace("-", "_"), "checkpoint",
@@ -294,8 +323,7 @@ def _check_status(status: Any, leaf: str) -> None:
     _is_version(status, "repair_status")
     _accept(_has_fields(status, _STATUS_FIELDS) and status["subcommand"] == "status")
     _accept(status["leaf_id"] == leaf, "mismatch")
-    _accept(any(status["next_action"] in list(actions)
-                for actions in LEDGER_ACTIONS.values()))
+    _accept(status["next_action"] in list(LEDGER_ACTIONS))
     _accept(status["detail"] is None or _is_text(status["detail"]))
     episode = status["episode"]
     if episode is None:
@@ -312,15 +340,16 @@ def _check_status(status: Any, leaf: str) -> None:
                 and all(type(count) is int and count >= 0 for count in slot.values()))
 
 
-def _line_kind(episode: Json) -> str:
-    return re.split(r"[ |]+", episode["last_line"], maxsplit=3)[2]
+def _entry(episode: Json) -> str:
+    """Return the last line without the name of its episode or attempt."""
+    return episode["last_line"].split(" | ", 1)[1]
 
 
 def _terminal(episode: Json | None) -> str | None:
     """Return how an episode was closed. The ledger offers a new one after every close."""
     if episode is None:
         return None
-    if _line_kind(episode) == "finalized":
+    if _entry(episode).startswith("finalized"):
         return "accepted"
     match = re.match(rf"- {re.escape(episode['episode_id'])} \| closed \| ([^|]+) \| ",
                      episode["last_line"])
@@ -341,17 +370,27 @@ def _is_offered(status: Json) -> bool:
     return any(slots[name]["used"] < slots[name]["limit"] for name in offered)
 
 
+def _miscounts(slots: Json, detail: str | None, entry: str) -> bool:
+    """Return whether the used slots cannot be those of the last line."""
+    used = {name: slot["used"] for name, slot in slots.items()}
+    named = NAMED_SLOT.match(entry)
+    slot = named[1] if named else detail
+    return (any(count > slots[name]["limit"] for name, count in used.items())
+            or SPENT.match(entry) is not None and not any(used.values())
+            or entry.startswith("opened") and any(used.values())
+            # The local slot is never used after the escalated one.
+            or slot == "local" and (not used["local"] or used["escalated"] > 0)
+            or slot == "escalated" and not used["escalated"])
+
+
 def _contradicts(status: Json) -> bool:
-    if status["episode"] is None:
+    episode, action = status["episode"], status["next_action"]
+    if episode is None:
         return False
-    slots, kind = status["episode"]["slots"], _line_kind(status["episode"])
-    return (status["next_action"] not in LEDGER_ACTIONS.get(kind, ())
-            or kind in SPENDING_LINES and not any(slot["used"] for slot in slots.values())
-            or status["detail"] == "recheck-done"
-            and " | outcome accepted | " not in status["episode"]["last_line"]
-            or any(slot["used"] > slot["limit"] for slot in slots.values())
-            or status["next_action"] in OFFERS and not _is_offered(status)
-            or status["next_action"] == "reserve-local" and slots["escalated"]["used"] > 0)
+    slots, entry = episode["slots"], _entry(episode)
+    return (LEDGER_STATES.fullmatch(f"{action} {status['detail'] or ''} | {entry}") is None
+            or _miscounts(slots, status["detail"], entry)
+            or action in OFFERS and (not _is_offered(status) or slots["escalated"]["used"] > 0))
 
 
 def _check_classification(record: Any, episode: Json | None) -> None:
@@ -382,7 +421,7 @@ def _findings(entry: Json, status: Json, holds: list[Json]) -> Json:
     episode, envelope = status["episode"], entry["classification"]
     if envelope["document"] is None:
         if (episode is None or _terminal(episode) in RESOLVED_TERMINALS
-                or _line_kind(episode) == "opened"):
+                or _entry(episode).startswith("opened")):
             return _without_classification(status)
         problem = "missing"
     else:
@@ -520,7 +559,7 @@ def _check_delivery(document: Any) -> None:
     _accept({"identity", "stage", "intent", "pending_provider_effects"} <= document.keys())
     _accept(type(document["identity"]) is dict and _is_text(document["stage"]))
     _accept(document["intent"] is None or type(document["intent"]) is dict)
-    for name in ("pending_provider_effects", "recovery_operations"):
+    for name in ("pending_provider_effects", "recovery_operations", "provider_retry_deadlines"):
         _accept(type(document.get(name, {})) is dict)
 
 
@@ -590,6 +629,12 @@ def _operations(documents: Json, delivery: Json | None, journal: list[Any] | Non
     return result, sources
 
 
+def _number(record: Json) -> int:
+    """Return the number at the end of an attempt ID, which counts the attempts of a request."""
+    match = re.search(r"(?:^|\.)([0-9]{1,9})$", record["identity"]["attempt_id"], re.ASCII)
+    return int(match[1]) if match else 0
+
+
 def _instant(value: str) -> tuple[str, str]:
     whole, _, fraction = value.removesuffix("Z").partition(".")
     return whole, fraction.rstrip("0")
@@ -605,15 +650,33 @@ class _Judge:
     """Ask the decision function about each saved operation."""
 
     def __init__(self, documents: Json, records: dict[str, Json], runtime: Json | None,
-                 holds: list[Json]) -> None:
+                 deadlines: Json, holds: list[Json]) -> None:
         self.documents, self.records, self.runtime = documents, records, runtime
+        self.deadlines = deadlines
         self.holds = holds
         self.attempts: dict[str, list[str]] = {}
         order = sorted(records, key=lambda key: (_instant(records[key]["prepared_at"]),
                                                  _instant(records[key]["updated_at"]), key))
         for key in order:
             self.attempts.setdefault(_request_of(records[key]), []).append(key)
+        self._miss_attempts()
         self.requests = self._supplied()
+
+    def _lost(self, key: str) -> int:
+        """Count the attempts of a request that a higher number shows and that are not saved."""
+        group = self.attempts[_request_of(self.records[key])]
+        return max(0, max(_number(self.records[name]) for name in group) - len(group))
+
+    def _miss_attempts(self) -> None:
+        """Hold everything while an attempt is lost, because its outcome is unknown."""
+        for key, record in self.records.items():
+            lineage = record["lineage"]
+            if lineage is not None and lineage not in self.records:
+                self.holds.append(_hold("attempt_missing", "operations", subject=key))
+        for group in self.attempts.values():
+            if self._lost(group[0]):
+                latest = max(group, key=lambda name: (_number(self.records[name]), name))
+                self.holds.append(_hold("attempt_missing", "operations", subject=latest))
 
     def _refuse(self, reason: str, subject: str) -> None:
         self.holds.append(_hold(reason, "requests", subject=subject))
@@ -649,10 +712,10 @@ class _Judge:
                        if name != key and record["grant"] is not None})
 
     def _count(self, key: str) -> int:
-        return len(self.attempts[_request_of(self.records[key])])
+        return len(self.attempts[_request_of(self.records[key])]) + self._lost(key)
 
     def _launches(self, key: str) -> int:
-        """Count the attempts of a check that may have started."""
+        """Count the saved attempts of a check that may have started. A lost one is a hold."""
         return sum(self.records[name]["state"] != "verified-unapplied"
                    for name in self.attempts[_request_of(self.records[key])])
 
@@ -682,6 +745,16 @@ class _Judge:
                 "purpose": "ordinary", "remaining_reservation": absent, "new_risk": False,
                 "now": record["updated_at"]}
 
+    def _is_delayed(self, record: Json, now: str) -> bool:
+        """Compare the saved delay of the provider with the time of the request."""
+        payload = record["operation"]["payload_digest"]
+        if record["operation"]["type"] != "provider" or payload not in self.deadlines:
+            return False
+        deadline = self.deadlines[payload]
+        whole, fraction = _instant(now)
+        moment = datetime.fromisoformat(whole + "+00:00").timestamp() + float(f"0.{fraction or 0}")
+        return type(deadline) not in (int, float) or deadline > moment
+
     def verdict(self, key: str) -> tuple[str | None, str | None]:
         """Return the reason and next action, or nothing for a settled or replaced attempt."""
         record = self.records[key]
@@ -695,7 +768,10 @@ class _Judge:
             if any(self.records[name]["state"] in blocking for name in group):
                 self.holds.append(_hold("attempts_disagree", "operations", subject=key,
                                         role=record["identity"]["role"]))
-        answer = decisions.decide(self.requests.get(key) or self._strict(key))
+        request = self.requests.get(key) or self._strict(key)
+        answer = decisions.decide(request)
+        if answer["next_action"] == "submit" and self._is_delayed(record, request["now"]):
+            self.holds.append(_hold("provider_retry_delayed", "delivery", role="provider", subject=key))
         return answer["reason"], answer["next_action"]
 
 
@@ -726,6 +802,8 @@ def _effects(delivery: Json | None, operations: dict[str, list[Json]],
         return []
     if "abandonment" in delivery:
         holds.append(_hold("delivery_abandoned", "delivery", role="provider"))
+    if delivery["stage"] not in STAGES:
+        holds.append(_hold("delivery_stage_unknown", "delivery", subject=delivery["stage"]))
     effects = delivery.get("pending_provider_effects", {})
     if len(effects) > 1:
         holds.append(_hold("effects_ambiguous", "delivery", role="provider"))
@@ -872,7 +950,10 @@ def project(documents: Any) -> Json:
     checkpoints = _checkpoints(checkpoint, holds, actions)
     operations, sources = _operations(documents, delivery, journal, holds)
     records = {key: versions[0] for key, versions in operations.items()}
-    judge = _Judge(documents, records, measured, holds)
+    deadlines = (delivery or {}).get("provider_retry_deadlines", {})
+    judge = _Judge(documents, records, measured, deadlines, holds)
+    for key in judge.requests:
+        sources[key].add("requests")
     rows = [_recorded_row(key, records[key], sources[key], *judge.verdict(key))
             for key in sorted(records)]
     rows += _effects(delivery, operations, holds)
