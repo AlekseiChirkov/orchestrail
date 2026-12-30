@@ -41,6 +41,7 @@ import usage_telemetry_sources as sources
 
 Json = dict[str, Any]
 Verifier = Callable[[Json], bool]
+PathCheck = Callable[[str], bool]
 
 EXIT_CODES = {
     **dict.fromkeys(("arguments_rejected", "binding_rejected", "project_rejected",
@@ -140,16 +141,46 @@ def _identity(path: str) -> tuple[int, int] | None:
     return info.st_dev, info.st_ino
 
 
+def _identities(paths: Iterable[str]) -> set[tuple[int, int] | None]:
+    return {_identity(path) for path in paths} - {None}
+
+
+def _physical_places(path: str) -> Iterator[str]:
+    """Yield the place that a path leads to and every directory above it."""
+    current = os.path.realpath(path)
+    yield current
+    while (parent := os.path.dirname(current)) != current:
+        current = parent
+        yield current
+
+
+def _runs(store: str, *name: str) -> str:
+    return os.path.join(store, "runs", *name)
+
+
 def _is_inside(path: str, roots: Iterable[str]) -> bool:
     """Compare directories by identity, so other spellings of one path are recognized."""
-    protected = {_identity(root) for root in roots} - {None}
-    current = os.path.abspath(path)
-    while _identity(current) not in protected:
-        parent = os.path.dirname(current)
-        if parent == current:
-            return False
-        current = parent
-    return True
+    protected = _identities(roots)
+    return any(_identity(place) in protected for place in _physical_places(path))
+
+
+def _is_in_store(path: str, stores: list[str]) -> bool:
+    """Protect the stores as objects. The logger accepts a link as a store and as its runs.
+
+    A directory that offers the runs of a store is that store under another name.
+    """
+    runs = _identities(_runs(store) for store in stores)
+    return _is_inside(path, stores) or any(
+        _identity(place) in runs or _identity(_runs(place)) in runs
+        for place in _physical_places(path))
+
+
+def _may_be_run(path: str, stores: list[str]) -> bool:
+    """Recognize a file with a second name and the target of a linked run of the same name."""
+    identity = _identity(path)
+    return identity is not None and (
+        os.stat(path).st_nlink > 1
+        or identity in _identities(_runs(store, os.path.basename(path)) for store in stores))
 
 
 def _shared_stores() -> list[str]:
@@ -158,10 +189,10 @@ def _shared_stores() -> list[str]:
     return [os.path.abspath(os.environ.get("ORCHESTRAIL_LOG_ROOT") or default), default]
 
 
-def _read_private(path: str, stores: list[str], reason: str) -> bytes:
-    """Read a private file once through its descriptor, but never one inside a store."""
+def _read_private(path: str, is_unread: PathCheck, reason: str) -> bytes:
+    """Read a private file once through its descriptor, but never one that may be a run."""
     with _failing("input_unavailable"), _rejecting(reason):
-        _require(not _is_inside(path, stores))
+        _require(not is_unread(path))
         try:
             return ingest.cli._read_file(path, private=True)
         except sources.SourceReadError:
@@ -208,8 +239,8 @@ class Binding(NamedTuple):
     digest: str
 
 
-def _load_binding(path: str, stores: list[str]) -> Binding:
-    data = _read_private(path, stores, "binding_rejected")
+def _load_binding(path: str, is_unread: PathCheck) -> Binding:
+    data = _read_private(path, is_unread, "binding_rejected")
     with _rejecting("binding_rejected"):
         document = _parse(data)
         _validate_binding(document)
@@ -257,9 +288,10 @@ def _validate_binding(binding: Any) -> None:
 
 # Authority
 
-def _load_authority(arguments: argparse.Namespace, binding: Binding, stores: list[str]) -> Json:
+def _load_authority(arguments: argparse.Namespace, binding: Binding,
+                    is_unread: PathCheck) -> Json:
     """Return the signed fields after the signature of a registered key was verified."""
-    data = _read_private(arguments.authority, stores, "authority_rejected")
+    data = _read_private(arguments.authority, is_unread, "authority_rejected")
     with _failing("input_unavailable"), _rejecting("authority_rejected"):
         authority = _parse(data)
         _validate_authority(authority, binding)
@@ -300,11 +332,11 @@ def _validate_authority(authority: Any, binding: Binding) -> None:
 
 # Evidence
 
-def _load_evidence(binding: Json, stores: list[str]) -> Json:
+def _load_evidence(binding: Json, is_unread: PathCheck) -> Json:
     """Return the delivery envelope of the frozen evidence that the binding lists."""
     lists: dict[str, list[Any]] = {}
     for part in binding["evidence"]:
-        data = _read_private(part["path"], stores, "evidence_rejected")
+        data = _read_private(part["path"], is_unread, "evidence_rejected")
         with _rejecting("evidence_rejected"):
             _require(hashlib.sha256(data).hexdigest() == part["sha256"])
             value = _parse(data)
@@ -321,9 +353,13 @@ def _load_evidence(binding: Json, stores: list[str]) -> Json:
 
 
 class Attestations(NamedTuple):
-    """What the signed authority says about every decision and coverage claim."""
+    """What the signed authority says about every decision and coverage claim.
+
+    The workers are named for a result, or under None for the delivery as a whole.
+    """
     reach: dict[str, str | None]
     workers: dict[str | None, set[str]]
+    started: set[str]
 
 
 def _judged_records(envelope: Json) -> list[Json]:
@@ -335,15 +371,29 @@ def _person(identifier: str) -> str:
     return unicodedata.normalize("NFKC", identifier).casefold()
 
 
-def _is_self_made(record: Json, attestations: Attestations) -> bool:
-    author = record["authority"] if "subject" in record else record["reviewer"]
-    return _person(author) in attestations.workers[record.get("result_id")]
+def _is_independent(record: Json, attestations: Attestations) -> bool:
+    """Tell whether the signed names prove that the author did none of the judged work.
+
+    A missing name proves nothing, because nobody is ruled out by an empty list.
+    """
+    author = _person(record["authority"] if "subject" in record else record["reviewer"])
+    workers, result_id = attestations.workers, record.get("result_id")
+    placed = set().union(*(names for key, names in workers.items() if key is not None))
+    if result_id is None:
+        is_unnamed = not workers[None] and any(
+            not workers.get(started) for started in attestations.started)
+        return not is_unnamed and author not in placed | workers[None]
+    if not workers.get(result_id):
+        return (record.get("decision") != "accepted" and result_id not in attestations.started
+                and author not in placed | workers[None])
+    # Whoever is named only for the delivery as a whole may have worked on any result.
+    return author not in workers[result_id] and author not in workers[None] - placed
 
 
 def _attest(envelope: Json, authority: Json) -> Attestations:
     """Require one attestation for every record and stop where ignoring one would mislead.
 
-    Ignoring a withdrawal that is unproven, late or made by a worker would silently restore an
+    Ignoring a withdrawal that is unproven, late or not independent would silently restore an
     older acceptance, so such a record ends the command instead of being skipped.
     """
     signed = {item["record_sha256"]: item for item in authority["attestations"]}
@@ -355,16 +405,15 @@ def _attest(envelope: Json, authority: Json) -> Attestations:
     for digest, record in records.items():
         people = {_person(worker) for worker in signed[digest]["workers"]}
         workers.setdefault(record.get("result_id"), set()).update(people)
-        workers[None] |= people
     found = Attestations({digest: item["covers_until"] for digest, item in signed.items()},
-                         workers)
+                         workers, {item["result_id"] for item in envelope["observed_attempts"]})
     with _rejecting("evidence_rejected"):
         _require(not signed.keys() - records.keys())
         end = contract._instant(envelope["observation_end"])
         for record in records.values():
             _require(contract._instant(record["observed_at"]) <= end)
             _require(record.get("decision", "accepted") == "accepted"
-                     or not _is_self_made(record, found))
+                     or _is_independent(record, found))
     return found
 
 
@@ -380,8 +429,9 @@ def _check_store(requested: str, store: Json, shared: list[str]) -> None:
             _require(directory_path(directory) == path)
             if store["scope"] == "full":
                 return
-            _require(not _is_inside(path, shared)
-                     and not any(_is_inside(root, [path]) for root in shared))
+            _require(not _is_in_store(path, shared)
+                     and not any(_is_inside(place, [path]) for root in shared
+                                 for place in (root, _runs(root))))
             _require(_is_protected(os.fstat(directory)))
         with _open_directory("runs", "store_rejected", directory) as runs:
             with _rejecting("store_rejected"):
@@ -389,7 +439,9 @@ def _check_store(requested: str, store: Json, shared: list[str]) -> None:
                 for name in os.listdir(runs):
                     info = os.stat(name, dir_fd=runs, follow_symlinks=False)
                     _require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                             and _is_protected(info))
+                             and _is_protected(info)
+                             and (info.st_dev, info.st_ino) not in _identities(
+                                 _runs(root, name) for root in shared))
 
 
 class Grant(NamedTuple):
@@ -404,16 +456,21 @@ class Grant(NamedTuple):
 def _authorize(arguments: argparse.Namespace) -> Grant:
     """Verify in the order of trust: binding, authority, evidence, store."""
     shared = _shared_stores()
-    # Only the runs of the requested store are off limits here, because it is not verified yet.
-    unread = [*shared, os.path.join(arguments.store, "runs")]
-    binding = _load_binding(arguments.delivery, unread)
+    stores = [*shared, arguments.store]
+
+    def is_unread(path: str) -> bool:
+        # Only the runs of the requested store are off limits, because it is not verified yet.
+        return (_is_in_store(path, shared) or _is_inside(path, [_runs(arguments.store)])
+                or _may_be_run(path, stores))
+
+    binding = _load_binding(arguments.delivery, is_unread)
     if arguments.project != binding.document["project_root"]:
         raise Stop("project_rejected")
-    authority = _load_authority(arguments, binding, unread)
-    envelope = _load_evidence(binding.document, unread)
+    authority = _load_authority(arguments, binding, is_unread)
+    envelope = _load_evidence(binding.document, is_unread)
     attestations = _attest(envelope, authority)
     _check_store(arguments.store, authority["store"], shared)
-    return Grant(binding, authority, envelope, attestations, [*shared, arguments.store])
+    return Grant(binding, authority, envelope, attestations, stores)
 
 
 # Dataset
@@ -523,13 +580,10 @@ def _facts(claim: Json, envelope: Json, runs: Runs) -> list[str]:
     return times
 
 
-def _verifiers(grant: Grant, runs: Runs) -> tuple[Verifier, Verifier]:
-    """Judge records by the signed attestations. Every record is known to have one."""
+def _verify_claims(grant: Grant, runs: Runs) -> Verifier:
+    """Judge claims by the signed attestations. Every record is known to have one."""
     envelope, attestations = grant.envelope, grant.attestations
     cutoff = contract._instant(envelope["cutoff"])
-
-    def verify_decision(revision: Json) -> bool:
-        return not _is_self_made(revision, attestations)
 
     def verify_claim(claim: Json) -> bool:
         if claim["state"] != "complete":
@@ -537,21 +591,23 @@ def _verifiers(grant: Grant, runs: Runs) -> tuple[Verifier, Verifier]:
         reach = attestations.reach[contract.content_id(claim)]
         observed = contract._instant(claim["observed_at"])
         # No claim can reach beyond the end of the observation that it rests on.
-        if claim["subject"] == "no_work" and attestations.workers[claim["result_id"]]:
+        if claim["subject"] == "no_work" and attestations.workers.get(claim["result_id"]):
             return False  # The signed list of workers contradicts the proof of no work.
-        return (not _is_self_made(claim, attestations) and reach is not None
+        return (_is_independent(claim, attestations) and reach is not None
                 and contract._instant(reach) >= cutoff
                 and contract._instant(envelope["observation_end"]) >= cutoff
                 and all(contract._instant(at) <= observed for at in _facts(claim, envelope, runs)))
 
-    return verify_decision, verify_claim
+    return verify_claim
 
 
 def _build_document(grant: Grant, runs: Runs) -> Json:
     binding, link = grant.binding, grant.binding.document["report"]
     with _rejecting("evidence_rejected"):
         report = delivery.validate_report(delivery.build_report(
-            {**grant.envelope, "lint_snapshot": runs.lint}, *_verifiers(grant, runs)))
+            {**grant.envelope, "lint_snapshot": runs.lint},
+            lambda revision: _is_independent(revision, grant.attestations),
+            _verify_claims(grant, runs)))
     authority_digest = contract.content_id(grant.authority)
     return {"schema_version": 1, "kind": "delivery_report_revision",
             "revision": link["revision"], "predecessor_sha256": link["predecessor_sha256"],
@@ -589,7 +645,7 @@ def _check_reports(directory: int, path: str, stores: list[str]) -> None:
     with _failing("input_unavailable"), _rejecting("reports_rejected"):
         info = os.fstat(directory)
         _require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700
-                 and directory_path(directory) == path and not _is_inside(path, stores))
+                 and directory_path(directory) == path and not _is_in_store(path, stores))
 
 
 def _read_saved(directory: int, name: str, limit: int) -> bytes | None:
@@ -616,34 +672,114 @@ def _report_name(binding: Json, revision: int) -> str:
     return f"{key}.r{revision}"
 
 
-def _check_predecessor(directory: int, grant: Grant) -> None:
-    """Require the previous revision unchanged, for the same task and not from the future."""
+class Link(NamedTuple):
+    """What a revision states about the one before it and the limits that it sets."""
+    revision: int
+    predecessor: str | None
+    generation: int
+    cutoff: str
+
+
+class History(NamedTuple):
+    """The new evidence, against which every published decision is compared."""
+    generation: int
+    results: set[str]
+    records: dict[tuple[str, str], list[Json]]
+    decided: dict[tuple[str, str], Json]
+
+
+def _history(grant: Grant) -> History:
+    envelope = grant.envelope
+    records: dict[tuple[str, str], list[Json]] = {}
+    distinct = {contract.content_id(item): item for item in envelope.get("quality_revisions", [])}
+    for item in distinct.values():
+        records.setdefault(delivery._obligation_key(item), []).append(item)
+    decisions = delivery.resolve_decisions(
+        envelope, lambda revision: _is_independent(revision, grant.attestations))["decisions"]
+    return History(envelope["generation"], {item["result_id"] for item in envelope["assignments"]},
+                   records, {delivery._obligation_key(row): row for row in decisions})
+
+
+def _check_ancestors(directory: int, grant: Grant) -> None:
+    """Follow the links to the first revision and compare each report with the new evidence.
+
+    The previous report alone is not enough: it says nothing about a result that it left out.
+    """
     binding = grant.binding.document
-    revision, digest = binding["report"]["revision"], binding["report"]["predecessor_sha256"]
-    if revision == 1:
+    link = Link(binding["report"]["revision"], binding["report"]["predecessor_sha256"],
+                binding["generation"], binding["cutoff"])
+    if link.revision == 1:
         return
     with _failing("input_unavailable"), _rejecting("predecessor_rejected"):
-        data = _read_saved(directory, f"{_report_name(binding, revision - 1)}.json", REPORT_LIMIT)
-        _require(data is not None and hashlib.sha256(data).hexdigest() == digest)
-        document = _parse(data)
-        contract._fields(document, _DOCUMENT_FIELDS)
-        contract._version(document["schema_version"])
-        contract._choice(document["kind"], frozenset({"delivery_report_revision"}))
-        _require(document["revision"] == revision - 1)
-        report = delivery.validate_report(document["report"])
-        _require(all(report[field] == binding[field] for field in ("project_id", "task_id"))
-                 and report["generation"] <= binding["generation"]
-                 and contract._instant(report["cutoff"]) <= contract._instant(binding["cutoff"]))
-        _require_known_decisions(report, grant.envelope)
+        history = _history(grant)
+        while link.revision > 1:
+            link = _check_ancestor(directory, binding, link, history)
+        _require(link.predecessor is None)
 
 
-def _require_known_decisions(report: Json, envelope: Json) -> None:
-    """Require the published decisions in the new evidence, so none is lost silently."""
-    results = {item["result_id"] for item in envelope["assignments"]}
-    known = {(item["result_id"], item["evidence_digest"])
-             for item in envelope.get("quality_revisions", [])}
-    _require(all((row["result_id"], digest) in known for row in report["decisions"]
-                 if row["result_id"] in results for digest in row["evidence"]))
+def _check_ancestor(directory: int, binding: Json, link: Link, history: History) -> Link:
+    """Require one linked revision unchanged, for the same task and not from the future."""
+    data = _read_saved(directory, f"{_report_name(binding, link.revision - 1)}.json", REPORT_LIMIT)
+    _require(data is not None and hashlib.sha256(data).hexdigest() == link.predecessor)
+    document = _parse(data)
+    contract._fields(document, _DOCUMENT_FIELDS)
+    contract._version(document["schema_version"])
+    contract._choice(document["kind"], frozenset({"delivery_report_revision"}))
+    _require(document["revision"] == link.revision - 1)
+    report = delivery.validate_report(document["report"])
+    _require(all(report[field] == binding[field] for field in ("project_id", "task_id"))
+             and report["generation"] <= link.generation
+             and contract._instant(report["cutoff"]) <= contract._instant(link.cutoff))
+    _require_kept_decisions(report, history)
+    return Link(document["revision"], document["predecessor_sha256"], report["generation"],
+                report["cutoff"])
+
+
+def _require_kept_decisions(report: Json, history: History) -> None:
+    """Require every published decision in the new evidence, so none is lost silently."""
+    published = {delivery._obligation_key(row): row for row in report["decisions"]}
+    if report["generation"] == history.generation:
+        _require(published.keys() <= history.decided.keys())
+    for key, row in published.items():
+        if row["result_id"] in history.results and row["evidence"]:
+            _require(_is_kept(row, report, history.records.get(key, []),
+                              history.decided.get(key, {})))
+
+
+def _is_kept(row: Json, report: Json, records: list[Json], decided: Json) -> bool:
+    """Tell whether the new records contain a published decision that still has its effect."""
+    cutoff = contract._instant(report["cutoff"])
+    sources: dict[int, list[Json]] = {}
+    for item in records:
+        if (item["evidence_digest"] in row["evidence"]
+                and contract._instant(item["observed_at"]) <= cutoff
+                and (item["decision"] not in ("accepted", "rejected")
+                     or item["delivery_revision"] == report["delivery_revision"])):
+            sources.setdefault(item["sequence"], []).append(item)
+    # Whatever replaces an acceptance hides no withdrawal, so it may also be found late.
+    return any(_explains(row, items) and (
+        row["state"] == "accepted" or _has_effect(row, sequence, cutoff, decided))
+               for sequence, items in sources.items())
+
+
+def _explains(row: Json, items: list[Json]) -> bool:
+    """Tell whether records of one sequence lead to the published state."""
+    if row["reason"] == "decision_conflict":
+        return len(items) > 1 and {item["evidence_digest"] for item in items} == {*row["evidence"]}
+    return any(delivery._DECISION_STATES[item["decision"]] == (row["state"], row["reason"])
+               for item in items)
+
+
+def _has_effect(row: Json, sequence: int, cutoff: Any, decided: Json) -> bool:
+    """Let only a later decision settle what was published as withdrawn, open or rejected.
+
+    The published report has no sequences. A decision that is older than its cutoff but now
+    outranks it was either withheld from that report or renumbered since.
+    """
+    if decided["reason"] is not None or decided["state"] == row["state"]:
+        return True
+    latest = decided["revisions"][0]
+    return latest["sequence"] > sequence and contract._instant(latest["observed_at"]) > cutoff
 
 
 def _is_saved(directory: int, name: str, data: bytes) -> bool:
@@ -714,7 +850,7 @@ def _publish(arguments: argparse.Namespace, stdin: BinaryIO) -> Json:
             raise Stop("evidence_rejected")
         digest = hashlib.sha256(encoded).hexdigest()
         name = _report_name(grant.binding.document, document["revision"])
-        _check_predecessor(directory, grant)
+        _check_ancestors(directory, grant)
         is_new = _install_revision(directory, name, encoded,
                                    _summary(document, digest).encode("utf-8"), check_place)
     return {"schema_version": 1, "kind": "delivery_publication",
