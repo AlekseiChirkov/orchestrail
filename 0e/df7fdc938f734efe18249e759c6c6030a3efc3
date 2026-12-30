@@ -1,0 +1,31 @@
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_10046af3f8765b 220,866
+scripts/check-obligation-coverage.py
+  s_b91954f16053bc::t_85906612c6e1c7 1-639
+scripts/test-set.json
+  s_b91954f16053bc::t_74d3bab3cafab7 1598-1622
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0edf7fdc938f734efe18249e759c6c6030a3efc3",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_b91954f16053bc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a901915016d13e2ef",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
