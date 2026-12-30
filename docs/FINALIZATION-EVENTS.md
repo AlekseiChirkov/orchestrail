@@ -80,7 +80,7 @@ stores nothing.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Nothing is open, or the operation was accepted |
+| 0 | A pass found nothing open, `status` found nothing open in the registry and the roster, or the operation was accepted |
 | 1 | Open items or a refused operation. The reasons name them |
 | 2 | Invalid input |
 | 3 | The registry is busy or unavailable |
@@ -133,8 +133,9 @@ save the exact output yourself in a private file and name it in `closures`.
 
 ## Status, claim and result
 
-`status --policy <file>` shows the registry and everything that is open. It changes nothing and
-works under a disabled policy.
+`status --policy <file>` shows the registry and what is open in it and in the roster. It does not
+read the evidence. Only a pass finds unresolved sources and finishes without a proof, so `status`
+can end with 0 while a pass ends with 1. It changes nothing and works under a disabled policy.
 
 A consumer reviews one version of an event:
 
@@ -219,8 +220,13 @@ A clock that is only too fast cannot be detected.
 - A digest proves equal bytes. It does not prove who wrote them.
 - A complete journal of a listed task in a listed checkout is a gap with `finish_response_missing`,
   also if nothing else names the finish. Such a row has `journal` as source. It creates no event. It
-  disappears when the finish is registered. A refused source that names the same finish shows the gap
-  with its own reason instead. A damaged or unreadable journal is a gap too.
+  disappears when the finish is registered. A damaged or unreadable journal is a gap too, and a listed
+  checkout whose journals cannot be read is one gap.
+- One finish can have two rows. A hint, an entry or another source without the digest of the journal
+  can also mean an earlier finish or another task, so its row stands beside the row of the journal.
+  The same happens if the journal grew after the finish and before the first pass: the saved response
+  gives `journal_changed` and the journal `finish_response_missing`. Only a refused source that names
+  the digest of the same journal shows the gap in its own row instead.
 - A pass does not find a finish of a task that is not in `tasks`, or in a checkout that is not in
   `checkouts`. It reads only the fixed places of the journals and searches nothing. If the checkout
   of a finish was removed and no listed checkout has a copy of its journal, only a saved response, a

@@ -18,8 +18,10 @@ before the registry is replaced. If its bytes changed, the pass ends as `inconcl
 it stored before stays. An interrupted pass is repeated as a whole. Each change takes a fresh
 time directly before it.
 
-A pass and `status` use one rule for what is still open. The registry does not store that an
-assignment was closed, so a finished project keeps its entries in the roster.
+A pass and `status` use one rule for what is still open in the registry and the roster. Only a pass
+reads the evidence, so `status` names no unresolved source and no finish without a proof. The
+registry does not store that an assignment was closed, so a finished project keeps its entries in
+the roster.
 
 Every command prints one JSON object. Only the answer of `claim` contains a lease token.
 Exit codes: 0 for a complete pass or an accepted operation, 1 for visible gaps or a refused
@@ -58,6 +60,7 @@ Clock = Callable[[], str]
 
 DOCUMENT_LIMIT = 16 * 1024 * 1024
 LINK_LIMIT = 4096
+JOURNALS = Path(".ai/context/finalization")
 # A lease or a deadline of at most a hundred years. A longer one can lead to a time that no
 # `datetime` holds, and the refusal would then blame the arguments of a command.
 DURATION_LIMIT = 100 * 366 * 24 * 60 * 60
@@ -294,7 +297,6 @@ class Entry:
         self.candidate, self.reason = candidate, reason
         self.spec: str | None = None
         self.revision: Any = None  # the digest of the journal, if the source names one
-        self.pointer: tuple[str, str] | None = None  # the checkout and specification of a bare hint
         self.proof: Json | None = None
         self.event: Json | None = None
         self.delivery: Json | None = None
@@ -326,21 +328,7 @@ class Finish(NamedTuple):
     """A journal of a listed task that is complete or cannot be used, as a gap until it is covered."""
 
     entry: Entry
-    journal: str  # the place that the journal has in the checkout of its finish
     closure_id: str | None = None
-    pointer: tuple[str, str] | None = None
-
-    def is_named_by(self, source: Entry) -> bool:
-        """Tell whether the row of a refused source shows this gap already.
-
-        A source that names other bytes of the journal is about an earlier finish.
-        """
-        if source.pointer is not None:
-            return source.pointer == self.pointer
-        if not isinstance(source.candidate, dict) or source.candidate.get("journal") != self.journal:
-            return False
-        return source.reason != Reason.JOURNAL_CHANGED and (
-            None in (source.revision, self.entry.revision) or source.revision == self.entry.revision)
 
 
 class Discovery:
@@ -359,12 +347,21 @@ class Discovery:
         checkout has the same name, so one closure is one finish with all its places.
         """
         found: dict[str, Finish] = {}
-        checkouts = [Path(path) for path in self.policy["checkouts"]]
+        checkouts, readable = [Path(path) for path in self.policy["checkouts"]], []
+        for checkout in checkouts:
+            try:
+                os.lstat(f"{checkout / JOURNALS}/.")
+                readable.append(checkout)
+            except FileNotFoundError:
+                continue
+            except OSError:  # One row, and not one for each task and place.
+                found[str(checkout)] = Finish(
+                    Entry("journal", str(checkout), reason=Reason.EVIDENCE_UNAVAILABLE))
         tasks = sorted({spec_identity(alias) for task in self.policy["tasks"]
                         for alias in task["aliases"]})
         for task, root in ((task, root) for task in tasks for root in checkouts):
             recorded = journal_path(root, journal_id(root, root / task))
-            for checkout in checkouts:
+            for checkout in readable:
                 finish = self._finish(task, recorded, checkout / recorded.relative_to(root))
                 if finish is None:
                     continue
@@ -377,15 +374,13 @@ class Discovery:
     def _finish(self, task: str, recorded: Path, place: Path) -> Finish | None:
         """Judge one journal. An absent or incomplete one is no finish."""
         entry = Entry("journal", str(place), reason=Reason.FINISH_RESPONSE_MISSING)
-        finish = Finish(entry, str(recorded))
+        closure_id = None
         try:
             os.lstat(place)  # Most places are empty, and this is cheaper than the checks of a read.
             source = retro_closure.Evidence("journal", str(place), Evidence().read(str(place)))
             entry.revision = source.digest
             journal = retro_closure._validated_journal(source, recorded)
-            finish = finish._replace(
-                closure_id=retro_closure._closure_id(journal),
-                pointer=(str(recorded.parents[4]), spec_identity(journal.original_spec_path)))
+            closure_id = retro_closure._closure_id(journal)
         except FileNotFoundError:
             return None
         except OSError:
@@ -398,7 +393,7 @@ class Discovery:
             entry.candidate = {"task_id": self.policy.task_of(task)}
         except Unmapped as error:
             entry.refuse(error.reason)
-        return finish
+        return Finish(entry, closure_id)
 
     def files(self, folder: str) -> list[tuple[str, bytes | None]]:
         """Return every entry with its bytes, or None when they do not have its name as digest."""
@@ -463,12 +458,9 @@ class Discovery:
             for entry in found:
                 if entry.candidate is not None and not self._agrees(hint, entry):
                     entry.refuse("identity_mismatch")
+            return found
         except Unmapped as error:
-            found = [Entry("hint", reference, reason=error.reason)]
-        for entry in found:
-            if entry.candidate is None:
-                entry.pointer = hint["checkout"], spec_identity(hint["spec_path"])
-        return found
+            return [Entry("hint", reference, reason=error.reason)]
 
     @staticmethod
     def _answer_of(reference: str, hint: Json, responses: dict[str, Entry]) -> Entry:
@@ -476,7 +468,7 @@ class Discovery:
         if response is None:
             raise Unmapped("finish_response_missing")
         entry = Entry("hint", reference, response.candidate, response.reason)
-        entry.spec, entry.revision = response.spec, response.revision
+        entry.spec = response.spec
         return entry
 
     @staticmethod
@@ -651,13 +643,17 @@ class Pass:
         self.entries += self._uncovered(finishes, stored)
 
     def _uncovered(self, finishes: list[Finish], stored: Json) -> list[Entry]:
-        """Return the finishes without a proof, now or stored, and without a row of their own."""
+        """Return the finishes without a proof, now or stored, and without a row of their own.
+
+        Only the digest of its journal names one finish. A path or a specification can also belong
+        to an earlier finish or to another task, so such a source stands beside the gap.
+        """
         proven = {version["closure_id"] for event in stored["events"]
                   for version in event["versions"]}
         proven |= {entry.proof["finish"]["closure_id"] for entry in self.entries if entry.proof}
-        refused = [entry for entry in self.entries if entry.proof is None]
-        return [finish.entry for finish in finishes if finish.closure_id not in proven
-                and not any(map(finish.is_named_by, refused))]
+        named = [entry.revision for entry in self.entries if entry.revision is not None]
+        return [finish.entry for finish in finishes
+                if finish.closure_id not in proven and finish.entry.revision not in named]
 
     def _files(self, discovery: Discovery, folder: str) -> list[tuple[str, bytes | None]]:
         """List a folder and report its coverage, also when it could not be listed."""
@@ -679,6 +675,7 @@ class Pass:
             if answer["proof"] is None:
                 entry.refuse(answer["reasons"][0])
                 return
+            entry.revision = answer["proof"]["finish"]["revision"]
             self._check_identity(answer["proof"], evidence)
             entry.proof = answer["proof"]
         except ValueError:
@@ -980,7 +977,10 @@ def reconcile(path: str, clock: Clock) -> Json:
 
 
 def show(path: str, clock: Clock) -> Json:
-    """Describe the registry and the present gaps without a change, also under a disabled policy."""
+    """Describe the registry and the gaps of the roster without a change or a look at the evidence.
+
+    This works also under a disabled policy.
+    """
     policy = Policy(path)
     registry = _open_registry(policy)
     stored = _snapshot(registry)
