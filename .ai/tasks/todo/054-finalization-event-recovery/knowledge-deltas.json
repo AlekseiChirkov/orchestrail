@@ -34,7 +34,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_events.py` | Private registry and observer for verified finalization events. It keeps one event for each project, task and generation, orders proofs by inclusion, leases one version with a fresh token and accepts a result only after it is stored. One explicit pass reads the owner policy, verifies the authorized closures, stores provisional triage with its cursors and reports every gap. It is disabled without a policy and no delivery code calls it. `scripts/check-retro-events.py` and `scripts/check-retro-observer.py` are its standalone suites. |",
+      "after": "| `scripts/retro_events.py` | Private registry of verified finalization events. It keeps one event for each project, task and generation, orders proofs by inclusion, leases one version with a fresh token, accepts a result only after it is stored, and stores provisional triage with its cursors and links in one replacement. It never reads evidence or a policy. `scripts/check-retro-events.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_events.py`",
         "section": "### Layer 5 — scripts"
@@ -65,6 +65,18 @@
       "operation": "replace-section",
       "path": ".ai/memory/architecture.md",
       "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/retro_observer.py` | Command line for one explicit observer pass. It reads the private owner policy, verifies the authorized closures, saved responses and hints, judges each source on its own, registers their proofs, recovers expired leases, sweeps the assignment roster and reports every gap. `status` uses the same rule for open items, and a registry of another project is refused. `status` and `check` work without a grant. It is disabled without a policy, and no delivery code calls it. `scripts/check-retro-observer.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/retro_observer.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-observer",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
     },
     {
       "after": "| `scripts/delivery_closure.py` | Verifies an accepted finalization and publishes its closure. It also offers `sweep_assignments`, a pure function that turns an assignment roster, retained signals and watermarks into provisional reviews, next cursors, visible gaps, conflicts and links to verified closures. The sweep never creates a finish or an expense and loads the usage modules only when it is called. No delivery code calls it. `scripts/check-retro-sweep.py` is its standalone suite. |",

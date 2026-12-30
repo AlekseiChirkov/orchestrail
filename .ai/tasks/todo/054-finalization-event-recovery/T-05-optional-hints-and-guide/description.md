@@ -12,7 +12,7 @@ Off-limits: No change to scripts/phase-finalize.py, the finalization journal, it
 ## Scope
 - **In scope:** The `relay` and `managed` commands in their own small script, one optional step in each of the two workflows, the operation guide, the script table, generated references and the registration of all four suites.
 - **Out of scope:** Scheduling, live activation, changes of finalization or delivery scripts, `docs/USAGE.md`, always-on files, rules and new stops.
-- **Target files:** scripts/retro_hint.py, scripts/check-retro-observer.py, workflows/finalization.md, workflows/deliver-spec.md, docs/FINALIZATION-EVENTS.md, docs/README.md, docs/reference/manifest.json, docs/reference/commands.md, scripts/README.md, scripts/test-set.json, scripts/check-run-tests.py
+- **Target files:** scripts/retro_hint.py, scripts/retro_observer.py, scripts/check-retro-observer.py, workflows/finalization.md, workflows/deliver-spec.md, docs/FINALIZATION-EVENTS.md, docs/README.md, docs/reference/manifest.json, docs/reference/commands.md, scripts/README.md, scripts/test-set.json, scripts/check-run-tests.py, scripts/check-delivery-closure.py
 
 ## Steps
 1. Extend `scripts/check-retro-observer.py` with the hint checks and with text checks of both workflows. Confirm that they fail before the change.
@@ -21,10 +21,13 @@ Off-limits: No change to scripts/phase-finalize.py, the finalization journal, it
 4. Read the policy path from `ORCHESTRAIL_OBSERVER_POLICY`. Without the variable, an enabled policy and enabled hints nothing is written. Install files without replacement in the private directories, take no lock, stop at a deadline of one second and exit with 0 in every case.
 5. Extend `workflows/finalization.md`: only a standalone invocation with the variable set pipes `finish` through the relay with `pipefail`. A dry run and a managed child never use it. Without the variable the command stays as it is.
 6. Extend Stage 4 of `workflows/deliver-spec.md`: with the variable set, the parent runs the `managed` command once after the finalization receipt is saved. Its result is ignored. Publication needs no further hint, because the next pass reads the record again.
-7. Write `docs/FINALIZATION-EVENTS.md`: policy, start, status, claim and result, triage, retention, repair of a damaged registry, clock confirmation, limits of the evidence, required separate approvals and rollback. Link it from `docs/README.md` and add the seven scripts to `scripts/README.md`.
+7. Write `docs/FINALIZATION-EVENTS.md`: policy, start, status, claim and result, triage, retention, repair of a damaged registry, clock confirmation, limits of the evidence, required separate approvals and rollback. Link it from `docs/README.md` and add the eight scripts to `scripts/README.md`. State that a hint without a response digest and without a delivery record stays unresolved in every pass, that `--token` is visible in the local process list, that a busy lock is tried three times without a pause, and what the sweep does not report. State also: "A finished project keeps its entries in the roster, marked `closed`. The registry does not store that an assignment was closed, so without the roster its interruptions are open again and every pass reports `roster_incomplete`." and "Other names in `hints` and `responses` are reported as invalid, except an empty staging file `.report-<32 hex digits>.tmp`."
 8. Register `retro-closure`, `retro-events`, `retro-sweep` and `retro-observer` in `scripts/test-set.json`, and extend the ordered unit list and the provisional starting values in `scripts/check-run-tests.py`. Confirm with `python3 -I scripts/check-run-tests.py DeliveredDefinitionTest`.
 9. Regenerate the references with `python3 -I scripts/gen-docs.py --write` and confirm with `--check`. Run `python3 -I scripts/check-delivery-workflows.py`.
-10. Name the cleanup and stacked merge suites as a gate of the final check. The notifications may not be enabled before `check-delivery-cleanup.py`, `check-delivery-integration.py`, `check-finalization-safety.py` and `check-finalization-worktree.py` pass on the integrated revision.
+10. In `setUp` of `scripts/check-delivery-closure.py` switch off background Git maintenance (`maintenance.auto false`, `gc.auto 0`), as the sibling suites do. Change no assertion.
+11. Name the cleanup and stacked merge suites as a gate of the final check. The notifications may not be enabled before `check-delivery-cleanup.py`, `check-delivery-integration.py`, `check-finalization-safety.py` and `check-finalization-worktree.py` pass on the integrated revision.
+12. Say in the guide that finishes are counted by event ID and not by rows, because a policy entry keeps its own row beside a hint. Say also that the owner puts corrections on the managed candidate if the finish has a delivery record, because a correction on a standalone candidate beside it gives `facts_incomparable`.
+13. Correct the comment on the revision in `_registration_order` of `scripts/retro_observer.py`: two proofs with equal facts can reach it when the journal of a registered response was rewritten later, and the result does not change. Change nothing else there.
 
 ## Acceptance Criteria
 - A hint written by the parent after the saved receipt leads to a provisional event in the next pass, and the later publication updates the same event without another hint. (covers: AC-03)
@@ -36,7 +39,7 @@ Off-limits: No change to scripts/phase-finalize.py, the finalization journal, it
 
 ## Test Plan
 - **Level:** unit, contract, integration
-- **Quick command:** `python3 -I -B scripts/check-retro-observer.py` (target below 25 seconds for the whole suite)
+- **Quick command:** `python3 -I -B scripts/check-retro-observer.py` (target below 45 seconds for the whole suite on a busy machine)
 - **Second quick command:** `python3 -I scripts/gen-docs.py --check` (about one second)
 - **Scenarios:**
   - AC-03 → A hint written by the parent after the saved receipt leads to a provisional event in the next pass, and the later publication updates the same event without another hint.
