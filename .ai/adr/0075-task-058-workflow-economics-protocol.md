@@ -124,7 +124,7 @@ The document does not prove who wrote it. Live use needs an owner-controlled sig
 - The register defines no worker and no recovery identity. Its assignment ID is not comparable with that of a recovery record, and a missing match is a gap.
 - `failure` is a statement about the series, and `failed_arms` names the arm. Only a failure of the candidate arm counts against the candidate.
 - A portability trial is a registered replication with one of the states missing, incomplete, failed or successful. A failed trial of the exact candidate disables its export for good. An incomplete one gives no credit.
-- The channel input is the unchanged signed qualification statement of the transfer part. One function derives `channel_qualified` from it, and `qualification_digest` covers the complete signed statement. `export_allowed` needs a supported outcome, a qualified channel and no failed trial, and it grants nothing.
+- The channel input is the unchanged signed qualification statement of the transfer part. One function derives `channel_qualified` from it, and `qualification_digest` covers the complete signed statement. `export_allowed` needs a supported outcome, a qualified channel and no trial that claims a failure of the candidate, proven or not, and it grants nothing.
 - An expense ID is derived from kind, project scope and reference. A response has the same ID in every project.
 - `realized_net` takes entries with explicit kind, effects, expenses and evidence and returns no amount when one of them is unknown or refused. The research budget uses the same call.
 - The reading gate proves ordinary reading only. Ordinary settings, handoffs and decomposition need evidence of the consumer.

@@ -24,6 +24,7 @@ Off-limits: No trial, model call, paid run, network access, live data, deploymen
 7. Compare with an independently supplied recomputation record. Its absence is inconclusive and a difference is a conflict. Project every replication item, finished or not, and the channel statement onto plain facts.
 8. Add `validate_savings_view`, which returns a finished report unchanged or raises `ValueError`, and check the relations inside the report and all results of `decide` from its facts. Exclude observation times and generated IDs from the normalized output and digest.
 9. Run enabled and disabled fixtures on equal inputs and compare the digests of all input files before and after.
+10. Supply all 16 gates in every stage. Pass a digest of the joint cell key, not the plain cell ID, in `subject.cells` and in the cells of each replication, because two plans can use one cell ID for different workloads. State in the report documentation that a replication whose verification is lost is excluded, so the register must keep every failed trial. Copy `export_blockers` of the verdict into the top-level fields of `economics_report`, after `export_allowed`. The command refuses a revision in which a finished report of a replication became null or lost an adverse reason, also when the adverse value became unknown, as it refuses a dropped ID.
 
 ## Acceptance Criteria
 - A series with one failed control class gives no promotion although its savings exceed H. (covers: AC-01)
