@@ -6911,6 +6911,105 @@ class RouteFailureTests(RetroCase):
                 self.assertRegex(part, pattern)
 
 
+class IncompleteReadTests(RetroCase):
+    """Never take a failed read, copy or check of a run for a gap in the runs."""
+    route = DeliveryRouteTests.route
+    HOW = {"code": "\"$real\" \"$@\" | head -c 20; exit 2", "signal": "kill -9 $$",
+           "cut": "\"$real\" \"$@\" > \"$calls/$call/all\"; "
+                  "head -c $(($(wc -c < \"$calls/$call/all\") / 2)) \"$calls/$call/all\"; exit 0",
+           "nothing": "exit 0"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.calls = self.base / "calls"
+        # The foreign run lies between the two authorized ones.
+        self.middle = f"{FIRST}x"
+        self.write_lines(self.corpus, self.middle, *self.records(BETA, FOREIGN))
+        self.selection = SelectedLoaderTests.select(self, (ALPHA, FIRST), (ALPHA, SECOND))
+
+    def fail_call(self, how: str, number: int = 0, words: str = "") -> None:
+        """Let one jq call fail: the one with this number among those with these words."""
+        shutil.rmtree(self.calls, ignore_errors=True)
+        self.calls.mkdir()
+        self.write_tool("jq", f"real={shlex.quote(str(shutil.which('jq')))}\n"
+                        f"calls={shlex.quote(str(self.calls))}\n"
+                        f"case \"$*\" in *{shlex.quote(words)}*) ;; "
+                        "*) exec \"$real\" \"$@\";; esac\n"
+                        "call=1\nuntil mkdir \"$calls/$call\" 2>/dev/null; do\n"
+                        "call=$((call+1)); done\nprintf '%s' \"$*\" > \"$calls/$call/words\"\n"
+                        f"[ $call = {number} ] || exec \"$real\" \"$@\"\n{self.HOW[how]}\n")
+
+    def test_one_failed_call_never_changes_the_answer(self) -> None:
+        places = {"selection": ("-ers ", 1), "copy": ("-Rs --arg file", 2),
+                  "snapshot": ("-s sort_by", 2), "linter tool": ("-n -e true", 1),
+                  "linter file": ("-Rc .", 1), "linter line": ("-Rsc --arg file", 1),
+                  "linter answer": ("-s if (map", 1), "answer": ("--slurpfile before", 1)}
+        # One run with one line makes every call once, or once in each snapshot.
+        for path in (self.corpus / "runs").iterdir():
+            path.unlink()
+        self.write_lines(self.corpus, FIRST, self.records(ALPHA, FIRST)[0])
+        self.fail_call("code")
+        clean = self.load(self.corpus, SELECTION=self.selection)
+        self.assertEqual((clean.code, clean.answer()["status"]), (0, "ok"))
+        calls = [path.read_text() for path in self.calls.glob("*/words")]
+        self.assertEqual({name: sum(words in call for call in calls)
+                          for name, (words, _) in places.items()},
+                         {name: count for name, (_, count) in places.items()})
+        self.assertEqual(len(calls), sum(count for _, count in places.values()))
+        for name, (words, count) in places.items():
+            # The next test covers the other failures of a copy on the whole route.
+            for how in ("cut",) if name == "copy" else self.HOW:
+                for number in range(1, count + 1):
+                    with self.subTest(name, how=how, number=number):
+                        self.fail_call(how, number, words)
+                        outcome = self.load(self.corpus, SELECTION=self.selection)
+                        if name == "answer" and how in ("cut", "nothing"):
+                            # The loader cannot see that its own answer was cut. The route can.
+                            self.assertRaises(ValueError, json.loads, outcome.output)
+                        elif outcome.code or outcome.output != clean.output:
+                            # Only an interruption of the loader itself has a code above 128.
+                            self.assertIn(outcome.code, range(1, 128))
+
+    def test_failed_copy_of_any_run_publishes_nothing(self) -> None:
+        for run in (FIRST, self.middle, SECOND):
+            for number, snapshot in ((1, "before"), (2, "after")):
+                for how in ("code", "signal", "nothing"):
+                    with self.subTest(run=run, snapshot=snapshot, how=how):
+                        self.fail_call(how, number, f"-Rs --arg file {self.corpus}/runs/{run}.")
+                        self.reports = self.base / f"{run} {number} {how}"
+                        self.reports.mkdir(mode=0o700)
+                        outcome = self.route()
+                        self.assertEqual(outcome.code, 3, outcome.output)
+                        self.assertNotIn("publish", self.steps())
+                        self.assertEqual(self.report_files(), set())
+
+    def test_unreadable_runs_are_a_failure_and_no_gap(self) -> None:
+        runs = self.corpus / "runs"
+        for name, path in {"foreign run": runs / f"{self.middle}.jsonl", "directory": runs}.items():
+            with self.subTest(name):
+                path.chmod(0o300 if path is runs else 0)
+                outcome = self.load(self.corpus, SELECTION=self.selection)
+                path.chmod(0o700)
+                self.assertIn(outcome.code, range(1, 128))
+        with self.subTest("missing directory"):
+            runs.rename(self.corpus / "elsewhere")
+            self.assertIn(self.load(self.corpus, SELECTION=self.selection).code, range(1, 128))
+
+    def test_loader_without_jq_fails_for_a_delivery(self) -> None:
+        self.assertNotEqual(self.load(self.corpus, SELECTION=self.selection,
+                                      PATH=self.without_jq()).code, 0)
+
+    def test_changed_store_does_not_excuse_a_failed_linter(self) -> None:
+        changed_run = self.corpus / "runs" / f"{self.middle}.jsonl"
+        self.helper.write_text(f"echo >> {shlex.quote(str(changed_run))}\nexit 1\n")
+        self.assertIn(self.load(self.corpus, SELECTION=self.selection).code, range(1, 128))
+
+    def test_ordinary_mode_still_reports_an_unreadable_run(self) -> None:
+        self.fail_call("code", 1, f"-Rs --arg file {self.corpus}/runs/{self.middle}.")
+        answer = self.load(self.corpus).answer()
+        self.assertEqual((answer["status"], answer["unknown_close_runs"]), ("partial", 1))
+
+
 class DeliveryGuidanceTests(CommandCase):
     """Require each obligation in its document without fixing its wording."""
 
