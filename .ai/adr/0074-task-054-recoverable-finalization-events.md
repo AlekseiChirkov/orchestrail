@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -92,7 +92,9 @@ Consumers lease one event version and store the result before acknowledgement. T
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-30 with synthetic data and with real finalizations and cleanups in disposable repositories. An independent review found every invariant, criterion and limit met after two fixes. The contract validator passed with 1010 checks, 0 failures and 2 skipped, and the 481 tests of the four new suites passed on Python 3.13 and 3.12. Four other suites failed only in their comparison with the file count of the architecture record, which Finalization updates.
+
+Not verified: Linux, a power loss and live data. A finish without a saved response stays unresolved. A second mount of the same directory is not recognized. A reopening must be registered before the next finish, or the owner follows the late steps of the guide.
 
 ## References
 
