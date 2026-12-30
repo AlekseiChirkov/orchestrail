@@ -1,0 +1,19 @@
+scripts/recovery_runtime.py
+  s_63be9490b4856b::t_84f9eded0db1e8 13-15,19-24,34-35,39,55-57,68-71,153,158,169-203,209-211,266-287,289,291-325,328-329,331-333,335-341,343,348-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90ead910e73772fc0bea92a63b4a902237525da1",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
