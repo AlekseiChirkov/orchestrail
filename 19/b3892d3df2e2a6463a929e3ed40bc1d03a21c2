@@ -1,0 +1,23 @@
+scripts/README.md
+  s_63be9490b4856b::t_9d7ba26d6b6cd3 46-47
+scripts/check-obligation-coverage.py
+  s_63be9490b4856b::t_d3afe0d9971819 936-948,1019,1021-1022,1036-1062,1096,1098,1244-1254,1320-1326,1578-1590,1655-1663
+scripts/obligation_coverage.py
+  s_63be9490b4856b::t_824ecb8b8f2062 1,23,36-37,41-45,48,51-52,57,63-66,86-91,106-116,144-145,150-161,229-232,242-243,247,278-312,324,375-379,386-387,401,470,472-473,475-477,495-499,542-843
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19b3892d3df2e2a6463a929e3ed40bc1d03a21c2",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
