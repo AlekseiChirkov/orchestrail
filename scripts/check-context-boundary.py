@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "scripts/context_boundary.py"
 COVERAGE = ROOT / "scripts/obligation_coverage.py"
 HELPER = ROOT / "scripts/context-pack.py"
+METER = ROOT / "scripts/measure-context.py"
+REQUESTS = ROOT / "docs/CONTEXT-REQUESTS.md"
 Json = dict[str, Any]
 Change = Callable[[Json], Any]
 
@@ -1733,7 +1735,8 @@ class HelperCase(unittest.TestCase):
         modules = mock.patch.dict(sys.modules)
         modules.start()
         self.addCleanup(modules.stop)
-        sys.modules.pop(MODULE.stem, None)  # An earlier copy had the same path
+        for name in (MODULE.stem, METER.stem):
+            sys.modules.pop(name, None)  # An earlier copy had the same path
         return load_module(scripts / HELPER.name)
 
 
@@ -1916,7 +1919,7 @@ class BoundaryCommandTests(CommandCase):
                 self.assert_refused(self.run_helper("boundary", *arguments), 2, "usage")
 
     def test_missing_or_broken_module_is_unavailable(self) -> None:
-        shared = ("obligation_coverage.py", "usage_telemetry_contract.py")
+        shared = ("obligation_coverage.py", "usage_telemetry_contract.py", METER.name)
         self.assertEqual(self.boundary(record(), helper=self.copied(*shared, MODULE.name))[0], 0)
         self.assert_refused(self.boundary(record(), helper=self.copied(*shared)), 3,
                             "module-unavailable")
@@ -1936,7 +1939,7 @@ class BoundaryCommandTests(CommandCase):
                 self.assert_refused(self.boundary(record(), helper=helper), 3, "internal-error")
 
     def test_module_without_its_own_dependency_is_unavailable(self) -> None:
-        self.copied(MODULE.name)
+        self.copied(MODULE.name, METER.name)
         path = self.write("task:input.json", encode(record()))
 
         done = subprocess.run(
@@ -2071,6 +2074,253 @@ class LiveDigestTests(CommandCase):
         self.assertIsNone(self.digest_of()(GUIDE))
 
 
+class RunLogTests(CommandCase):
+    """No answer about a run log depends on whether the file exists or on its bytes."""
+
+    LOG = b"# Run\n"
+    # The last ones reach the same file only where the file system folds names.
+    SPELLINGS = ("logs/runs/a.jsonl", "logs/runs/deep/a.md", "Logs/RUNS/a.JSONL",
+                 "log\u017f/run\u017f/a.md", "logs/runs/a.j\u017fonl")
+
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("ORCHESTRAIL_LOG_ROOT", "ORCHESTRAIL_HOME"):
+            os.environ.pop(name, None)
+
+    @staticmethod
+    def probe(path: str, content: bytes) -> Json:
+        """Return a valid record with one more receipt, which claims to be a reading of a path."""
+        value = record()
+        fields = {"path": path, "start": 0, "end": len(content), "digest": sha256(content)}
+        value["transfers"].append({**transfer("probe-1", NOTES), **fields})
+        row = receipt("probe", pinned(NOTES), ["probe-1"], bounds=(0, len(content)))
+        row["receipt"]["source"] = pinned(path, content=content)
+        row["file_digest"] = sha256(content)
+        value["receipts"].append(row)
+        return value
+
+    def with_bases(self, value: Any, **bases: Path) -> tuple[int, bytes, str]:
+        """Run the command with other directories for some bases."""
+        options = [text for name, option in self.BASES.items()
+                   for text in (option, str(bases.get(name, self.directory / name)))]
+        path = self.directory / "input.json"
+        path.write_bytes(encode(value))
+        return self.run_helper("boundary", "--input", str(path), *options)
+
+    def outcomes(self, path: str, place: Path, value: Callable[[bytes], Json],
+                 **bases: Path) -> list[tuple[int, bytes, str]]:
+        """Return the outcome for a right and for a wrong digest.
+
+        Each has to be the same for a present, a changed and an absent file.
+        """
+        place.parent.mkdir(parents=True, exist_ok=True)
+        found = []
+        for claimed in (self.LOG, b"# Other\n"):
+            place.write_bytes(self.LOG)
+            present = self.with_bases(value(claimed), **bases)
+            place.write_bytes(b"# Other\n")
+            different = self.with_bases(value(claimed), **bases)
+            place.unlink()
+            absent = self.with_bases(value(claimed), **bases)
+            self.assertEqual((present, different), (absent, absent), msg=ascii(path))
+            found.append(absent)
+        return found
+
+    def assert_closed(self, path: str, place: Path | None = None, **bases: Path) -> None:
+        """Require the answer for an absent file, whatever is there and whatever is claimed."""
+        results = []
+        for code, printed, errors in self.outcomes(
+                path, place or self.file(path), lambda claimed: self.probe(path, claimed),
+                **bases):
+            result = json.loads(printed)
+            self.assertIn({"receipt_id": "probe", "reason": "source_missing"},
+                          result["rejected"])
+            self.assertNotIn("probe", result["accepted"])
+            # These two describe the input, whose claims differ
+            del result["input_digest"], result["charges"]
+            results.append((code, result, errors))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual((results[0][0], results[0][2]), (1, ""))
+
+    def test_receipt_of_a_run_log_gets_one_answer_below_every_base(self) -> None:
+        for base in self.BASES:
+            for spelling in self.SPELLINGS:
+                with self.subTest(base=base, spelling=ascii(spelling)):
+                    self.assert_closed(f"{base}:{spelling}")
+
+    def test_base_that_is_or_leads_into_a_run_log_folder_stays_closed(self) -> None:
+        folder = self.directory / "project/logs/runs"
+        folder.mkdir(parents=True)
+        (self.directory / "alias").symlink_to(folder)
+        for base in self.BASES:
+            for given in (folder, self.directory / "alias"):
+                with self.subTest(base=base, given=given.name):
+                    self.assert_closed(f"{base}:a.jsonl", folder / "a.jsonl", **{base: given})
+
+    def test_link_to_a_run_log_gets_the_same_answer(self) -> None:
+        log = self.file("work:logs/runs/a.md")
+        log.parent.mkdir(parents=True)
+        self.file("work:record.md").symlink_to(log)
+        self.file("work:store").symlink_to(log.parent)
+        self.file("work:logs/runs/named.md").symlink_to(self.file("work:elsewhere.md"))
+        for path, place in (("work:record.md", log), ("work:store/a.md", log),
+                            ("work:logs/runs/named.md", self.file("work:elsewhere.md")),
+                            ("work:logs/runs/a.md", log)):
+            with self.subTest(path):
+                self.assert_closed(path, place)
+
+    def test_external_log_store_is_closed_only_while_it_is_configured(self) -> None:
+        path = "work:store/runs/a.md"
+        self.write(path, self.LOG)
+        self.assertIn("probe", json.loads(self.with_bases(self.probe(path, self.LOG))[1])[
+            "accepted"])
+        (self.directory / "store-link").symlink_to(self.directory / "work/store")
+        for store in (self.directory / "work/store", self.directory / "store-link"):
+            with self.subTest(store.name):
+                with mock.patch.dict(os.environ, ORCHESTRAIL_LOG_ROOT=str(store)):
+                    self.assert_closed(path)
+
+    def test_no_other_field_tells_whether_a_run_log_exists(self) -> None:
+        path = "task:logs/runs/a.md"
+
+        def reference(claimed: bytes) -> Json:
+            return pinned(path, content=claimed)
+
+        fields: dict[str, Callable[[bytes], Json]] = {
+            "dependency": lambda claimed: changed(
+                edit_row("notes-section", dependencies=[reference(claimed)])),
+            "rule": lambda claimed: changed(
+                edit_row("notes-section", rules=[reference(claimed)])),
+            "discount": lambda claimed: record(discounts=[
+                {**ResultTests.discount("page-1"), "evidence": reference(claimed)}]),
+            "verdict": lambda claimed: record(handoff=handoff(
+                item("1", "conclusion"), saved=verdict(reference=reference(claimed)))),
+            "item": lambda claimed: record(handoff=handoff(
+                item("1", "fact", source=reference(claimed)))),
+            "required": lambda claimed: record(required=[
+                {**requirement("log", "load", NOTES), "source": reference(claimed),
+                 "receipt_id": None}])}
+        for name, value in fields.items():
+            with self.subTest(name):
+                self.outcomes(path, self.file(path), value)
+
+    def test_only_run_logs_are_closed(self) -> None:
+        for path in ("work:logs/notes.md", "work:logs/runs.md", "work:logs/runs/a.txt",
+                     "work:catalogs/runs/a.md", "work:logs/old/runs/a.md", "packet:runs/a.md"):
+            with self.subTest(path):
+                self.write(path, self.LOG)
+
+                code, printed, errors = self.with_bases(self.probe(path, self.LOG))
+
+                self.assertEqual((code, errors), (0, ""))
+                self.assertIn("probe", json.loads(printed)["accepted"])
+        self.assert_closed("work:logs/runs/a.md")
+
+    def test_other_working_directory_changes_nothing(self) -> None:
+        def launched(folder: Path, *bases: str) -> tuple[int, bytes, bytes]:
+            done = subprocess.run(
+                ["bash", str(ROOT / "scripts/context-pack.sh"), "boundary", "--input",
+                 str(self.directory / "input.json"), *bases], cwd=folder, capture_output=True,
+                timeout=60, check=False)
+            return done.returncode, done.stdout, done.stderr
+
+        log = self.write("work:logs/runs/a.md", self.LOG)
+        relative = [text for name, option in self.BASES.items() for text in (option, name)]
+        expected = self.with_bases(record())
+        self.assertEqual(launched(self.directory, *relative),
+                         (0, expected[1], expected[2].encode()))
+        for name, folder, path, bases in (
+                ("below the base", self.directory, "work:logs/runs/a.md", relative),
+                ("inside the folder", log.parent, "work:a.md", ["--work", "."])):
+            with self.subTest(name):
+                self.with_bases(self.probe(path, self.LOG))  # Saves the input
+                log.write_bytes(self.LOG)
+                present = launched(folder, *bases)
+                log.unlink()
+
+                self.assertEqual(present, launched(folder, *bases))
+                self.assertIn({"receipt_id": "probe", "reason": "source_missing"},
+                              json.loads(present[1])["rejected"])
+
+    def test_missing_or_broken_meter_gives_no_answer(self) -> None:
+        shared = ("obligation_coverage.py", "usage_telemetry_contract.py", MODULE.name,
+                  "context_reads.py")
+        for text in (None, "", "def (", f"raise ValueError('{MARKER}')"):
+            helper = self.copied(*shared)
+            if text is not None:
+                (self.directory / "scripts" / METER.name).write_text(text + "\n")
+            for name, value in (("valid", record()),
+                                ("run log", self.probe("work:logs/runs/a.md", self.LOG))):
+                with self.subTest(text=text, name=name):
+                    self.assert_refused(self.boundary(value, helper=helper), 3,
+                                        "module-unavailable")
+        with self.subTest("the other command needs no meter"):
+            path = self.write("task:input.json", b"{}")
+            code, printed, _ = self.run_helper("reads", "--input", str(path),
+                                               helper=self.copied(*shared))
+            self.assertEqual((code, json.loads(printed)), (2, error_record("reads",
+                                                                           "invalid-input")))
+
+
+class GuideTests(unittest.TestCase):
+    """The example of the guide runs as written, with the pages of the request in the guide."""
+
+    def setUp(self) -> None:
+        self.text = REQUESTS.read_text(encoding="utf-8")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.task = Path(temporary.name).resolve()
+
+    def run_there(self, command: list[str]) -> tuple[int, Json]:
+        done = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=60, check=False,
+                              env={name: value for name, value in os.environ.items()
+                                   if not name.startswith("ORCHESTRAIL_")})
+        self.assertEqual(done.stderr, b"")
+        return done.returncode, json.loads(done.stdout) if done.stdout else {}
+
+    def save_pages(self) -> int:
+        """Send the request of the guide until its last page and return the number of pages."""
+        grant, request = re.findall(r"```json\n(.*?)```", self.text, re.DOTALL)[:2]
+        (self.task / "grant.json").write_text(grant, encoding="utf-8")
+        digest = sha256((self.task / "grant.json").read_bytes())
+        query = json.loads(request.replace("<sha256 of the grant file>", digest))
+        number, page = 0, {"cursor": None}
+        while number == 0 or page["cursor"] is not None:
+            number += 1
+            (self.task / "query.json").write_bytes(encode({**query, "cursor": page["cursor"]}))
+            code, page = self.run_there(
+                [sys.executable, "-I", "-B", str(METER), "evidence", "query", "--input",
+                 str(self.task / "query.json"), "--root", str(ROOT), "--task", str(self.task)])
+            self.assertEqual(code, 0, msg=page)
+            (self.task / f"page-{number}.json").write_bytes(encode(page))
+        return number
+
+    def test_example_goes_from_two_pages_to_both_commands(self) -> None:
+        example = re.search(r"^## Example\b.*?(?=^## )", self.text, re.DOTALL | re.MULTILINE)
+        self.assertIsNotNone(example, "the guide has no example")
+        script = re.search(r"```python\n(.*?)```", example[0], re.DOTALL)
+        commands = re.search(r"```bash\n(.*?)```", example[0], re.DOTALL)
+        self.assertTrue(script and commands, "the example has no script and no commands")
+        self.assertGreaterEqual(self.save_pages(), 2)
+        (self.task / "build.py").write_text(script[1], encoding="utf-8")
+
+        results = {}
+        for line in commands[1].replace("\\\n", " ").splitlines():
+            command, _, stated = line.partition("  # exit code ")
+            arguments = command.replace("/absolute/task-directory", str(self.task)).split()
+            self.assertIn(arguments[0], ("python3", "bash"))
+            code, result = self.run_there(arguments)
+            self.assertEqual(code, int(stated), msg=result)
+            results[result.get("kind")] = result
+
+        boundary_result = results["context_boundary_result"]
+        self.assertEqual((boundary_result["accepted"], boundary_result["rejected"],
+                          boundary_result["decision"]), (["section-1"], [], "incomplete"))
+        reads = results["context_reads_result"]
+        self.assertEqual((reads["assessed"], reads["pairs"], reads["excluded"], reads["unknown"]),
+                         (len(list(self.task.glob("page-*.json"))), [], [], []))
+
+
 # Behavior that existed before the two commands
 
 class PacketCase(HelperCase):
@@ -2199,7 +2449,7 @@ class RouteTests(PacketCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.meter = load_module(ROOT / "scripts/measure-context.py")
+        self.meter = load_module(METER)
         if not (hasattr(packets, "MODULE_COMMANDS") and hasattr(self.meter, "LiveSource")):
             self.fail("the commands for a targeted query and a boundary do not exist")
         self.built = Path(self.packet()["path"])
