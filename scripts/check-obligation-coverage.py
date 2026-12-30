@@ -5143,6 +5143,29 @@ class UnreadableSectionTests(SpellingCase):
                 self.assertEqual(RULE in {path for path, _ in reader.section_calls},
                                  name != "unauthorized")
 
+    def test_section_that_one_role_alone_may_read_is_still_followed(self) -> None:
+        roles = [item["role"] for item in change_scopes()]
+        for role in roles:
+            with self.subTest(role):
+                items = self.items(reference(RULE, KEEP[1]))
+                scopes = spelled_scopes(*(name for name in roles if name != role))
+
+                result = self.build(self.spelled(self.owner(KEEP[0]), *items, scopes=scopes),
+                                    MemoryReader(SPELLED_FILES))
+
+                self.assertIn(reference(TABLE), self.row(
+                    result, items[0]["obligation_id"], "reviewer")["depends_on"])
+
+    def test_two_sections_that_cannot_be_read_stay_two_dependencies(self) -> None:
+        named = [reference(RULE, "## Gone"), reference(RULE, "## Lost")]
+        items = self.items(*named)
+
+        result = self.check(self.spelled(*items))
+
+        self.assertEqual(self.row(result, items[0]["obligation_id"], "reviewer")["depends_on"],
+                         [*named, reference(PARSER)])
+        self.assertEqual(result["decision"], "gaps")
+
 
 class SpelledArmTests(SpellingCase):
     """A comparison reads no file, so an exclusion counts for every heading of its contract."""
@@ -5197,6 +5220,36 @@ class SpelledArmTests(SpellingCase):
         for name, pair in pairs.items():
             with self.subTest(name):
                 self.assertEqual(self.compare(*pair), ("equal", []))
+
+    def test_arms_that_waive_one_of_two_overlapping_contracts_alike_are_equal(self) -> None:
+        self.CODE = change(interfaces=["report-format"])
+        waived = reference(CONTRACTS, "## Report")
+        waivers = [{**waiver(contract_id(waived)), "role": "reviewer", "phase": "review"}]
+        for heading in ("# Contracts → ## Report", None):
+            with self.subTest(heading):
+                parties = interface()["parties"]
+                parties[0]["contract"] = reference(CONTRACTS, heading)
+                arms = [self.check(self.spelled(*self.items(), record_id=name, waivers=waivers,
+                                                interfaces=[interface(parties=parties)]))
+                        for name in ("one", "other")]
+
+                self.assertEqual([self.ids(arm, "excluded") for arm in arms],
+                                 [[contract_id(waived)]] * 2)
+                self.assertEqual(self.compare(*arms), ("equal", []))
+
+    def test_whole_contract_file_and_a_section_of_it_are_two_contracts(self) -> None:
+        whole = {**waiver(f"contract:{CONTRACTS}"), "role": "reviewer", "phase": "review"}
+        arms = []
+        for name, contract, waivers in (("one", reference(CONTRACTS), [whole]),
+                                        ("other", METER_CONTRACT, [])):
+            self.CODE = change(interfaces=[name])
+            parties = [{**party, "contract": contract} for party in interface()["parties"]]
+            arms.append(self.check(self.spelled(
+                *self.items(), record_id=name, waivers=waivers,
+                interfaces=[interface(interface_id=name, parties=parties)])))
+
+        self.assertEqual(self.compare(*arms), ("equal", []))
+        self.assertEqual(self.compare(*arms[::-1]), ("equal", []))
 
 
 class ExcludedSurfaceTests(ChangeCase):
