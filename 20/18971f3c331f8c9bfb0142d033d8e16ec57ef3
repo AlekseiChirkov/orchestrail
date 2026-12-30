@@ -1,0 +1,43 @@
+.ai/adr/0074-task-054-recoverable-finalization-events.md
+  s_63be9490b4856b::t_82dabd1bf61e87 15
+.ai/adr/index.md
+  s_63be9490b4856b::t_5e63039d619d4e 86
+.ai/finalization-records/054-finalization-event-recovery.json
+  s_63be9490b4856b::t_0ddf25fef92158 1-9
+.ai/memory/architecture.md
+  s_63be9490b4856b::t_30a4eb36ee08c2 24,160-164
+.ai/memory/progress.md
+  s_63be9490b4856b::t_d2c56423719814 775-778
+.ai/memory/state.md
+  s_63be9490b4856b::t_4388f16c4fe62d 5,17,19,125-126
+.ai/roadmap.md
+  s_63be9490b4856b::t_a9696ffe8962cd 12,17,24
+.ai/specs/055-independent-retrospective-review.md
+  s_63be9490b4856b::t_b9aa6f007dd5b9 19
+.ai/specs/057-improvement-decision-registry.md
+  s_63be9490b4856b::t_5d1a11246b622c 19
+.ai/specs/README.md
+  s_63be9490b4856b::t_94d00257ca4b81 15,27,46,61
+.ai/specs/completed/050-delivery-cost-report.md
+  s_63be9490b4856b::t_e9750811c073c3 24
+.ai/specs/completed/054-finalization-event-recovery.md
+  s_63be9490b4856b::t_94b8353a532390 24,80,156
+.ai/tasks/completed/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_2f00be0fab1568 1,11,839
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2018971f3c331f8c9bfb0142d033d8e16ec57ef3",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
