@@ -5,8 +5,8 @@ branch_model: per-composite
 
 ## Phases
 - discovery: complete
-- execution: not-started
-- validation: not-started
+- execution: complete
+- validation: in-progress
 
 ## Task Analysis
 → archived to state-archive.md
@@ -389,6 +389,18 @@ T-06 | Retrospective integration | atomic-tests: green | atomic-execution: compl
   base_commit: c15895d45cbccc21eb869fd31d1a2f3f186f7e3a
   commits: 7013067db060070d2e47c3a9cd2fac0e4f14a724 test: route deliveries through one guarded retrospective loader, 007d98c5573e526c098f6a2c20c751968f98a9be test: pin route safety and register reviewed instruction readers, 05c028d6006d50409f7805ac8d4e2a5c3e50eab9 feat: report one closed delivery through the retrospective workflow, df1a25753fcdddcc02d0563e9088c3129e9ba8a2 test: separate failed tools from rejected delivery input, 1afbacd9d4d1e811d5366fb92f2f3c69e3b20a93 fix: report a failed loader as inconclusive and always remove extracts, fbce16c924fcb3589f3a24207c66558733eca15e test: reject reports built from incomplete run copies, 10feba7c161e342efcf32964587ba3dcaec1a3f8 fix: stop delivery reports when a run cannot be read completely
   pr: none
+
+## Execution Report
+- T-01: reviewed — delivery expense reconciliation, one repair, final independent verdict DONE
+- T-02: reviewed — accepted result pricing, one repair, final independent verdict DONE
+- T-03: reviewed — coverage and valuation report, two repairs, final independent verdict DONE
+- T-04: reviewed — assignment and phase signals, final independent verdict DONE
+- T-05: reviewed — guarded publication, one repair, final independent verdict DONE
+- T-06: reviewed — retrospective integration, two repairs, final independent verdict DONE
+
+Completed 6, blocked 0, deferred 0, not reached 0. No composite.
+spec-run: proposals retained for post-delivery review; no application. Do Now: none.
+Deferred to the single final run of the specification: full contract validator, whole delivery suite on two Python versions, instruction, guard, inventory, usage and hook suites on the final revision.
 
 ## Improvement Proposals (T-01)
 ### Do Now

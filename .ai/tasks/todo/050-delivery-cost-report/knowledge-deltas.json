@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "after": "050-delivery-cost-report | phase: discovery | status: complete | note: plan ready, 6 subtasks",
+      "after": "050-delivery-cost-report | phase: execution | status: complete | note: 6 of 6 subtasks reviewed",
       "anchor": {
         "key": "050-delivery-cost-report",
         "section": "## Active Tasks"
