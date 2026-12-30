@@ -1243,6 +1243,18 @@ class RequestShapeTests(RecoveryCase):
                     asked = request(runtime=measurement("changed", **{field: [broken]}))
                     self.assert_refused_unread(recovery.decide, asked)
 
+    def test_measurement_with_each_documented_difference_is_accepted(self) -> None:
+        reasons = {"changed": ("target_moved", "loaded_elsewhere", "bytes_changed",
+                               "version_changed", "target_missing"),
+                   "unknown": ("unreadable", "unmeasured")}
+        for state, reason in ((state, reason) for state in reasons for reason in reasons[state]):
+            with self.subTest(reason):
+                difference = {**measurement("changed")["differences"][0], "reason": reason}
+                found = measurement(state, components=[component(state=state)],
+                                    differences=[difference])
+                self.assert_decision(request(runtime=found), "stop", f"runtime_{state}",
+                                     "restore_runtime")
+
     def test_unchanged_measurement_with_another_component_state_is_refused(self) -> None:
         for state in ("changed", "unknown"):
             with self.subTest(state):
