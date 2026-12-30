@@ -1074,6 +1074,12 @@ class DamagedContentTests(ClosureCase):
 Place = tuple[Any, ...]
 
 
+def passed_review(tree: str) -> Json:
+    """Return the review that the controller accepts for a rebuilt closure."""
+    return {"observed_at": "2026-06-01T08:30:00Z", "provenance": "independent closure reviewer",
+            "subject": tree, "result": "pass"}
+
+
 def changed(document: Any, place: Place, value: Any) -> Any:
     """Return a copy with one other value."""
     copied = copy.deepcopy(document)
@@ -1239,8 +1245,10 @@ class DeliveryConsistencyTests(ClosureCase):
     def test_closure_must_be_the_last_recorded_attempt(self) -> None:
         final, receipts = pull(3), self.project.receipts()
         last = {"branch": final["branch"], "parent": PINNED_TIP, "tree": "b" * 40, "head": final["head"],
-                "number": 3, "state": "published", "replacements": [], "review": None, "superseded_at": None}
-        earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded"}
+                "number": 3, "state": "published", "replacements": [], "review": passed_review("b" * 40),
+                "superseded_at": None}
+        earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded",
+                   "review": None}
         self.assertIsNone(self.cause(receipts, closure_attempts=[earlier, last]))
         cases: list[Any] = [[last, earlier], [], None, [None], {"-1": last}]
         cases += [[{**last, **change}] for change in ({"branch": "docs/other"}, {"head": "9" * 40}, {"number": 9},
@@ -1280,13 +1288,49 @@ class DeliveryConsistencyTests(ClosureCase):
         """The controller publishes no closure while the pull request of an earlier one is open."""
         final, receipts = pull(3), self.project.receipts()
         last = {"branch": final["branch"], "parent": PINNED_TIP, "tree": "b" * 40, "head": final["head"],
-                "number": 3, "state": "published"}
-        earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded"}
+                "number": 3, "state": "published", "review": passed_review("b" * 40)}
+        earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded",
+                   "review": None}
         self.assertIsNone(self.cause(receipts, closure_attempts=[earlier, last]))
-        for attempts in ([earlier, {**last, "parent": "9" * 40}], [earlier, {**last, "tree": "9" * 40}],
+        for attempts in ([earlier, {**last, "parent": "9" * 40}],
+                         [earlier, {**last, "tree": "9" * 40, "review": passed_review("9" * 40)}],
                          [{**earlier, "state": "published"}, last], [None, last]):
             with self.subTest(attempts=attempts):
                 self.assertEqual(self.cause(receipts, closure_attempts=attempts), "closure_unconfirmed")
+
+    def test_rebuilt_closure_needs_a_passed_review_of_its_tree(self) -> None:
+        final, receipts = pull(3), self.project.receipts()
+        first = {"branch": final["branch"], "parent": PINNED_TIP, "tree": "b" * 40, "head": final["head"],
+                 "number": 3, "state": "published", "replacements": [], "review": None, "superseded_at": None}
+        earlier = {**first, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded"}
+        passed = passed_review("b" * 40)
+        self.assertIsNone(self.cause(receipts, closure_attempts=[first]), "a first closure needs no review")
+        self.assertIsNone(self.cause(receipts, closure_attempts=[earlier, {**first, "review": passed}]))
+        reviews = {"none": None, "another tree": passed_review("9" * 40), "failed": {**passed, "result": "fail"},
+                   "no reviewer": {**passed, "provenance": ""}, "no time": {**passed, "observed_at": "yesterday"},
+                   "additional field": {**passed, "extra": "text"}, "no object": "pass"}
+        for name, review in reviews.items():
+            with self.subTest(name):
+                attempts = [earlier, {**first, "review": review}]
+                self.assertEqual(self.cause(receipts, closure_attempts=attempts), "closure_unconfirmed")
+        with self.subTest("no field"):
+            unreviewed = {name: value for name, value in first.items() if name != "review"}
+            self.assertEqual(self.cause(receipts, closure_attempts=[earlier, unreviewed]), "closure_unconfirmed")
+
+    def test_number_does_not_repeat_a_truth_value(self) -> None:
+        """JSON separates these types although Python compares 1 with true and 0 with false as equal."""
+        self.assert_provisional("receipt_missing", [
+            ((2, "evidence", "number"), True), ((2, "evidence", "number"), 1.0), ((2, "evidence", "draft"), 0),
+            ((2, "intent", "number"), True), ((1, "evidence", "stack", 0, "pull", "draft"), 0),
+            ((3, "evidence", "retarget", "draft"), 0)])
+        self.assert_provisional("closure_unconfirmed", [((5, "evidence", "draft"), 0)])
+        receipts = self.project.receipts()
+        report = changed(self.written_report(receipts), ("closure", "draft"), 0)
+        with self.subTest("report"):
+            self.assertEqual(self.cause(receipts, report), "terminal_report_incomplete")
+        with self.subTest("archive intent"):
+            receipts = changed(receipts, (4, "evidence", "archive_intent", "move_spec"), 1)
+            self.assert_unresolved(self.project.managed(self.project.record(receipts)), "outcome_mismatch")
 
     def test_report_that_differs_from_the_receipts_is_provisional(self) -> None:
         receipts = self.project.receipts()
