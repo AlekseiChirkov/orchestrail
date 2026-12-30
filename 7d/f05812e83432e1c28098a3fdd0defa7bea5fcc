@@ -1,0 +1,23 @@
+docs/FINALIZATION-EVENTS.md
+  s_63be9490b4856b::t_88bb9b9b948692 53,179-211,216-217,268-277
+scripts/retro_closure.py
+  s_63be9490b4856b::t_f64e86553d948d 11-15,160-164,382-405,407-409,411,413-427,429,440-441,1118
+scripts/retro_observer.py
+  s_63be9490b4856b::t_e897039c9e7e79 12-13,45,69,175-216,385-387,396-397,581,721,1077
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7df05812e83432e1c28098a3fdd0defa7bea5fcc",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
