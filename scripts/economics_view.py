@@ -23,10 +23,15 @@ How records count:
 - A missing or unknown count of harm is neither harm nor its absence. The flag `harm_unknown`
   withholds support, and `diagnostics.unknown_harm` names each safeguard and arm. A confirmed
   harm still is a failure.
+- `_work_records` collects what all records say about the work of an assignment. `_WORK_SIGNS`
+  holds every kind of record that can show work, `_NO_WORK` every other kind that names an
+  assignment, with the reason.
 - An outcome contradicts the ledger with another acceptance, or with any sign of work beside
   a verified nonstart or an outcome that says "not started". The flag is `outcome_differs`.
-- The follow-up has its longest frozen length after the frozen plan and after the last record
-  that names a started assignment. Without such a record it is incomplete.
+- The follow-up has its longest frozen length after the frozen plan and after the last of these
+  records about a started assignment. Without a time in any of them it is incomplete.
+- Two assignments of the compared arms are a pair when they have the same task, input and
+  repetition. Arms with other tasks have no pair, which fails only the gate `obligations`.
 - An unknown outcome of an arm that no safeguard compares has the flag `outcome_unknown`, and
   a refused repeat has the flag `repeat_refused`.
 - Recomputed values count only for the same `input_digest`. An analyst takes it from a first
@@ -38,14 +43,15 @@ records of eight groups have no evidence of their own. Each group is asked about
 when it is empty, with this closed record:
 
     {"schema_version": 1, "kind": "economics_statement", "plan_digest": <digest of the plan>,
-     "group": <name>, "content": <exact value of the request>}
+     "group": <name>, "content": <value of the request, its rows in canonical order>}
 
 The names are `outcomes`, `deliveries`, `events` and `critical_failures` for the four parts of
 `outcomes`, `exposure`, `controls` for the controls of the plan, `comparisons` for those of the
-coverage records, and `audit`. A refused group withholds support with the flag
-`<name>_unverified`, a refused authority with `authority_unverified`. The report keeps the
-values as stated, and a confirmed harm or failure still counts, so a refusal never improves a
-verdict.
+coverage records, and `audit`, whose levels are the rows. A refused group withholds support with
+the flag `<name>_unverified`, a refused authority with `authority_unverified`. The report keeps
+the values as stated, and a confirmed harm or critical failure still counts. A refusal permits
+nothing more, but a failure for missing accepted results needs complete evidence, so a refusal
+turns it into `inconclusive`.
 
 Limits:
 
@@ -57,8 +63,8 @@ Limits:
 - A record that the caller leaves out is not discovered, except where an assignment has none.
 - The check of a finished report derives every gate, sum and rate again that the report has
   the inputs for. These values it takes as stated, because no other part shows them:
-  - digests of the inputs, evidence and authorities, `revision`, IDs of results, controls,
-    safeguards, tasks, effects, realized expenses and audit levels, basis and unit of the audit
+  - digests of the inputs, evidence and authorities, `revision`, IDs of controls, safeguards,
+    effects, realized expenses and audit levels, basis and unit of the audit
   - draws, and what only they give: bounds, noise and the successes of a size
   - terms of the plan: minimum of blocks and units, margin, error, delay limit, reserve,
     forecast, effect, cost and budget of a size, target power
@@ -87,7 +93,7 @@ from collections.abc import Callable, Iterable
 import copy
 from datetime import datetime, timedelta
 from fractions import Fraction
-from itertools import permutations
+from itertools import chain, permutations
 from math import ceil
 from pathlib import Path
 import sys
@@ -131,10 +137,9 @@ _VERDICT_FIELDS = (
 _OWN_FIELDS = ("series_id", "project_id", "revision", "stage")
 _LISTED_FIELDS = ("assignment_id", "result_id", "arm_id")
 _PLACE_FIELDS = ("arm_id", "cell_id", "block_id")
+_TASK_FIELDS = ("task_id", "input_digest", "repetition")
 # The ledger gives this reason for a missing price although the costs are known.
 _NO_RESULTS = "no_accepted_results"
-# Measured values that show work beside a start. A seeded defect belongs to the task.
-_SIGNS_OF_WORK = (*decision._WORK, "required_approvals", "unscheduled_help")
 _EPOCH = datetime(1970, 1, 1)
 _PLANNING_GATES = ("threshold", "sizing", "sensitivity", "precision")
 
@@ -266,6 +271,15 @@ def _cost_gate(finished: Json) -> Json:
     parts = [*(arm["full_prices"] for arm in finished["arms"]),
              finished["investment"]["pilot_spend"]]
     return _gate(reason for part in parts for reason in _cost_reasons(_in_basis(part, basis)))
+
+
+def _matched(rows: Iterable[Json], control: str, candidate: str) -> list[tuple[str, str]]:
+    """Return the assignments of both compared arms with the same task, input and repetition."""
+    groups: dict[tuple[Any, ...], dict[str, str]] = defaultdict(dict)
+    for row in rows:
+        groups[tuple(row[field] for field in _TASK_FIELDS)][row["arm_id"]] = row["assignment_id"]
+    return sorted((group[control], group[candidate]) for group in groups.values()
+                  if group.keys() >= {control, candidate})
 
 
 def _pairs_gate(pairs: list[Json]) -> Json:
@@ -521,23 +535,106 @@ _FLAGS = {"ledger_incomplete", "outcome_differs", "outcome_unknown", "harm_unkno
 
 
 def _statements(request: Json) -> Json:
-    """Return the exact content of every group whose records have no evidence of their own."""
-    given = request["outcomes"]
-    return dict(zip(_GROUPS, (
-        given["rows"], given["deliveries"], given["events"], given["critical_failures"],
-        request["exposure"], request["plan"]["controls"], request["coverage"]["comparisons"],
-        request["audit"])))
+    """Return the content of every group whose records have no evidence of their own.
+
+    The rows have the canonical order, so equal evidence gives equal statements. The rows
+    themselves are exact, because a comparison holds finished records.
+    """
+    given, audit = request["outcomes"], request["audit"]
+    groups = (given["rows"], given["deliveries"], given["events"], given["critical_failures"],
+              request["exposure"], request["plan"]["controls"], request["coverage"]["comparisons"])
+    contents = [*(sorted(rows, key=canonical_json) for rows in groups),
+                {**audit, "levels": sorted(audit["levels"], key=canonical_json)}]
+    return dict(zip(_GROUPS, contents))
 
 
 def _unverified(request: Json, verify: Verifier) -> list[str]:
-    """Ask once about the authority and every group. Return a flag for each refused one."""
-    plan = request["plan"]
-    digest = protocol.plan_digest(plan)
+    """Ask once about every group. Return a flag for each refused one."""
+    digest = protocol.plan_digest(request["plan"])
     asked = {name: {"schema_version": 1, "kind": "economics_statement", "plan_digest": digest,
                     "group": name, "content": content}
              for name, content in _statements(request).items()}
-    return [f"{name}_unverified" for name, record in {
-        **asked, "authority": plan["authority"]}.items() if not verify(record)]
+    return [f"{name}_unverified" for name, record in asked.items() if not verify(record)]
+
+
+# Signs of work
+
+# What one record says: an assignment or result, whether it shows work, and its time or None
+_Sign = tuple[str, bool, str | None]
+
+
+def _is_positive(amount: str | None) -> bool:
+    """Tell whether an amount is above zero. An unknown one shows nothing by itself."""
+    return amount is not None and statistics._amount(amount) > 0
+
+
+def _expense_signs(row: Json) -> list[_Sign]:
+    has_cost = any(_is_positive(cost["value"]) for cost in row["costs"])
+    return [(share["assignment_id"], has_cost, row["observed_at"])
+            for share in row["allocations"]["value"] or []]
+
+
+def _measure_signs(row: Json) -> list[_Sign]:
+    return [(row["assignment_id"], _is_positive(row["quantity"]["value"]), row["observed_at"])]
+
+
+def _decision_signs(row: Json) -> list[_Sign]:
+    """A result that never came can be rejected or left open, so only other states show work."""
+    return [(row["result_id"], row["state"] in ledger.WORK_STATES, row["observed_at"])]
+
+
+def _outcome_signs(row: Json) -> list[_Sign]:
+    """A seeded defect belongs to the task, and the end of the follow-up to the series."""
+    fields = ("started", *decision._WORK, "required_approvals", "unscheduled_help")
+    return [(row["assignment_id"], any(row[field]["value"] for field in fields), None)]
+
+
+def _delivery_signs(row: Json) -> list[_Sign]:
+    """A delivery is work, also when its revision is unknown."""
+    return [(row["assignment_id"], True, None)]
+
+
+def _event_signs(row: Json) -> list[_Sign]:
+    return [(row["assignment_id"], bool(row["events"]["value"]), None)]
+
+
+def _failure_signs(row: Json) -> list[_Sign]:
+    return [(row["assignment_id"], True, None)]
+
+
+def _coverage_signs(row: Json) -> list[_Sign]:
+    """Only a check before the work that knows no delivered revision shows no work."""
+    record = row["record"]
+    is_early = record["check"] == "before" and record["delivered_revision"]["value"] is None
+    return [(row["assignment_id"], not is_early, record["cutoff"])]
+
+
+# Every kind of record that can show the work of an assignment, by its place in the request
+_WORK_SIGNS: dict[str, Callable[[Json], list[_Sign]]] = {
+    "ledger_input.expenses": _expense_signs, "ledger_input.measures": _measure_signs,
+    "ledger_input.decisions": _decision_signs, "outcomes.rows": _outcome_signs,
+    "outcomes.deliveries": _delivery_signs, "outcomes.events": _event_signs,
+    "outcomes.critical_failures": _failure_signs, "coverage.records": _coverage_signs}
+# Every other kind that names an assignment, and why it shows no work
+_NO_WORK = {
+    "ledger_input.assignments": "The list repeats the register.",
+    "ledger_input.nonstarts": "It is the claim that there was no work.",
+    "exposure": "It describes the setting that an assignment has also without a start.",
+    "coverage.comparisons": "It needs the coverage records of both assignments, which count."}
+
+
+def _work_records(request: Json, rows: Json) -> dict[str, list[_Sign]]:
+    """Collect for every assignment what all records say about its work."""
+    names = {row[field]: name for name, row in rows.items()
+             for field in ("assignment_id", "result_id")}
+    found: dict[str, list[_Sign]] = {name: [] for name in rows}
+    for kind, read in _WORK_SIGNS.items():
+        part, field = kind.split(".")
+        for record in request[part][field]:
+            for sign in read(record):
+                if sign[0] in names:
+                    found[names[sign[0]]].append(sign)
+    return found
 
 
 # Assignments of the plan
@@ -575,14 +672,20 @@ class _Trial:
         self.resampling = {"seed": frozen["seed"], "draws": frozen["draws"]}
         self.repeats: list[Json] = []
         self.refused: list[Json] = []
+        self.is_authorized = verify(plan["authority"])
         self._add_repeats(requests, verify)
         self.rows = {row["assignment_id"]: row for row in (*self.register["rows"], *self.repeats)}
 
     def _add_repeats(self, requests: list[Json], verify: Verifier) -> None:
         """Derive the rows of every permitted repeat in the order of the requests in time."""
+        def is_verified(record: Json) -> bool:
+            # The one answer about the authority serves every request.
+            is_known = record == self.plan["authority"]
+            return self.is_authorized if is_known else verify(record)
+
         for item in sorted(requests, key=lambda item: (contract._instant(item["requested_at"]),
                                                        contract.canonical_bytes(item))):
-            result = protocol.plan_repeat(self.plan, item, verify, self.repeats)
+            result = protocol.plan_repeat(self.plan, item, is_verified, self.repeats)
             self.repeats += result["rows"]
             if not result["gate"]["passed"]:
                 self.refused.append(_exclusion("repeat", item["block_id"],
@@ -614,18 +717,13 @@ class _Evidence:
                           for name, row in self._join(given["deliveries"]).items()}
         self.events = self._events(given["events"])
         self.failures = self._failures(given["critical_failures"])
-        # Assignments whose work shows in a delivery, a harm or a critical failure
-        self.active = {
-            *(name for name, revision in self.delivered.items() if revision is not None),
-            *(row["assignment_id"] for row in given["events"] if row["events"]["value"]),
-            *(row["assignment_id"] for row in given["critical_failures"])}
         self.records = {name: row["record"]
                         for name, row in self._join(request["coverage"]["records"]).items()}
         self.proofs = self._proofs()
         self.ledger = self._ledger(request["ledger_input"])
         self.amounts = _Amounts(self.ledger)
         self.entries = self.amounts.entries
-        self.ends = self._ends_of_work(request["ledger_input"])
+        self.work = _work_records(request, trial.rows)
         self.pairs = self._pairs(request["coverage"]["comparisons"])
         self.exclusions += [_exclusion("assignment", name, ["not_registered"])
                             for name in sorted(self.extra)]
@@ -719,38 +817,11 @@ class _Evidence:
             conflict["claims"] = [distinct[key] for key in sorted(distinct)]
         return finished
 
-    def _ends_of_work(self, given: Json) -> list[str | None]:
-        """Return the last known time of every started assignment, or None without any.
-
-        Every record that names an assignment can be about its work, so the last one counts.
-        """
-        names = {row["result_id"]: name for name, row in self.trial.rows.items()}
-        times: dict[str, list[str]] = defaultdict(list)
-        for row in given["decisions"]:
-            times[names.get(row["result_id"], "")].append(row["observed_at"])
-        for row in given["measures"]:
-            times[row["assignment_id"]].append(row["observed_at"])
-        for row in given["expenses"]:
-            for share in row["allocations"]["value"] or []:
-                times[share["assignment_id"]].append(row["observed_at"])
-        return [max(times[name], key=contract._instant, default=None)
-                for name, entry in self.entries.items() if entry["cost_state"] != "verified_zero"]
-
     # Obligations
-
-    def _matched(self) -> list[tuple[str, str]]:
-        """Return the assignments of both compared arms with the same task and input."""
-        groups: dict[tuple[Any, ...], dict[str, str]] = defaultdict(dict)
-        for name, row in self.trial.rows.items():
-            key = row["task_id"], row["input_digest"], row["repetition"]
-            groups[key][row["arm_id"]] = name
-        names = self.trial.control, self.trial.candidate
-        return sorted((group[names[0]], group[names[1]]) for group in groups.values()
-                      if group.keys() >= set(names))
 
     def _pairs(self, comparisons: list[Json]) -> list[Json]:
         """Compare every matched pair. Only a pair with two accepted results is judged."""
-        matched, results = self._matched(), {}
+        matched, results = _matched(self.trial.rows.values(), **self.trial.compared), {}
         for row in comparisons:
             pair = row["control_id"], row["candidate_id"]
             strangers = set(pair) - self.trial.rows.keys()
@@ -789,16 +860,11 @@ class _Evidence:
     def _differs(self, row: Json) -> bool:
         """Tell whether an outcome contradicts the ledger or shows work without a start."""
         name = row["assignment_id"]
-        entry, is_started = self.entries[name], row["started"]["value"]
+        entry = self.entries[name]
         if row["accepted"]["value"] not in (None, entry["accepted"]):
             return True
-        if is_started is not False and entry["cost_state"] != "verified_zero":
-            return False
-        amounts = {item["known_amount"] for item in (*entry["costs"], *entry["measures"])}
-        states = {item["state"] for item in entry["decisions"].values()}
-        return bool(is_started or name in self.active or amounts - {None, "0"}
-                    or states & set(ledger.WORK_STATES)
-                    or any(row[field]["value"] for field in _SIGNS_OF_WORK))
+        is_idle = row["started"]["value"] is False or entry["cost_state"] == "verified_zero"
+        return is_idle and any(shows_work for _, shows_work, _ in self.work[name])
 
     def _is_followed(self, end: str | None) -> bool:
         """Tell whether the common follow-up has its frozen length after all work.
@@ -808,10 +874,10 @@ class _Evidence:
         """
         if end is None or _moment(end) > _moment(self.cutoff):
             return False
-        ends = [time for time in self.ends if time is not None]
-        begin = max(map(_moment, (self.trial.plan["frozen_at"], *ends)))
-        return len(ends) == len(self.ends) and (
-            _moment(end) - begin >= _follow_up_length(self.trial.plan))
+        times = [[time for _, _, time in self.work[name] if time is not None]
+                 for name, entry in self.entries.items() if entry["cost_state"] != "verified_zero"]
+        begin = max(map(_moment, (self.trial.plan["frozen_at"], *chain(*times))))
+        return all(times) and _moment(end) - begin >= _follow_up_length(self.trial.plan)
 
     def unknown_harm(self) -> list[Json]:
         """Name every safeguard and arm with a missing or unknown count of harm."""
@@ -1051,8 +1117,10 @@ def _populations(trial: _Trial, results: _Results) -> Json:
         tasks[row["block_id"]].add(row["task_id"])
     repeats = [{name: row[name] for name in ("assignment_id", "repeat_of")}
                for row in trial.repeats]
-    return {**trial.compared, 
+    return {**trial.compared,
             "primary": results.amounts.group(trial.role_rows(), trial.rows),
+            "tasks": [{"assignment_id": name, **{field: row[field] for field in _TASK_FIELDS}}
+                      for name, row in sorted(trial.rows.items())],
             "repeats": sorted(repeats, key=lambda row: row["assignment_id"]),
             "blocks": [{"block_id": block, "task_ids": sorted(tasks[block])}
                        for block in sorted(tasks)]}
@@ -1083,6 +1151,7 @@ def _judgements(trial: _Trial, evidence: _Evidence, results: _Results, request: 
         "safeguards": comparison, "outcomes": measured,
         "flags": sorted([*evidence.flags(comparison["follow_up_end"]),
                          *(["outcome_unknown"] if is_unknown else []),
+                         *([] if trial.is_authorized else ["authority_unverified"]),
                          *_unverified(request, verify)]),
         "input_digest": digest,
         "recomputation": _recomputation(request["recomputation"], digest, results, verify),
@@ -1391,6 +1460,8 @@ def _report_shape() -> dict[str, Schema]:
         "unit": _ID,
         "populations": {
             "control": _ID, "candidate": _ID, "primary": group,
+            "tasks": _Array({"assignment_id": _ID, "task_id": _ID, "input_digest": _DIGEST,
+                             "repetition": _POSITIVE}),
             "repeats": _Array({"assignment_id": _ID, "repeat_of": _ID}),
             "blocks": _Array({"block_id": _ID, "task_ids": _IDS})},
         "exposure_groups": dict.fromkeys(EXPOSURES, group),
@@ -1683,6 +1754,21 @@ def _check_populations(shown: _Shown) -> None:
         costs = [_read(row["cost"]) for row in parts]
         total = None if None in costs else sum(filter(None, costs), Fraction())
         _require(_read(arm["cost"]) == total, "the costs of an arm differ")
+
+
+def _check_tasks(shown: _Shown) -> None:
+    """Derive the IDs of every assignment and its result again from the task."""
+    report, tasks = shown.report, shown.report["populations"]["tasks"]
+    series = {name: report[name] for name in ("series_id", "project_id")}
+    _require([row["assignment_id"] for row in tasks] == shown.names, "the tasks differ")
+    for row in tasks:
+        entry = shown.amounts.entries[row["assignment_id"]]
+        key = {**series, "arm_id": entry["arm_id"], **{field: row[field] for field in _TASK_FIELDS}}
+        _require((entry["assignment_id"], entry["result_id"])
+                 == (protocol._identity("a-", "assignment", key),
+                     protocol._identity("r-", "result", key)), "an assignment has another task")
+    _require(sorted(chain(*(block["task_ids"] for block in report["populations"]["blocks"])))
+             == sorted({row["task_id"] for row in tasks}), "the blocks have other tasks")
 
 
 # Relations of the statistics and the planning
@@ -2014,16 +2100,16 @@ def _check_comparison(shown: _Shown) -> None:
 
 
 def _check_pairs(shown: _Shown) -> None:
-    """Require every assignment of both compared arms in exactly one pair."""
-    entries, compared = shown.amounts.entries, tuple(shown.compared.values())
-    pairs = shown.report["safeguards"]["obligations"]["pairs"]
-    used = [pair[name] for pair in pairs for name in ("control_id", "candidate_id")]
-    _require(sorted(used) == [name for name in shown.names if entries[name]["arm_id"] in compared],
-             "a pair is missing or unknown")
-    for pair in pairs:
-        names = pair["control_id"], pair["candidate_id"]
-        _require(tuple(entries[name]["arm_id"] for name in names) == compared,
-                 "a pair has other arms")
+    """Require exactly the pairs that the tasks give."""
+    entries, pairs = shown.amounts.entries, shown.report["safeguards"]["obligations"]["pairs"]
+    arms = {name: entry["arm_id"] for name, entry in entries.items()}
+    tasks = [{**row, "arm_id": arms[row["assignment_id"]]}
+             for row in shown.report["populations"]["tasks"]]
+    used = [(pair["control_id"], pair["candidate_id"]) for pair in pairs]
+    _require(all(arms.get(name) == arm for names in used
+                 for name, arm in zip(names, shown.compared.values())), "a pair has other arms")
+    _require(used == _matched(tasks, **shown.compared), "a pair is missing or unknown")
+    for pair, names in zip(pairs, used):
         _require((pair["state"] == "not_compared")
                  is not all(entries[name]["accepted"] for name in names),
                  "a pair contradicts the accepted results")
@@ -2147,11 +2233,11 @@ def _check_realized(shown: _Shown) -> None:
 
 
 _RELATIONS = (
-    _check_series, _check_evidence, _check_ledger, _check_populations, _check_estimate,
-    _check_precision, _check_harm, _check_calibration_rows, _check_planning, _check_archives,
-    _check_sizing, _check_sensitivity, _check_outcomes_shown, _check_comparison, _check_pairs,
-    _check_diagnostics, _check_exposure, _check_gates, _check_feedback, _check_channel,
-    _check_realized)
+    _check_series, _check_evidence, _check_ledger, _check_populations, _check_tasks,
+    _check_estimate, _check_precision, _check_harm, _check_calibration_rows, _check_planning,
+    _check_archives, _check_sizing, _check_sensitivity, _check_outcomes_shown, _check_comparison,
+    _check_pairs, _check_diagnostics, _check_exposure, _check_gates, _check_feedback,
+    _check_channel, _check_realized)
 
 
 def validate_report(report: Any) -> Json:
