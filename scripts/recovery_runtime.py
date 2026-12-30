@@ -16,17 +16,23 @@ What the result does not prove:
 - `loaded` is a statement of the caller. It names the resolved path that the process loaded, for
   another process the one that it reported, and is compared as text with the pinned target.
 
-After every probe `probe_version` stops the process group of the program. A child that made its own
-group or session may stay. The program is reaped only after its group was signalled, so its number
-cannot belong to another process by then. In a caller that ignores or collects ended children itself
-the number may be free once the program has ended. Then nothing is signalled and the version is
-unknown.
+`probe_version` starts no program while the process handles SIGCHLD in another way than the default,
+because the exit code could be lost. The version is then unknown. After a probe it stops the process
+group of the program and reaps the program only then, so the number of the group stays taken. It
+waits for that at most STOP_SECONDS and then gives an unknown version. Limits:
+
+- A child that made its own group or session may stay, and so may a program that the system does not
+  allow to stop.
+- A thread that collects every child can take the program away. A lost exit code makes the version
+  unknown, and what the program left may stay. If this happens between the last check and the signal,
+  the signal can reach a number that is free or used again.
 
 An exception of an injected probe is passed on to the caller.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+import contextlib
 import hashlib
 import json
 import math
@@ -37,7 +43,7 @@ import signal
 import stat
 import subprocess
 import time
-from typing import Any
+from typing import IO, Any
 
 from codegraph_scope import ScopeError, read_entry, stamp
 from recovery_decision import (DIFFERENCE_REASONS, _choice, _digest, _fields, _list, _observation,
@@ -52,6 +58,7 @@ PROBED_KINDS = ("tool", "harness")
 UNKNOWN_REASONS = ("unreadable", "unmeasured")
 MAXIMUM_FILE_BYTES = 1024 ** 3
 PROBE_SECONDS = 10
+STOP_SECONDS = 5
 MAXIMUM_PROBE_SECONDS = 24 * 60 * 60
 MAXIMUM_PROBE_BYTES = 64 * 1024
 _MAXIMUM_LINKS = 64
@@ -264,7 +271,10 @@ def _content(location: str) -> tuple[Json, Json]:
 # Versions
 
 def _has_ended(process: subprocess.Popen[bytes]) -> bool:
-    """Tell whether the program has ended, and leave it unreaped so that its number stays taken."""
+    """Tell whether the program has ended, and leave it unreaped so that its number stays taken.
+
+    ChildProcessError or ProcessLookupError means that something else has collected it.
+    """
     if hasattr(os, "waitid"):
         return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
     queue = select.kqueue()  # Older Python versions have no waitid on macOS.
@@ -274,39 +284,52 @@ def _has_ended(process: subprocess.Popen[bytes]) -> bool:
         ended = bool(queue.control([event], 1, 0))
     finally:
         queue.close()
-    if ended and signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN:
-        raise ChildProcessError("the system keeps no exit code")
+    if ended:  # The queue reports a program that was already collected in the same way.
+        with contextlib.suppress(PermissionError):
+            os.kill(process.pid, 0)
     return ended
 
 
-def _stop(process: subprocess.Popen[bytes]) -> bool:
-    """End the process group of a program that is not reaped yet.
+def _finish(process: subprocess.Popen[bytes]) -> int | None:
+    """Stop the process group, then reap the program and return its exit code if it is known.
 
-    A caller that ignores or collects ended children itself may have released the number. Then
-    nothing is signalled, the exit code is lost and the answer is False.
+    Popen would report 0 for a lost exit code and could wait without a limit, so it is not asked.
     """
+    seconds = STOP_SECONDS
     try:
         _has_ended(process)
         os.killpg(process.pid, signal.SIGKILL)
     except (ChildProcessError, ProcessLookupError):
-        return False
-    except PermissionError:  # The answer of macOS for a group that has only ended processes.
-        pass
-    return True
+        process.returncode = 0  # Popen must not look for a number that is no longer its own.
+        return None
+    except PermissionError:  # Refused, or on macOS a group that has only ended processes.
+        seconds = 0
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            found, status = os.waitpid(process.pid, os.WNOHANG)
+        except ChildProcessError:
+            process.returncode = 0
+            return None
+        if found:
+            process.returncode = os.waitstatus_to_exitcode(status)
+            return process.returncode
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.001)
 
 
-def _printed(process: subprocess.Popen[bytes], limit: float) -> bytes:
+def _printed(process: subprocess.Popen[bytes], pipe: IO[bytes], limit: float) -> bytes:
     """Return what the program prints until it ends, within the limits of time and size."""
-    assert process.stdout is not None
     deadline = time.monotonic() + limit
     output = bytearray()
     with selectors.DefaultSelector() as selector:
-        selector.register(process.stdout, selectors.EVENT_READ)
+        selector.register(pipe, selectors.EVENT_READ)
         while True:
             seconds = deadline - time.monotonic()
             if seconds <= 0 or not selector.select(seconds):
                 raise _Silent("time limit")
-            block = os.read(process.stdout.fileno(), MAXIMUM_PROBE_BYTES + 1 - len(output))
+            block = os.read(pipe.fileno(), MAXIMUM_PROBE_BYTES + 1 - len(output))
             if not block:
                 break
             output += block
@@ -323,24 +346,24 @@ def _printed(process: subprocess.Popen[bytes], limit: float) -> bytes:
 
 def _run(program: str, limit: float) -> str:
     """Return the answer of a program as one line, or raise _Silent."""
+    if signal.getsignal(signal.SIGCHLD) is not signal.SIG_DFL:
+        raise _Silent("the caller handles ended children itself")
     try:
         process = subprocess.Popen(
             [program, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         raise _Silent("program not started") from None
-    held = False
-    with process:  # Its end reaps the program.
+    assert process.stdout is not None
+    with process.stdout as pipe:  # A pipe that is left open gives the caller a ResourceWarning.
         try:
-            output = _printed(process, limit)
+            output = _printed(process, pipe, limit)
         except (ChildProcessError, ProcessLookupError):
-            raise _Silent("end of the program not seen") from None
+            raise _Silent("exit code lost") from None
         finally:
-            held = _stop(process)
-    if not held:
-        raise _Silent("end of the program not seen")
-    if process.returncode != 0:
-        raise _Silent("program failed")
+            code = _finish(process)
+    if code != 0:
+        raise _Silent("exit code lost" if code is None else "program failed")
     try:
         text = " ".join(output.decode().split())
         _line(text)
