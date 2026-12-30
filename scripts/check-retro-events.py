@@ -1100,6 +1100,19 @@ class StorageTests(RegistryFixture):
         with self.assertRaises(OSError):
             self.registry.proof(digest)
 
+    def test_no_operation_reads_the_registry_of_another_project(self) -> None:
+        self.register(*FIRST)
+        self.claim()
+        [event] = self.document()["events"]
+        other = events.Registry(self.directory, project_id="another-project")
+        for name, action in {**self.operations(other), "snapshot": other.snapshot,
+                             "sweep": lambda: other.sweep("another-project", [], [], [], at(5), 60),
+                             "preview": lambda: other.preview("another-project", [], [], [], at(5), 60)}.items():
+            with self.subTest(name):
+                self.assert_refused("registry_unmapped", action)
+        with self.subTest("proof"), self.assertRaises(OSError):
+            other.proof(event["versions"][0]["proof_digest"])
+
 
 class DurabilityTests(RegistryFixture):
     """Interrupt every step. Only the replacement of the registry file commits a change."""

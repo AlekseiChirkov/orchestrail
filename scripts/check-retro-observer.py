@@ -541,6 +541,15 @@ class GenerationTests(ObserverCase):
         with self.assert_no_write():
             self.reconcile()
 
+    def test_reopening_comes_first_although_the_next_closure_proves_more(self) -> None:
+        reopened = self.project.correction(decision="reopened")
+        defects = [self.later.correction(correction_id=f"correction-{number}", recorded_at=at(0))
+                   for number in (2, 3)]
+        self.policy["closures"] = [self.later.candidate(corrections=defects),
+                                   self.project.candidate(corrections=[reopened])]
+        rows = self.reconcile()["closures"]
+        self.assertEqual([row["event"]["generation"] for row in rows], [2, 1])
+
     def test_later_closure_without_a_proven_reopening_is_a_visible_gap(self) -> None:
         self.policy["closures"] = [self.project.candidate(), self.later.candidate()]
         for _ in range(2):
@@ -1649,6 +1658,150 @@ class SourceTests(ObserverCase):
         self.save_hint(response_digest=digest(b"{"))
         self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
                          [("unresolved", ["response_invalid"])] * 2)
+
+
+class AgreementTests(ObserverCase):
+    """The registry decides whether two proofs agree, whoever pointed to them."""
+
+    CONTENTS = ("provisional", "published", "without changes")
+
+    def setUp(self) -> None:
+        super().setUp()
+        shutil.rmtree(self.base / "work/copies", ignore_errors=True)
+        self.mirror = self.base / "work/copies/mirror"
+        self.policy.update(closures=[], hints=True, checkouts=[*self.policy["checkouts"], str(self.mirror)])
+
+    def write_record(self, content: str) -> Path:
+        if content == "provisional":
+            return self.provisional_record()
+        return self.project.delivered("published" if content == "published" else "verified-no-op")
+
+    def place(self, live: str, copied: str, *, in_policy: bool = False, found: bool = False, first: bool = False,
+              last: bool = False) -> None:
+        """Let a hint find the live record, and keep a copy of another one for the policy or for the hint."""
+        record = self.write_record(copied)
+        for directory, is_used in ((self.base / "work/copies/retained", in_policy),
+                                   (self.mirror / ".git/orchestrail-delivery", found)):
+            if is_used:
+                self.project.write(directory / record.name, record.read_bytes())
+        self.write_record(live)
+        entry = self.project.managed(record)
+        retained = self.project.managed(self.base / "work/copies/retained" / record.name)
+        self.policy["closures"] = [*[entry] * first, *[retained] * in_policy, *[entry] * last]
+        self.save_hint(mode="managed", task_path=None)
+
+    def run_pass(self) -> tuple[Json, list[Json]]:
+        """Run a pass and return its result with the proofs that the registry received, in their order."""
+        self.write_policy()
+        register, proofs = observer.Registry.register, []
+
+        def received(registry: Any, proof: Json, now: str) -> Json:
+            proofs.append(copy.deepcopy(proof))
+            return register(registry, proof, now)
+
+        with mock.patch.object(observer.Registry, "register", received):
+            code, result = self.answer("reconcile")
+        self.assertEqual(code, 0 if result["status"] == "complete" else 1, result)
+        return result, proofs
+
+    def stored(self) -> Json:
+        """Describe what is stored without the places of the evidence."""
+        document = self.document()
+        return {"versions": [[version[name] for name in ("state", "facts", "delivery_status", "finish_revision")]
+                             for event in document["events"] for version in event["versions"]],
+                "reconciliation": [[item[name] for name in ("version", "reason", "finish_revision")]
+                                   for item in document["reconciliation"]]}
+
+    def sources(self, result: Json) -> list[list[str]]:
+        return [[source["kind"] for source in row["sources"]] for row in result["closures"]]
+
+    LAYOUTS: dict[str, Json] = {
+        "policy and hint": {"in_policy": True}, "one hint for both": {"found": True},
+        "policy, hint and copy": {"in_policy": True, "found": True},
+        "both in the policy": {"in_policy": True, "first": True},
+        "both in the policy, exchanged": {"in_policy": True, "last": True}}
+
+    def test_publication_is_registered_beside_an_older_copy(self) -> None:
+        for live, copied in (("published", "provisional"), ("provisional", "published")):
+            for name, layout in self.LAYOUTS.items():
+                with self.subTest(live=live, layout=name):
+                    self.setUp()
+                    self.place(live, copied, **layout)
+                    for _ in range(2):
+                        result, _ = self.run_pass()
+                        self.assertEqual((result["status"], result["reasons"]), ("complete", []))
+                        self.assertEqual(self.event()["versions"][-1]["delivery_status"], "complete")
+                    self.assertEqual(self.status()["reasons"], [])
+
+    def test_publication_becomes_the_next_version_of_the_registered_copy(self) -> None:
+        self.place("provisional", "provisional", in_policy=True)
+        self.run_pass()
+        self.write_record("published")
+        result, _ = self.run_pass()
+        self.assertEqual((result["status"], [version["delivery_status"] for version in self.event()["versions"]]),
+                         ("complete", ["provisional", "complete"]))
+        self.assertEqual(self.sources(result), [["policy"], ["hint"]])
+
+    def test_contradicting_records_are_open_for_every_kind_of_source(self) -> None:
+        for live, copied in (("published", "without changes"), ("without changes", "published")):
+            for name, layout in self.LAYOUTS.items():
+                with self.subTest(live=live, layout=name):
+                    self.setUp()
+                    self.place(live, copied, **layout)
+                    for _ in range(2):
+                        result, _ = self.run_pass()
+                        self.assertEqual(result["reasons"], ["closures_unresolved", "reconciliation_required"])
+                        self.assertEqual({tuple(row["reasons"]) for row in result["closures"]},
+                                         {(), ("facts_incomparable",)})
+                        self.assertEqual(len(result["reconciliation"]), 1)
+
+    def test_equal_facts_give_one_row_with_every_source(self) -> None:
+        finish = self.project.response.read_bytes()
+        for content in self.CONTENTS:
+            with self.subTest(content):
+                self.setUp()
+                self.place(content, content, in_policy=True, found=True)
+                self.save_named("responses", finish)
+                for _ in range(2):
+                    result, _ = self.run_pass()
+                    self.assertEqual([sorted(kinds) for kinds in self.sources(result)],
+                                     [["hint", "hint", "policy", "response"]])
+                self.assertEqual(len(self.event()["versions"]), 1)
+
+    def test_every_proof_reaches_the_registry_and_decides_what_is_stored(self) -> None:
+        for live, copied in itertools.product(self.CONTENTS, repeat=2):
+            for name, layout in self.LAYOUTS.items():
+                with self.subTest(live=live, copied=copied, layout=name):
+                    self.setUp()
+                    self.place(live, copied, **layout)
+                    self.save_named("responses", self.project.response.read_bytes())
+                    result, proofs = self.run_pass()
+                    self.assertEqual(len(proofs), sum(map(len, self.sources(result))))
+                    directory = self.private / "replayed"
+                    directory.mkdir(mode=0o700)
+                    replayed = observer.Registry(directory)
+                    for proof in proofs:
+                        replayed.register(proof, at(0))
+                    for part in ("events", "reconciliation"):
+                        self.assertEqual(self.document()[part], replayed.snapshot()["registry"][part])
+                    before = files(self.registry)
+                    repeated, _ = self.run_pass()
+                    self.assertEqual(files(self.registry), before)
+                    self.assertEqual((repeated["reasons"], self.rows(repeated), self.sources(repeated)),
+                                     (result["reasons"], self.rows(result), self.sources(result)))
+
+    def test_what_is_stored_does_not_depend_on_the_kind_of_a_source(self) -> None:
+        for contents in itertools.combinations(self.CONTENTS, 2):
+            found = {}
+            for (live, copied), (name, layout) in itertools.product((contents, contents[::-1]), self.LAYOUTS.items()):
+                self.setUp()
+                self.place(live, copied, **layout)
+                result, _ = self.run_pass()
+                found[live, name] = self.stored(), result["reasons"]
+            expected = next(iter(found.values()))
+            for case, answer in found.items():
+                with self.subTest(contents=contents, live=case[0], layout=case[1]):
+                    self.assertEqual(answer, expected)
 
 
 class LimitTests(ObserverCase):
