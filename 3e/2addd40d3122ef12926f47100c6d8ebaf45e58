@@ -1,0 +1,43 @@
+.ai/adr/0075-task-058-workflow-economics-protocol.md
+  s_63be9490b4856b::t_8aedacad0f17d4 1-167
+.ai/tasks/todo/058-workflow-economics-pilot/T-01-pilot-protocol/description.md
+  s_63be9490b4856b::t_3eee80139817cc 1-54
+.ai/tasks/todo/058-workflow-economics-pilot/T-02-cost-ledger/description.md
+  s_63be9490b4856b::t_0df5c386160220 1-52
+.ai/tasks/todo/058-workflow-economics-pilot/T-03-savings-statistics/description.md
+  s_63be9490b4856b::t_44ad2c3c9bf94d 1-55
+.ai/tasks/todo/058-workflow-economics-pilot/T-04-trial-planning/description.md
+  s_63be9490b4856b::t_8a8f05588ca07b 1-57
+.ai/tasks/todo/058-workflow-economics-pilot/T-05-pilot-verdict/description.md
+  s_63be9490b4856b::t_e668391bbd4767 1-65
+.ai/tasks/todo/058-workflow-economics-pilot/T-06-savings-view/description.md
+  s_63be9490b4856b::t_d6e09937a957cf 1-83
+.ai/tasks/todo/058-workflow-economics-pilot/T-07-protocol-command/description.md
+  s_63be9490b4856b::t_67c7d6a9a739b9 1-49
+.ai/tasks/todo/058-workflow-economics-pilot/knowledge-deltas.json
+  s_63be9490b4856b::t_36b59088ea73d7 1-107
+.ai/tasks/todo/058-workflow-economics-pilot/parallel-plan.json
+  s_63be9490b4856b::t_58392288a5a545 1-440
+.ai/tasks/todo/058-workflow-economics-pilot/plan.md
+  s_63be9490b4856b::t_e98ce01efcef89 1-86
+.ai/tasks/todo/058-workflow-economics-pilot/state-archive.md
+  s_63be9490b4856b::t_9b8caa42ab65d1 1-44
+.ai/tasks/todo/058-workflow-economics-pilot/state.md
+  s_63be9490b4856b::t_797d6961b61035 1-421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e2addd40d3122ef12926f47100c6d8ebaf45e58",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
