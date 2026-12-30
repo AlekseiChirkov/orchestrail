@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "after": "050-delivery-cost-report | phase: execution | status: complete | note: 6 of 6 subtasks reviewed",
+      "after": "050-delivery-cost-report | phase: validation | status: complete | note: all 21 criteria met, waits for integration into main",
       "anchor": {
         "key": "050-delivery-cost-report",
         "section": "## Active Tasks"
@@ -13,7 +13,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| 0071 | Delivery report authority and location | Provisional | 2026-12-29 | [0071-task-050-delivery-report-authority.md](0071-task-050-delivery-report-authority.md) |",
+      "after": "| 0071 | Delivery report authority and location | Accepted | 2026-12-29 | [0071-task-050-delivery-report-authority.md](0071-task-050-delivery-report-authority.md) |",
       "anchor": "end",
       "before": null,
       "id": "050-delivery-cost-report-adr",
@@ -68,6 +68,15 @@
       "operation": "upsert-entry",
       "path": ".ai/memory/architecture.md",
       "source_step": "atomic-execution-finalize"
+    },
+    {
+      "after": "- **2026-12-30 — Delivery cost and acceptance report.** `/retro --delivery` reports one closed delivery from signed private evidence. It counts every expense once, prices only independently accepted results and publishes linked immutable revisions outside the log store. Optional phase signals stay disabled. Verified with synthetic data on macOS. Seven optional findings are deferred, and two of them are recommended before live use. No live use or deployment.",
+      "anchor": "end",
+      "before": null,
+      "id": "050-delivery-cost-report-history",
+      "operation": "insert-entry",
+      "path": ".ai/memory/progress.md",
+      "source_step": "validation-finalize"
     }
   ],
   "schema_version": 1

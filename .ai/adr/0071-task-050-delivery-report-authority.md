@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -44,7 +44,7 @@ The owner prepares one more signed envelope for each binding. Existing invocatio
 
 **Related files**
 
-- `scripts/retro_delivery_report.py` (planned)
+- `scripts/retro_delivery_report.py`
 - `workflows/retro.md`
 
 ### Decision 2: Publish delivery reports outside the store
@@ -86,7 +86,9 @@ Later consumers use published reports and never read the store.
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-30 with synthetic data. An independent review found every invariant, criterion and limit met. The contract validator passed with 1010 checks, 0 failures and 2 skipped, and the 391 delivery tests passed on Python 3.13 and 3.12.
+
+Not verified: Linux, a real root-owned key registry and live data. A correction can still omit an attempt that an earlier revision listed as missing. Close this gap before live use.
 
 ## References
 

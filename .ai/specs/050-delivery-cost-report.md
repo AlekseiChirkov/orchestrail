@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 050-delivery-cost-report
+completed_at: 2026-12-30
+---
 # Local cost and acceptance report for a delivery
 
 ## Source
@@ -67,6 +72,8 @@ Binding key (project, task, generation) carries spec, mode, closure reference, s
 New local records use schema version 1. IDs and references are nonempty strings scoped to the project, source and delivery revisions are full Git object IDs, report and quality revisions are positive sequence numbers, times are UTC RFC 3339, counts are nonnegative integers and costs are decimal strings with a unit and basis. Unknown observations require null with a reason. Preserve older inputs without rewriting them.
 
 The proposed delivery/v1 envelope uses project_id, task_id and generation as the immutable event key. A positive generation is assigned once per verified closure. Each assignment has a result_id stable through reopening and a frozen set of required obligation IDs. Each attempt has a distinct attempt_id unique within project_id and a nullable parent_attempt_id. The attempt tree must be acyclic. Use independent lists for expected attempts and observed attempts. A shared expense has a single expense_id and an explicit coverage set. Each price basis has its own totals.
+
+Reconciled 2026-12-30: the delivery envelope does not record the attempt reason, model version, effort, first pass, rework or interventions by cause, and it refuses unknown fields. The report identifies the closure by its binding digest and holds no separate closure status. No requirement or criterion depends on these fields. Add them only for a gap shown by authorized runs, as Scope states.
 
 ## Contracts & Interfaces
 
@@ -173,6 +180,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Regression anchors are `tests/usage-accepted-outcomes.py:37–47` and the retrospective loader in `workflows/retro.md:73–145`. Compare both delivery and ordinary selection on a synthetic private store. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-30 — Reconciled 21 criteria with the contract check of task 050-delivery-cost-report. All are met. One not-implemented delta: optional data model fields, annotated under Data Model. Source: code review finding 4. No requirement or criterion changed.
 
 ## Readiness Checklist
 

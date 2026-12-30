@@ -6,7 +6,7 @@ branch_model: per-composite
 ## Phases
 - discovery: complete
 - execution: complete
-- validation: in-progress
+- validation: complete
 
 ## Task Analysis
 → archived to state-archive.md
@@ -401,6 +401,164 @@ T-06 | Retrospective integration | atomic-tests: green | atomic-execution: compl
 Completed 6, blocked 0, deferred 0, not reached 0. No composite.
 spec-run: proposals retained for post-delivery review; no application. Do Now: none.
 Deferred to the single final run of the specification: full contract validator, whole delivery suite on two Python versions, instruction, guard, inventory, usage and hook suites on the final revision.
+
+## Contract Check
+contract-format: exact
+
+### Invariants
+| Invariant | Status |
+|-----------|--------|
+| Interface expense-view — reconcile_expenses returns plain JSON values with totals per price basis as decimal strings, expected, observed, missing and unexpected attempt IDs, unattempted_result_ids for assignments without a listed attempt, conflicts with every claim and disjoint expense references, all sorted deterministically. | PASS: `reconcile_expenses` in scripts/retro_delivery.py returns exactly these fields, sorted. Tests read: test_view_exposes_disjoint_references_that_explain_the_totals and test_permuted_input_gives_an_identical_view (names and registration), test_conflicting_claims_do_not_depend_on_coverage_order (body). P1 shuffled responses and decisions. |
+| Interface decision-view — resolve_decisions returns accepted, rejected, reopened and unresolved result IDs with the deciding revision per obligation, and price_results returns the exact price or null with its reasons per price basis. An exact price is a decimal string, or a reduced fraction such as 10/3 when no finite decimal exists. | PASS: `resolve_decisions` and `price_results` in scripts/retro_delivery.py; test_view_exposes_the_deciding_revision_of_every_obligation. P1 compared 3000 prices, fractions included, with an exact Fraction rule. |
+| Interface delivery-report — build_report returns schema version 1 with the immutable delivery key, status provisional or complete, population sets, evidence flags, totals, prices, gaps, comparable and input digest, and validate_report accepts exactly that shape. | PASS: `_describe`, `build_report` and `validate_report` in scripts/retro_delivery.py; test_report_carries_the_delivery_key_and_no_private_detail. The `report` helper of the suite validates every built report. P1 did the same for over 3000 reports. |
+| Interface signal-records — assignment/v1 and signal/v1 are bounded typed JSON values with schema version 1, and the disabled default adapter returns accepted, dropped or disabled without waiting. | PASS: `validate_assignment`, `validate_signal` and `SignalAdapter` in scripts/usage_telemetry_outcomes.py; test_capture_is_disabled_without_exact_local_consent and test_held_or_broken_lock_drops_the_record_without_waiting. P4: the default adapter answered `disabled`, an enabled one `accepted` and `dropped`. |
+| Interface report-command — retro_delivery_report.py check emits exact project and run pairs after all guards, publish reads the loader dataset from standard input, and both exit 0, 2 or 3. | PASS: `_select`, `_publish` and `EXIT_CODES` in scripts/retro_delivery_report.py; test_partial_authority_refuses_the_shared_store_and_selects_from_the_corpus. P2 saw exits 0 and 2; tests read cover 3. An interruption by the caller ends with 130, which is the documented signal convention and no result of either operation. |
+| Known spend never decreases because a result is rejected, reopened, stopped or unresolved. | PASS: totals come only from `reconcile_expenses`, which never reads decisions or status. P1: known spend equalled the full sum in 3000 deliveries with random decisions and attempt statuses. P2: 30 stayed 30 through acceptance, reopening and rejection. |
+| One response identity and one expense ID contribute at most once to each price basis. | PASS: `_distinct_claims` and `_reconcile_shared` in scripts/retro_delivery.py. P1 used random duplicate responses and a shared expense listed up to three times. P2 listed one response of 20 twice and published 30. |
+| Acceptance comes only from independently verified decisions on the same delivered object and contract. | PASS: `_applies` and `_decide` in scripts/retro_delivery.py, `_is_independent` and `_attest` in scripts/retro_delivery_report.py; test_decision_for_another_object_or_contract_does_not_apply and test_claimed_acceptance_without_independent_decision_counts_nothing. P2: a self-made withdrawal and rejection stopped with evidence_rejected. |
+| No run, store path or evidence file is read before the argument guard passes, and no run is read before authority is verified. | PASS: `_run` parses first, and `_authorize` verifies binding, authority, evidence and store in this order. test_filters_are_rejected_before_anything_is_opened (command and route), test_files_are_opened_only_in_the_order_of_trust and test_store_is_untouched_until_the_authority_is_verified use an access monitor and a pipe that blocks any reader. |
+| Ordinary retrospective invocations keep byte-identical loader output. | PASS: P3 compared the base loader with the current one: identical in 6 filter combinations. test_every_ordinary_filter_keeps_its_exact_output pins the exact bytes. |
+| Signal capture never waits, retries, reads the log store or changes a task result. | PASS: `_capture` uses `acquire(blocking=False)` and one attempt, and `submit` contains every ordinary exception. test_full_queue_never_delays_the_task_or_its_ordinary_log records no file, process, connection or sleep event. The caller's consent function must answer at once, as the guide states. |
+
+### Acceptance Criteria
+| Criterion | Status |
+|-----------|--------|
+| AC-01 — Given a delivery and a limit, when evaluated, then no store access occurs and an argument error is returned. | PASS: test_filters_are_rejected_before_anything_is_opened in GuardOrderTests and DeliveryRouteTests. P2: `--limit 3` gave exit 2, arguments_rejected and no report. |
+| AC-02 — Given equal task numbers in different projects and authority for only part of a shared store, when evaluated, then the full-store scan is refused unless an authorized isolated corpus is provided. | PASS: test_partial_authority_refuses_the_shared_store_and_selects_from_the_corpus and test_equal_task_numbers_of_other_runs_never_reach_the_report. P2: three runs shared one task number, the shared store gave store_rejected and the isolated corpus published with 2 selected runs. |
+| AC-03 — Given child amounts 2 and 3, a duplicate of the first, parent subtotal 5 and failed retry 4 with a distinct response, when evaluated, then the known total is 9 and a separate coordinator response of 1 raises it to 10. | PASS: test_inclusive_subtotal_and_duplicate_add_nothing_to_known_total and test_separate_coordinator_response_raises_known_total use exactly these amounts. |
+| AC-04 — Given different amounts for the same response or an unknown parent breakdown, when evaluated, then both claims remain visible and no saving is asserted. | PASS: test_different_amounts_for_one_response_are_both_quarantined, test_subtotal_without_breakdown_is_quarantined_with_its_possible_items and test_conflicting_claims_stay_visible_with_their_amounts. |
+| AC-05 — Given cost 9 and an accepted flag missing its independent decision or mandatory approval, when evaluated, then cost remains 9, the denominator is zero and the price is undefined. | PASS: test_claimed_acceptance_without_independent_decision_counts_nothing and test_missing_mandatory_approval_prevents_acceptance. |
+| AC-06 — Given a verified acceptance followed by a verified revocation, when evaluated, then the later report removes the result and preserves the earlier report and costs. | PASS: test_later_withdrawal_removes_acceptance_only_from_the_later_view and test_revocation_adds_a_linked_report_and_keeps_the_earlier_one. P2: earlier report files stayed byte-identical after three later revisions. |
+| AC-07 — Given an open parent, unstable lint snapshot, unmatched attempt or missing price, when evaluated, then the report names the gap and is provisional. | PASS: test_every_gap_is_named_and_makes_the_report_provisional covers each case by name, ID and withheld price. |
+| AC-08 — Given disabled collection or only an authorized aggregate, when evaluated, then no collection is enabled and no role allocation is inferred. | PASS: test_absent_collection_or_a_lone_aggregate_leaves_role_allocation_unknown; attribution is unknown with a reason and the role never appears in the report. |
+| AC-09 — Given a subscription without a verified tariff and overlapping waits [1,5) and [3,7) on one clock, when evaluated, then the wait union is 6 and no payment is inferred. | PASS: test_subscription_without_a_tariff_gives_waits_but_no_payment uses exactly these values. |
+| AC-10 — Given a stop and resume with only the latest leaf-quality row available, when evaluated, then missing attempts are identified against the inventory and collection failure cannot block delivery. | PASS: test_resumed_work_lists_every_unobserved_earlier_attempt and test_failed_capture_leaves_its_attempt_missing_and_the_task_unchanged. |
+| AC-11 — Given ordinary filters and a selected corpus below five runs, when evaluated, then the old mode has identical output and the new findings are labeled weak evidence. | PASS: P3 for identical output. test_delivery_mode_adds_one_field_and_keeps_the_evidence_label checks 4 and 5 runs, and workflows/retro.md orders the label below five runs. The published files carry only the run count, see finding 2. |
+| AC-12 — Given a frozen list A, B and only a priced A, when the report is built, then B appears in missing attempts, A remains in known cost and comparison is disabled. | PASS: test_unobserved_expected_attempt_is_missing_and_known_cost_remains. P5 showed the same through the published route. |
+| AC-13 — Given two generations for the same result, when the later decision revokes acceptance, then both reports remain available and the current result contributes zero acceptances. | PASS: test_result_keeps_one_identity_across_closure_generations and test_revocation_adds_a_linked_report_and_keeps_the_earlier_one, which uses generations 1 and 2. |
+| AC-14 — Given a persisted report with a lost acknowledgement, when the same authorized snapshot is submitted again, then the saved revision is returned without adding another report. | PASS: test_retry_after_a_lost_answer_returns_the_saved_revision and test_lost_answer_is_settled_by_the_same_route. P2: the repeated route answered `existing`. |
+| AC-15 — Given one verified accepted assignment costing 6 and a separate stopped assignment costing 5 in the same complete scope, when priced together, then the denominator is one and the price is 11. | PASS: test_price_includes_the_cost_of_stopped_work. P1 gave 11 for the same amounts with a failed attempt, a duplicate and an inclusive subtotal added. |
+| AC-16 — Given a blocked run costing 4 and a repeated signal, when projected, then spend is 4 and accepted count is zero until separate verified closure. | PASS: test_blocked_run_with_a_repeated_signal_costs_four_and_accepts_nothing; P4 gave the same result. |
+| AC-17 — Given a full queue at design or test time, when the task advances, then ordinary logging continues with zero adapter log reads, no retry delays the task and missing coverage prohibits savings claims. | PASS: test_full_queue_never_delays_the_task_or_its_ordinary_log. P4: a full queue gave coverage incomplete and savings claims disallowed. The logger itself is unchanged by this work. |
+| AC-18 — Given cancellation, failed attempts, quota stops, owner intervention, rejection or a late defect, when reconciled, then each retained expense appears once and a reopened result loses current acceptance. | PASS: test_unsuccessful_attempts_each_contribute_their_expense_once (all five statuses, duplicated records) and test_later_withdrawal_removes_acceptance_only_from_the_later_view (revoked, reopened, defect). |
+| AC-19 — Given disjoint costs 10 and 20, the first result accepted and all other checks complete, when the second decision is absent, rejected or accepted, then known spend stays 30 and prices are respectively null, 30 and 15. | PASS: test_second_decision_controls_the_price_of_the_same_spend. P1 gave null, 30 and 15; P2 published 15 and 30. |
+| AC-20 — Given a wholly missing control assignment, a repeated inclusive subtotal and a candidate with measured tokens but no bill, when reconciled, then the control ID appears as missing, the subtotal adds nothing, tokens remain visible and no cash comparison appears. | PASS: test_missing_control_and_unbilled_tokens_stay_visible_without_comparison, with and without a listed control attempt. |
+| AC-21 — Given two accepted results costing 30 in total, when a verified reopening of the second precedes replay of its older acceptance, then the corrected report retains 30, counts one acceptance and withholds price pending resolution. | PASS: test_replayed_older_acceptance_cannot_restore_a_reopened_result (every order) and test_reopening_publishes_a_correction_without_a_price. P1 gave 30, one acceptance and null with result_reopened. |
+
+### Off-limits
+| Constraint | Status |
+|------------|--------|
+| No second log reader or additional adapter access to the log store. | PASS: only the loader in workflows/retro.md reads run contents. The command looks at names and metadata; test_files_are_opened_only_in_the_order_of_trust requires that it opens no run file. The adapter reads no file. |
+| No live collection activation, provider call or network access. | PASS: no network import in the three scripts. The adapter needs exact consent and has no caller (P4 name search, `docs/USAGE-TELEMETRY.md → Phase signals`). |
+| No archive repair, new shared store or change to pricing arithmetic. | PASS: the change list holds no pricing, archive or logger file. Earlier functions of scripts/usage_telemetry_outcomes.py are untouched; the diff only adds imports and new code. Reports go to a private directory that the owner names. |
+| No change to the frozen validator baseline, check identities or unrelated inventory entries. Reviewed digest refreshes for files changed here are allowed. One exception, approved by the owner on 2026-12-29: refresh the stale entries of `scripts/check-codegraph-navigation.py` and their dependent digests in a separate, independently reviewed commit. | PASS: `FROZEN_INVENTORY_SHA256` is unchanged. Amendment changes concern only the navigation suite, refreshed in the separate commit b5d420d0, and scripts/usage_telemetry_outcomes.py. A structural comparison of the guard exceptions shows only digest values changed: 213 inventory digests, 47 for the outcomes script, 1 for workflows/retro.md. File digests match their pins; the derived inventory digest passed the oracle and amendment suites of the final run. |
+| No change to existing usage record bytes. | PASS: no stored record is in the diff. P2: every run file of both synthetic stores kept its digest across all publications. test_both_modes_keep_every_input_and_stored_report. |
+| No edit of installed copies and no deployment. | PASS: for the reviewed change, every changed path lies in the repository, and none is an installed copy. I did not inspect the installed copies themselves. |
+
+### Check Findings
+No failed check. The single final run on `4f1bc65d` covers `test` (1010 passed, 0 failed, 2 skipped because no private hygiene pattern file is configured) and 23 further suites. `lint` exits 0 with bash 5.3.0(1)-release. With the macOS system bash 3.2.57 it exits 1, because that version cannot parse an old line of `scripts/validate-contracts.sh`. This change touches no shell file. shellcheck is not installed on this host. `typecheck` is not defined. The full results are in `## Final Verification`.
+
+verification: review task contract none — unavailable
+
+## Code Review
+
+### Findings
+
+1. **optional, the most relevant one. A correction can drop a published gap.** `scripts/retro_delivery_report.py`, `_require_kept_decisions`.
+ - Only published decisions are compared with earlier revisions, not the frozen attempt list.
+ - Reproduction (P5): revision 1 listed a missing attempt and was provisional with a null price. Revision 2 of the same generation left that attempt out, was signed again and became `complete` with price 15.
+ - I kept it optional because it needs a new signature and a new claim that the inventory is complete, no criterion covers it, and the guide names it under Known limits.
+ - Recommendation: refuse or name a shrinking list before any live use.
+
+2. **optional. The published files do not carry the weak evidence label.** `scripts/retro_delivery_report.py`, `_summary` and `_build_document`.
+ - Reproduction (P2): a report over 2 runs says `Comparable: yes`. The summary shows neither the number of selected runs nor the label, and the JSON shows only `runs.selected_count`.
+ - Later consumers read these files without the workflow text that orders the label.
+ - Recommendation: add the selected run count and the label to the summary.
+
+3. **optional. The accepted form of amounts is not documented and differs between the two parts.** `docs/USAGE-TELEMETRY.md → Prepare the private inputs`.
+ - A delivery refuses `"0.10"` because amounts may not end in zero. On the command this appears as `evidence_rejected` without a cause. The signal projection accepts the same text and shows `0.1`.
+ - Recommendation: state the form in the guide.
+
+4. **optional. Some fields of the specification's data model cannot be recorded.** `scripts/retro_delivery.py`, `_validate_attempts`.
+ - Attempts hold no reason, model version or effort. First pass, rework and interventions by cause have no place, and unknown fields are refused. The report holds neither the closure reference nor a separate closure status; the binding digest is the only link.
+ - No REQ or AC requires them, and I found no recorded divergence.
+ - Recommendation: record the divergence when the specification is synchronized.
+
+5. **optional. A hanging tool has no time limit.** `workflows/retro.md → ## Delivery report`.
+ - The specification asks that timeouts are recorded as inconclusive. Failures and interruptions are, but a loader that never returns makes the route wait until someone interrupts it.
+ - By reading, not reproduced: nothing is published in that case.
+
+6. **optional. Two tests prove slightly less than their criterion.** `scripts/check-delivery-cost.py`.
+ - test_full_queue_never_delays_the_task_or_its_ordinary_log uses a Python list as the ordinary log, not the real logger.
+ - test_blocked_run_with_a_repeated_signal_costs_four_and_accepts_nothing uses the older outcome summary as the separate closure, not a delivery report.
+
+7. **optional. The decision record still describes the state before implementation.** `.ai/adr/0071-task-050-delivery-report-authority.md` says `(planned)` for an existing script, `Provisional` and "Not yet verified". Update it at closure.
+
+8. **optional. The workflow header does not name the new output.** `workflows/retro.md` still lists only `docs/analysis/*.md` under `writes:`, so `docs/reference/commands.md` omits the private report directory. The ordinary report location was already missing there.
+
+**The parts as one system**
+- The interfaces fit: P2 went from logged runs through a first report, a retry, a reopening, a rejection and a fourth revision under full-store authority.
+- Refused as intended in P2: a filter, a shared store under partial authority, an analysis signature, a dropped decision, a settling decision older than the published cutoff, and a self review.
+- No temporary extract was left after any route.
+- No dead code: every single-use name is a public entry point or an argparse hook.
+- Both the delivery transform and the signal projection reconcile expenses with their own code. Their purposes differ, and I found no contradiction except finding 3.
+
+**Tests as code**
+- The suite's history removes only 6 lines after they were first committed. Two are import lines. The other four belong to amendments recorded in the state file: a fixture order, one case of the claim-age test and two correction inputs. No assertion was weakened, and none of the recorded reasons blames the implementation.
+- I found no vacuous assertion in the tests I read.
+- The product files, suite, workflow and guide hold no planning identifiers and no Cyrillic text. Commit messages hold no attribution.
+
+### Summary
+0 critical, 0 important, 8 optional. The repository checks passed in the single final run, see `## Final Verification`.
+
+verification: review task review none — unavailable
+
+## Issue List
+
+Split applied automatically: critical and important findings are approved, optional findings are deferred.
+
+### Approved
+None
+
+### Deferred
+1. Refuse or name a frozen list that shrinks in a correction
+    Reason: optional, no requirement or criterion depends on it. Recommended before any live use.
+2. Show the selected run count and the weak evidence label in the published files
+    Reason: optional, no requirement or criterion depends on it. Recommended before any live use.
+3. Document the accepted form of amounts
+    Reason: optional, no requirement or criterion depends on it.
+4. Record the data model fields that the report cannot hold
+    Reason: resolved without a code change. The specification reconciliation records the divergence.
+5. Bound the time of a hanging tool in the delivery route
+    Reason: optional, no requirement or criterion depends on it.
+6. Use the real logger and a delivery report in two tests
+    Reason: optional, no requirement or criterion depends on it.
+7. Update the decision record after verification
+    Reason: resolved without a code change. The decision record is updated during validation closure.
+8. Name the private report directory in the workflow header
+    Reason: optional, no requirement or criterion depends on it.
+
+## Fix-Tasks
+fixes-created: complete
+fixes-count: 0
+Created: none
+
+## Deferred
+- Refuse or name a frozen list that shrinks in a correction — optional, no requirement or criterion depends on it. Recommended before any live use. [source: issues]
+- Show the selected run count and the weak evidence label in the published files — optional, no requirement or criterion depends on it. Recommended before any live use. [source: issues]
+- Document the accepted form of amounts — optional, no requirement or criterion depends on it. [source: issues]
+- Bound the time of a hanging tool in the delivery route — optional, no requirement or criterion depends on it. [source: issues]
+- Use the real logger and a delivery report in two tests — optional, no requirement or criterion depends on it. [source: issues]
+- Name the private report directory in the workflow header — optional, no requirement or criterion depends on it. [source: issues]
+
+## Final Verification
+verification-record: {"observed_at": "2026-12-30T07:39:42Z", "source_tips": {".": "4f1bc65d826eb28c637667e41c7a4336f33906c6"}, "provenance": "Independent task-wide reviewer for the contract and code. The orchestrator, who wrote no implementation or test, ran the commands once.", "coverage": "The complete change on macOS with Python 3.13.18, the delivery suite also with Python 3.12.16. Only result lines of the combined output are kept as stdout. Not covered: Linux, Python 3.11, a real root-owned key registry, live data, tests/golden-runs.py and the private hygiene patterns. The lint command ran after the suites with bash 5.3.0(1)-release, it fails with the macOS system bash 3.2.57 on an unchanged file.", "commands": [{"argv": ["bash", "scripts/validate-contracts.sh"], "exit_code": 0, "stdout": "OK\n  Passed: 1010\n  Failed: 0\n  Skipped: 2", "stderr": ""}, {"argv": ["python3", "-I", "-B", "scripts/check-delivery-cost.py"], "exit_code": 0, "stdout": "Ran 391 tests in 113.927s\nOK", "stderr": ""}, {"argv": ["python3.12", "-I", "-B", "scripts/check-delivery-cost.py"], "exit_code": 0, "stdout": "Ran 391 tests in 132.249s\nOK", "stderr": ""}, {"argv": ["python3", "-I", "-B", "scripts/check-lint-instructions.py"], "exit_code": 0, "stdout": "Ran 133 tests in 192.288s\nOK (skipped=1)", "stderr": ""}, {"argv": ["python3", "-I", "-B", "scripts/lint-instructions.py"], "exit_code": 0, "stdout": "info reserved-names-absent claude\ninfo reserved-names-absent codex", "stderr": ""}, {"argv": ["bash", "scripts/measure-context.sh", "check", "--root", "."], "exit_code": 0, "stdout": "Instruction check: passed", "stderr": ""}, {"argv": ["python3", "-I", "-B", "scripts/check-context-tiering.py"], "exit_code": 0, "stdout": "Ran 291 tests in 120.267s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "scripts/check-gen-docs.py"], "exit_code": 0, "stdout": "Ran 16 tests in 7.782s\nOK", "stderr": ""}, {"argv": ["python3", "-I", "-B", "scripts/check-inventory-amendment.py"], "exit_code": 0, "stdout": "Ran 5 tests in 97.121s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/validator-runtime-oracle.py"], "exit_code": 0, "stdout": "Ran 27 tests in 34.871s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/validator-runtime-guard.py"], "exit_code": 0, "stdout": "Ran 6 tests in 0.181s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/validator-runtime-guard-production.py"], "exit_code": 0, "stdout": "Ran 2 tests in 0.012s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/validator-runtime-guard-regressions.py"], "exit_code": 0, "stdout": "Ran 24 tests in 0.136s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/validator-runtime-allowlist-guard.py"], "exit_code": 0, "stdout": "Ran 1 test in 0.101s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/validator-runtime-external-source-guard.py"], "exit_code": 0, "stdout": "Ran 5 tests in 6.629s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-retrospective-integration.py"], "exit_code": 0, "stdout": "Ran 7 tests in 0.531s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-retrospective-outcome-timing.py"], "exit_code": 0, "stdout": "Ran 11 tests in 8.477s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-empty-retrospective.py"], "exit_code": 0, "stdout": "Ran 2 tests in 0.107s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-accepted-outcomes.py"], "exit_code": 0, "stdout": "Ran 15 tests in 0.001s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-outcome-tool-cost.py"], "exit_code": 0, "stdout": "Ran 8 tests in 2.397s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-outcome-unattributed-workload.py"], "exit_code": 0, "stdout": "Ran 1 test in 0.454s\nOK", "stderr": ""}, {"argv": ["python3", "-B", "tests/usage-unpriced-accepted-outcome.py"], "exit_code": 0, "stdout": "Ran 1 test in 0.288s\nOK", "stderr": ""}, {"argv": ["bash", "tests/hook-timing.sh"], "exit_code": 0, "stdout": "Ran 51 tests in 49.579s\nOK", "stderr": ""}, {"argv": ["python3", "-I", "-B", "scripts/check-codegraph-navigation.py"], "exit_code": 0, "stdout": "Ran 14 tests in 68.854s\nOK", "stderr": ""}, {"argv": ["bash", "-c", "for f in scripts/*.sh hooks/*.sh tests/*.sh; do bash -n \"$f\" || exit 1; done; command -v shellcheck >/dev/null && shellcheck -S warning scripts/*.sh hooks/*.sh tests/*.sh || true"], "exit_code": 0, "stdout": "", "stderr": ""}]}
+
+## Spec Sync
+sync: complete
+synced_at: 2026-12-30T07:40:46+00:00
+deltas: 1 (implemented-differently: 0, not-implemented: 1, implemented-beyond: 0)
+spec: .ai/specs/050-delivery-cost-report.md
 
 ## Improvement Proposals (T-01)
 ### Do Now
