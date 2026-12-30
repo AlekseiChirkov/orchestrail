@@ -16,7 +16,8 @@ A proof does not show:
 - that the state file has the exact bytes of the finish, because only its normalized text is bound;
 - that the answer repeats every other field of its journal: the proof takes them from the journal;
 - that a value is genuine which only one place records, such as the readiness report, the
-  admitted paths, the time of a merge, the review of a rebuilt closure or an additional field.
+  admitted paths, the time of a merge or an additional field;
+- that the reviewer of a rebuilt closure recorded none of its changes.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from delivery_cleanup import MANIFEST, MANIFEST_LIMIT
-from delivery_closure import marker_is_complete
+from delivery_closure import check_review, marker_is_complete
 from delivery_controller import Checkpoints
 from delivery_git import Entry, Pull
 from delivery_state import (OID, RECORD_LIMIT, STAGES, TIMESTAMP, Binding, Blocked, Lease, is_unresolved,
@@ -221,6 +222,11 @@ def _parse(data: bytes, invalid: Reason, limit: int = RECORD_LIMIT) -> Json:
         raise Unresolved(invalid) from error
     _need(isinstance(document, dict) and _is_shallow(document), invalid)
     return document
+
+
+def _is_same(value: Any, expected: Any) -> bool:
+    """Compare as JSON, where a number is no truth value. In Python 1 equals True."""
+    return json.dumps(value, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
 def _is_version_one(value: Any) -> bool:
@@ -409,7 +415,8 @@ def _bound_journal(source: Evidence, answer: Json) -> Journal:
 def _check_receipt(receipt: Json, journal: Journal) -> None:
     """Compare what the delivery added to the answer from the journal."""
     _need(receipt.get("spec_original") == journal.document["spec_original"], Reason.IDENTITY_MISMATCH)
-    _need(receipt.get("archive_intent") == journal.document.get("archive_intent", {}), Reason.OUTCOME_MISMATCH)
+    _need(_is_same(receipt.get("archive_intent"), journal.document.get("archive_intent", {})),
+          Reason.OUTCOME_MISMATCH)
 
 
 def _check_record_identity(record: Json, journal: Journal) -> None:
@@ -485,7 +492,7 @@ class RetainedLease:
 
 def _agrees(document: Any, expected: Json) -> bool:
     """Tell whether a document has every expected value. An absent field agrees with nothing."""
-    return isinstance(document, dict) and all(name in document and document[name] == value
+    return isinstance(document, dict) and all(name in document and _is_same(document[name], value)
                                               for name, value in expected.items())
 
 
@@ -582,6 +589,12 @@ def _is_confirmed(record: Json, delivery: Checkpoints) -> bool:
         return _is_oid(closure["tip"])
     pull = Pull(**{field.name: closure[field.name] for field in fields(Pull)})
     delivery.check_closure_pull(intent, pull)
+    attempts = record.get("closure_attempts", [])
+    if delivery.needs_review(attempts):
+        return False
+    if len(attempts) > 1:
+        # Only Git names the authors of the changes, so their own review is not recognized here.
+        check_review(attempts[-1]["review"], attempts[-1]["tree"], set())
     return bool(intent["delta"]) and _is_ready(pull) and _is_merge(closure)
 
 
@@ -606,7 +619,7 @@ def _open_cause(record: Json) -> str | None:
         return "receipt_missing"
     if not _holds(lambda: _is_confirmed(record, delivery)):
         return "closure_unconfirmed"
-    if not _holds(lambda: record["terminal_report"] == delivery.report()):
+    if not _holds(lambda: _is_same(record["terminal_report"], delivery.report())):
         return "terminal_report_incomplete"
     return None
 
