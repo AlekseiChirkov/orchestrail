@@ -307,6 +307,16 @@ def stack_world() -> World:
 
 
 @functools.cache
+def pair_world() -> World:
+    """Two pull requests of a stack, of which the first has a planned merge."""
+    fixture = new_fixture()
+    delivery = fixture.ready(fixture.main, INTEGRATION.LOCKS.SPEC, {"first.txt": "first\n"},
+                             {"next.txt": "next\n"}, numbers=[1, 2])
+    plan_merge(fixture, delivery)
+    return World(fixture, delivery, delivery.pulls[0])
+
+
+@functools.cache
 def closure_world() -> World:
     """A planned closure pull request, whose merge completes the delivery."""
     fixture = new_fixture()
@@ -929,6 +939,14 @@ class RuntimeTests(GuardCase):
         other.write_text("pass\n", encoding="utf-8")
         self.assert_runtime("runtime_unknown", pin=self.new_pin(SCRIPTS / "delivery_controller.py", other))
 
+    def test_relocated_helper_that_is_not_loaded_is_not_the_one_that_would_run(self) -> None:
+        name = "scoped-verification.py"
+        loaded = {Path(getattr(module, "__file__", None) or "").name for module in list(sys.modules.values())}
+        self.assertNotIn(name, loaded)
+        other = self.runtime / name
+        shutil.copy2(SCRIPTS / name, other)
+        self.assert_runtime("runtime_changed", pin=self.new_pin(SCRIPTS / "delivery_controller.py", other))
+
     def test_shared_pin_with_the_directory_and_another_helper_in_it_is_measured(self) -> None:
         self.pin = self.new_pin(SCRIPTS / "delivery_controller.py", SCRIPTS / "scoped-verification.py", SCRIPTS)
         self.assertEqual(self.request().get("attempt"), 1)
@@ -1007,6 +1025,22 @@ class PartShapeTests(GuardCase):
             for name, part in parts.items():
                 with self.subTest(action="read back", field=name):
                     self.assert_invalid(self.read_back, controller, merged, part)
+
+    def test_part_above_its_size_limit_is_refused_before_a_write(self) -> None:
+        def sized(size: int) -> Json:
+            """Return a part whose canonical JSON has exactly this many bytes."""
+            part = self.part(review=known("\u00fc"))
+            text = json.dumps(part, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            part["review"] = known("\u00fc" + "x" * (size - len(text.encode())))
+            return part
+
+        limit = 64 * 1024
+        with self.session() as controller:
+            for size in (limit + 1, 4 * 1024 * 1024):
+                with self.subTest(size=size):
+                    error = self.assert_invalid(self.begin, controller, sized(size))
+                    self.assertIn(str(limit), str(error))
+            self.assertEqual(self.begin(controller, sized(limit))["attempt"], 1)
 
     def test_part_of_another_project_or_task_never_continues_an_attempt(self) -> None:
         self.unapplied()
@@ -1547,6 +1581,152 @@ class ClosureSettlementTests(GuardCase):
         self.assertEqual(guarded[2]["outcome"], "complete")
 
 
+class RoomTests(GuardCase):
+    """A request goes out only if the record can still take every write that settles it."""
+
+    def send(self, limit: int) -> bool:
+        """Send a guarded request with another size limit of the record, unless that is refused."""
+        self.world.reset()
+        with self.limited(limit), self.session() as controller:
+            before = self.world.path.read_bytes()
+            try:
+                self.begin(controller, self.part())
+            except Blocked as error:
+                self.assertFalse(hasattr(error, "decision"))
+                self.assertIn("room", str(error))
+                self.assertEqual(self.world.path.read_bytes(), before)
+                return False
+        self.assertEqual(self.states(), ["uncertain"])
+        return True
+
+    @staticmethod
+    def limited(limit: int) -> Any:
+        return mock.patch.object(delivery_state, "RECORD_LIMIT", limit)
+
+    def border(self) -> int:
+        """Return the smallest limit with which the request goes out."""
+        refused, sent = len(self.world.saved), len(self.world.saved) + 1024 * 1024
+        self.assertTrue(self.send(sent))
+        while sent - refused > 1:
+            middle = (sent + refused) // 2
+            refused, sent = (refused, middle) if self.send(middle) else (middle, sent)
+        self.assertFalse(self.send(sent - 1))
+        return sent
+
+    def assert_settled_at_the_border(self, world: Callable[[], World],
+                                     ways: dict[str, tuple[bool, Callable[[Pull], Any]]]) -> None:
+        """Send at the border and settle in each way, with the limit that was just enough."""
+        self.world = world()
+        limit = self.border()
+        for name, (moved, settle) in ways.items():
+            with self.subTest(world=world.__name__, way=name):
+                self.assertTrue(self.send(limit))
+                if moved:
+                    self.world.advance()
+                with self.limited(limit):
+                    settle(self.world.pull)
+                self.assertNotIn(self.states()[-1], OPEN)
+                self.assertEqual(self.world.record()["pending_provider_effects"], {})
+                self.assert_consistent()
+
+    def read(self, part: bool) -> Callable[[Pull], Any]:
+        def settle(pull: Pull) -> None:
+            observed = replace(pull, base="dev") if pull.base != "dev" else self.world.land()
+            with self.session() as controller:
+                self.read_back(controller, observed, self.part("read-back") if part else MISSING)
+        return settle
+
+    def refuse(self, part: bool) -> Callable[[Pull], Any]:
+        def settle(pull: Pull) -> None:
+            intent, = self.world.record()["pending_provider_effects"].values()
+            with self.session() as controller:
+                self.confirm(controller, intent, self.part("read-back") if part else MISSING, retry_after=600)
+        return settle
+
+    def recover(self, pull: Pull) -> None:
+        merged = self.world.land()
+        with self.session(recovering=True) as controller:
+            self.assertEqual(controller.reconcile_recovered(merged, self.world.tip)["status"], "resolved")
+
+    def integrate(self, pull: Pull) -> None:
+        merged = [self.world.land()]
+        if self.world is pair_world():
+            following = replace(self.world.delivery.pulls[1], base="dev")
+            merged.append(self.world.fixture.land(following))
+            self.world.tip = self.world.fixture.live()
+        with self.session(recovering=True) as controller:
+            report = controller.reconcile_external_integration(merged, self.world.tip)
+        self.assertEqual(report["status"], "integrated")
+
+    def test_merge_at_the_border_is_settled_in_every_way(self) -> None:
+        self.assert_settled_at_the_border(merge_world, {
+            "read-back": (False, self.read(False)), "read-back with the part": (False, self.read(True)),
+            "merge on a later tip": (True, self.read(True)), "nonapplication": (False, self.refuse(False)),
+            "nonapplication with the part": (False, self.refuse(True)), "recovery": (False, self.recover),
+            "external integration": (False, self.integrate)})
+
+    def test_retarget_at_the_border_is_settled_in_every_way(self) -> None:
+        self.assert_settled_at_the_border(stack_world, {
+            "read-back": (False, self.read(True)), "nonapplication": (False, self.refuse(True)),
+            "external integration": (False, self.integrate)})
+
+    def test_closure_and_two_integrations_at_the_border_are_settled(self) -> None:
+        self.assert_settled_at_the_border(closure_world, {
+            "read-back": (False, self.read(True)), "merge on a later tip": (True, self.read(True)),
+            "nonapplication": (False, self.refuse(True))})
+        self.assert_settled_at_the_border(pair_world, {"external integration of both": (False, self.integrate)})
+
+    def test_full_record_refuses_the_request_at_the_real_limit(self) -> None:
+        record = self.world.record()
+        self.request()
+        sent = len(self.world.path.read_bytes())
+        self.receiver = FakeReceiver(self.clock)
+        # The writes of the request itself fit, and hardly anything after them does.
+        filler = delivery_state.RECORD_LIMIT - sent - len('"delegation": "", ') - 16
+        self.world.path.write_text(
+            json.dumps({**record, "delegation": "x" * filler}, sort_keys=True) + "\n", encoding="utf-8")
+        with self.session() as controller:
+            self.assertIn("room", str(self.assert_blocked(self.begin, controller, self.part())))
+
+    def test_report_beside_an_open_request_leaves_the_room(self) -> None:
+        limit = self.border()
+        self.assertTrue(self.send(limit))
+        with self.limited(limit), self.session() as controller:
+            self.assertIn("room", str(self.assert_blocked(controller.report, "the outcome is unknown")))
+        merged = self.world.land()
+        with self.limited(limit), self.session() as controller:
+            self.read_back(controller, merged)
+        self.assertEqual(self.states(), ["applied"])
+
+    def test_ordinary_request_keeps_the_present_limit(self) -> None:
+        with self.session() as controller:
+            self.begin(controller)
+        size = len(self.world.path.read_bytes())
+        for limit in (size, size - 1):
+            self.world.reset()
+            with self.subTest(limit=limit), self.limited(limit), self.session() as controller:
+                if limit == size:
+                    self.begin(controller)
+                else:
+                    self.assertEqual(str(self.assert_blocked(self.begin, controller)),
+                                     "delivery record exceeds byte limit")
+
+    def test_ordinary_request_beside_a_settled_operation_needs_no_room(self) -> None:
+        self.world = stack_world()
+        self.world.reset()
+        self.request()
+        retargeted = replace(self.world.pull, base="dev")
+        with self.session() as controller:
+            self.read_back(controller, retargeted)
+        settled = self.world.path.read_bytes()
+        with self.session() as controller:
+            self.begin(controller, pull=retargeted)
+        size = len(self.world.path.read_bytes())
+        self.world.path.write_bytes(settled)
+        with self.limited(size), self.session() as controller:
+            self.assertEqual(self.begin(controller, pull=retargeted)["action"], "merge")
+
+
 # Calls that do not use the part
 
 class OrdinaryGuardTests(GuardCase):
@@ -1644,6 +1824,26 @@ class OrdinaryGuardTests(GuardCase):
 
 
 # Later modules
+
+class PairSettlementTests(GuardCase):
+    make_world = staticmethod(pair_world)
+
+    def test_external_integration_of_two_settles_the_one_pending_effect(self) -> None:
+        for part in (MISSING, self.part("read-back")):
+            with self.subTest(with_the_part=part is not MISSING):
+                self.world.reset()
+                answer = self.request("lost_reply")
+                merged = [self.world.land()]
+                merged.append(self.world.fixture.land(replace(self.world.delivery.pulls[1], base="dev")))
+                self.world.tip = self.world.fixture.live()
+                with self.session(recovering=True) as controller:
+                    report = controller.reconcile_external_integration(merged, self.world.tip, **self.options(part))
+                self.assertEqual((report["status"], self.world.record()["stage"], self.states()),
+                                 ("integrated", "finalization", ["applied"]))
+                self.assertEqual(list(self.operations()), [answer["operation_key"]])
+                self.assertEqual(self.latest()["evidence"]["reference"], f"{REPOSITORY}#1")
+                self.assert_consistent()
+
 
 class LaterModuleTests(GuardCase):
     """Another module saves a push or creation with the same record, lease and guard."""
@@ -1753,6 +1953,14 @@ class LaterModuleTests(GuardCase):
                     self.settled(row, "verified-unapplied", f"{REPOSITORY}@feature/x")])
         with self.session() as controller:
             self.assertEqual(authorized(controller)["reason"], "attempt_limit")
+
+    def test_second_pending_effect_is_refused_also_with_its_record(self) -> None:
+        push, creation = self.intent("push"), self.intent()
+        with self.session() as controller:
+            controller.lease.provider_pending(push, True, recovery=[self.prepared(controller, push)])
+            row = self.prepared(controller, creation)
+            self.assert_blocked(controller.lease.provider_pending, creation, True, recovery=[row])
+        self.assertEqual(self.states(), ["prepared"])
 
     def test_ordinary_settlement_refuses_push_and_creation(self) -> None:
         pull = Pull(REPOSITORY, 31, "dev", "feature/x", OID, "open", False)
@@ -1874,6 +2082,52 @@ class SessionTests(GuardCase):
                           reply["recovery"]["next_action"]),
                          (False, "effect_unknown", key, "obtain_read_back_grant"))
         self.assertTrue(reply["error"])
+
+    def test_guarded_request_beside_a_pending_effect_has_its_full_answer_under_a_testing_policy(self) -> None:
+        key = self.request("lost_reply")["operation_key"]
+        record = {**self.world.record(), "testing_policy": {"digest": digest("policy")}}
+        self.world.write(record)
+        grants = {"valid": self.grant(), "expired": self.grant(expires_at=stamp(START)), "missing": None}
+        with self.session() as controller:
+            for name, grant in grants.items():
+                with self.subTest(grant=name), self.writes_nothing():
+                    reply, = self.talk(controller, self.begin_request(recovery=self.part(grant=grant)))
+                    self.assertEqual(reply.keys(), {"ok", "error", "code", "recovery"})
+                    self.assertEqual((reply["ok"], reply["code"], reply["recovery"]["operation_key"],
+                                      reply["recovery"]["submission_allowed"]), (False, "effect_unknown", key, False))
+
+    def test_controller_refuses_every_pending_effect_that_the_gate_lets_through(self) -> None:
+        intent = self.request("lost_reply")["intent"]
+        saved = {**self.world.record(), "testing_policy": {"digest": digest("policy")}}
+        effects, row = saved["pending_provider_effects"], self.latest()
+        other = {**intent, "action": "retarget"}
+        changes: dict[str, Json] = {
+            "no recovery record": {"recovery_operations": {}},
+            "two effects": {"pending_provider_effects": {**effects, payload_digest(other): other}},
+            "another effect": {"pending_provider_effects": {payload_digest(other): other}},
+            "a list of effects": {"pending_provider_effects": [intent]},
+            "an unreadable effect": {"pending_provider_effects": {"key": None}},
+            "an empty effect": {"pending_provider_effects": {"key": {}}},
+            "unreadable operations": {"recovery_operations": [row]},
+            "no operation row": {"recovery_operations": {"key": None}},
+            "no intent": {"intent": None}, "another stage": {"stage": "finalization"}}
+        for name, change in changes.items():
+            self.world.write({**saved, **change})
+            with self.subTest(record=name), self.session() as controller, self.writes_nothing():
+                reply, = self.talk(controller, self.begin_request(recovery=self.part()))
+                self.assertFalse(reply["ok"], reply)
+                self.assertNotIn("result", reply)
+
+    def test_testing_policy_keeps_its_answer_for_every_request_without_the_part(self) -> None:
+        self.request("lost_reply")
+        self.world.write({**self.world.record(), "testing_policy": {"digest": digest("policy")}})
+        refused = [self.begin_request(), self.begin_request(recovery=None),
+                   {"action": "replan-merge", "recovery": self.part()}, {"action": "acquire-integration"}]
+        with self.session() as controller, self.writes_nothing():
+            for request in refused:
+                with self.subTest(action=request["action"], fields=sorted(request)):
+                    reply, = self.talk(controller, request)
+                    self.assertEqual(reply, {"ok": False, "error": "reconcile the pending provider effect first"})
 
     def test_malformed_part_is_an_invalid_request(self) -> None:
         with self.session() as controller, self.writes_nothing():
