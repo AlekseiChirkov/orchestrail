@@ -1,0 +1,45 @@
+.ai/adr/0072-task-051-obligation-coverage-module.md
+  s_63be9490b4856b::t_81b45a927798f6 15
+.ai/adr/index.md
+  s_63be9490b4856b::t_54867a520f7d67 84
+.ai/finalization-records/051-role-obligation-coverage.json
+  s_63be9490b4856b::t_805aa7fd407d1e 1-9
+.ai/memory/architecture.md
+  s_63be9490b4856b::t_cb76b428bad9ff 24,156
+.ai/memory/progress.md
+  s_63be9490b4856b::t_4af9aba2e3fd5f 767-770
+.ai/memory/state.md
+  s_63be9490b4856b::t_32b7c2007667a2 5,17-19,121-122
+.ai/roadmap.md
+  s_63be9490b4856b::t_b860440895c03e 12,17,22
+.ai/specs/052-targeted-context-requests.md
+  s_63be9490b4856b::t_c920e724071501 19
+.ai/specs/053-verified-resume-and-reuse.md
+  s_63be9490b4856b::t_feea6d8047bc3a 19
+.ai/specs/056-role-cost-evaluation.md
+  s_63be9490b4856b::t_ae1d94f55da3dc 19
+.ai/specs/058-workflow-economics-pilot.md
+  s_63be9490b4856b::t_cb78cc4cf8208a 19
+.ai/specs/README.md
+  s_63be9490b4856b::t_290ad657a2ac7b 15,26,46,61
+.ai/specs/completed/051-role-obligation-coverage.md
+  s_63be9490b4856b::t_3647171076b649 24,81,156
+.ai/tasks/completed/051-role-obligation-coverage/state.md
+  s_63be9490b4856b::t_784d41f6924927 1,11,683
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c4e8ba83a6c2330d5bfe30eeb41d0ab7a3dcdf3",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
