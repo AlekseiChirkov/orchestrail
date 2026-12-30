@@ -1,0 +1,21 @@
+scripts/check-recovery.py
+  s_63be9490b4856b::t_10ed44075e9f61 1709-1730,1859-1860,1871-1873
+scripts/check-retro-closure.py
+  s_63be9490b4856b::t_bcd372bf9a3272 8,11,17,44-45,998,2654-2667,2718-2722,2921-2963,2967-2969,2971-2973,2975-2976,3233-3234,3403-3411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f35a56ebe34dfd3c9f29a64b3918bd51a466ab4e",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
