@@ -16,13 +16,14 @@ import json
 import os
 from pathlib import Path
 import re
+from select import select
 import shutil
 from signal import SIGHUP, SIGINT, SIGKILL, SIGTERM
 import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, sleep
 from types import ModuleType
 from typing import Any
 import unittest
@@ -108,6 +109,24 @@ def new_project(base: Path, **names: str) -> Any:
     return project
 
 
+class LaterProject:
+    """A project whose journal exists only from the moment when a test asks for the evidence of its finish."""
+
+    EVIDENCE = ("candidate", "managed", "correction", "receipts")
+
+    def __init__(self, project: Any) -> None:
+        self.project = project
+
+    def __getattr__(self, name: str) -> Any:
+        if name in self.EVIDENCE:
+            self.project.write(self.project.journal, closures.encoded(self.project.document))
+        return getattr(self.project, name)
+
+    def restore(self) -> None:
+        self.project.restore()
+        self.project.journal.unlink()
+
+
 class Clock:
     """Give a fixed or a moving time, and run an action at one of the calls."""
 
@@ -135,8 +154,8 @@ class ObserverCase(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.base = Path(temporary.name).resolve()
         cls.project = new_project(cls.base / "work/sample")
-        cls.other = new_project(cls.base / "work/other", **OTHER)
-        cls.later = new_project(cls.base / "work/later", **LATER)
+        cls.other = LaterProject(new_project(cls.base / "work/other", **OTHER))
+        cls.later = LaterProject(new_project(cls.base / "work/later", **LATER))
 
     def setUp(self) -> None:
         self.assertIsNotNone(observer, f"scripts/{MODULE}.py does not exist")
@@ -453,7 +472,9 @@ class ClosurePassTests(ObserverCase):
                 self.registry.mkdir(mode=0o700)
                 self.policy["closures"] = [self.project.candidate(), bad, self.candidate_of_other()]
                 result = self.reconcile("incomplete", "closures_unresolved")
-                self.assertEqual(self.rows(result), [("verified", []), ("unresolved", [reason]), ("verified", [])])
+                unnamed = [("unresolved", ["finish_response_missing"])] * (name in ("malformed", "no object"))
+                self.assertEqual(self.rows(result), [("verified", []), ("unresolved", [reason]), ("verified", []),
+                                                     *unnamed])
                 self.assertEqual({event["event_id"] for event in self.document()["events"]},
                                  {event_key(), event_key(task=OTHER_TASK)})
 
@@ -642,6 +663,7 @@ class TriageTests(ObserverCase):
 
     def test_lost_session_gives_one_item_and_a_new_epoch_adds_one(self) -> None:
         self.policy["closures"] = []
+        self.project.journal.unlink()
         signals = [self.signal(1)]
         self.write_roster([self.assignment()], signals)
         result = self.reconcile("incomplete", "interruptions_open", "signal_gaps", clock=Clock(61))
@@ -684,6 +706,7 @@ class TriageTests(ObserverCase):
 
     def test_interruption_stays_open_until_its_assignment_is_closed(self) -> None:
         self.policy["closures"] = []
+        self.project.journal.unlink()
         self.write_roster([self.assignment(attempts={})])
         for _ in range(2):
             result = self.reconcile("incomplete", "interruptions_open", clock=Clock(61))
@@ -790,6 +813,7 @@ class TriageTests(ObserverCase):
 
     def test_result_that_only_a_stored_cursor_names_is_missed(self) -> None:
         self.policy["closures"] = []
+        self.project.journal.unlink()
         self.write_roster([self.assignment(closed=True)], [self.signal(1), self.signal(2, "completed")])
         self.pass_with_policy(0, clock=Clock(1))
         document = self.document()
@@ -1204,7 +1228,9 @@ class HintTests(ObserverCase):
                 shutil.rmtree(self.registry / "hints", ignore_errors=True)
                 self.save_hint(**changes)
                 result = self.reconcile("incomplete", "closures_unresolved")
-                self.assertEqual(self.rows(result), [("unresolved", [reason])])
+                unnamed = [("unresolved", ["finish_response_missing"])] * (
+                    name in ("unmapped checkout", "other specification"))
+                self.assertEqual(self.rows(result), [("unresolved", [reason]), *unnamed])
         with self.subTest("receipt not saved yet"):
             shutil.rmtree(self.registry / "hints")
             self.save_hint(mode="managed")
@@ -1453,6 +1479,7 @@ class RetainedEvidenceTests(ObserverCase):
 
     def test_real_delivery_is_followed_from_its_receipt_to_its_publication(self) -> None:
         self.policy.update(closures=[], hints=True)
+        self.project.journal.unlink()
         self.save_hint(mode="managed", checkout=str(self.root), spec_path=".ai/specs/change.md", task_path=None)
         published = self.record.read_bytes()
         self.record.write_bytes(self.unpublished)
@@ -1466,6 +1493,7 @@ class RetainedEvidenceTests(ObserverCase):
     def test_parent_hint_is_enough_from_the_receipt_to_the_publication(self) -> None:
         self.assertTrue(HINT_SCRIPT.is_file(), "scripts/retro_hint.py does not exist")
         self.policy.update(closures=[], hints=True)
+        self.project.journal.unlink()
         policy = self.write_policy()
         published = self.record.read_bytes()
         self.record.write_bytes(self.unpublished)
@@ -1487,6 +1515,7 @@ class RetainedEvidenceTests(ObserverCase):
                          (row["event"]["event_id"], 2, "complete"))
 
     def test_cost_report_stays_available_and_its_records_do_not_change(self) -> None:
+        self.policy["tasks"].pop()
         costs = load_module("check-delivery-cost")
         report = costs.CommandCase()
         self.addCleanup(report.doCleanups)
@@ -1629,7 +1658,7 @@ class SourceTests(ObserverCase):
         self.policy["closures"] = []
         self.save_hint(mode="managed", checkout=str(self.project.second))
         self.assertEqual(self.rows(self.reconcile("incomplete", "closures_unresolved")),
-                         [("unresolved", ["receipt_missing"])])
+                         [("unresolved", ["receipt_missing"]), ("unresolved", ["finish_response_missing"])])
 
     def test_unreadable_delivery_record_is_named_as_unavailable(self) -> None:
         self.policy["closures"] = []
@@ -1892,7 +1921,9 @@ class LimitTests(ObserverCase):
 
     def test_size_of_a_proof_and_of_the_registry_is_the_answer_of_its_candidate(self) -> None:
         self.policy["closures"] = [self.candidate_of_other()]
+        journal = self.project.journal.rename(self.private / "journal")
         self.reconcile()
+        journal.rename(self.project.journal)
         [proof] = (self.registry / "proofs").iterdir()
         sizes = {"FILE_LIMIT": (proof.stat().st_size, "proof_beyond_limits"),
                  "REGISTRY_LIMIT": ((self.registry / "registry.json").stat().st_size, "registry_full")}
@@ -2245,6 +2276,220 @@ class ProcessTests(ObserverCase):
         self.assert_whole()
 
 
+class UnnamedFinishTests(ObserverCase):
+    """A complete journal of a listed task is a visible gap until something proves its finish."""
+
+    GAP = ("unresolved", ["finish_response_missing"])
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.policy.update(closures=[], hints=True)
+        self.document_bytes = self.project.journal.read_bytes()
+
+    def gaps(self) -> list[Json]:
+        return self.reconcile("incomplete", "closures_unresolved")["closures"]
+
+    def copied(self, checkout: Path) -> Path:
+        """Keep a copy of the journal in another checkout, as a merge does."""
+        return self.project.write(checkout / self.project.journal.relative_to(self.project.root), self.document_bytes)
+
+    def finish_again(self) -> None:
+        """Replace the journal by the one of a later finish of the reopened task, and save no response."""
+        self.project.write(self.project.journal, closures.encoded(
+            {**self.project.document, "created_at": LATER["CREATED"]}))
+
+    def test_complete_journal_without_a_response_is_a_gap_and_stores_nothing(self) -> None:
+        for hints in (True, False):
+            self.policy["hints"] = hints
+            [row] = self.gaps()
+            self.assertEqual(row, {
+                "sources": [{"kind": "journal", "reference": str(self.project.journal)}], "task_id": TASK,
+                "mode": None, "status": "unresolved", "reasons": ["finish_response_missing"], "closure_id": None,
+                "finish_revision": None, "delivery": {"status": None, "reason": "finish_response_missing"},
+                "parent_run": {"status": None, "reason": "finish_response_missing"}, "cost_status": "provisional",
+                "event": None})
+        self.operate("claim", 1, "not_pending", event=event_key(), version=1)
+        self.assertEqual(self.document()["events"], [])
+        self.assertEqual(self.saved_files(), set())
+
+    def saved_files(self) -> set[str]:
+        return {path.name for path in self.registry.iterdir()} - {"lock", "registry.json"}
+
+    def test_one_finish_in_several_checkouts_and_under_several_aliases_is_one_row(self) -> None:
+        self.policy["tasks"][0]["aliases"].append(closures.ARCHIVED_TASK)
+        places = [self.project.journal, self.copied(self.project.second), self.copied(self.other.root)]
+        [row] = self.gaps()
+        self.assertCountEqual([source["reference"] for source in row["sources"]], map(str, places))
+        with self.subTest("only the archived path is an alias"):
+            self.policy["tasks"][0]["aliases"] = [closures.ARCHIVED_TASK]
+            self.assertEqual(self.gaps(), [row])
+        with self.subTest("the checkout of the finish is gone"):
+            shutil.rmtree(self.project.root)
+            [row] = self.gaps()
+            self.assertEqual((row["task_id"], len(row["sources"])), (TASK, 2))
+        with self.subTest("a proof covers every copy"):
+            self.project.restore()
+            self.copied(self.project.second)
+            self.policy["closures"] = [self.project.candidate()]
+            self.assertEqual(self.rows(self.reconcile()), [("verified", [])])
+
+    def test_registered_finish_gives_no_row_after_its_source_is_gone(self) -> None:
+        def saved() -> None:
+            self.save_named("responses", self.project.response.read_bytes())
+
+        def received() -> None:
+            self.project.delivered()
+            self.save_hint(mode="managed")
+
+        moved = {"task_current": str(self.project.original_task), "spec_current": str(self.project.root / closures.SPEC)}
+        for name, leave in {"response": saved, "receipt": received, "entry": lambda: self.policy.update(
+                closures=[self.project.candidate()])}.items():
+            with self.subTest(name):
+                leave()
+                self.assertEqual(self.rows(self.reconcile()), [("verified", [])])
+                for folder in ("responses", "hints"):
+                    shutil.rmtree(self.registry / folder, ignore_errors=True)
+                self.policy["closures"] = []
+                for changes in ({}, moved, {"command_attempts": [closures.attempt(number) for number in (1, 2, 3)]}):
+                    self.project.write_journal(**changes)
+                    self.assertEqual(self.reconcile()["closures"], [])
+                self.project.write_journal()
+                shutil.rmtree(self.registry)
+                self.registry.mkdir(mode=0o700)
+
+    def test_later_finish_is_visible_beside_every_trace_of_the_earlier_one(self) -> None:
+        self.save_named("responses", self.project.response.read_bytes())
+        with self.subTest("earlier response that was never registered"):
+            self.finish_again()
+            self.assertCountEqual([(row["status"], row["reasons"]) for row in self.gaps()],
+                                  [("unresolved", ["journal_changed"]), self.GAP])
+        with self.subTest("entry for the earlier response"):
+            self.policy["closures"] = [self.project.candidate()]
+            shutil.rmtree(self.registry / "responses")
+            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()],
+                             [("unresolved", ["journal_changed"]), self.GAP])
+            self.policy["closures"] = []
+        self.project.restore()
+        self.save_named("responses", self.project.response.read_bytes())
+        self.reconcile()
+        events = self.document()["events"]
+        self.finish_again()
+        with self.subTest("registered response"):
+            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [("verified", []), self.GAP])
+        shutil.rmtree(self.registry / "responses")
+        with self.subTest("registry alone"):
+            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [self.GAP])
+        with self.subTest("earlier dry run"):
+            self.project.write(self.project.journal, self.document_bytes)
+            answer = closures.encoded(self.project.answer(status="ready"))
+            self.save_named("responses", answer)
+            self.save_hint(response_digest=digest(answer))
+            self.finish_again()
+            self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()],
+                             [("unresolved", ["dry_run_response"])] * 2 + [self.GAP])
+        self.assertEqual(self.document()["events"], events)
+
+    def test_refused_source_that_names_the_finish_is_its_only_row(self) -> None:
+        names: dict[str, tuple[Callable[[], Any], str]] = {
+            "entry without a response": (lambda: self.policy["closures"].append(self.project.candidate(response=None)),
+                                         "finish_response_missing"),
+            "dry run": (lambda: self.save_named("responses", closures.encoded(self.project.answer(status="ready"))),
+                        "dry_run_response"),
+            "hint without a response": (self.save_hint, "finish_response_missing"),
+            "hint without a receipt": (lambda: self.save_hint(mode="managed", task_path=None), "receipt_missing"),
+            "hint with the archived path": (lambda: self.save_hint(spec_path=closures.ARCHIVED_SPEC),
+                                            "finish_response_missing")}
+        for name, (leave, reason) in names.items():
+            with self.subTest(name):
+                leave()
+                self.assertEqual([(row["status"], row["reasons"]) for row in self.gaps()], [("unresolved", [reason])])
+                self.policy["closures"] = []
+                for folder in ("responses", "hints"):
+                    shutil.rmtree(self.registry / folder, ignore_errors=True)
+        with self.subTest("entry for the finish of another task"):
+            self.policy["closures"] = [self.candidate_of_other(response=None)]
+            self.assertEqual([(row["task_id"], row["reasons"]) for row in self.gaps()],
+                             [(OTHER_TASK, ["finish_response_missing"]), (TASK, ["finish_response_missing"])])
+
+    def test_unfinished_journal_is_silent_and_an_unusable_one_is_named(self) -> None:
+        journal, document = self.project.journal, self.project.document
+        for name, value in {"incomplete": False, "null": None, "number": 1}.items():
+            with self.subTest(name):
+                self.project.write(journal, closures.encoded({**document, "complete": value}))
+                self.assertEqual(self.reconcile()["closures"], [])
+        damages: dict[str, tuple[Callable[[], Any], str]] = {
+            "no JSON": (lambda: journal.write_bytes(b"{"), "journal_invalid"),
+            "empty": (lambda: journal.write_bytes(b""), "journal_invalid"),
+            "nested": (lambda: journal.write_bytes(b"[" * 5000 + b"]" * 5000), "journal_invalid"),
+            "too large": (lambda: journal.write_bytes(self.document_bytes + b" " * closures.JOURNAL_LIMIT),
+                          "journal_invalid"),
+            "other root": (lambda: journal.write_bytes(closures.encoded({**document, "project_root": "/elsewhere"})),
+                           "journal_invalid"),
+            "unreadable": (lambda: journal.chmod(0), "evidence_unavailable"),
+            "link": (lambda: journal.symlink_to(journal.rename(journal.with_name("moved"))), "evidence_unavailable"),
+            "pipe": (lambda: (journal.unlink(), os.mkfifo(journal)), "evidence_unavailable"),
+            "directory": (lambda: (journal.unlink(), journal.mkdir()), "evidence_unavailable")}
+        for name, (damage, reason) in damages.items():
+            with self.subTest(name):
+                self.project.restore()
+                damage()
+                [row] = self.gaps()
+                self.assertEqual((row["reasons"], row["task_id"], row["sources"], row["event"]), (
+                    [reason], TASK, [{"kind": "journal", "reference": str(journal)}], None))
+
+    def test_alias_of_two_tasks_names_no_task(self) -> None:
+        self.policy["tasks"][1]["aliases"].append(".ai/tasks/todo/007-sample")
+        [row] = self.gaps()
+        self.assertEqual((row["reasons"], row["task_id"]), (["task_ambiguous"], None))
+
+    def test_only_the_fixed_places_of_listed_tasks_are_used(self) -> None:
+        used = set()
+
+        def recorded(real: Callable[..., Any]) -> Callable[..., Any]:
+            def call(path: Any = ".", *arguments: Any, **options: Any) -> Any:
+                if str(path).endswith("/journal.json"):
+                    used.add(str(path))
+                return real(path, *arguments, **options)
+            return call
+
+        self.policy["checkouts"] = self.policy["checkouts"][:2]
+        self.write_policy()
+        with mock.patch.multiple(os, **{name: recorded(getattr(os, name)) for name in (
+                "open", "stat", "lstat")}):
+            code, result = self.answer("reconcile")
+        self.assertEqual((code, self.rows(result)), (1, [self.GAP]))
+        roots = [self.project.root, self.project.second]
+        self.assertEqual(used, {
+            str(checkout / closures.journal_path(root, closures.identity(root, root / alias)).relative_to(root))
+            for checkout in roots for root in roots for alias in (".ai/tasks/todo/007-sample", ".ai/tasks/todo/008-other")})
+        for name, changes in {"task": {"tasks": self.policy["tasks"][1:]}, "checkout": {"checkouts": []}}.items():
+            with self.subTest(f"{name} outside the policy"):
+                kept = copy.deepcopy(self.policy)
+                self.policy.update(changes)
+                self.assertEqual(self.reconcile()["closures"], [])
+                self.policy = kept
+
+    def test_finish_that_ends_during_the_pass_is_no_gap(self) -> None:
+        response = self.project.response.read_bytes()
+        self.save_named("responses", response)
+        (self.registry / "responses" / f"{digest(response)}.json").unlink()
+        self.project.write(self.project.journal, closures.encoded({**self.project.document, "complete": False}))
+        names = os.listdir
+
+        def listed(path: Any) -> list[str]:
+            found = names(path)
+            if Path(path).name == "responses":
+                self.project.write(self.project.journal, self.document_bytes)
+                self.save_named("responses", response)
+            return found
+
+        self.write_policy()
+        with mock.patch.object(os, "listdir", listed):
+            code, result = self.answer("reconcile")
+        self.assertEqual((code, result["closures"]), (0, []))
+        self.assertEqual(self.rows(self.reconcile()), [("verified", [])])
+
+
 HINT_SCRIPT = SCRIPTS / "retro_hint.py"
 VARIABLE = "ORCHESTRAIL_OBSERVER_POLICY"
 # The first command stands for the finish. Its exit code is 99 if somebody closed its output early.
@@ -2411,6 +2656,21 @@ def _linked_folder(case: Path, policy: Json) -> None:
     (case / "registry/responses").symlink_to(case / "real")
 
 
+def _repository(*names: str) -> Callable[[Path, Json], None]:
+    """Make the directory above the registry a checkout or a Git directory."""
+    def make(case: Path, policy: Json) -> None:
+        for name in names:
+            (case / name).mkdir()
+    return make
+
+
+def _linked_checkout(case: Path, policy: Json) -> None:
+    for name in (".git", "inside/registry"):
+        (case / "checkout" / name).mkdir(parents=True, mode=0o700)
+    (case / "link").symlink_to(case / "checkout/inside")
+    policy["registry"] = str(case / "link/registry")
+
+
 def _changed(**changes: Any) -> Callable[[Path, Json], None]:
     return lambda case, policy: policy.update(changes)
 
@@ -2435,6 +2695,10 @@ SILENT: dict[str, Callable[[Path, Json], Any]] = {
     "hints disabled": _changed(hints=False), "hints as text": _changed(hints="true"),
     "retention unconfirmed": _changed(retention={"confirmed": False, "reference": None}),
     "retention as text": _changed(retention="confirmed"),
+    "retention without a reference": _changed(retention={"confirmed": True, "reference": None}),
+    "retention with an empty reference": _changed(retention={"confirmed": True, "reference": " "}),
+    "registry in a checkout": _repository(".git"), "registry in a Git directory": _repository("HEAD", "objects", "refs"),
+    "registry in a linked checkout": _linked_checkout,
     "unknown field": _changed(note=1), "other version": _changed(schema_version=2),
     "version as truth value": _changed(schema_version=True), "other kind": _changed(kind="policy"),
     "relative registry": _changed(registry="registry"),
@@ -2680,6 +2944,38 @@ class RelayTests(HintCommandCase):
                 self.assertLess(monotonic() - started, 10)
                 self.assertTrue((path.parent / "note").exists(), "the save did not start")
 
+    def test_save_that_lost_its_relay_ends_by_itself_and_holds_no_output(self) -> None:
+        source = self.write(self.private / "input", self.answer_bytes)
+        for attempt in range(5):  # A busy machine can reach the deadline before the look at the save.
+            path = self.place(f"killed {attempt}")
+            note = path.parent / "note"
+            alive, held = os.pipe()  # The save inherits this end and closes it only when it ends.
+            with open(alive, "rb") as ended, open(source, "rb") as given:
+                relay = self.start(self.script("relay", fault=("policy", "hang", note)), path, stdin=given,
+                                   pass_fds=[held])
+                os.close(held)
+                limit = monotonic() + PROCESS_LIMIT
+                while not note.exists() and monotonic() < limit:
+                    sleep(0.005)
+                relay.kill()
+                self.assertEqual(relay.communicate(timeout=PROCESS_LIMIT), (self.answer_bytes, b""))
+                is_running = not select([ended], [], [], 0.05)[0]
+                self.assertTrue(select([ended], [], [], 10)[0], "the save outlives its deadline")
+                self.assertEqual((note.exists(), self.saved(path.parent / "registry")), (True, []))
+            if is_running:
+                return
+        self.fail("the output stays open until the save ends")
+
+    def test_modes_of_a_save_do_not_depend_on_the_umask(self) -> None:
+        for umask in (0o777, 0):
+            with self.subTest(umask=oct(umask)):
+                path = self.place(f"umask {umask}")
+                registry = path.parent / "registry"
+                self.addCleanup(lambda place=registry: [folder.chmod(0o700) for folder in place.iterdir()])
+                names = self.until_saved(lambda: self.assert_passed_on(self.pipeline(path, umask=umask)), registry, 2)
+                self.assertEqual({stat.S_IMODE((registry / name).lstat().st_mode) for name in names}, {0o600})
+                self.assertEqual({stat.S_IMODE(folder.lstat().st_mode) for folder in registry.iterdir()}, {0o700})
+
     def test_closed_or_slow_output_never_reaches_the_finish(self) -> None:
         data = self.answer_bytes + b" " * 1024 * 1024
         policy = self.write_policy()
@@ -2913,6 +3209,24 @@ class GuideTests(ObserverCase):
         for sentence in self.SENTENCES:
             with self.subTest(sentence[:40]):
                 self.assertIn(sentence, flat(self.text))
+
+    def test_guide_says_what_a_pass_finds_without_a_pointer(self) -> None:
+        for sentence in (
+                "A complete journal of a listed task in a listed checkout is a gap with `finish_response_missing`, also if "
+                "nothing else names the finish.",
+                "A pass does not find a finish of a task that is not in `tasks`, or in a checkout that is not in "
+                "`checkouts`.",
+                "Finishes from before the observer was enabled are shown too. To settle one, name its evidence in "
+                "`closures`, or leave its task out of the policy."):
+            with self.subTest(sentence[:40]):
+                self.assertIn(sentence, flat(self.text))
+
+    def test_guide_gives_every_option_and_mode_that_a_command_needs(self) -> None:
+        text = flat(self.text)
+        self.assertRegex(text, r"`settle-effect`[^.]*`--effect <name>`[^.]*`--evidence-digest <SHA-256>`")
+        self.assertRegex(text, r"`check --candidate <file>`[^.]*mode 0600")
+        self.assertRegex(text, r"SIGHUP, SIGINT, SIGQUIT and SIGTERM[^.]*[Aa]ny other signal")
+        self.assertRegex(text, r"hint script checks only[^.]*\. A pass checks (more|the whole policy)")
 
     def test_example_policy_is_valid_and_disabled(self) -> None:
         examples = [text for text in re.findall(r"```json\n(.*?)```", self.text, re.S) if "observer_policy" in text]
