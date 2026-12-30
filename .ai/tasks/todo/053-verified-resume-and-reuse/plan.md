@@ -5,7 +5,7 @@
 | T-01 | Recovery record and decision | validate the record → key the operation → move states by revision → map external references → check grants and limits → return the decision | — | reviewed | @session-default |
 | T-02 | Runtime pin and measurement | define the pin → resolve and hash each component → probe the harness version → compare with the pin → report every difference | — | reviewed | @session-default |
 | T-03 | Private journal and guarded checks | open the private journal → save intent first → bind receipts to a snapshot → call the existing helper → count launches and changes → block unsafe results | T-01, T-02 | reviewed | @session-default |
-| T-04 | Guarded provider operations | add the optional field → save intent with the pending effect → require grant and runtime → count attempts durably → settle by read-back → refresh pinned digests | T-01, T-02 | in-progress | @session-default |
+| T-04 | Guarded provider operations | add the optional field → save intent with the pending effect → require grant and runtime → count attempts durably → settle by read-back → refresh pinned digests | T-01, T-02 | reviewed | @session-default |
 | T-05 | Resume projection | read the supplied documents → separate roles → collect open work → project repair slots → add obligation gaps → order the next actions | T-01 | reviewed | @session-default |
 | T-06 | Opt-in route, manual guard and interruption tests | add the command → add the switch to the resume path → add the manual guard → document use and rollback → register the suites → test every interruption point | T-03, T-04, T-05 | not-started | @session-default |
 
