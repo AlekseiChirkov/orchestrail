@@ -7,6 +7,7 @@
 | T-03 | Acceptance evidence and arm comparison | validate evidence → require independent proof for each obligation → reconcile the review list → build the coverage record → compare two arms with the sealed baseline | T-02 | reviewed | @session-default |
 | T-04 | Change expansion and separate routes | link changes to interfaces → expand consumer restrictions → apply the documentation and code tables → recheck after a finding | T-03 | reviewed | @session-default |
 | T-05 | Coverage command and guidance | pin existing operations → add the command with a live reader → map exit codes → document use and rollback → verify end to end | T-04 | reviewed | @session-default |
+| T-06 | Dependencies across spellings of one section | reproduce the stale evidence with two spellings → decide containment from the resolved sections → keep an unread section conservative → check all other section comparisons | T-05 | not-started | @session-default |
 
 ## Execution Strategy
 
