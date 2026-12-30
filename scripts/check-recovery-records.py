@@ -11,8 +11,11 @@ import contextlib
 import copy
 import errno
 import fcntl
+import functools
 import hashlib
 import importlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -21,6 +24,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 import unittest
 from unittest import mock
@@ -101,6 +105,9 @@ def setUpModule() -> None:
                 GIT_AUTHOR_EMAIL="fixture@example.invalid",
                 GIT_COMMITTER_EMAIL="fixture@example.invalid", ORCHESTRAIL_OUTPUT_CAPTURE="off",
                 PYTHONDONTWRITEBYTECODE="1")
+    # On macOS the usual program only looks for the real one, which takes most of its time.
+    programs = git("--exec-path", cwd=room).strip()
+    kept["PATH"] = os.pathsep.join((programs, kept.get("PATH", os.defpath)))
     _environment = mock.patch.dict(os.environ, kept, clear=True)
     _environment.start()
     root = room / "case"
@@ -267,6 +274,15 @@ class JournalCase(unittest.TestCase):
             "snapshot": {name: known(digest(name)) for name in (
                 "inputs", "dependencies", "requirements", "policy", "command", "environment")},
             **changes})
+
+    def research(self, target: str) -> Json:
+        """Return the changes that make a request research under one submit grant."""
+        grant = {"schema_version": 1, "kind": "recovery_grant", "grant_id": "grant-1",
+                 "operation": "submit", "project_id": PROJECT, "target": target,
+                 "policy_generation": 1, "issued_at": "2026-01-31T09:00:00Z",
+                 "expires_at": "2026-01-31T23:00:00Z", "revoked": False,
+                 "authority": {"reference": "approvals/1", "digest": digest("approval")}}
+        return {"grant": grant, "purpose": "research", "remaining_reservation": known("1")}
 
     def worker_identity(self, attempt: str = "attempt-1", **changes: str) -> Json:
         return {"project_id": PROJECT, "task_id": TASK, "assignment_id": "leaf-1",
@@ -542,6 +558,40 @@ class ReuseTests(PublishedCase):
         self.assert_result(self.run_check(), "stop", "launch_limit", "none")
         self.assertEqual(self.decided(review=known("reviews/2")), ("rerun", "receipt_refused"))
 
+    def test_input_that_changes_during_a_reuse_gives_no_current_evidence(self) -> None:
+        start, receipt = subprocess.Popen, self.operations()[0]["evidence"]
+        answer = {"ok": True, "subcommand": "run", "check": "test", "action": "reused",
+                  "receipt_id": "sha256:" + receipt["digest"],
+                  "receipt_path": str(self.common / receipt["reference"]),
+                  "command_status": {"kind": "exit", "code": 0}, "evidence": "usable",
+                  "reuse_refused": []}
+        for name in ("policy.md", "requirements.md", "repo/ignored/dependency.txt",
+                     "runtime/profile", "runtime/tool"):
+            path = self.root / name
+            before = path.read_text(encoding="utf-8")
+
+            def late(command: Any, path: Path = path, **options: Any) -> Any:
+                """Change the input and give the recorded answer of the helper."""
+                if "--reuse" not in command:
+                    return start(command, **options)
+                write(path, "changed\n")
+                os.write(options["stdout"], encoded(answer))
+                return start(["true"])
+
+            with self.subTest(changed=name):
+                with mock.patch.object(subprocess, "Popen", late):
+                    result = self.run_check()
+                write(path, before)
+
+                self.assert_result(result, "reuse", "receipt_current", "reused")
+                self.assertEqual((result["evidence"], result["record"]["state"]),
+                                 ("stale", "verified-unapplied"))
+
+    def test_check_that_is_no_longer_declared_as_reusable_is_not_reused(self) -> None:
+        write(self.root / "other/context/runbook.md",
+              RUNBOOK.replace("reusable: test, lint", "reusable: lint"))
+        self.assertEqual(self.decided(ai_dir="../other"), ("rerun", "receipt_refused"))
+
     def test_new_risk_refuses_reuse_and_widens_the_review(self) -> None:
         result = self.run_check(self.check_request(new_risk=True))
 
@@ -589,7 +639,9 @@ class ReuseTests(PublishedCase):
 class PrintedCase(JournalCase):
     """Uses a helper that starts no check and prints a chosen text."""
 
-    engine = "real.load_engine"
+    # The engine that this process has already loaded is the same one and saves time.
+    engine = ("lambda: sys.modules.get('_orchestrail_scoped_verification_engine')"
+              " or real.load_engine()")
 
     def setUp(self) -> None:
         super().setUp()
@@ -687,6 +739,63 @@ class CounterTests(PrintedCase):
                         self.check_request(identity={**identity, "task_id": "task-2"})):
             self.assertEqual(self.run_check(request)["action"], "executed")
         self.assertEqual(len(self.launches()), 4)
+        first, second, _ = (record["identity"] for record in self.operations())
+        self.assertEqual(first["operation_id"], second["operation_id"])
+        self.assertEqual((first["attempt_id"][-2:], second["attempt_id"][-2:]), (".1", ".2"))
+
+    def test_policy_generation_is_an_input_of_the_review(self) -> None:
+        for generation in (1, 2):
+            self.assertEqual(self.run_check(self.check_request(
+                policy_generation=known(generation)))["action"], "executed")
+        self.assert_result(self.run_check(self.check_request(policy_generation=known(3))), "stop",
+                           "inputs_changed_again", "none")
+
+    def test_instructions_outside_of_the_work_tree_are_an_input_of_the_review(self) -> None:
+        for number, check in enumerate(("test", "lint", "typecheck")):
+            write(self.root / "other/context/runbook.md", RUNBOOK + f"note: {number}\n")
+            result = self.run_check(self.check_request(check=check, ai_dir="../other"))
+        self.assert_result(result, "stop", "inputs_changed_again", "none")
+
+    def test_grant_that_is_used_during_the_measurement_allows_no_second_start(self) -> None:
+        research, inner = self.research("test"), []
+
+        def use_the_grant(component: Json) -> Json:
+            if not inner:
+                inner.append(None)
+                inner[0] = self.run_check(self.check_request(review=known("reviews/2"),
+                                                             **research))
+            return self.probe(component)
+
+        outer = self.run_check(self.check_request(**research), probe=use_the_grant)
+
+        self.assertEqual(inner[0]["action"], "executed")
+        self.assert_result(outer, "stop", "grant_used", "none")
+        self.assertEqual((outer["blocker"], self.launches()), ("grant_used", ["test"]))
+        self.assertEqual(self.operations(), [inner[0]["record"]])
+
+    def test_only_one_of_several_processes_may_use_a_grant(self) -> None:
+        research, waiting = self.research("test"), self.root / "waiting"
+        waiting.mkdir()
+
+        def wait_for_all(component: Json) -> Json:
+            (waiting / str(os.getpid())).touch()
+            deadline = time.monotonic() + 60
+            while len(list(waiting.iterdir())) < 3 and time.monotonic() < deadline:
+                time.sleep(0.005)
+            return self.probe(component)
+
+        def check(number: int) -> Callable[[], object]:
+            request = self.check_request(review=known(f"reviews/{number}"), **research)
+            return lambda: self.run_check(
+                request, probe=wait_for_all, lock_seconds=60,
+                clock=lambda: f"2026-01-31T10:00:00.{time.monotonic_ns():020}Z")[
+                    "action"] == "executed"
+
+        processes = [self.separate(check(number)) for number in range(3)]
+        codes = [self.exit_code(process) for process in processes]
+
+        self.assertEqual((sorted(codes), self.launches()), ([0, 2, 2], ["test"]))
+        self.assertEqual(len(self.operations()), 1)
 
 
 class RunTests(JournalCase):
@@ -715,6 +824,18 @@ class RunTests(JournalCase):
 
                 self.assert_result(self.run_check(), "rerun", "receipt_refused", "executed")
                 self.assertEqual(self.launches(), ["test", "test"])
+
+    def test_answer_that_wrongly_denies_the_start_is_uncertain(self) -> None:
+        second = self.root / "second"
+        git("worktree", "add", "--quiet", "--detach", str(second), cwd=self.repo)
+        self.act(f"mv {TASK_DIRECTORY} ../aside; ln -s {second}/{TASK_DIRECTORY} {TASK_DIRECTORY}")
+
+        result = self.run_check()
+
+        answer = json.loads((self.folder(result["record"]) / "answer.json").read_bytes())
+        self.assertEqual((answer["started"], self.launches()), (False, ["test"]))
+        self.assert_result(result, "stop", "launch_uncertain", "unknown")
+        self.assertEqual(result["record"]["state"], "uncertain")
 
     def test_check_comes_from_the_named_instruction_directory(self) -> None:
         write(self.root / "other/context/runbook.md", RUNBOOK.replace("check.sh test",
@@ -784,8 +905,8 @@ class InterruptionTests(JournalCase):
         def handle(*_: Any) -> None:
             raise Stopped
 
-        self.act(f"kill -USR1 {os.getpid()}; read line < ../gate")
-        os.mkfifo(self.root / "gate")
+        self.act("trap 'echo asked > ../asked; exit 0' TERM\n"
+                 f"kill -USR1 {os.getpid()}; for _ in $(seq 600); do sleep 0.05; done")
         previous = signal.signal(signal.SIGUSR1, handle)
         try:
             with self.assertRaises(Stopped):
@@ -793,6 +914,7 @@ class InterruptionTests(JournalCase):
         finally:
             signal.signal(signal.SIGUSR1, previous)
 
+        self.assertTrue((self.root / "asked").exists(), "the check was not asked to end")
         self.assert_no_child()
         self.assert_open_and_stopped(["test"])
 
@@ -932,7 +1054,32 @@ class InterruptionTests(JournalCase):
 
 
 class AnswerTests(PrintedCase):
-    """What the answer of the helper proves about an attempt."""
+    """What the answer of the helper proves about an attempt.
+
+    No test here changes an input, so the first repository and inputs of the real engine are kept.
+    """
+
+    engine = "lambda: sys.modules['recorded_engine']"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        loader = importlib.util.spec_from_file_location(
+            "_recorded", SCRIPTS / "scoped_verification_engine.py")
+        assert loader is not None and loader.loader is not None
+        engine: Any = importlib.util.module_from_spec(loader)
+        patched = mock.patch.dict(sys.modules, {"_recorded": engine, "recorded_engine": engine})
+        patched.start()
+        cls.addClassCleanup(patched.stop)
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            loader.loader.exec_module(engine)
+        inputs, kept = engine.check_inputs, functools.cache(engine.Repository)
+        found: list[Any] = []
+
+        def check_inputs(*arguments: Any) -> Any:
+            found[:] = found or [inputs(*arguments)]
+            return found[0]
+
+        engine.Repository, engine.check_inputs = kept, check_inputs
 
     def test_only_a_proven_end_or_a_proven_refusal_settles_the_attempt(self) -> None:
         applied, unapplied = ("applied", "executed"), ("verified-unapplied", "not-started")
@@ -945,6 +1092,12 @@ class AnswerTests(PrintedCase):
                                         evidence="unusable"), 0, unapplied),
             "reuse that nobody asked for": (self.answer(action="reused"), 0,
                                             ("verified-unapplied", "reused")),
+            "refused for an unreadable state": (
+                self.refusal(error="state-unreadable", started=False), 2, unread),
+            "interrupted without a start": (
+                self.refusal(error="interrupted", started=False), 4, unread),
+            "refused for another reason": (
+                self.refusal(error="other", started=False), 4, unread),
             "refused after the start": (self.refusal(started=True), 4, unread),
             "refused with an unknown start": (self.refusal(started=None), 4, unread),
             "refused without a word on the start": (self.refusal(), 4, unread),
@@ -1028,6 +1181,20 @@ class AnswerTests(PrintedCase):
             self.run_check(limit=0.5)
         self.assert_no_child()
 
+    def test_probe_that_fails_after_the_check_leaves_its_result(self) -> None:
+        self.body(encoded(self.answer()))
+        asked: list[str] = []
+
+        def fails_later(component: Json) -> Any:
+            asked.append(component["component_id"])
+            return self.probe(component) if len(asked) <= 2 else 7
+
+        result = self.run_check(probe=fails_later)
+
+        self.assert_result(result, "rerun", "receipt_missing", "executed")
+        self.assertEqual((result["evidence"], result["record"]["state"], result["blocker"]),
+                         ("stale", "applied", None))
+
     def test_nothing_starts_while_the_caller_handles_ended_children(self) -> None:
         self.body(encoded(self.answer()))
         previous = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
@@ -1066,6 +1233,33 @@ class HelperTests(PrintedCase):
                 self.body(encoded(self.answer()))
                 self.assert_code("helper-unavailable", self.run_check)
                 self.assertEqual((self.calls(), self.operations()), ([], []))
+
+    def test_every_accepted_refusal_of_the_helper_comes_before_the_start(self) -> None:
+        spec: Any = importlib.util.spec_from_file_location(
+            "real_helper", SCRIPTS / "scoped-verification.py")
+        helper = importlib.util.module_from_spec(spec)
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(helper)
+
+        def refused(*further: str, check: str = "test", work: Path = self.repo,
+                    task: str = str(self.task), **options: Any) -> str:
+            output = io.TextIOWrapper(io.BytesIO())
+            with mock.patch.object(sys, "stdout", output):
+                helper.main(["run", "--work", str(work), "--task", task, "--check", check,
+                             *further], **options)
+            answer = json.loads(output.buffer.getvalue())
+            self.assertIs(answer["started"], False)
+            return answer["error"]
+
+        codes = [refused(version_info=(3, 10)), refused("--unknown"), refused(work=self.root),
+                 refused(task="absent"), refused(check="typecheck")]
+        with mock.patch.dict(os.environ, ORCHESTRAIL_SCOPED_VERIFICATION="off"):
+            codes.append(refused())
+        (self.common / "orchestrail-verification").touch()
+        codes.append(refused())
+
+        self.assertEqual(self.launches(), [])
+        self.assertEqual(sorted(codes), sorted(records.NOT_STARTED))
 
     def test_nothing_starts_while_the_helper_would_capture_the_output(self) -> None:
         self.body(encoded(self.answer()))
@@ -1189,6 +1383,34 @@ class WorkerTests(JournalCase):
                           for record in self.operations()},
                          {"implementer": "applied", "validator": "prepared"})
 
+    def test_number_of_an_attempt_leaves_no_gap(self) -> None:
+        def ask(attempt: str) -> Json:
+            return self.prepare(self.worker_request(attempt))
+
+        for attempt in ("run.2", "run.0010", "2", "run." + "9" * 5000):
+            with self.subTest(attempt=attempt[:9]), self.assertRaises(ValueError):
+                ask(attempt)
+        self.assertFalse((self.common / STORE).exists())
+        first = ask("run.1")["record"]
+        self.assertEqual(ask("run.1")["record"], first)
+        self.settle(1, "verified-unapplied", self.evidence(), "run.1", Clock(11))
+        self.clock = Clock(12)
+        before = contents(self.common / STORE)
+        with self.assertRaises(ValueError):
+            ask("run.3")
+        self.assertEqual(contents(self.common / STORE), before)
+        self.assertTrue(ask("run.2")["decision"]["submission_allowed"])
+
+    def test_saved_attempt_behind_a_gap_stays_readable(self) -> None:
+        first = self.prepare(self.worker_request("run.1"))["record"]
+        saved = {**first, "identity": self.worker_identity("run.3")}
+        shutil.move(self.folder(first), self.folder(saved))
+        (self.folder(saved) / FIRST).write_bytes(encoded(saved))
+
+        self.assertEqual(self.operations(), [saved])
+        again = self.prepare(self.worker_request("run.3"))
+        self.assertEqual((again["decision"]["reason"], again["record"]), ("effect_unknown", saved))
+
     def test_wrong_expected_revision_writes_nothing(self) -> None:
         self.prepare()
         self.settle(1, "uncertain", None)
@@ -1232,12 +1454,8 @@ class WorkerTests(JournalCase):
         self.assertEqual(self.operations(), [saved])
 
     def test_grant_of_an_earlier_attempt_is_used(self) -> None:
-        grant = {"schema_version": 1, "kind": "recovery_grant", "grant_id": "grant-1",
-                 "operation": "submit", "project_id": PROJECT, "target": "leaf-1",
-                 "policy_generation": 1, "issued_at": "2026-01-31T09:00:00Z",
-                 "expires_at": "2026-01-31T23:00:00Z", "revoked": False,
-                 "authority": {"reference": "approvals/1", "digest": digest("approval")}}
-        research = {"grant": grant, "purpose": "research", "remaining_reservation": known("1")}
+        research = self.research("leaf-1")
+        grant = research["grant"]
         first = self.prepare(self.worker_request(**research))
         self.assertEqual(first["record"]["grant"], {
             name: grant[name] for name in ("grant_id", "expires_at", "authority")})
@@ -1368,6 +1586,13 @@ class JournalTests(JournalCase):
                 self.assertEqual({path: value for path, value in contents(
                     self.common / STORE).items() if "review-" not in path}, before)
         self.assertEqual(self.launches(), [])
+
+    def test_step_that_is_not_possible_between_two_revisions_is_refused(self) -> None:
+        first = self.prepare()["record"]
+        self.settle(1, "uncertain", None)
+        (self.folder(first) / "00000002.json").write_bytes(encoded({**first, "revision": 2}))
+        refused = self.assert_code("store-damaged", self.operations)
+        self.assertEqual([problem["reason"] for problem in refused.problems], ["invalid-record"])
 
     def test_unsafe_store_is_refused(self) -> None:
         self.prepare()
@@ -1528,6 +1753,33 @@ class WriterTests(JournalCase):
         self.assertEqual(self.operations(), saved)
 
 
+    def test_clock_that_stands_still_or_goes_back_is_refused_for_every_step(self) -> None:
+        self.prepare()
+        saved = self.operations()
+        other = self.worker_request(identity=self.worker_identity(operation_id="dispatch-2"))
+        for name, now in (("equal", saved[0]["updated_at"]), ("earlier", "2026-01-31T09:00:00Z")):
+            def clock(now: str = now) -> str:
+                return now
+
+            with self.subTest(clock=name):
+                self.assert_code("clock-behind", lambda: self.prepare(other, clock=clock))
+                self.assert_code("clock-behind",
+                                 lambda: self.settle(1, "uncertain", None, clock=clock))
+                self.assert_code("clock-behind", lambda: self.settle(
+                    1, "applied", self.evidence(), clock=clock))
+                self.assertEqual(self.operations(), saved)
+        settled = self.settle(1, "uncertain", None)
+        self.assertEqual(self.settle(1, "uncertain", None, clock=Clock(9)), settled)
+
+    def test_clock_that_goes_back_during_a_check_leaves_it_to_the_next_call(self) -> None:
+        times = iter(("2026-01-31T11:00:00Z", "2026-01-31T10:00:00Z"))
+        self.assert_code("clock-behind", lambda: self.run_check(clock=lambda: next(times)))
+        self.assertEqual([record["state"] for record in self.operations()], ["prepared"])
+        self.clock = Clock(12)
+        self.assertEqual(self.run_check()["action"], "executed")
+        self.assertEqual([record["state"] for record in self.operations()], ["applied"] * 2)
+
+
 class ArgumentTests(JournalCase):
     def malformed(self) -> dict[str, Any]:
         return {"nested": nested(100_000), "unprintable": Unprintable(), "generator": iter(()),
@@ -1563,6 +1815,51 @@ class ArgumentTests(JournalCase):
                         {"loaded": {"tool": known("relative")}}, {"task": ""}):
             with self.subTest(changes=changes):
                 self.assert_refused(lambda: self.run_check(self.check_request(**changes)))
+
+    def test_malformed_settlement_is_refused_with_and_without_a_journal(self) -> None:
+        identity, evidence = self.worker_identity(), self.evidence()
+        cases: dict[str, tuple[Any, Any, Any]] = {
+            "unknown state": (identity, "other", evidence),
+            "no step": (identity, "prepared", evidence),
+            "no evidence": (identity, "applied", None),
+            "evidence too early": (identity, "uncertain", evidence),
+            "no text": (identity, "applied", {**evidence, "source": "\ud800"})}
+        for name, value in {**self.malformed(), "set": {1, 2}, "object": object(),
+                            "not a number": float("nan")}.items():
+            cases[f"evidence as {name}"] = (identity, "applied", value)
+            cases[f"state as {name}"] = (identity, value, None)
+            cases[f"identity as {name}"] = (value, "uncertain", None)
+            cases[f"role as {name}"] = ({**identity, "role": value}, "uncertain", None)
+            for part in evidence:
+                cases[f"{part} as {name}"] = (identity, "applied", {**evidence, part: value})
+        for has_journal in (False, True):
+            if has_journal:
+                self.prepare()
+            before = contents(self.common / STORE)
+            for name, (named, state, proof) in cases.items():
+                with self.subTest(case=name, journal=has_journal), self.assertRaises(ValueError):
+                    records.settle_operation(self.repo, named, 1, state, proof, clock=Clock(11),
+                                             lock_seconds=0)
+            self.assertEqual(contents(self.common / STORE), before)
+
+    def test_path_that_is_no_usable_text_is_refused(self) -> None:
+        class Location:
+            def __init__(self, value: Any) -> None:
+                self.value = value
+
+            def __fspath__(self) -> Any:
+                return self.value
+
+        for name, value in {"bytes": Location(os.fsencode(self.helper)), "number": Location(7),
+                            "empty": "", "null byte": "/a\0b", "no text": "/\ud800"}.items():
+            with self.subTest(path=name):
+                self.assert_refused(lambda: self.run_check(helper=value))
+                self.assert_refused(lambda: records.run_check(value, self.check_request()))
+                self.assert_refused(lambda: records.prepare_operation(value, self.worker_request()))
+                self.assert_refused(lambda: records.settle_operation(
+                    value, self.worker_identity(), 1, "uncertain", None))
+                self.assert_refused(lambda: records.list_operations(
+                    value, project_id=PROJECT, task_id=TASK))
 
     def test_only_a_worker_is_prepared(self) -> None:
         operation = self.worker_request()["operation"]
