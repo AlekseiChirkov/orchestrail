@@ -10,10 +10,17 @@ What the result does not prove:
 - A digest shows equal bytes and never who wrote them. Whoever can write the pin can also forge it.
 - A directory is hashed over its listing. A file with exactly the bytes of that listing has the
   same digest, because the pin does not name the type of a target.
-- The measurement describes one moment. A change while it runs is found where a second look can
-  show it, and a later change is not.
+- Each component is measured at its own moment. A change while it is read is found where a second
+  look can show it, and a later change is not. A program that is exchanged only while its probe runs
+  and then restored is not seen.
 - `loaded` is a statement of the caller. It names the resolved path that the process loaded, for
   another process the one that it reported, and is compared as text with the pinned target.
+
+After every probe `probe_version` stops the process group of the program. A child that made its own
+group or session may stay. The program is reaped only after its group was signalled, so its number
+cannot belong to another process by then. In a caller that ignores or collects ended children itself
+the number may be free once the program has ended. Then nothing is signalled and the version is
+unknown.
 
 An exception of an injected probe is passed on to the caller.
 """
@@ -24,9 +31,12 @@ import hashlib
 import json
 import math
 import os
+import select
+import selectors
 import signal
 import stat
 import subprocess
+import time
 from typing import Any
 
 from codegraph_scope import ScopeError, read_entry, stamp
@@ -42,6 +52,9 @@ PROBED_KINDS = ("tool", "harness")
 UNKNOWN_REASONS = ("unreadable", "unmeasured")
 MAXIMUM_FILE_BYTES = 1024 ** 3
 PROBE_SECONDS = 10
+MAXIMUM_PROBE_SECONDS = 24 * 60 * 60
+MAXIMUM_PROBE_BYTES = 64 * 1024
+_MAXIMUM_LINKS = 64
 
 _REQUESTED_FIELDS = ("component_id", "kind", "location")
 _MEASURED_FIELDS = ("resolved", "digest", "version")
@@ -50,6 +63,10 @@ _PIN_FIELDS = ("schema_version", "kind", "release", "created_at", "components")
 
 class _Unreadable(Exception):
     """A target whose bytes cannot be established."""
+
+
+class _Silent(Exception):
+    """A program without a usable answer, with the reason."""
 
 
 def _known(value: str) -> Json:
@@ -133,11 +150,12 @@ def _canonical_digest(value: Any) -> str:
 def _resolve(location: str) -> Json:
     """Return the real path, and tell a target that is proven absent from an unreadable one."""
     try:
+        os.stat(location)  # The system refuses a chain of links that realpath would follow.
         target = os.path.realpath(location, strict=True)
         target.encode()
     except (FileNotFoundError, NotADirectoryError):
         return _unknown("target_missing")
-    except (OSError, UnicodeError):
+    except (OSError, UnicodeError, RecursionError):
         return _unknown("unreadable")
     return _known(target)
 
@@ -148,16 +166,49 @@ def _file_digest(path: str, info: os.stat_result) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _is_within(path: str, directory: str) -> bool:
+    return os.path.commonpath([path, directory]) == directory
+
+
+def _stays_within(root: str, link: str) -> bool:
+    """Follow a link step by step and tell whether only the directory itself decides its target.
+
+    A step may touch the directory, a place below it, or one of its own parents. Another place
+    could change without a trace in the listing, for example a link that leads back inside.
+    """
+    os.stat(link)  # The system refuses a missing target, a loop and a path through a file.
+    current, waiting, links = os.path.dirname(link), [os.path.basename(link)], 0
+    while waiting:
+        name = waiting.pop()
+        if name in ("", "."):
+            continue
+        if name == "..":
+            current = os.path.dirname(current)
+            continue
+        path = os.path.join(current, name)
+        if not _is_within(path, root) and not _is_within(root, path):
+            return False
+        if not stat.S_ISLNK(os.lstat(path).st_mode):
+            current = path
+            continue
+        links += 1
+        if links > _MAXIMUM_LINKS:
+            return False
+        text = os.readlink(path)
+        waiting.extend(reversed(text.split("/")))
+        if os.path.isabs(text):
+            current = "/"
+    return _is_within(current, root)
+
+
 def _entry_type(root: str, path: str, mode: int) -> str:
     if stat.S_ISDIR(mode):
         return "directory"
     if stat.S_ISREG(mode):
         return "file"
-    inside = stat.S_ISLNK(mode) and os.path.commonpath(
-        [root, os.path.realpath(path, strict=True)]) == root
-    if not inside:
-        raise _Unreadable
-    return "link"
+    if stat.S_ISLNK(mode) and _stays_within(root, path):
+        return "link"
+    raise _Unreadable
 
 
 def _entries(root: str) -> Iterator[tuple[str, str, os.stat_result]]:
@@ -212,44 +263,109 @@ def _content(location: str) -> tuple[Json, Json]:
 
 # Versions
 
-def _stop(process: subprocess.Popen[bytes]) -> None:
-    """End the program together with everything that it started."""
+def _has_ended(process: subprocess.Popen[bytes]) -> bool:
+    """Tell whether the program has ended, and leave it unreaped so that its number stays taken."""
+    if hasattr(os, "waitid"):
+        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    queue = select.kqueue()  # Older Python versions have no waitid on macOS.
     try:
+        event = select.kevent(process.pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD,
+                              select.KQ_NOTE_EXIT)
+        ended = bool(queue.control([event], 1, 0))
+    finally:
+        queue.close()
+    if ended and signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN:
+        raise ChildProcessError("the system keeps no exit code")
+    return ended
+
+
+def _stop(process: subprocess.Popen[bytes]) -> bool:
+    """End the process group of a program that is not reaped yet.
+
+    A caller that ignores or collects ended children itself may have released the number. Then
+    nothing is signalled, the exit code is lost and the answer is False.
+    """
+    try:
+        _has_ended(process)
         os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        process.kill()
+    except (ChildProcessError, ProcessLookupError):
+        return False
+    except PermissionError:  # The answer of macOS for a group that has only ended processes.
+        pass
+    return True
 
 
-def probe_version(component: Any, *, limit: float = PROBE_SECONDS) -> Json:
-    """Return what the resolved program prints for `--version`, as one line of text."""
-    _require(isinstance(component, dict) and "resolved" in component,
-             "expected a component with its resolved target")
-    _fact(component["resolved"], _path)
-    if component["resolved"]["value"] is None:
-        return _unknown("no program")
+def _printed(process: subprocess.Popen[bytes], limit: float) -> bytes:
+    """Return what the program prints until it ends, within the limits of time and size."""
+    assert process.stdout is not None
+    deadline = time.monotonic() + limit
+    output = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        while True:
+            seconds = deadline - time.monotonic()
+            if seconds <= 0 or not selector.select(seconds):
+                raise _Silent("time limit")
+            block = os.read(process.stdout.fileno(), MAXIMUM_PROBE_BYTES + 1 - len(output))
+            if not block:
+                break
+            output += block
+            if len(output) > MAXIMUM_PROBE_BYTES:
+                raise _Silent("too much output")
+    pause = 0.001
+    while not _has_ended(process):
+        if time.monotonic() >= deadline:
+            raise _Silent("time limit")
+        time.sleep(pause)
+        pause = min(2 * pause, 0.05)
+    return bytes(output)
+
+
+def _run(program: str, limit: float) -> str:
+    """Return the answer of a program as one line, or raise _Silent."""
     try:
         process = subprocess.Popen(
-            [component["resolved"]["value"], "--version"], stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+            [program, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
-        return _unknown("program not started")
-    with process:
+        raise _Silent("program not started") from None
+    held = False
+    with process:  # Its end reaps the program.
         try:
-            output, _ = process.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
-            _stop(process)
-            return _unknown("time limit")
-        except BaseException:
-            _stop(process)
-            raise
+            output = _printed(process, limit)
+        except (ChildProcessError, ProcessLookupError):
+            raise _Silent("end of the program not seen") from None
+        finally:
+            held = _stop(process)
+    if not held:
+        raise _Silent("end of the program not seen")
     if process.returncode != 0:
-        return _unknown("program failed")
+        raise _Silent("program failed")
     try:
         text = " ".join(output.decode().split())
         _line(text)
     except ValueError:
-        return _unknown("no clear answer")
-    return _known(text)
+        raise _Silent("no clear answer") from None
+    return text
+
+
+def probe_version(component: Any, *, limit: Any = PROBE_SECONDS) -> Json:
+    """Return what the resolved program prints for `--version`, as one line of text.
+
+    The limit is a number of seconds up to MAXIMUM_PROBE_SECONDS. An answer above
+    MAXIMUM_PROBE_BYTES is no answer.
+    """
+    _require(isinstance(component, dict) and "resolved" in component,
+             "expected a component with its resolved target")
+    _fact(component["resolved"], _path)
+    _require(type(limit) in (int, float) and 0 <= limit <= MAXIMUM_PROBE_SECONDS,
+             f"expected a limit from 0 to {MAXIMUM_PROBE_SECONDS} seconds")
+    if component["resolved"]["value"] is None:
+        return _unknown("no program")
+    try:
+        return _known(_run(component["resolved"]["value"], limit))
+    except _Silent as silent:
+        return _unknown(str(silent))
 
 
 def _ask(row: Json, probe: Probe) -> tuple[Json, Json]:
