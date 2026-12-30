@@ -8,10 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 from dataclasses import asdict, replace
 from fnmatch import fnmatchcase
+from functools import partial
 import hashlib
 import importlib.util
 import inspect
-from itertools import combinations
+from itertools import combinations, product
 import json
 import os
 from pathlib import Path
@@ -82,6 +83,7 @@ def load_module(path: Path) -> ModuleType | None:
     spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # a data class looks up its own module
     spec.loader.exec_module(module)
     return module
 
@@ -851,6 +853,40 @@ class ManagedDeliveryTests(ClosureCase):
             with self.subTest(name):
                 path = record() if callable(record) else record
                 self.assert_unresolved(self.project.managed(path), "identity_mismatch")
+
+    def test_specification_can_be_archived_before_the_finish(self) -> None:
+        """The controller accepts it at its own place and at its place in the archive, and nowhere else."""
+        places = {"own": SPEC, "archive": ARCHIVED_SPEC, "another name": ".ai/specs/completed/008-other.md",
+                  "another directory": ".ai/specs/closed/007-sample.md", "archive in the archive":
+                  ".ai/specs/completed/completed/007-sample.md", "another archive": "docs/completed/007-sample.md"}
+        accepted = {("own", "own"), ("own", "archive"), ("archive", "archive")}
+        for original, current in product(places, places):
+            with self.subTest(original=original, current=current):
+                self.project.restore()
+                fields = {"spec_original": str(self.project.root / places[original]),
+                          "spec_current": str(self.project.root / places[current])}
+                self.project.write_journal(**fields)
+                receipts = self.project.receipts(accepted_finish(self.project.root, self.project.answer(**fields)))
+                record = self.project.record(receipts, spec_current=places[current])
+                result = self.verify(self.project.managed(record))
+                verdict = ("verified", []) if (original, current) in accepted else ("unresolved", ["identity_mismatch"])
+                self.assertEqual((result["status"], result["reasons"]), verdict)
+
+    def test_controller_accepts_the_same_places_of_a_specification(self) -> None:
+        """Ask the real lease which places it accepts for the specification of a finish."""
+        for place in (SPEC, ARCHIVED_SPEC, ".ai/specs/completed/008-other.md", ".ai/specs/closed/007-sample.md"):
+            with self.subTest(place):
+                self.project.write(self.project.root / place, b"# Sample\n")
+                record = {"stage": "finalization", "intent": {"task": "task"}, "receipts": []}
+                lease = SimpleNamespace(read=lambda: record, write=lambda value: None,
+                                        binding=SimpleNamespace(root=self.project.root, spec=SPEC))
+                accept = partial(Lease.accept, lease, "finalization", {"status": "complete"},
+                                 current_spec=self.project.root / place)
+                if place in (SPEC, ARCHIVED_SPEC):
+                    accept()
+                    self.assertEqual(record["spec_current"], place)
+                else:
+                    self.assertRaises(Blocked, accept)
 
     def test_invalid_delivery_records_are_refused(self) -> None:
         receipts = self.project.receipts()
@@ -1677,12 +1713,15 @@ class RepeatedValueTests(ClosureCase):
 
     def outside(self) -> list[Json]:
         """Return receipts of pull requests that somebody merged before the delivery planned it."""
-        receipts, tip = self.project.receipts(), STARTING_TIP
-        for row in receipts[2:4]:
+        return self.merged_outside(self.project.receipts(), 2, 3)
+
+    @staticmethod
+    def merged_outside(receipts: list[Json], *indexes: int) -> list[Json]:
+        for index in indexes:
+            row, tip = receipts[index], receipts[index - 1]["evidence"].get("accepted_target", STARTING_TIP)
             row["intent"] = {name: row["intent"][name] for name in ("number", "head", "destination", "original_base")}
             row["intent"].update(target_tip=tip, external=True)
             row["evidence"].update(retarget=None, external=True)
-            tip = row["evidence"]["accepted_target"]
         return receipts
 
     def indexed(self) -> Json:
@@ -2028,6 +2067,44 @@ class RepeatedValueTests(ClosureCase):
                 closing = receipts if text is None else self.with_specification(receipts, text, mode)
                 cause = self.cause(closing, original_blob=blob and blob * 40)
                 self.assertEqual(cause, None if accepted else "closure_unconfirmed")
+
+    def test_specification_that_stays_in_its_place_is_no_change(self) -> None:
+        """A later phase can still need it, or the owner archived it before the finish."""
+        file = ["100644", "a" * 40]
+        for place in (SPEC, ARCHIVED_SPEC):
+            self.project.restore()
+            fields = dict.fromkeys(("spec_original", "spec_current"), str(self.project.root / place))
+            receipts = self.accepted_closure([(2, place, file)])
+            self.project.write_journal(**fields)
+            receipts[4]["evidence"] = accepted_finish(self.project.root, self.project.answer(**fields))
+            self.assertIsNone(self.cause(receipts, spec_current=place))
+            for before, after in ((file, None), (None, file), (file, ["100644", "c" * 40])):
+                with self.subTest(place=place, before=before, after=after):
+                    row = {"path": place, "before": before, "after": after}
+                    delta = [row, *receipts[5]["intent"]["delta"]]
+                    self.assertEqual(self.cause(changed(receipts, (5, "intent", "delta"), delta), spec_current=place),
+                                     "closure_unconfirmed")
+
+    def test_original_specification_is_unknown_before_a_merge_outside_the_delivery(self) -> None:
+        """No receipt shows the base before such a merge, so only a pull request proves the specification."""
+        def planned(receipts: list[Json], index: int) -> list[Json]:
+            # The owner merged the pull request by hand after the delivery planned the merge.
+            receipts[index]["evidence"]["external"] = True
+            return receipts
+        free, needed = (None, None, None), ("closure_unconfirmed", None, "closure_unconfirmed")
+        for name, change in {"the first": lambda rows: self.merged_outside(rows, 2),
+                             "the last": lambda rows: self.merged_outside(rows, 3),
+                             "both": lambda rows: self.merged_outside(rows, 2, 3),
+                             "the first, planned": lambda rows: planned(rows, 2),
+                             "the last, planned": lambda rows: planned(rows, 3)}.items():
+            for blob in ("a" * 40, None):
+                for files, causes in (([], free), ([(1, SPEC, ["100644", "a" * 40])], needed)):
+                    with self.subTest(name, blob=blob, named=bool(files)):
+                        receipts = change(self.accepted_closure(files))
+                        receipts[0]["intent"]["original_blob"] = blob
+                        self.assertEqual(tuple(self.cause(closing, original_blob=blob) for closing in (
+                            receipts, self.with_specification(receipts, "a"),
+                            self.with_specification(receipts, "c"))), causes)
 
     def test_rebuilt_closure_moves_what_the_first_one_moved(self) -> None:
         """The first closure decides which files the receipts prove, because its start is recorded."""
@@ -2794,6 +2871,121 @@ def drive_unchanged(work: Any) -> Json:
     return retained(work)
 
 
+def merged_by_the_owner(work: Any, opened: Pull, close: Callable[[Checkpoints, str], None],
+                        **options: Any) -> Json:
+    """Accept a merge that the owner made by hand, and let the caller finish and close the delivery."""
+    merged = work.integrate(opened)
+    tip = options.pop("later")() if "later" in options else merged
+    recovery, lease = work.recovery_lease()
+    with lease:
+        controller = Checkpoints(recovery.binding, lease)
+        report = controller.reconcile_external_integration([work.observation(opened, merged)], tip, **options)
+        assert report["status"] == "integrated", report
+        close(controller, tip)
+        final = commit_closure(work, controller, tip)
+        controller.plan_closure(final, tip)
+        land(work, controller, final, tip, advance=False)
+        controller.report()
+    return retained(work)
+
+
+def drive_edited(_: ModuleType, work: Any) -> Json:
+    """Deliver a product file, while the owner edits the specification on the base before the merge."""
+    reviewed = work.binding.original_digest
+    with Lease(work.binding) as lease:
+        controller = Checkpoints(work.binding, lease)
+        controller.begin_draft()
+        controller.draft_ready({"spec": work.spec, "verdict": "READY FOR DEVELOPMENT", "original_digest": reviewed,
+                                "reviewed_digest": reviewed, "review_evidence": "independent critique"})
+        controller.begin_development()
+        work.write(".ai/tasks/todo/task-change/state.md", f"spec_path: {work.spec}\n")
+        work.git("checkout", "-qb", "feature/example")
+        work.write("product", "delivered\n")
+        work.git("add", "--", "product")
+        work.git("commit", "-qm", "Deliver the product")
+        opened = Pull("example/repo", 1, "dev", "feature/example", work.git("rev-parse", "HEAD"), "open", False)
+        candidate = {"pr": f"{work.ORIGIN_URL}/pull/1", "branch": opened.branch, "original_tip": opened.head,
+                     "base_commit": work.start,
+                     "pr_receipt": {"state": "OPEN", "base_ref": "dev", "head_sha": opened.head}}
+        controller.ready_stack(work.task, {
+            "command": "pre-review", "status": "ready",
+            "resolution": {"task_path": str(work.task), "spec_path": str(work.root / work.spec)},
+            "repositories": [{"path": str(work.root), "base_branch": "dev", "candidates": [candidate]}]}, [opened])
+    work.git("checkout", "-q", "dev")
+    work.write(work.spec, (work.root / work.spec).read_text() + "\nA note of the owner.\n")
+    commit(work, "Clarify the specification", work.spec)
+    return merged_by_the_owner(work, opened,
+                               lambda controller, _: finish_delivery(work, controller, shared=False))
+
+
+def finish_with_the_helper(handoffs: ModuleType, work: Any, controller: Checkpoints, spec: str) -> None:
+    """Run every step of the real helper in the repository of a delivery with one pull request."""
+    run = handoffs.FIXTURE.FinalizationChecks()
+    entry, = controller.frozen_stack()
+    merge, = controller.stage_evidence("integration")
+    run.root = run.repo = work.root
+    run.task, run.spec, run.evidence = work.task, work.root / spec, work.root / ".git/evidence.json"
+    run.base, run.tip = work.start, entry.pull.head
+    work.git("config", "orchestrail.fixture", "true")
+    remote = work.root / ".git/isolated-origin.git"
+    work.git("clone", "--bare", "-q", str(work.root), str(remote))
+    work.git("config", f"url.{remote.as_uri()}.insteadOf", f"{work.ORIGIN_URL}.git")
+    work.git("push", "-q", "origin", f":{entry.pull.branch}")
+    work.write(".ai/tasks/todo/task-change/plan.md",
+               "## Subtasks\n| ID | Name | Status |\n|---|---|---|\n| T-01 | Deliver | reviewed |\n")
+    run.write_state()
+    state = work.task / "state.md"
+    intro = state.read_text().split("T-01 | ", 1)[0].replace(".ai/specs/delivery.md", spec)
+    state.write_text(
+        intro.replace("base_branch: main", "base_branch: dev") +
+        "T-01 | Deliver | atomic-tests: green | atomic-execution: complete | atomic-validation: complete\n"
+        f"  branch: {entry.pull.branch}\n  base_branch: dev\n  base_commit: {entry.point}\n"
+        f"  commits: {entry.pull.head}\n  pr: {work.ORIGIN_URL}/pull/1\n  blocker: none\n"
+        "  notes: controlled tests passed\n" + handoffs.FIXTURE.SUPPORT)
+    run.put_evidence = partial(run.put_evidence, pull_requests=[{
+        "url": f"{work.ORIGIN_URL}/pull/1", "repository": str(work.root), "state": "MERGED",
+        "head_ref": entry.pull.branch, "head_sha": entry.pull.head, "base_ref": "dev",
+        "merge_commit": merge["merge_commit"], "merged_at": merge["merged_at"]}])
+    run.put_evidence()
+    controller.begin_finalization()
+    archived = run.checkpoint("archive", run.attested(run.clean_actions(run.prepare())))
+    controller.accept_finalization(run.checkpoint("finish", archived))
+
+
+def drive_archived(handoffs: ModuleType, work: Any) -> Json:
+    """Run the controller and the helper after the owner merged the work and archived its specification."""
+    def archive() -> str:
+        (work.root / ".ai/specs/completed").mkdir()
+        work.git("mv", work.spec, work.ARCHIVE)
+        work.write("product", "delivered\n")
+        return commit(work, "Archive the delivered specification", "product")
+    opened, = work.develop_and_close()
+    return merged_by_the_owner(
+        work, opened, lambda controller, _: finish_with_the_helper(handoffs, work, controller, work.ARCHIVE),
+        later=archive, spec_current=work.ARCHIVE)
+
+
+def drive_answers() -> dict[str, Json]:
+    """Finish in the worktree of a specification, and ask the helper again there and on the branch of a closure."""
+    fixtures: Any = load_module(SCRIPTS / "check-finalization-worktree.py")
+    fixtures.setUpModule()
+    run = fixtures.CompleteRun()
+    run.setUp()
+    rendered = run.succeed("rendered", run.checkpoint("render", run.execute(run.prepare())))
+    run.attest(run.changed())
+    archived = run.succeed("archived", run.checkpoint("archive", run.checkpoint("knowledge", rendered)))
+    answers = {}
+    for name in ("first", "repeated", "closure"):
+        if name == "closure":
+            run.git(run.worktree, "switch", "-qc", "docs/closure")
+        answer = archived = run.succeed("complete", run.checkpoint("finish", archived))
+        paths = (answer["journal_path"], f"{answer['resolution']['task_path']}/state.md")
+        answers[name] = {"answer": answer, "files": {path: Path(path).read_bytes() for path in paths}}
+    return answers
+
+
+# Deliveries in which the owner changed the specification. The tables of values do not cover them.
+OWNER_DELIVERIES = {"edited": drive_edited, "archived": drive_archived}
 DELIVERIES: dict[str, Callable[[Any], Json]] = {
     "retargeted": lambda work: drive_merges(work, retargeted=True),
     "advanced": lambda work: drive_merges(work, retargeted=False),
@@ -2873,6 +3065,8 @@ class RealDeliveryTests(unittest.TestCase):
     """The controller writes these records, so a field that it adds later appears here by itself."""
 
     deliveries: dict[str, Json]
+    owner_deliveries: dict[str, Json]
+    answers: dict[str, Json]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -2883,14 +3077,19 @@ class RealDeliveryTests(unittest.TestCase):
         first = handoffs.ExternalIntegrationTests()
         cls.addClassCleanup(first.doCleanups)
         first.setUp()
-        works = [copied_work(first, Path(temporary.name).resolve() / name) for name in DELIVERIES]
-        for name, work in zip(DELIVERIES, works):
+        works = [copied_work(first, Path(temporary.name).resolve() / name) for name in (*DELIVERIES, *OWNER_DELIVERIES)]
+        for name, work in zip((*DELIVERIES, *OWNER_DELIVERIES), works):
             cls.addClassCleanup(work.doCleanups)
             if name in ("outside", "rebuilt", "unchanged"):
                 share_knowledge(handoffs, work, tracked=name != "unchanged")
-        with ThreadPoolExecutor(len(works)) as pool:
+        with ThreadPoolExecutor(len(works) + 1) as pool:
+            answers = pool.submit(drive_answers)
+            owned = pool.map(lambda drive, work: drive(handoffs, work), OWNER_DELIVERIES.values(),
+                             works[len(DELIVERIES):])
             driven = pool.map(lambda drive, work: drive(work), DELIVERIES.values(), works)
             cls.deliveries = dict(zip(DELIVERIES, driven))
+            cls.owner_deliveries = dict(zip(OWNER_DELIVERIES, owned))
+            cls.answers = answers.result()
 
     def outcome(self, delivery: Json, record: Json) -> str:
         """Return `complete` for a changed record, or the reason that refuses it."""
@@ -2906,6 +3105,63 @@ class RealDeliveryTests(unittest.TestCase):
                      "corrections": []}
         result = closure.verify_candidate(candidate, read)
         return result["reasons"][0] if result["proof"] is None else result["proof"]["delivery"]["reason"] or "complete"
+
+    def verdict(self, given: Json, answer: Json) -> str:
+        """Return `verified` for an answer beside the files of its journal, or the reason that refuses it."""
+        files = {**given["files"], "/answer.json": encoded(answer)}
+        candidate = {"project_id": "sample", "task_id": "sample", "mode": "standalone", "response": "/answer.json",
+                     "delivery_record": None, "journal": None, "state": list(given["files"])[1], "archives": [],
+                     "parent_run": None, "corrections": []}
+        result = closure.verify_candidate(candidate, lambda path: files[str(path)])
+        return result["reasons"][0] if result["reasons"] else result["status"]
+
+    def test_answer_of_every_path_of_the_helper_is_accepted(self) -> None:
+        """A finish that is repeated on the branch of a closure names no actions, and copies all other fields."""
+        different = {"first": set(), "repeated": set(), "closure": {"actions"}}
+        for name, given in self.answers.items():
+            answer, journal = given["answer"], json.loads(next(iter(given["files"].values())))
+            with self.subTest(name):
+                self.assertTrue(journal["actions"])
+                self.assertEqual({field for field in closure.COPIED_FIELDS if answer.get(field) != journal.get(field)},
+                                 different[name])
+                self.assertEqual(self.verdict(given, answer), "verified")
+        tree = ast.parse((SCRIPTS / "phase-finalize.py").read_text(encoding="utf-8"))
+        callers = {function.name for function in tree.body if isinstance(function, ast.FunctionDef)
+                   and any(isinstance(node, ast.Call) and getattr(node.func, "id", None) == "response"
+                           for node in ast.walk(function))}
+        self.assertEqual(callers, {"execute", "recorded_answer"}, "another path of the helper gives an answer")
+
+    def test_answer_without_its_actions_has_exactly_the_repeated_form(self) -> None:
+        first, closing = self.answers["first"], self.answers["closure"]
+        actions = first["answer"]["actions"]
+        added = {name: first["answer"][name] for name in ("hook_receipts", "finalization_record", "untracked_files")}
+        for name, given, changes in (
+                ("a first answer", first, {"actions": []}),
+                *((f"{name} of a first answer", closing, {name: value}) for name, value in added.items()),
+                *((f"actions {value!r:.20}", closing, {"actions": value})
+                  for value in (actions[:1], actions[1:], [{}], None, {}, "", False)),
+                ("another field", closing, {"repositories": []}), ("no plan", closing, {"plan_digest": "1" * 64})):
+            with self.subTest(name):
+                self.assertEqual(self.verdict(given, {**given["answer"], **changes}), "outcome_mismatch")
+        with self.subTest("an earlier helper added none of the other fields"):
+            earlier = {name: value for name, value in first["answer"].items() if name not in added}
+            self.assertEqual(self.verdict(first, earlier), "verified")
+        with self.subTest("no field"):
+            self.assertEqual(self.verdict(closing, without(closing["answer"], ("actions",))), "outcome_mismatch")
+
+    def test_deliveries_with_a_changed_specification_are_complete(self) -> None:
+        expected = {"edited": {".ai/specs/change.md", ".ai/specs/completed/change.md"}, "archived": {RECORD_FILE}}
+        for name, delivery in self.owner_deliveries.items():
+            record, journal = delivery["record"], self.journal_of(delivery)
+            with self.subTest(name):
+                self.assertEqual(self.outcome(delivery, record), "complete")
+                delta = {row["path"]: row for row in record["receipts"][-1]["intent"]["delta"]}
+                self.assertEqual(delta.keys(), expected[name])
+                rows = closure._closure_rows(record, journal, delta)
+                self.assertEqual({rows[path].need for path in delta}, {"may"})
+        archived = self.journal_of(self.owner_deliveries["archived"])
+        self.assertEqual(archived["spec_original"], archived["spec_current"])
+        self.assertTrue(archived["actions"])
 
     def renewed(self, record: Json) -> Json:
         """Let the report repeat the changed record, so that it does not reveal the change first."""
