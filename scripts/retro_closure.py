@@ -16,11 +16,14 @@ A proof does not show:
 - in standalone mode, that the state file has the exact bytes of the finish, because only its normalized
   text is bound. In managed mode the receipt holds the exact digest, and only line endings can differ;
 - that the `repositories` of the finish name the pull requests of the delivery;
+- that the answer names the actions of its journal, if the finish was repeated on the branch of a closure;
 - that a closure holds every file that it should. It must hold each file whose object on the base the
   receipts prove. A file can be missing without a reason, or start from another object, if:
   - it is archived, and neither the pull requests nor the original specification name its object. That
     is so for a file that the delivery did not change, and for every file if the closure started after the
-    accepted target, or if the base moved before the merge of a later pull request that does not name it;
+    accepted target, or if the base moved before the merge of a later pull request that does not name it.
+    It is so for the specification too, if no pull request names it and one was merged outside the
+    delivery, because no receipt shows the base before that merge;
   - it is the finalization record, which the base may already hold;
   - an owner committed knowledge texts before the finish, so that the index moved;
   - it is a shared file of a rebuilt closure, because the later base may already hold its text;
@@ -41,8 +44,8 @@ closure of a delivery in a workspace is, if it starts after the accepted tip, be
 the controller did not refuse that. And a closure is, if a changed knowledge file has no row in it because
 the finish only undid the line endings that a Git filter wrote into the checkout. So is a finish that a
 controller accepted before it recorded a knowledge baseline, if a later one published the closure with recorded
-attempts. And so is a delivery whose pull requests were merged outside it, if somebody else changed
-one of their files on the base between two of those merges, because no receipt names that change.
+attempts. And so is a delivery with a pull request that was merged outside it, if somebody else changed a
+file on the base before that merge that an earlier pull request names, because no receipt shows that change.
 """
 from __future__ import annotations
 
@@ -97,6 +100,8 @@ COPIED_FIELDS = (
     "knowledge_change_history", "knowledge_rendering", "knowledge_rendering_history", "knowledge_rendered_at",
     "knowledge_delta_replacements")
 BINDING_FIELDS = ("composite", "decision", "subject_digest")  # what the answer repeats of a retroactive binding
+# What only the answer of a finish that ran has. A repeated one on a closure branch reads the journal alone.
+RUN_FIELDS = ("hook_receipts", "finalization_record", "untracked_files")
 FILE_MODES = ("100644", "100755", "120000")
 RESOLVED_PATHS = (("task_path", "task_current"), ("original_task_path", "task_original"),
                   ("spec_path", "spec_current"))
@@ -463,7 +468,8 @@ def _is_copy(answer: Json, journal: Json) -> bool:
     """Tell whether the answer repeats every field that the helper copies from the journal, and no other value.
 
     The helper shortens the retroactive bindings and names them in a further limitation. It computes the recovery
-    actions when the journal has none, and one of its versions did not copy the time of the rendering.
+    actions when the journal has none, and one of its versions did not copy the time of the rendering. A finish that
+    is repeated on the branch of a closure plans nothing, so its answer names no actions.
     """
     copied = {name: journal[name] for name in COPIED_FIELDS if name in journal}
     found = {name: answer[name] for name in COPIED_FIELDS if name in answer}
@@ -474,6 +480,8 @@ def _is_copy(answer: Json, journal: Json) -> bool:
         line, known = found["trust_limitations"][-1], copied.get("trust_limitations", [])
         if line not in known and line.endswith(": " + ", ".join(str(row["composite"]) for row in bindings)):
             copied["trust_limitations"] = [*known, line]
+    if _is_same(found.get("actions"), []) and not any(name in answer for name in RUN_FIELDS):
+        copied["actions"] = []
     if "recovery_actions" not in copied:
         found.pop("recovery_actions", None)
     if "knowledge_rendered_at" not in found:
@@ -501,11 +509,16 @@ def _check_receipt(receipt: Json, journal: Journal) -> None:
 
 
 def _check_record_identity(record: Json, journal: Journal) -> None:
-    """Require a delivery record of the same checkout, specification and task."""
-    task = journal.document["task_original"]
+    """Require a delivery record of the same checkout, specification and task.
+
+    The controller accepts a specification only at its own place or at its place in the archive. An owner can
+    archive it before the finish, and the journal then starts from there.
+    """
+    task, spec = journal.document["task_original"], record["identity"]["spec"]
+    archived = (Path(spec).parent / "completed" / Path(spec).name).as_posix()
     receipt, = _stage_receipts(record, "finalization")
     _need(record.get("root") == journal.document["project_root"]
-          and record["identity"].get("spec") == journal.original_spec_path
+          and (journal.original_spec_path, journal.spec_path) in ((spec, spec), (spec, archived), (archived, archived))
           and isinstance(receipt.get("intent"), dict) and receipt["intent"].get("task") == task
           and all(evidence.get("task") == task for evidence in _stage_evidence(record, "development")),
           Reason.IDENTITY_MISMATCH)
@@ -748,16 +761,22 @@ def _known_files(record: Json) -> Known:
     """Name the files whose Git objects the receipts prove for the base of the first closure.
 
     None stands for a file that Git does not track there. The mode of an unchanged specification is not recorded.
+    The receipt of a merge outside the delivery does not show where the base was before it. Somebody can have
+    changed the specification there, so only a pull request that names the specification proves its object.
     """
     _, development, *merges, _, closure = record["receipts"]
     intent, attempts, accepted = closure["intent"], record.get("closure_attempts", []), record["starting_tip"]
     blob = record["original_blob"]
-    known: Known = {record["identity"]["spec"]: None if blob is None else [None, blob]}
+    original: Known = {record["identity"]["spec"]: None if blob is None else [None, blob]}
+    known: Known = {}
     for entry, merge in zip(development["evidence"]["stack"], merges, strict=True):
         if merge["intent"]["target_tip"] != accepted:
-            known.clear()  # somebody else changed the base, and no receipt names the files
+            known, original = {}, {}  # somebody else changed the base, and no receipt names the files
+        if "external" in merge["evidence"]:
+            original = {}
         known.update(entry["changes"])
         accepted = merge["evidence"]["accepted_target"]
+    known = {**original, **known}
     return known if accepted == (intent["tip"] if len(attempts) < 2 else attempts[0]["parent"]) else {}
 
 
@@ -836,8 +855,8 @@ def _delta_values(record: Json, journal: Json, delta: list[Json]) -> Iterator[tu
     yield baseline, {path: proven[path] for path in proven.keys() & baseline.keys()}
     rows = _closure_rows(record, journal, found)
     yield {"paths": [row["path"] for row in delta]}, {"paths": sorted(found)}
-    yield {"unknown": sorted(found.keys() - rows.keys())}, {"unknown": []}
     needed = {path for path, row in rows.items() if row.need == MUST}
+    # A file without a row is unknown, and its lookup refuses the closure.
     needed |= {partner for path in found if (partner := rows[path].partner) is not None}
     yield {"missing": sorted(needed - found.keys())}, {"missing": []}
     for path, row in found.items():
