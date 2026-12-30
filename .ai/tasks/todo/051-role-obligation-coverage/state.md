@@ -465,14 +465,76 @@ T-05 | Coverage command and guidance | atomic-tests: green | atomic-execution: c
   branch: feat/obligation-coverage-command
   base_branch: feat/obligation-change-expansion
   base_commit: e5d68d52d38651d446f0a837ed66181a4a54b8a9
-  commits: 62fab4bb853af2256b75967955b4479fb8f0355a test: decide obligation coverage of live files with the meter, 06496b976704a54d3e58f40be137e448ddbfaf79 feat: decide obligation coverage of live files with the meter, cca565e83af723dfa943118584b8785e14d1e227 test: refuse broken section references in obligation coverage, a65696d220a612e82897141282a2504de4f2b462 fix: refuse broken section references in obligation coverage, b061d24bc1ab5122a7a5356cfeb6b218e37c2088 test: list derived loads with their printed conditions, a6fd2a844edd0d91353e1a1b18f69b54b244f9c2 fix: read the printed condition of a load in a listed obligation, 497946d390f72ddc99d5dc756deadbab4af9416c docs: explain how a review list is sealed and arms are compared, b2ade6f0da2b19a0d2c8af35398c28ac5e458bee chore: update task records
+  commits: 62fab4bb853af2256b75967955b4479fb8f0355a test: decide obligation coverage of live files with the meter, 06496b976704a54d3e58f40be137e448ddbfaf79 feat: decide obligation coverage of live files with the meter, cca565e83af723dfa943118584b8785e14d1e227 test: refuse broken section references in obligation coverage, a65696d220a612e82897141282a2504de4f2b462 fix: refuse broken section references in obligation coverage, b061d24bc1ab5122a7a5356cfeb6b218e37c2088 test: list derived loads with their printed conditions, a6fd2a844edd0d91353e1a1b18f69b54b244f9c2 fix: read the printed condition of a load in a listed obligation, 497946d390f72ddc99d5dc756deadbab4af9416c docs: explain how a review list is sealed and arms are compared, b2ade6f0da2b19a0d2c8af35398c28ac5e458bee chore: update task records, 656c15341fb2b9090ef0734424634f5e947ecdcf chore: update task records
   pr: none
 
-T-06 | Dependencies across spellings of one section | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: not-started
-  target_files:
+T-06-fix-dependency-sections | Dependencies across spellings of one section | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: pav-close done — all 5 criteria met, both findings about section spellings resolved
+  target_files: scripts/obligation_coverage.py, scripts/check-obligation-coverage.py, docs/OBLIGATION-COVERAGE.md
   blocker: none
   notes: the row and block ID is T-06 while the leaf runs, because the session checkpoint keys the directory by its number; the full fix ID returns after the execution receipt
+  notes: context-packet: implementer none — unavailable
+  notes: tdd: integration, contract — 15 failing tests and 2 pins, AC coverage 5/5, no earlier line changed; 411 of 411 pass with a repaired copy outside the repository on Python 3.13 and 3.12
+         tdd: red digest — stale evidence (AC-07) → SpellingTests test_dependency_and_owner_in_different_spellings_share_what_the_owner_needs, test_owner_of_a_whole_file_is_followed_from_the_heading_that_holds_all_of_it, test_chain_and_cycle_with_mixed_spellings_name_each_section_once, test_revoked_file_behind_another_spelling_blocks, SpelledCommandTests test_changed_dependency_of_a_repaired_owner_makes_every_surface_stale; children → SpellingTests test_owner_of_a_child_is_followed_in_every_spelling, test_only_a_part_of_a_dependency_brings_its_own_dependencies, test_sections_with_equal_headings_stay_apart; spelling → OneSectionTests test_records_that_differ_only_in_a_spelling_have_the_same_rows, test_two_lists_with_two_spellings_name_one_dependency, test_changed_file_and_the_heading_that_holds_all_of_it_are_one_dependency, test_receipt_and_evidence_count_for_every_spelling_of_their_section_alone, test_old_receipt_and_evidence_in_another_spelling_are_stale; unreadable → UnreadableSectionTests test_section_that_only_another_role_may_read_is_still_followed; two arms → SpelledArmTests test_contract_that_one_arm_excludes_and_the_other_requires_is_denied, all in scripts/check-obligation-coverage.py
+         tdd: characterize — UnreadableSectionTests test_headings_alone_decide_when_a_section_cannot_be_read and SpelledArmTests test_exclusions_of_other_contracts_or_roles_do_not_decide pin existing behaviour that the repair must keep
+         tdd: red output — OUTPUT 0c3736f776ee4ee31668a5abbda73a69 | sha256:1b128e763208f1153b2972c380210977034828a1c56a1ff627340341d28d2986 | exit:1 | capture:complete
+  notes: survey of every comparison of headings or places
+         | Place | Effect of another spelling | Decision |
+         |---|---|---|
+         | `_holds`, `_reachable` | false complete: a dependency, a stale state or a revoked file behind it is not seen | correct: live ranges, headings alone if a part cannot be read |
+         | `depends_on` of one row (`_links`) | asks twice: two rows for one section | one row for each readable section, the whole file before a heading |
+         | receipts (`_receipt_lookup`) | only refuses, asks twice: `receipt_missing` | match by section, because a united row prints one spelling |
+         | inputs of evidence (`_input_reason`) | only refuses: `inputs_incomplete` | match by section for the same reason |
+         | exclusions of two arms (`compare_arms`) | false equal: the ID of a contract holds its heading, so an excluded contract is not recognized in the other arm | correct from the headings, because a comparison reads no file; what the arm is known to require under another heading is no difference |
+         | whole contract file against the heading around all of it, in two arms | can still be `equal`: no finished record shows the length of the file | limit, named in the module and the guide |
+         | missing and extra IDs of two arms | only refuses or shows `extra` | keep |
+         | owner of one obligation ID (`_conflicts`) | only refuses: `owner_conflict` | keep, the guide says so |
+         | waiver of a contract ID | only refuses: the waiver is ignored | keep, the guide says so |
+         | contract named in two ways by two parties | two rows, both required | keep, one receipt is enough after the repair |
+         | pinned loads (`load_unpinned`) | only refuses: a load is pinned as the whole file | keep, the guide says so |
+         | pinned sources, authorities, digests of evidence inputs | none, each is resolved by itself | keep |
+         | revocation, used paths, changed contract files, second names in the meter | none, only paths count | keep |
+         | transfers, repeats, static size | none, byte ranges count | keep |
+         | links of changes, surfaces and interfaces | none, they use IDs and whole files | keep |
+         | declared sections of loads in the meter | none, the meter resolves them itself | keep |
+  notes: context-packet: implementer successor none — no-packet
+  notes: tdd: green output — OUTPUT 1bb7256a0d6f3a7ce1a7b2a401f849bd | sha256:8072c797a5beb592ded5b19a46266871ca7413cd973cf696bdd8fe9cce789bd1 | exit:0 | capture:complete
+         tdd: tests added after the frozen set, no earlier line changed — UnreadableSectionTests test_section_that_one_role_alone_may_read_is_still_followed fails with the unrepaired module; test_two_sections_that_cannot_be_read_stay_two_dependencies, SpelledArmTests test_arms_that_waive_one_of_two_overlapping_contracts_alike_are_equal and test_whole_contract_file_and_a_section_of_it_are_two_contracts pin existing behaviour, and each fails for a mutant of the repair
+         verification: 415 of 415 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, 26 of 27 mutants of the changed functions detected; the survivor ignores conflicting items of an arm that is incomplete anyway; validator, lint and the deferred suites not run
+         verification: seven spellings and both repair routes of the review start with exit code 0 and give exit code 1 after the change; the guide example returns 0; this repository with three workflows and one change is complete with 88 items in about 0.25 s, and the record with one spelling is the same as before
+         verification: map of chained obligations from memory, load average 9 to 12 on this machine — 400 take 0.6 to 0.7 s, before 7.3 s in separate files and 20.4 s in one file; 800 take 2.6 to 2.8 s. The review measured 1.6 s and 5.7 s on a loaded machine
+         readings: a rule that treats a whole contract file and any heading of it as one contract would deny a correct pair in which the arms change two interfaces of one file, so it stays a limit
+         architecture: text of the entry still correct, no new delta
+  notes: context-packet: validator none — unavailable
+  notes: check: verdict NEEDS WORK, all 5 criteria of the leaf met by their tests and by own runs, no critical and 1 important finding against step 4 of the description
+         important: `_excludes_needed` compares the exclusions of two arms by ID after it removes every ID that both arms exclude. Observed with the command, one interface, role reviewer: arm one names a contract only as `## Limit` and waives it, arm two also waives `## Limit` but still requires the same section as `# C → ## Limit`. The result is `equal` with exit code 0 in both orders, although arm one drops a reading that arm two requires (REQ-13, REQ-14). The guide says that two spellings count as one contract and names only the whole file as a limit
+         important, same cause: arm two against an arm that requires only `# C → ## Limit` is `denied` with `exclusion_differs`, although both arms require the section. Before the repair this pair was `equal`
+         recommendation: an exclusion differs if the arm requires the contract in no spelling and the other arm requires it in any. Add a failing test for both pairs first
+         verification: 415 of 415 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, no test line removed
+         verification: 6000 generated records agree with an independent rule for followed dependencies, lose none that the former comparison found, name no section twice and keep their rows when only the spelling differs; receipts and evidence of another section with equal bytes, another role, attempt, epoch or revision do not count
+         verification: seven spellings and both repair routes of the review start with exit code 0 and give exit code 1 after the change; validator, lint and the deferred suites not run
+  notes: verification: review T-06 check none — unavailable
+  notes: repair: finding of the review about `_excludes_needed`
+         tdd: repair red — integration — 5 of 8 new tests fail with the previous module, 3 pin existing behaviour, no earlier line changed
+         tdd: repair red digest — pairs of the finding → SpelledArmTests test_shared_waiver_does_not_hide_what_one_arm_still_requires, test_waiver_of_a_second_spelling_is_no_difference_while_the_section_is_required; place and ID → test_whole_file_and_the_heading_around_all_of_it_are_one_required_contract, test_equal_ids_or_equal_waivers_are_no_difference_in_different_versions, test_conflicting_contract_counts_as_required; pins → test_another_section_with_the_same_last_heading_does_not_replace_a_waived_one, test_required_section_that_the_records_do_not_prove_to_be_the_same_is_denied, test_copy_of_a_file_or_another_obligation_does_not_replace_what_is_waived
+         tdd: repair red output — OUTPUT dafb0a1d1a0884138122cacfb39d9336 | sha256:925713bc8e8deb7ce3645dc511fe0ba8e8e4547d6413c5fed4f8c0d560e11a1a | exit:1 | capture:complete (final test file with the previous module in a copy outside the repository)
+         tdd: three of the eight tests were written after the first form of the code, because mutants showed gaps; the run with the first five is OUTPUT c25ebdaf929db5a6969fd371bcb1880b | sha256:e018a39833575a2f984f3dbdff303ea9d28ea86c8957de1407c14688c954cb16 | exit:1 | capture:complete
+         tdd: repair green output — OUTPUT daeb48190c41a3fa0d5bc0b3b0da96f7 | sha256:f4880e40463ab96c171035a81e54f07b610d3cdcff724e2e3d4cac2712c2ffe8 | exit:0 | capture:complete
+         verification: 423 of 423 pass on Python 3.13 and 3.12; 624592 generated cases agree with a model of the real places except for denials out of doubt and the named limit of the whole file, and no other wrong `equal` remains; 21 of 22 mutants of the comparison functions detected or removed with the code, the survivor denies only for ordinary IDs that hold the separator; validator, lint and the deferred suites not run
+         readings: a still required contract excuses an exclusion only with an equal ID, or equal bytes at the same place in both records. With headings alone, `# Annex → ### Detail` would excuse a waived `## Keep evidence → ### Detail` and the result would be a wrong `equal`
+  notes: context-packet: validator none — unavailable (second check)
+  notes: check: second verdict DONE, all 5 criteria of the leaf met, the finding of the first check is repaired, no critical and no important finding
+         verification: both pairs of the finding by command, `denied` for the dropped contract in both orders and `equal` for the arm that still requires the section
+         verification: 120000 arm decisions agree with a model of the real sections: 28927 dropped contracts are all denied, the only hidden ones are a whole file against the heading around all of its text, and with one spelling, one version and readable rows without a conflict no correct pair was denied
+         verification: the limit of the guide is true in both directions, different versions of a file give `denied`
+         verification: 423 of 423 pass on Python 3.13 and 3.12, DeliveredDefinitionTest 5 of 5, no test line removed; the seven spellings, both repair routes and the earlier scenarios give the expected results; validator, lint and the deferred suites not run
+         Optional: 1 proposal for the guide
+  notes: verification: review T-06 check none — unavailable
+  branch: fix/obligation-section-spellings
+  base_branch: feat/obligation-coverage-command
+  base_commit: 656c15341fb2b9090ef0734424634f5e947ecdcf
+  commits: 7026ecbefea6757858ee0aab9e08a8661a730cc9 test: follow obligation dependencies across section spellings, e4937e6d3399f6e755c6aedb2278b2fa32ce2113 test: keep unreadable sections and equal waivers apart, 366f6243feb9bff7d5e5cce4eb0da66d27a6f381 fix: follow obligation dependencies by the place of a section, aac06fc5907a4eca87b85646dcfb763f05452069 test: compare waived and required contracts of two arms, b486d642951c9666a91206a4220fd5d5b6d310a9 fix: deny arms when only one still requires a waived contract
+  pr: none
 
 ## Execution Report
 - T-01: reviewed — obligation map and source ownership, final independent verdict DONE
@@ -480,8 +542,9 @@ T-06 | Dependencies across spellings of one section | atomic-tests: not-started 
 - T-03: reviewed — acceptance evidence and arm comparison, final independent verdict DONE
 - T-04: reviewed — change expansion and separate routes, three repairs, final independent verdict DONE
 - T-05: reviewed — coverage command and guidance, two repairs, final independent verdict DONE. The guide gained the sealing rule and the comparison fields after that verdict; the check of the whole specification covers this addition.
+- T-06-fix-dependency-sections: reviewed — dependencies, receipts and arms follow the place of a section in every spelling, one repair, final independent verdict DONE
 
-Completed 5, blocked 0, deferred 0, not reached 0. No composite.
+Completed 6, blocked 0, deferred 0, not reached 0. No composite.
 spec-run: proposals retained for post-delivery review; no application. Do Now of T-04 and T-05: settled.
 Deferred to the single final run of the specification: full contract validator, the new suite on two Python versions, instruction, guard, inventory, packet, capture, deployment and test runner suites on the final revision.
 
@@ -513,13 +576,13 @@ contract-format: exact
 | AC-04 — Given a changed command example that now promises new behavior, when evaluated, then the page, parser, help, generated pages, links and affected implementation enter review. | PASS: SurfaceTests test_command_example_with_new_behavior_brings_every_surface_into_review. Own run: nine surfaces open, page, parser, help_text, rendered_examples, generation, incoming_links and implementation among them |
 | AC-05 — Given a missing testing receipt after planning, when evaluated, then implementation cannot proceed on the planning receipt alone. | PASS: test_missing_tests_receipt_blocks_implementation_until_it_is_current. Own run: exit code 1, `missing` names the tester obligation |
 | AC-06 — Given a reviewer finding an omitted requirement or renamed heading, when evaluated, then acceptance stops until the source is resolved and the evidence is supplied. | PASS: test_renamed_owner_heading_is_open_until_it_resolves, test_renamed_owner_heading_is_a_gap_until_it_is_restored. Own run: `source_missing`, exit code 1 |
-| AC-07 — Given an updated source after a finding, when evaluated, then reproduction, all reuse sites, integrated revision, memory and required publication proof are rechecked. | FAIL: review finding 1. The named surfaces are rechecked when the changed file or a followed dependency changes (RepairTests, own run: 8 stale rows). The same record with `## Keep evidence` as the owner and `# Req → ## Keep evidence` as the dependency names the same bytes and returns `complete` with exit code 0 and no stale row |
+| AC-07 — Given an updated source after a finding, when evaluated, then reproduction, all reuse sites, integrated revision, memory and required publication proof are rechecked. | PASS: `_with_dependencies`, `_holds`, `_REPAIR_SURFACES`. RepairTests, SpellingTests, test_changed_dependency_of_a_repaired_owner_makes_every_surface_stale. Own run: the updated source leaves 9 stale rows. A changed dependency of the fix leaves 8 stale rows, exit code 1, with one spelling and with two spellings of its section |
 | AC-08 — Given the same unchanged fragment delivered twice, when evaluated, then both deliveries and the repeat are reported when observed, otherwise the counts are unknown. | PASS: TransferCountTests. Own run: 2 deliveries and 1 repeat, null with `not_observed` otherwise |
 | AC-09 — Given an obligation known only to the reviewer, when the after check runs, then it reports that missing ID and returns 1 until evidence or verified exclusion is supplied. | PASS: test_obligation_of_the_review_list_alone_is_open_until_it_is_proven. Own run: exit code 1 with the ID, 0 after a current waiver |
 | AC-10 — Given a complete author receipt and no reviewer receipt, when the reviewer invokes the before check, then the reviewer gap is reported even with identical source digests. | PASS: test_reviewer_needs_a_receipt_of_its_own_for_equal_bytes. Own run: 28 reviewer rows missing although the other roles read the same files |
 | AC-11 — Given one delivery recorded twice and one subsequent delivery of the same bytes under a new ID, when summarized, then two deliveries and one repeat are counted. | PASS: test_replayed_record_is_not_a_delivery_of_its_own. Own run: replay of t1 and new t2 give 2 deliveries and 1 repeat |
 | AC-12 — Given a new default release during repair, when a worker resumes, then only the original verified sources are eligible and missing sources stop that action. | PASS: PinTests, test_changed_pinned_source_blocks_and_is_not_eligible. Own run: `pin_changed`, exit code 1, unchanged sources stay eligible |
-| AC-13 — Given fewer tokens but absent verifier evidence, when compared against the independent baseline, then the change fails even if its own checklist passes. | PASS: test_cheaper_arm_without_verifier_evidence_is_denied. Own run: `denied`, exit code 1 |
+| AC-13 — Given fewer tokens but absent verifier evidence, when compared against the independent baseline, then the change fails even if its own checklist passes. | PASS: test_cheaper_arm_without_verifier_evidence_is_denied, SpelledArmTests. Own run: `denied`, exit code 1, also if one arm alone waives a contract under another heading |
 | AC-14 — Given a required review missing from both authors' lists and a reading receipt without the verdict, when coverage is compared, then both arms report the missing decision and equivalence is denied. | PASS: test_verdict_that_both_arms_omit_is_missing_in_both, test_two_arms_without_the_required_verdict_are_denied. Own run: verdict in `missing` of both arms, also when both authors omit it |
 
 ### Off-limits
@@ -534,8 +597,8 @@ contract-format: exact
 | No change to scripts/retro_delivery.py, its report shape or existing delivery reports. | PASS: not in the diff |
 
 ### Check Findings
-- No check that was run failed. `scripts/check-obligation-coverage.py`: 394 of 394 on Python 3.13 and 3.12. `scripts/check-run-tests.py DeliveredDefinitionTest`: 5 of 5.
-- important: AC-07 is met only while all lists spell a heading in the same way, see finding 1 of the code review.
+- No check that was run failed. `scripts/check-obligation-coverage.py`: 423 of 423 on Python 3.13 and 3.12. `scripts/check-run-tests.py DeliveredDefinitionTest`: 5 of 5.
+- resolved: AC-07 failed at b2ade6f0 for two spellings of one heading, see finding 1 of the code review. Checked again at b486d642.
 - Pending the final run: contract validator, `run-tests.sh`, instruction lint, context tiering, deployment and inventory suites.
 
 verification: review task contract none — unavailable
@@ -543,20 +606,20 @@ verification: review task contract none — unavailable
 ## Code Review
 
 ### Findings
-1. **important** — `scripts/obligation_coverage.py`, `_holds` and `_reachable` (used by `_with_dependencies`). Dependencies are followed by comparing the text of headings, but the reader accepts several spellings of one section. `## Keep evidence` and `# Req → ## Keep evidence` resolve to the same bytes and the same digest, yet count as different sections. The same happens for a short child (`### Detail`) below a short parent (`## Keep evidence`). The dependency is then silently not followed, and evidence that should be stale stays `covered`.
-   - Reproduction: `req.md` holds `# Req` and `## Keep evidence`. Obligation `fix` (phase repair) has the source `req.md`, `## Keep evidence` and depends on `table.md`. The surface obligations of a change after a finding (phase closure) depend on `req.md`, `# Req → ## Keep evidence`. Everything is read and proven: exit code 0. Change `table.md` and renew only the receipt and the evidence of `fix`. Observed: `complete`, exit code 0, no stale row, code route `complete`. With the full path in both places the same record gives `gaps`, exit code 1 and 8 stale rows. Scripts: `work/s7.py` (seven spellings) and `work/s9.py` (repair route).
-   - Requirement: REQ-07 and AC-07, and the edge case "an edited dependency invalidates affected receipts before the next decision". Neither the module text nor the guide names this limit. The guide itself uses the short form and says only that files need one name.
-   - Recommendation: decide containment by the live byte ranges, which the reader already returns, and keep the text comparison only for sections that cannot be read. Alternatively refuse two spellings of one section, as for two names of one file. First add a failing test with a short owner heading and a full dependency path.
+1. **important, resolved** — `scripts/obligation_coverage.py`, `_holds` and `_with_dependencies`. Dependencies were followed by the text of headings, so a section named in two accepted spellings hid a changed dependency and the result stayed `complete` (REQ-07, AC-07). Repaired in 366f6243: the live byte ranges decide, and the headings only if a part cannot be read.
+   - Evidence: the reproduction of the repair route now gives `gaps`, exit code 1 and 8 stale rows for both spellings. Seven spellings start with exit code 0 and give exit code 1 after the change. 6000 generated records agree with an independent rule, and no dependency that the former comparison found is lost.
 2. optional — `docs/OBLIGATION-COVERAGE.md`, Result. `protective_action_allowed` is not mentioned. An allowed protective action still returns exit code 1 with `gaps` (observed), so a caller of the guide alone cannot see that it may proceed.
 3. optional — `docs/OBLIGATION-COVERAGE.md`, Evidence. It does not say that a `decision` by the author or by an implementing or repairing actor proves nothing (`decision_dependent`, observed), nor that `approval` and `carried` need an authority document.
 4. optional — `docs/OBLIGATION-COVERAGE.md`, Review list. The fields `assignment_id`, `revisions` and `work_started_at` of `review` are required, but the section does not say what to put there or that `revisions` is never compared with the delivered revision.
-5. optional — `scripts/obligation_coverage.py`, `_with_dependencies`. The cost grows about with the third power of a dependency chain: 100 chained obligations take 0.4 s, 400 take 8.4 s and 800 take 62.6 s. The input limit of 16 MiB permits far more. An index of the owners by path would be enough.
+5. optional — `scripts/obligation_coverage.py`, `_with_dependencies`. The owners are now indexed by path and the cost is much lower: 100 chained obligations take 0.3 s, 400 take 1.6 s and 800 take 5.6 s, before 0.4 s, 8.4 s and 62.6 s. It still grows faster than the length of the chain. No action is needed for present sizes.
 6. optional — `scripts/README.md`, row of `obligation_coverage.py`. It repeats most rules and limits of the module text in one table cell, and the knowledge delta repeats them again. A short row with a link to the guide would avoid four copies that must agree.
+7. **important, resolved** — `scripts/obligation_coverage.py`, `_excludes_needed`. Found while finding 1 was checked. One arm waived a contract as `## Limit`, the other waived the same ID but still required the section as `# C → ## Limit`, and the result was `equal` (REQ-13, REQ-14). An arm that waived one spelling and required the other was denied against an arm that required the section. Repaired in b486d642.
+   - Evidence: by command the first pair is `denied` in both orders and the second is `equal`. In 120000 generated arm decisions all 28927 dropped contracts are denied. The only hidden case is the limit that the guide names, a whole file against the heading around all of its text, true in both directions.
 
 ### Summary
-0 critical, 1 important, 5 optional. The parts agree with each other: module, command, guide, `scripts/README.md`, decision record and knowledge deltas make no contradictory statement that was found. The Python file count of the delta (182) equals the tree. No dead code, no planning identifier and no non-English text was found in product files. Untrusted input is limited in size, refused when malformed and read only below its bases. The tests assert behaviour. No mutation run was made in this review. The gap behind finding 1 is that ReferenceTests uses one spelling only.
+Open: 0 critical, 0 important, 5 optional (findings 2 to 6). Resolved: 2 important (findings 1 and 7). Reviewed at b486d642. No contradiction was found between module, command, guide, `scripts/README.md`, decision record and knowledge deltas. The Python file count of the delta (182) equals the tree. No dead code, no planning identifier and no non-English text was found in product files. Untrusted input is limited in size, refused when malformed and read only below its bases. The tests assert behaviour, and no test line was removed by the two repairs. No mutation run was made in this review.
 
-Every statement of the last documentation commit was run and is true: digest and its order rules, seal time, actors, the five gaps, digest of a section and of a whole file, `--work` for a `root:` path, fields and conditions of a comparison, and the duty to list derived loads.
+The statements of the last documentation commit before the repairs and the new statements about owners, pinned loads, dependencies and two arms were run and none is false.
 
 verification: review task review none — unavailable
 
@@ -566,7 +629,7 @@ Split applied automatically: critical and important findings are approved, optio
 
 ### Approved
 1. Follow dependencies across every spelling of one section
-    Reason: approved automatically, important. A changed dependency leaves a false complete result, against AC-07.
+    Reason: approved automatically, important. A changed dependency left a false complete result, against AC-07. Resolved by T-06-fix-dependency-sections and confirmed by the second independent check, which also closed finding 7 of the review about waived contracts of two arms.
 
 ### Deferred
 2. Name the permission field of a protective action in the guide
@@ -613,6 +676,9 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 - T-05.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-05.validator.2 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-05.validator.3 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-06-fix-dependency-sections.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-06-fix-dependency-sections.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-06-fix-dependency-sections.validator.2 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 487f3cd1d8d4472f8bfae8f1fbcae793
@@ -689,3 +755,12 @@ None
 - Say in the guide that a loaded instruction file that is no UTF-8 text is a broken declaration with exit code 2, while the limits call a binary file a gap. Settled.
 - Say in the guide how a caller gets the digest of a section that is only a dependency, because no row of `expected` shows it. Settled.
 - Extend the test of the review-only obligation with a case that has the receipt but no evidence. Its own mutant, which always runs the check before the action, is detected only by other tests. Settled.
+grant: T-06-fix-dependency-sections.implementer.1 execution_id 459cdba52d2f4d8084fc791621e47733
+
+## Improvement Proposals (T-06)
+### Do Now
+None
+### Do Later
+None
+### Optional
+- Say in the guide that two different sections with the same last heading can also give `denied`, if one arm waives the first and does not record the second, for example `## L → ### S` and `# T → ### S`. Arms that record the same contracts are not affected.
