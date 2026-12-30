@@ -1,0 +1,19 @@
+scripts/check-retro-closure.py
+  s_63be9490b4856b::t_47b90842c0e336 5-6,8-9,15,31-32,220-226,228,233,236-237,250-256,291,1111-1117,1204,1212-1213,1218,1221,1228,1242-1243,1583-2050
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4781b6704d6c4bfa5392e3b06b1e56b0e616d1f8",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
