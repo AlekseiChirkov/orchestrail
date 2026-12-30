@@ -328,6 +328,13 @@ class DrawTests(StatisticsCase):
             with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                 statistics.draw_indices(*{**good, name: value}.values())
 
+    def test_strata_must_be_a_mapping_with_nonempty_text_ids(self) -> None:
+        for sources, taken in ((["c1"], None), (None, None), ({1: 2, "c1": 2}, None),
+                               ({1: 3}, None), ({"": 2}, None),
+                               ({"c1": 2}, ["c1"]), ({"c1": 2}, 5), ({}, [])):
+            with self.subTest(sources=sources, taken=taken), self.assertRaises(ValueError):
+                statistics.draw_indices(7, "interval", sources, 1, taken)
+
 
 class PriceTests(StatisticsCase):
     def test_price_is_a_ratio_of_sums_and_no_average_of_ratios(self) -> None:
@@ -548,6 +555,17 @@ class SavingsTests(StatisticsCase):
 
         self.assert_absent(result["savings"], "cell_unassigned")
         self.assert_absent(result["cells"]["c1"]["savings"], "cell_unassigned")
+
+    def test_first_price_gives_the_reason_when_both_are_undefined(self) -> None:
+        table = make_table({"b1": {"c1": {"A": (1, 0, 4)}}})
+
+        for control, candidate, reason in (("A", "C", "no_accepted_results"),
+                                           ("C", "A", "cell_unassigned")):
+            with self.subTest(control=control):
+                result = self.estimate(table, control=control, candidate=candidate)
+
+                self.assert_absent(result["savings"], reason)
+                self.assert_absent(result["cells"]["c1"]["savings"], reason)
 
     def test_roles_must_name_different_arms_of_the_table(self) -> None:
         table = tripled({"A": (1, 1, 5), "B": (1, 1, 5), "C": (1, 1, 5)}, required=("A", "C"))
