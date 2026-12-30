@@ -60,6 +60,14 @@ sources in the content-hash manifest; never invent or summarize their content.
 `memory/progress.md`. Readers load conditional context, relevant ADRs and resume
 history directly.
 
+## Supplemental lookup
+
+After its mandatory reading a role may request one more section or range of captured output
+through the optional commands in `docs/CONTEXT-REQUESTS.md` of the source checkout. They
+replace no load, packet or direct read, and no step requires them. The coordinator runs
+`boundary` and gives a reviewer only its `reviewer_view`.
+Without a complete result, read the source directly.
+
 ## Step 1 — Check freshness
 
 1. Resolve `CONTEXT_HELPER="${ORCHESTRAIL_HOME:+$ORCHESTRAIL_HOME/scripts/context-pack.sh}"`.
