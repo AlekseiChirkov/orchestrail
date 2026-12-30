@@ -6,6 +6,7 @@ import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import inspect
+import itertools
 import json
 import os
 from pathlib import Path
@@ -114,6 +115,11 @@ def interruption(now: str, attempt: str = "a-1", revision: int = 1, **scope: str
 def sequence_gap(first: int, last: int, attempt: str = "a-1", writer_epoch: int = 1) -> Json:
     return {"kind": "sequence_missing", "project_id": "project-a", "result_id": "result-1", "attempt": attempt,
             "writer_epoch": writer_epoch, "first_sequence": first, "last_sequence": last}
+
+
+def epoch_gap(first: int, last: int, attempt: str = "a-1") -> Json:
+    return {"kind": "epoch_missing", "project_id": "project-a", "result_id": "result-1", "attempt": attempt,
+            "first_epoch": first, "last_epoch": last}
 
 
 def phase_gap(phase: str, attempt: str = "a-1") -> Json:
@@ -262,6 +268,28 @@ class InterruptionTests(SweepCase):
                 self.assertEqual([review["key"]["kind"] for review in observer.sweep(at(90))["reviews"]],
                                  ["coding:failed"])
 
+    def test_the_newest_signal_selects_the_open_attempt(self) -> None:
+        roster = [item(attempts={"a-1": ["coding"], "a-2": ["coding"]})]
+
+        def started(attempt: str, seconds: int) -> Json:
+            return signal(1, "coding", "started", attempt_id=attempt, observed_at=at(seconds))
+
+        resumed = [signal(1, "coding", "failed", attempt_id="a-2", observed_at=at(-5)),
+                   signal(2, "coding", "failed"), signal(1, "coding", "started", writer_epoch=2)]
+        for name, signals, open_attempt in (
+                ("first is newer", [started("a-1", -5), started("a-2", -20)], "a-1"),
+                ("second is newer", [started("a-1", -20), started("a-2", -5)], "a-2"),
+                ("later epoch resumes", resumed, "a-1")):
+            for ordered in (signals, signals[::-1]):
+                with self.subTest(name, reverse=ordered is not signals):
+                    reviews = self.sweep(roster, ordered, now=at(61))["reviews"]
+                    self.assertEqual([row for row in reviews if row["key"]["kind"] == "expired"],
+                                     [interruption(at(61), open_attempt)])
+
+    def test_a_heartbeat_at_this_moment_is_known(self) -> None:
+        result = self.sweep([item(attempts={}, heartbeat_at=at(30))], now=at(30))
+        self.assertEqual((result["reviews"], result["gaps"]), ([], []))
+
     def test_a_known_closure_does_not_hide_a_new_interruption(self) -> None:
         result = self.sweep([item(revision=2)], now=at(61), closures=[closure()])
         self.assertEqual(result["reviews"], [interruption(at(61), revision=2)])
@@ -307,6 +335,22 @@ class SignalTests(SweepCase):
         observer.signals.append(filled)
         self.assertCountEqual(observer.sweep(at(120))["reviews"], [triage(filled), triage(waiting)])
         self.assertEqual(observer.sweep(at(150))["reviews"], [])
+
+    def test_the_highest_stored_epoch_decides_in_every_order(self) -> None:
+        record = signal(2, writer_epoch=2)
+        stored = [cursor(1), cursor(1, writer_epoch=2), cursor(1, writer_epoch=3)]
+        for cursors in itertools.permutations(stored):
+            with self.subTest(epochs=[row["writer_epoch"] for row in cursors]):
+                self.assertEqual(self.sweep(signals=[record], cursors=list(cursors))["reviews"], [triage(record)])
+
+    def test_a_signal_observed_exactly_at_the_deadline_is_not_late(self) -> None:
+        result = self.sweep([item(closed=True)], [signal(1, observed_at=at(60))])
+        self.assertEqual(result["reviews"], [])
+
+    def test_a_signal_observed_after_the_deadline_is_queued_behind_a_gap(self) -> None:
+        overdue = signal(3, observed_at=at(61))
+        result = self.sweep([item(closed=True)], [signal(1), overdue])
+        self.assertEqual((result["reviews"], result["cursors"]), ([triage(overdue)], [cursor(1)]))
 
     def test_signals_after_a_resumed_heartbeat_are_not_late(self) -> None:
         result = self.sweep([item(heartbeat_at=at(100))], [signal(1, observed_at=at(90))], now=at(110),
@@ -359,7 +403,8 @@ class CursorAndGapTests(SweepCase):
 
     def test_a_watermark_without_any_signal_is_a_gap(self) -> None:
         result = self.sweep([item(attempts={"a-1": []})], watermarks=[watermark(2, writer_epoch=3)])
-        self.assertEqual((result["gaps"], result["cursors"]), ([sequence_gap(1, 2, writer_epoch=3)], []))
+        self.assertCountEqual(result["gaps"], [epoch_gap(1, 2), sequence_gap(1, 2, writer_epoch=3)])
+        self.assertEqual(result["cursors"], [])
 
     def test_sequences_behind_the_cursor_are_not_missing(self) -> None:
         result = self.sweep(signals=[signal(4)], cursors=[cursor(3)], watermarks=[watermark(4)])
@@ -375,6 +420,86 @@ class CursorAndGapTests(SweepCase):
         others = [cursor(7, result_id="result-9"), cursor(2, project_id="project-b"), cursor(5, writer_epoch=2)]
         result = self.sweep([item(closed=True)], cursors=others)
         self.assertCountEqual(result["cursors"], others)
+
+
+    def test_a_disputed_end_does_not_finish_a_phase(self) -> None:
+        result = self.sweep(signals=[signal(1, "coding", "started"), signal(2), signal(2, observed_at=at(-9))])
+        self.assertEqual(result["gaps"], [phase_gap("coding")])
+
+    def test_a_disputed_start_reopens_a_phase(self) -> None:
+        result = self.sweep(signals=[signal(1), signal(2, "coding", "started"),
+                                     signal(2, "coding", "started", observed_at=at(-9))])
+        self.assertEqual(result["gaps"], [phase_gap("coding")])
+
+    def test_nothing_behind_the_cursor_lowers_the_start_of_the_next_gap(self) -> None:
+        for name, signals, marks in (("signal", [signal(2), signal(7)], []),
+                                     ("watermark", [signal(7)], [watermark(3)])):
+            with self.subTest(name):
+                result = self.sweep(signals=signals, watermarks=marks, cursors=[cursor(5)])
+                self.assertEqual((result["gaps"], result["cursors"]), ([sequence_gap(6, 6)], [cursor(5)]))
+
+
+class EpochGapTests(SweepCase):
+    """Epochs of an attempt start at one, so every lower epoch without a trace is lost."""
+
+    def test_a_lost_first_epoch_is_a_gap_and_does_not_hold_the_later_cursor(self) -> None:
+        result = self.sweep(signals=[signal(1, writer_epoch=2)], watermarks=[watermark(1, writer_epoch=2)])
+        self.assertEqual((result["gaps"], result["cursors"]), ([epoch_gap(1, 1)], [cursor(1, writer_epoch=2)]))
+
+    def test_a_lost_epoch_between_two_known_ones_is_a_gap(self) -> None:
+        result = self.sweep(signals=[signal(1), signal(1, writer_epoch=3)])
+        self.assertEqual(result["gaps"], [epoch_gap(2, 2)])
+
+    def test_signals_watermarks_and_cursors_each_make_an_epoch_known(self) -> None:
+        disputed = [signal(1, writer_epoch=4), signal(1, writer_epoch=4, observed_at=at(-9))]
+        for name, inputs in (("signal", {"signals": [signal(1, writer_epoch=4)]}),
+                             ("disputed signal", {"signals": disputed}),
+                             ("watermark", {"watermarks": [watermark(1, writer_epoch=4)]}),
+                             ("cursor", {"cursors": [cursor(1, writer_epoch=4)]})):
+            with self.subTest(name):
+                gaps = self.sweep(**inputs)["gaps"]
+                self.assertEqual([gap for gap in gaps if gap["kind"] == "epoch_missing"], [epoch_gap(1, 3)])
+
+    def test_attempts_are_judged_apart(self) -> None:
+        roster = [item(attempts={"a-1": [], "a-2": [], "a-3": []})]
+        signals = [signal(1, writer_epoch=2), signal(1, attempt_id="a-2"),
+                   signal(1, attempt_id="a-2", writer_epoch=3)]
+        self.assertCountEqual(self.sweep(roster, signals)["gaps"], [epoch_gap(1, 1), epoch_gap(2, 2, "a-2")])
+
+    def test_cost_does_not_depend_on_the_distance_of_the_epochs(self) -> None:
+        highest = 2 ** 53 - 1
+        result = self.sweep(signals=[signal(1, writer_epoch=highest), signal(1, writer_epoch=5), signal(1)])
+        self.assertCountEqual(result["gaps"], [epoch_gap(2, 4), epoch_gap(6, highest - 1)])
+
+    def test_a_late_signal_of_a_lost_epoch_splits_and_closes_the_range(self) -> None:
+        observer = Observer(self, [item()], [signal(1), signal(1, writer_epoch=5)])
+        self.assertEqual(observer.sweep(at(10))["gaps"], [epoch_gap(2, 4)])
+        middle = signal(1, writer_epoch=3)
+        observer.signals.append(middle)
+        split = observer.sweep(at(20))
+        self.assertEqual(split["reviews"], [triage(middle)])
+        self.assertCountEqual(split["gaps"], [epoch_gap(2, 2), epoch_gap(4, 4)])
+        others = [signal(1, writer_epoch=2), signal(1, writer_epoch=4)]
+        observer.signals.extend(others)
+        closed = observer.sweep(at(30))
+        self.assertCountEqual(closed["reviews"], [triage(record) for record in others])
+        self.assertEqual(closed["gaps"], [])
+        self.assertEqual(observer.sweep(at(40))["reviews"], [])
+
+    def test_a_negative_signal_after_a_lost_epoch_is_queued_at_once(self) -> None:
+        failed = signal(1, "coding", "failed", writer_epoch=3)
+        result = self.sweep(signals=[failed])
+        self.assertEqual(result["reviews"], [triage(failed)])
+        self.assertEqual(result["gaps"], [epoch_gap(1, 2)])
+
+    def test_a_closure_does_not_hide_a_lost_epoch(self) -> None:
+        result = self.sweep(signals=[signal(1, writer_epoch=2)], now=at(61), closures=[closure()])
+        self.assertEqual((result["links"], result["gaps"]), ([link()], [epoch_gap(1, 1)]))
+
+    def test_a_cursor_outside_the_roster_gives_no_gap(self) -> None:
+        others = [cursor(1, result_id="result-9", writer_epoch=4), cursor(1, project_id="project-b", writer_epoch=4)]
+        result = self.sweep([item(attempts={"a-1": []})], [signal(1, writer_epoch=2)], cursors=others)
+        self.assertEqual(result["gaps"], [epoch_gap(1, 1)])
 
 
 class ScopeTests(SweepCase):
@@ -518,6 +643,13 @@ class RefusalTests(SweepCase):
                 "short revision": {"finish": {**finish, "revision": "abc"}},
                 "finish field": {"finish": {**finish, "extra": 1}}}.items():
             self.refuse(name, closures=[{**closure(), **changes}])
+
+    def test_creation_time_of_a_finish(self) -> None:
+        self.sweep(closures=[closure()])
+        for value in (None, 5, "", "yesterday", "2026-01-02", "2026-01-02T00:01:40", "2026-01-02T00:01:40+01:00"):
+            proof = closure()
+            proof["finish"]["created_at"] = value
+            self.refuse(f"created {value!r}", closures=[proof])
 
     def test_cursors_and_reviews(self) -> None:
         record = signal(1, "coding", "failed")
