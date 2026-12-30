@@ -21,7 +21,7 @@ Off-limits: No second coordinator, no blanket permission to retry, no change to 
 4. Build the extended snapshot: input digest of the helper, declared ignored files, tools, policy, requirements, command, environment and runtime pin. A value that cannot be determined is null with a reason.
 5. Bind a finished receipt reference to its snapshot. Ask the helper for reuse only when a bound snapshot equals the current one. An older receipt without a snapshot stays as it is and leads to a fresh run.
 6. Call `scoped-verification.py run` unchanged, with `--reuse` only as decided. Take the result, the refusal reasons and the start fact from its output. Never read a receipt as an own reuse authority.
-7. Count launches and input changes for each review reference from the journal. An actual reuse or a proven non-start uses no launch. A possible start without usable evidence stops the review.
+7. Count launches for each check of a review reference, and input changes for each review reference, from the journal. A first request of a second check must not see the launches of another check, because a counted launch without record and receipt stops as uncertain. Supply an unusable receipt with its state and never leave it out. Save times with a fraction of a second, so that evidence lies strictly after the last saved step. An actual reuse or a proven non-start uses no launch. A possible start without usable evidence stops the review.
 8. After an interruption read the journal again before any launch. Return the decision, the receipt reference, the open operation and `independent_review: required`.
 
 ## Acceptance Criteria

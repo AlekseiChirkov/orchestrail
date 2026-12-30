@@ -2,7 +2,7 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------| --- |
-| T-01 | Recovery record and decision | validate the record → key the operation → move states by revision → map external references → check grants and limits → return the decision | — | in-progress | @session-default |
+| T-01 | Recovery record and decision | validate the record → key the operation → move states by revision → map external references → check grants and limits → return the decision | — | reviewed | @session-default |
 | T-02 | Runtime pin and measurement | define the pin → resolve and hash each component → probe the harness version → compare with the pin → report every difference | — | not-started | @session-default |
 | T-03 | Private journal and guarded checks | open the private journal → save intent first → bind receipts to a snapshot → call the existing helper → count launches and changes → block unsafe results | T-01, T-02 | not-started | @session-default |
 | T-04 | Guarded provider operations | add the optional field → save intent with the pending effect → require grant and runtime → count attempts durably → settle by read-back → refresh pinned digests | T-01, T-02 | not-started | @session-default |

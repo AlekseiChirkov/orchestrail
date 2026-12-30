@@ -12,7 +12,7 @@ Off-limits: No second coordinator, no blanket permission to retry, no change to 
 ## Scope
 - **In scope:** The pin of schema version 1, creation of a pin, measurement of helper, rules, profile, tools and harness version, and the comparison.
 - **Out of scope:** The decision that follows from a difference, storage of the pin and qualification of a runtime.
-- **Target files:** scripts/recovery_runtime.py, scripts/check-recovery-runtime.py
+- **Target files:** scripts/recovery_runtime.py, scripts/check-recovery-runtime.py, scripts/check-recovery-decision.py
 
 ## Steps
 1. Define the `runtime_pin` record with release, creation time and one component for each measured item. Require at least one component of each kind: helper, rules, profile, tool and harness.
@@ -21,6 +21,7 @@ Off-limits: No second coordinator, no blanket permission to retry, no change to 
 4. Compare the path in `loaded` with the pinned helper target, so a copy from another place is found even if its manifest is unchanged. The argument has no default, and a helper without an entry is unmeasured.
 5. Compare all components with the pin. Report target_moved, loaded_elsewhere, bytes_changed, version_changed, target_missing, unreadable or unmeasured for each difference, sorted by component.
 6. Return `unchanged` only when every component was measured and equals the pin. A null pin is unknown with `pin_missing`, and an invalid pin raises an error. Return `unknown` when a measurement is missing and no difference is proven, and `changed` otherwise. Never write to the pin.
+7. Add one test to `scripts/check-recovery-decision.py`: the decision accepts a measurement with each documented difference reason. The results of `measure` for all reasons are valid input of the decision; prove it in the new suite with the real `decide`.
 
 ## Acceptance Criteria
 - With an unchanged manifest, a helper at another resolved target, one changed byte in the loaded profile, changed rules, another tool or another harness version each give the state changed and name the component. (covers: AC-14)
