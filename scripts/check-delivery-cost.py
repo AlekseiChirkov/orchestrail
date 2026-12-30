@@ -12,8 +12,11 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import runpy
+import shlex
 import shutil
+from signal import SIGKILL
 import stat
 import subprocess
 import sys
@@ -6150,6 +6153,531 @@ class LinkedStoreTests(CommandCase):
         self.assert_selected(self.check(store=self.shared), "full", self.shared)
         self.published_document(dataset=self.dataset(FIRST, SECOND, store=self.shared),
                                 store=self.shared)
+
+
+RETRO = ROOT / "workflows/retro.md"
+GUIDE = ROOT / "docs/USAGE-TELEMETRY.md"
+LOADER_TITLE = "# Retrospective corpus loader."
+ROUTE_TITLE = "# Guarded delivery route."
+EXAMPLE_KINDS = ("delivery_binding", "delivery_authority", "delivery_evidence")
+
+# Stands in for the command beside the logger. It replaces only the root-controlled key
+# registry, records what the command opens and can fail on request.
+ROUTED_COMMAND = """
+import io, os, sys
+base, scripts, key, trace_path = {settings!r}
+sys.path.insert(0, scripts)
+import usage_telemetry_ingest as ingest
+import retro_delivery_report as command
+operation, data = (sys.argv[1:] or ["none"])[0], b""
+key_bytes = open(key, "rb").read()
+ingest.trusted_authority_key = lambda path: key_bytes
+trace = os.open(trace_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+os.write(trace, (operation + "\\n").encode())
+failure, _, stage = os.environ.get("FAIL", "").partition(":")
+if stage == operation and failure != "lost":
+    print("{{}}")
+    sys.exit(int(failure))
+if operation == "publish":
+    data = sys.stdin.buffer.read()
+    with open(os.path.join(base, "dataset.json"), "wb") as copy:
+        copy.write(data)
+def audit(event, arguments):
+    # The command walks to private files from directory to directory, so names are relative.
+    name = str(arguments[0]) if arguments else ""
+    if event in ("open", "os.listdir", "os.scandir") and (
+            name.startswith(base) or not name.startswith("/")):
+        os.write(trace, ("open " + os.path.basename(name) + "\\n").encode())
+sys.addaudithook(audit)
+code = command.main(sys.argv[1:], io.BytesIO(data), sys.stdout.buffer, sys.stderr)
+sys.exit(3 if stage == operation else code)
+"""
+
+
+def workflow_block(title: str) -> str | None:
+    """Extract the documented block that starts with this comment."""
+    blocks = re.findall(r"```bash\n(.*?)\n```", RETRO.read_text(encoding="utf-8"), re.S)
+    return next((block for block in blocks if block.startswith(title)), None)
+
+
+class RetroCase(CommandCase):
+    """Run the blocks of the retrospective workflow on private synthetic stores."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tools, self.extracts = self.base / "tools", self.base / "extracts"
+        self.trace = self.base / "trace"
+        for directory in (self.tools, self.extracts, self.tools / "bin"):
+            directory.mkdir(mode=0o700)
+        settings = (str(self.base), str(ROOT / "scripts"), str(self.key), str(self.trace))
+        (self.tools / "retro_delivery_report.py").write_text(
+            ROUTED_COMMAND.format(settings=settings), encoding="utf-8")
+        quoted = shlex.quote
+        self.helper = self.tools / "log-step.sh"
+        self.helper.write_text(f"#!/bin/bash\necho lint >> {quoted(str(self.trace))}\n"
+                               f"exec bash {quoted(str(ROOT / 'scripts/log-step.sh'))} \"$@\"\n")
+        # The system tool of macOS ignores TMPDIR, so extracts could not be found otherwise.
+        self.write_tool("mktemp", f"case \"$*\" in *-d*) set -- -d ;; *) set -- ;; esac\n"
+                        f"exec {quoted(str(shutil.which('mktemp')))} \"$@\" "
+                        f"{quoted(str(self.extracts))}/extract.XXXXXX\n")
+        self.write_tool("python3", f"exec {quoted(sys.executable)} \"$@\"\n")
+        self.loader = self.tools / "loader.sh"
+        self.loader_block = workflow_block(LOADER_TITLE)
+        self.loader.write_text(f"echo loader >> {quoted(str(self.trace))}\n{self.loader_block}\n")
+
+    def records(self, project: str, run_id: str, at: str = RUN_AT) -> list[Json]:
+        """Name the pipeline in every record, which the linter of the store requires."""
+        return [{**record, "pipeline": "spec-run"}
+                for record in super().records(project, run_id, at)]
+
+    def write_tool(self, name: str, text: str) -> None:
+        path = self.tools / "bin" / name
+        path.write_text("#!/bin/bash\n" + text)
+        path.chmod(0o700)
+
+    def write_lines(self, store: Path, name: str, *lines: Any) -> Path:
+        path = store / "runs" / f"{name}.jsonl"
+        path.write_bytes(b"".join((line if isinstance(line, bytes) else encoded(line)) + b"\n"
+                                  for line in lines))
+        path.chmod(0o600)
+        return path
+
+    def execute(self, script: str, **variables: str) -> Outcome:
+        """Run a script. Whatever opens a pipe that nobody writes to fails the test."""
+        environment = {name: value for name, value in os.environ.items() if name not in (
+            "SELECTION", "DELIVERY", "SINCE", "PIPELINE", "PROJECT", "LIMIT", "STORE", "HELPER")}
+        environment |= {"PATH": f"{self.tools / 'bin'}:{os.environ['PATH']}", **variables}
+        process = subprocess.Popen(["bash", "-c", script], env=environment, cwd=self.base,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            output, errors = process.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, SIGKILL)
+            process.communicate()
+            self.fail("the script waits, so it opened a store that it must not open")
+        return Outcome(process.returncode, output, errors.decode("utf-8", "replace"))
+
+    def load(self, store: Path, **variables: str) -> Outcome:
+        return self.execute(str(self.loader_block), STORE=str(store), HELPER=str(self.helper),
+                            **variables)
+
+    def without_jq(self) -> str:
+        """Return a search path with every needed tool except jq."""
+        directory = self.base / "no-jq"
+        directory.mkdir()
+        for name in ("bash", "cat", "dirname", "rm", "chmod", "mkdir", "head", "tr", "sed"):
+            (directory / name).symlink_to(str(shutil.which(name)))
+        return f"{self.tools / 'bin'}:{directory}"
+
+    def steps(self) -> list[str]:
+        """List the started stages without the files that the command opened."""
+        return [line for line in self.traced() if not line.startswith("open ")]
+
+    def traced(self) -> list[str]:
+        return self.trace.read_text().splitlines() if self.trace.exists() else []
+
+    def contents(self, *directories: Path) -> dict[str, str]:
+        return {str(path): sha256(path.read_bytes()) for directory in directories
+                for path in sorted(directory.rglob("*")) if path.is_file()}
+
+
+class OrdinaryLoaderTests(RetroCase):
+    """Pin the exact bytes that the loader writes when no delivery is selected."""
+
+    def fill(self) -> dict[str, tuple[Path, list[Json]]]:
+        """Write six runs that differ in date, pipeline and project."""
+        runs = {}
+        for name, day, pipeline, project in (
+                ("a", 1, "spec-run", ALPHA), ("b", 2, "spec-run", BETA),
+                ("c", 3, "discovery", ALPHA), ("d", 4, "spec-run", ALPHA),
+                ("e", 5, "discovery", BETA), ("f", 6, "spec-run", ALPHA)):
+            run_id = f"0000000{name}"
+            records = self.records(project, run_id, f"2026-01-0{day}T10:00:00Z")
+            for record in records:
+                record["pipeline"] = pipeline
+            runs[name] = (self.write_lines(self.store, f"2026-01-0{day}-{run_id}", *records),
+                          records)
+        return runs
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.store = self.base / "ordinary"
+        (self.store / "runs").mkdir(parents=True, mode=0o700)
+
+    def expected(self, *runs: tuple[Path, list[Json]], **changes: Any) -> bytes:
+        rate, total = {"n": 0, "rate": None}, {"n": 0, "sum": None}
+        value = {
+            "status": "ok", "files": [str(path) for path, _ in runs], "total_runs": len(runs),
+            "weak_evidence": len(runs) < 5,
+            "examined_lines": sum(len(records) for _, records in runs),
+            "invalid_lines": 0, "invalid_lines_exact": True, "affected_runs": 0,
+            "incomplete_runs": [], "violations": [], "examples": [],
+            "usable_records": [{"file": str(path), "line": line, "record": record}
+                               for path, records in runs
+                               for line, record in enumerate(records, 1)],
+            "leaf_quality": {"red_first_pass": rate, "green_first_pass": rate, "rework": total,
+                             "reviewer_spawns": total, "closure_words": total},
+            "abandoned_runs": 0, "unusable_closes": 0, "unknown_close_runs": 0,
+            "selection_unverified_files": 0, "limitations": []}
+        self.assertLessEqual(changes.keys(), value.keys())
+        return json.dumps({**value, **changes}, indent=2).encode("utf-8") + b"\n"
+
+    def assert_output(self, expected_output: bytes, **variables: str) -> None:
+        """An empty selection is the ordinary mode too."""
+        for selection in ({}, {"SELECTION": ""}):
+            outcome = self.load(self.store, **selection, **variables)
+            self.assertEqual((outcome.code, outcome.errors), (0, ""))
+            self.assertEqual(outcome.output.decode("utf-8"), expected_output.decode("utf-8"))
+
+    def test_every_ordinary_filter_keeps_its_exact_output(self) -> None:
+        runs = self.fill()
+        cases: tuple[tuple[Json, str], ...] = (
+            ({}, "fedcba"), ({"SINCE": "2026-01-03"}, "fedc"), ({"PIPELINE": "spec-run"}, "fdba"),
+            ({"PROJECT": ALPHA}, "fdca"), ({"LIMIT": "2"}, "fe"), ({"LIMIT": "5"}, "fedcb"),
+            ({"SINCE": "2026-01-02", "PIPELINE": "spec-run", "PROJECT": ALPHA, "LIMIT": "1"}, "f"),
+            ({"PROJECT": "/projects/alph"}, ""))
+        before = self.contents(self.store)
+        for filters, names in cases:
+            with self.subTest(filters=filters):
+                self.assert_output(self.expected(*(runs[name] for name in names)), **filters)
+        self.assertEqual(self.contents(self.store), before)
+
+    def test_empty_store_and_single_run_keep_their_exact_output(self) -> None:
+        self.assert_output(self.expected())
+        records = self.records(ALPHA, FIRST)
+        measured = {**records[1], "event": "step", "step": "leaf-quality", "subtask": "part-1",
+                    "outcome": "ok", "red_first_pass": "yes", "rework": 2}
+        records[1]["seq"] = 2
+        rows = [records[0], measured, records[1]]
+        path = self.write_lines(self.store, FIRST, *rows)
+        quality_free = [{"file": str(path), "line": line, "record": rows[line - 1]}
+                        for line in (1, 3)]
+        none, nothing = {"n": 0, "rate": None}, {"n": 0, "sum": None}
+        self.assert_output(self.expected((path, rows), usable_records=quality_free, leaf_quality={
+            "red_first_pass": {"n": 1, "rate": 1}, "green_first_pass": none,
+            "rework": {"n": 1, "sum": 2}, "reviewer_spawns": nothing, "closure_words": nothing}))
+
+    def test_malformed_line_and_missing_start_keep_their_exact_output(self) -> None:
+        start, end = self.records(ALPHA, FIRST)
+        path = self.write_lines(self.store, FIRST, start, b"not-json", end)
+        headless = self.write_lines(self.store, SECOND, self.records(ALPHA, SECOND)[1])
+        rows = [{"file": str(path), "line": 1, "record": start},
+                {"file": str(path), "line": 3, "record": end}]
+        self.assert_output(self.expected(
+            (path, [start, {}, end]), usable_records=rows, invalid_lines=1, affected_runs=1,
+            incomplete_runs=[{"file": str(path), "invalid_lines": 1,
+                              "reason": "incomplete telemetry: invalid lines excluded"}],
+            violations=[{"field": "record", "code": "invalid-json", "count": 1}],
+            examples=[{"file": str(path), "line": 2}], selection_unverified_files=1),
+            PROJECT=ALPHA)
+        self.assertTrue(headless.exists())
+
+    def test_missing_jq_keeps_its_exact_output(self) -> None:
+        self.fill()
+        self.assert_output(b'{"status":"unavailable","limitations":'
+                           b'["jq unavailable; corpus and metrics not measurable"]}\n',
+                           PATH=self.without_jq())
+
+    def test_invalid_filters_keep_their_refusal(self) -> None:
+        for filters, text in (({"LIMIT": "0"}, "Invalid --limit: use a positive integer\n"),
+                              ({"SINCE": "2026-02-30"},
+                               "Invalid --since: use a valid YYYY-MM-DD\n")):
+            with self.subTest(filters=filters):
+                self.assertEqual(self.load(self.store, **filters), Outcome(1, b"", text))
+        self.assertEqual(self.steps(), [])
+
+
+class SelectedLoaderTests(RetroCase):
+    """The same loader, restricted to the pairs that the guarded command returned."""
+
+    def select(self, *pairs: tuple[str, str], store: Path | None = None) -> str:
+        """Save an answer of the check for these runs."""
+        path = self.base / "selection.json"
+        self.write_private(path, encoded({
+            "schema_version": 1, "kind": "delivery_selection", "status": "authorized",
+            "binding_sha256": "a" * 64,
+            "store": {"scope": "isolated", "path": str(store or self.corpus)},
+            "runs": [{"project": project, "run_id": run_id} for project, run_id in pairs]}))
+        return str(path)
+
+    def selected(self, *pairs: tuple[str, str], store: Path | None = None) -> Json:
+        outcome = self.load(store or self.corpus, SELECTION=self.select(*pairs))
+        self.assertEqual((outcome.code, outcome.errors), (0, ""))
+        self.assertIn("delivery_runs", outcome.answer())
+        return outcome.answer()
+
+    def test_selection_returns_only_the_exact_pairs(self) -> None:
+        # Both projects and both run IDs are authorized, but not in every combination.
+        crossed = self.write_lines(self.corpus, "crossed", *self.records(BETA, FIRST))
+        wanted = self.write_lines(self.corpus, "wanted", *self.records(BETA, SECOND))
+        self.write_lines(self.corpus, "nested", *self.records(f"{ALPHA}/part", FIRST))
+        self.write_lines(self.corpus, "headless", self.records(ALPHA, FIRST)[1])
+        value = self.selected((ALPHA, FIRST), (BETA, SECOND))
+        first = str(self.corpus / "runs" / f"{FIRST}.jsonl")
+        self.assertEqual(value["files"], [str(wanted), first])
+        self.assertEqual(value["delivery_runs"], [
+            {"file": str(wanted), "project": BETA, "run_id": SECOND},
+            {"file": first, "project": ALPHA, "run_id": FIRST}])
+        self.assertEqual({row["file"] for row in value["usable_records"]}, set(value["files"]))
+        self.assertNotIn(str(crossed), json.dumps(value["usable_records"]))
+        self.assertEqual((value["status"], value["total_runs"]), ("ok", 2))
+
+    def test_delivery_mode_adds_one_field_and_keeps_the_evidence_label(self) -> None:
+        run_ids = [f"0000001{index}" for index in range(5)]
+        for run_id in run_ids:
+            self.write_run(self.corpus, ALPHA, run_id)
+        ordinary = self.load(self.corpus).answer()
+        for count in (4, 5):
+            with self.subTest(count=count):
+                value = self.selected(*((ALPHA, run_id) for run_id in run_ids[:count]))
+                self.assertIs(value["weak_evidence"], count < 5)
+                self.assertEqual(value.keys(), ordinary.keys() | {"delivery_runs"})
+
+    def test_empty_list_of_runs_selects_nothing(self) -> None:
+        value = self.selected()
+        self.assertEqual((value["files"], value["delivery_runs"], value["usable_records"]),
+                         ([], [], []))
+
+    def test_store_is_the_one_that_the_check_returned(self) -> None:
+        value = self.selected((ALPHA, FIRST), store=self.shared)
+        self.assertEqual(value["files"], [str(self.corpus / "runs" / f"{FIRST}.jsonl")])
+
+    def test_unverified_selection_stops_before_the_store_is_checked(self) -> None:
+        path = self.base / "answer.json"
+        answer = json.loads(Path(self.select((ALPHA, FIRST))).read_bytes())
+        cases = {"absent": None, "empty": b"", "malformed": b"{", "no fields": b"{}",
+                 "refusal": encoded({"schema_version": 1, "kind": "delivery_refusal",
+                                     "status": "invalid", "reason": "store_rejected"}),
+                 "no store": encoded(changed(answer, {"store": REMOVED})),
+                 "no runs": encoded(changed(answer, {"runs": REMOVED}))}
+        for name, data in cases.items():
+            with self.subTest(name):
+                path.unlink(missing_ok=True)
+                if data is not None:
+                    self.write_private(path, data)
+                outcome = self.load(self.corpus, SELECTION=str(path))
+                self.assertNotEqual(outcome.code, 0)
+                self.assertEqual((outcome.output, self.steps()), (b"", []))
+
+    def test_filters_are_never_combined_with_a_selection(self) -> None:
+        for name, value in (("SINCE", "2026-01-01"), ("PIPELINE", "spec-run"), ("LIMIT", "3")):
+            with self.subTest(name):
+                outcome = self.load(self.corpus, SELECTION=self.select((ALPHA, FIRST)),
+                                    **{name: value})
+                self.assertNotEqual(outcome.code, 0)
+                self.assertEqual((outcome.output, self.steps()), (b"", []))
+
+
+class DeliveryRouteTests(RetroCase):
+    """Run the documented route: the check, then the loader, then the publication."""
+    STAGES = ["check", "loader", "lint", "publish"]
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reports = self.base / "saved $reports"
+        self.reports.mkdir(mode=0o700)
+
+    def route(self, request: Request | None = None, *, fail: str = "", path: str | None = None,
+              **values: Any) -> Outcome:
+        """Set the documented variables without exporting them, as a reader would."""
+        block = workflow_block(ROUTE_TITLE)
+        if block is None:
+            self.fail("workflows/retro.md does not document the delivery route")
+        request = request or self.request
+        self.trace.unlink(missing_ok=True)
+        variables = {"DELIVERY": request.binding, "PROJECT": ALPHA,
+                     "AUTHORITY": request.authority, "AUTHORITY_KEY": KEY_ARGUMENT,
+                     "STORE": self.corpus, "REPORTS": self.reports, "HELPER": self.helper,
+                     "LOADER": self.loader, "SINCE": "", "PIPELINE": "", "LIMIT": "", **values}
+        lines = [f"{name}={shlex.quote(str(value))}" for name, value in variables.items()]
+        outcome = self.execute("\n".join([*lines, block]), FAIL=fail,
+                               **({"PATH": path} if path else {}))
+        self.assertEqual(list(self.extracts.iterdir()), [], "a temporary extract was left")
+        return outcome
+
+    def routed_document(self, request: Request | None = None, **values: Any) -> Json:
+        outcome = self.route(request, **values)
+        self.assertEqual((outcome.code, outcome.errors), (0, ""))
+        answer = json.loads(outcome.output.splitlines()[-1])
+        self.assertEqual(answer["status"], "published")
+        return json.loads((self.reports / answer["report_file"]).read_bytes())
+
+    def trap_store(self) -> None:
+        """Replace the runs by a pipe without a writer, so any reader waits and fails."""
+        for path in (self.corpus / "runs").iterdir():
+            path.unlink()
+        os.mkfifo(self.corpus / "runs" / f"{FIRST}.jsonl", 0o600)
+
+    def test_filters_are_rejected_before_anything_is_opened(self) -> None:
+        self.trap_store()
+        absent = self.base / "absent"
+        for name, value in (("SINCE", "2026-01-01"), ("PIPELINE", "spec-run"), ("LIMIT", "3"),
+                            ("LIMIT", "0")):
+            for paths in ({}, {"DELIVERY": absent, "AUTHORITY": absent, "STORE": absent}):
+                with self.subTest(name=name, value=value, absent=bool(paths)):
+                    outcome = self.route(**{name: value}, **paths)
+                    self.assertEqual(outcome.code, 2)
+                    self.assertLessEqual(set(self.traced()), {"check"})
+                    self.assertEqual(self.report_files(), set())
+
+    def test_store_is_untouched_until_the_authority_is_verified(self) -> None:
+        self.trap_store()
+        self.rewrite(self.request.authority, signature="0" * 512)
+        outcome = self.route()
+        self.assertEqual(outcome.code, 2)
+        self.assertEqual(self.steps(), ["check"])
+        self.assertIn("open authority.json", self.traced())
+        self.assertTrue({"open corpus", "open runs"}.isdisjoint(self.traced()))
+        self.assertEqual(self.report_files(), set())
+
+    def test_route_stops_at_each_failing_command(self) -> None:
+        for stage, code in (("check", 2), ("check", 3), ("publish", 2), ("publish", 3)):
+            with self.subTest(stage=stage, code=code):
+                self.assertEqual(self.route(fail=f"{code}:{stage}").code, code)
+                self.assertEqual(self.steps(), self.STAGES[:self.STAGES.index(stage) + 1])
+        self.loader.write_text(f"echo loader >> {shlex.quote(str(self.trace))}\n"
+                               "echo '{\"status\":\"ok\"}'\nexit 7\n")
+        with self.subTest(stage="loader"):
+            self.assertNotEqual(self.route().code, 0)
+            self.assertEqual(self.steps(), ["check", "loader"])
+        self.assertEqual(self.report_files(), set())
+
+    def test_published_report_equals_the_direct_build(self) -> None:
+        expected_report = self.direct_report(self.request.value)
+        self.assert_complete(expected_report)
+        document = self.routed_document()
+        self.assertEqual(self.steps(), self.STAGES)
+        self.assertEqual(document["report"], expected_report)
+        self.assertEqual(document["runs"], {"selected_count": 2, "missing_run_ids": []})
+
+    def test_equal_task_numbers_of_other_runs_never_reach_the_report(self) -> None:
+        # All runs name the same task. One authorized run belongs to another project.
+        self.write_run(self.corpus, BETA, FOREIGN)
+        self.write_lines(self.corpus, "other-first", *self.records(BETA, FIRST))
+        self.write_lines(self.corpus, "other-second", *self.records(ALPHA, SECOND))
+        self.write_run(self.corpus, BETA, SECOND)
+        request = self.prepare(self.request.value, binding={"runs": [
+            {"project": ALPHA, "run_id": FIRST}, {"project": BETA, "run_id": SECOND}]})
+        document = self.routed_document(request)
+        dataset = json.loads((self.base / "dataset.json").read_bytes())
+        self.assertEqual({(run["project"], run["run_id"]) for run in dataset["delivery_runs"]},
+                         {(ALPHA, FIRST), (BETA, SECOND)})
+        self.assertEqual({row["file"] for row in dataset["usable_records"]},
+                         {str(self.corpus / "runs" / f"{name}.jsonl") for name in (FIRST, SECOND)})
+        self.assertEqual(document["runs"], {"selected_count": 2, "missing_run_ids": []})
+
+    def test_incomplete_corpus_is_published_as_a_gap(self) -> None:
+        def malformed() -> None:
+            start, end = self.records(ALPHA, SECOND)
+            self.write_lines(self.corpus, SECOND, start, b"not-json", end)
+
+        def remove(*run_ids: str) -> None:
+            for run_id in run_ids:
+                (self.corpus / "runs" / f"{run_id}.jsonl").unlink()
+
+        cases = {"malformed line": (malformed, []), "one run": (lambda: remove(SECOND), [SECOND]),
+                 "empty store": (lambda: remove(FIRST), [FIRST, SECOND])}
+        for name, (change, missing) in cases.items():
+            with self.subTest(name):
+                self.reports = self.base / name
+                self.reports.mkdir(mode=0o700)
+                change()
+                document = self.routed_document()
+                self.assertEqual(document["runs"]["missing_run_ids"], missing)
+                self.assert_gap(document["report"], "lint_unknown")
+                self.assertIsNone(document["report"]["prices"][0]["price"])
+
+    def test_missing_jq_publishes_nothing(self) -> None:
+        self.assertNotEqual(self.route(path=self.without_jq()).code, 0)
+        self.assertEqual(self.steps()[:1], ["check"])
+        self.assertEqual(self.report_files(), set())
+
+    def test_lost_answer_is_settled_by_the_same_route(self) -> None:
+        self.assertEqual(self.route(fail="lost:publish").code, 3)
+        saved = self.contents(self.reports)
+        self.assertEqual(len(saved), 2)
+        outcome = self.route()
+        self.assertEqual(outcome.code, 0)
+        self.assertEqual(json.loads(outcome.output.splitlines()[-1])["status"], "existing")
+        self.assertEqual(self.contents(self.reports), saved)
+
+    def test_both_modes_keep_every_input_and_stored_report(self) -> None:
+        inputs = (self.corpus, self.shared, self.private)
+        before, ordinary = self.contents(*inputs), self.load(self.corpus)
+        self.assertEqual(ordinary.code, 0)
+        self.routed_document()
+        saved = self.contents(self.reports)
+        self.assertEqual(self.load(self.corpus), ordinary)
+        self.assertEqual(self.contents(*inputs), before)
+        self.assertEqual(self.contents(self.reports), saved)
+
+
+class DeliveryGuidanceTests(CommandCase):
+    """Require each obligation in its document without fixing its wording."""
+
+    def guidance(self) -> str:
+        """Return the chapter on delivery reports of the operating guide."""
+        chapters = re.split(r"(?m)^(?=## )", GUIDE.read_text(encoding="utf-8"))
+        found = [text for text in chapters
+                 if re.match(r"## .*delivery report", text, re.IGNORECASE)]
+        self.assertEqual(len(found), 1, "the guide needs one chapter on delivery reports")
+        return found[0]
+
+    def section(self, topic: str) -> str:
+        """Return the sections of the chapter whose heading names a topic, as one line."""
+        parts = re.split(r"(?m)^(?=### )", self.guidance())
+        found = [text for text in parts if re.match(rf"### .*{topic}", text, re.IGNORECASE)]
+        self.assertTrue(found, f"no section on {topic}")
+        return re.sub(r"\s+", " ", " ".join(found))
+
+    def assert_stated(self, text: str, *patterns: str) -> None:
+        for pattern in patterns:
+            self.assertRegex(text, re.compile(pattern, re.IGNORECASE))
+
+    def test_workflow_offers_the_delivery_and_guards_it_first(self) -> None:
+        text = RETRO.read_text(encoding="utf-8")
+        invocation = re.findall(r"(?m)^Invocation: `(.+)`$", text)
+        self.assertEqual(len(invocation), 1)
+        self.assertIn("--delivery", invocation[0])
+        guard = re.split(r"(?m)^## ", text.split("\n## Guard\n")[1])[0]
+        self.assertIn("--delivery", guard)
+        self.assertLess(guard.index("--delivery"), guard.index("ORCHESTRAIL_LOG_ROOT"))
+        self.assertIn("docs/USAGE-TELEMETRY.md", text[text.index(ROUTE_TITLE):])
+
+    def test_signals_are_optional_disabled_lossy_and_no_evidence(self) -> None:
+        self.assert_stated(self.section("signal"), "optional", r"(disabled|off) by default",
+                           r"loss|lose|lost|drop", r"(never|not|no) [^.]*acceptance")
+
+    def test_operating_obligations_are_stated(self) -> None:
+        obligations = {
+            "protection of private inputs": ("prepar", ("0600", "0700", "ORCHESTRAIL_LOG_ROOT")),
+            "workers of every result": ("prepar", ("attest", "worker")),
+            "revocation without expiry": ("authority", (r"expir", r"(remov|replac)[^.]*key")),
+            "outcome of each exit code": ("publi", (r"\b2\b", r"\b3\b", r"\b130\b")),
+            "decisions stay and get a higher sequence": ("correct", ("predecessor|previous",
+                                                                     "sequence", "cutoff")),
+            "earlier reports stay": ("correct", (r"(never|not)[^.]*(delet|mov|edit)",)),
+            "coverage and weak evidence": ("read", ("provisional", "gap", "weak evidence",
+                                                    r"\b(five|5)\b", "savings_claims_allowed")),
+            "known limits": ("limit", ("compare",)),
+            "retention and rollback": ("rollback", ("retain|retention|keep", "temporary",
+                                                    "ordinary"))}
+        for name, (topic, patterns) in obligations.items():
+            with self.subTest(name):
+                self.assert_stated(self.section(topic), *patterns)
+
+    def test_documented_examples_have_the_accepted_fields(self) -> None:
+        """An example that the command would refuse is worse than none."""
+        examples = [json.loads(block) for block in
+                    re.findall(r"```json\n(.*?)\n```", self.guidance(), re.S)]
+        found = {item["kind"]: item for item in examples if item.get("kind") in EXAMPLE_KINDS}
+        self.assertEqual(found.keys(), set(EXAMPLE_KINDS))
+        for kind, path in (("delivery_binding", self.request.binding),
+                           ("delivery_authority", self.request.authority)):
+            self.assertEqual(found[kind].keys(), json.loads(path.read_bytes()).keys())
+        self.assertLessEqual(found["delivery_evidence"].keys(),
+                             {"schema_version", "kind", *EXPENSE_FIELDS, *QUALITY_FIELDS})
 
 
 class SuiteRegistrationTests(unittest.TestCase):
