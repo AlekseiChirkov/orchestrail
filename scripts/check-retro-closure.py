@@ -10,6 +10,7 @@ from dataclasses import asdict, replace
 from fnmatch import fnmatchcase
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ import shutil
 import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 import unittest
 from unittest import mock
 
@@ -29,10 +30,12 @@ if str(SCRIPTS) not in sys.path:
 from delivery_cleanup import MANIFEST, MANIFEST_LIMIT, described
 from delivery_closure import accepted_finish, marker_is_complete
 from delivery_controller import Checkpoints
-from delivery_git import Pull
+from delivery_git import Pull, commit_tree
+from delivery_knowledge import parse_deltas, parse_replacements, preview, render
 from delivery_state import Blocked, Lease, load_filed_record, record_digest
+from delivery_workspace import save_workspace
 from finalization_archive import identity, journal_path
-from finalization_record import build_record, record_path
+from finalization_record import build_record, record_path, write_record
 from finalization_support import Refusal, digest, edit_current_state, encoded, normalized_state
 
 MODULE = SCRIPTS / "retro_closure.py"
@@ -263,7 +266,8 @@ class Project:
         final = pull(3)
         publication = {"branch": final["branch"], "base": "main", "repository": "sample/project",
                        "parent": PINNED_TIP, "tree": "b" * 40}
-        intent = {"tip": PINNED_TIP, "delta": [{"path": SPEC, "before": ["100644", "a" * 40], "after": None}],
+        intent = {"tip": PINNED_TIP, "delta": [{"path": SPEC, "before": ["100644", "a" * 40], "after": None},
+                                                {"path": ARCHIVED_SPEC, "before": None, "after": ["100644", "a" * 40]}],
                   "publication": publication, "head": final["head"],
                   "merge": {"number": 3, "head": final["head"], "tip": PINNED_TIP, "tree": "b" * 40}}
         return intent, {"outcome": outcome, **final, "live_tip": "e" * 40}
@@ -1602,6 +1606,29 @@ class RepeatedValueTests(ClosureCase):
                 "merge": {"number": 4, "head": "8" * 40, "tip": "e" * 40, "tree": "6" * 40}}
         return receipts, {"closure_attempts": [first, last], "superseded_plans": [plan], **changes}
 
+    def outside(self) -> list[Json]:
+        """Return receipts of pull requests that somebody merged before the delivery planned it."""
+        receipts, tip = self.project.receipts(), STARTING_TIP
+        for row in receipts[2:4]:
+            row["intent"] = {name: row["intent"][name] for name in ("number", "head", "destination", "original_base")}
+            row["intent"].update(target_tip=tip, external=True)
+            row["evidence"].update(retarget=None, external=True)
+            tip = row["evidence"]["accepted_target"]
+        return receipts
+
+    def with_knowledge(self, receipts: list[Json], path: str, before: Any) -> list[Json]:
+        """Let the finish change a shared file, and let the closure start from the given text of it."""
+        fields = {"knowledge_files": [{"path": path, "before_sha256": "1" * 64}],
+                  "knowledge_changes": [{"path": path, "before_sha256": "1" * 64, "after_sha256": "2" * 64}],
+                  "knowledge_indexes": {str(self.project.root): {"head": PINNED_TIP, "entries_sha256": "5" * 64}},
+                  "repositories": [{"path": str(self.project.root), "integration": {"tip": PINNED_TIP}}]}
+        self.project.write_journal(**fields)
+        receipts[4]["evidence"].update(fields, revision=digest(self.project.journal.read_bytes()),
+                                       knowledge_baseline={path: ["100644", "c" * 40]})
+        row = {"path": path, "before": before, "after": [before[0] if before else "100644", "e" * 40]}
+        delta = [*receipts[5]["intent"]["delta"], row]
+        return changed(receipts, (5, "intent", "delta"), sorted(delta, key=lambda one: one["path"]))
+
     def test_draft_without_a_write_keeps_its_original_digest(self) -> None:
         receipts = self.project.receipts()
         del receipts[0]["intent"]["write"]
@@ -1683,11 +1710,12 @@ class RepeatedValueTests(ClosureCase):
 
     def test_refused_request_repeats_its_pull_request(self) -> None:
         receipts = self.project.receipts()
-        common = {"action": "merge", "repository": "sample/project", "target": "main", "target_tip": "9" * 40,
-                  "tree": "9" * 40}
+        common = {"action": "merge", "repository": "sample/project", "target": "main", "tree": "b" * 40}
         requests = {"receipt_missing": {**common, "stage": "integration", "number": 2, "branch": "feat/part-2",
-                                        "head": pull(2)["head"], "original_base": "feat/part-1"},
-                    "closure_unconfirmed": {**common, "stage": "closure", "number": 3, "branch": "feat/part-3",
+                                        "head": pull(2)["head"], "original_base": "feat/part-1",
+                                        "target_tip": pull(1)["merge_commit"]},
+                    "closure_unconfirmed": {**common, "stage": "closure", "target_tip": PINNED_TIP,
+                                             "number": 3, "branch": "feat/part-3",
                                             "head": pull(3)["head"], "original_base": "main"}}
         for reason, operation in requests.items():
             row = {"operation": operation, "outcome": "transient-no-effect", "retry_not_before": None}
@@ -1699,6 +1727,136 @@ class RepeatedValueTests(ClosureCase):
                     # An unknown stage belongs to no closure.
                     expected = "receipt_missing" if name == "stage" else reason
                     self.assertEqual(self.cause(receipts, recovered_errors=refused), expected)
+
+    def test_merge_outside_the_delivery_starts_at_the_accepted_target(self) -> None:
+        receipts = self.outside()
+        self.assertIsNone(self.cause(receipts))
+        self.assert_provisional("receipt_missing", [
+            ((2, "intent", "target_tip"), "9" * 40), ((3, "intent", "target_tip"), "9" * 40),
+            ((3, "intent", "target_tip"), STARTING_TIP), ((3, "intent", "external"), False),
+            ((3, "intent", "external"), 1), ((3, "evidence", "external"), False), ((3, "evidence", "external"), None),
+            ((2, "evidence", "external"), 1)], receipts)
+        with self.subTest("only the receipt says so"):
+            claimed = changed(self.project.receipts(), (3, "evidence", "external"), False)
+            self.assertEqual(self.cause(claimed), "receipt_missing")
+        with self.subTest("only the intent says so"):
+            # This pull request needs no retarget, so only the missing field can refuse it.
+            del receipts[2]["evidence"]["external"]
+            self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_draft_changes_only_its_own_specification(self) -> None:
+        place = (0, "evidence", "admitted_paths")
+        tracked = changed(self.project.receipts(), (0, "intent", "original_blob"), "a" * 40)
+        for paths in ([], [SPEC]):
+            self.assertIsNone(self.cause(changed(tracked, place, paths), original_blob="a" * 40))
+        for paths in (["src/other.py"], [SPEC, "src/other.py"], [SPEC, SPEC], SPEC, None):
+            with self.subTest(paths=paths):
+                self.assertEqual(self.cause(changed(tracked, place, paths), original_blob="a" * 40), "receipt_missing")
+        with self.subTest("an untracked specification is no tracked change"):
+            self.assertEqual(self.cause(changed(self.project.receipts(), place, [SPEC])), "receipt_missing")
+
+    def test_first_closure_repeats_the_replacements_of_the_finish(self) -> None:
+        texts = [{"id": "done", "after": "text"}]
+        finish = (4, "evidence", "knowledge_delta_replacements")
+        attempts = [{**self.rebuilt()[1]["closure_attempts"][1], "review": None}]
+        for recorded, repeated, accepted in ((texts, texts, True), ([], [], True), (texts, [], False),
+                                             ([], texts, False), (texts, [{**texts[0], "after": "other"}], False)):
+            with self.subTest(finish=recorded, attempt=repeated):
+                receipts = changed(self.project.receipts(), finish, recorded)
+                cause = self.cause(receipts, closure_attempts=changed(attempts, (0, "replacements"), repeated))
+                self.assertEqual(cause, None if accepted else "closure_unconfirmed")
+        with self.subTest("a rebuilt closure can have other texts"):
+            receipts, fields = self.rebuilt()
+            self.assertIsNone(self.cause(changed(receipts, finish, texts), **fields))
+
+    def test_first_closure_starts_from_the_knowledge_of_the_finish(self) -> None:
+        for path, accepted_when_rebuilt in (("AGENTS.md", False), (".ai/memory/state.md", True)):
+            for before, accepted in ((["100644", "c" * 40], True), (["100644", "d" * 40], False), (None, False),
+                                     (["100755", "c" * 40], False)):
+                with self.subTest(path=path, before=before):
+                    self.project.restore()
+                    receipts = self.with_knowledge(self.project.receipts(), path, before)
+                    self.assertEqual(self.cause(receipts), None if accepted else "closure_unconfirmed")
+            with self.subTest("a rebuilt closure starts from a later base", path=path):
+                self.project.restore()
+                receipts, fields = self.rebuilt()
+                receipts = self.with_knowledge(receipts, path, ["100644", "d" * 40])
+                self.assertEqual(self.cause(receipts, **fields),
+                                 None if accepted_when_rebuilt else "closure_unconfirmed")
+
+    def test_closure_changes_only_what_the_finish_names(self) -> None:
+        delta = (5, "intent", "delta")
+        gone, added = self.project.receipts()[5]["intent"]["delta"]
+        foreign = {"path": "src/other.py", "before": ["100644", "a" * 40], "after": ["100644", "c" * 40]}
+        for name, rows in {"foreign file": [gone, added, foreign], "half of a move": [gone],
+                           "other half of a move": [added], "a move that leaves its source": [
+                               {**gone, "after": ["100644", "a" * 40]}, added],
+                           "a move onto a file": [gone, {**added, "before": ["100644", "a" * 40]}],
+                           "a move with another text": [gone, {**added, "after": ["100644", "c" * 40]}],
+                           "a move with another mode": [gone, {**added, "after": ["100755", "a" * 40]}],
+                           "the same file twice": [gone, gone, added]}.items():
+            with self.subTest(name):
+                self.assertEqual(self.cause(changed(self.project.receipts(), delta, rows)), "closure_unconfirmed")
+
+    def test_closure_keeps_the_mode_of_a_shared_file(self) -> None:
+        receipts = self.with_knowledge(self.project.receipts(), "AGENTS.md", ["100644", "c" * 40])
+        index = next(index for index, row in enumerate(receipts[5]["intent"]["delta"]) if row["path"] == "AGENTS.md")
+        self.assert_provisional("closure_unconfirmed", [
+            ((5, "intent", "delta", index, "after"), ["100755", "e" * 40]),
+            ((5, "intent", "delta", index, "after"), None)], receipts)
+
+    def test_closure_in_a_workspace_starts_at_the_accepted_tip(self) -> None:
+        receipts = self.project.receipts()
+        self.assertIsNone(self.cause(receipts, workspace="a" * 64))
+        moved = changed(receipts, (5, "intent", "tip"), "9" * 40)
+        self.assertEqual(self.cause(moved, workspace="a" * 64), "closure_unconfirmed")
+
+    def test_published_attempt_is_neither_superseded_nor_refused(self) -> None:
+        receipts, fields = self.rebuilt()
+        attempts = {"first": fields["closure_attempts"][1:], "rebuilt": fields["closure_attempts"]}
+        for name, rows in attempts.items():
+            others = fields if name == "rebuilt" else {}
+            for place, value, accepted in (
+                    (("superseded_at",), "2026-06-01T08:40:00Z", False),
+                    (("review",), {**passed_review("b" * 40), "result": "fail"}, False),
+                    (("review",), passed_review("9" * 40), False), (("review",), passed_review("b" * 40), True)):
+                with self.subTest(name, place=place, value=value):
+                    again = {**others, "closure_attempts": changed(rows, (len(rows) - 1, *place), value)}
+                    self.assertEqual(self.cause(receipts, **again), None if accepted else "closure_unconfirmed")
+
+    def test_finish_names_one_record_of_its_task(self) -> None:
+        path = f".ai/finalization-records/{self.project.task.name}.json"
+        whole = {"finalization_record": {"path": path, "sha256": "7" * 64}, "untracked_files": [path]}
+
+        def cause(fields: Json) -> str | None:
+            receipts = self.project.receipts()
+            for name in whole:
+                receipts[4]["evidence"].pop(name, None)
+            receipts[4]["evidence"].update(fields)
+            return self.cause(receipts)
+        self.assertIsNone(cause(whole))
+        self.assertIsNone(cause({}), "a repeated answer names no file")
+        other = ".ai/finalization-records/other.json"
+        for name, fields in {"another task": changed(whole, ("finalization_record", "path"), other),
+                             "another file": {**whole, "untracked_files": [other]},
+                             "a second file": {**whole, "untracked_files": [path, other]},
+                             "no file": {**whole, "untracked_files": []},
+                             "only the record": {"finalization_record": whole["finalization_record"]},
+                             "only the file": {"untracked_files": [path]}}.items():
+            with self.subTest(name):
+                self.assertEqual(cause(fields), "receipt_missing")
+
+    def test_finish_repeats_the_name_of_its_journal(self) -> None:
+        receipts = changed(self.project.receipts(), (4, "evidence", "id"), "9" * 64)
+        self.assertEqual(self.cause(receipts), "receipt_missing")
+
+    def test_receipts_have_the_order_of_the_stages(self) -> None:
+        for index, stage in ((0, "closure"), (1, "draft"), (3, "draft"), (5, "draft")):
+            with self.subTest(index=index, stage=stage):
+                receipts = changed(self.project.receipts(), (index, "stage"), stage)
+                # The report of the unchanged receipts, so that it does not reveal the change first.
+                report = self.written_report(self.project.receipts())
+                self.assertEqual(self.cause(receipts, report), "receipt_missing")
 
     def test_readiness_names_the_stack(self) -> None:
         ready = (1, "evidence", "readiness")
@@ -1802,44 +1960,163 @@ class ClosureIdentityTests(ClosureCase):
         self.assertEqual(self.proof(self.project.candidate())["finish"]["closure_id"], expected)
 
 
-# Two deliveries that the real controller drives through a disposable repository
+# Deliveries that the real controller drives through a disposable repository
 
-GIT = "only Git shows whether the commit, the tree, the content or the position is right"
-ONCE = "no other place of the record has the value"
-REPORT = "only the report copies the value, and it is compared with the record"
-JOURNAL = "a copy from the journal, whose exact bytes the receipt names and the proof reads"
-# Every value that can change in a complete record without a contradiction, for each delivery and with the reason.
-# A receipt starts with its stage and `#` stands for a position in a list. All other values must be compared.
+ONCE = "once"  # no other place of the evidence has the value
+GIT = "git"  # only the objects of the repository show whether the value is right
+JOURNAL = "journal"  # a copy from the journal, whose exact bytes the receipt names and the proof reads
+REPORT = "report"  # only the report copies the value, and that copy is compared
+HISTORY = "history"  # an earlier step repeats the value, but the present result does not depend on it
+
+
+class Uncompared(NamedTuple):
+    """Why a value can change in a complete record without a contradiction."""
+
+    kind: str
+    writer: str
+    why: str
+    # Places that hold the same value in one of the deliveries, although no writer guarantees it.
+    equal: tuple[str, ...] = ()
+    # The deliveries in which nothing compares the value. Empty means all of them.
+    only: tuple[str, ...] = ()
+
+
+# Every value that can change in a complete record without a contradiction. All other values must be compared.
+# A receipt starts with its stage, the last closure attempt is `current_attempt`, and `#` is a position in a list.
+# The kinds `ONCE` and `GIT` are claims about the writers. A test searches each record for an equal value at another
+# place, so such a claim fails by itself unless `equal` names the place and `why` says that nobody guarantees it.
 #
 # A field that a writer adds makes a test below fail until somebody classifies it:
-# 1. If another place of the record repeats the value, yield both from `_receipt_values` or `_closure_values`
-#    of the verifier, and add a case to `RepeatedValueTests`. The table stays as it is.
-# 2. If not, name the place here with its reason, and in the limits of the verifier if a reader could trust it.
-# 3. If neither delivery writes the field, extend `drive_delivery` so that one does. If that is too slow, name it
-#    in `WRITTEN_ELSEWHERE` and cover it with a synthetic record.
-UNCOMPARED_IN_BOTH = {
-    "checkout": ONCE, "testing_policy": ONCE, "provider_retry_deadlines": ONCE, "decisions.#.*": REPORT,
-    "draft.intent.write.before": ONCE, "draft.evidence.admitted_paths.#": GIT,
-    "development.evidence.stack.#.changes.#.*": GIT,
-    "development.evidence.stack.#.pull.merge_commit": ONCE, "development.evidence.stack.#.pull.merged_at": ONCE,
-    "integration.intent.target_tip": GIT, "integration.intent.expected_tree": GIT,
-    "integration.evidence.observed_target": GIT,
-    "finalization.evidence.command_attempts.#.*": JOURNAL, "finalization.evidence.knowledge_baseline": GIT,
-    "closure.intent.merge.tip": GIT, "closure.evidence.live_tip": GIT,
-    "closure_attempts.#.replacements": ONCE, "closure_attempts.#.review": ONCE,
-    "closure_attempts.#.superseded_at": ONCE}
+# 1. If the present result depends on it and a writer repeats it, yield both places from the verifier and add a case
+#    to `RepeatedValueTests`. The table stays as it is.
+# 2. If not, read the function that writes the value and name both here. Name it in the limits of the verifier too
+#    if a reader could trust it.
+# 3. If no delivery writes the field, extend a drive so that one does. If that is too slow, name it in
+#    `WRITTEN_ELSEWHERE` and cover it with a synthetic record.
+CONTROLLER, LEASE, HELPER = "delivery_controller.Checkpoints", "delivery_state.Lease", "phase-finalize"
+CHANGES = "development.evidence.stack.#.changes.#.#.#"
+PLANNED = ("superseded_plans.#.delta.#.before.#", "superseded_plans.#.delta.#.after.#")
+# The target has one tip in all these places as long as nobody else moves it.
+MERGED = ("integration.evidence.accepted_target", "integration.evidence.merge_commit")
+INTEGRATED = (*MERGED, "finalization.intent.target_tip")
+RESERVED = ("closure.intent.publication.parent", "current_attempt.parent")
+INDEXED = ("finalization.evidence.knowledge_indexes.*.head", "finalization.evidence.repositories.#.integration.tip")
 UNCOMPARED = {
-    "retargeted": {
-        **UNCOMPARED_IN_BOTH, "integration.evidence.merged_at": ONCE, "closure.evidence.merged_at": ONCE,
-        "closure.evidence.merge_commit": GIT, "closure.intent.tip": GIT, "closure.intent.delta.#.*": GIT,
-        "recovered_errors.#.operation.action": ONCE, "recovered_errors.#.operation.target_tip": GIT,
-        "recovered_errors.#.operation.tree": GIT, "recovered_errors.#.outcome": REPORT,
-        "recovered_errors.#.retry_not_before": REPORT},
-    # Here the confirmed merge repeats the receipt, but the closure lands on another tip than its parent.
-    "advanced": {
-        **UNCOMPARED_IN_BOTH, "closure.intent.merge.tree": GIT, "superseded_plans.#.target_tip": GIT,
-        "superseded_plans.#.expected_tree": GIT, "superseded_plans.#.merge.tip": GIT}}
-# Fields of the record that the writers name but that neither delivery has, and why that is enough.
+    "checkout": Uncompared(ONCE, f"{LEASE}.__enter__", "the disk alone shows the Git directory of the checkout"),
+    "workspace": Uncompared(ONCE, f"{LEASE}.__enter__", "a digest that depends on how the disk spells the directory",
+                            only=("outside",)),
+    "testing_policy": Uncompared(ONCE, f"{LEASE}.begin", "resolved from files of the project that no receipt holds"),
+    "provider_retry_deadlines": Uncompared(ONCE, f"{LEASE}.provider_pending",
+                                           "a wait for the next request, and a merge clears it"),
+    "decisions.#.*": Uncompared(REPORT, f"{CONTROLLER}.record_decision", "", only=("retargeted", "advanced")),
+    "draft.intent.write.before": Uncompared(
+        ONCE, f"{CONTROLLER}.begin_draft_write",
+        "it is the original digest only for the first write; a later one replaces the digest that it starts from",
+        ("original_digest", "draft.*.original_digest")),
+    "development.evidence.stack.#.changes.#.*": Uncompared(
+        GIT, f"{CONTROLLER}.ready_stack", "a comparison of two commits; later changes of a file are other changes",
+        ("identity.spec", "draft.*.spec", "draft.evidence.admitted_paths.#", "development.intent.spec",
+         "closure.intent.delta.#.*", "superseded_plans.#.delta.#.*")),
+    "development.evidence.stack.#.pull.merge_commit": Uncompared(
+        ONCE, f"{CONTROLLER}.ready_stack", "the answer of the provider before the merge"),
+    "development.evidence.stack.#.pull.merged_at": Uncompared(
+        ONCE, f"{CONTROLLER}.ready_stack", "the answer of the provider before the merge"),
+    "integration.intent.target_tip": Uncompared(
+        GIT, f"{CONTROLLER}.begin_merge", "the live base, which others can move between two merges",
+        (*MERGED, "integration.evidence.observed_target", "recovered_errors.#.operation.target_tip", "starting_tip",
+         "development.evidence.stack.#.point",
+         "development.evidence.readiness.repositories.#.candidates.#.base_commit"),
+        ("retargeted", "advanced", "rebuilt")),
+    "integration.intent.expected_tree": Uncompared(
+        GIT, f"{CONTROLLER}.begin_merge", "the tree of a merge on that base; only a refused request copies it",
+        ("recovered_errors.#.operation.tree",), ("retargeted", "advanced", "rebuilt")),
+    "integration.evidence.observed_target": Uncompared(
+        GIT, f"{CONTROLLER}.accept_merge", "the live base after the merge, which others can move first",
+        (*INTEGRATED, *RESERVED, *INDEXED, "integration.intent.target_tip", "integration.intent.merged.merge_commit",
+         "closure.intent.tip", "closure.intent.merge.tip", "earlier_attempts.parent", "superseded_plans.#.tip",
+         "superseded_plans.#.merge.tip", "superseded_plans.#.publication.parent",
+         "recovered_errors.#.operation.target_tip")),
+    "integration.evidence.merged_at": Uncompared(
+        ONCE, f"{CONTROLLER}.accept_merge", "only a merge that was confirmed for an older plan repeats its receipt",
+        only=("retargeted", "outside", "rebuilt")),
+    "finalization.evidence.finalization_record.sha256": Uncompared(
+        GIT, f"{HELPER}.main", "the closure names the same file by its Git object, which is another digest",
+        only=("outside", "rebuilt")),
+    **{f"finalization.evidence.{name}": Uncompared(JOURNAL, f"{HELPER}.response", "", only=only) for name, only in {
+        **dict.fromkeys(("actions", "command_attempts.#.*", "failures", "recovery_actions*", "repositories*",
+                         "retroactive_bindings", "snapshot_path"), ()),
+        **dict.fromkeys(("knowledge_files.#.before_sha256", "knowledge_indexes.*"), ("outside", "rebuilt"))}.items()},
+    # The later closure renders the shared files again, so these places of the finish describe the first one.
+    "finalization.evidence.knowledge_baseline..ai/memory/state.md.#": Uncompared(
+        HISTORY, "delivery_closure.accepted_finish", "the superseded plan starts from this file", only=("rebuilt",)),
+    "finalization.evidence.knowledge_delta_replacements.#.*": Uncompared(
+        HISTORY, f"{HELPER}.response", "the first attempt repeats it", only=("rebuilt",)),
+    "closure.intent.tip": Uncompared(
+        GIT, f"{CONTROLLER}.begin_closure", "without a workspace the base can move before the branch is reserved",
+        (*INTEGRATED, *RESERVED, "integration.evidence.observed_target", "closure.intent.merge.tip"), ("retargeted",)),
+    "closure.intent.delta.#.after.#": Uncompared(
+        GIT, "delivery_closure.closure_delta", "the object of a file that the finish names by another digest",
+        (CHANGES, *PLANNED, "closure.intent.delta.#.before.#"), ("outside", "rebuilt")),
+    "closure.intent.delta.#.before.#": Uncompared(
+        GIT, "delivery_closure.FirstClosure.on", "the file on the later base; no other place describes that base",
+        (CHANGES, *PLANNED, "closure.intent.delta.#.after.#", "finalization.evidence.knowledge_baseline.AGENTS.md.#"),
+        ("rebuilt",)),
+    "closure.intent.merge.tip": Uncompared(
+        GIT, f"{CONTROLLER}.closure_merge", "the live base, which can move after the closure was committed",
+        (*INTEGRATED, *RESERVED, *INDEXED, "integration.evidence.observed_target", "closure.intent.tip")),
+    "closure.intent.merge.tree": Uncompared(
+        GIT, f"{CONTROLLER}.closure_merge", "the tree of a merge on a base that moved", only=("advanced",)),
+    "closure.evidence.live_tip": Uncompared(
+        GIT, f"{CONTROLLER}.accept_closure", "the live base after the merge, which others can move first",
+        ("closure.evidence.merge_commit", "closure.intent.merged.merge_commit")),
+    "closure.evidence.merge_commit": Uncompared(
+        GIT, f"{CONTROLLER}.accept_closure", "the live base can already be a later commit",
+        ("closure.evidence.live_tip",), ("retargeted", "outside", "rebuilt")),
+    "closure.evidence.merged_at": Uncompared(
+        ONCE, f"{CONTROLLER}.accept_closure", "only a merge that was confirmed for an older plan repeats its receipt",
+        only=("retargeted", "outside")),
+    "current_attempt.replacements.#.*": Uncompared(
+        ONCE, f"{CONTROLLER}.rebuild_closure",
+        "the caller of a rebuild gives the texts; they equal earlier ones only as far as the caller repeats them",
+        ("finalization.evidence.knowledge_*", "earlier_attempts.replacements.#.*", "closure.intent.delta.#.path",
+         "superseded_plans.#.delta.#.path"), ("rebuilt",)),
+    "current_attempt.review.observed_at": Uncompared(
+        ONCE, f"{CONTROLLER}.accept_closure_review", "only its order before the merge is known", only=("rebuilt",)),
+    "current_attempt.review.provenance": Uncompared(
+        ONCE, f"{CONTROLLER}.accept_closure_review", "the authors of the changes are in a committed file",
+        only=("rebuilt",)),
+    # What follows decided an earlier step. The present result does not depend on it.
+    "earlier_attempts.replacements.#.*": Uncompared(
+        HISTORY, f"{CONTROLLER}.attempt", "for the first attempt the finish repeats it", only=("rebuilt",)),
+    "earlier_attempts.review": Uncompared(ONCE, f"{CONTROLLER}.attempt", "a first closure has none",
+                                          only=("rebuilt",)),
+    "earlier_attempts.superseded_at": Uncompared(ONCE, f"{CONTROLLER}.accept_superseded_closure",
+                                                 "the time of the call", only=("rebuilt",)),
+    "superseded_plans.#.delta.#.*": Uncompared(
+        HISTORY, f"{CONTROLLER}.plan_rebuild", "the finish repeats the files of the first closure", only=("rebuilt",)),
+    "superseded_plans.#.tip": Uncompared(HISTORY, f"{CONTROLLER}.plan_rebuild", "its publication repeats the parent",
+                                         only=("rebuilt",)),
+    "superseded_plans.#.merge.tip": Uncompared(
+        HISTORY, f"{CONTROLLER}.replace_plan", "for an unmoved base its publication repeats the parent",
+        only=("advanced", "rebuilt")),
+    "superseded_plans.#.target_tip": Uncompared(
+        HISTORY, f"{CONTROLLER}.replace_plan", "a refused request for the plan repeats it", only=("advanced",)),
+    "superseded_plans.#.expected_tree": Uncompared(
+        HISTORY, f"{CONTROLLER}.replace_plan", "a refused request for the plan repeats it", only=("advanced",)),
+    "recovered_errors.#.operation.action": Uncompared(
+        ONCE, f"{LEASE}.provider_pending", "a retarget and a merge can both be refused", only=("retargeted",)),
+    "recovered_errors.#.operation.target_tip": Uncompared(
+        HISTORY, f"{CONTROLLER}.publication_intent", "the plan of that time repeats it", only=("retargeted",)),
+    "recovered_errors.#.operation.tree": Uncompared(
+        HISTORY, f"{CONTROLLER}.publication_intent", "the plan of that time repeats it", only=("retargeted",)),
+    "recovered_errors.#.outcome": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
+    "recovered_errors.#.retry_not_before": Uncompared(REPORT, f"{LEASE}.provider_pending", "",
+                                                      only=("retargeted",))}
+
+
+def uncompared_in(delivery: str) -> dict[str, Uncompared]:
+    return {place: row for place, row in UNCOMPARED.items() if not row.only or delivery in row.only}
+# Fields of the record that the writers name but that no delivery has, and why that is enough.
 WRITTEN_ELSEWHERE = {"abandonment": "an abandoned delivery is never complete, and synthetic records cover it"}
 
 
@@ -1861,7 +2138,158 @@ def written_fields(source: str) -> set[str]:
     return found
 
 
-def drive_delivery(work: Any, retargeted: bool) -> Json:
+STATE_FILE, GUIDE, ENTRY = ".ai/memory/state.md", "AGENTS.md", "- sample | done"
+DELTAS = {"schema_version": 1, "entries": [{
+    "id": "done", "path": STATE_FILE, "operation": "upsert-entry", "before": None, "after": ENTRY,
+    "anchor": {"section": "## Done", "key": "sample"}, "source_step": "discovery-finalize"}]}
+
+
+def replacement(subject: str) -> Json:
+    """Return a reviewed text for the recorded change. The review covers the digest of the resulting file."""
+    change, = DELTAS["entries"]
+    return {**{name: value for name, value in change.items() if name != "source_step"},
+            "after": f"{ENTRY} and checked",
+            "review": {"observed_at": "2026-06-01T10:00:00Z", "provenance": "independent reviewer",
+                       "subject": subject, "result": "pass"}}
+
+
+def share_knowledge(handoffs: ModuleType, work: Any) -> None:
+    """Start from a base with shared files, and let the first pull request record the changes of its task."""
+    work.write(STATE_FILE, "# State\n\n## Done\n\n- earlier | done\n")
+    work.write(GUIDE, "Guidance.\n")
+    work.start = commit(work, "Share knowledge", STATE_FILE, GUIDE)
+    work.binding = handoffs.bind(work.root, work.spec, "dev", work.ORIGIN_URL, work.start, repository_id=17)
+    run = work.git
+
+    def git(*arguments: str) -> str:
+        if arguments == ("add", "--", work.spec):
+            deltas = work.task / "knowledge-deltas.json"
+            deltas.write_text(json.dumps(DELTAS))
+            arguments += (str(deltas),)
+        return run(*arguments)
+    work.git = git
+
+
+def commit(work: Any, message: str, *paths: str) -> str:
+    """Commit files on the current branch as the new tip of the base."""
+    work.git("add", "--", *paths)
+    work.git("commit", "-qm", message)
+    return work.advance()
+
+
+def finished_knowledge(work: Any, document: Json, stack: list[Json]) -> Json:
+    """Write the shared files as Finalization renders them, and return what its journal records about them."""
+    archived = Path(document["task_current"])
+    source = work.task / "knowledge-deltas.json"
+    data = source.read_bytes()
+    (archived / source.name).write_bytes(data)
+    shutil.rmtree(work.task)
+    files = {STATE_FILE: (work.root / STATE_FILE).read_bytes()}
+    deltas = parse_deltas(data)
+    shown = preview(files, deltas, parse_replacements([replacement("0" * 64)], deltas)).files[STATE_FILE]
+    replacements = [replacement(digest(shown))]
+    after = render(files, deltas, parse_replacements(replacements, deltas)).files
+    after[GUIDE] = b"Guidance after the delivery.\n"
+    files[GUIDE] = (work.root / GUIDE).read_bytes()
+    for name, content in after.items():
+        (work.root / name).write_bytes(content)
+    head = work.git("rev-parse", "HEAD")
+    entries = repr(sorted((path, *found) for path, found in commit_tree(work.root, head).items())).encode()
+    return {"manifest": {**document["manifest"], "task_files": {source.name: digest(data)}},
+            "repositories": [{"path": str(work.root), "integration": {"branch": "dev", "tip": head}, "candidates": [
+                {"pr": f"{work.ORIGIN_URL}/pull/{opened['number']}", "branch": opened["branch"],
+                 "original_tip": opened["head"],
+                 "recovery_command": ["git", "branch", opened["branch"], opened["head"]]}
+                for opened in stack]}],
+            "knowledge_files": [{"path": name, "before_sha256": digest(files[name])} for name in sorted(files)],
+            "knowledge_indexes": {str(work.root): {"head": head, "entries_sha256": digest(entries)}},
+            "knowledge_changes": [{"path": name, "before_sha256": digest(files[name]),
+                                   "after_sha256": digest(after[name])} for name in sorted(files)],
+            "knowledge_delta_replacements": replacements}
+
+
+def finish_delivery(work: Any, controller: Checkpoints, *, shared: bool) -> None:
+    """Accept a finish whose journal and answer have the fields that the real helper gives them."""
+    accept, stack = controller.accept_finalization, [asdict(entry.pull) for entry in controller.frozen_stack()]
+
+    def complete(result: Json) -> None:
+        path = Path(result["journal_path"])
+        state = (Path(result["resolution"]["task_path"]) / "state.md").read_text()
+        document = {**json.loads(path.read_bytes()), "created_at": CREATED, "command_attempts": [attempt(1)],
+                    "original_state_sha256": digest(normalized_state(state)),
+                    "outcomes": {"deployment": "unverified", "recovery": "verified"}}
+        document.update(finished_knowledge(work, document, stack) if shared else {})
+        path.write_bytes(encoded(document))
+        answer = helper.response("finish", "complete", work.root, Path(document["task_current"]),
+                                 Path(document["spec_current"]), path,
+                                 {"repositories": document["repositories"], "actions": document["actions"]}, document)
+        if shared:
+            record = build_record(work.task.name, "finish", answer["revision"], [], [])
+            written = write_record(work.root, record)
+            name = str(written.path.relative_to(work.root))
+            # `main` of the helper adds these two fields to the answer.
+            answer.update(finalization_record={"path": name, "sha256": written.sha256}, untracked_files=[name])
+        accept(answer)
+    with mock.patch.object(controller, "accept_finalization", complete):
+        work.completed_finalization(controller, move_spec=True)
+
+
+def commit_closure(work: Any, controller: Checkpoints, tip: str) -> Pull:
+    """Commit the first closure and return its pull request."""
+    changes = controller.begin_closure(tip)
+    controller.reserve_closure_branch("docs/closure", tip)
+    work.git("switch", "-qc", "docs/closure")
+    work.git("add", "--", *(change.path for change in changes))
+    work.git("commit", "-qm", "Archive the specification")
+    head = work.git("rev-parse", "HEAD")
+    controller.accept_closure_commit("docs/closure", head)
+    return Pull("example/repo", 9, "dev", "docs/closure", head, "open", False)
+
+
+def rebuild_closure(work: Any, controller: Checkpoints, first: Pull) -> tuple[Pull, str]:
+    """Move the base over a shared file of the published closure and commit the reviewed next closure."""
+    work.git("checkout", "-q", "dev")
+    work.write(STATE_FILE, (work.root / STATE_FILE).read_text().replace("- earlier", "- other | done\n- earlier"))
+    tip = commit(work, "Record another delivery", STATE_FILE)
+    # The review of the first text covers another file, so the conflict shows the file for the next review.
+    shown, = controller.rebuild_closure(tip)["previews"]
+    planned = controller.rebuild_closure(tip, [replacement(shown["sha256"])])
+    controller.accept_closure_review({"observed_at": "2026-12-04T23:00:00Z", "provenance": "closure reviewer",
+                                      "subject": planned["tree"], "result": "pass"})
+    head = work.git("commit-tree", planned["tree"], "-p", tip, "-m", "Archive the specification again")
+    work.git("branch", planned["branch"], head)
+    controller.accept_closure_commit(planned["branch"], head)
+    final = replace(first, number=10, branch=planned["branch"], head=head)
+    controller.plan_closure(final, tip)
+    controller.accept_superseded_closure(replace(first, state="closed"))
+    return final, tip
+
+
+def retained(work: Any) -> Json:
+    """Return the record of a delivery and the files that prove it."""
+    record = json.loads(work.record_path().read_bytes())
+    finish, = (row["evidence"] for row in record["receipts"] if row["stage"] == "finalization")
+    paths = (str(work.record_path()), finish["journal_path"], f"{finish['resolution']['task_path']}/state.md")
+    return {"record": record, "paths": paths, "files": {path: Path(path).read_bytes() for path in paths}}
+
+
+def land(work: Any, controller: Checkpoints, opened: Pull, tip: str, *, advance: bool) -> str:
+    """Request a merge, let the host do it, and return the new tip."""
+    work.begin_publication(controller, opened, tip)
+    if advance:
+        work.git("checkout", "-q", "dev")
+        name = f"elsewhere-{opened.number}"
+        work.write(name, "A change of somebody else.\n")
+        work.git("add", "--", name)
+        work.git("commit", "-qm", "Change something else")
+    merged = work.integrate(opened)
+    # Each merge has its own time, so that equal times of two places are no accident of the fixture.
+    observed = replace(work.observation(opened, merged), merged_at=f"2026-12-05T01:{opened.number:02}:00Z")
+    controller.reconcile_publication(observed, merged)
+    return merged
+
+
+def drive_merges(work: Any, *, retargeted: bool) -> Json:
     """Deliver through the real controller and return the retained files.
 
     One delivery merges a stack of two pull requests, so the second one gets a new base. In the other one
@@ -1889,53 +2317,55 @@ def drive_delivery(work: Any, retargeted: bool) -> Json:
                 refused = work.begin_publication(controller, opened, tip)
                 controller.confirm_unapplied(refused["intent"], opened, tip, "transient-no-effect")
             tip = land(work, controller, opened, tip, advance=not retargeted)
-        finish_delivery(work, controller)
-        changes = controller.begin_closure(tip)
-        controller.reserve_closure_branch("docs/closure", tip)
-        work.git("switch", "-qc", "docs/closure")
-        work.git("add", "--", *(change.path for change in changes))
-        work.git("commit", "-qm", "Archive the specification")
-        head = work.git("rev-parse", "HEAD")
-        controller.accept_closure_commit("docs/closure", head)
-        final = Pull("example/repo", 9, "dev", "docs/closure", head, "open", False)
+        finish_delivery(work, controller, shared=False)
+        final = commit_closure(work, controller, tip)
         controller.plan_closure(final, tip)
         land(work, controller, final, tip, advance=not retargeted)
         controller.report()
-    record = json.loads(work.record_path().read_bytes())
-    finish, = (row["evidence"] for row in record["receipts"] if row["stage"] == "finalization")
-    state = f"{finish['resolution']['task_path']}/state.md"
-    paths = (str(work.record_path()), finish["journal_path"], state)
-    return {"record": record, "paths": paths, "files": {path: Path(path).read_bytes() for path in paths}}
+    return retained(work)
 
 
-def land(work: Any, controller: Checkpoints, opened: Pull, tip: str, *, advance: bool) -> str:
-    """Request a merge, let the host do it, and return the new tip."""
-    work.begin_publication(controller, opened, tip)
-    if advance:
-        work.git("checkout", "-q", "dev")
-        name = f"elsewhere-{opened.number}"
-        work.write(name, "A change of somebody else.\n")
-        work.git("add", "--", name)
-        work.git("commit", "-qm", "Change something else")
-    merged = work.integrate(opened)
-    controller.reconcile_publication(work.observation(opened, merged), merged)
-    return merged
+def drive_outside(work: Any) -> Json:
+    """Finish a delivery in its worktree after the owner merged both pull requests by hand."""
+    save_workspace(work.binding.common_dir, {
+        "schema_version": 1, "spec": work.spec, "base": "dev", "base_tip": work.start, "state": "ready",
+        "path": str(work.root), "home_branch": "dev", "created_by_run": True, "created_at": "2026-06-01T07:00:00Z",
+        "removed_at": None, "setup": None})
+    stack = work.develop_and_close(2)
+    merged = [work.observation(opened, work.integrate(opened)) for opened in stack]
+    recovery, lease = work.recovery_lease()
+    with lease:
+        controller = Checkpoints(recovery.binding, lease)
+        tip = merged[-1].merge_commit
+        controller.reconcile_external_integration(merged, tip)
+        finish_delivery(work, controller, shared=True)
+        final = commit_closure(work, controller, tip)
+        controller.plan_closure(final, tip)
+        land(work, controller, final, tip, advance=False)
+        controller.report()
+    return retained(work)
 
 
-def finish_delivery(work: Any, controller: Checkpoints) -> None:
-    """Accept a finish whose journal has the fields that every prepared finalization records."""
-    accept = controller.accept_finalization
+def drive_rebuilt(work: Any) -> Json:
+    """Publish a closure, let the base change one of its files, and merge the closure that replaces it."""
+    with Lease(work.binding) as lease:
+        controller = Checkpoints(work.binding, lease)
+        opened, = work.develop(controller, 1)
+        controller.begin_merge(controller.next_merge(work.start), work.git("rev-parse", f"{opened.head}^{{tree}}"))
+        tip = land(work, controller, opened, work.start, advance=False)
+        finish_delivery(work, controller, shared=True)
+        first = commit_closure(work, controller, tip)
+        controller.plan_closure(first, tip)
+        final, tip = rebuild_closure(work, controller, first)
+        land(work, controller, final, tip, advance=False)
+        controller.report()
+    return retained(work)
 
-    def complete(result: Json) -> None:
-        path = Path(result["journal_path"])
-        state = (Path(result["resolution"]["task_path"]) / "state.md").read_text()
-        document = {**json.loads(path.read_bytes()), "created_at": CREATED, "command_attempts": [attempt(1)],
-                    "original_state_sha256": digest(normalized_state(state)), "outcomes": {"deployment": "unverified"}}
-        path.write_bytes(encoded(document))
-        accept({**result, "schema_version": 1, "revision": digest(encoded(document)),
-                "outcomes": document["outcomes"], "command_attempts": document["command_attempts"]})
-    with mock.patch.object(controller, "accept_finalization", complete):
-        work.completed_finalization(controller, move_spec=True)
+
+DELIVERIES: dict[str, Callable[[Any], Json]] = {
+    "retargeted": lambda work: drive_merges(work, retargeted=True),
+    "advanced": lambda work: drive_merges(work, retargeted=False),
+    "outside": drive_outside, "rebuilt": drive_rebuilt}
 
 
 def leaves(value: Any, place: Place = ()) -> list[tuple[Place, Any]]:
@@ -1960,15 +2390,22 @@ def other_value(value: Any) -> Any:
 
 
 def named_place(record: Json, place: Place) -> str:
-    """Name a place without its position. A receipt is named by its stage."""
+    """Name a place without its position. A receipt is named by its stage, and the last closure attempt is current."""
     names = ["#" if isinstance(name, int) else str(name) for name in place]
     if place[0] == "receipts" and len(place) > 1:
         names[:2] = [record["receipts"][place[1]]["stage"]]
+    if place[0] == "closure_attempts" and len(place) > 1:
+        names[:2] = ["current_attempt" if place[1] == len(record["closure_attempts"]) - 1 else "earlier_attempts"]
     return ".".join(names)
 
 
 def is_named(place: str, patterns: Iterable[str]) -> bool:
     return any(fnmatchcase(place, pattern) for pattern in patterns)
+
+
+def is_distinctive(value: Any) -> bool:
+    """Tell whether an equal value elsewhere is no accident: a digest, a time or a path."""
+    return isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}|\d{4}-\d\d-.*Z|\S+/\S+", value))
 
 
 class RealDeliveryTests(unittest.TestCase):
@@ -1980,14 +2417,16 @@ class RealDeliveryTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         handoffs = load_module(SCRIPTS / "check-delivery-handoffs.py")
         assert handoffs is not None
-        works = [handoffs.ExternalIntegrationTests() for _ in UNCOMPARED]
-        for work in works:
+        works = [handoffs.ExternalIntegrationTests() for _ in DELIVERIES]
+        for name, work in zip(DELIVERIES, works):
             # The fixture changes the environment, so only the deliveries themselves run side by side.
             cls.addClassCleanup(work.doCleanups)
             work.setUp()
+            if name in ("outside", "rebuilt"):
+                share_knowledge(handoffs, work)
         with ThreadPoolExecutor(len(works)) as pool:
-            driven = pool.map(drive_delivery, works, (name == "retargeted" for name in UNCOMPARED))
-            cls.deliveries = dict(zip(UNCOMPARED, driven))
+            driven = pool.map(lambda drive, work: drive(work), DELIVERIES.values(), works)
+            cls.deliveries = dict(zip(DELIVERIES, driven))
 
     def outcome(self, delivery: Json, record: Json) -> str:
         """Return `complete` for a changed record, or the reason that refuses it."""
@@ -2041,17 +2480,55 @@ class RealDeliveryTests(unittest.TestCase):
         self.assertIn("retarget", merges["retargeted"][1])
         self.assertIn("merged", merges["advanced"][0])
         self.assertIn("merged", self.deliveries["advanced"]["record"]["receipts"][-1]["intent"])
+        self.assertEqual([row["external"] for row in merges["outside"]], [True, True])
+        outside, rebuilt = (self.deliveries[name]["record"] for name in ("outside", "rebuilt"))
+        self.assertIn("workspace", outside)
+        self.assertEqual([len(record["closure_attempts"]) for record in (outside, rebuilt)], [1, 2])
+        for record in (outside, rebuilt):
+            finish = record["receipts"][-2]["evidence"]
+            for name in ("knowledge_baseline", "knowledge_delta_replacements", "finalization_record"):
+                self.assertTrue(finish[name], name)
 
     def test_every_value_is_compared_or_named(self) -> None:
         for name, delivery in self.deliveries.items():
-            places, patterns = self.accepted(delivery), UNCOMPARED[name]
+            places, patterns = self.accepted(delivery), uncompared_in(name)
             with self.subTest(name, check="a value that nothing compares and no pattern names"):
                 self.assertEqual(sorted(place for place in places if not is_named(place, patterns)), [])
             with self.subTest(name, check="a pattern that no value needs"):
                 self.assertEqual([one for one in patterns if not any(is_named(place, [one]) for place in places)], [])
 
+    def test_value_that_only_one_place_records_has_no_equal(self) -> None:
+        """Compare the claims of the table with the records, because a wrong claim hides a missing comparison."""
+        unused = {(pattern, one) for pattern, row in UNCOMPARED.items() for one in row.equal}
+        for name, delivery in self.deliveries.items():
+            record = delivery["record"]
+            values = [(named_place(record, place), value) for place, value in leaves(record)
+                      if place[0] != "terminal_report" and is_distinctive(value)]
+            for pattern, row in uncompared_in(name).items():
+                if row.kind not in (ONCE, GIT):
+                    continue
+                own = {value for place, value in values if is_named(place, [pattern])}
+                equal = {place for place, value in values if value in own and not is_named(place, [pattern])}
+                unused -= {(pattern, one) for one in row.equal if any(is_named(place, [one]) for place in equal)}
+                with self.subTest(name, pattern=pattern):
+                    self.assertEqual(sorted(place for place in equal if not is_named(place, row.equal)), [])
+        self.assertEqual(sorted(unused), [], "a named place that is equal in no delivery")
+
+    def test_table_names_existing_writers_and_its_reasons(self) -> None:
+        modules = {"phase-finalize": load_module(SCRIPTS / "phase-finalize.py")}
+        for pattern, row in UNCOMPARED.items():
+            with self.subTest(pattern):
+                name, _, function = row.writer.partition(".")
+                writer = modules.get(name) or sys.modules[name]
+                for part in function.split("."):
+                    writer = getattr(writer, part)
+                self.assertTrue(inspect.isfunction(writer))
+                self.assertIn(row.kind, (ONCE, GIT, JOURNAL, REPORT, HISTORY))
+                self.assertEqual(bool(row.why), row.kind not in (JOURNAL, REPORT))
+                self.assertLessEqual(set(row.only), set(DELIVERIES))
+
     def test_every_field_that_a_writer_names_is_in_a_delivery(self) -> None:
-        """Some fields are written only in a recovery, where the two deliveries would never show them."""
+        """Some fields are written only in a recovery, where a simple delivery would never show them."""
         written = set().union(*(written_fields((SCRIPTS / name).read_text(encoding="utf-8"))
                                 for name in ("delivery_controller.py", "delivery_state.py")))
         seen = set().union(*(delivery["record"] for delivery in self.deliveries.values()))
@@ -2069,12 +2546,13 @@ class RealDeliveryTests(unittest.TestCase):
                 record = changed(delivery["record"], ("receipts", *place, "added_later"), "value")
                 self.assertEqual(self.outcome(delivery, record), "complete")
                 found = self.accepted({**delivery, "record": record}, "added_later")
-                self.assertEqual([is_named(one, UNCOMPARED["retargeted"]) for one in found], [False])
+                self.assertEqual([is_named(one, uncompared_in("retargeted")) for one in found], [False])
 
     def test_fixture_has_the_shapes_of_the_controller(self) -> None:
         def shape(record: Json) -> set[str]:
             return {named_place(record, place) for place, _ in leaves(record) if place[0] == "receipts"}
-        real = set().union(*(shape(delivery["record"]) for delivery in self.deliveries.values()))
+        # The synthetic receipts have the shape of a delivery that merges its own pull requests.
+        real = set().union(*(shape(self.deliveries[name]["record"]) for name in ("retargeted", "advanced")))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         project = Project(Path(temporary.name).resolve() / "base")
