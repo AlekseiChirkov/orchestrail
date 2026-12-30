@@ -4,7 +4,8 @@ The transform is pure. It opens no file and uses no clock or network. It compare
 safeguards of two arms, says whether attempts may continue, judges replications and the
 transfer channel, orders all reasons into one outcome and reports the value of feedback.
 A malformed or contradictory input raises `ValueError`. A missing, unknown or adverse fact
-gives a reason and never a better result. A verdict is evidence and grants nothing.
+gives a reason and never a better result, except in the cases that the limits below name. A
+verdict is evidence and grants nothing.
 
 Limits, because the facts cannot show it or the recorded rules decide so:
 
@@ -16,7 +17,14 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   IDs. When they overlap, fewer successes can count than in the best selection, never more.
   Another state of one row can then let two later ones count.
 - Zero accepted results fail a series only with complete evidence. Otherwise it is
-  inconclusive, which permits just as little.
+  inconclusive, which permits just as little for that series. As a replication of another
+  series such a report claims no failure any more, because it does not show the lack.
+- A low saving or a failed sensitivity is no claim against the candidate while the control
+  or the shadow arm failed, because the comparison is void.
+- A replication report does not name its stage or its missing IDs. A report that another
+  stage or other facts could give is accepted.
+- The stage of a row is not compared with `stage_not_confirmatory` in its report. Such a
+  report is never a success, so the contradiction permits nothing more.
 - Cells are compared by their IDs. Two plans can use one ID for different work, so the
   caller must name a cell by its content.
 - The expiry of a channel is compared with the given cutoff and not with the present time.
@@ -39,6 +47,8 @@ import usage_telemetry_outcomes as outcomes
 
 Json = dict[str, Any]
 Weights = dict[str, Fraction]
+# An exact rate, or the reason why there is none
+Rate = Fraction | str
 
 # Copies of names that the frozen plan owns
 STAGES = ("calibration", "single_factor", "interaction", "joint", "confirmatory", "replication")
@@ -242,22 +252,34 @@ _COMPARED = ("first_acceptance", "acceptance", _AUTONOMY, "rework", "confirmed_r
 _LOWER_IS_BETTER = ("rework", "confirmed_regressions")
 
 
-def _rate(rows: list[Json], weights: Weights, rate: _Rate) -> Json:
+def _rate(rows: list[Json], weights: Weights, rate: _Rate) -> Rate:
     """Divide two weighted means for each assignment, as in the formula of a price."""
     cells = {cell: [row for row in rows if row["cell_id"] == cell] for cell in weights}
     if not all(cells.values()):
-        return _withheld("cell_unassigned")
+        return "cell_unassigned"
     total = base = Fraction(0)
     for cell, members in cells.items():
         counts, bases = [rate.count(row) for row in members], [rate.base(row) for row in members]
         if None in counts or None in bases:
-            return _withheld("measure_unknown")
+            return "measure_unknown"
         total += weights[cell] * Fraction(sum(counts), len(members))
         base += weights[cell] * Fraction(sum(bases), len(members))
-    return _value(_text(total / base)) if base else _withheld(rate.empty)
+    return total / base if base else rate.empty
 
 
-def _rates(rows: list[Json], weights: Weights) -> Json:
+def _shown(rate: Rate) -> Json:
+    return _withheld(rate) if isinstance(rate, str) else _value(_text(rate))
+
+
+def _shown_arm(arm: Json) -> Json:
+    """Write the exact rates of an arm and of its cells as observations."""
+    result = {**arm, "rates": {name: _shown(rate) for name, rate in arm["rates"].items()}}
+    if "cells" in arm:
+        result["cells"] = [_shown_arm(cell) for cell in arm["cells"]]
+    return result
+
+
+def _rates(rows: list[Json], weights: Weights) -> dict[str, Rate]:
     return {name: _rate(rows, weights, rate) for name, rate in _RATES.items()}
 
 
@@ -287,7 +309,7 @@ def measure_outcomes(rows: Any, weights: Any) -> Json:
     """Return the weighted rates of every arm and the rates of each of its cells."""
     checked = _read_weights(weights)
     values = _read_rows(rows, checked)
-    return {"arms": [_arm_outcomes(values, checked, arm_id)
+    return {"arms": [_shown_arm(_arm_outcomes(values, checked, arm_id))
                      for arm_id in sorted({row["arm_id"] for row in values})],
             "follow_up_end": _follow_up(values)}
 
@@ -297,11 +319,10 @@ def measure_outcomes(rows: Any, weights: Any) -> Json:
 _KEPT, _WORSE, _UNKNOWN = "kept", "worse", "unknown"
 
 
-def _state(name: str, control: Json, candidate: Json, limit: int | None = None) -> str:
+def _state(name: str, before: Rate, after: Rate, limit: int | None = None) -> str:
     """Compare one rate of two arms. Only the elapsed time may grow, up to its limit."""
-    if control["value"] is None or candidate["value"] is None:
+    if isinstance(before, str) or isinstance(after, str):
         return _UNKNOWN
-    before, after = Fraction(control["value"]), Fraction(candidate["value"])
     if name == _DELAY:
         if limit is None:
             return _UNKNOWN
@@ -332,8 +353,8 @@ def compare_safeguards(rows: Any, weights: Any, *, control: Any, candidate: Any,
     _refuse(control == candidate, "an arm cannot be compared with itself")
     limit = _known(max_mean_delay_ms, contract.validate_counter)
     before, after = (_arm_outcomes(values, checked, arm_id) for arm_id in (control, candidate))
-    comparisons = [{"measure": name, "control": before["rates"][name],
-                    "candidate": after["rates"][name],
+    comparisons = [{"measure": name, "control": _shown(before["rates"][name]),
+                    "candidate": _shown(after["rates"][name]),
                     "state": _state(name, before["rates"][name], after["rates"][name], limit)}
                    for name in (*_COMPARED, _DELAY)]
     losing = [first["cell_id"] for first, second in zip(before["cells"], after["cells"])
@@ -387,22 +408,42 @@ def _check_failed_arms(arms: Any) -> set[str]:
     return {reason for arm in arms for reason in arm["reasons"]}
 
 
+def _fits_a_stage(roles: list[str], reasons: set[str]) -> bool:
+    """Tell whether one stage can have these failed arms. A component stage repeats roles."""
+    if roles.count("control") > 1:
+        return False
+    is_release = _STAGE_ONLY not in reasons
+    return not is_release or (len(set(roles)) == len(roles)
+                              and set(roles) <= set(_required_roles(_RELEASE_STAGES[0])))
+
+
 def _check_report(report: Any) -> None:
-    """Refuse a report that no verdict of this module could give."""
+    """Refuse a report that no verdict of this module can give.
+
+    The conditions are all that a verdict fulfils in these fields. The order of its reasons
+    has no meaning here.
+    """
     contract._fields(report, {"outcome", "reasons", "evidence_complete", "failed_arms"})
     _choice(report["outcome"], OUTCOMES)
     _boolean(report["evidence_complete"])
     _identifiers(report["reasons"])
     for reason in report["reasons"]:
         _choice(reason, VERDICT_REASONS)
-    failures = _check_failed_arms(report["failed_arms"])
-    reasons, local = set(report["reasons"]), set(_LOCAL_REASONS.values())
-    _refuse(reasons & set(FAILURE_REASONS) != failures, "failed arms differ from the reasons")
-    fits = {_FAILURE: bool(failures) and not reasons & local,
-            _INCONCLUSIVE: bool(reasons) and reasons <= set(INCONCLUSIVE_REASONS),
-            _LOCAL_ONLY: len(reasons) == 1 and reasons <= local and report["evidence_complete"],
-            _ELIGIBLE: not reasons and report["evidence_complete"]}
-    _refuse(not fits[report["outcome"]], "the outcome contradicts its reasons")
+    blamed = _check_failed_arms(report["failed_arms"])
+    reasons, is_complete = set(report["reasons"]), report["evidence_complete"]
+    local = reasons & set(_LOCAL_REASONS.values())
+    fits_outcome = {
+        _FAILURE: bool(blamed) and not local,
+        _INCONCLUSIVE: bool(reasons) and reasons <= set(INCONCLUSIVE_REASONS),
+        _LOCAL_ONLY: len(reasons) == 1 and bool(local),
+        _ELIGIBLE: not reasons}
+    conditions = (
+        fits_outcome[report["outcome"]],
+        blamed == reasons & set(FAILURE_REASONS),
+        is_complete or _EVIDENCE_INCOMPLETE in reasons,
+        not {_NO_RESULTS, _EVIDENCE_INCOMPLETE} <= reasons,
+        _fits_a_stage([arm["role"] for arm in report["failed_arms"]], reasons))
+    _refuse(not all(conditions), "no verdict gives this report")
 
 
 def _check_replication(row: Any) -> None:
@@ -435,8 +476,7 @@ def _adverse_reasons(report: Json) -> set[str]:
 
 def _reasons_against_candidate(report: Json) -> set[str]:
     """Return the reasons of a definite failure. An adverse one needs complete evidence."""
-    is_complete = (report["evidence_complete"]
-                   and _EVIDENCE_INCOMPLETE not in report["reasons"])
+    is_complete = _EVIDENCE_INCOMPLETE not in report["reasons"]
     return _arm_failures(report) | (_adverse_reasons(report) if is_complete else set())
 
 
