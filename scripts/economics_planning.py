@@ -9,21 +9,32 @@ unknown, gives a reason and never passes a gate. A result grants nothing.
 Limits, because a request can be larger than one call should answer:
 
 - A request above a limit raises `ValueError("work_limit")` before any draw or power.
-- `WORK_LIMIT` bounds simulations x draws x blocks over all affordable sizes.
+- `WORK_LIMIT` bounds simulations x draws x blocks over all affordable sizes. `STEP_LIMIT`
+  bounds the time: simulations x draws x (blocks + 20) x (cells + 3), because a draw of few
+  blocks costs almost as much as one of many and every cell adds to it. One step took at most
+  0.041 microseconds for 1 to 400 blocks and 1 to 40 cells, so no simulation should run much
+  longer than 100 seconds on the measured machine. Two requests near the limit ran 105 and
+  85 seconds.
 - `ARCHIVE_LIMIT` bounds the indices of one archive: draws, for a sizing plus simulations,
   times blocks. With one block for each draw a request at this limit takes about 450 MiB for
   a calibration or simulation, 650 MiB for a selection and 900 MiB and 40 seconds for the
   adverse cases. With twenty blocks the adverse cases take about 120 MiB and 9 seconds.
 - `BINOMIAL_LIMIT` bounds the length and count of the exact integers of a harm limit. It
-  allows about 24,000 units without an event and about 2,100 units when half of them have
-  one, and either takes up to about two seconds.
-- The number of cells of a table is not limited. Time and memory grow with it, so the
-  caller must bound the width of its tables.
+  allows 24,390 units without an event and about 2,100 when half of them have one, and one
+  limit takes up to about two seconds. `required_units` and `select_size` raise `work_limit`
+  instead of naming a count of units that cannot be judged without an event. A judgement
+  with many events can still raise: 20,000 units allow at most 21 events.
+- The number of cells is limited only for the time of a simulation. The time and memory of
+  every other function grow with it, so the caller must bound the width of its tables.
 
 Limits of the proof, because the input cannot show it:
 
 - `select_size` derives the archived indices again. It has no table, so it cannot check the
-  count of successes.
+  count of successes. It compares `effect`, `h`, counts and reasons with each other.
+- Only the form of `calibration_digest` and the range of `target_power` are checked. The
+  caller must bind both to the frozen plan, because a changed value is not discovered.
+- With very few draws the lower bound can lie above the point estimate, so the threshold can
+  pass with an estimate at or below zero. The plan must freeze enough draws.
 - Precision counts matched blocks, whatever the `unit` of a safeguard says. A block that the
   caller leaves out is not discovered.
 - Neither a basis nor a unit is known outside of `realized_net`. The caller must pass
@@ -54,6 +65,7 @@ Number = Fraction | str
 Claim = tuple[Json, Fraction, Fraction]
 
 WORK_LIMIT = 200_000_000
+STEP_LIMIT = 2_500_000_000
 ARCHIVE_LIMIT = 1_000_000
 BINOMIAL_LIMIT = 100_000_000
 ADVERSE_KINDS = (_VOLUME, _MAINTENANCE, _MIX, _ROLLBACK) = (
@@ -64,7 +76,11 @@ _GRID_BITS, _PLACES = 40, 10 ** 12
 
 _BUDGET = "budget_exceeded"
 _UNDEFINED = "undefined_draw"
+_LOW_EFFECT, _OTHER_STRATA, _NEGATIVE = (
+    "effect_not_above_threshold", "strata_differ", "negative_synthetic_cost")
 _NO_THRESHOLD, _LOW_SAVINGS = "threshold_missing", "savings_not_above_threshold"
+# Faults that prevent every draw, in the order in which one of them stands in the rows
+_EARLY_FAULTS = (_NO_THRESHOLD, _LOW_EFFECT, _OTHER_STRATA, _NEGATIVE)
 _NO_CASE, _FAILED_CASE = "sensitivity_missing", "sensitivity_failed"
 _NO_UNITS, _UNKNOWN_EVENT, _NO_MARGIN = "units_missing", "event_unknown", "margin_zero"
 
@@ -286,9 +302,12 @@ def _check_frozen(frozen: Any) -> None:
             "sizes do not ascend")
 
 
-def _bound_sizing(frozen: Json, sizes: list[Json]) -> None:
+def _bound_sizing(frozen: Json, sizes: list[Json], cells: int = 1) -> None:
+    """Refuse a sizing that is too large. An archive does not name its cells, so it has one."""
     blocks = sum(map(_blocks, sizes))
     _bound(frozen["simulations"] * frozen["draws"] * blocks, WORK_LIMIT)
+    _bound(frozen["simulations"] * frozen["draws"] * (blocks + 20 * len(sizes)) * (cells + 3),
+           STEP_LIMIT)
     _bound((frozen["simulations"] + frozen["draws"]) * blocks, ARCHIVE_LIMIT)
 
 
@@ -336,6 +355,13 @@ def _successes(compacted: Json, drawn: Json, first: int, second: int,
     return successes, undefined
 
 
+def _early_faults(effect: Fraction, h: Number, same_strata: bool, negative: bool) -> list[str]:
+    """Return the faults that allow no draw, in their order."""
+    unknown = isinstance(h, str)
+    applies = (unknown, not unknown and effect <= h, not same_strata, negative)
+    return [reason for reason, found in zip(_EARLY_FAULTS, applies) if found]
+
+
 def _sizing_archive(frozen: Json, strata: list[Json], sizes: list[Json]) -> Json:
     archive = {"algorithm": statistics.ALGORITHM, "seed": frozen["seed"],
                "draws": frozen["draws"], "simulations": frozen["simulations"],
@@ -354,16 +380,13 @@ def simulate_sizes(table: Json, frozen: Json, *, first: str, second: str, effect
     _check_frozen(frozen)
     size_effect, threshold_value, limit = _amount(effect), _read(h), _amount(budget)
     affordable = [size for size in frozen["sizes"] if _cost(size) <= limit]
-    _bound_sizing(frozen, affordable)
+    _bound_sizing(frozen, affordable, len(table["weights"]))
     compacted = statistics.compact(table)
     sources = _source_blocks(compacted)
     projected = _projected(table, second, size_effect)
-    no_threshold = isinstance(threshold_value, str)
-    faults = [reason for reason, applies in (
-        (_NO_THRESHOLD, no_threshold),
-        ("effect_not_above_threshold", not no_threshold and size_effect <= threshold_value),
-        ("strata_differ", set(sources) != set(frozen["sizes"][0]["allocation"])),
-        ("negative_synthetic_cost", projected is None)) if applies]
+    faults = _early_faults(size_effect, threshold_value,
+                           set(sources) == set(frozen["sizes"][0]["allocation"]),
+                           negative=projected is None)
     drawn: list[Json] = []
     counts: dict[str, tuple[int, int]] = {}
     if not faults:
@@ -410,35 +433,61 @@ def _check_archive(frozen: Json, archive: Any, drawn: list[Json]) -> None:
         "the archive differs from the draws of the frozen seed")
 
 
+def _check_row(size: Json, row: Any, gate: Json, most: int, simulations: int) -> bool:
+    """Check the simulated row of one size and say whether it was drawn."""
+    contract._fields(row, {"size_id", "allocation", "successes", "undefined_draws"})
+    _refuse(not isinstance(row["allocation"], dict), "invalid allocation")
+    for blocks in row["allocation"].values():
+        _count(blocks)
+    _refuse((row["size_id"], row["allocation"]) != (size["size_id"], size["allocation"]),
+            "the simulated sizes differ")
+    undefined = row["undefined_draws"]
+    _refuse(undefined is not None and _count(undefined, 0) > most, "more draws than drawn")
+    successes = _read(row["successes"], lambda value: _count(value, 0))
+    if not isinstance(successes, str):
+        _refuse(successes > simulations or undefined != 0,
+                "a count contradicts the simulations")
+        return True
+    fault = next((reason for reason in (*_EARLY_FAULTS, _UNDEFINED)
+                  if reason in gate["reasons"]), None)
+    _refuse(successes not in (_BUDGET, fault), "the reason of a size is not that of the gate")
+    _refuse((undefined is None) is (successes == _UNDEFINED), "a reason contradicts the draws")
+    return undefined is not None
+
+
 def _check_simulated(frozen: Json, simulated: Any) -> None:
-    """Check that a simulation belongs to the frozen sizes and has all of its draws."""
+    """Refuse a simulation that `simulate_sizes` could not return for the frozen sizes.
+
+    One contradiction stays allowed, because it can only withhold a size: a gate that did not
+    pass because of an undefined draw beside complete counts.
+    """
     contract._fields(simulated, {"effect", "h", "sizes", "gate", "archive"})
-    _amount(simulated["effect"])
-    _read(simulated["h"])
+    effect, h = _amount(simulated["effect"]), _read(simulated["h"])
     gate, rows = simulated["gate"], delivery._records(simulated["sizes"])
     contract._fields(gate, {"passed", "reasons"})
-    _refuse(type(gate["passed"]) is not bool or gate["passed"] == bool(
-        _identifiers(gate["reasons"])), "a gate contradicts its reasons")
+    reasons = set(_identifiers(gate["reasons"]))
+    _refuse(type(gate["passed"]) is not bool or gate["passed"] == bool(reasons),
+            "a gate contradicts its reasons")
+    _refuse(not reasons <= {*_EARLY_FAULTS, _UNDEFINED, _BUDGET}, "unknown fault")
     _refuse(len(rows) != len(frozen["sizes"]), "the simulated sizes differ")
-    drawn = []
-    for size, row in zip(frozen["sizes"], rows):
-        contract._fields(row, {"size_id", "allocation", "successes", "undefined_draws"})
-        _refuse(not isinstance(row["allocation"], dict), "invalid allocation")
-        for blocks in row["allocation"].values():
-            _count(blocks)
-        _refuse((row["size_id"], row["allocation"]) != (size["size_id"], size["allocation"]),
-                "the simulated sizes differ")
-        if row["undefined_draws"] is not None:
-            _count(row["undefined_draws"], 0)
-            drawn.append(size)
-        successes = _read(row["successes"], lambda value: _count(value, 0))
-        if isinstance(successes, str):
-            _refuse(gate["passed"] and successes != _BUDGET, "a gate passed without a count")
-        else:
-            _refuse(successes > frozen["simulations"] or row["undefined_draws"] != 0,
-                    "a count contradicts the simulations")
+    most = frozen["simulations"] * frozen["draws"]
+    drawn = [size for size, row in zip(frozen["sizes"], rows)
+             if _check_row(size, row, gate, most, frozen["simulations"])]
     _bound_sizing(frozen, drawn)
     _check_archive(frozen, simulated["archive"], drawn)
+    strata = {stratum["stratum_id"] for stratum in simulated["archive"]["strata"]}
+    # A negative cost shows only in the table, so its reason is taken as stated.
+    early = _early_faults(effect, h, strata == set(frozen["sizes"][0]["allocation"]),
+                          negative=_NEGATIVE in reasons)
+    _refuse(set(early) != reasons & set(_EARLY_FAULTS), "the faults contradict the values")
+    _refuse(bool(early and drawn), "a fault allows no draw")
+    counted = any(row["successes"]["reason"] is None for row in rows)
+    undefined = any(row["undefined_draws"] for row in rows)
+    _refuse(undefined and counted, "an undefined draw allows no count")
+    _refuse(not undefined and any(row["successes"]["reason"] == _UNDEFINED for row in rows),
+            "no draw is undefined")
+    _refuse((_BUDGET in reasons) is not all(row["successes"]["reason"] == _BUDGET
+                                            for row in rows), "the budget contradicts the sizes")
 
 
 def select_size(frozen: Json, simulated: Json, *, budget: str, minimum_blocks: Json,
@@ -450,7 +499,8 @@ def select_size(frozen: Json, simulated: Json, *, budget: str, minimum_blocks: J
     for stratum, minimum in minimum_blocks.items():
         _refuse(not isinstance(stratum, str) or not stratum, "invalid stratum ID")
         _count(minimum)
-    units = [_read(row["units"], _count) for row in required_units(safeguards)["safeguards"]]
+    claims = _claims(safeguards)
+    units = [_needed_units(claim)[1] for claim in claims]
     _check_simulated(frozen, simulated)
 
     def judge(size: Json, successes: Number) -> Json:
@@ -472,6 +522,8 @@ def select_size(frozen: Json, simulated: Json, *, budget: str, minimum_blocks: J
             for size, row in zip(frozen["sizes"], simulated["sizes"])]
     selected = next((row["size_id"] for row in rows if not row["reasons"]), None)
     exploratory = selected is None
+    if not exploratory:
+        _bound_judgement(claims, next(row["blocks"] for row in rows if not row["reasons"]))
     return {"selected": _withheld("no_qualifying_size") if exploratory else _known(selected),
             "exploratory": exploratory, "budget": _text(limit), "target_power": _text(target),
             "sizes": rows, "gate": _gate(reason for row in rows for reason in row["reasons"]
@@ -637,13 +689,16 @@ def _bound_binomial(events: int, units: int, denominator: int) -> None:
 
 
 def _tail(events: int, units: int, harm: int, whole: int) -> tuple[int, int]:
-    """Return P(X <= events) for the harm rate harm/whole below one as an exact ratio.
+    """Return P(X <= events) for the harm rate harm/whole as an exact ratio.
 
+    A rate of zero or one is certain and is answered first, so no ratio has a zero below it.
     The terms are nested by the ratio of neighbours, so every step multiplies one long
     integer by short ones. The shorter side of the distribution is summed.
     """
-    if events >= units:
+    if events >= units or harm == 0:
         return 1, 1
+    if harm == whole:
+        return 0, 1
     if 2 * events > units:
         part, total = _tail(units - events - 1, units, whole - harm, whole)
         return total - part, total
@@ -659,6 +714,7 @@ def _tail(events: int, units: int, harm: int, whole: int) -> tuple[int, int]:
 def _unlikely(events: int, units: int, harm: int, whole: int, alpha: Fraction) -> bool:
     """Say whether at most `events` events have a probability of at most alpha."""
     part, total = _tail(events, units, harm, whole)
+    _refuse(not 0 <= part <= total or not total, "invalid probability")
     return part * alpha.denominator <= alpha.numerator * total
 
 
@@ -740,18 +796,39 @@ def _zero_event_units(margin: Fraction, alpha: Fraction) -> Number:
     while high - low > 1:
         middle = (low + high) // 2
         low, high = (low, middle) if enough(middle) else (middle, high)
+    # A limit that equals the margin can be rounded above it, and one more unit is enough.
+    while _limits(0, high, alpha)[1] > margin:
+        high += 1
     return Fraction(high)
+
+
+def _bound_judgement(claims: list[Claim], units: int) -> None:
+    """Refuse a count of units that no judgement can answer even without an event."""
+    _bound_binomial(0, units, 1 << _GRID_BITS)
+    for _, margin, _ in claims:
+        _bound_binomial(0, units, margin.denominator)
+
+
+def _needed_units(claim: Claim) -> tuple[Number, Number]:
+    """Return the units without an event and the units that a safeguard needs at least."""
+    safeguard, margin, alpha = claim
+    count = _zero_event_units(margin, alpha)
+    if isinstance(count, str):
+        return count, count
+    needed = max(count, Fraction(safeguard["minimum_units"]))
+    _bound_judgement([claim], int(needed))
+    return count, needed
 
 
 def required_units(safeguards: list[Json]) -> Json:
     """Return the independent units that every safeguard needs at least."""
     rows = []
-    for safeguard, margin, alpha in _claims(safeguards):
-        count, minimum = _zero_event_units(margin, alpha), safeguard["minimum_units"]
-        needed = count if isinstance(count, str) else max(count, Fraction(minimum))
+    for claim in _claims(safeguards):
+        safeguard, _, alpha = claim
+        count, needed = _needed_units(claim)
         rows.append({"safeguard_id": safeguard["safeguard_id"], "alpha": _text(alpha),
-                     "zero_event_units": _counted(count), "minimum_units": minimum,
-                     "units": _counted(needed)})
+                     "zero_event_units": _counted(count),
+                     "minimum_units": safeguard["minimum_units"], "units": _counted(needed)})
     return {"safeguards": rows, "gate": _gate(row["units"]["reason"] for row in rows
                                               if row["units"]["reason"])}
 
@@ -782,7 +859,10 @@ def _harmed(units: Units) -> Number:
 
 
 def _judge_claim(claim: Claim, arms: dict[str, Units], control: str, candidate: str) -> Json:
-    """Compare the adverse limit of one safeguard with its margin."""
+    """Compare the adverse limit of one safeguard with its margin.
+
+    An absolute claim needs the exact comparison and a shown limit within the margin.
+    """
     safeguard, margin, alpha = claim
     harmed = {arm: _harmed(units) for arm, units in arms.items()}
     limit: Number | None = None if all(arms.values()) else _NO_UNITS
@@ -793,10 +873,10 @@ def _judge_claim(claim: Claim, arms: dict[str, Units], control: str, candidate: 
         limit = _limits(events, units, alpha)[1]
         if control in arms:
             limit -= _limits(int(harmed[control]), len(arms[control]), alpha)[0]
-            within = limit <= margin
         else:
             _bound_binomial(events, units, margin.denominator)
             within = _unlikely(events, units, margin.numerator, margin.denominator, alpha)
+        within = within and limit <= margin
     reasons = [_NO_UNITS] if limit == _NO_UNITS else [reason for reason, applies in (
         (_UNKNOWN_EVENT, limit == _UNKNOWN_EVENT), ("limit_above_margin", not within),
         ("units_below_minimum", min(map(len, arms.values())) < safeguard["minimum_units"]),
