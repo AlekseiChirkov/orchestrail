@@ -52,6 +52,7 @@ OPENING_ASSESSMENTS = (NO_ASSESSMENT, "blind", "independent")
 FIRST_KINDS = ("fact", "version", "link", "open_question")
 LATER_KINDS = ("conclusion", "hypothesis", "advice")
 PACKET_PREFIX = "packet:"
+ROOT_PREFIX = "root:"
 
 _RECORD_FIELDS = {"schema_version", "kind", "project_id", "task_id", "record_id", "revision",
                   "boundary", "strategy", "scope", "assessment", "coverage", "required",
@@ -72,7 +73,7 @@ _TRANSFER_CONFLICT = "transfer_conflict"  # Also the reason of the coverage modu
 # Values of a coverage input that this check does not use
 _UNUSED = "unused"
 _LAST_TIME = "9999-12-31T23:59:59Z"
-_ANY_REFERENCE = {"path": f"root:{_UNUSED}", "heading": None, "digest": "0" * 64}
+_ANY_REFERENCE = {"path": f"{ROOT_PREFIX}{_UNUSED}", "heading": None, "digest": "0" * 64}
 
 
 class _Finding(NamedTuple):
@@ -147,11 +148,17 @@ def _unique(values: Iterable[Hashable]) -> None:
 
 
 def _with_known_base(item: Any) -> Any:
-    """Return an item with a packet path in a form that the coverage module supports."""
+    """Return an item with a packet path in a form that the coverage module supports.
+
+    Different paths stay different, because the first part after `root:` names the old base and
+    the rest is unchanged. Therefore `root:` itself is mapped too. Any other base stays as it is,
+    and the coverage module still refuses every malformed path.
+    """
     path = item.get("path") if isinstance(item, dict) else None
-    if not isinstance(path, str) or not path.startswith(PACKET_PREFIX):
+    base, separator, relative = path.partition(":") if isinstance(path, str) else ("", "", "")
+    if f"{base}{separator}" not in (PACKET_PREFIX, ROOT_PREFIX):
         return item
-    return {**item, "path": f"root:{PACKET_PREFIX}/{path.removeprefix(PACKET_PREFIX)}"}
+    return {**item, "path": f"{ROOT_PREFIX}{base}/{relative}"}
 
 
 def _validate_required(row: Any, parts: _Parts) -> None:
