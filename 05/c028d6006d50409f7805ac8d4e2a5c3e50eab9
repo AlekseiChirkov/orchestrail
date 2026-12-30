@@ -1,0 +1,35 @@
+.ai/principles/coding.md
+  s_63be9490b4856b::t_bdc7bdaefdc21a 115
+docs/PIPELINE.md
+  s_63be9490b4856b::t_31142db23f218a 246-248
+docs/USAGE-TELEMETRY.md
+  s_63be9490b4856b::t_57040bd1797267 137-340
+docs/USAGE.md
+  s_63be9490b4856b::t_f4a17b36498e3d 871
+docs/reference/commands.md
+  s_63be9490b4856b::t_5a7d5f7bc4433c 90
+docs/reference/manifest.json
+  s_63be9490b4856b::t_0b3f9db2ebbd79 715,834
+tests/fixtures/validator-runtime/source_guard.py
+  s_63be9490b4856b::t_ec617a7b03f5fb 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_63be9490b4856b::t_c17837fa458e63 5975
+workflows/retro.md
+  s_63be9490b4856b::t_2af889d9540b1e 28,33,45-47,50,52,54,93-102,130-131,134,140-142,200-202,524-575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05c028d6006d50409f7805ac8d4e2a5c3e50eab9",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
