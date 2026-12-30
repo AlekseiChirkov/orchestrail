@@ -298,6 +298,16 @@ class SignalTests(SweepCase):
                 replay = {**inputs, "cursors": result["cursors"]}
                 self.assertEqual(self.sweep(signals=[record], **replay)["reviews"], [])
 
+    def test_a_signal_that_waited_behind_a_gap_is_not_queued_as_late_by_a_repeated_sweep(self) -> None:
+        waiting = signal(3)
+        observer = Observer(self, [item()], [signal(1), waiting])
+        self.assertEqual(observer.sweep(at(61))["reviews"], [interruption(at(61))])
+        self.assertEqual(observer.sweep(at(90))["reviews"], [])
+        filled = signal(2, "coding", "started")
+        observer.signals.append(filled)
+        self.assertCountEqual(observer.sweep(at(120))["reviews"], [triage(filled), triage(waiting)])
+        self.assertEqual(observer.sweep(at(150))["reviews"], [])
+
     def test_signals_after_a_resumed_heartbeat_are_not_late(self) -> None:
         result = self.sweep([item(heartbeat_at=at(100))], [signal(1, observed_at=at(90))], now=at(110),
                             reviewed=[interruption(at(61))])
@@ -342,6 +352,10 @@ class CursorAndGapTests(SweepCase):
         result = self.sweep(signals=[signal(2), signal(5)], watermarks=[watermark(2 ** 53 - 1)])
         self.assertCountEqual(result["gaps"], [sequence_gap(1, 1), sequence_gap(3, 4),
                                                sequence_gap(6, 2 ** 53 - 1)])
+
+    def test_a_watermark_below_a_received_signal_hides_no_gap(self) -> None:
+        result = self.sweep(signals=[signal(1), signal(6)], watermarks=[watermark(3)])
+        self.assertEqual(result["gaps"], [sequence_gap(2, 5)])
 
     def test_a_watermark_without_any_signal_is_a_gap(self) -> None:
         result = self.sweep([item(attempts={"a-1": []})], watermarks=[watermark(2, writer_epoch=3)])
@@ -526,6 +540,10 @@ class RefusalTests(SweepCase):
                 ("project", triage(record), {"key": key("a-1", [1, 1], "coding:failed", project_id="")})):
             self.refuse(f"review {name}", reviewed=[{**base, **changes}])
         self.refuse("repeated review", reviewed=[triage(record), triage(record)])
+
+    def test_interruption_with_a_signal_digest(self) -> None:
+        self.sweep(reviewed=[interruption(at(61))])
+        self.refuse("digest", reviewed=[{**interruption(at(61)), "signal_digest": sha("signal")}])
 
     def test_clock_and_deadline(self) -> None:
         self.sweep(deadline_seconds=2 ** 53 - 1)

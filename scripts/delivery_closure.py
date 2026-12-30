@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -528,3 +531,341 @@ def leftover_paths(root: Path, trees: dict[str, str]) -> list[str]:
     refuse_foreign([path for path in changed if not {index.get(path), worktree_identity(root, path)}
                     <= {committed.get(path), expected.get(path)}])
     return changed
+
+
+# Provisional triage of unfinished assignments
+
+UNSTARTED = "unstarted"  # Names the attempt of an assignment without any attempt.
+TIMEOUT, EXPIRED = "timeout", "expired"
+PROVISIONAL, INTERRUPTED = "provisional", "interrupted-unconfirmed"
+POSITIVE_OUTCOMES = frozenset({"started", "completed"})
+
+Json = dict[str, Any]
+Check = Callable[[Any], Any]
+Result = tuple[str, str]  # project ID and result ID
+Scope = tuple[str, str, str]  # project ID, result ID and attempt
+Stream = tuple[Scope, int]  # scope and writer epoch
+Usable = dict[Stream, dict[int, tuple[str, Json]]]  # digest and signal of each undisputed sequence
+
+
+@dataclass(frozen=True)
+class SweepInputs:
+    """Validated inputs of one sweep, indexed by their identities."""
+
+    roster: dict[Result, Json]
+    scopes: dict[str, Scope]
+    signals: dict[Stream, dict[int, dict[str, Json]]]
+    watermarks: dict[Stream, int]
+    closures: list[Json]
+    cursors: dict[Stream, int]
+    reviewed: dict[tuple[Any, ...], Json]
+
+
+@dataclass(frozen=True)
+class Liveness:
+    """The last sign of life of an assignment, or None when it is unknown, and the time that passed since."""
+
+    seen: datetime | None
+    expired: bool
+    recorded: bool
+
+
+def sweep_assignments(roster: Any, signals: Any, watermarks: Any, closures: Any, cursors: Any, reviewed: Any,
+                      now: Any, deadline_seconds: Any) -> Json:
+    """Return new provisional reviews, the next cursors, visible gaps, conflicts and links to verified closures.
+
+    Every input is a list of records and is checked before any result. ValueError refuses the whole call. The
+    signals are all retained ones, because an expected phase counts as ended only with its signal. An interruption
+    is never a finish, and a closure neither moves a cursor nor hides a gap. The cursors are the complete next set.
+    The caller stores them together with the new reviews in one step.
+    """
+    from usage_telemetry_outcomes import _POSITIVE, _observed_at, _time
+
+    inputs = _sweep_inputs(roster, signals, watermarks, closures, cursors, reviewed)
+    clock, deadline = _time(_observed_at(now)), _POSITIVE(deadline_seconds)
+    usable, conflicts = _usable_signals(inputs)
+    following = _next_cursors(inputs, usable)
+    liveness = {result: _liveness(inputs, result, clock, deadline) for result in inputs.roster}
+    reviews = [*_signal_reviews(inputs, usable, following, liveness, deadline),
+               *_interruptions(inputs, usable, liveness, now)]
+    return {"reviews": _ordered(reviews),
+            "cursors": [{**_scope_fields(scope), "writer_epoch": epoch, "last_sequence": last}
+                        for (scope, epoch), last in sorted(following.items())],
+            "gaps": _ordered([*_sequence_gaps(inputs), *_phase_gaps(inputs, usable), *(
+                {"kind": "liveness_unknown", "project_id": project, "result_id": result}
+                for (project, result), life in liveness.items()
+                if life.seen is None and not inputs.roster[project, result]["closed"])]),
+            "conflicts": _ordered(conflicts), "links": _closure_links(inputs, reviews)}
+
+
+def _ordered(rows: list[Json]) -> list[Json]:
+    return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True))
+
+
+def _scope_fields(scope: Scope) -> Json:
+    return dict(zip(("project_id", "result_id", "attempt"), scope, strict=True))
+
+
+def _review_key(scope: Scope, revision: list[Any], kind: str) -> Json:
+    return {**_scope_fields(scope), "revision": revision, "kind": kind}
+
+
+def _identity(key: Json) -> tuple[Any, ...]:
+    return key["project_id"], key["result_id"], key["attempt"], *key["revision"], key["kind"]
+
+
+def _indexed(rows: Iterable[tuple[Any, Any]], name: str) -> dict[Any, Any]:
+    index: dict[Any, Any] = {}
+    for key, value in rows:
+        if key in index:
+            raise ValueError(f"repeated {name}")
+        index[key] = value
+    return index
+
+
+def _sweep_inputs(roster: Any, signals: Any, watermarks: Any, closures: Any, cursors: Any,
+                  reviewed: Any) -> SweepInputs:
+    """Validate all records and attribute each signal and watermark to the one attempt that the roster lists."""
+    from usage_telemetry_contract import content_id
+    from usage_telemetry_outcomes import _WATERMARK_FIELDS, _items, _record, validate_signal
+
+    checks = _sweep_checks()
+    items = _indexed((((item["project_id"], item["assignment"]["result_id"]), item)
+                      for item in _items(roster, checks["roster"])), "assignment")
+    scopes = _indexed(((attempt["attempt_id"], (*result, attempt["attempt_id"]))
+                       for result, item in items.items() for attempt in item["attempts"]), "attempt")
+
+    def stream(record: Json) -> Stream:
+        scope = scopes.get(record["attempt_id"])
+        if scope is None or record.get("result_id", scope[1]) != scope[1]:
+            raise ValueError("the roster does not list this attempt for the result")
+        return scope, record["writer_epoch"]
+
+    received: dict[Stream, dict[int, dict[str, Json]]] = {}
+    for signal in _items(signals, validate_signal):
+        claims = received.setdefault(stream(signal), {}).setdefault(signal["sequence"], {})
+        claims[content_id(signal)] = signal
+    marks = _items(watermarks, lambda value: _record(value, _WATERMARK_FIELDS))
+    return SweepInputs(
+        items, scopes, received,
+        _indexed(((stream(mark), mark["last_sequence"]) for mark in marks), "watermark"),
+        _items(closures, checks["closure"]),
+        _indexed((((_scope(row), row["writer_epoch"]), row["last_sequence"])
+                  for row in _items(cursors, checks["cursor"])), "cursor"),
+        _indexed(((_identity(row["key"]), row) for row in _items(reviewed, checks["review"])), "review"))
+
+
+def _scope(row: Json) -> Scope:
+    return row["project_id"], row["result_id"], row["attempt"]
+
+
+def _sweep_checks() -> dict[str, Check]:
+    """Return the checks of the records that only the sweep reads. Each returns a copy or raises ValueError."""
+    import usage_telemetry_contract as contract
+    import usage_telemetry_outcomes as outcomes
+
+    def passing(check: Callable[[Any], None]) -> Check:
+        def checked(value: Any) -> Any:
+            check(value)
+            return value
+        return checked
+
+    def record(**fields: Check) -> Check:
+        return lambda value: outcomes._record(value, fields)
+
+    def closed(value: Any) -> bool:
+        if type(value) is not bool:
+            raise ValueError("expected true or false")
+        return value
+
+    def optional_time(value: Any) -> str | None:
+        return None if value is None else outcomes._observed_at(value)
+
+    def finish_time(value: Any) -> str:
+        # The finalization helper writes the UTC offset with digits.
+        return outcomes._observed_at(value.replace("+00:00", "Z") if type(value) is str else value)
+
+    def attempts(value: Any) -> list[Json]:
+        listed = outcomes._items(value, outcomes._planned_attempt)
+        if any(attempt["attempt_id"] == UNSTARTED for attempt in listed):
+            raise ValueError("reserved attempt")
+        return listed
+
+    def revision(value: Any) -> list[Any]:
+        if type(value) is not list or len(value) != 2:
+            raise ValueError("invalid signal revision")
+        first = value[0] if value[0] == TIMEOUT else outcomes._POSITIVE(value[0])
+        return [first, outcomes._POSITIVE(value[1])]
+
+    identifier, digest = passing(contract._identifier), passing(contract._hash)
+    kinds = frozenset(f"{phase}:{code}" for phase in outcomes.PHASES for code in outcomes.OUTCOME_CODES)
+    scope = {"project_id": identifier, "result_id": identifier, "attempt": identifier}
+    review_fields = record(
+        key=record(**scope, revision=revision, kind=outcomes._one_of(kinds | {EXPIRED})),
+        state=outcomes._one_of((PROVISIONAL, INTERRUPTED)), signal_digest=lambda value: value,
+        observed_at=outcomes._observed_at)
+
+    def review(value: Any) -> Json:
+        row = review_fields(value)
+        interrupted = row["key"]["revision"][0] == TIMEOUT
+        if not interrupted == (row["key"]["kind"] == EXPIRED) == (row["state"] == INTERRUPTED):
+            raise ValueError("inconsistent review")
+        if not interrupted:
+            digest(row["signal_digest"])
+        elif row["signal_digest"] is not None:
+            raise ValueError("an interruption has no signal")
+        return row
+
+    # The closure verifier owns these parts of its record. The sweep does not read them.
+    unread = dict.fromkeys(("mode", "spec_path", "task_path", "facts", "delivery", "parent_run", "corrections",
+                            "evidence"), lambda value: None)
+    return {
+        "roster": record(project_id=identifier, task_id=identifier, heartbeat_at=optional_time,
+                         started_at=optional_time, closed=closed, assignment=outcomes.validate_assignment,
+                         attempts=attempts),
+        "closure": record(schema_version=outcomes._VERSION, kind=outcomes._one_of(("closure_proof",)),
+                          project_id=identifier, task_id=identifier, **unread,
+                          finish=record(closure_id=digest, created_at=finish_time, revision=digest,
+                                        source_digest=digest)),
+        "cursor": record(**scope, writer_epoch=outcomes._POSITIVE, last_sequence=outcomes._POSITIVE),
+        "review": review}
+
+
+def _usable_signals(inputs: SweepInputs) -> tuple[Usable, list[Json]]:
+    """Set aside every revision with different bytes, also when an earlier review holds the other bytes."""
+    claimed: dict[tuple[Any, ...], set[str]] = {}
+    for identity, row in inputs.reviewed.items():
+        if row["signal_digest"] is not None:
+            claimed.setdefault(identity[:-1], set()).add(row["signal_digest"])
+    usable: Usable = {}
+    conflicts = []
+    for (scope, epoch), sequences in inputs.signals.items():
+        kept = usable.setdefault((scope, epoch), {})
+        for sequence, claims in sequences.items():
+            digests = claims.keys() | claimed.get((*scope, epoch, sequence), set())
+            if len(digests) == 1:
+                kept[sequence], = claims.items()
+            else:
+                conflicts.append({**_scope_fields(scope), "revision": [epoch, sequence],
+                                  "signal_digests": sorted(digests)})
+    return usable, conflicts
+
+
+def _next_cursors(inputs: SweepInputs, usable: Usable) -> dict[Stream, int]:
+    """Move each cursor over the contiguous usable sequences. All other cursors stay as they are."""
+    following = dict(inputs.cursors)
+    for stream, sequences in usable.items():
+        last = following.get(stream, 0)
+        while last + 1 in sequences:
+            last += 1
+        if last:
+            following[stream] = last
+    return following
+
+
+def _liveness(inputs: SweepInputs, result: Result, clock: datetime, deadline: int) -> Liveness:
+    """Judge the later of start and heartbeat. No time or a time in the future tells nothing."""
+    from usage_telemetry_outcomes import _time
+
+    item = inputs.roster[result]
+    seen = max((_time(item[name]) for name in ("heartbeat_at", "started_at") if item[name] is not None), default=None)
+    if seen is not None and seen > clock:
+        seen = None
+    revision = (TIMEOUT, item["assignment"]["assignment_revision"])
+    recorded = any((*identity[:2], *identity[3:5]) == (*result, *revision) for identity in inputs.reviewed)
+    return Liveness(seen, seen is not None and (clock - seen).total_seconds() > deadline, recorded)
+
+
+def _signal_reviews(inputs: SweepInputs, usable: Usable, following: dict[Stream, int],
+                    liveness: dict[Result, Liveness], deadline: int) -> list[Json]:
+    """Queue negative and late signals that have no review yet. A cursor alone never hides a negative one."""
+    from usage_telemetry_outcomes import _time
+
+    newest: dict[Scope, int] = {}
+    for scope, epoch in inputs.cursors:
+        newest[scope] = max(epoch, newest.get(scope, 0))
+    reviews = []
+    for (scope, epoch), sequences in usable.items():
+        life, passed = liveness[scope[:2]], inputs.cursors.get((scope, epoch), 0)
+        overtaken = epoch < newest.get(scope, 0) or life.expired and life.recorded
+        for sequence, (digest, signal) in sequences.items():
+            overdue = (life.seen is not None
+                       and (_time(signal["observed_at"]) - life.seen).total_seconds() > deadline)
+            # A signal behind a gap may be an old one, so its arrival counts only when the cursor reaches it.
+            arrived = sequence <= following.get((scope, epoch), 0)
+            late = sequence > passed and (overdue or overtaken and arrived)
+            key = _review_key(scope, [epoch, sequence], f"{signal['phase']}:{signal['outcome_code']}")
+            if (late or signal["outcome_code"] not in POSITIVE_OUTCOMES) and _identity(key) not in inputs.reviewed:
+                reviews.append({"key": key, "state": PROVISIONAL, "signal_digest": digest,
+                                "observed_at": signal["observed_at"]})
+    return reviews
+
+
+def _interruptions(inputs: SweepInputs, usable: Usable, liveness: dict[Result, Liveness], now: str) -> list[Json]:
+    """Queue each expired assignment revision once. A closure does not count, because it may be an older one."""
+    latest: dict[str, tuple[int, int, Json]] = {}
+    for (scope, epoch), sequences in usable.items():
+        for sequence, (_, signal) in sequences.items():
+            if (epoch, sequence) > latest.get(scope[2], (0, 0))[:2]:
+                latest[scope[2]] = epoch, sequence, signal
+    reviews = []
+    for result, item in inputs.roster.items():
+        if liveness[result].expired and not liveness[result].recorded and not item["closed"]:
+            attempt = max((row["attempt_id"] for row in item["attempts"]),
+                          key=lambda name: _openness(name, latest.get(name)), default=UNSTARTED)
+            revision = [TIMEOUT, item["assignment"]["assignment_revision"]]
+            reviews.append({"key": _review_key((*result, attempt), revision, EXPIRED), "state": INTERRUPTED,
+                            "signal_digest": None, "observed_at": now})
+    return reviews
+
+
+def _openness(attempt: str, latest: tuple[int, int, Json] | None) -> tuple[Any, ...]:
+    """Order attempts by how likely they were open: not ended negatively, then with the most recent signal."""
+    from usage_telemetry_outcomes import _time
+
+    if latest is None:
+        return True, 0.0, 0, 0, attempt
+    epoch, sequence, signal = latest
+    return (signal["outcome_code"] in POSITIVE_OUTCOMES, _time(signal["observed_at"]).timestamp(), epoch, sequence,
+            attempt)
+
+
+def _sequence_gaps(inputs: SweepInputs) -> list[Json]:
+    """Name every range of sequences that neither a cursor nor a signal covers, up to the highest known one."""
+    gaps = []
+    for stream in inputs.signals.keys() | inputs.watermarks.keys():
+        scope, epoch = stream
+        last = inputs.cursors.get(stream, 0)
+        # The end comes last, so a watermark below a received signal changes nothing.
+        for sequence in [*sorted(inputs.signals.get(stream, {})), inputs.watermarks.get(stream, 0) + 1]:
+            if sequence > last + 1:
+                gaps.append({"kind": "sequence_missing", **_scope_fields(scope), "writer_epoch": epoch,
+                             "first_sequence": last + 1, "last_sequence": sequence - 1})
+            last = max(last, sequence)
+    return gaps
+
+
+def _phase_gaps(inputs: SweepInputs, usable: Usable) -> list[Json]:
+    """Name every expected phase without a usable end after its last start."""
+    from usage_telemetry_outcomes import _unfinished_phases
+
+    claimed: dict[Scope, list[Json]] = {}
+    ended: dict[Scope, list[Json]] = {}
+    for (scope, epoch), sequences in inputs.signals.items():
+        claimed.setdefault(scope, []).extend(signal for claims in sequences.values() for signal in claims.values())
+        ended.setdefault(scope, []).extend(signal for _, signal in usable[scope, epoch].values())
+    return [{"kind": "phase_missing", **_scope_fields(scope), "phase": phase}
+            for item in inputs.roster.values() for attempt in item["attempts"]
+            for scope in [inputs.scopes[attempt["attempt_id"]]]
+            for phase in _unfinished_phases(claimed.get(scope, []), ended.get(scope, []), attempt["expected_phases"])]
+
+
+def _closure_links(inputs: SweepInputs, reviews: list[Json]) -> list[Json]:
+    """Link each verified finish to the results of its task that have a review, by identifiers only."""
+    triaged = {(row["key"]["project_id"], row["key"]["result_id"]) for row in [*inputs.reviewed.values(), *reviews]}
+    finishes: dict[Result, set[str]] = {}
+    for proof in inputs.closures:
+        finishes.setdefault((proof["project_id"], proof["task_id"]), set()).add(proof["finish"]["revision"])
+    return [{"project_id": project, "result_id": result, "task_id": item["task_id"], "finish_revision": revision}
+            for (project, result), item in sorted(inputs.roster.items()) if (project, result) in triaged
+            for revision in sorted(finishes.get((project, item["task_id"]), ()))]

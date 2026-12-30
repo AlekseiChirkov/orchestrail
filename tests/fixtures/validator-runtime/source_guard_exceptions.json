@@ -5652,7 +5652,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
@@ -5688,7 +5688,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
@@ -5724,7 +5724,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
@@ -5770,7 +5770,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
@@ -5806,7 +5806,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
@@ -5842,7 +5842,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
@@ -5918,7 +5918,7 @@
     "dependencies": {
       "scripts/atomic_filesystem.py": "b04f8904c63a4f2edd1ef9683fd8af9832aabff41c3c2a8fd1d6321c5bc33343",
       "scripts/delivery-session.py": "92da1b0b31d2e3e9b42f202fc5afbc73a1827f58684a69017560aef9c9978aab",
-      "scripts/delivery_closure.py": "44199d34cf569614bc47ac6225334cd8bfd1085eb8d57c390ea9c3fbb86ad667",
+      "scripts/delivery_closure.py": "4f7ac95a8ab72165ee6e3ed5bfcfe979d346e990908b5c53aac85c86448f1666",
       "scripts/delivery_controller.py": "7eff2b5cafe7f80263a9f43937e268cda2fd8b7b3296cc3f00cdcb771f01ed16",
       "scripts/delivery_git.py": "fb651b23f3d967890575eba4744bbee6e0114c0060ad4bfa0da7fdc4e9bd8e29",
       "scripts/delivery_locks.py": "ee55deb3e5c38aa32898f35e9481caba4cfb5ee176700ee42361f87a57d117ed",
