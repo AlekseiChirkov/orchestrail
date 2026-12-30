@@ -691,6 +691,15 @@ class IdentityTest(LedgerCase):
                                  "expense_conflict")
                 self.assertIs(view["complete"], False)
 
+    def test_conflict_keeps_every_record_of_the_expense(self) -> None:
+        first = expense("x-1", "8", "a1")
+        records = [first, dict(first, source_digest=sha("second report")),
+                   dict(first, category="review")]
+
+        view = self.build(make_input([*records, copy.deepcopy(first)]))
+
+        self.assertCountEqual(view["conflicts"][0]["claims"], records)
+
     def test_different_reasons_of_an_unknown_amount_are_a_conflict(self) -> None:
         first = expense("x-1", None, "a1")
 
@@ -822,6 +831,17 @@ class NonstartTest(LedgerCase):
         self.assertPrice(price(view, "a"), "9", "9")
         self.assertEqual(gaps(view), {"nonstart_contradicted": ["a2"]})
         self.assertIs(view["complete"], False)
+
+    def test_every_claim_of_a_disputed_expense_contradicts_a_nonstart(self) -> None:
+        for name, other in (("a2", "c2"), ("c2", "a2")):
+            with self.subTest(name):
+                value = self.without_second(nonstarts=[nonstart(name)])
+                value["expenses"] = [expense("x-9", "1", name), expense("x-9", "1", other)]
+
+                view = self.build(value)
+
+                self.assertEqual(row(view, name)["cost_state"], "unknown")
+                self.assertEqual(gaps(view)["nonstart_contradicted"], [name])
 
     def test_measured_zero_supports_a_nonstart(self) -> None:
         view = self.build(self.without_second(
