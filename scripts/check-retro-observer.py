@@ -2742,6 +2742,93 @@ class PhysicalCheckoutTests(ObserverCase):
                          [("verified", []), ("unresolved", [self.REASON])])
 
 
+class UnreachablePathTests(ObserverCase):
+    """A path that cannot be examined is the gap of its own checkout or entry and stops nothing else."""
+
+    PATHS = ("mode 000", "mode 600", "overlong name", "loop of links")
+    GAP = ("unresolved", ["evidence_unavailable"])
+
+    @contextmanager
+    def unreachable(self, name: str) -> Iterator[Path]:
+        """Give a checkout that nobody can look at."""
+        closed = self.private / name.replace(" ", "-")
+        if name == "overlong name":
+            yield self.private / ("n" * 300)
+        elif name == "loop of links":
+            closed.symlink_to(closed)
+            yield closed / "checkout"
+        elif os.geteuid() == 0:
+            self.skipTest("the superuser can look into every directory")
+        else:
+            (closed / "checkout").mkdir(parents=True)
+            closed.chmod(int(name.removeprefix("mode "), 8))
+            try:
+                yield closed / "checkout"
+            finally:
+                closed.chmod(0o700)
+
+    def pass_beside(self, **policy: Any) -> list[tuple[str, list[str]]]:
+        """Run a pass, and require that it registers the reachable finish beside the unreachable path."""
+        shutil.rmtree(self.registry)
+        self.registry.mkdir(mode=0o700)
+        self.write_policy(**policy)
+        code, result = self.answer("reconcile")
+        self.assertEqual((code, result["status"], result["reasons"]), (1, "incomplete", ["closures_unresolved"]))
+        self.assertEqual(self.event()["generation"], 1)
+        return self.rows(result)
+
+    def test_listed_checkout_is_one_gap_and_the_pass_goes_on(self) -> None:
+        checkouts = self.policy["checkouts"]
+        for name in self.PATHS:
+            with self.subTest(name), self.unreachable(name) as checkout:
+                self.assertEqual(self.pass_beside(checkouts=[str(checkout), *checkouts]), [("verified", []), self.GAP])
+
+    def test_entry_is_one_gap_in_the_pass_and_in_check(self) -> None:
+        for name in self.PATHS:
+            with self.subTest(name), self.unreachable(name) as checkout:
+                entry = self.project.candidate(state=str(checkout / closures.ARCHIVED_TASK / "state.md"))
+                path = self.write(self.private / "candidate.json", as_bytes(entry))
+                with self.subTest("check"):
+                    answer = self.run_command("check", 1, candidate=path)
+                    self.assertEqual((answer["status"], answer["reasons"], answer["proof"]), (*self.GAP, None))
+                self.assertEqual(self.pass_beside(closures=[entry, self.project.candidate()]),
+                                 [self.GAP, ("verified", [])])
+
+    def test_link_that_cannot_be_read_is_no_physical_path(self) -> None:
+        link = self.private / "link"
+        link.symlink_to(self.project.root)
+        read = os.readlink
+
+        def refuse(path: Any, **options: Any) -> Any:
+            if Path(os.fsdecode(path)) == link:
+                raise PermissionError("no access")
+            return read(path, **options)
+
+        self.write_policy(checkouts=[str(link)], closures=[])
+        with mock.patch.object(os, "readlink", refuse):
+            self.assertEqual(self.rows(self.answer("reconcile")[1]), [("unresolved", ["checkout_not_physical"])])
+
+    def test_no_error_leaves_a_verified_row_without_a_proof(self) -> None:
+        real = observer.verify_candidate
+        for name, error, rows in (
+                ("of the evidence", OSError("no access"), [self.GAP, ("verified", [])]),
+                ("that ends the pass", observer.Blocked("held"), [("unresolved", ["not_reached"])] * 2)):
+            with self.subTest(name):
+                answers = iter([error])
+
+                def verify(*arguments: Any) -> Any:
+                    for failure in answers:
+                        raise failure
+                    return real(*arguments)
+
+                self.write_policy(closures=[self.project.candidate(), self.project.candidate()])
+                with mock.patch.object(observer, "verify_candidate", verify):
+                    code, result = self.answer("reconcile")
+                self.assertEqual((code, self.rows(result)), (1 if rows[0] == self.GAP else 3, rows))
+                for row in result["closures"]:
+                    self.assertEqual(row["status"] == "verified", row["finish_revision"] is not None)
+
+
 HINT_SCRIPT = SCRIPTS / "retro_hint.py"
 VARIABLE = "ORCHESTRAIL_OBSERVER_POLICY"
 # The first command stands for the finish. Its exit code is 99 if somebody closed its output early.
@@ -3568,6 +3655,29 @@ class ReopeningGuideTests(ReopenedCase):
         child = subprocess.run(["git", *arguments], env=environment, capture_output=True, text=True, timeout=PROCESS_LIMIT)
         self.assertEqual(child.returncode, 0, child.stderr)
         return child.stdout
+
+    def test_guide_tells_a_closure_from_the_commit_that_moved_the_task_back(self) -> None:
+        steps = self.text.partition("### Late reopening\n")[2].partition("\n## ")[0]
+        self.assertNotIn("The first command lists the closures", flat(steps))
+        [command] = re.findall(r"`git (-C <checkout> show <commit>:<completed-task>/state\.md)`", flat(steps))
+        repository, state = self.private / "repository", f"{closures.ARCHIVED_TASK}/state.md"
+        self.run_git("init", "-q", "-b", "main", str(repository))
+        places = {"<checkout>": str(repository), "<completed-task>": closures.ARCHIVED_TASK}
+        for number, is_closure in enumerate((True, False, True)):
+            if is_closure:
+                self.project.write(repository / state, self.project.final_state + str(number).encode())
+                self.run_git("-C", str(repository), "add", "--", state)
+            else:
+                self.run_git("-C", str(repository), "rm", "-q", "--", state)
+            self.run_git("-C", str(repository), "commit", "-qm", f"docs: step {number}")
+            filled = command.replace("<commit>", self.run_git("-C", str(repository), "rev-parse", "HEAD").strip())
+            for name, value in places.items():
+                filled = filled.replace(name, value)
+            with self.subTest(number):
+                if is_closure:
+                    self.assertIn("finalization: complete", self.run_git(*shlex.split(filled)))
+                else:
+                    self.assertRaises(self.failureException, self.run_git, *shlex.split(filled))
 
     def test_steps_for_a_late_reopening_work_as_written(self) -> None:
         found = re.search(r"\n### Late reopening\n(.*?)(?=\n##)", self.text, re.S)
