@@ -5,7 +5,7 @@ branch_model: per-composite
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -244,7 +244,7 @@ design-basis: v1 local:adr/index.md=8e6f31f96ab2c40237ca51883ddace922a8e49b8e1dd
 
 ### Invariants
 - Interface targeted-query — query(request, source, observe) returns exactly one record with status complete, page, fallback, invalid or denied, with the fields and reasons listed in the decision, and denied carries the status alone.
-- Interface query-source — grant, resolve, read, sections and source_revision answer from present bytes on every call, resolve never reveals whether a file exists, and sections returns every matching zero-based half-open byte range.
+- Interface query-source — grant, resolve, read, sections and source_revision answer from present bytes on every call, resolve never reveals whether a file exists, and sections returns every matching zero-based half-open byte range. The live source treats a file above 16 MiB as unavailable, and a grant of that size is denied.
 - Interface context-boundary — check_boundary(record, digest_of) returns exactly the listed result fields, with the mandatory rows, accepted and rejected receipts, lookup admission, reviewer view, withheld items, charges and separate discounts for one of the four boundaries.
 - Interface read-pairs — assess_reads(record) returns exactly the listed result fields, with the number of assessed reads, pairs, excluded, unknown and conflicting reads, replay data and a for_review object with only excess bytes and elapsed time.
 - No source is read and no fact about its existence, size, name or position is reported before the grant and the resolved path are verified, and both are verified again before output.
@@ -383,14 +383,63 @@ T-03 | Diagnostic read pairs | atomic-tests: green | atomic-execution: complete 
   branch: feat/repeated-read-diagnosis
   base_branch: feat/context-boundary-checks
   base_commit: cefff3c559d1b714365ebd3303d811c4b1747290
-  commits: 940b18fec4bc0dff1d0b333e3871564633bce88d test: report only proven optional repeats as read candidates, 89a96ca8ffa516fb41aff8228e542ea2b9d59fc9 feat: report only proven optional repeats as read candidates
+  commits: 940b18fec4bc0dff1d0b333e3871564633bce88d test: report only proven optional repeats as read candidates, 89a96ca8ffa516fb41aff8228e542ea2b9d59fc9 feat: report only proven optional repeats as read candidates, 577cb5b6a991cfc85a0df0ef9fa0f378673a3053 chore: update task records
   pr: none
 
-T-04 | Commands, guidance and rollback | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action:
-  target_files: scripts/measure-context.py, scripts/context-pack.py, scripts/context-pack.sh, scripts/check-context-query.py, scripts/check-context-boundary.py, scripts/check-context-reads.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md, workflows/context-pack.md, docs/CONTEXT-REQUESTS.md, docs/USAGE.md, docs/README.md, docs/reference/commands.md, docs/reference/manifest.json
+T-04 | Commands, guidance and rollback | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: DONE — 12 of 12 criteria met on cf54e768; the six applied proposals work, and the existing operations are unchanged, also with a closed or broken output
+  target_files: scripts/measure-context.py, scripts/context-pack.py, scripts/context-pack.sh, scripts/check-context-query.py, scripts/check-context-boundary.py, scripts/check-context-reads.py, scripts/test-set.json, scripts/check-run-tests.py, scripts/README.md, workflows/context-pack.md, docs/CONTEXT-REQUESTS.md, docs/USAGE.md, docs/README.md
   blocker: none
-  notes:
+  notes: context-packet: implementer none — unavailable
+         tdd: integration, contract — 72 tests added in the three suites, AC coverage 12/12; 67 of them and 2 changed tests of the unit registration fail, 5 are pins
+         tdd: characterize — the 5 pins, one case in test_damaged_grant_denies and one path in RELATIVE pass on the unchanged engines: PinnedMeterTests (3), PinnedHelperTests (2)
+         tdd: red digest — AC-01 → RouteTests (4, first test_optional_lookup_leaves_the_mandatory_rows_unchanged); AC-02 → test_pages_of_a_real_file_join_to_its_exact_bytes; AC-03 → test_edited_neighbor_rejects_the_receipt_until_it_is_restored; AC-05 → test_replaced_grant_between_two_pages_prints_only_the_denial; AC-06 → test_hidden_diagnostic_of_a_failed_command_is_retrieved; AC-10 → test_every_refused_path_prints_the_same_without_being_opened, test_refused_paths_look_equal_from_outside_the_process; AC-12 → test_three_optional_reads_and_a_continuation_give_two_candidates; targeted-query → QueryCommandTests (15), QueryInputTests (4), QueryFailureTests (6); query-source → LiveSourceTests (13); context-boundary → BoundaryCommandTests (14), LiveDigestTests (4); read-pairs → CommandTests (7); boundary → PinnedMeterTests, PinnedHelperTests, RouteTests; registration → DeliveredDefinitionTest (2)
+         tdd: red output — query OUTPUT fc0865b28c25cd0e6a4dcba65781dea0 | sha256:52169d7bedfbc6f3585bbf42c164a26c771ca0fb95ccbce1634da087272dee9e | exit:1 | capture:complete
+         tdd: red output — boundary OUTPUT f47fe2f942189fef71899c7de70a87e5 | sha256:53f600494b0902b7960a23a1328b72aa5d2c492582baa0826a4bba6127855f49 | exit:1 | capture:complete
+         tdd: red output — reads OUTPUT b6bc526d9b75e95d9073d1563d0b37b9 | sha256:9f6a6299951354eb6d59692ed863d00c349016ee1c7bf3b00bd5bd17cc605fab | exit:1 | capture:complete
+         tdd: red output — registration OUTPUT 03d9299f1a54161117ffb5030ff4b6c5 | sha256:e31e103b0b8c0d08f8b89d51e6ebb6f5516c7221bd64d0677be043c26fe0e846 | exit:1 | capture:complete
+         tdd: test added after RED — test_file_above_the_size_limit_is_unavailable; it was not observed failing first, two altered copies without or with a shifted limit fail it; no frozen test changed
+         tdd: green output — query OUTPUT 39884913a4fb46b470bc7dcac77c9bc9 | sha256:d9ce3ee8f0cd436834d30715c52ddcd24fc1f92c38e74541e3e9f9833dfd74fd | exit:0 | capture:complete
+         tdd: green output — boundary OUTPUT 2386c67a2228780e4fb81491fc0ba44f | sha256:05ba81d04861747cc47df8809f1054f92e5f7f4656e0a861a02feee50aaa18d2 | exit:0 | capture:complete
+         tdd: green output — reads OUTPUT e4172de759d22ffaf61618551f01187b | sha256:5d356501a7037acf23d40e57d687180e0fc6a2dfb48879a886f21c71e328a1c9 | exit:0 | capture:complete
+         tdd: green output — registration OUTPUT 1205e4ea764c41d603015889158be8cb | sha256:23b9c79f3987d0a963179f0fc318aa40156d243ddb1d077a3a38ff2c5a1d2226 | exit:0 | capture:complete
+         verification: 109, 99, 63 and 5 tests pass on Python 3.13 and 3.12; 33 altered copies are all detected; raw results of 90 existing operations compared with the base engines, six differ only in the engine digest or the list of evidence operations
+         verification: the generated references needed no change; deferred suites and the full validator were not run
+         architecture: proposed delta for six scripts and the inventory count, not applied
+  notes: context-packet: validator none — unavailable
+         check: DONE, 12 of 12 criteria met on dc4ded36; 138 calls of existing operations compared byte by byte with 577cb5b6, also without the three modules; about 21000 damaged records gave only documented codes without a traceback or a refused value; 0 leaks in 6365 queries during exchanged links and directories
+         check: the added size limit test is accepted, both altered copies fail it; no frozen test was weakened; the packet pins do not notice a wrong digest value, which the byte comparison covers
+         Do Now: P-01 to P-04 text of the workflow section and the guide, run log spelling
+         Optional: P-05 to P-07 closed standard output, limits of the live digest and of the pins
+         not run: full contract validator and all suites that the description defers
+         verification: review T-04 check none — unavailable
+         tdd: accepted proposals — 6 tests added, no earlier test changed; all 6 fail on the files of dc4ded36
+         tdd: red output — query OUTPUT 93365a8e7fa8834d8109f804e8bcf2a2 | sha256:d03a044e9253f6f74a15bb0d09142a04843a54267501805df2306e5ab397636e | exit:1 | capture:complete
+         tdd: red output — boundary OUTPUT 9b619dac30a2b8b43b589bfa87c5d594 | sha256:35824952133e3bc11b56963ada5c9a7515fe9e51cf9cb3de26f9c9588762df6c | exit:1 | capture:complete
+         tdd: red output — reads OUTPUT 077fbe6729a9b50c5f0b9d52be152b8e | sha256:4ad5dc2625b7d0f20bd97cef236c0983cbfc4ffe7a9dc8b1bf657806908538ad | exit:1 | capture:complete
+         tdd: green output — query OUTPUT 58806d3a8cea2db6dcb67f44ad8d1953 | sha256:e3e8836c7ff9e9f52c02abbc0a6d6e91edacb49bca32c9cdfc1ce2cb52202856 | exit:0 | capture:complete
+         tdd: green output — boundary OUTPUT 7c2e40bb2bd156e442c60e1563db263c | sha256:844b4edfea1b5b69812164f751657af99814daf63a157f55b2836b4ce239dda1 | exit:0 | capture:complete
+         tdd: green output — reads OUTPUT 3e35554dd4ce115a612dd92cbef3a3e8 | sha256:61d3aed110d3f40183ca504a4e1d83db8c01138b8f41cf4970e8a12309e92ea8 | exit:0 | capture:complete
+         verification: 112, 101 and 64 tests pass on Python 3.13 and 3.12; 19 altered copies of the changed part are all detected; the deferred suites and the full validator were not run
+         check: DONE again on cf54e768; 138 calls of existing operations and 224 runs with closed or broken streams compared with 577cb5b6, the only differences are the engine digest, the list of evidence operations and the moment at which a reader stops; all 6 added tests fail on dc4ded36 and 7 altered copies are detected
+         check: boundary ends with 0 without a complete record only under `python3 -u` with a short write, never through the launcher or with the documented options
+         Optional: P-08 short write of an unbuffered output; P-09 refusal without a usable standard error
+         verification: review T-04 check none — unavailable
+  branch: feat/context-request-commands
+  base_branch: feat/repeated-read-diagnosis
+  base_commit: 577cb5b6a991cfc85a0df0ef9fa0f378673a3053
+  commits: 3319e7bf6ea948da977d05c3d21a40625930c1c1 test: specify the context request commands and pin existing output, c0f0307fe0b464bf998822ab7a00544633e7d31b test: treat a file above the size limit as unavailable, dc4ded3690d57ee0e4716d5ca2f7cd495b9ab2f6 feat: offer optional commands for one more section of context, 34fea9938460491ff87d4998a5082080f8146054 test: stop after a denied request and report a closed output, cf54e768cb4196de139fdd7b21f22edaaf76696c fix: stop after a denied request and report a closed output
+  pr: none
+
+## Execution Report
+- T-01: reviewed — targeted query with authorization, safe pages and continuation, final independent verdict DONE
+- T-02: reviewed — boundary decisions, reviewer view and optional lookup, final independent verdict DONE
+- T-03: reviewed — repeated read pairs and replay fixture, final independent verdict DONE
+- T-04: reviewed — three commands, live source, guide and registration, six accepted corrections, final independent verdict DONE
+
+Completed 4, blocked 0, deferred 0, not reached 0. No composite.
+spec-run: proposals retained for post-delivery review. P-01 to P-06 of T-04 were applied before its final verdict because they concerned a requirement or a false statement.
+Deferred to the single final run of the specification: full contract validator, both Python versions of the three new suites, coverage suite, instruction, guard, inventory, packet, capture, deployment and test runner suites on the final revision.
 
 ## Improvement Proposals (T-01)
 
@@ -426,6 +475,24 @@ None
 ### Optional
 - P-03: The suite needs about 4.0 s of processor time against its target of 5 s, and took 5.1 s once on a loaded machine. Fewer cases in the largest loops would leave a margin.
 
+## Improvement Proposals (T-04)
+
+### Do Now
+- P-01 (applied): Say in `## Supplemental lookup` of `workflows/context-pack.md` that a denied result stops the work that depends on it. The fixed last line sends every result that is not complete to a direct read, also a denial, which contradicts REQ-05. A sentence before the last line keeps the anchor.
+- P-02 (applied): In `docs/CONTEXT-REQUESTS.md`, limit the sentence about equal refusals to files that the grant does not list. A granted file that does not exist gives `fallback` with `source_missing` and not `denied`.
+- P-03 (applied): In `docs/CONTEXT-REQUESTS.md`, name the finished coverage record as part of the boundary input. Without it the decision is always `incomplete`, although every row is current. Say also that `incomplete` covers a changed mandatory file, and that `boundary` counts a file behind a link as missing.
+- P-04 (applied): Use `casefold()` instead of `lower()` for the run log check in `LiveSource.locate`. On APFS a spelling of `logs` with U+017F in place of the last letter names the same file and is delivered when a grant lists exactly this spelling.
+
+### Do Later
+None
+
+### Optional
+- P-05 (applied): `evidence query` with a closed standard output ends with a traceback and exit code 1 instead of 3, because the write is outside the guarded part of `query_command`.
+- P-06 (applied): `live_digest` reads files of any size into memory (700 MB for a file of 700 MB) and lets a `MemoryError` through, although its text says that it raises nothing. The command still gives exit code 3. Hash in blocks or name the missing limit in the guide.
+- P-07: The packet pins hide digests and sizes, so a wrong `digest` function passes them. Compare the printed packet digest with the SHA-256 of the packet file in one pinned case.
+- P-08: Under `python3 -u` a short write is not noticed. With a file size limit of 1024 bytes `boundary` and `evidence query` leave 1024 bytes and exit with 0. Compare the number of written bytes or always write through a buffer. The launcher and the documented options are not affected.
+- P-09: A refusal whose standard error has no reader gives exit code 120 without a record, and with a closed standard error the message stands before the record on standard output. Both are the behavior of the existing operations. Name them in the guide or guard `diagnostic` for the two packet commands.
+
 ## Model Selection
 selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","description_sha256":"235467a200ae66051ec88d56d73fbbdbb8ec51501a9069498575eb608f87daa0","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"70e1e5110c73974a93fa729d0dca5f622c778badf70ad8cbdb85072b88952ac1","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-02":{"confidence":"preliminary","description_sha256":"603e3b379e7cafac8c058066edbb032a64e7e7e28142b704e6b94d0173563511","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"266985ff082dc1070a0f67f630f7998434f2ae648283c79622996759a86edf34","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-03":{"confidence":"preliminary","description_sha256":"7456287453ce480449415a37d18e2c7390ccd9a3bef5de54a1197c6afd3e9a65","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"d15c73d3438fcdde57b201303c21957cead6b66e87cf4c4dc7bf1a3b984c7614","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-04":{"confidence":"preliminary","description_sha256":"a8d2ba191cabe3f69d75754f1b02c0f1c8e4f128794fa8888285c08a69f52e03","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-30","fresh worker dispatched without overrides in this session on 2026-12-30"],"kind":"session-default","model":null,"observation_date":"2026-12-30","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-30","row_sha256":"11bb835c0d4f5abef6112f36a9f2549d7c1cae5e72bbeebf1e62533e0d1c0ed5","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]}},"provider":"anthropic","selection":"complete"}
 
@@ -434,8 +501,10 @@ selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","descripti
 - T-01.validator.1 | claude | validator/validation | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-02.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 - T-03.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
+- T-04.implementer.1 | claude | implementer/execution | model session-default | outcome not-requested | requested harness-default | resolved none | source baseline | policy none | reasons policy-absent,recommendation-unavailable,harness-default | audit none 1d15a7872359c3aa6a8fae43cb2e9222ddb776b2b68285b367c57c0f4ce9c6fa none none none
 
 ## Effort Bindings
 grant: T-01.implementer.1 execution_id 13969177227e414494ab3186aa9fc355
 grant: T-02.implementer.1 execution_id faf1fd4be3c14bfbb8a212f61248dae6
 grant: T-03.implementer.1 execution_id fb5d9f33f9da4444962e69f113ce2063
+grant: T-04.implementer.1 execution_id 4d2551ae937046d1b798a40dfd1e8d2e

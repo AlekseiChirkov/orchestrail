@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "after": "052-targeted-context-requests | phase: discovery | status: complete | note: plan ready, 4 subtasks",
+      "after": "052-targeted-context-requests | phase: execution | status: complete | note: all 4 subtasks reviewed, validation follows",
       "anchor": {
         "key": "052-targeted-context-requests",
         "section": "## Active Tasks"
