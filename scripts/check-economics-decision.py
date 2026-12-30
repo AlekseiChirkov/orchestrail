@@ -254,9 +254,24 @@ def plain_portability(rows: list[Json], subject: Json) -> Json:
         judged.append({"replication_id": row["replication_id"], "project_id": row["project_id"],
                        "managed": row["managed"], "state": state, "reasons": reasons})
     states = [row["state"] for row in judged]
-    state = ("failed" if "failed" in states else "successful" if "successful" in states
+    state = ("failed" if "failed" in states else "incomplete" if plain_blockers(rows, subject)
+             else "successful" if "successful" in states
              else "incomplete" if "incomplete" in states else "missing")
     return {"state": state, "rows": judged, "candidate_digest": subject["candidate_digest"]}
+
+
+def plain_blockers(rows: list[Json], subject: Json) -> list[str]:
+    """List the rows that claim a failure of this candidate, whatever proves the claim."""
+    blocking = []
+    for row in rows:
+        report = row["report"]["value"]
+        if report is None or row["candidate_digest"] != subject["candidate_digest"]:
+            continue
+        against = CANDIDATE_WORSE if report["failed_arms"] else (*CANDIDATE_WORSE, *NO_SAVING)
+        if ("candidate" in [arm["role"] for arm in report["failed_arms"]]
+                or [code for code in report["reasons"] if code in against]):
+            blocking.append(row["replication_id"])
+    return sorted(blocking)
 
 
 def plain_verdict(facts: Json) -> Json:
@@ -284,6 +299,7 @@ def plain_verdict(facts: Json) -> Json:
             adverse.update([NAMED_GATES[name]] if name in NAMED_GATES
                            else facts["gates"][name]["reasons"])
     portability = plain_portability(facts["replications"], facts["subject"])
+    blockers = plain_blockers(facts["replications"], facts["subject"])
     successes = [row for row in portability["rows"] if row["state"] == "successful"]
     if blamed:
         result = "failure"
@@ -305,7 +321,8 @@ def plain_verdict(facts: Json) -> Json:
                            else "central" if len(successes) >= 2 else "project"),
         "component": component, "portability": portability,
         "export_allowed": (result in SUPPORTED and facts["channel_qualified"]
-                           and portability["state"] != "failed"),
+                           and not blockers),
+        "export_blockers": blockers,
         "broad_claim": "allowed" if whole else "withheld"}
 
 
@@ -1079,7 +1096,7 @@ class VerdictTest(DecisionCase):
             "outcome": "local_only", "reasons": ["replication_missing"], "failed_arms": [],
             "adoption_scope": "none", "component": "not_applicable",
             "portability": {"state": "missing", "rows": [], "candidate_digest": CANDIDATE},
-            "export_allowed": True, "broad_claim": "allowed"})
+            "export_allowed": True, "export_blockers": [], "broad_claim": "allowed"})
 
     def test_complete_table_equals_the_plain_reading(self) -> None:
         seen: dict[str, set[Any]] = {}
@@ -1386,6 +1403,29 @@ class OneMoreFactTest(DecisionCase):
                 self.assertTrue(all(map(lambda low, high: low <= high,
                                         self.permission(decision.decide(second)), middle)))
 
+    @staticmethod
+    def weaker_failures(row: Json) -> Iterator[Json]:
+        """Lose the verification, the evidence, the plan or the independence of one failure."""
+        for change in ({"verified": False}, {"managed": False}, {"project_id": "project-0"},
+                       {"stage": None, "prior_uses": None, "cells": None},
+                       {"stage": "joint", "prior_uses": ["use-1"], "cells": []}):
+            yield {**row, **change}
+        if row["report"]["value"]["evidence_complete"]:
+            for is_named in (True, False):
+                yield {**row, "report": without_evidence(row["report"], is_named=is_named)}
+
+    def test_failure_that_loses_its_proof_never_permits_more(self) -> None:
+        for name, report in claimed_failures():
+            for others in ([], [replication("r2")], [replication("r2"), replication("r3")]):
+                row = replication(report=report)
+                proven = self.permission(decision.decide(make_facts(replications=[row, *others])))
+                self.assertEqual(proven, (1, 0, 0, 1, 0))
+                for first in self.weaker_failures(row):
+                    for second in (first, *self.weaker_failures(first)):
+                        result = decision.decide(make_facts(replications=[second, *others]))
+                        self.assertEqual(self.permission(result), proven, (name, second))
+                        self.assertEqual(result.get("export_blockers"), ["r1"])
+
 
 def make_statement(**record: Any) -> Json:
     """Build a signed statement about two independent rehearsals."""
@@ -1403,6 +1443,106 @@ def with_run(number: int, **changes: Any) -> Json:
     statement = make_statement()
     statement["record"]["runs"][number].update(changes)
     return statement
+
+
+def claimed_failures() -> Iterator[tuple[str, Json]]:
+    """List every kind of report that claims a failure of the candidate."""
+    for code in (*CANDIDATE_WORSE, *NO_SAVING):
+        yield code, finished("inconclusive", code)
+    for code in sorted(FAILURE_CODES):
+        yield f"candidate {code}", finished("failure", code, arms=[failed_arm("C", code)])
+    yield "candidate and control", finished(
+        "failure", "critical_failure",
+        arms=[failed_arm("A", "critical_failure"), failed_arm("C", "critical_failure")])
+    for arm in ("A", "B"):
+        for code in CANDIDATE_WORSE:
+            yield f"{code} beside arm {arm}", finished(
+                "failure", "critical_failure", code, arms=[failed_arm(arm, "critical_failure")])
+
+
+def without_evidence(report: Json, *, is_named: bool = True) -> Json:
+    """Return the same report with incomplete evidence, with or without its reason."""
+    value = report["value"]
+    return known({**value, "evidence_complete": False,
+                  "reasons": [*value["reasons"], *(["evidence_incomplete"] if is_named else [])]})
+
+
+class ExportBlockTest(DecisionCase):
+    """A claimed failure of the exact candidate closes the export, however it is proven."""
+
+    def test_every_claimed_failure_closes_the_export_and_is_named(self) -> None:
+        for (name, report), verified, evidence in itertools.product(
+                claimed_failures(), (True, False), ("complete", "incomplete", "unnamed")):
+            if evidence != "complete":
+                report = without_evidence(report, is_named=evidence == "incomplete")
+            with self.subTest(name, verified=verified, evidence=evidence):
+                for others in ([], [replication("r2")], [replication("r2"), replication("r3")]):
+                    result = decision.decide(make_facts(
+                        replications=[*others, replication(report=report, verified=verified)]))
+                    self.assertEqual((result["outcome"], result["adoption_scope"]),
+                                     ("local_only", "none"))
+                    self.assertIs(result["export_allowed"], False)
+                    self.assertEqual(result.get("export_blockers"), ["r1"])
+
+    def test_unproven_claim_is_incomplete_beside_a_success_and_keeps_its_row(self) -> None:
+        for (name, report), verified, complete in itertools.product(
+                claimed_failures(), (True, False), (True, False)):
+            row = replication(report=report if complete else without_evidence(report),
+                              verified=verified)
+            rows = [row, replication("r2")]
+            with self.subTest(name, verified=verified, complete=complete):
+                result = decision.decide(make_facts(replications=rows))
+                self.assertEqual(result["portability"],
+                                 decision.judge_replication(rows, make_subject()))
+                state = ("excluded" if not verified else "failed"
+                         if complete or name.startswith("candidate") else "incomplete")
+                judged = result["portability"]["rows"]
+                self.assertEqual([item["state"] for item in judged], [state, "successful"])
+                expected = "failed" if state == "failed" else "incomplete"
+                self.assertEqual(result["portability"]["state"], expected)
+                self.assertEqual((result["outcome"], result["reasons"],
+                                  result["adoption_scope"]),
+                                 ("local_only", [f"replication_{expected}"], "none"))
+
+    def test_other_candidate_never_blocks(self) -> None:
+        for (name, report), verified in itertools.product(claimed_failures(), (True, False)):
+            with self.subTest(name, verified=verified):
+                result = decision.decide(make_facts(replications=[replication(
+                    report=report, verified=verified, candidate_digest=sha("tree"))]))
+                self.assertEqual((result["export_allowed"], result.get("export_blockers")),
+                                 (True, []))
+
+    def test_report_without_a_claim_never_blocks(self) -> None:
+        harmless = [*map(unknown, OPEN_REASONS), finished("local_only", "replication_missing"),
+                    finished("eligible_for_owner_review"),
+                    finished("inconclusive", "interval_withheld")]
+        harmless += [finished("failure", "critical_failure", *codes,
+                              arms=[failed_arm(arm, "critical_failure")])
+                     for arm in ("A", "B") for codes in ((), *((code,) for code in NO_SAVING))]
+        for report, verified in itertools.product(harmless, (True, False)):
+            with self.subTest(repr(report), verified=verified):
+                result = decision.decide(make_facts(
+                    replications=[replication(report=report, verified=verified)]))
+                self.assertEqual((result["export_allowed"], result.get("export_blockers")),
+                                 (True, []))
+
+    def test_all_blocking_rows_are_named_in_order_for_every_outcome(self) -> None:
+        rows = [failing("r3", verified=False), replication("r2"), failing("r1"),
+                failing("r4", candidate_digest=sha("tree"))]
+        for facts in (make_facts(replications=rows), make_facts("joint", replications=rows),
+                      make_facts(replications=rows, channel_qualified=False),
+                      with_zero(make_facts(replications=rows), "A")):
+            result = decision.decide(facts)
+            self.assertEqual(result.get("export_blockers"), ["r1", "r3"])
+            self.assertIs(result["export_allowed"], False)
+
+    def test_table_of_reports_and_rows_equals_the_plain_reading(self) -> None:
+        changes = ({}, {"verified": False}, {"candidate_digest": sha("tree")},
+                   {"managed": False}, {"stage": None, "prior_uses": None, "cells": None})
+        for report, change in itertools.product(report_table(), changes):
+            facts = make_facts(replications=[replication(report=report, **change),
+                                             replication("r2")])
+            self.assertEqual(decision.decide(facts), plain_verdict(facts))
 
 
 class ChannelTest(DecisionCase):
