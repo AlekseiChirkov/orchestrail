@@ -1,0 +1,35 @@
+.ai/adr/0075-task-058-workflow-economics-protocol.md
+  s_e5cd0fca69756b::t_7690c224a2a3f1 127
+.ai/tasks/todo/058-workflow-economics-pilot/T-04-trial-planning/description.md
+  s_63be9490b4856b::t_62b89df7e5eda6 28
+.ai/tasks/todo/058-workflow-economics-pilot/T-06-savings-view/description.md
+  s_63be9490b4856b::t_adf635f60c81f7 27
+.ai/tasks/todo/058-workflow-economics-pilot/plan.md
+  s_63be9490b4856b::t_8efa37e3f3d472 6,9
+.ai/tasks/todo/058-workflow-economics-pilot/state.md
+  s_63be9490b4856b::t_b17b7a9aec43eb 193,205,207,219-272,290,319,328,332,339,343,366,379,386,560,563-564,569-600,633-634,677-706
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c86beaff781090c4c239da5c62202d4393907d29",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    },
+    "s_e5cd0fca69756b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c2a4-9730-7251-8b5a-ee55a34b00dd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
