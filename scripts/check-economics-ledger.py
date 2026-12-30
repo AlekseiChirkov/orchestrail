@@ -824,6 +824,57 @@ class NonstartTest(LedgerCase):
                 self.assertEqual(gaps(view)["nonstart_contradicted"], ["a2"])
                 self.assertIsNone(price(view, "a")["price"])
 
+    def with_decisions(self, *history: tuple[str, int], kind: str = "technical",
+                       observed_at: str = EARLY, verify: Callable[[Json], Any] = accept) -> Json:
+        """Claim that a2 never started beside this history of its decisions."""
+        value = self.without_second(nonstarts=[nonstart("a2")])
+        value["decisions"] += [decision("result-a2", kind, state, sequence,
+                                        observed_at=observed_at) for state, sequence in history]
+        return self.build(value, verify)
+
+    def assertContradicted(self, view: Json) -> None:
+        self.assertEqual(gaps(view).get("nonstart_contradicted"), ["a2"])
+        self.assertEqual(row(view, "a2")["cost_state"], "unknown")
+        self.assertPrice(price(view, "a"), None, None, "cost_unobserved")
+        self.assertIs(view["complete"], False)
+
+    def test_replaced_or_disputed_acceptance_contradicts_a_nonstart(self) -> None:
+        for kind in ("technical", "procedural"):
+            for history in ((("accepted", 1), ("reopened", 2)), (("accepted", 1), ("rejected", 2)),
+                            (("accepted", 1), ("unresolved", 2)),
+                            (("accepted", 1), ("rejected", 1)), (("reopened", 1),),
+                            (("reopened", 1), ("rejected", 2))):
+                with self.subTest(kind, history=history):
+                    self.assertContradicted(self.with_decisions(*history, kind=kind))
+
+    def test_unverified_acceptance_or_withdrawal_contradicts_a_nonstart(self) -> None:
+        for state in ("accepted", "reopened"):
+            with self.subTest(state):
+                self.assertContradicted(self.with_decisions(
+                    (state, 1), verify=lambda record: record.get("result_id") != "result-a2"))
+
+    def test_acceptance_at_the_cutoff_contradicts_a_nonstart(self) -> None:
+        self.assertContradicted(self.with_decisions(("accepted", 1), ("reopened", 2),
+                                                    observed_at=CUTOFF))
+
+    def test_rejection_or_doubt_alone_does_not_contradict_a_nonstart(self) -> None:
+        for state, found in (("rejected", {}), ("unresolved", {
+                "decision_unresolved": ["result-a2"]})):
+            with self.subTest(state):
+                view = self.with_decisions((state, 1))
+
+                self.assertEqual(row(view, "a2")["cost_state"], "verified_zero")
+                self.assertPrice(price(view, "a"), "8", "8")
+                self.assertEqual(gaps(view), found)
+
+    def test_late_acceptance_does_not_contradict_a_nonstart(self) -> None:
+        for state in ("accepted", "reopened"):
+            with self.subTest(state):
+                view = self.with_decisions((state, 1), observed_at=LATE)
+
+                self.assertEqual(row(view, "a2")["cost_state"], "verified_zero")
+                self.assertEqual(gaps(view), {"decision_after_cutoff": ["result-a2"]})
+
     def test_spend_wins_over_the_claim_of_no_start(self) -> None:
         view = self.build(reversal_input(nonstarts=[nonstart("a2")]))
 
@@ -1279,7 +1330,206 @@ def complete_envelope() -> Json:
     return value
 
 
+def random_envelope(source: random.Random) -> Json:
+    """Build a valid delivery with random gaps, claims and decisions."""
+    results = [f"result-{number}" for number in range(1, source.randint(2, 4))]
+    names = [f"attempt-{number}" for number in range(1, source.randint(2, 6))]
+    owner = {name: source.choice([*results, "result-9"]) for name in names}
+    expected = [name for name in names if owner[name] != "result-9" and source.random() < 0.8]
+    observed = [name for name in names if name not in expected or source.random() < 0.5]
+    listed = sorted({*expected, *observed})
+    value = make_envelope(
+        assignments=[{"result_id": name, "required_obligation_ids": ["technical", "tests"],
+                      "contract": "contract-1", "planned": planned()} for name in results],
+        expected_attempts=[dict(attempt(name), result_id=owner[name]) for name in expected],
+        observed_attempts=[{**attempt(name), "result_id": owner[name], "run_id": f"run-{name}",
+                            "role": "implementer", "phase": "execution",
+                            "status": source.choice((known("completed"), known("cancelled"),
+                                                     unknown())),
+                            "model": source.choice((known("model-x"), known("model-y"),
+                                                    unknown()))} for name in observed],
+        responses=[], subtotals=[], shared_expenses=[],
+        observation_end=source.choice((EARLY, LATE)),
+        lint_snapshot=source.choice((known("stable"), known("unstable"), unknown())),
+        inapplicable_flags=source.choice(([], ["exposure"], ["follow_up"])))
+    for number, name in enumerate(observed):
+        response = dict(make_envelope()["responses"][0], response_id=f"resp-{number}",
+                        attempt_id=name)
+        if source.random() < 0.7:
+            value["responses"].append(response)
+        if source.random() < 0.2:
+            value["responses"].append(dict(response, costs=[cost("7")]))
+        if source.random() < 0.2:
+            value["responses"].append(dict(response, response_id=f"resp-{number}-b", usage={}))
+    if observed and source.random() < 0.5:
+        value["shared_expenses"] = [{"expense_id": "shared-1", "costs": [cost("4")], "coverage": [
+            {"attempt_id": source.choice(observed), "share": "1"}]}]
+    if listed and source.random() < 0.3:
+        value["waits"] = [{"wait_id": "wait-1", "attempt_id": source.choice(listed),
+                           "clock": known("clock-1"), "start_ms": 0, "end_ms": 5}]
+    value["quality_revisions"] = [
+        dict(complete_envelope()["quality_revisions"][0], result_id=name, obligation_id=kind,
+             sequence=sequence, decision=source.choice(("accepted", "rejected", "reopened")),
+             evidence_digest=sha(f"{name} {kind} {sequence}"))
+        for name in results for kind in ("technical", "tests") for sequence in (1, 2)
+        if source.random() < 0.5]
+    value["coverage_evidence"] = [
+        {**complete_envelope()["coverage_evidence"][0], "subject": subject,
+         **source.choice(({"state": "complete", "reason": None},
+                          {"state": "unknown", "reason": "source_unavailable"})),
+         "evidence_digest": sha(f"{subject} {name}"),
+         **({"result_id": name} if name else {})}
+        for subject in ("no_work", "no_work", "inventory", "usage", "exposure", "follow_up")
+        for name in (*results, None) if (name or subject != "no_work") and source.random() < 0.6]
+    return value
+
+
+def planned(**changes: str) -> Json:
+    return {field: known(changes.get(field, f"{field}-x"))
+            for field in ("arm", "phase", "class", "model")}
+
+
+def detailed_envelope() -> Json:
+    """Extend the complete delivery with a second attempt, a wait, a plan and a subtotal."""
+    value = complete_envelope()
+    second = make_envelope()["observed_attempts"][1]
+    value["expected_attempts"].append(attempt("attempt-2"))
+    value["observed_attempts"].append(second)
+    first = value["responses"][0]
+    value["responses"].append(dict(copy.deepcopy(first), response_id="resp-2",
+                                   attempt_id="attempt-2", costs=[cost("3")]))
+    value["subtotals"] = [{
+        "subtotal_id": "sub-1", "attempt_id": "attempt-1", "costs": [cost("2")],
+        "coverage": known([{field: first[field] for field in
+                            ("provider", "provider_scope", "response_id")}])}]
+    value["assignments"][0]["planned"] = planned()
+    value["waits"] = [{"wait_id": "wait-1", "attempt_id": "attempt-1", "clock": known("clock-1"),
+                       "start_ms": 0, "end_ms": 5}]
+    return value
+
+
 class DeliveryTest(LedgerCase):
+    def forged(self, envelope: Json, other: Json) -> Json:
+        """Report another envelope under the input digest of the first one."""
+        report = report_of(other)
+        report["input_digest"] = report_of(envelope)["input_digest"]
+        self.assertIs(delivery.validate_report(report), report)
+        return report
+
+    def assertForgeryRefused(self, envelope: Json, other: Json, field: str) -> None:
+        report = self.forged(envelope, other)
+        self.assertNotEqual(report[field], report_of(envelope)[field])
+        self.assertIs(ledger.delivery_expenses(envelope, report_of(envelope))["complete"],
+                      report_of(envelope)["status"] == "complete")
+        with self.assertRaises(ValueError):
+            ledger.delivery_expenses(envelope, report)
+
+    def test_report_without_a_gap_of_the_envelope_is_refused(self) -> None:
+        clean = detailed_envelope()
+        self.assertEqual(report_of(clean)["status"], "complete")
+        for kind, path, changed in (
+                ("lint_unstable", ("lint_snapshot",), known("unstable")),
+                ("lint_unknown", ("lint_snapshot",), unknown()),
+                ("observation_after_cutoff", ("observation_end",), LATE),
+                ("attempt_status_unknown", ("observed_attempts", 0, "status"), unknown())):
+            with self.subTest(kind):
+                envelope = replaced(clean, path, changed)
+                self.assertIn(kind, {item["name"] for item in self.expenses(envelope)["flags"]})
+
+                self.assertForgeryRefused(envelope, clean, "gaps")
+                self.assertForgeryRefused(clean, envelope, "gaps")
+
+    def test_report_with_another_gap_of_the_envelope_is_refused(self) -> None:
+        unstable = replaced(detailed_envelope(), ("lint_snapshot",), known("unstable"))
+        self.assertForgeryRefused(unstable, without(unstable, ("lint_snapshot",)), "gaps")
+
+        first, second = (replaced(detailed_envelope(), ("observed_attempts", number, "status"),
+                                  unknown()) for number in (0, 1))
+        self.assertForgeryRefused(first, second, "gaps")
+
+    def test_changed_fact_that_no_verifier_decides_is_refused(self) -> None:
+        clean = detailed_envelope()
+        response = ("responses", 1)
+        priceless = replaced(clean, (*response, "costs"), [
+            cost("3"), cost(None, "rate_missing", ESTIMATE)])
+        itemized = replaced(clean, (*response, "usage", "tokens"), known(0))
+        aggregate = without(itemized, response)
+        aggregate["subtotals"].append({
+            "subtotal_id": "sub-2", "attempt_id": "attempt-2", "costs": [cost("3")],
+            "coverage": known([{"provider": "provider-a", "provider_scope": "scope-1",
+                                "response_id": "resp-9"}])})
+        doubtful = without(clean, ("coverage_evidence", 2))
+        self.assertEqual(clean["coverage_evidence"][2]["subject"], "exposure")
+        for name, envelope, other, field in (
+                ("planned group", clean, replaced(
+                    clean, ("assignments", 0, "planned"), planned(phase="another")), "groups"),
+                ("status of an attempt", replaced(
+                    clean, ("observed_attempts", 0, "status"), known("cancelled")), clean,
+                 "populations"),
+                ("interrupted attempt", replaced(
+                    clean, ("observed_attempts", 0, "status"), known("stopped")), clean,
+                 "populations"),
+                ("flag that does not apply", doubtful,
+                 dict(doubtful, inapplicable_flags=["exposure"]), "coverage"),
+                ("basis without an amount", priceless, replaced(
+                    priceless, (*response, "costs", 1, "basis"), "another"), "prices"),
+                ("cost without its response", aggregate, itemized, "coverage"),
+                ("obligation", clean, replaced(replaced(
+                    clean, ("assignments", 0, "required_obligation_ids"), ["another"]),
+                    ("quality_revisions", 0, "obligation_id"), "another"), "decisions")):
+            with self.subTest(name):
+                self.assertForgeryRefused(envelope, other, field)
+
+    def test_changed_part_of_a_report_is_refused(self) -> None:
+        clean = detailed_envelope()
+        for field, path, changed in (
+                ("project_id", ("project_id",), "project-2"), ("task_id", ("task_id",), "task-2"),
+                ("generation", ("generation",), 2), ("source_revision", ("source_revision",),
+                                                     "c" * 40),
+                ("cutoff", ("cutoff",), "2030-01-09T00:00:00Z"),
+                ("totals", ("responses", 1, "costs", 0, "value"), "4"),
+                ("attempts", ("expected_attempts",), clean["expected_attempts"][:1]),
+                ("conflicts", ("observed_attempts", 1, "parent_attempt_id"), "attempt-1"),
+                ("excluded_subtotal_ids", ("subtotals", 0, "subtotal_id"), "sub-2"),
+                ("model_deviations", ("observed_attempts", 0, "model"), known("another")),
+                ("resources", ("responses", 0, "usage", "tokens"), known(101)),
+                ("wait_union_ms", ("waits", 0, "end_ms"), 6)):
+            with self.subTest(field):
+                self.assertForgeryRefused(clean, replaced(clean, path, changed), field)
+        moved = replaced(clean, ("delivery_revision",), "d" * 40)
+        moved["quality_revisions"][0]["delivery_revision"] = "d" * 40
+        self.assertForgeryRefused(clean, moved, "delivery_revision")
+
+    def test_report_of_any_verifier_is_accepted(self) -> None:
+        source = random.Random(5)
+        flagged = 0
+        for case in range(150):
+            envelope = random_envelope(source)
+            decided, proven = ({canonical(item): source.random() < 0.6
+                                for item in envelope[field]}
+                               for field in ("quality_revisions", "coverage_evidence"))
+            report = delivery.build_report(envelope, lambda item: decided[canonical(item)],
+                                           lambda item: proven[canonical(item)])
+            with self.subTest(case):
+                found = ledger.delivery_expenses(envelope, report)
+
+                self.assertIs(found["complete"], report["status"] == "complete")
+                flagged += bool(report["populations"]["nonstart"]["ids"])
+        self.assertGreater(flagged, 10)
+
+    def test_set_shares_no_part_with_its_inputs(self) -> None:
+        envelope = make_envelope()
+        envelope["responses"].append(dict(envelope["responses"][0], costs=[cost("9")]))
+        report = report_of(envelope)
+        before = copy.deepcopy((envelope, report))
+        found = ledger.delivery_expenses(envelope, report)
+
+        for _, part in list(paths(found)):
+            if isinstance(part, (dict, list)):
+                part.clear()
+
+        self.assertEqual((envelope, report), before)
+
     def expenses(self, envelope: Json) -> Json:
         return ledger.delivery_expenses(envelope, report_of(envelope))
 
