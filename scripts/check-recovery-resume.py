@@ -98,6 +98,9 @@ CONFLICTED = reconciliation(event(IMPLEMENTER, "green", "conflicted", "stop", re
                                   reasons=["conflict"]))
 SECOND_WORKER = reconciliation(*QUIET["events"],
                                event("T-01.implementer.2", "green", "manual-route", "none"))
+SECOND_BY_HAND = reconciliation(event("T-01.implementer.2", "green", "manual-route", "none"))
+SECOND_REVIEW_BY_HAND = reconciliation(event("T-01.implementer.2", "green"),
+                                       event("T-01.validator.2", "review", "manual-route", "none"))
 ABSENT = reconciliation(journal="absent")
 
 EPISODE = "T-01.E1"
@@ -399,6 +402,29 @@ class SourceTests(unittest.TestCase):
 
         self.drive("check-controller-step", "ControllerRecoveryTests", scenario)
 
+    def test_checkpoints_call_a_second_worker_complete_by_the_manual_work_of_the_first(self) -> None:
+        def scenario(case: Any) -> None:
+            suite, plan = sys.modules["check_controller_step"], ("T-02", "composite", "done", "\u2014")
+            case.fixture = suite.ProjectFixture(case.root / "by-hand")
+            case.configure()
+            case.statuses("n-a", execution="in-progress")
+            case.dispatch()
+            suite.write(case.fixture.work / "outside.txt", "x\n")
+            case.fixture.git("add", "--", "outside.txt")
+            case.fixture.git("commit", "-qm", "feat: manual")
+            case.append_commit(case.fixture.git("rev-parse", "HEAD").stdout.decode().strip())
+            case.fixture.set_plan([("T-01", "leaf", "done", "\u2014"), plan], typed=True)
+            case.statuses("n-a")
+            case.dispatch()
+            self.same(case.document(case.command("reconcile")), SECOND_BY_HAND)
+            case.dispatch("validator")
+            case.fixture.set_plan([("T-01", "leaf", "blocked", "\u2014"), plan], typed=True)
+            case.statuses("n-a", validation="failed")
+            case.dispatch("validator")
+            self.same(case.document(case.command("reconcile")), SECOND_REVIEW_BY_HAND)
+
+        self.drive("check-controller-step", "ControllerRecoveryTests", scenario)
+
     def test_ledger_keeps_the_spent_slot_and_offers_a_new_episode_after_the_close(self) -> None:
         def scenario(case: Any) -> None:
             def status() -> Json:
@@ -475,6 +501,186 @@ class SourceTests(unittest.TestCase):
             session.kill()
 
         self.drive("check-delivery-integration", "IntegrationFixture", scenario)
+
+
+# Every state that the ledger command can print, made by its own functions
+
+class LedgerWriter:
+    """Run the status, outcome and terminal functions of the ledger on invented episodes."""
+
+    CONFIGURATIONS = (None, {"start": "local", "escalation": ["claude"]},
+                      {"start": "escalated", "escalation": ["claude"]})
+    CANCELLATIONS = ("spawn-refused", "provider-limit", "owner-confirmed-undispatched",
+                     "permission-denied")
+
+    def __init__(self) -> None:
+        self.ledger: Any = load_module(SCRIPTS / "repair-episode.py")
+
+    def entry(self, last: str, body: str, **parts: Any) -> Json:
+        return {"opened": ("contract", "1", "review", "label", "branch", "tree", "none"),
+                "attempts": {}, "attempt": 1, "seq": 1, "last": last, "line": f"- {EPISODE}{body}",
+                "classification": {"eligible": True, "reasons": [], "review": {"seq": 1}},
+                "contracts": {"leaf_id": "T-01", "attempt_id": f"{EPISODE}.A1", "episode_id": EPISODE,
+                              "slot": "local", "contract_digest": "contract", "review": {"seq": 1}},
+                **parts}
+
+    def status(self, entry: Json, config: Json | None = None, *, outside: bool = False,
+               owner: bool = False, pending: str = "dispatched-pending") -> Json | None:
+        """Return what the status command prints, or None where it refuses the state."""
+        arguments = self.ledger.argparse.Namespace(harness="claude", recovery_only=False,
+                                                   leaf="T-01", work=".")
+        with mock.patch.multiple(
+                self.ledger, policy=lambda *_: (config, "label"), outside=lambda *_: outside,
+                owner_cancel=lambda *_: owner, dispatched_status=lambda *_: pending,
+                accepted_candidate=lambda *_: {}, next_number=lambda *_: 2):
+            try:
+                result = self.ledger.status(arguments, Path("."), "", {"atomic-validation": "failed"},
+                                            {EPISODE: entry}, [EPISODE])
+            except self.ledger.Failure:
+                return None
+        return {"ok": True, "subcommand": "status", **result}
+
+    def attempts(self) -> Iterator[Json]:
+        """Return the slots that attempts before the last line may have taken or given back."""
+        spent = {"slot": "local"}
+        yield {}
+        yield {"A1": spent}
+        for reason in self.CANCELLATIONS:
+            for slot, before in (("local", {}), ("escalated", {}), ("escalated", {"A1": spent})):
+                once = {"slot": slot, "cancelled": (reason,)}
+                yield {**before, "A2": once}
+                yield {**before, "A2": once, "A3": once}
+
+    def outcomes(self) -> Iterator[tuple[Json, Json | None]]:
+        """Run the outcome function for each finding about the work of a repair."""
+        clean = {"dirty": [], "frozen_tests": "unchanged", "violations": []}
+        done = {"commits": [{"sha": "a"}], "review": {"seq": 2, "verdict": "DONE"}}
+        cases = [{}, {"worker": "lost"}, {"worker": "lost", "dirty": ["file"]}, {"foreign": ["a"]},
+                 {"frozen_tests": "changed"}, {"scope": ["file"]}, {"violations": ["contract-changed"]},
+                 {"worker": "provider-stopped"}, {"worker": "blocked"}, {"blocker": "verification check x"},
+                 {"commits": [{"sha": "a"}], "marker": "none \u2014 unavailable"}, done,
+                 {**done, "review": {"seq": 2, "verdict": "NEEDS WORK"}}, {**done, "contract": "other"}]
+        for case, config, slot, before in itertools.product(
+                cases, self.CONFIGURATIONS, SLOT_NAMES, ({}, {"A0": {"slot": "local"}})):
+            if slot == "local" and before:
+                continue
+            entry = self.entry("dispatched", "", attempts={**before, "A1": {"slot": slot}},
+                               dispatched=(None,))
+            entry["contracts"]["slot"] = slot
+            worker, review = case.get("worker", "reported"), case.get("review")
+            arguments = self.ledger.argparse.Namespace(
+                worker=worker, blocker="repair-scope" if worker == "blocked" else None, review=None,
+                recheck_unrecorded=False, harness="claude", work=".")
+            reviewed = {"contract": {"contract_digest": case.get("contract", "contract")}}
+            block = {"blocker": case.get("blocker", "")}
+            changes = case.get("commits", []), case.get("foreign", []), case.get("scope", [])
+            with mock.patch.multiple(
+                    self.ledger, policy=lambda *_: (config, "label"), blocks=lambda _: {"T-01": block},
+                    git=lambda *_: b"/", location=lambda *_, **__: {"head": "a"},
+                    attempt_changes=lambda *_: changes, check_marker=lambda *_: (None, case.get("marker")),
+                    stage_check=lambda *_: {name: case.get(name, clean[name]) for name in clean},
+                    reviewed_candidate=lambda *_: ({"scope": [], "minimum_scope": []}, review and reviewed,
+                                                   review),
+                    progress=lambda *_: {"progress": "not-assessed"}):
+                reply = self.ledger.outcome(arguments, Path("."), "", entry)
+            saved = {**entry, "last": "outcome", "line": reply["line"], "outcomes": reply["record"]}
+            yield saved, config
+            if reply["close_line"]:
+                yield self.closed(saved, reply["close_line"]), config
+
+    def closed(self, entry: Json, line: str) -> Json:
+        return {**entry, "last": "closed", "line": line, "closed": tuple(line.split(" | ")[2:])}
+
+    def entries(self) -> Iterator[tuple[Json, Json | None]]:
+        yield from self.outcomes()
+        yield self.entry("opened", " | opened | contract"), None
+        for attempts, config in itertools.product(self.attempts(), self.CONFIGURATIONS):
+            for why in ([], ["hard-stop"], ["test-basis", "hard-stop"]):
+                body = (f" | classified | C1 {RECORD} | review #1 | eligible {'no' if why else 'yes'}"
+                        f" | reasons {','.join(why) or 'none'}")
+                found = self.entry("classified", body, attempts=attempts,
+                                   classification={"eligible": not why, "reasons": why,
+                                                   "review": {"seq": 1}},
+                                   outcomes={"terminal": None, "next_action": "classify", "detail": None,
+                                             "review": {"seq": 1}})
+                yield found, config
+            last = next(reversed(attempts.values()), {})
+            if "cancelled" in last:
+                found = self.entry("cancelled", f".A2 | cancelled | {last['cancelled'][0]}",
+                                   attempts=attempts,
+                                   outcomes={"terminal": None, "next_action": "reserve-escalated",
+                                             "detail": None, "review": {"seq": 1}})
+                yield found, config
+        for slot in SLOT_NAMES:
+            attempts = {"A1": {"slot": slot}}
+            yield self.entry("reserved", f".A1 | reserved | slot {slot} | model session-default"
+                             f" | effort none | {RECORD}", attempts=attempts), None
+            for worker in ("", " | worker repair"):
+                yield self.entry("dispatched", f".A1 | dispatched{worker}", attempts=attempts), None
+            done = self.entry("finalized", f" | finalized | head {'a' * 40} | release ready"
+                              f" | composite none | evidence sha256:{'0' * 64}", attempts=attempts)
+            yield {**done, "closed": ("accepted", "recheck-done"), "finalized": ()}, None
+
+    def states(self) -> Iterator[Json]:
+        for entry, config in self.entries():
+            for options in ({}, {"outside": True}, {"owner": True}, {"pending": "outcome"},
+                            {"pending": "red-checkpoint"}, {"pending": "recheck"}):
+                if options.get("outside") and entry["last"] in ("reserved", "dispatched"):
+                    continue
+                state = self.status(entry, config, **options)
+                if state is not None:
+                    yield state
+
+
+SLOT_NAMES = ("local", "escalated")
+
+
+class LedgerTests(ResumeCase):
+    """Only what the ledger itself can print is believed."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # The digest of a saved record differs, but the status does not say what it covers.
+        states = (json.loads(HEX.sub("0" * 64, canonical({**state, "next_attempt_id": None})))
+                  for state in LedgerWriter().states())
+        self.written = {canonical(state): state for state in states}
+
+    def doubted(self, states: list[Json]) -> list[Json]:
+        """Return the states that the view calls contradictory, asking for many leaves at once."""
+        found: set[str] = set()
+        named = [(f"T-{number:04}", state) for number, state in enumerate(states)]
+        for start in range(0, len(named), 40):
+            entries = [leaf_repair(json.loads(canonical(state).replace("T-01", leaf)), leaf=leaf)
+                       for leaf, state in named[start:start + 40]]
+            found |= {hold["leaf_id"] for hold in self.project(repair=entries)["holds"]
+                      if hold["reason"] == "repair_contradictory"}
+        return [state for leaf, state in named if leaf in found]
+
+    def test_every_state_that_the_ledger_prints_is_believed(self) -> None:
+        self.assertEqual({state["episode"]["last_line"].split("|")[1].split()[0]
+                          for state in self.written.values()},
+                         {"opened", "classified", "reserved", "dispatched", "cancelled", "outcome",
+                          "closed", "finalized"})
+        self.assertEqual({state["next_action"] for state in self.written.values()},
+                         {"classify", "reserve-local", "reserve-escalated", "close", "cancel", "stop",
+                          "outcome", "red-checkpoint", "recheck", "dispatched-pending", "finalize", "open"})
+        self.assertEqual(self.doubted(list(self.written.values()))[:3], [])
+
+    def test_every_other_pair_of_a_last_line_and_an_action_is_a_stop(self) -> None:
+        actions_of_ledger = {state["next_action"] for state in self.written.values()} | {"none"}
+        lines = {canonical(state["episode"]): state for state in self.written.values()}
+        details = {None, "resolved-outside", "recheck-done", "local", "provider-stopped", "hard-stop"}
+        invented = []
+        for state, action, detail in itertools.product(lines.values(), sorted(actions_of_ledger),
+                                                       sorted(details, key=str)):
+            changed = {**state, "next_action": action, "detail": detail, "next_attempt_id": None}
+            # The state of the plan decides between the two, and both start nothing.
+            same = {**changed, "next_action": "open" if action == "none" else action}
+            if canonical(same) not in self.written:
+                invented.append(changed)
+        self.assertGreater(len(invented), 1000)
+        doubted = self.doubted(invented)
+        self.assertEqual([state for state in invented if state not in doubted][:3], [])
 
 
 # What the view returns
@@ -663,6 +869,12 @@ class ArgumentTests(ResumeCase):
                                               else value if place == "project_id" else [value]}))
             self.refused(value)
 
+    def test_part_that_is_shared_too_often_is_refused_at_once(self) -> None:
+        shared: Any = []
+        for _ in range(21):
+            shared = [shared, shared]
+        self.refused(documents(requests=[shared]))
+
     def test_any_json_value_as_a_document_is_held_and_raises_nothing(self) -> None:
         values: list[Any] = [False, True, 0, -1, 1.5, 10 ** 400, "", "text", [], {}, [[]], [{}], [None],
                              {"schema_version": 1}, {"schema_version": []}, {"events": {}}]
@@ -801,6 +1013,17 @@ class SourceDocumentTests(ResumeCase):
     def test_abandoned_delivery_is_a_hold(self) -> None:
         self.assertEqual(self.hold(self.project(delivery=supplied({**IDLE, "abandonment": {}})),
                                    "delivery_abandoned")["role"], "provider")
+
+    def test_unknown_stage_of_the_delivery_is_a_hold(self) -> None:
+        sent = record("uncertain", provider_fields())
+        for stage in ("later", "Integration"):
+            result = self.project(delivery=supplied(delivery(sent, effects=[EFFECT], stage=stage)),
+                                  checkpoint=supplied(PROPOSED))
+            hold = self.hold(result, "delivery_stage_unknown")
+            self.assertEqual((hold["source"], hold["role"], hold["subject"]), ("delivery", None, stage))
+            self.assertEqual([row["step"] for row in result["next_actions"]], ["read_back"])
+        for stage in load_module(SCRIPTS / "delivery_state.py").STAGES:  # type: ignore[union-attr]
+            self.assertEqual(reasons(self.project(delivery=supplied({**IDLE, "stage": stage}))), [])
 
     def test_stage_of_the_delivery_is_shown(self) -> None:
         self.assertEqual(self.project()["delivery"], {"stage": "integration", "open_intent": False})
@@ -1166,6 +1389,93 @@ class DecisionTests(ResumeCase):
         self.assertEqual((reasons(self.project(requests=[first])), self.project()["next_actions"]),
                          (["request_refused"], []))
 
+    def test_attempt_whose_named_predecessor_is_missing_is_held(self) -> None:
+        for kind, state in itertools.product(("worker", "check"), ("uncertain", "applied")):
+            lost = record(state, local_fields(kind, identity={"attempt_id": "first"}))
+            later = record("verified-unapplied", local_fields(
+                kind, identity={"attempt_id": "second"}, lineage=key_of(lost), prepared_at=LATER))
+            sources = {"journal": supplied([later]), "runtime": supplied(measurement())}
+            for requests in ([], [request(later)]):
+                with self.subTest(kind, state=state, requests=len(requests)):
+                    result = self.project(**sources, requests=requests)
+                    hold = self.hold(result, "attempt_missing")
+                    self.assertEqual((hold["source"], hold["role"], hold["subject"]),
+                                     ("operations", None, key_of(later)))
+                    self.assertEqual(actions(result), [])
+            result = self.project(**{**sources, "journal": supplied([lost, later])})
+            self.assertNotIn("attempt_missing", reasons(result))
+
+    def test_attempt_with_a_higher_number_than_the_saved_attempts_is_held(self) -> None:
+        def provider(number: int) -> Json:
+            return record("verified-unapplied", provider_fields(
+                number, prepared_at=LATER[:-2] + f"{number}Z"))
+
+        def local(kind: str, number: int) -> Json:
+            return record("verified-unapplied", local_fields(
+                kind, identity={"attempt_id": f"T-01.implementer.{number}"},
+                prepared_at=LATER[:-2] + f"{number}Z"))
+
+        runtime = supplied(measurement())
+        for numbers, lost in (((3,), True), ((2, 3), True), ((1, 3), True), ((1, 2), False), ((1,), False)):
+            for kind in ("provider", "worker", "check"):
+                with self.subTest(kind, numbers=numbers):
+                    rows = [provider(number) if kind == "provider" else local(kind, number)
+                            for number in numbers]
+                    source = ({"delivery": supplied(delivery(*rows))} if kind == "provider"
+                              else {"journal": supplied(rows)})
+                    asked = request(rows[-1], attempts=len(rows),
+                                    submit=grant("submit") if kind == "provider" else None)
+                    result = self.project(**source, runtime=runtime, requests=[asked])
+                    self.assertEqual([hold["subject"] for hold in result["holds"]
+                                      if hold["reason"] == "attempt_missing"],
+                                     [key_of(rows[-1])] if lost else [])
+                    self.assertEqual(bool({"submit", "run_check"} & {row["action"] for row in
+                                                                    result["next_actions"]}), not lost)
+        fewer = request(provider(3), attempts=1, submit=grant("submit"))
+        result = self.project(delivery=supplied(delivery(provider(3))), runtime=runtime, requests=[fewer])
+        self.assertEqual(reasons(result), ["attempt_missing", "request_disagrees"])
+        plain = record("applied", local_fields(identity={"attempt_id": "2"}))
+        self.assertEqual(reasons(self.project(journal=supplied([plain]))), ["attempt_missing"])
+        asked = request(provider(3), attempts=3, submit=grant("submit"))
+        result = self.project(delivery=supplied(delivery(provider(3))), runtime=runtime, requests=[asked])
+        self.assertEqual((reasons(result), result["operations"][0]["reason"]),
+                         (["attempt_missing"], "attempt_limit"))
+
+    def test_row_shows_whether_the_caller_supplied_its_facts(self) -> None:
+        saved = record("verified-unapplied", local_fields())
+        given = {"journal": supplied([saved]), "runtime": supplied(measurement())}
+        self.assertEqual(self.row(self.project(**given), saved)["sources"], ["journal"])
+        result = self.project(**given, requests=[request(saved)])
+        self.assertEqual(self.row(result, saved)["sources"], ["journal", "requests"])
+        refused = request(saved, runtime=measurement(release="release-2"))
+        result = self.project(**given, requests=[refused])
+        self.assertEqual(self.row(result, saved)["sources"], ["journal"])
+
+    def test_submission_waits_for_the_saved_delay_of_the_provider(self) -> None:
+        saved = record("verified-unapplied", provider_fields())
+        asked = request(saved, submit=grant("submit"))
+        moment = 1769855400  # the time of the request
+        for value, waits in ((moment + 0.5, True), (moment, False), (moment - 60, False), ("soon", True),
+                             (None, True), (True, True)):
+            deadlines = {provider_key(EFFECT): value}
+            result = self.project(delivery=supplied(delivery(saved, provider_retry_deadlines=deadlines)),
+                                  runtime=supplied(measurement()), requests=[asked])
+            with self.subTest(value=value):
+                self.assertEqual((reasons(result), actions(result)),
+                                 (["provider_retry_delayed"], []) if waits
+                                 else ([], [("work", "submit")]))
+        waiting = supplied(delivery(saved, provider_retry_deadlines={provider_key(EFFECT): moment + 0.4}))
+        for now, waits in (("2026-01-31T10:30:00.3Z", True), ("2026-01-31T10:30:00.5Z", False)):
+            result = self.project(delivery=waiting, runtime=supplied(measurement()),
+                                  requests=[{**asked, "now": now}])
+            self.assertEqual(reasons(result), ["provider_retry_delayed"] if waits else [])
+        self.assertEqual(reasons(self.project(delivery=waiting, requests=[request(saved)])), [])
+        broken = {**IDLE, "provider_retry_deadlines": []}
+        self.assertEqual(reasons(self.project(delivery=supplied(broken))), ["delivery_refused"])
+        other = delivery(saved, provider_retry_deadlines={provider_key(OTHER_EFFECT): moment + 60})
+        result = self.project(delivery=supplied(other), runtime=supplied(measurement()), requests=[asked])
+        self.assertEqual(reasons(result), [])
+
     def test_only_the_latest_attempt_of_a_request_has_an_action(self) -> None:
         first = record("verified-unapplied", provider_fields(1))
         for following in (record("applied", provider_fields(2, prepared_at=LATER,
@@ -1357,6 +1667,32 @@ class RepairTests(ResumeCase):
                 self.assertEqual((row["decision"], row["remaining"], row["next_action"]),
                                  ("stop", 0, "owner_decision"))
 
+    def test_last_line_that_forbids_the_action_or_needs_another_count_is_a_stop(self) -> None:
+        accepted = f"{EPISODE} | closed | accepted | recheck-done"
+        finalized = (f"{EPISODE} | finalized | head {'a' * 40} | release ready | composite none"
+                     f" | evidence sha256:{'0' * 64}")
+        reserved = RESERVED["episode"]["last_line"].removeprefix("- ")
+        cases = [repair_status("finalize", accepted), repair_status("none", finalized),
+                 repair_status("open", f"{EPISODE} | closed | exhausted | local"),
+                 repair_status("open", f"{EPISODE} | closed | exhausted | local", escalated=1),
+                 repair_status("open", f"{EPISODE} | closed | exhausted | escalated", local=1),
+                 repair_status("open", f"{EPISODE} | closed | violation | foreign-change"),
+                 repair_status("open", f"{EPISODE} | closed | contract-changed | contract-changed"),
+                 repair_status("cancel", reserved, escalated=1),
+                 repair_status("close", UNCHANGED_TREE, escalated=1, detail="local"),
+                 repair_status("classify", f"{EPISODE} | opened | contract", local=1)]
+        cases += [repair_status("reserve-escalated", UNCHANGED_TREE.replace("no-change", outcome), local=1)
+                  for outcome in ("accepted", "rejected", "provider-stopped", "scope-exceeded",
+                                  "frozen-tests-changed", "foreign-change", "contract-changed",
+                                  "worker-blocked", "recheck-blocked", "recheck-unrecorded")]
+        for status in cases:
+            with self.subTest(status["episode"]["last_line"]):
+                result = self.project(repair=[leaf_repair(status, CLASSIFICATION)])
+                self.assertIn("repair_contradictory", reasons(result))
+                row = self.repair(result)
+                self.assertEqual((row["decision"], row["remaining"], row["next_action"]),
+                                 ("stop", 0, "owner_decision"))
+
     def test_finalized_episode_was_accepted_and_has_no_open_finding(self) -> None:
         line = (f"{EPISODE} | finalized | head {'a' * 40} | release ready | composite none"
                 f" | evidence sha256:{'0' * 64}")
@@ -1525,6 +1861,21 @@ class CheckpointTests(ResumeCase):
                          [("read_back", "T-01.implementer.2")])
         alone = reconciliation(event(IMPLEMENTER, "green", "manual-route", "none"))
         self.assertEqual(self.project(checkpoint=supplied(alone))["next_actions"], [])
+
+    def test_later_worker_on_the_manual_route_without_a_report_is_read_back(self) -> None:
+        for document, role, phase in ((SECOND_BY_HAND, "implementer", "implementation"),
+                                      (SECOND_REVIEW_BY_HAND, "validator", "review")):
+            result = self.project(checkpoint=supplied(document))
+            self.assertIn(("read_back", f"T-01.{role}.2", role, phase),
+                          [(row["action"], row["subject"], row["role"], row["phase"])
+                           for row in result["next_actions"]])
+        for role, expected in (("implementer", "green"), ("validator", "review")):
+            for number, found in ((1, []), (2, [("read_back", "read_back")]),
+                                  (10, [("read_back", "read_back")])):
+                alone = reconciliation(event(f"T-01.{role}.{number}", expected, "manual-route", "none"))
+                self.assertEqual(actions(self.project(checkpoint=supplied(alone))), found)
+            answered = event(f"T-01.{role}.2", expected, "manual-route", "none", reported=True)
+            self.assertEqual(actions(self.project(checkpoint=supplied(reconciliation(answered)))), [])
 
     def test_missing_journal_is_a_hold(self) -> None:
         self.assertEqual(reasons(self.project(checkpoint=supplied(ABSENT))), ["checkpoint_absent"])
