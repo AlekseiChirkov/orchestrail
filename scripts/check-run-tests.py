@@ -218,6 +218,12 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("public-readiness", "check", ("{python}", "scripts/check-public-readiness.py"), ()),
     ("delivery-cost", "unittest", ("{python}", "-I", "scripts/check-delivery-cost.py"), ()),
     ("obligation-coverage", "unittest", ("{python}", "-I", "scripts/check-obligation-coverage.py"), ()),
+    ("recovery-decision", "unittest", ("{python}", "-I", "scripts/check-recovery-decision.py"), ()),
+    ("recovery-runtime", "unittest", ("{python}", "-I", "scripts/check-recovery-runtime.py"), ()),
+    ("recovery-records", "unittest", ("{python}", "-I", "scripts/check-recovery-records.py"), ()),
+    ("recovery-provider", "unittest", ("{python}", "-I", "scripts/check-recovery-provider.py"), ()),
+    ("recovery-resume", "unittest", ("{python}", "-I", "scripts/check-recovery-resume.py"), ()),
+    ("recovery", "unittest", ("{python}", "-I", "scripts/check-recovery.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -868,6 +874,9 @@ class DeliveredDefinitionTest(unittest.TestCase):
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
         starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}
+        for unit_id, seconds in (("recovery-decision", 5), ("recovery-runtime", 30), ("recovery-records", 90),
+                                 ("recovery-provider", 60), ("recovery-resume", 30), ("recovery", 60)):
+            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         starting_overrides["public-readiness"] = {}
         starting_overrides["dry-run"] = {}
         starting_overrides["example"] = {}
