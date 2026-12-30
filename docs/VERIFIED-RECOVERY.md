@@ -220,8 +220,9 @@ JSON
 
 Exit 0 means that the reading is complete, also with holds. A task without checkpoints or without
 a delivery shows `checkpoint_absent` or `delivery_missing`. A delivery directory, record or
-`spec_path` that cannot be read or matched shows `delivery_refused` and stops every role, because an
-open request may be hidden there. Use the coverage reason
+`spec_path` that cannot be read or matched, or that leads through a link inside the repository,
+shows `delivery_refused` and stops every role, because an open request may be hidden there. Use
+the coverage reason
 `not_supplied` only if no [coverage record](OBLIGATION-COVERAGE.md) was requested, and
 `coverage_invalid` or `coverage_unavailable` after exit code 2 or 3 of that call.
 

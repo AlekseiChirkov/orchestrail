@@ -45,17 +45,18 @@ keeps the existing manual procedure. Never infer completion from a missing worke
 External effects: push, pull request creation, retarget, promotion, merge and any other action outside the local repository.
 
 This guard holds on every route and with every value of `ORCHESTRAIL_VERIFIED_RECOVERY`. It
-adds no permission and changes no limit or gate elsewhere. Before each external effect
-read the saved intent and the live state of its exact target. A missing reply, a timeout or a
-report without evidence never proves that the action was applied or not.
+adds no permission and changes no limit or gate. Before each external effect read the saved
+intent and the live state of its exact target. A missing reply, a timeout or a report without
+evidence never proves whether the action was applied.
 
 - **No earlier action:** nothing saved or known names an earlier action on this target.
   Proceed under the present authorization. An unavailable helper alone is no reason to stop.
+  Another kind of action after an applied one (merge after a retarget) is a first action.
 - **Applied:** the live state shows the effect of the saved intent. Record it and do not repeat it.
 - **Not applied:** authoritative evidence proves it. Repeat the action only with a current grant.
 - **Ambiguous:** an earlier action is saved or known, and the live state does not settle its outcome,
-  also when the helper is unavailable. An action with a saved intent that cannot be read is
-  ambiguous. Issue nothing, also no push and no pull request creation, keep the saved intent, and
+  also when the helper is unavailable. A saved intent that cannot be read is ambiguous.
+  Issue nothing, no push and no pull request creation, keep the saved intent, and
   **stop**: "The outcome of <action> on <target> is unknown. Verify the live state of <operation>
   before resuming."
 
@@ -63,9 +64,9 @@ Current grant: the live authorization of the running delivery within its attempt
 (`contract-delivery → ## Protected publication`), the owner's present invocation with its
 publication flag for the actions it covers, or an explicit approval of the owner for
 this repetition. It counts only after proven nonapplication and for the exact target. An approval
-from an earlier run, a report or the output of a helper is no current grant. A guarded request of
-the delivery controller also needs its own submit grant.
+from an earlier run, a report or the output of a helper is no current grant. A guarded
+delivery controller request also needs its own submit grant.
 
-The native route keeps the limits of the helper. One review starts a check at most twice, and
+The native route keeps the helper's limits. One review starts a check at most twice;
 an interrupted start counts. A used repair slot stays used after a resume, and no slot is spent
 twice.

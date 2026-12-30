@@ -326,7 +326,11 @@ def classification_of(task: Path, status: Json) -> Json:
 
 
 def specification_of(root: Path, text: str) -> str | None:
-    """Return the specification of a task as a path below the work tree, or None if it names none."""
+    """Return the specification of a task as a path below the work tree, or None if it names none.
+
+    A delivery accepts only physical paths, so a path that leads through a link below the root names
+    none. The root itself may be named through a link.
+    """
     from finalization_support import Refusal, field
     try:
         value = field(text, "spec_path", top=True)
@@ -334,11 +338,13 @@ def specification_of(root: Path, text: str) -> str | None:
         return None
     if not value:
         return None
-    path = os.path.normpath(root / value)
-    for place in (path, os.path.realpath(path)):
-        if Path(place).is_relative_to(root):
-            return Path(place).relative_to(root).as_posix()
-    return None
+    path = Path(os.path.normpath(root / value))
+    above = next((place for place in path.parents
+                  if place.exists() and os.path.samefile(place, root)), None)
+    if above is None:
+        return None
+    name = path.relative_to(above)
+    return name.as_posix() if os.path.realpath(root / value) == str(root / name) else None
 
 
 def fitting_delivery(root: Path, text: str | None, records: list[Json]) -> Json | None:
