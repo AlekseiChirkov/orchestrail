@@ -226,10 +226,13 @@ rows of a first call whose `origins` contain `derived`, with their conditions.
 - An owner whose heading is missing or repeated is followed only by the text of the heading.
   If a waiver or a false condition excludes this owner, or if it belongs to a later phase, the
   unreadable heading does not block the check.
-- Two arms are compared without their files. Two spellings of a contract heading count as one
-  contract unless the headings exclude it. A contract that names a whole file and one that
-  names the heading around all of its text count as two. If one arm waives the first and the
-  other requires the second, the result can still be `equal`.
+- Two arms are compared without their files. A waived contract counts for every heading that
+  can mean the same section. It is no difference if the arm still requires this section under
+  another heading, and both records show the same bytes at the same place. In doubt the result
+  is `denied`, for example if the arms have different versions of the file.
+- A contract that names a whole file and one that names the heading around all of its text
+  count as two. If one arm waives the first and the other requires the second, or the reverse,
+  the result can still be `equal`.
 - Only UTF-8 text can be read. A binary file, a run log and a link that leaves its base
   directory are gaps with the reason `source_unavailable`.
 - A file with `|` in its name cannot be read, because evidence references use this character

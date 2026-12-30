@@ -22,8 +22,9 @@ for one of its surfaces names or whose party lists this obligation.
 
 A heading path may leave out levels, so one section has several spellings. The live byte
 ranges decide whether a part of a file holds another one or is the same one. The headings
-decide only if a part cannot be read. Two arms are compared without any file. There two IDs
-of contracts mean the same section unless their headings exclude it.
+decide only if a part cannot be read. Two arms are compared without any file. There an
+exclusion counts for every heading that can mean the same contract, unless the arm is known
+to require this contract under another heading.
 
 Limits, because the record cannot show it or no rule decides with it:
 
@@ -2175,7 +2176,7 @@ def _keys(record: Json, *names: str) -> set[Key]:
     return {_key(row) for name in names for row in record[name]}
 
 
-def _same_contract(one: Key, other: Key) -> bool:
+def _can_be_same_contract(one: Key, other: Key) -> bool:
     """Return whether two IDs can name one contract, whose heading has several spellings.
 
     A heading path may leave out levels. Two paths can mean one section if they end in the
@@ -2190,15 +2191,36 @@ def _same_contract(one: Key, other: Key) -> bool:
         levels[level] == other_levels[level] for level in levels.keys() & other_levels.keys())
 
 
+def _is_same_contract(one: Json, other: Json) -> bool:
+    """Return whether two rows are known to require one contract.
+
+    Without the file only an equal ID, or equal bytes at an equal place, proves it. A
+    conflicting row and one that was not read have no place.
+    """
+    def place(row: Json) -> tuple[Any, ...]:
+        return (*_scope_key(row), row["source"]["path"], row["digest"], row["start"], row["end"])
+
+    return _key(one) == _key(other) or (
+        all(row["obligation_id"].startswith(CONTRACT_PREFIX) and row.get("digest") is not None
+            for row in (one, other)) and place(one) == place(other))
+
+
 def _excludes_needed(arm: Json, other: Json) -> bool:
-    """Return whether an arm excludes what the other one requires, in any spelling."""
-    # What both arms exclude under one ID is no difference.
-    excluded = _keys(arm, "excluded") - _keys(other, "excluded")
-    needed = _keys(other, "expected", "conflicting")
-    contracts = [key for key in needed if key[2].startswith(CONTRACT_PREFIX)]
-    return bool(excluded & needed) or any(
-        _same_contract(key, contract) for key in excluded
-        if key[2].startswith(CONTRACT_PREFIX) for contract in contracts)
+    """Return whether an arm excludes something that the other arm alone requires.
+
+    In doubt an excluded contract is the required one, and a contract that the arm still
+    requires is another one. So a doubt denies and never hides a difference.
+    """
+    excluded = _keys(arm, "excluded")
+    contracts = [key for key in excluded if key[2].startswith(CONTRACT_PREFIX)]
+    own = [*arm["expected"], *arm["conflicting"]]
+
+    def is_excluded(key: Key) -> bool:
+        return key in excluded or any(_can_be_same_contract(contract, key)
+                                      for contract in contracts)
+
+    return any(is_excluded(_key(row)) and not any(_is_same_contract(kept, row) for kept in own)
+               for row in (*other["expected"], *other["conflicting"]))
 
 
 def _arm_view(arm: Json, baseline: Json | None) -> Json:
