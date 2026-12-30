@@ -3003,13 +3003,16 @@ class MigrationEvidenceContract(unittest.TestCase):
     def test_migrated_sections_name_current_readers_and_evidence(self) -> None:
         reviewed = self.path.read_bytes()
         self.assertEqual(hashlib.sha256(reviewed).hexdigest(),
-                         "9befe1e56185edef6447ccb103a25a1efeaad7bf5fc936424b8f90738d5a44a9")
-        # Recover the original audit before the installer rows and worktree rendering changes.
+                         "663c267ee74eee6e2c834cf1769dbb3879fdef1fe56282079f4dd12af47d6dff")
+        # Recover the original audit before the installer, worktree rendering and closure observer changes.
         original = b"".join(
             line for line in reviewed.splitlines(keepends=True)
             if b" | spec-022 REQ-90 | " not in line
             and not line.startswith(b"| `scripts/check-finalization-worktree.py` |")
             and not (line.startswith(b"| `scripts/README.md` |") and b".py render TARGET " in line)
+            and not line.startswith((b"| `scripts/check-retro-closure.py` |", b"| `scripts/check-retro-observer.py` |",
+                                     b"| `scripts/check-retro-sweep.py` |"))
+            and not (line.startswith(b"| `workflows/finalization.md` |") and b'.py" finish "<target>" ' in line)
         )
         original = original.replace(b"`record`, `render`, `knowledge`", b"`record`, `knowledge`")
         original = original.replace(rb"record\|render\|knowledge", rb"record\|knowledge")

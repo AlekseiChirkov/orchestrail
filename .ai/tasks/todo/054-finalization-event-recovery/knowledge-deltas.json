@@ -1,0 +1,104 @@
+{
+  "entries": [
+    {
+      "after": "- [054-finalization-event-recovery] | completed | note: Private registry of verified finishes with an observer that the owner starts and optional hints. It proves a finish only from its saved response or the receipt of a delivery, also after cleanup. Off by default, and no result of a finalization depends on it. No live use or deployment.",
+      "anchor": {
+        "key": "054-finalization-event-recovery",
+        "section": "## Done"
+      },
+      "before": null,
+      "id": "054-active",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/state.md",
+      "source_step": "validation-finalize"
+    },
+    {
+      "after": "| 0074 | Private registry of verified finalization events | Accepted | 2026-12-30 | [0074-task-054-recoverable-finalization-events.md](0074-task-054-recoverable-finalization-events.md) |",
+      "anchor": "end",
+      "before": null,
+      "id": "054-adr",
+      "operation": "insert-entry",
+      "path": ".ai/adr/index.md",
+      "source_step": "discovery-design"
+    },
+    {
+      "after": "| `scripts/retro_closure.py` | Verifies retained finalization evidence without a live worktree. It binds an exact finish response or the saved finalization receipt of a delivery record to the journal, state file and cleanup archive, and returns one immutable proof with its fact set and delivery status, or the missing evidence. It never runs finalization. `scripts/check-retro-closure.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/retro_closure.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-closure",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/retro_events.py` | Private registry of verified finalization events. It keeps one event for each project, task and generation, orders proofs by inclusion, leases one version with a fresh token, accepts a result only after it is stored, and stores provisional triage with its cursors and links in one replacement. It never reads evidence or a policy. `scripts/check-retro-events.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/retro_events.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-events",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/retro_hint.py` | Optional pointer from a finished finalization or a saved finalization receipt to the observer. It passes the finish output through unchanged first, takes no lock, has its own deadline and always exits with 0. Without the owner policy it writes nothing. |",
+      "anchor": {
+        "key": "`scripts/retro_hint.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-hint",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "Orchestrail is a **file-based specification of an AI-assisted SDLC**. Core workflow\nbehaviour lives in instructions that Claude Code and Codex read and follow. The\nrepository is the source of truth for validation, deployment and telemetry.\n`scripts/sync.sh` installs global instructions and skills at the paths declared by\neach harness. `scripts/setup-new-project.sh` seeds `CLAUDE.md`, `AGENTS.md` and a\n`.ai/` knowledge base, registers the project and adds available skill links.\nDevelopment runs through\nDiscovery, Execution and Validation. Delivery checks the recorded contract, verification,\nknowledge inventory and live PR heads before requesting review. After owner-controlled\nintegration, a separately invoked Finalization closes the task with safe cleanup and archival. Progress\nis persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt\nbest-effort telemetry to the central store that `/retro` reads, while dry-run emits none.\n\nCurrent inventory: 47 workflows, 104 rules, 2 principles, 22 shell and 196 Python files\n(shell and Python counts are top-level files under `scripts/`). The rule count covers\ntop-level contracts. `rules/reference/` adds 2 reference files. Including the nested\naudit runner gives 23 shell scripts. Automated consistency and smoke checks cover the layers.",
+      "anchor": "## Overview",
+      "before": "Orchestrail is a **file-based specification of an AI-assisted SDLC**. Core workflow\nbehaviour lives in instructions that Claude Code and Codex read and follow. The\nrepository is the source of truth for validation, deployment and telemetry.\n`scripts/sync.sh` installs global instructions and skills at the paths declared by\neach harness. `scripts/setup-new-project.sh` seeds `CLAUDE.md`, `AGENTS.md` and a\n`.ai/` knowledge base, registers the project and adds available skill links.\nDevelopment runs through\nDiscovery, Execution and Validation. Delivery checks the recorded contract, verification,\nknowledge inventory and live PR heads before requesting review. After owner-controlled\nintegration, a separately invoked Finalization closes the task with safe cleanup and archival. Progress\nis persisted in the target project's `.ai/tasks/…/state.md`; ordinary runs attempt\nbest-effort telemetry to the central store that `/retro` reads, while dry-run emits none.\n\nCurrent inventory: 47 workflows, 104 rules, 2 principles, 22 shell and 188 Python files\n(shell and Python counts are top-level files under `scripts/`). The rule count covers\ntop-level contracts. `rules/reference/` adds 2 reference files. Including the nested\naudit runner gives 23 shell scripts. Automated consistency and smoke checks cover the layers.",
+      "id": "054-inventory",
+      "operation": "replace-section",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/retro_observer.py` | Command line for one explicit observer pass. It reads the private owner policy, verifies the authorized closures, saved responses and hints, looks for finishes without a source in the journals of the listed tasks, judges each source on its own, registers their proofs, recovers expired leases, sweeps the assignment roster and reports every gap. `status` uses the same rule for open items, and a registry of another project is refused. `status` and `check` work without a grant. It is disabled without a policy, and no delivery code calls it. `scripts/check-retro-observer.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/retro_observer.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-observer",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
+    },
+    {
+      "after": "| `scripts/delivery_closure.py` | Verifies an accepted finalization and publishes its closure. It also offers `sweep_assignments`, a pure function that turns an assignment roster, retained signals and watermarks into provisional reviews, next cursors, visible gaps, conflicts and links to verified closures. The sweep never creates a finish or an expense and loads the usage modules only when it is called. No delivery code calls it. `scripts/check-retro-sweep.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/delivery_closure.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-sweep",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
+    },
+    {
+      "after": "- **2026-12-30 — Finalization events.** An observer that the owner starts registers one private event for each verified finish, also after cleanup of the worktree, and names every finish that it cannot prove. A sweep turns lost assignments into provisional reviews. Two optional workflow steps save the response of a finish and leave a pointer. Off by default. Verified with synthetic data and disposable repositories on macOS. Two optional findings are deferred. No live use or deployment.",
+      "anchor": "end",
+      "before": null,
+      "id": "054-history",
+      "operation": "insert-entry",
+      "path": ".ai/memory/progress.md",
+      "source_step": "validation-finalize"
+    }
+  ],
+  "schema_version": 1
+}

@@ -82,3 +82,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0070 | Bounded continuous improvement | Provisional | 2026-12-29 | [0070-task-unknown-bounded-improvement.md](0070-task-unknown-bounded-improvement.md) |
 | 0071 | Delivery report authority and location | Accepted | 2026-12-29 | [0071-task-050-delivery-report-authority.md](0071-task-050-delivery-report-authority.md) |
 | 0072 | Obligation coverage as a separate read-only transform | Accepted | 2026-12-30 | [0072-task-051-obligation-coverage-module.md](0072-task-051-obligation-coverage-module.md) |
+| 0073 | Targeted lookup with stateless continuation | Accepted | 2026-12-30 | [0073-task-052-targeted-lookup.md](0073-task-052-targeted-lookup.md) |

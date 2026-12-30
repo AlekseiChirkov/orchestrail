@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Build and verify verbatim context packs without modifying canonical sources.
 
-Usage: context-pack.py check|build|packet|basis --work DIR; verify --packet FILE.
-Only the standard library is required. Exit codes: 0 success, 1 non-fresh or
-refused publication, 2 invalid input, 3 I/O failure, 4 explicitly disabled.
+Usage: context-pack.py check|build|packet|basis --work DIR; verify --packet FILE;
+boundary|reads --input FILE. The last two print the decision of an adjacent module.
+Only the standard library is required. Exit codes: 0 success, 1 non-fresh, refused
+publication or not current, 2 invalid input, 3 I/O failure, 4 explicitly disabled.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import hashlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +24,8 @@ import secrets
 import stat
 import subprocess
 import sys
+from types import ModuleType
+from typing import TextIO
 
 
 HEADER = (
@@ -86,8 +93,11 @@ def absolute(path: str | Path) -> str:
     return normalized
 
 
-def read_regular(path: str | Path) -> bytes | None:
-    """Open a canonical path without following replaced components or blocking on FIFOs."""
+def read_regular(path: str | Path, limit: int | None = None) -> bytes | None:
+    """Open a canonical path without following replaced components or blocking on FIFOs.
+
+    A file with more bytes than the limit is refused before it is read.
+    """
     components = Path(absolute(path)).parts
     directory_access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
     directory_flags = directory_access | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -107,8 +117,11 @@ def read_regular(path: str | Path) -> bytes | None:
     finally:
         os.close(directory)
     with os.fdopen(descriptor, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        state = os.fstat(stream.fileno())
+        if not stat.S_ISREG(state.st_mode):
             raise OSError(f"Not a regular file: {path}")
+        if limit is not None and state.st_size > limit:
+            raise OSError(f"File is too large: {path}")
         return stream.read()
 
 
@@ -1413,6 +1426,158 @@ def execute(args: argparse.Namespace, result: dict) -> int:
     return 0
 
 
+MODULE_INPUT_LIMIT = 16 * 1024 * 1024
+
+
+def adjacent_module(name: str) -> ModuleType:
+    """Load a module next to this file. Only its own command needs it."""
+    path = Path(__file__).resolve().with_name(f"{name}.py")
+    loaded = sys.modules.get(name)
+    if loaded is not None and getattr(loaded, "__file__", None) == str(path):
+        return loaded
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(module)
+    except Exception as error:
+        sys.modules.pop(name, None)
+        raise ContextError("module-unavailable", 3, type(error).__name__) from error
+    return module
+
+
+def module_arguments(argv: list[str], bases: tuple[str, ...] = ()) -> argparse.Namespace:
+    parser = Parser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--input", required=True)
+    for base in bases:
+        parser.add_argument(f"--{base}")
+    try:
+        return parser.parse_args(argv)
+    except ContextError as error:
+        options = "".join(f" [--{base} DIR]" for base in bases)
+        raise ContextError("usage", 2, f"Expected --input FILE{options}") from error
+
+
+def module_input(path: str) -> object:
+    """Read one bounded JSON document. No message names the file or quotes its content."""
+    try:
+        real = os.path.realpath(path, strict=True)
+        if os.stat(real).st_size > MODULE_INPUT_LIMIT:
+            raise ContextError("invalid-input", 2, "Input is larger than 16 MiB")
+        data = read_regular(real)
+        if data is None:
+            raise FileNotFoundError
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique_object,
+                          parse_constant=reject_constant)
+    except (OSError, ValueError, RecursionError) as error:
+        raise ContextError("invalid-input", 2, "Input is no readable JSON document") from error
+
+
+def module_result(name: str, path: str,
+                  decide: Callable[[ModuleType, object], tuple[dict, int]]) -> tuple[dict, int]:
+    """Return the record and exit code of a decision by a module.
+
+    The message of a refusal is printed and never its cause, which can quote a refused value.
+    """
+    record = module_input(path)
+    module = adjacent_module(name)
+    try:
+        result, code = decide(module, record)
+        canonical(result)
+        return result, code
+    except ValueError as error:
+        raise ContextError("invalid-input", 2, str(error)) from error
+    except Exception as error:
+        raise ContextError("internal-error", 3, type(error).__name__) from error
+
+
+def live_digest(bases: Mapping[str, str | Path | None]) -> Callable[[str], str | None]:
+    """Return a function that gives the digest of a whole present file, or null.
+
+    The bases are `root`, `work`, `task` and `packet`. The function raises nothing and gives null
+    for a missing base, a link, a run log, anything but a regular file, a file above 16 MiB and a
+    path outside its base.
+
+    The instruction meter decides what a run log is. Without it there is no function at all.
+    """
+    meter = adjacent_module("measure-context")
+    try:
+        # The meter knows no packet base, so each base is the root of a source of its own.
+        sources = {name: meter.LiveSource(base, None, None)
+                   for name, base in bases.items() if base is not None}
+    except Exception as error:
+        raise ContextError("module-unavailable", 3, type(error).__name__) from error
+
+    def digest_of(path: str) -> str | None:
+        try:
+            name, _, relative = path.partition(":")
+            if name not in sources or {"", ".", ".."} & set(relative.split("/")):
+                return None
+            place = sources[name].locate(f"root:{relative}")
+            if place is None:
+                return None
+            data = read_regular(f"{place[0]}/{relative}", MODULE_INPUT_LIMIT)
+        except (AttributeError, ContextError, OSError, ValueError):
+            return None
+        return None if data is None else digest(data)
+
+    return digest_of
+
+
+def boundary_command(argv: list[str]) -> tuple[dict, int]:
+    args = module_arguments(argv, ("root", "work", "task", "packets"))
+    digest_of = live_digest({"root": args.root, "work": args.work, "task": args.task,
+                             "packet": args.packets})
+
+    def decide(module: ModuleType, record: object) -> tuple[dict, int]:
+        result = module.check_boundary(record, digest_of)
+        return result, 0 if result["decision"] == "current" else 1
+
+    return module_result("context_boundary", args.input, decide)
+
+
+def reads_command(argv: list[str]) -> tuple[dict, int]:
+    args = module_arguments(argv)
+    return module_result("context_reads", args.input,
+                         lambda module, record: (module.assess_reads(record), 0))
+
+
+# Each command gets the arguments after its name and returns its record and exit code.
+MODULE_COMMANDS: dict[str, Callable[[list[str]], tuple[dict, int]]] = {
+    "boundary": boundary_command,
+    "reads": reads_command,
+}
+
+
+# What a closed or full stream raises. It is None if it was closed before the start.
+UNUSABLE_OUTPUT = (AttributeError, OSError, ValueError)
+
+
+def discard_output(stream: TextIO | None) -> None:
+    """Drop what a stream still holds. Python flushes it at exit and would change the exit code."""
+    with contextlib.suppress(*UNUSABLE_OUTPUT):
+        descriptor = stream.fileno()
+        os.dup2(os.open(os.devnull, os.O_WRONLY), descriptor)
+
+
+def write_module_record(text: str) -> bool:
+    """Write the record of a module command and return whether all of it was taken."""
+    try:
+        sys.stdout.write(f"{text}\n")
+        sys.stdout.flush()
+        return True
+    except UNUSABLE_OUTPUT as error:
+        failure = ContextError("io-error", 3, type(error).__name__)
+        discard_output(sys.stdout)
+    try:
+        diagnostic(failure)
+    except UNUSABLE_OUTPUT:
+        discard_output(sys.stderr)
+    return False
+
+
 def diagnostic(error: ContextError) -> None:
     detail = " ".join(error.detail.split())[:800]
     print(f"context-pack: {error.code}: {detail}", file=sys.stderr)
@@ -1420,13 +1585,19 @@ def diagnostic(error: ContextError) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     values = list(sys.argv[1:] if argv is None else argv)
-    command = values[0] if values and values[0] in {"check", "build", "verify", "packet", "basis"} else None
+    known = {"check", "build", "verify", "packet", "basis", *MODULE_COMMANDS}
+    command = values[0] if values and values[0] in known else None
     result = empty_result(command)
     try:
         if os.environ.get("ORCHESTRAIL_CONTEXT_PACKETS", "") not in {"", "on"}:
             raise ContextError("disabled", 4, "Context packets are disabled")
-        args = arguments(values)
-        code = execute(args, result)
+        if command in MODULE_COMMANDS:
+            result, code = MODULE_COMMANDS[command](values[1:])
+            if isinstance(sys.stdout, io.TextIOWrapper):
+                sys.stdout.reconfigure(encoding="utf-8")  # The locale must not refuse a character
+        else:
+            args = arguments(values)
+            code = execute(args, result)
     except ContextError as error:
         code = error.exit_code
         result.update(status="error", error=error.code,
@@ -1438,7 +1609,10 @@ def main(argv: list[str] | None = None) -> int:
         result.update(status="error", error=failure.code,
                       reasons=reason_records([(failure.code, None)]))
         diagnostic(failure)
-    print(canonical(result).decode("utf-8"))
+    text = canonical(result).decode("utf-8")
+    if command in MODULE_COMMANDS:
+        return code if write_module_record(text) else 3
+    print(text)
     return code
 
 

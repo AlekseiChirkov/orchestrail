@@ -1,0 +1,283 @@
+{
+ "contract_revision": "4d5f706c25354e4a54dce225c75776834e3f41520e5fa1795e2ac3e232db1cb6",
+ "evidence_revision": "f0f4f9c1d0aa7f2e58d5d381314f79bb4fccd1d1fca8d5ae30eebf7899eee3e2",
+ "gates": [],
+ "leaves": [
+  {
+   "checks": [
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-context-query.py"
+     ],
+     "cwd": "."
+    }
+   ],
+   "claims": {
+    "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+    "interfaces": [
+     "query-source",
+     "targeted-query"
+    ],
+    "resources": [],
+    "test_writes": [
+     "scripts/check-context-query.py"
+    ],
+    "writes": [
+     "scripts/context_query.py",
+     "scripts/check-context-query.py"
+    ]
+   },
+   "criteria": [
+    "AC-02",
+    "AC-04",
+    "AC-05",
+    "AC-06",
+    "AC-09",
+    "AC-10",
+    "AC-11"
+   ],
+   "dependencies": [],
+   "description_digest": "235467a200ae66051ec88d56d73fbbdbb8ec51501a9069498575eb608f87daa0",
+   "id": "T-01",
+   "invariants": [
+    "INV-1",
+    "INV-2",
+    "INV-5",
+    "INV-6",
+    "INV-7",
+    "INV-8",
+    "INV-9",
+    "INV-12"
+   ],
+   "parent": null,
+   "repository": ".",
+   "requirements": [
+    "REQ-02",
+    "REQ-04",
+    "REQ-05",
+    "REQ-06",
+    "REQ-09",
+    "REQ-10",
+    "REQ-11"
+   ]
+  },
+  {
+   "checks": [
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-context-boundary.py"
+     ],
+     "cwd": "."
+    }
+   ],
+   "claims": {
+    "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+    "interfaces": [
+     "context-boundary"
+    ],
+    "resources": [],
+    "test_writes": [
+     "scripts/check-context-boundary.py"
+    ],
+    "writes": [
+     "scripts/context_boundary.py",
+     "scripts/check-context-boundary.py"
+    ]
+   },
+   "criteria": [
+    "AC-01",
+    "AC-03",
+    "AC-07",
+    "AC-08"
+   ],
+   "dependencies": [],
+   "description_digest": "603e3b379e7cafac8c058066edbb032a64e7e7e28142b704e6b94d0173563511",
+   "id": "T-02",
+   "invariants": [
+    "INV-3",
+    "INV-6",
+    "INV-10",
+    "INV-11",
+    "INV-12"
+   ],
+   "parent": null,
+   "repository": ".",
+   "requirements": [
+    "REQ-01",
+    "REQ-03",
+    "REQ-07",
+    "REQ-08"
+   ]
+  },
+  {
+   "checks": [
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-context-reads.py"
+     ],
+     "cwd": "."
+    }
+   ],
+   "claims": {
+    "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+    "interfaces": [
+     "read-pairs"
+    ],
+    "resources": [],
+    "test_writes": [
+     "scripts/check-context-reads.py"
+    ],
+    "writes": [
+     "scripts/context_reads.py",
+     "scripts/check-context-reads.py"
+    ]
+   },
+   "criteria": [
+    "AC-12",
+    "AC-13"
+   ],
+   "dependencies": [],
+   "description_digest": "7456287453ce480449415a37d18e2c7390ccd9a3bef5de54a1197c6afd3e9a65",
+   "id": "T-03",
+   "invariants": [
+    "INV-4",
+    "INV-6",
+    "INV-11",
+    "INV-12"
+   ],
+   "parent": null,
+   "repository": ".",
+   "requirements": [
+    "REQ-12",
+    "REQ-13"
+   ]
+  },
+  {
+   "checks": [
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-context-query.py"
+     ],
+     "cwd": "."
+    },
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-context-boundary.py"
+     ],
+     "cwd": "."
+    },
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-context-reads.py"
+     ],
+     "cwd": "."
+    },
+    {
+     "argv": [
+      "python3",
+      "-I",
+      "-B",
+      "scripts/check-run-tests.py",
+      "DeliveredDefinitionTest"
+     ],
+     "cwd": "."
+    }
+   ],
+   "claims": {
+    "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+    "interfaces": [
+     "context-boundary",
+     "query-source",
+     "read-pairs",
+     "targeted-query"
+    ],
+    "resources": [],
+    "test_writes": [
+     "scripts/check-context-query.py",
+     "scripts/check-context-boundary.py",
+     "scripts/check-context-reads.py",
+     "scripts/test-set.json",
+     "scripts/check-run-tests.py"
+    ],
+    "writes": [
+     "scripts/measure-context.py",
+     "scripts/context-pack.py",
+     "scripts/context-pack.sh",
+     "scripts/check-context-query.py",
+     "scripts/check-context-boundary.py",
+     "scripts/check-context-reads.py",
+     "scripts/test-set.json",
+     "scripts/check-run-tests.py",
+     "scripts/README.md",
+     "workflows/context-pack.md",
+     "docs/CONTEXT-REQUESTS.md",
+     "docs/USAGE.md",
+     "docs/README.md",
+     "docs/reference/commands.md",
+     "docs/reference/manifest.json"
+    ]
+   },
+   "criteria": [
+    "AC-01",
+    "AC-02",
+    "AC-03",
+    "AC-05",
+    "AC-06",
+    "AC-10",
+    "AC-12"
+   ],
+   "dependencies": [
+    "T-01",
+    "T-02",
+    "T-03"
+   ],
+   "description_digest": "ca74709de698e0941c74e27ffcdf021c920e55db864f4eda54e9ff20dd14f5b8",
+   "id": "T-04",
+   "invariants": [
+    "INV-1",
+    "INV-2",
+    "INV-3",
+    "INV-4",
+    "INV-5",
+    "INV-6",
+    "INV-7",
+    "INV-8",
+    "INV-9",
+    "INV-10",
+    "INV-11",
+    "INV-12"
+   ],
+   "parent": null,
+   "repository": ".",
+   "requirements": [
+    "REQ-01",
+    "REQ-02",
+    "REQ-03",
+    "REQ-05",
+    "REQ-06",
+    "REQ-10",
+    "REQ-12"
+   ]
+  }
+ ],
+ "plan_revision": "2b3b1277a5fe41bb35387aef2a8705d3c5ea80c8f0183f34e976e81ab7fae072",
+ "schema_version": 1
+}

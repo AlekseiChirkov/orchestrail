@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 054-finalization-event-recovery
+completed_at: 2026-12-30
+---
 # Recoverable events for completed finalizations
 
 ## Source
@@ -66,7 +71,7 @@ Use the delivery/v1 key from 050. Derive neither project identity nor task ident
 
 Proposed scripts/retro_events.py register, reconcile, claim and acknowledge with transactional uniqueness. scripts/retro_closure.py validates standalone and managed evidence. A nonblocking hint carries a local pointer only. A verified strict extension of the accepted proof set supersedes a leased or done version with a pending successor. An equal or older subset is a no-op, even after acknowledgement. Incomparable or contradictory evidence requires reconciliation without overwriting the current version. Order by verified proof inclusion, never arrival time. Claim pending work with a fresh lease token. Only a matching acknowledgement marks it done. On expiry recover an exact persisted result for that version or return it to pending after checking outstanding effects. Reconcile at observer startup and the owner-configured interval against the authorized list of durable closure proofs, including relocated evidence. Return verified, provisional or unresolved with cause.
 
-Proposed register(proof) returns the canonical event and version under a unique project/task/generation constraint. claim(event, version) atomically changes pending to leased. acknowledge(event, version, token, result_ref) checks the stored result digest and active token before marking done. Reject stale tokens without mutation. reconcile(proofs) reports gaps and replays only verified input. In managed mode only the parent emits a hint after saving the finalization receipt. Publication updates the same event. Standalone mode signals after verified finish. Without retention or permission keep manual review available.
+Proposed register(proof) returns the canonical event and version under a unique project/task/generation constraint. claim(event, version) atomically changes pending to leased. acknowledge(event, version, token, result_ref) checks the stored result digest and active token before marking done. Reject stale tokens without mutation. reconcile(proofs) reports gaps and replays only verified input. In managed mode only the parent emits a hint after saving the finalization receipt. Publication updates the same event. Standalone mode signals after verified finish. Without retention or permission keep manual review available. The owner starts every pass with `scripts/retro_observer.py reconcile`. The configured interval only states the intention, and nothing starts a pass by itself. Exit 0 means a complete pass or an accepted operation, 1 visible gaps or a refused operation. The hint is `scripts/retro_hint.py`, which never changes the output or the exit code of a finish. Both are described in `docs/FINALIZATION-EVENTS.md`.
 
 ### Continuous improvement boundary
 
@@ -157,6 +162,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Exercise the verification boundary at `scripts/delivery_closure.py:74–106` with a missing response and with a changed journal digest. Test competing observers and interruption before and after acknowledgement. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-30 — Reconciled 15 criteria with the contract check of task 054-finalization-event-recovery. All are met. One implemented-differently delta: no timer or startup hook starts a reconciliation, the owner does, added under Contracts & Interfaces. Source: Solution Design of the task and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 

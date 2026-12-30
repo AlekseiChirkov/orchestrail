@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "45f0d858e7da2277ab6eebddd832c9f71f34e4aa23fa6a04e6eab75c83d40791",
+  "origin": "finish",
+  "recorded_at": "2026-12-30T19:45:50.625441+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "052-targeted-context-requests"
+}
