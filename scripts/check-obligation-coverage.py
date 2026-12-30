@@ -5251,6 +5251,158 @@ class SpelledArmTests(SpellingCase):
         self.assertEqual(self.compare(*arms), ("equal", []))
         self.assertEqual(self.compare(*arms[::-1]), ("equal", []))
 
+    def naming(self, name: str, *headings: str, waived: str | None = None, role: str = "reviewer",
+               files: Mapping[str, bytes] = SPELLED_FILES, **fields: Any) -> Json:
+        """Return a complete arm that names sections of the rule as contracts of its interface.
+
+        The role waives one of them and must read the others.
+        """
+        self.CODE = change(interfaces=["report-format"])
+        parties = [{**party, "contract": reference(RULE, heading)} for party, heading in
+                   zip(interface()["parties"], itertools.cycle(headings))]
+        phases = {item["role"]: item["phase"] for item in change_scopes()}
+        waivers = [] if waived is None else [
+            {**waiver(contract_id(reference(RULE, waived))), "role": role, "phase": phases[role]}]
+        result = self.check(self.spelled(
+            *self.items(), record_id=name, waivers=waivers, files=files,
+            interfaces=[interface(parties=parties)], **fields), files)
+        self.assert_complete(result)
+        self.assertEqual(len(result["excluded"]), len(waivers))
+        return result
+
+    def assert_compared(self, one: Json, other: Json, *denied: Json) -> None:
+        """Require in both orders that exactly these arms exclude what the other one requires."""
+        for control, candidate in ((one, other), (other, one)):
+            reasons = [("exclusion_differs", name) for name, arm in (
+                ("control", control), ("candidate", candidate)) if arm in denied]
+            self.assertEqual(self.compare(control, candidate),
+                             ("denied" if reasons else "equal", reasons))
+
+    def test_shared_waiver_does_not_hide_what_one_arm_still_requires(self) -> None:
+        for waived, required in itertools.permutations(KEEP):
+            with self.subTest(waived=waived):
+                one = self.naming("one", waived, waived=waived)
+                other = self.naming("other", waived, required, waived=waived)
+
+                self.assert_compared(one, other, one)
+
+    def test_waiver_of_a_second_spelling_is_no_difference_while_the_section_is_required(
+            self) -> None:
+        for waived, required in itertools.permutations(KEEP):
+            with self.subTest(waived=waived):
+                both = self.naming("one", waived, required, waived=waived)
+
+                self.assert_compared(both, self.naming("other", required))
+                self.assert_compared(both, self.naming("other", waived))
+                self.assert_compared(both, self.naming("other", waived, required, waived=required))
+
+    def test_whole_file_and_the_heading_around_all_of_it_are_one_required_contract(self) -> None:
+        waiving = self.naming("one", "# Rule", "## Beside", waived="# Rule")
+        parties = [{**party, "contract": reference(RULE, heading)} for party, heading in zip(
+            interface()["parties"], ("# Rule", None, "## Beside"))]
+        whole = self.check(self.spelled(
+            *self.items(), record_id="whole", interfaces=[interface(parties=parties)],
+            waivers=[{**waiver(contract_id(reference(RULE, "# Rule"))), "role": "reviewer",
+                      "phase": "review"}]))
+        required = self.naming("other", "# Rule", "## Beside")
+
+        self.assert_compared(whole, required)
+        self.assert_compared(waiving, required, waiving)
+
+    def test_another_section_with_the_same_last_heading_does_not_replace_a_waived_one(
+            self) -> None:
+        detail = b"### Detail\n\nSee the table.\n\n"
+        files = {**SPELLED_FILES, RULE: b"# Rule\n\n## Keep evidence\n\n" + detail
+                 + b"# Annex\n\n## More\n\n" + detail + b"## End\n"}
+        waived, twin = "## Keep evidence → ### Detail", "# Annex → ### Detail"
+        reader = MemoryReader(files)
+        self.assertEqual(reader.section(RULE, waived)["digest"],
+                         reader.section(RULE, twin)["digest"])
+        for required in (waived, "# Rule → ### Detail"):
+            with self.subTest(required):
+                one = self.naming("one", waived, twin, waived=waived, files=files)
+
+                self.assert_compared(one, self.naming("other", required, twin, files=files), one)
+
+    def test_required_section_that_the_records_do_not_prove_to_be_the_same_is_denied(self) -> None:
+        edited = {**SPELLED_FILES, RULE: SPELLED_FILES[RULE].replace(b"Keep it.", b"Drop it.")}
+        one = self.naming("one", *KEEP, waived=KEEP[0])
+        self.assert_compared(one, self.naming("other", KEEP[0], files=edited), one)
+
+        scopes = spelled_scopes("keeper")
+        unread = self.naming("one", KEEP[0], "## Beside", waived=KEEP[0], role="keeper",
+                             scopes=scopes)
+        self.assert_compared(unread, self.naming("other", KEEP[0], "## Beside", scopes=scopes),
+                             unread)
+
+    def test_equal_ids_or_equal_waivers_are_no_difference_in_different_versions(self) -> None:
+        edited = {**SPELLED_FILES, RULE: SPELLED_FILES[RULE].replace(b"Keep it.", b"Drop it.")}
+
+        self.assert_compared(self.naming("one", *KEEP, waived=KEEP[0]),
+                             self.naming("other", KEEP[1], files=edited))
+        self.assert_compared(self.naming("one", KEEP[0], waived=KEEP[0]),
+                             self.naming("other", KEEP[1], waived=KEEP[1], files=edited))
+
+    def test_copy_of_a_file_or_another_obligation_does_not_replace_what_is_waived(self) -> None:
+        self.CODE = change(interfaces=["report-format"])
+        copied, extra = "work:docs/copy.md", obligation("read-rule", role="reviewer",
+                                                        phase="review", path=RULE, heading=KEEP[0])
+        files = {**SPELLED_FILES, copied: SPELLED_FILES[RULE]}
+        scopes = [{**item, "authorized_paths": [*item["authorized_paths"], copied]}
+                  for item in spelled_scopes()]
+        contract = contract_id(reference(RULE, KEEP[0]))
+        listed = review(*WORK, *self.items(), extra)
+
+        def arm(name: str, waived: str | None) -> Json:
+            parties = [{**party, "contract": reference(path, KEEP[0])} for party, path in
+                       zip(interface()["parties"], (RULE, copied, copied))]
+            waivers = [] if waived is None else [
+                {**waiver(waived), "role": "reviewer", "phase": "review"}]
+            result = self.check(self.spelled(
+                *self.items(), extra, record_id=name, waivers=waivers, files=files, scopes=scopes,
+                interfaces=[interface(parties=parties)]), files)
+            self.assert_complete(result)
+            return result
+
+        whole = arm("other", None)
+        for waived in (contract, "read-rule"):
+            with self.subTest(waived):
+                result = coverage.compare_arms({
+                    "schema_version": 1, "kind": "coverage_comparison", "baseline": listed,
+                    "arms": {"control": arm("one", waived), "candidate": whole},
+                    "treatment_differences": [], "resources": {"control": {}, "candidate": {}}})
+
+                self.assertEqual([(row["reason"], row["arm"]) for row in result["reasons"]],
+                                 [("exclusion_differs", "control")])
+
+    def test_conflicting_contract_counts_as_required(self) -> None:
+        def conflicting(name: str, *headings: str, waived: str | None = None) -> Json:
+            """Return an arm whose author asks for another proof of the last contract."""
+            self.CODE = change(interfaces=["report-format"])
+            last = reference(RULE, headings[-1])
+            parties = [{**party, "contract": reference(RULE, heading)} for party, heading in
+                       zip(interface()["parties"], itertools.cycle(headings))]
+            waivers = [] if waived is None else [
+                {**waiver(contract_id(reference(RULE, waived))), "role": "reviewer",
+                 "phase": "review"}]
+            other = obligation(contract_id(last), role="reviewer", phase="review", **last)
+            record = self.spelled(*self.items(), record_id=name, waivers=waivers,
+                                  interfaces=[interface(parties=parties)])
+            record["author"]["obligations"].append(other)
+            result = self.check(record)
+            self.assertEqual({row["obligation_id"] for row in result["conflicting"]},
+                             {contract_id(last)})
+            return result
+
+        waiving = self.naming("one", KEEP[0], waived=KEEP[0])
+        for heading in KEEP:
+            with self.subTest(heading):
+                self.assertEqual(self.compare(waiving, conflicting("other", heading))[1], [
+                    ("exclusion_differs", "control"), ("arm_incomplete", "candidate")])
+        self.assertEqual(self.compare(conflicting("one", *KEEP, waived=KEEP[0]),
+                                      self.naming("other", KEEP[1]))[1],
+                         [("arm_incomplete", "control")])
+
 
 class ExcludedSurfaceTests(ChangeCase):
     def record(self) -> Json:
