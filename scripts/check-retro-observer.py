@@ -1742,6 +1742,17 @@ class AgreementTests(ObserverCase):
                          ("complete", ["provisional", "complete"]))
         self.assertEqual(self.sources(result), [["policy"], ["hint"]])
 
+    def test_policy_entry_beside_a_richer_source_names_the_same_finished_version(self) -> None:
+        self.place("published", "provisional", in_policy=True)
+        result, _ = self.run_pass()
+        old, new = result["closures"]
+        self.assertEqual([row["sources"][0]["kind"] for row in (old, new)], ["policy", "hint"])
+        self.assertEqual((new["event"]["status"], old["event"]), ("created", {**new["event"], "status": "unchanged"}))
+        for name in ("status", "reasons", "delivery", "closure_id", "finish_revision"):
+            self.assertEqual(old[name], new[name], name)
+        self.assertEqual((old["status"], old["delivery"]["status"], result["reasons"]), ("verified", "complete", []))
+        self.assertEqual((len(self.document()["events"]), len(self.event()["versions"])), (1, 1))
+
     def test_contradicting_records_are_open_for_every_kind_of_source(self) -> None:
         for live, copied in (("published", "without changes"), ("without changes", "published")):
             for name, layout in self.LAYOUTS.items():
@@ -1754,6 +1765,17 @@ class AgreementTests(ObserverCase):
                         self.assertEqual({tuple(row["reasons"]) for row in result["closures"]},
                                          {(), ("facts_incomparable",)})
                         self.assertEqual(len(result["reconciliation"]), 1)
+
+    def test_source_that_agrees_with_the_registry_never_joins_a_contradicting_one(self) -> None:
+        for stored, other in (("published", "without changes"), ("without changes", "published")):
+            with self.subTest(stored):
+                self.setUp()
+                self.place(stored, stored)
+                self.run_pass()
+                self.place(stored, other, in_policy=True)
+                result, _ = self.run_pass()
+                self.assertEqual(self.rows(result), [("unresolved", ["facts_incomparable"]), ("verified", [])])
+                self.assertEqual(self.sources(result), [["policy"], ["hint"]])
 
     def test_equal_facts_give_one_row_with_every_source(self) -> None:
         finish = self.project.response.read_bytes()
@@ -2049,6 +2071,19 @@ class AuthorityTests(ObserverCase):
                     code, result = self.answer(command, **options)
                 self.assertEqual((code, result.get("reasons")), (1, ["policy_changed"]))
                 self.assertEqual(path.read_bytes() if path.exists() else None, before)
+
+    def test_policy_withdrawn_after_the_last_change_ends_the_pass_as_inconclusive(self) -> None:
+        self.write_policy()
+        recover = observer.Registry.recover
+
+        def withdrawn_after(registry: Any, now: str) -> Json:
+            answer = recover(registry, now)
+            (self.private / "policy.json").unlink()
+            return answer
+
+        with mock.patch.object(observer.Registry, "recover", withdrawn_after):
+            code, result = self.answer("reconcile")
+        self.assertEqual((code, result["status"], result["reasons"]), (1, "inconclusive", ["policy_changed"]))
 
     def test_policy_withdrawn_after_the_lock_is_taken_prevents_the_first_file(self) -> None:
         for command in ("reconcile", "save-result"):
