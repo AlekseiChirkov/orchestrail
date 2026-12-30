@@ -80,6 +80,7 @@ set -euo pipefail
 : "${HELPER:?Set HELPER to scripts/log-step.sh}"
 SINCE=${SINCE:-} PIPELINE=${PIPELINE:-} PROJECT=${PROJECT:-} LIMIT=${LIMIT:-}
 if ! command -v jq >/dev/null 2>&1; then
+  [[ -z ${SELECTION:-} ]] || exit 1
   ORCHESTRAIL_LOG_ROOT="$STORE" bash "$HELPER" lint --all >/dev/null 2>&1 || true
   printf '%s\n' '{"status":"unavailable","limitations":["jq unavailable; corpus and metrics not measurable"]}'
   exit 0
@@ -99,18 +100,20 @@ if [[ -n ${SELECTION:-} ]]; then  # Only the delivery route sets the saved answe
     | select(.status == "authorized" and (.runs|type) == "array") | .store.path
   ' < "$SELECTION" 2>/dev/null) || {
     printf '%s\n' 'Invalid selection: no authorized answer of the check' >&2; exit 2; }
+  set -E; trap 'exit 1' ERR  # A killed tool is a failure and no interruption of the loader.
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/retro.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 snapshot() {
   local file
+  [[ -z ${SELECTION:-} || ( -d $STORE/runs && -r $STORE/runs && -x $STORE/runs ) ]]
   shopt -s nullglob
   for file in "$STORE"/runs/*.jsonl; do
     if jq -Rs --arg file "$file" '
       {file:$file, readable:true, raw:., rows:
         (split("\n") | if last == "" then .[:-1] else . end
          | to_entries | map({line:(.key+1), record:(try (.value|fromjson) catch null)}))}
-    ' "$file" > "$scratch/one" 2>/dev/null; then
+    ' "$file" > "$scratch/one" 2>/dev/null && [[ -s $scratch/one || -z ${SELECTION:-} ]]; then
       cat "$scratch/one"
     else
       jq -n --arg file "$file" '{file:$file,readable:false,rows:[]}'
@@ -155,6 +158,10 @@ jq -n --slurpfile before "$scratch/before" --slurpfile after "$scratch/after" \
   | (if $verified then "ok"
      elif $summary.status == "unavailable" or $lint_exit != 0 then "unavailable"
      else "partial" end) as $status
+  # A delivery accepts complete reads only. The one other state is a store that really changed.
+  | if $pairs == null or $verified or ($status == "partial" and $before != $after
+         and all($all[], $after[0][]; .readable))
+    then . else error("a run could not be read, copied or checked") end
   | (if $verified then
        [$selected[] | .file as $file | .rows[]
         | select(.line as $line | all($invalid[]; .file != $file or .line != $line))

@@ -289,7 +289,7 @@ An authority has no expiry. The registered key is read at every call, and to rev
 |---|---|---|
 | 0 | Success. `published` is a new report. `existing` means that the same report was saved before. | Read the report. |
 | 2 | Input was rejected and no new report was saved. | Correct the input, or have a new authority signed. If the message asks for another `TMPDIR`, change only that. |
-| 3 | A read, a write or the answer failed. The outcome is unknown. A message that starts with `delivery route:` means that a tool is missing or the loader failed, and that this attempt saved nothing. | Remove a named cause first. Repeat the same route once with the same inputs. If it answers `input_unavailable` again, an input or the registered key is missing or unreadable. |
+| 3 | A read, a write or the answer failed. The outcome is unknown. A message that starts with `delivery route:` means that a tool is missing or that a run could not be read, copied or checked, and that this attempt saved nothing. | Remove a named cause first. Repeat the same route once with the same inputs. A run file or `runs` directory that nobody can read stops the route every time, also a file of another project in a store with scope `full`. If it answers `input_unavailable` again, an input or the registered key is missing or unreadable. |
 | 130 | The command was interrupted. The outcome is unknown. | As for 3. |
 
 Treat every other nonzero exit code like 3. An interruption by another signal has a code above 128, such as 143.
@@ -315,7 +315,7 @@ Never delete, move, rename or edit an earlier report file. Each correction and e
 ### Read a report
 
 - `status` is `complete` only without any named gap, otherwise `provisional`. The report is `comparable` only if it is complete and shows every price.
-- `gaps` names what is missing, with the IDs concerned. `lint_unknown` includes excluded records, a missing run, a run without an attempt and a run that was still open at the cutoff. Only a `run-end` at or before the cutoff closes a run.
+- `gaps` names what is missing, with the IDs concerned. `lint_unknown` includes excluded records, a missing run, a run without an attempt and a run that was still open at the cutoff. Only a `run-end` at or before the cutoff closes a run. `lint_unstable` means that the store really changed while the loader read it. Such a report is provisional and uses up its revision, so start the route while nobody writes to the store.
 - The known amount includes failed, stopped and rejected work. The price per accepted result is `null` when evidence is missing or nothing was accepted, and the reasons stand beside it. Each basis, such as billed or estimated, has its own row.
 - With fewer than five selected runs, label every finding as weak evidence. `runs.selected_count` in the JSON report shows the number.
 - `savings_claims_allowed` belongs to the projection of phase signals. It only means that no gap was found there. It proves no saving and no acceptance.
