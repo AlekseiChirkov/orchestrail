@@ -4,17 +4,23 @@ The transform is pure. It opens no file and uses no clock or network. A digest p
 equal bytes and never who wrote them, so no result grants an authority.
 
 Every check returns a record with `gate`, which is `{passed, reasons}`, and with the
-details behind it. A malformed input raises `ValueError`. A valid input that does not
-meet a condition gives a gate that is not passed.
+details behind it. Only the admission of a contrast returns three named gates instead.
+A malformed input raises `ValueError`. A valid input that does not meet a condition gives
+a gate that is not passed.
 
 Limits, because the record cannot show it or no rule decides with it:
 
 - An earlier trial, an earlier repeat or an ordinary practice that the caller leaves out
-  is not discovered.
+  is not discovered. The history names no tasks of an earlier trial, so tasks that this
+  plan uses again are not discovered either.
 - The arms of teams and projects are frozen in the plan. Nothing here proves that they
   were assigned at random.
 - A replication is admitted without an earlier confirmatory trial of the same release.
 - A release digest is compared only for equality. What it names stays unknown.
+- The name of a setting is an opaque ID. The part before its first `:` shows that it
+  varies a field of the cell key, so another spelling such as `cache-policy` is not
+  recognised.
+- A repeat request that is older than the plan is not refused.
 """
 from __future__ import annotations
 
@@ -70,12 +76,17 @@ _CELL_KEY = ("task_class", "cache", "source_family", "difficulty", "model", "loa
 _CONTROL_FIELDS = {"control_id", "class", "fault_digest", "alternative_digest",
                    "fault_detected", "alternative_accepted"}
 _SAFEGUARD_FIELDS = {"safeguard_id", "outcome", "hard", "claim", "margin", "confidence", "unit",
-                     "follow_up_ms"}
+                     "follow_up_ms", "multiplicity", "look", "interval_method", "minimum_units"}
+# The only supported method of proof for a safeguard
+_SAFEGUARD_METHOD = {"multiplicity": "bonferroni", "look": "single",
+                     "interval_method": "exact_binomial"}
 _HISTORY_FIELDS = {"series_id", "stage", "treatment_factors", "candidate_digest",
                    "holdout_family", "report_digest", "component"}
 _REPEAT_FIELDS = {"schema_version", "kind", "plan_digest", "block_id", "cause",
                   "evidence_digest", "cost", "spent", "requested_at"}
 _ASSIGNMENT_KEY = ("series_id", "project_id", "task_id", "input_digest", "arm_id", "repetition")
+_ROW_FIELDS = {"assignment_id", "result_id", *_ASSIGNMENT_KEY, "block_id", "unit_id", "cell_id",
+               "stratum_id", "position", "repeat_of"}
 
 # Only these fields of an arm can be a treatment factor. No other field name is a setting.
 _PLAIN_FACTORS = ("model", "effort", "reading_mode")
@@ -92,7 +103,7 @@ def _refuse(condition: bool, reason: str) -> None:
 
 
 def _count(value: Any, minimum: int = 1) -> None:
-    _refuse(type(value) is not int or value < minimum, "invalid count")
+    _refuse(contract.validate_counter(value) < minimum, "invalid count")
 
 
 def _items(value: Any) -> list[Any]:
@@ -108,6 +119,7 @@ def _identifiers(value: Any, what: str) -> None:
 
 def _text(value: Any) -> None:
     _refuse(not isinstance(value, str) or not value.strip(), "invalid text")
+    value.encode("utf-8")  # A lone surrogate raises a `ValueError`.
 
 
 def _amount(value: Any) -> Fraction:
@@ -219,13 +231,23 @@ def _check_stage_roles(stage: str, arms: list[Json], contrast: Json) -> None:
         _refuse(roles != {"control": 1, "shadow": 1, "candidate": 1}, "invalid arms of a release")
 
 
+def _is_cell_field(name: str) -> bool:
+    """Tell whether a setting, also that of one role, would vary a field of the cell key.
+
+    The model is the exception: its cell field is null while a model is a factor.
+    """
+    field = name.partition(":")[0]
+    return field in _CELL_KEY and field != "model"
+
+
 def _check_factor_names(arms: list[Json], contrast: Json) -> None:
     """Give every setting exactly one name, and every listed name a value in all arms."""
     refused = {f"{name}:{role}" for name in ("model", "effort")
                for role in (contrast["main_role"], "")} | _ARM_FIELDS
     named = set(contrast["treatment_factors"]) - set(_PLAIN_FACTORS)
     _refuse(any(arm["factors"].keys() & refused or named - arm["factors"].keys()
-                for arm in arms), "factor_name_invalid")
+                or any(map(_is_cell_field, arm["factors"])) for arm in arms),
+            "factor_name_invalid")
 
 
 def _settings(arm: Json) -> Json:
@@ -308,7 +330,10 @@ def _check_block(block: Any, cells: set[str], required: set[str]) -> None:
         return
     for unit in block["units"]:
         _choice(unit["arm"], required)
-    _refuse({unit["arm"] for unit in block["units"]} != required, "a block lacks an arm")
+    covered = {(unit["arm"], task["cell_id"]) for unit in block["units"]
+               for task in unit["tasks"]}
+    _refuse(covered != set(itertools.product(required, {cell for _, cell in covered})),
+            "a block lacks an arm or a cell of an arm")
     delivery._unique(((unit["arm"], task["task_id"]) for unit in block["units"]
                       for task in unit["tasks"]), "repeated assignment")
     identities = {(task["task_id"], task["input_digest"], task["cell_id"])
@@ -411,7 +436,10 @@ def _check_safeguards(safeguards: Any) -> None:
         _choice(safeguard["claim"], CLAIMS)
         _refuse(_amount(safeguard["margin"]) >= 1, "a margin allows every harm")
         _refuse(not 0 < _amount(safeguard["confidence"]) < 1, "invalid confidence")
+        _refuse(any(safeguard[name] != value for name, value in _SAFEGUARD_METHOD.items()),
+                "unsupported method of a safeguard")
         _count(safeguard["follow_up_ms"])
+        _count(safeguard["minimum_units"])
     delivery._unique((safeguard["safeguard_id"] for safeguard in safeguards), "repeated safeguard")
 
 
@@ -622,11 +650,12 @@ def _repeat_rows(plan: Json, block_id: str) -> list[Json]:
 
 def _checked_repeats(plan: Json, repeats: Any) -> list[Json]:
     """Accept only complete repeats, exactly as this plan derives them."""
-    known = {block["block_id"] for block in plan["blocks"]}
     listed = delivery._records(list(repeats) if isinstance(repeats, tuple) else repeats)
     for row in listed:
-        _refuse(not isinstance(row, dict) or not isinstance(row.get("block_id"), str)
-                or row["block_id"] not in known, "invalid repeat")
+        contract._fields(row, _ROW_FIELDS)
+        _refuse(any(value is not None and type(value) not in (str, int)
+                    for value in row.values()), "invalid repeat")
+        contract._identifier(row["block_id"])
     expected = [row for block_id in sorted({row["block_id"] for row in listed})
                 for row in _repeat_rows(plan, block_id)]
     given, derived = (sorted(contract.canonical_bytes(row) for row in rows)
