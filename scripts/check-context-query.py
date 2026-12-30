@@ -1747,6 +1747,17 @@ class LiveSourceTests(QueryCommandCase):
 
         self.assertEqual(self.source().read(GUIDE), ("unavailable", None))
 
+    def test_file_above_the_size_limit_is_unavailable(self) -> None:
+        for path in (GUIDE, GRANT):
+            with self.subTest(path):
+                with self.file(path).open("r+b") as stream:
+                    stream.truncate(16 * 1024 * 1024)
+                self.assertEqual(self.source().read(path)[0], "found")
+                with self.file(path).open("r+b") as stream:
+                    stream.truncate(16 * 1024 * 1024 + 1)
+                self.assertEqual(self.source().read(path), ("unavailable", None))
+        self.assertIsNone(self.source().grant({"path": GRANT, "digest": "0" * 64}))
+
     def test_link_that_replaces_a_part_of_the_path_is_never_followed(self) -> None:
         self.write("outside:guide.md", FILES[SECRET])
         docs, guide = self.directory / "root/docs", self.file(GUIDE)
