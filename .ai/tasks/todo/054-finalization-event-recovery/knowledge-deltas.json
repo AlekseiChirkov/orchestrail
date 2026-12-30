@@ -65,6 +65,18 @@
       "operation": "replace-section",
       "path": ".ai/memory/architecture.md",
       "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/delivery_closure.py` | Verifies an accepted finalization and publishes its closure. It also offers `sweep_assignments`, a pure function that turns an assignment roster, retained signals and watermarks into provisional reviews, next cursors, visible gaps, conflicts and links to verified closures. The sweep never creates a finish or an expense and loads the usage modules only when it is called. No delivery code calls it. `scripts/check-retro-sweep.py` is its standalone suite. |",
+      "anchor": {
+        "key": "`scripts/delivery_closure.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "054-sweep",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "atomic-execution-finalize"
     }
   ],
   "schema_version": 1

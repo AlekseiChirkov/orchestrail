@@ -2,9 +2,9 @@
 
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------| --- |
-| T-01 | Closure verification | validate candidates → bind the response or receipt to journal, state and archive → build the fact set → derive delivery status → bind corrections → compare with the existing acceptance | — | not-started | @session-default |
-| T-02 | Event registry and leases | open the private registry → register by fact inclusion → lease with a fresh token → store results before acknowledgement → recover expiry and effects → prove crash and race safety | — | not-started | @session-default |
-| T-03 | Assignment sweep | validate roster and signals → build project-scoped review keys → report gaps and expiry → propose cursors → link verified closures → refresh the pinned digests | — | not-started | @session-default |
+| T-01 | Closure verification | validate candidates → bind the response or receipt to journal, state and archive → build the fact set → derive delivery status → bind corrections → compare with the existing acceptance | — | reviewed | @session-default |
+| T-02 | Event registry and leases | open the private registry → register by fact inclusion → lease with a fresh token → store results before acknowledgement → recover expiry and effects → prove crash and race safety | — | reviewed | @session-default |
+| T-03 | Assignment sweep | validate roster and signals → build project-scoped review keys → report gaps and expiry → propose cursors → link verified closures → refresh the pinned digests | — | reviewed | @session-default |
 | T-04 | Observer reconciliation | read the owner policy → verify and register every authorized closure → store reviews with cursors → link closures → report status → add the command → verify end to end | T-01, T-02, T-03 | not-started | @session-default |
 | T-05 | Optional hints and guide | add the separate hint script → prove isolation from the delivery → extend both workflows → write the guide → register the suites and references → recheck cleanup and stacked merges | T-04 | not-started | @session-default |
 
