@@ -1,0 +1,39 @@
+.ai/adr/0072-task-051-obligation-coverage-module.md
+  s_63be9490b4856b::t_d368678f2ca0a4 1-114
+.ai/tasks/todo/051-role-obligation-coverage/T-01-obligation-map/description.md
+  s_63be9490b4856b::t_9d6d6c4899fcec 1-46
+.ai/tasks/todo/051-role-obligation-coverage/T-02-reading-receipts/description.md
+  s_63be9490b4856b::t_2eac88154a837f 1-50
+.ai/tasks/todo/051-role-obligation-coverage/T-03-acceptance-evidence/description.md
+  s_63be9490b4856b::t_8cfc3f208f5b5b 1-47
+.ai/tasks/todo/051-role-obligation-coverage/T-04-change-expansion/description.md
+  s_63be9490b4856b::t_3b0894b7be2a24 1-50
+.ai/tasks/todo/051-role-obligation-coverage/T-05-coverage-command/description.md
+  s_63be9490b4856b::t_2dbda300f7b0ea 1-54
+.ai/tasks/todo/051-role-obligation-coverage/knowledge-deltas.json
+  s_63be9490b4856b::t_ac3d4a684ff854 1-47
+.ai/tasks/todo/051-role-obligation-coverage/parallel-plan.json
+  s_63be9490b4856b::t_85075ca0702c34 1-295
+.ai/tasks/todo/051-role-obligation-coverage/plan.md
+  s_63be9490b4856b::t_3b6a142d69332c 1-65
+.ai/tasks/todo/051-role-obligation-coverage/state-archive.md
+  s_63be9490b4856b::t_6f5a89fbb9b072 1-41
+.ai/tasks/todo/051-role-obligation-coverage/state.md
+  s_63be9490b4856b::t_63f1f0f2a17b9d 1-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9078f26b0fd147bbf31b12e22550867ccd77d609",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
