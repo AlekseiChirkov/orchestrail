@@ -16,7 +16,7 @@ Provide one recoverable local observation per successful finalization without de
 
 First implement idempotent registration and reconciliation. Then add optional notifications outside the critical path in workflows/finalization.md and workflows/deliver-spec.md.
 
-Start with the binding from [050](050-delivery-cost-report.md). Publish verified events for [055](055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
+Start with the binding from [050](completed/050-delivery-cost-report.md). Publish verified events for [055](055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
 
 Delivery order — Verify closure proofs, implement durable registration, exercise leased consumption, then add optional signals and recovery after workspace cleanup.
 

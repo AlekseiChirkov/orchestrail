@@ -116,3 +116,5 @@ distribution and pilot decisions outstanding. Follow
 - [049-stacked-merge-followup] | completed | note: Regression checks cover independently rejected stack leases, pull request heads, resumed cleanup, evidence order and original-tip recovery. The hook documents its Git read limits. Runtime policy is unchanged.
 
 - [task-048-macos-host-followup] | completed | note: Worker cleanup uses recorded identity or an owned marker. Fixture cleanup verifies launch identities. Portability checks recognize arithmetic shifts and preserve subsequent command detection. The all-tests runner remains Linux-only.
+
+- [050-delivery-cost-report] | completed | note: Delivery cost and acceptance report with an optional `/retro --delivery` route. The frozen resource mismatch of the earlier validator baseline is resolved, and the contract validator passes on macOS. No live use or deployment.

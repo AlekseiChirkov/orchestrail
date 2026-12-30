@@ -16,7 +16,7 @@ Turn successful and failed work into bounded, independently checked decisions wi
 
 Classify findings, conduct independent assessment, then aggregate completed specifications and audit selection quality.
 
-Use [050](050-delivery-cost-report.md) manually, then [054](054-finalization-event-recovery.md) for automatic processing. Supply checked outcomes to [057](057-improvement-decision-registry.md). Use a local manual trial register until that registry exists.
+Use [050](completed/050-delivery-cost-report.md) manually, then [054](054-finalization-event-recovery.md) for automatic processing. Supply checked outcomes to [057](057-improvement-decision-registry.md). Use a local manual trial register until that registry exists.
 
 Delivery order — Classify per finding, seal independent assessments, control experimental spend, then reconcile the specification summary and follow-up revisions.
 

@@ -21,7 +21,7 @@ Explain the resources consumed and independently accepted results of a selected 
 
 First implement a pure transformation. Then connect the existing retrospective loader. Add optional producer fields only for gaps demonstrated by a reconciliation of authorized runs.
 
-Start with synthetic data. No dependency on a testing-method rollout. Supply the binding to [054](054-finalization-event-recovery.md) and the reports to [055](055-independent-retrospective-review.md) and [058](058-workflow-economics-pilot.md).
+Start with synthetic data. No dependency on a testing-method rollout. Supply the binding to [054](../054-finalization-event-recovery.md) and the reports to [055](../055-independent-retrospective-review.md) and [058](../058-workflow-economics-pilot.md).
 
 Delivery order — Reconcile synthetic responses, bind quality evidence, connect the loader, then verify compatibility and identify any missing producer fields.
 
@@ -87,7 +87,7 @@ Use the last verified revision per obligation on the same delivered object and c
 
 Add an optional source adapter in scripts/usage_telemetry_outcomes.py for assignment/v1, distinct from the closure report. At intake mint project-local result_id before work. Bind release, root, parent, depth, assignment revision and start status. On each phase boundary emit bounded signal/v1 (result_id, attempt, writer epoch, sequence, phase, outcome code, resource and expense IDs, observed time, policy revision). Cover intake, research, requirements, drafting, architecture, planning, decomposition, model and role selection, context, coding, testing, independent checks, repair, approval, merge, finalization, operation and reopen. Source adapters only enqueue typed fields, never prompt bodies. Require local collection consent. On contention or capacity loss drop without waiting, expose gaps by expected phases, watermarks and independent assignment inventory. Absent inventory means unknown coverage. Preserve ordinary nonblocking log writes. Forbid pipeline reads and any additional adapter access to the log store per `rules/contract-run-log.md:69–75`. Only post-run retro can enrich the view. 058 owns experimental assignment, referencing the same result_id.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -171,7 +171,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 

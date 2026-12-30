@@ -16,7 +16,7 @@ Determine whether the complete workflow reduces cost per independently accepted 
 
 Freeze the design, measure baseline variability, test individual mechanisms, confirm a locked combination on fresh tasks, then replicate independently.
 
-Prepare the protocol before any experiments. Local measurement needs [050](050-delivery-cost-report.md) and [051](051-role-obligation-coverage.md). Evaluate available candidates from [052](052-targeted-context-requests.md) through [057](057-improvement-decision-registry.md) separately before the joint decision. No candidate depends on a favorable pilot outcome for its fixture tests.
+Prepare the protocol before any experiments. Local measurement needs [050](completed/050-delivery-cost-report.md) and [051](051-role-obligation-coverage.md). Evaluate available candidates from [052](052-targeted-context-requests.md) through [057](057-improvement-decision-registry.md) separately before the joint decision. No candidate depends on a favorable pilot outcome for its fixture tests.
 
 Delivery order — Validate the protocol and assignment register first. Implement the cost ledger and interval calculation next. Exercise all gates on fixtures before a separately authorized trial. The pilot design can be prepared before the candidate specifications. Independent second-project qualification of the channel on synthetic data precedes real exchange. A specific remedy must separately replicate before general adoption.
 

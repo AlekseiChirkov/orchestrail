@@ -16,7 +16,7 @@ Make missing obligations visible before an action and missing evidence visible b
 
 Derive ownership from declarations and references, then reconcile reading receipts and independent evidence across research, specification, planning, tests, implementation, review, repair, closure and memory updates.
 
-Build both routes independently. Use [050](050-delivery-cost-report.md) for costs and pass the verified coverage map to [052](052-targeted-context-requests.md) and [053](053-verified-resume-and-reuse.md).
+Build both routes independently. Use [050](completed/050-delivery-cost-report.md) for costs and pass the verified coverage map to [052](052-targeted-context-requests.md) and [053](053-verified-resume-and-reuse.md).
 
 Delivery order — Resolve owners and applicability, collect phase receipts, compare independent evidence, then exercise code and documentation routes.
 

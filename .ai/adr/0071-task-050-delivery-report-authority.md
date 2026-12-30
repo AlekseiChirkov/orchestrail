@@ -12,7 +12,7 @@ Accepted
 
 - Task: 050-delivery-cost-report
 - Related pull request: none
-- Related files: [specification](../specs/050-delivery-cost-report.md)
+- Related files: [specification](../specs/completed/050-delivery-cost-report.md)
 
 ## Summary
 

@@ -16,7 +16,7 @@ Retrieve exact additional material on demand while preserving mandatory reading,
 
 Implement bounded section lookup first, then integrate validity checks at issue, role handoff, resume and decision.
 
-Requires the coverage checks in [051](051-role-obligation-coverage.md) and measurement from [050](050-delivery-cost-report.md). Evaluate adoption through [058](058-workflow-economics-pilot.md).
+Requires the coverage checks in [051](051-role-obligation-coverage.md) and measurement from [050](completed/050-delivery-cost-report.md). Evaluate adoption through [058](058-workflow-economics-pilot.md).
 
 Delivery order — Resolve authorized ranges, add continuation, then revalidate on handoff and resume. Compare against ordinary section reading before considering an index.
 

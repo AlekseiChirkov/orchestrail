@@ -1,0 +1,9 @@
+{
+  "composite_bindings": [],
+  "journal_revision": "2363d126d5e9ef0709a21e2b768d4698877bf7759a0adcf07459e18751087c99",
+  "origin": "finish",
+  "recorded_at": "2026-12-30T08:25:28.904790+00:00",
+  "retroactive_bindings": [],
+  "schema_version": 1,
+  "task_name": "050-delivery-cost-report"
+}

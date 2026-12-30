@@ -1,4 +1,4 @@
-spec_path: .ai/specs/050-delivery-cost-report.md
+spec_path: .ai/specs/completed/050-delivery-cost-report.md
 contract_version: 0.9.0
 flow: full
 branch_model: per-composite
@@ -8,6 +8,7 @@ branch_model: per-composite
 - execution: complete
 - validation: complete
 
+- finalization: complete
 ## Task Analysis
 → archived to state-archive.md
 
@@ -558,7 +559,7 @@ verification-record: {"observed_at": "2026-12-30T07:39:42Z", "source_tips": {"."
 sync: complete
 synced_at: 2026-12-30T07:40:46+00:00
 deltas: 1 (implemented-differently: 0, not-implemented: 1, implemented-beyond: 0)
-spec: .ai/specs/050-delivery-cost-report.md
+spec: .ai/specs/completed/050-delivery-cost-report.md
 
 ## Improvement Proposals (T-01)
 ### Do Now

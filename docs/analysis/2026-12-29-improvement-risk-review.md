@@ -34,7 +34,7 @@ P0 means block the indicated use until demonstrated. P1 means restrict scope whi
 | Rejected | complete | complete | 30 | 30 if all other checks pass |
 | Accepted | complete | complete | 15 | 15 if all other checks pass |
 
-This demonstrates an integration hazard. The standalone helper's result is insufficient to establish the stronger [050 contract](../../.ai/specs/050-delivery-cost-report.md). Reproduce from the repository root with synthetic data only.
+This demonstrates an integration hazard. The standalone helper's result is insufficient to establish the stronger [050 contract](../../.ai/specs/completed/050-delivery-cost-report.md). Reproduce from the repository root with synthetic data only.
 
 ```python
 import runpy

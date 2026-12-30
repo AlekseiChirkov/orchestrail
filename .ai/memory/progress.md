@@ -760,3 +760,7 @@ independent review before treating a build as verified. Preserve the frozen
 baseline. Compare the [oracle](../../tests/validator-runtime-oracle.py) with
 the [amendment precedent](../adr/0029-task-011-instruction-contract-migration.md#decision-2-record-the-scoped-inventory-amendment)
 and [contract policy](../principles/coding.md#changing-a-contract).
+
+- **2026-12-30 — Delivery cost and acceptance report.** `/retro --delivery` reports one closed delivery from signed private evidence. It counts every expense once, prices only independently accepted results and publishes linked immutable revisions outside the log store. Optional phase signals stay disabled. Verified with synthetic data on macOS. Six optional findings are deferred, and two of them are recommended before live use. No live use or deployment.
+
+- **2026-12-30 — Specification 050 archived.** Moved the [delivery cost and acceptance report](../specs/completed/050-delivery-cost-report.md) to the completed archive after integration at `ddc8efec` and corrected its references. The six optional findings stay deferred in the task record.

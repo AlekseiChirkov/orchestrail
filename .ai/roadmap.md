@@ -9,17 +9,17 @@ on 2026-12-29. For current blockers read [state](memory/state.md).
 
 ### Planned work
 
-[050–063](specs/README.md#continuous-improvement) are designs under
+[050](specs/completed/050-delivery-cost-report.md) is delivered. [051–063](specs/README.md#continuous-improvement) are designs under
 [provisional ADR-0070](adr/0070-task-unknown-bounded-improvement.md).
 The [risk review](../docs/analysis/2026-12-29-improvement-risk-review.md)
 and [parallel plan](../docs/analysis/2026-12-29-parallel-implementation-prompt.md)
-are inputs. The latter covers only those fourteen designs. No corresponding
-task or implementation acceptance was found. Verify again before dispatch.
+are inputs. The latter covers only those fourteen designs. No implementation
+acceptance was found for 051–063. Verify again before dispatch.
 Read the selected original in full, including its exclusions and acceptance criteria.
 
 | Proposed work | Existing starting point | Still to prove |
 |---|---|---|
-| 050 cost, 051 obligations | `workflows/retro.md`, `scripts/measure-context.py` | Per-delivery cost attribution and coverage of required actions |
+| 050 cost, 051 obligations | `workflows/retro.md`, `scripts/measure-context.py` | Use of the delivered cost report with live data, and coverage of required actions |
 | 052 context, 053 reuse | `scripts/context-pack.py`, `rules/contract-verification.md` | Bounded expansion and safe cross-resume reuse |
 | 054 events, 055 review | `scripts/phase-finalize.py`, `workflows/retro.md` | Recoverable observations and independent decisions |
 | 056 roles, 058 pilot | `scripts/selection_checkpoint.py`, `scripts/golden_report.py` | Controlled comparison of cost per accepted result |
