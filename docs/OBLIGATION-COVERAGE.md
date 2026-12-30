@@ -159,11 +159,43 @@ a list. Copy the rows whose `origins` contain `derived`.
 
 **Evidence.** Name the owner section and every dependency with its digest. For a surface,
 name the whole changed file and the dependencies that are followed from it. The row in
-`expected` lists them as `depends_on`.
+`expected` lists them as `depends_on`, without their digests. The meter prints the digest of
+a section or, without `--section`, of a whole file. For a `root:` path give the directory of
+`--root` as `--work`:
 
-**Comparisons.** Check both arms with the same sealed list as their `review`. This baseline
-must also list the derived loads, because each arm is compared with this list alone. Copy
-them from the rows of a first call whose `origins` contain `derived`, with their conditions.
+```bash
+python3 -I scripts/measure-context.py evidence make --work . \
+  --path work:docs/OBLIGATION-COVERAGE.md --section "## Limits"
+```
+
+**Review list.** After an action the list in `review` must be independent. Otherwise the
+result has one of the gaps `review_absent`, `review_changed`, `review_empty`,
+`review_dependent` or `review_late`.
+
+- `digest` is the SHA-256 of the UTF-8 bytes of the obligations as compact JSON: keys sorted,
+  no spaces, no escapes for non-ASCII text, and the obligations sorted by their own compact
+  JSON. The order inside an obligation, such as in `depends_on`, counts. This command prints
+  it for a file that holds only the array of obligations:
+
+```bash
+python3 -I -c 'import hashlib, json, sys; c = lambda v: json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")); print(hashlib.sha256(c(sorted(json.load(open(sys.argv[1], encoding="utf-8")), key=c)).encode()).hexdigest())' obligations.json
+```
+
+- `sealed_at` must not be later than `shared_at` of the author.
+- `actor` must differ from the actor of `author` and from the actor of every scope with the
+  phase `implementation` or `repair`. Only the names are compared.
+
+**Comparisons.** A `coverage_comparison` has the fields `schema_version` (1), `kind`,
+`baseline`, `arms`, `treatment_differences` and `resources`. `baseline` has the form of
+`review`. `arms` holds the printed `after` records as `control` and `candidate`, and
+`resources` holds measurements for both, which may be `{}`. A treatment difference is
+`{name, control, candidate}`. Both arms need the same project, task, cutoff, and role and
+phase of the action, but different `record_id` values. `sealed_at` of the baseline must not
+be later than its `work_started_at`.
+
+Check both arms with the same sealed list as their `review`. This baseline must also list
+the derived loads, because each arm is compared with this list alone. Copy them from the
+rows of a first call whose `origins` contain `derived`, with their conditions.
 
 ## Limits
 

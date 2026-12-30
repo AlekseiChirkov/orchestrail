@@ -13,6 +13,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -5710,6 +5711,27 @@ class CoverageCommandTests(LiveCase):
         self.assertEqual([key(row) for row in result["missing"]], [key(VERDICT)])
         self.assertEqual(result["for_review"], [key(VERDICT)])
         self.assertEqual(self.result(proven, code=0)["missing"], [])
+        read = self.result({**proven, "evidence": record["evidence"]}, code=1)
+        self.assertEqual([(key(row), row["reasons"]) for row in read["missing"]],
+                         [(key(VERDICT), ["evidence_missing"])])
+
+    def test_digest_command_of_the_guide_seals_an_accepted_list(self) -> None:
+        extra = obligation("prüfen", condition=CONDITION,
+                           depends_on=[reference(TESTING), reference(STYLE)])
+        listed = [*WORK[::-1], extra]
+        path = self.directory / "obligations.json"
+        path.write_text(json.dumps(listed, indent=2), encoding="utf-8")
+        block = GuidanceTests.GUIDE.read_text(encoding="utf-8").split("```bash\npython3 -I -c ")
+        self.assertEqual(len(block), 2, msg="the guide has no command for the digest")
+        code = shlex.split(block[1].split("```", 1)[0])[0]
+        digest = subprocess.run([sys.executable, "-I", "-c", code, str(path)], check=True,
+                                capture_output=True, text=True).stdout.strip()
+
+        result = self.result(live_input(proven_input(
+            features={"task.tests": known("absent")},
+            review={**review(*listed), "digest": digest})), code=0)
+
+        self.assertEqual(result["independent_list"], "independent")
 
     def test_changed_pinned_source_blocks_and_is_not_eligible(self) -> None:
         record = live_input(complete_input())
