@@ -1,0 +1,19 @@
+scripts/check-context-boundary.py
+  s_63be9490b4856b::t_27514504e40b9e 97-106,500-520,650-686,1614-1661
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7db9fced1e82e94b437ba5d4fa1e02109369dc6b",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
