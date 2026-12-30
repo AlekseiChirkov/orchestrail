@@ -719,7 +719,17 @@ class AnswerTests(CoverageCase):
 
 
 GRANT = "task:grant.md"
-READING_FILES = {**FILES, GRANT: b"# Grant\n\nOne bounded study is approved.\n"}
+PAGE = "work:docs/page.md"
+PARSER = "work:scripts/parser.py"
+CONTRACTS = "root:rules/contracts.md"
+READING_FILES = {
+    **FILES, GRANT: b"# Grant\n\nOne bounded study is approved.\n",
+    PAGE: b"# Page\n\nRun the command with one option.\n",
+    PARSER: b"OPTIONS = ('one',)\n",
+    CONTRACTS: (b"# Contracts\n\n## Meter\n\nWrite one row.\n\n"
+                b"## Report\n\nRead every column.\n\n"
+                b"## Combined check\n\nCompare both sides.\n"),
+}
 PLANNED = obligation("plan-limits", role="planner", phase="planning", heading="## Limits",
                      proof="reading")
 TESTED = obligation("write-tests", role="tester", phase="tests", path=STYLE, heading="## Names")
@@ -2870,7 +2880,8 @@ class ComparisonTests(OutcomeCase):
             self.assert_result(self.compare(candidate=candidate), "unknown",
                                ("arm_repeated", None))
 
-        self.assert_result(self.compare(candidate=self.arm("control", revision=2)), "equal")
+        self.assert_result(self.compare(candidate=self.arm("control", revision=2)), "unknown",
+                           ("arm_repeated", None))
 
     def test_unknown_outweighs_denied_and_both_are_named(self) -> None:
         candidate = self.arm("candidate", cutoff="2026-01-04T00:00:00Z", evidence=[])
@@ -3031,6 +3042,1103 @@ class ComparisonTests(OutcomeCase):
 
         self.assertEqual(json.dumps(first), json.dumps(second))
         self.assertEqual(record, original)
+
+
+METER_CONTRACT = reference(CONTRACTS, "## Meter")
+REPORT_CONTRACT = reference(CONTRACTS, "## Report")
+CHECK_CONTRACT = reference(CONTRACTS, "## Combined check")
+SURFACES = {
+    "code": ("interface_consumers", "tests", "integration"),
+    "documentation": ("audience", "page", "parser", "help_text", "rendered_examples",
+                      "incoming_links", "generation", "publication"),
+    "repair": ("reproduction", "reuse_sites", "integrated_revision", "memory", "publication")}
+SECTIONS = (reference(TESTING, "## Evidence"), reference(TESTING, "## Limits"),
+            reference(TESTING, "## Review"), reference(STYLE, "## Names"), reference(STYLE),
+            reference(PAGE), reference(PARSER), METER_CONTRACT, REPORT_CONTRACT, CHECK_CONTRACT)
+
+
+def contract_id(contract: Json) -> str:
+    return f"contract:{contract['path']} → {contract['heading']}"
+
+
+def interface(*restrictions: str, interface_id: str = "report-format", **changes: Any) -> Json:
+    """Build an interface whose consumer has the given restrictions."""
+    return {"interface_id": interface_id, "producer": "meter", "consumers": ["report"],
+            "verification_owner": "checker", "parties": [
+                {"party_id": "meter", "contract": METER_CONTRACT, "obligation_ids": []},
+                {"party_id": "report", "contract": REPORT_CONTRACT,
+                 "obligation_ids": list(restrictions)},
+                {"party_id": "checker", "contract": CHECK_CONTRACT, "obligation_ids": []}],
+            **changes}
+
+
+def change(change_id: str = "change-1", route: str = "code", **changes: Any) -> Json:
+    """Build a change that promises nothing new and follows no finding."""
+    return {"change_id": change_id, "route": route,
+            "path": PARSER if route == "code" else PAGE, "interfaces": [],
+            "promises_behavior": known(False), "after_finding": None, "reuse_sites": known([]),
+            "publication_required": known(False), **changes}
+
+
+def on_surface(name: str, of: Json, site: str | None = None) -> Json:
+    return {"change_id": of["change_id"], "route": of["route"], "surface": name, "site": site}
+
+
+def surface_item(name: str, of: Json, site: str | None = None, **changes: Any) -> Json:
+    """Build a checked obligation of the reviewer for one surface of a change."""
+    obligation_id = "-".join(filter(None, (of["change_id"], of["route"], name, site)))
+    return {**obligation(obligation_id, **{"role": "reviewer", "phase": "review",
+                                           "heading": "## Review", **changes}),
+            "surfaces": [on_surface(name, of, site)]}
+
+
+def surface_items(of: Json, *names: str) -> list[Json]:
+    return [surface_item(name, of) for name in names or SURFACES[of["route"]]]
+
+
+def change_scopes() -> list[Json]:
+    scopes = [*chain_scopes(), reading_scope("keeper", "memory")]
+    return [{**item, "authorized_paths": [*item["authorized_paths"], PAGE, PARSER, CONTRACTS]}
+            for item in scopes]
+
+
+def change_input(*items: Json, changes: Iterable[Json] = (), interfaces: Iterable[Json] = (),
+                 files: Mapping[str, bytes] = READING_FILES, **fields: Any) -> Json:
+    """Build an input after a review in which every section is read and every item is proven."""
+    listed, recorded = [*WORK, *items], list(changes)
+    scopes = change_scopes()
+    reader = MemoryReader(files)
+
+    def pin(source: Json) -> Json:
+        return {**source, "digest": reader.section(**source)["digest"]}
+
+    def inputs(item: Json) -> list[Json]:
+        named = [(entry["change_id"], entry["route"]) for entry in item["surfaces"]]
+        sources = [item["source"], *item["depends_on"],
+                   *(reference(entry["path"]) for entry in recorded
+                     if (entry["change_id"], entry["route"]) in named)]
+        return [pin(json.loads(text)) for text in sorted({json.dumps(source)
+                                                         for source in sources})]
+
+    receipts = [{**receipt(IMPLEMENTED), "receipt_id": f"receipt-{owner['role']}-{number}",
+                 "role": owner["role"], "phase": owner["phase"],
+                 "attempt_id": owner["attempt_id"], "source": pin(source)}
+                for owner in scopes for number, source in enumerate(SECTIONS)]
+    return outcome_input(
+        *(evidence(item, inputs=inputs(item)) for item in listed if item["proof"] != "reading"),
+        obligations=listed, **{"scopes": scopes, "receipts": receipts, "changes": recorded,
+                               "interfaces": list(interfaces), **fields})
+
+
+def without_receipt(record: Json, *sources: Json) -> Json:
+    """Return an input in which no role has read these sections."""
+    return {**record, "receipts": [
+        item for item in record["receipts"]
+        if reference(item["source"]["path"], item["source"]["heading"]) not in sources]}
+
+
+def without_evidence(record: Json, *items: Json) -> Json:
+    ids = {evidence(item)["evidence_id"] for item in items}
+    return {**record, "evidence": [item for item in record["evidence"]
+                                   if item["evidence_id"] not in ids]}
+
+
+def surface_waiver(item: Json) -> Json:
+    return {**waiver(item["obligation_id"]), "waiver_id": f"waiver-{item['obligation_id']}",
+            "role": item["role"], "phase": item["phase"]}
+
+
+class ChangeCase(OutcomeCase):
+    def before(self, record: Json, reader: MemoryReader | None = None) -> Json:
+        """Check a record before its action and require a valid result."""
+        result = super().before(record, reader)
+        coverage.validate_coverage(result)
+        return result
+
+    def implementing(self, record: Json, reader: MemoryReader | None = None) -> Json:
+        return self.before({**record, "action": acting()}, reader)
+
+    def subjects(self, result: Json, reason: str) -> list[str]:
+        return sorted(row["subject"] for row in result["gaps"] if row["reason"] == reason)
+
+    def route(self, result: Json, name: str = "code") -> Json:
+        rows = [row for row in result["routes"] if row["route"] == name]
+        self.assertEqual(len(rows), 1, msg=repr(result["routes"]))
+        return rows[0]
+
+    def surfaces(self, result: Json, name: str = "code",
+                 change_id: str = "change-1") -> dict[Any, tuple[str, str | None]]:
+        """Return state and reason of each surface of one change, with the site if it has one."""
+        rows = [row for row in self.route(result, name)["changes"]
+                if row["change_id"] == change_id]
+        self.assertEqual(len(rows), 1)
+        return {(row["surface"], row["site"]) if row["site"] else row["surface"]:
+                (row["state"], row["reason"]) for row in rows[0]["surfaces"]}
+
+    def reasons(self, result: Json, name: str, role: str = "implementer") -> dict[str, list[str]]:
+        return {row["obligation_id"]: row["reasons"] for row in result[name]
+                if row["role"] == role}
+
+
+class InterfaceExpansionTests(ChangeCase):
+    CHANGE = change(interfaces=["report-format"])
+    CONTRACT_IDS = sorted(map(contract_id, (METER_CONTRACT, REPORT_CONTRACT, CHECK_CONTRACT)))
+
+    def record(self, *restrictions: str, items: Iterable[Json] = (), **fields: Any) -> Json:
+        return change_input(*items, changes=[self.CHANGE], interfaces=[interface(*restrictions)],
+                            **fields)
+
+    def test_contract_and_restriction_of_a_consumer_are_missing_before_implementation(self) -> None:
+        record = without_receipt(self.record("no-new-column"), REPORT_CONTRACT)
+
+        result = self.implementing(record)
+
+        self.assertEqual(result["decision"], "gaps")
+        self.assertEqual(result["missing"], [
+            {**key(IMPLEMENTED), "obligation_id": name, "source": REPORT_CONTRACT,
+             "reasons": [reason]}
+            for name, reason in ((contract_id(REPORT_CONTRACT), "receipt_missing"),
+                                 ("no-new-column", "obligation_unlisted"))])
+
+    def test_contract_of_every_party_is_expected_from_implementation_on(self) -> None:
+        result = self.build(self.record(), MemoryReader(READING_FILES))
+
+        rows = [row for row in result["expected"] if "change" in row["origins"]]
+        self.assertEqual({(row["role"], row["phase"]) for row in rows},
+                         {("implementer", "implementation"), ("reviewer", "review"),
+                          ("keeper", "memory")})
+        for role in ("implementer", "reviewer", "keeper"):
+            self.assertEqual([row["obligation_id"] for row in rows if row["role"] == role],
+                             self.CONTRACT_IDS)
+        self.assertEqual({(row["proof"], row["condition"], *row["origins"]) for row in rows},
+                         {("reading", None, "change")})
+
+    def test_expanded_items_have_the_reading_states_of_listed_items(self) -> None:
+        name = contract_id(REPORT_CONTRACT)
+        edited = MemoryReader({**READING_FILES, CONTRACTS: READING_FILES[CONTRACTS].replace(
+            b"Read every column.", b"Read two columns.")})
+        record = self.record()
+
+        current, stale = self.implementing(record), self.implementing(record, edited)
+
+        self.assert_complete(current)
+        self.assertEqual(self.row(current, name)["reading"], "current")
+        self.assertIsNotNone(self.row(current, name)["receipt"])
+        self.assertEqual(self.row(current, name, "reviewer")["reading"], "pending")
+        self.assertEqual(self.reasons(stale, "stale"), {name: ["source_changed"]})
+
+    def test_unlisted_restriction_stays_missing_until_a_list_names_it(self) -> None:
+        listed = obligation("no-new-column", role="planner", phase="planning",
+                            heading="## Limits", proof="reading",
+                            depends_on=[reference(STYLE, "## Names")])
+
+        unlisted = self.implementing(self.record("no-new-column"))
+        found = self.implementing(self.record("no-new-column", items=[listed]))
+        unread = self.implementing(without_receipt(
+            self.record("no-new-column", items=[listed]), listed["source"]))
+
+        self.assertEqual(self.reasons(unlisted, "missing"),
+                         {"no-new-column": ["obligation_unlisted"]})
+        self.assertIn(["phase_later", "obligation_unlisted"],
+                      self.reasons(unlisted, "pending", "reviewer").values())
+        self.assert_complete(found)
+        row = self.row(found, "no-new-column")
+        self.assertEqual((row["source"], row["proof"], row["origins"], row["depends_on"]),
+                         (listed["source"], "reading", ["change"], listed["depends_on"]))
+        self.assertEqual(self.reasons(unread, "missing"),
+                         {"no-new-column": ["receipt_missing"]})
+
+    def test_restriction_that_two_contracts_share_is_missing_once(self) -> None:
+        shared = interface("no-new-column")
+        shared["parties"][0].update(contract=reference(CONTRACTS),
+                                    obligation_ids=["no-new-column"])
+
+        result = self.implementing(change_input(changes=[self.CHANGE], interfaces=[shared]))
+
+        self.assertEqual(self.ids(result, "conflicting"), [])
+        self.assertEqual(self.reasons(result, "missing"), {
+            f"contract:{CONTRACTS}": ["receipt_missing"],
+            "no-new-column": ["obligation_unlisted"]})
+
+    def test_restriction_of_the_role_itself_keeps_its_proof(self) -> None:
+        result = self.after(self.record("keep-evidence"))
+
+        row = self.row(result)
+        self.assertEqual((row["proof"], row["origins"], row["technical"]),
+                         ("check", ["author", "change", "review"], "passed"))
+        self.assertEqual(self.row(result, role="reviewer")["proof"], "reading")
+
+    def test_expanded_items_follow_the_rules_of_waivers(self) -> None:
+        for name in (contract_id(REPORT_CONTRACT), "no-new-column"):
+            with self.subTest(name):
+                record = without_receipt(self.record("no-new-column"), REPORT_CONTRACT)
+                changed_authority = waiver(name, content=b"# Waiver\n\nWithdrawn.\n")
+
+                waived = self.implementing({**record, "waivers": [waiver(name)]})
+                refused = self.implementing({**record, "waivers": [changed_authority]})
+
+                self.assertNotIn(name, self.reasons(waived, "missing"))
+                self.assertEqual(self.only(waived, "excluded")["obligation_id"], name)
+                self.assertIn(name, self.reasons(waived, "pending", "reviewer"))
+                self.assertIn(name, self.reasons(refused, "missing"))
+
+    def test_expanded_restriction_follows_the_condition_of_its_record(self) -> None:
+        listed = obligation("no-new-column", role="planner", phase="planning",
+                            heading="## Limits", proof="reading", condition=CONDITION)
+        for value, name in (({}, "expected"), ({"task.tests": known("absent")}, "excluded")):
+            with self.subTest(name):
+                result = self.build(self.record("no-new-column", items=[listed], features=value),
+                                    MemoryReader(READING_FILES))
+
+                self.assertEqual({row["role"] for row in result[name]
+                                  if row["obligation_id"] == "no-new-column"},
+                                 {"planner", "implementer", "reviewer", "keeper"})
+
+    def test_list_cannot_give_a_contract_another_owner_or_condition(self) -> None:
+        name = contract_id(REPORT_CONTRACT)
+        for reason, claim in (
+                ("owner_conflict", obligation(name, heading="## Limits", proof="reading")),
+                ("condition_conflict", obligation(name, proof="reading", condition=CONDITION,
+                                                  **REPORT_CONTRACT))):
+            with self.subTest(reason):
+                result = self.implementing(self.record(
+                    items=[claim], features={"task.tests": known("absent")}))
+
+                self.assertEqual(self.reasons(result, "conflicting"), {name: [reason]})
+                self.assertEqual(result["decision"], "gaps")
+
+    def test_revoked_or_unauthorized_contract_blocks(self) -> None:
+        record = self.record()
+        revoked, closed = copy.deepcopy(record), copy.deepcopy(record)
+        revoked["scopes"][2]["effective"]["revoked"] = [reference(CONTRACTS)]
+        closed["scopes"][2]["authorized_paths"].remove(CONTRACTS)
+
+        result = self.implementing(revoked)
+
+        self.assertIn(gap("pin_changed", "implementer", "implementation"), result["gaps"])
+        self.assertEqual(self.reasons(self.implementing(closed), "missing"),
+                         {name: ["source_unauthorized"] for name in self.CONTRACT_IDS})
+
+    def test_interface_that_no_change_names_adds_nothing(self) -> None:
+        record = change_input(changes=[change()], interfaces=[interface("no-new-column")])
+
+        result = self.implementing(record)
+
+        self.assert_complete(result)
+        self.assertEqual(self.route(result)["decision"], "pending")
+        self.assertEqual(result["interfaces"], [])
+        self.assertFalse([row for row in result["expected"] if "change" in row["origins"]])
+
+    def test_change_of_an_interface_without_a_record_is_a_gap_in_every_phase(self) -> None:
+        for route in ("code", "documentation"):
+            record = change_input(changes=[change(route=route, interfaces=["report-format"])])
+            for role, phase in (("planner", "planning"), ("implementer", "implementation")):
+                with self.subTest(route, phase=phase):
+                    result = self.before({**record, "action": acting(role, phase)})
+
+                    self.assert_only_gap(result, gap("interface_unknown",
+                                                     subject="report-format"))
+
+    def test_expanded_items_are_no_obligations_of_the_acting_role(self) -> None:
+        record = self.record()
+        record["author"]["obligations"] = [PLANNED, TESTED]
+        record["review"] = None
+
+        result = self.implementing(record)
+
+        self.assertEqual([row["obligation_id"] for row in result["expected"]
+                          if row["role"] == "implementer"], self.CONTRACT_IDS)
+        self.assert_only_gap(result, gap("obligations_missing", "implementer", "implementation"))
+
+    def test_record_has_one_row_for_each_changed_interface(self) -> None:
+        shared = interface("no-new-column")
+        other = interface(interface_id="help-format", consumers=["report", "site"], parties=[
+            *interface()["parties"],
+            {"party_id": "site", "contract": METER_CONTRACT, "obligation_ids": []}])
+        unused = interface(interface_id="unused")
+        changes = [change(interfaces=["report-format", "help-format"]),
+                   change("change-2", "documentation", interfaces=["report-format"])]
+
+        for check in (self.before, self.after):
+            result = check(change_input(changes=changes, interfaces=[shared, other, unused]))
+
+            rows = {row["interface_id"]: row for row in result["interfaces"]}
+            self.assertEqual(sorted(rows), [row["interface_id"] for row in result["interfaces"]])
+            self.assertEqual(set(rows), {"report-format", "help-format"})
+            for given in (shared, other):
+                row = rows[given["interface_id"]]
+                self.assertEqual(set(row), {*given, "changes"})
+                self.assertEqual((row["producer"], row["consumers"], row["verification_owner"]),
+                                 ("meter", given["consumers"], "checker"))
+                self.assertCountEqual(row["parties"], given["parties"])
+            self.assertEqual(rows["report-format"]["changes"], [
+                {"change_id": "change-1", "route": "code"},
+                {"change_id": "change-2", "route": "documentation"}])
+
+    def test_interface_without_consumers_still_needs_a_consumer_surface(self) -> None:
+        lonely = interface(consumers=[], parties=[
+            party for party in interface()["parties"] if party["party_id"] != "report"])
+
+        result = self.after(change_input(*surface_items(self.CHANGE, "tests", "integration"),
+                                         changes=[self.CHANGE], interfaces=[lonely]))
+
+        self.assertEqual(self.only(result, "interfaces")["consumers"], [])
+        self.assert_only_gap(result, gap(
+            "surface_missing", subject="change-1 → code → interface_consumers"))
+
+
+class SurfaceTests(ChangeCase):
+    def test_command_example_with_new_behavior_brings_every_surface_into_review(self) -> None:
+        code, page = change(), change(route="documentation", promises_behavior=known(True))
+        record = change_input(*surface_items(code), changes=[code, page])
+        required = [*SURFACES["documentation"], "implementation"]
+
+        for check in (self.before, self.after):
+            result = check(record)
+
+            self.assert_only_gap(result, *(
+                gap("surface_missing", subject=f"change-1 → documentation → {name}")
+                for name in required))
+            self.assertEqual(self.surfaces(result, "documentation"),
+                             {name: ("missing", "surface_missing") for name in required})
+            self.assertEqual([self.route(result, name)["decision"]
+                              for name in ("code", "documentation")], ["complete", "gaps"])
+
+        closed = self.after(change_input(
+            *surface_items(code), *surface_items(page, *required), changes=[code, page]))
+
+        self.assert_complete(closed)
+        self.assertEqual(self.route(closed, "documentation")["decision"], "complete")
+
+    def test_implementation_is_affected_unless_no_behavior_is_known_to_be_promised(self) -> None:
+        for promise, subjects in ((known(False), []),
+                                  (known(True), ["change-1 → documentation → implementation"]),
+                                  (unknown(), ["change-1 → documentation → implementation"])):
+            with self.subTest(repr(promise)):
+                page = change(route="documentation", promises_behavior=promise)
+
+                result = self.after(change_input(*surface_items(page), changes=[page]))
+
+                self.assertEqual(self.subjects(result, "surface_missing"), subjects)
+                self.assertEqual(result["decision"], "gaps" if subjects else "complete")
+
+    def test_every_surface_of_every_change_needs_its_own_obligation(self) -> None:
+        for route in ("code", "documentation"):
+            first, second = change(route=route), change("change-2", route)
+            items = [*surface_items(first), *surface_items(second)]
+            for item in items:
+                with self.subTest(item["obligation_id"]):
+                    kept = [other for other in items if other is not item]
+
+                    result = self.after(change_input(*kept, changes=[first, second]))
+
+                    named = item["surfaces"][0]
+                    self.assert_only_gap(result, gap("surface_missing", subject=" → ".join(
+                        (named["change_id"], route, named["surface"]))))
+
+    def test_open_obligation_of_a_surface_leaves_its_route_open(self) -> None:
+        code, page = change(), change(route="documentation")
+        items = [*surface_items(code), *surface_items(page)]
+        record = change_input(*items, changes=[code, page])
+        parser = next(item for item in items if item["surfaces"][0]["surface"] == "parser")
+
+        missing = self.after(without_evidence(record, parser))
+        failed = self.after({**record, "evidence": [
+            {**item, "verdict": "fail"} if item["obligation_id"] == parser["obligation_id"]
+            else item for item in record["evidence"]]})
+
+        for result in (missing, failed):
+            self.assertEqual(result["decision"], "gaps")
+            self.assertEqual(self.surfaces(result, "documentation")["parser"], ("missing", None))
+            self.assertEqual([self.route(result, name)["decision"]
+                              for name in ("code", "documentation")], ["complete", "gaps"])
+
+    def test_surface_shows_the_worst_state_of_its_obligations(self) -> None:
+        code = change()
+        second = {**surface_item("tests", code), "obligation_id": "second-test"}
+        record = change_input(*surface_items(code), second, changes=[code])
+        stale = [{**item, "delivered_revision": "commit-0"}
+                 if item["obligation_id"] == "second-test" else item
+                 for item in record["evidence"]]
+
+        self.assertEqual(self.surfaces(self.after(record))["tests"], ("covered", None))
+        outdated = self.after({**record, "evidence": stale})
+        self.assertEqual(self.surfaces(outdated)["tests"], ("stale", None))
+        self.assertEqual(self.route(outdated)["decision"], "gaps")
+        rows = self.route(self.after(record))["changes"][0]["surfaces"]
+        self.assertEqual([row["obligations"] for row in rows if row["surface"] == "tests"],
+                         [[key(surface_item("tests", code)), key(second)]])
+
+    def test_obligation_of_both_routes_closes_a_surface_of_neither(self) -> None:
+        code, page = change(), change(route="documentation")
+        shared = surface_item("tests", code)
+        shared["surfaces"].append(on_surface("parser", page))
+        others = [item for item in (*surface_items(code), *surface_items(page))
+                  if item["surfaces"][0]["surface"] not in ("tests", "parser")]
+
+        result = self.after(change_input(*others, shared, changes=[code, page]))
+        replaced = self.after(change_input(
+            *others, shared, {**surface_item("tests", code), "obligation_id": "own-test"},
+            surface_item("parser", page), changes=[code, page]))
+
+        self.assertEqual(self.subjects(result, "surface_shared"),
+                         ["change-1 → code → tests", "change-1 → documentation → parser"])
+        self.assertEqual({row["decision"] for row in result["routes"]}, {"gaps"})
+        self.assertEqual(result["decision"], "gaps")
+        self.assert_complete(replaced)
+
+    def test_reading_or_conflicting_obligation_closes_no_surface(self) -> None:
+        code = change()
+        rest = surface_items(code, "interface_consumers", "integration")
+        read = surface_item("tests", code, proof="reading")
+        rival = {**surface_item("tests", code), "source": reference(STYLE, "## Names")}
+        for name, items in (("reading", [read]),
+                            ("conflicting", [surface_item("tests", code), rival])):
+            with self.subTest(name):
+                result = self.after(change_input(*rest, *items, changes=[code]))
+
+                self.assertEqual(self.subjects(result, "surface_missing"),
+                                 ["change-1 → code → tests"])
+
+    def test_verified_waiver_or_false_condition_excludes_a_surface(self) -> None:
+        code = change()
+        rest = surface_items(code, "interface_consumers", "integration")
+        conditional = surface_item("tests", code, condition=CONDITION)
+        plain = surface_item("tests", code)
+        unverified = surface_waiver(plain)
+        unverified["authority"]["digest"] = "0" * 64
+
+        waived = self.after(without_evidence(change_input(
+            *rest, plain, changes=[code], waivers=[surface_waiver(plain)]), plain))
+        absent = self.after(change_input(*rest, conditional, changes=[code],
+                                         features={"task.tests": known("absent")}))
+        refused = self.after(without_evidence(change_input(
+            *rest, plain, changes=[code], waivers=[unverified]), plain))
+
+        for result in (waived, absent):
+            self.assert_complete(result)
+            self.assertEqual(self.surfaces(result)["tests"], ("excluded", None))
+            self.assertEqual(self.route(result)["decision"], "complete")
+        self.assertEqual(self.surfaces(refused)["tests"], ("missing", None))
+
+    def test_publication_is_absent_only_with_a_recorded_reason(self) -> None:
+        for required in (known(False), unknown(), known(True)):
+            page = change(route="documentation", publication_required=required)
+            rest = [item for item in surface_items(page)
+                    if item["surfaces"][0]["surface"] != "publication"]
+            plain = surface_item("publication", page)
+            conditional = surface_item("publication", page, condition=CONDITION)
+            subject = "change-1 → documentation → publication"
+            with self.subTest(repr(required)):
+                absent = self.after(change_input(*rest, changes=[page]))
+                false = self.after(change_input(*rest, conditional, changes=[page],
+                                                features={"task.tests": known("absent")}))
+                waived = self.after(change_input(*rest, plain, changes=[page],
+                                                 waivers=[surface_waiver(plain)]))
+                proven = self.after(change_input(*rest, plain, changes=[page]))
+
+                self.assert_only_gap(absent, gap("surface_missing", subject=subject))
+                self.assert_only_gap(false, gap("publication_excluded", subject=subject))
+                if required["value"] is True:
+                    self.assert_only_gap(waived, gap("publication_excluded", subject=subject))
+                else:
+                    self.assert_complete(waived)
+                self.assert_complete(proven)
+
+    def test_surface_is_required_from_the_review_phase_on(self) -> None:
+        record = change_input(changes=[change()])
+        for role, phase in (("planner", "planning"), ("tester", "tests"),
+                            ("implementer", "implementation")):
+            for check in (self.before, self.after):
+                with self.subTest(phase, check=check.__name__):
+                    result = check({**record, "action": acting(role, phase)})
+
+                    self.assert_complete(result)
+                    self.assertEqual(self.route(result)["decision"], "pending")
+                    self.assertEqual(self.surfaces(result)["tests"],
+                                     ("pending", "surface_missing"))
+        for role, phase in (("reviewer", "review"), ("keeper", "memory")):
+            with self.subTest(phase):
+                result = self.before({**record, "action": acting(role, phase)})
+
+                self.assertEqual(len(self.subjects(result, "surface_missing")), 3)
+
+    def test_surface_of_a_later_phase_leaves_its_route_pending(self) -> None:
+        code = change()
+        later = surface_item("tests", code, role="keeper", phase="memory")
+
+        result = self.after(change_input(
+            *surface_items(code, "interface_consumers", "integration"), later, changes=[code]))
+
+        self.assert_complete(result)
+        self.assertEqual(self.surfaces(result)["tests"], ("pending", None))
+        self.assertEqual(self.route(result)["decision"], "pending")
+
+    def test_route_without_a_change_says_that_it_has_none(self) -> None:
+        code = change()
+
+        result = self.after(change_input(*surface_items(code), changes=[code]))
+
+        self.assertEqual([row["route"] for row in result["routes"]], ["code", "documentation"])
+        self.assertEqual(self.route(result, "documentation"),
+                         {"route": "documentation", "decision": "no_change", "changes": []})
+
+    def test_obligation_for_a_change_without_a_record_is_a_gap(self) -> None:
+        code = change()
+        for name, other in (("id", change("change-2")),
+                            ("route", change(route="documentation"))):
+            with self.subTest(name):
+                stray = surface_item("publication", other)
+
+                result = self.after(change_input(*surface_items(code), stray, changes=[code]))
+                alone = self.after(change_input(stray))
+
+                subject = f"{other['change_id']} → {other['route']}"
+                for record in (result, alone):
+                    self.assert_only_gap(record, gap("change_unknown", subject=subject))
+                self.assertEqual(alone["routes"], [])
+
+
+class RepairTests(ChangeCase):
+    """The repair surfaces are checked in the memory phase, the last one of a task."""
+
+    FINDING = change(after_finding="finding-1", reuse_sites=known(["site-a", "site-b"]))
+
+    def items(self, of: Json = FINDING) -> list[Json]:
+        """Return one obligation for each code and repair surface and each named site."""
+        sites = [surface_item("reuse_sites", of, site) for site in of["reuse_sites"]["value"]
+                 or [None]]
+        others = [name for name in SURFACES["repair"] if name not in ("reuse_sites", "memory")]
+        return [*surface_items(of), *surface_items(of, *others), *sites,
+                surface_item("memory", of, role="keeper", phase="memory")]
+
+    def close(self, *items: Json, changes: Iterable[Json] = (FINDING,),
+              reader: MemoryReader | None = None, **fields: Any) -> Json:
+        keeper = obligation("keep-memory", role="keeper", phase="memory", heading="## Limits")
+        return self.after(change_input(*items, keeper, changes=changes, **{
+            "action": acting("keeper", "memory"), **fields}), reader)
+
+    def test_changed_source_after_a_finding_needs_new_evidence_for_every_surface(self) -> None:
+        items = self.items()
+        files = {**READING_FILES, PARSER: READING_FILES[PARSER] + b"# repaired\n"}
+        reader = MemoryReader(files)
+        names = {item["obligation_id"] for item in items}
+
+        old = self.close(*items, reader=reader)
+        renewed = change_input(*items, changes=[self.FINDING], files=files)
+        reread = self.close(*items, reader=reader, receipts=renewed["receipts"])
+
+        self.assert_complete(self.close(*items))
+        for result in (old, reread):
+            self.assertEqual({row["obligation_id"] for row in result["stale"]}, names)
+            self.assertEqual({state for state, _ in self.surfaces(result).values()}, {"stale"})
+        self.assertEqual({row["evidence_reason"] for row in reread["expected"]
+                          if row["obligation_id"] in names}, {"input_changed"})
+        for item in items:
+            with self.subTest(item["obligation_id"]):
+                rest = [old_ if old_["obligation_id"] == item["obligation_id"] else new
+                        for old_, new in zip(change_input(*items, changes=[self.FINDING])[
+                            "evidence"], renewed["evidence"])]
+                keeper = evidence(obligation("keep-memory", role="keeper", phase="memory",
+                                             heading="## Limits"))
+
+                result = self.close(*items, reader=reader, receipts=renewed["receipts"],
+                                    evidence=[*rest, keeper])
+
+                self.assert_open(result, "stale", "input_changed", item=item)
+        self.assert_complete(self.close(*items, reader=reader, files=files))
+
+    def test_every_repair_surface_and_site_needs_an_obligation(self) -> None:
+        for item in self.items():
+            named = item["surfaces"][0]
+            with self.subTest(item["obligation_id"]):
+                result = self.close(*(other for other in self.items() if other != item))
+
+                self.assert_only_gap(result, gap("surface_missing", subject=" → ".join(
+                    filter(None, ("change-1", "code", named["surface"], named["site"])))))
+
+    def test_site_is_not_closed_by_an_obligation_without_a_site(self) -> None:
+        general = surface_item("reuse_sites", self.FINDING)
+        kept = [item for item in self.items() if item["surfaces"][0]["site"] != "site-b"]
+
+        result = self.close(*kept, general)
+
+        self.assertEqual(self.surfaces(result)["reuse_sites", "site-a"], ("covered", None))
+        self.assert_only_gap(result, gap("surface_missing",
+                                         subject="change-1 → code → reuse_sites → site-b"))
+
+    def test_unknown_list_of_reuse_sites_is_a_gap_despite_an_obligation(self) -> None:
+        unsure = {**self.FINDING, "reuse_sites": unknown()}
+        named = surface_item("reuse_sites", unsure, "site-a")
+
+        result = self.close(*self.items(unsure), named, changes=[unsure])
+
+        self.assert_only_gap(result, gap("reuse_sites_unknown",
+                                         subject="change-1 → code → reuse_sites"))
+        self.assertEqual(self.route(result)["decision"], "gaps")
+
+    def test_unknown_list_of_reuse_sites_is_shown_before_the_review(self) -> None:
+        unsure = {**self.FINDING, "reuse_sites": unknown()}
+
+        result = self.implementing(change_input(changes=[unsure]))
+
+        self.assert_complete(result)
+        self.assertEqual(self.surfaces(result)["reuse_sites"], ("pending", "reuse_sites_unknown"))
+        self.assertEqual(self.route(result)["decision"], "pending")
+
+    def test_empty_list_of_reuse_sites_still_needs_an_obligation(self) -> None:
+        none = {**self.FINDING, "reuse_sites": known([])}
+        items = self.items(none)
+        without = [item for item in items if item["surfaces"][0]["surface"] != "reuse_sites"]
+
+        self.assert_complete(self.close(*items, changes=[none]))
+        self.assert_only_gap(self.close(*without, changes=[none]), gap(
+            "surface_missing", subject="change-1 → code → reuse_sites"))
+
+    def test_several_findings_are_closed_separately(self) -> None:
+        second = change("change-2", "documentation", after_finding="finding-2",
+                        reuse_sites=known(["site-a"]))
+        documented = [item for item in {item["obligation_id"]: item
+                                        for item in self.items(second)}.values()]
+
+        both = self.close(*self.items(), *documented, changes=[self.FINDING, second])
+        one = self.close(*self.items(), changes=[self.FINDING, second])
+
+        self.assert_complete(both)
+        self.assertEqual([row["decision"] for row in both["routes"]], ["complete", "complete"])
+        self.assertEqual(self.route(one)["decision"], "complete")
+        self.assertEqual(self.subjects(one, "surface_missing"), sorted(
+            f"change-2 → documentation → {name}" for name in {
+                *SURFACES["documentation"], *SURFACES["repair"], "reuse_sites → site-a"}
+            - {"reuse_sites"}))
+
+    def test_change_without_a_finding_needs_no_repair_surface(self) -> None:
+        plain = change(reuse_sites=unknown())
+
+        result = self.close(*surface_items(plain), changes=[plain])
+
+        self.assert_complete(result)
+        self.assertEqual(set(self.surfaces(result)), set(SURFACES["code"]))
+
+    def test_evidence_for_a_surface_must_name_the_changed_file(self) -> None:
+        code = change()
+        item = surface_item("tests", code)
+        record = change_input(*surface_items(code), changes=[code])
+        for entry in record["evidence"]:
+            if entry["obligation_id"] == item["obligation_id"]:
+                entry["inputs"] = [source for source in entry["inputs"]
+                                   if source["path"] != PARSER]
+
+        self.assert_open(self.after(record), "missing", "inputs_incomplete", item=item)
+
+    def test_changed_file_must_be_read_before_the_review_of_a_surface(self) -> None:
+        code = change()
+
+        result = self.before(without_receipt(
+            change_input(*surface_items(code), changes=[code]), reference(PARSER)))
+
+        self.assertEqual(self.reasons(result, "missing", "reviewer"), {
+            item["obligation_id"]: ["dependency_missing"] for item in surface_items(code)})
+
+    def test_dependencies_are_followed_only_for_a_recorded_change(self) -> None:
+        owner = obligation("read-names", role="planner", phase="planning", path=STYLE,
+                           heading="## Names", proof="reading",
+                           depends_on=[reference(TESTING, "## Limits")])
+        item = obligation("keep-names", depends_on=[reference(STYLE, "## Names")])
+
+        plain = self.after(change_input(owner, item))
+        changing = self.implementing(change_input(owner, item, changes=[change()]))
+
+        self.assert_complete(plain)
+        self.assertEqual(self.row(plain, "keep-names")["depends_on"], item["depends_on"])
+        self.assertCountEqual(self.row(changing, "keep-names")["depends_on"],
+                              [*item["depends_on"], *owner["depends_on"]])
+
+    def test_change_at_the_end_of_a_chain_of_dependencies_makes_evidence_stale(self) -> None:
+        code = change()
+        first = obligation("read-names", role="planner", phase="planning", path=STYLE,
+                           heading="## Names", proof="reading",
+                           depends_on=[reference(TESTING, "## Limits")])
+        second = obligation("read-limits", role="planner", phase="planning",
+                            heading="## Limits", proof="reading", depends_on=[reference(STYLE)])
+        last = {**surface_item("tests", code), "depends_on": [reference(STYLE, "## Names")]}
+        items = [first, second, last, *surface_items(code, "interface_consumers", "integration")]
+        record = change_input(*items, changes=[code])
+        full = [pinned_source(**source) for source in (
+            last["source"], *last["depends_on"], reference(TESTING, "## Limits"),
+            reference(STYLE), reference(PARSER))]
+        complete = {**record, "evidence": [
+            {**entry, "inputs": full} if entry["obligation_id"] == last["obligation_id"]
+            else entry for entry in record["evidence"]]}
+        edited = MemoryReader({**READING_FILES, STYLE: READING_FILES[STYLE].replace(
+            b"# Style\n", b"# Style guide\n", 1)})
+
+        short, stale = self.after(record), self.after(complete, edited)
+
+        self.assert_complete(self.after(complete))
+        self.assert_open(short, "missing", "inputs_incomplete", item=last)
+        self.assertEqual(self.states(stale, last),
+                         ("stale", "stale", "not_required", "input_changed"))
+
+
+class ChangeRecordTests(ChangeCase):
+    def record(self) -> Json:
+        """Build an input with both routes, a finding and open and excluded surfaces."""
+        code = change(interfaces=["report-format"], after_finding="finding-1",
+                      reuse_sites=known(["site-a", "site-b"]))
+        page = change(route="documentation", interfaces=["report-format", "help-format"],
+                      promises_behavior=unknown())
+        waived = surface_item("publication", page)
+        shared = surface_item("tests", code)
+        shared["surfaces"].append(on_surface("parser", page))
+        return change_input(
+            *surface_items(code, "integration", "reproduction"), shared,
+            surface_item("reuse_sites", code, "site-b"), waived, *surface_items(page, "page"),
+            surface_item("memory", code, role="keeper", phase="memory"),
+            changes=[code, page, change("change-2")], waivers=[surface_waiver(waived)],
+            interfaces=[interface("no-new-column", "keep-evidence"),
+                        interface(interface_id="help-format")])
+
+    def test_surface_gaps_keep_the_record_valid_and_open(self) -> None:
+        for check in (self.before, self.after):
+            result = check(self.record())
+
+            coverage.validate_coverage(json.loads(json.dumps(result)))
+            self.assertEqual(result, sealed(result))
+            self.assertEqual(result["decision"], "gaps")
+            self.assertEqual({row["reason"] for row in result["gaps"]},
+                             {"surface_missing", "surface_shared"})
+
+    def test_permuted_lists_give_an_identical_record(self) -> None:
+        record = self.record()
+        # The lists of author and review share their surfaces, and a sealed list keeps its order.
+        permuted = json.loads(json.dumps(record))
+        for items in (permuted["changes"], permuted["interfaces"],
+                      permuted["interfaces"][0]["parties"],
+                      permuted["changes"][1]["interfaces"],
+                      permuted["changes"][0]["reuse_sites"]["value"],
+                      permuted["interfaces"][1]["parties"][1]["obligation_ids"],
+                      *(item["surfaces"] for item in permuted["author"]["obligations"]),
+                      permuted["author"]["obligations"], permuted["evidence"]):
+            items.reverse()
+        self.assertNotEqual(record, permuted)
+
+        first, second = self.after(record), self.after(permuted)
+
+        self.assertEqual((len(first["interfaces"]), len(first["routes"])), (2, 2))
+        self.assertEqual(json.dumps(first), json.dumps(second))
+
+    def test_check_leaves_changes_and_interfaces_unchanged(self) -> None:
+        record = self.record()
+        original = copy.deepcopy(record)
+
+        result = self.after(record)
+        self.assertEqual(len(result["routes"]), 2)
+        result["routes"][0]["changes"][0]["reuse_sites"]["value"].clear()
+
+        self.assertEqual(record, original)
+
+    def test_contradictory_route_or_interface_is_rejected_although_the_digest_fits(self) -> None:
+        code = ("routes", 0, "changes", 0)
+
+        def surface(route: int, name: str, field: str, value: Any) -> Callable[[Json], None]:
+            def apply(record: Json) -> None:
+                row = next(row for row in record["routes"][route]["changes"][0]["surfaces"]
+                           if row["surface"] == name)
+                self.assertNotEqual(row[field], value)
+                row[field] = value
+            return apply
+
+        def drop(*keys: Any) -> Callable[[Json], None]:
+            def apply(record: Json) -> None:
+                target: Any = record
+                for name in keys:
+                    target = target[name]
+                target.pop(0)
+            return apply
+
+        def forget_gap(record: Json) -> None:
+            record["gaps"] = [row for row in record["gaps"] if row["reason"] != "surface_shared"]
+
+        def forget_item(record: Json) -> None:
+            for name in ("expected", "missing", "pending", "observed", "for_review"):
+                record[name] = [row for row in record[name]
+                                if row["obligation_id"] != "no-new-column"]
+
+        mutations = {
+            "route": drop("routes"), "routes": changed("routes", value=[]),
+            "change": drop(*code[:-1]), "surface": drop(*code, "surfaces"),
+            "decision": changed("routes", 0, "decision", value="complete"),
+            "state": surface(0, "interface_consumers", "state", "covered"),
+            "reason": surface(0, "tests", "reason", None),
+            "hidden obligation": surface(0, "integration", "obligations", []),
+            "other obligation": surface(0, "interface_consumers", "obligations",
+                                        [key(IMPLEMENTED)]),
+            "promise": changed("routes", 1, "changes", 0, "promises_behavior",
+                               value=known(False)),
+            "finding": changed(*code, "after_finding", value=None),
+            "sites": changed(*code, "reuse_sites", value=known(["site-b"])),
+            "publication": changed("routes", 1, "changes", 0, "publication_required",
+                                   value=known(True)),
+            "extra field": changed("routes", 0, "extra", value="x"),
+            "extra change field": changed(*code, "extra", value="x"),
+            "gap": forget_gap, "expanded item": forget_item,
+            "interface": drop("interfaces"), "interfaces": changed("interfaces", value=[]),
+            "producer": changed("interfaces", 0, "producer", value="nobody"),
+            "consumers": changed("interfaces", 0, "consumers", value=[]),
+            "interface changes": drop("interfaces", 0, "changes"),
+            "interface field": changed("interfaces", 0, "extra", value="x"),
+            "unsorted parties": lambda record: record["interfaces"][0]["parties"].reverse(),
+            "unsorted changes": lambda record: record["routes"][0]["changes"].reverse(),
+            "repeated interface": lambda record: record["interfaces"].insert(
+                0, copy.deepcopy(record["interfaces"][0])),
+            "unsorted routes": lambda record: record["routes"].reverse(),
+            "unsorted interfaces": lambda record: record["interfaces"].reverse()}
+        built = self.after(self.record())
+        self.assertEqual((len(built["interfaces"]), len(built["routes"])), (2, 2))
+        for name, mutate in mutations.items():
+            with self.subTest(name):
+                record = self.after(self.record())
+                mutate(record)
+                self.assertNotEqual(sealed(record), record)
+
+                self.assertRaises(ValueError, coverage.validate_coverage, sealed(record))
+
+    def test_surface_cannot_be_closed_by_an_obligation_that_does_not_name_it(self) -> None:
+        code = change()
+        record = self.after(change_input(*surface_items(code, "interface_consumers", "tests"),
+                                         changes=[code]))
+        self.assert_only_gap(record, gap("surface_missing",
+                                         subject="change-1 → code → integration"))
+        row = record["routes"][0]["changes"][0]["surfaces"][2]
+        row.update(state="covered", reason=None, obligations=[key(IMPLEMENTED)])
+        record["routes"][0]["decision"] = "complete"
+        record.update(gaps=[], decision="complete")
+
+        self.assertRaises(ValueError, coverage.validate_coverage, sealed(record))
+
+    def test_empty_routes_and_interfaces_need_a_record_without_changes(self) -> None:
+        result = self.after(change_input(interfaces=[interface()]))
+
+        self.assert_complete(result)
+        self.assertEqual((result["interfaces"], result["routes"]), ([], []))
+        for name, value in (("routes", [{}]), ("interfaces", [{}]), ("routes", [{
+                "route": "code", "decision": "no_change", "changes": []}])):
+            with self.subTest(name), self.assertRaises(ValueError):
+                coverage.validate_coverage(sealed({**result, name: value}))
+
+
+class ChangeInputTests(CoverageCase):
+    """Interfaces, changes and surfaces are checked before any source is read."""
+
+    def record(self) -> Json:
+        code = change(interfaces=["report-format"], after_finding="finding-1",
+                      reuse_sites=known(["site-a"]))
+        return change_input(surface_item("reuse_sites", code, "site-a"), changes=[code],
+                            interfaces=[interface("no-new-column")])
+
+    def assert_rejected(self, mutations: Mapping[str, Callable[[Json], None]]) -> None:
+        self.build(self.record(), MemoryReader(READING_FILES))
+        for name, mutate in mutations.items():
+            with self.subTest(name):
+                record, reader = self.record(), MemoryReader(READING_FILES)
+                mutate(record)
+
+                with self.assertRaises(ValueError):
+                    self.build(record, reader)
+                self.assertEqual((reader.section_calls, reader.load_calls), ([], []))
+
+    def test_fields_of_interfaces_changes_and_surfaces_are_exact(self) -> None:
+        def drop(*keys: Any) -> Callable[[Json], None]:
+            def apply(record: Json) -> None:
+                target: Any = record
+                for name in keys[:-1]:
+                    target = target[name]
+                target.pop(keys[-1])
+            return apply
+
+        item = ("author", "obligations", len(WORK), "surfaces", 0)
+        for place, fields in ((("interfaces", 0), interface()),
+                              (("interfaces", 0, "parties", 0), interface()["parties"][0]),
+                              (("changes", 0), change()),
+                              (item, on_surface("tests", change()))):
+            self.assert_rejected({
+                f"{place} extra": changed(*place, "extra", value="x"),
+                **{f"{place} {field}": drop(*place, field) for field in fields}})
+
+    def test_malformed_interfaces_are_rejected(self) -> None:
+        parties = interface("no-new-column")["parties"]
+        cases = [("interface_id", ""), ("producer", None), ("producer", "nobody"),
+                 ("consumers", "report"), ("consumers", ["report", "report"]),
+                 ("consumers", ["report", "nobody"]), ("consumers", ["report", "meter"]),
+                 ("verification_owner", None), ("verification_owner", "nobody"),
+                 ("verification_owner", ["checker"]), ("parties", []),
+                 ("parties", [*parties, parties[0]]),
+                 ("parties", [*parties, {**parties[0], "party_id": "stranger"}]),
+                 ("parties", [*parties[:2], {**parties[2], "contract": None}]),
+                 ("parties", [*parties[:2], {**parties[2], "contract": pinned(PAGE, b"")}]),
+                 ("parties", [*parties[:2], {**parties[2], "obligation_ids": [""]}]),
+                 ("parties", [*parties[:2], {**parties[2], "obligation_ids": ["a", "a"]}])]
+        self.assert_rejected({
+            "repeated": repeated("interfaces"),
+            **{f"{field}={value!r}": changed("interfaces", 0, field, value=value)
+               for field, value in cases}})
+
+    def test_verification_owner_may_be_another_party(self) -> None:
+        for owner in ("meter", "report"):
+            record = self.record()
+            record["interfaces"][0].update(verification_owner=owner, parties=[
+                party for party in record["interfaces"][0]["parties"]
+                if party["party_id"] != "checker"])
+
+            result = self.build(record, MemoryReader(READING_FILES))
+
+            self.assertNotIn(contract_id(CHECK_CONTRACT), self.ids(result, "expected"))
+            self.assertIn(contract_id(METER_CONTRACT), self.ids(result, "expected"))
+
+    def test_malformed_changes_are_rejected(self) -> None:
+        cases = [("change_id", ""), ("route", "repair"), ("route", None), ("path", "page.md"),
+                 ("path", "work:../page.md"), ("interfaces", None),
+                 ("interfaces", ["report-format", "report-format"]), ("interfaces", [""]),
+                 ("after_finding", ""), ("after_finding", True), ("reuse_sites", ["site-a"]),
+                 ("reuse_sites", known("site-a")), ("reuse_sites", known(["a", "a"])),
+                 ("reuse_sites", known([""])), ("reuse_sites", unknown("")),
+                 *((field, value) for field in ("promises_behavior", "publication_required")
+                   for value in (True, None, known("yes"), known(1), unknown(""),
+                                 {"value": False, "reason": "none"}))]
+        self.assert_rejected({
+            "repeated": repeated("changes"),
+            **{f"{field}={value!r}": changed("changes", 0, field, value=value)
+               for field, value in cases}})
+
+    def test_malformed_surfaces_are_rejected(self) -> None:
+        place = ("author", "obligations", len(WORK), "surfaces")
+        cases = [("change_id", ""), ("route", "repair"), ("surface", "reuse"),
+                 ("surface", None), ("surface", "tests"), ("site", ""), ("site", 1)]
+        self.assert_rejected({
+            "repeated": repeated(*place),
+            **{f"{field}={value!r}": changed(*place, 0, field, value=value)
+               for field, value in cases}})
+
+
+class EvidenceIdentityTests(OutcomeCase):
+    def test_higher_revision_cannot_change_whose_result_it_is(self) -> None:
+        identity = evidence(IMPLEMENTED)["evidence_id"]
+        failed = evidence(IMPLEMENTED, verdict="fail", actor="reviewer-a")
+        changes = {
+            "obligation": {"obligation_id": "keep-names"}, "role": {"role": "reviewer"},
+            "phase": {"phase": "review"}, "actor": {"actor": "implementer-a"},
+            "kind": {"kind": "carried", "authority": pinned_source(GRANT)},
+            "attempt": {"attempt_id": "implementer-implementation-2"}, "epoch": {"epoch": 2},
+            "delivered revision": {"delivered_revision": "commit-2"},
+            "time": {"observed_at": "2026-01-02T11:59:59.9Z"}}
+        for name, fields in changes.items():
+            with self.subTest(name):
+                later = {**failed, "verdict": "pass", "revision": 2, **fields}
+                own = evidence(IMPLEMENTED, evidence_id="evidence-own")
+
+                for items in ((failed, later, own), (later, own, failed)):
+                    result = self.prove(*items)
+
+                    self.assert_open(result, "conflicting", "evidence_conflict")
+                    self.assertEqual(result["gaps"], [gap("evidence_conflict",
+                                                          subject=identity)])
+
+    def test_identity_is_compared_with_every_earlier_revision(self) -> None:
+        items = [evidence(IMPLEMENTED, verdict="fail", actor="reviewer-a"),
+                 evidence(IMPLEMENTED, revision=2), evidence(IMPLEMENTED, revision=3)]
+        times = [evidence(IMPLEMENTED, revision=number, observed_at=f"2026-01-02T{hour}:00:00Z")
+                 for number, hour in ((1, 12), (2, 14), (3, 13))]
+
+        for records in (items, times):
+            self.assert_open(self.prove(*records), "conflicting", "evidence_conflict")
+
+
+class FinishedRecordTests(OutcomeCase):
+    def assert_invalid(self, record: Json) -> None:
+        with self.assertRaises(ValueError):
+            coverage.validate_coverage(record)
+
+    def test_record_that_is_no_plain_json_is_rejected_with_a_value_error(self) -> None:
+        values = {"set": {1}, "bytes": b"x", "mixed keys": {1: "x", "a": "y"},
+                  "number": float("nan"), "tuple": ("x",)}
+        places = {"surfaces": ("expected", 0, "surfaces", [None]),
+                  "conflict": ("conflicting", [None]), "missing": ("missing", [None]),
+                  "gap": ("gaps", [None]), "measurement": ("measurements", None)}
+        for name, value in values.items():
+            for place, path in places.items():
+                with self.subTest(name, place=place):
+                    record = self.after(proven_input())
+                    wrapped = [{"value": value}] if path[-1] == [None] else {"reason": value}
+                    changed(*path[:-1], value=wrapped)(record)
+
+                    self.assert_invalid(record)
+
+    def test_pass_must_name_its_evidence(self) -> None:
+        record = self.after(proven_input())
+        self.row(record)["evidence"] = None
+
+        self.assert_invalid(sealed(record))
+
+    def test_current_reading_must_name_its_receipt(self) -> None:
+        record = self.after(proven_input())
+        self.row(record)["receipt"] = None
+        for row in record["observed"]:
+            if row["obligation_id"] == "keep-evidence":
+                row["receipt"] = None
+
+        self.assert_invalid(sealed(record))
+
+    def test_judged_row_needs_the_row_of_its_scope(self) -> None:
+        current = self.after(proven_input())
+        unread = self.after(outcome_input(receipts=[]))
+        for name, record in (("current", current), ("missing", unread)):
+            with self.subTest(name):
+                record["scopes"] = [row for row in record["scopes"] if row["role"] != "tester"]
+
+                self.assert_invalid(sealed(record))
+
+    def test_item_without_a_scope_stays_valid_only_while_it_is_unread(self) -> None:
+        def reason(record: Json) -> None:
+            self.row(record, "write-tests", "tester")["reason"] = "receipt_missing"
+            record["missing"][0]["reasons"][0] = "receipt_missing"
+
+        def section(record: Json) -> None:
+            self.row(record, "write-tests", "tester").update(digest="0" * 64, start=0, end=1)
+
+        scopes = [item for item in chain_scopes() if item["role"] != "tester"]
+        result = self.after(proven_input(scopes=scopes))
+
+        self.assertEqual(self.states(result, TESTED),
+                         ("missing", "missing", "not_required", "evidence_missing"))
+        self.assertEqual(self.ids(result, "missing"), ["write-tests"])
+        for mutate in (reason, section):
+            with self.subTest(mutate.__name__):
+                record = copy.deepcopy(result)
+                mutate(record)
+
+                self.assert_invalid(sealed(record))
+
+    def test_passed_evidence_needs_a_known_delivered_revision(self) -> None:
+        record = self.after(proven_input())
+        record["delivered_revision"] = unknown()
+
+        self.assert_invalid(sealed(record))
+
+
+class RepeatedArmTests(OutcomeCase):
+    def test_two_revisions_of_one_record_are_not_two_arms(self) -> None:
+        baseline = review(*WORK)
+        arms = {name: self.after(proven_input(review=baseline, revision=number))
+                for number, name in enumerate(("control", "candidate"), 1)}
+
+        result = coverage.compare_arms({
+            "schema_version": 1, "kind": "coverage_comparison", "baseline": baseline,
+            "arms": arms, "treatment_differences": [],
+            "resources": {"control": {}, "candidate": {}}})
+
+        self.assertEqual((result["equivalence"], result["reasons"]),
+                         ("unknown", [{"reason": "arm_repeated", "arm": None}]))
 
 
 if __name__ == "__main__":
