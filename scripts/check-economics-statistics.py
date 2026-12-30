@@ -543,6 +543,12 @@ class SavingsTests(StatisticsCase):
         self.assert_absent(result["diagnostics"]["shadow_overhead"], "no_accepted_results")
         self.assert_value(result["diagnostics"]["difference_to_shadow"], "1")
 
+    def test_candidate_without_an_assignment_keeps_its_own_reason(self) -> None:
+        result = self.estimate(make_table({"b1": {"c1": {"A": (1, 1, 4)}}}))
+
+        self.assert_absent(result["savings"], "cell_unassigned")
+        self.assert_absent(result["cells"]["c1"]["savings"], "cell_unassigned")
+
     def test_roles_must_name_different_arms_of_the_table(self) -> None:
         table = tripled({"A": (1, 1, 5), "B": (1, 1, 5), "C": (1, 1, 5)}, required=("A", "C"))
         self.estimate(table, shadow="B")
