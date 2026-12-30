@@ -64,7 +64,7 @@ EARLY = "2030-01-05T00:00:00Z"
 FOLLOW_UP = "2030-01-09T00:00:00Z"
 REVIEWER = plans.REVIEWER
 CONTROL, SHADOW, CANDIDATE = ARMS = ("arm-a", "arm-b", "arm-c")
-PART_NAMES = ("economics_protocol", "economics_ledger", "economics_statistics",
+PART_NAMES = ("economics_view", "economics_protocol", "economics_ledger", "economics_statistics",
               "economics_planning", "economics_decision", "obligation_coverage")
 REPORT_FIELDS = (
     "schema_version", "kind", "series_id", "project_id", "revision", "stage", "plan_digest",
@@ -449,10 +449,14 @@ def view(request: Json, verify: Callable[[Json], Any] = accept) -> Json:
     return golden.absolute_savings_view(request, verify)
 
 
+def input_digest(request: Json) -> str:
+    """Name an input without a whole report. The view compares the name with its own."""
+    return importlib.import_module("economics_view")._input_digest(request)
+
+
 def confirmed(request: Json) -> Json:
     """Add the recomputation that fits the input of a request."""
-    digest = view({**request, "recomputation": unknown("not_supplied")})["input_digest"]
-    return {**request, "recomputation": known(recomputed(request, digest))}
+    return {**request, "recomputation": known(recomputed(request, input_digest(request)))}
 
 
 @functools.cache
@@ -910,6 +914,19 @@ class RequestTest(ViewCase):
             with self.assertRaises(ValueError):
                 view(request, verify)
 
+    def test_calibration_of_more_than_two_arms_is_refused(self) -> None:
+        table = calibration_table()
+        table["arms"].append("pair-3")
+        table["required_arms"].append("pair-3")
+        for block in table["blocks"]:
+            block["rows"].append({**block["rows"][0], "arm_id": "pair-3"})
+        request = make_request(make_plan(calibration=table), calibration=table)
+        verify = mock.Mock(return_value=True)
+
+        with self.assertRaises(ValueError):
+            view(request, verify)
+        verify.assert_not_called()
+
     def test_unknown_field_version_or_kind_is_refused(self) -> None:
         request = make_request()
         self.assertRefused({**request, "extra": 1})
@@ -976,6 +993,29 @@ class RequestTest(ViewCase):
         for verify in (None, True, "verify"):
             with self.subTest(verify=verify), self.assertRaises(ValueError):
                 view(make_request(), verify)
+
+    def test_refused_request_never_reaches_the_verifier(self) -> None:
+        plan = make_plan()
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        request["replications"] = [replication()]
+        refused = {
+            ("ledger_input", "series_id"): "series-9", ("ledger_input", "basis"): "basis-2",
+            ("register_digest",): sha("other"), ("calibration",): None,
+            ("outcomes", "rows"): None,
+            ("exposure",): [{}], ("exposure", 0, "cache"): known("warm"),
+            ("coverage", "comparisons", 0, "comparison"): {},
+            ("repeats", 0, "cause"): "weather", ("history", 0, "stage"): "unknown",
+            ("replications", 0, "project_id"): "project-9", ("channel", "reason"): "failed",
+            ("audit", "missed"): known(-1), ("realized", 0, "kind"): "gift",
+            ("recomputation",): known({})}
+        asked: list[Json] = []
+
+        for path, value in refused.items():
+            with self.subTest(path), self.assertRaises(ValueError):
+                view(changed(request, *path, value=value),
+                     lambda record: asked.append(record) or True)
+
+        self.assertEqual(asked, [])
 
     def test_request_above_a_limit_gives_no_result(self) -> None:
         fine = make_plan()
@@ -1114,6 +1154,16 @@ class EvidenceTest(ViewCase):
                     {"kind": "assignment", "id": "a-stranger", "reasons": ["not_registered"]}])
                 self.assertEqual(len(report["populations"]["primary"]["assignment_ids"]), 18)
 
+    def test_comparison_of_unregistered_results_is_extra_evidence(self) -> None:
+        request = make_request()
+        item = request["coverage"]["comparisons"][0]
+        request["coverage"]["comparisons"].append({**item, "candidate_id": "a-stranger"})
+
+        report = view(request)
+
+        self.assertEqual(report["facts"]["evidence"]["extra_ids"], ["a-stranger"])
+        self.assertIn("evidence_incomplete", report["reasons"])
+
     def test_incomplete_ledger_makes_the_evidence_incomplete(self) -> None:
         request = make_request()
         request["ledger_input"]["decisions"][0]["observed_at"] = AFTER
@@ -1182,6 +1232,25 @@ class EvidenceTest(ViewCase):
                 costs = {arm["cost"]["value"] is not None
                          for arm in report["populations"]["primary"]["arms"]}
                 self.assertEqual(costs, {kept})
+
+    def test_unknown_amount_without_shares_names_both_reasons(self) -> None:
+        request = make_request()
+        request["ledger_input"]["expenses"].append(expense("x-shared", None, None))
+
+        self.assertGate(view(request), "cost_basis", "expense_unallocated", "price_unverified")
+
+    def test_missing_results_are_no_reason_for_an_unknown_cost(self) -> None:
+        request = make_request(stopped=lambda row: row["arm_id"] == CONTROL)
+        name = f"x-{row_of(request, CONTROL)['assignment_id']}"
+        item = next(item for item in request["ledger_input"]["expenses"]
+                    if item["expense_id"] == name)
+        item["costs"][0].update(value=None, reason="price_unverified")
+
+        report = view(request)
+
+        self.assertEqual(report["ledger"]["arms"][0]["prices"][0]["reasons"],
+                         ["no_accepted_results", "price_unverified"])
+        self.assertGate(report, "interval", "price_unverified")
 
     def test_second_basis_is_shown_and_never_added(self) -> None:
         request, expected = winning()
@@ -1399,8 +1468,7 @@ class StatisticsTest(ViewCase):
 
 def confirmed_events(request: Json) -> Json:
     """Confirm a request whose harm counts are not complete. They are no recomputed value."""
-    digest = view({**request, "recomputation": unknown("not_supplied")})["input_digest"]
-    record = {**request["recomputation"]["value"], "input_digest": digest}
+    record = {**request["recomputation"]["value"], "input_digest": input_digest(request)}
     return {**request, "recomputation": known(record)}
 
 
@@ -1537,6 +1605,7 @@ class FailureTest(ViewCase):
                 self.assertEqual(report["outcome"], "failure")
                 self.assertEqual(report["failed_arms"], [
                     {"arm_id": arm, "role": role, "reasons": ["no_accepted_results"]}])
+                self.assertGate(report, "cost_basis")
                 self.assertIs(report["export_allowed"], False)
 
     def test_same_series_without_one_control_identifier_is_only_inconclusive(self) -> None:
@@ -1596,6 +1665,18 @@ class FailureTest(ViewCase):
                 report = view(value)
 
                 self.assertEqual([row["arm_id"] for row in report["failed_arms"]], failed)
+
+    def test_unknown_harm_of_the_control_blames_no_other_arm(self) -> None:
+        plan = make_plan()
+        plan["safeguards"][0]["claim"] = "comparative"
+        request = make_request(plan)
+        counts = {row_of(request, CONTROL)["assignment_id"]: unknown("timeout"),
+                  row_of(request, CANDIDATE)["assignment_id"]: known(1)}
+        for item in request["outcomes"]["events"]:
+            if item["safeguard_id"] == "safeguard-1":
+                item["events"] = counts.get(item["assignment_id"], item["events"])
+
+        self.assertEqual(view(request)["failed_arms"], [])
 
 
 class CoverageTest(ViewCase):
@@ -2066,6 +2147,11 @@ class PurityTest(ViewCase):
             "audit": changed(request, "audit", "missed", value=known(0)),
             "repeats": {**request, "repeats": [repeat_request(request["plan"],
                                                               cause="internal")]}}
+        records = request["coverage"]["records"]
+        number, unused = next((number, item) for number, item in enumerate(records)
+                              if item["assignment_id"] == row_of(request, SHADOW)["assignment_id"])
+        changes["record"] = changed(request, "coverage", "records", number, "record",
+                                    value=covers.sealed({**unused["record"], "revision": 2}))
         digests = {name: view(value)["input_digest"] for name, value in changes.items()}
 
         self.assertEqual(len({*digests.values(), report["input_digest"]}), len(changes) + 1)
@@ -2282,6 +2368,56 @@ class FinishedReportTest(ViewCase):
                                     value=False)}.items():
             with self.subTest(name):
                 self.assertInvalid({**report, "facts": facts, **decision.decide(facts)})
+
+    def assertTampered(self, report: Json, changes: Mapping[tuple[Any, ...], Any]) -> None:
+        """Require that one relation refuses values that fit each other everywhere else."""
+        for path, value in changes.items():
+            report = changed(report, *path, value=value)
+        self.assertInvalid({**report, **decision.decide(report["facts"])})
+
+    def test_each_relation_between_two_parts_is_checked(self) -> None:
+        _, report = winning()
+        sensitivity = ("planning", "sensitivity")
+        cases = report["planning"]["sensitivity"]["cases"]
+        interval = {**report["estimate"]["interval"]["value"], "upper": "0"}
+        exposure = report["diagnostics"]["exposure"][0]
+        tampered: Json = {
+            "basis of the realized net": {("realized", "basis"): "basis-9"},
+            "incomplete ledger": {("ledger", "complete"): False},
+            "undefined draw": {("estimate", "undefined_draws"): 1},
+            "bounds": {("estimate", "interval", "value"): interval,
+                       (*sensitivity, "base", "interval", "value"): interval},
+            "exposure": {("diagnostics", "exposure", 0): {
+                **exposure, "reasons": ["exposure_missing"]}},
+            "difference": {("diagnostics", "recomputation", "differences"): ["net"]},
+            "adverse case": {(*sensitivity, "cases"): cases[:-1]},
+            "losing cells": {(*sensitivity, "losing_cells"): ["simple"],
+                             (*sensitivity, "broad_claim"): "withheld",
+                             ("facts", "losing_cells"): ["simple"]},
+            "broad claim": {(*sensitivity, "broad_claim"): "withheld"}}
+        for name, changes in tampered.items():
+            with self.subTest(name):
+                self.assertTampered(report, changes)
+
+    def test_ledger_without_a_total_of_the_basis_is_refused(self) -> None:
+        _, report = winning()
+        places = [("investment", "costs"), ("investment", "pilot_spend"),
+                  *(("arms", number, name) for number in range(3)
+                    for name in ("prices", "full_prices"))]
+        for place in places:
+            for path, value in (((), []), ((0, "basis"), "basis-9"), ((0, "unit"), "unit-9"),
+                                ((0, "total"), None), ((0, "reasons"), ["price_unverified"])):
+                with self.subTest(place, path=path):
+                    self.assertInvalid(changed(report, "ledger", *place, *path, value=value))
+
+    def test_relations_hold_also_without_known_costs(self) -> None:
+        request = make_request()
+        report = view(request, refusing(request["ledger_input"]["expenses"][0]))
+        for name, changes in {
+                "control": {("populations", "control"): SHADOW},
+                "noise": {("planning", "calibration"): None}}.items():
+            with self.subTest(name):
+                self.assertTampered(report, changes)
 
     def test_changed_archive_is_refused(self) -> None:
         _, report = winning()
