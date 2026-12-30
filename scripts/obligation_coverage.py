@@ -13,7 +13,15 @@ read the contracts and restrictions of a changed interface, and from the review 
 surface of the change needs an obligation or a recorded exclusion. The code and the
 documentation route have separate results, and no obligation closes a surface of both. An
 obligation for a surface depends on the changed file, so a surface of a deleted file can
-be closed only by a waiver. A change that nobody records is not discovered here.
+be closed only by an exclusion, which is a waiver or a condition that is known to be
+false. An absent publication counts as excluded only with a waiver, and only if the change
+records that no publication is required.
+
+A change that contradicts itself is refused. What it leaves unknown, or says less about
+than the obligations and interfaces of the record show, is a gap. A change of a contract
+file must name every recorded interface of that file, and only naming it closes this gap,
+because the input has no place that records an interface as unaffected. A change,
+interface or restriction that nobody records is not discovered here.
 """
 from __future__ import annotations
 
@@ -87,7 +95,9 @@ _ROUTE_SURFACES = {
     "code": ("interface_consumers", "tests", "integration"),
     "documentation": ("audience", "page", "parser", "help_text", "rendered_examples",
                       "incoming_links", "generation", _PUBLICATION)}
-_REPAIR_SURFACES = ("reproduction", _REUSE_SITES, "integrated_revision", "memory", _PUBLICATION)
+_REPRODUCTION = "reproduction"
+_REPAIR_SURFACES = (_REPRODUCTION, _REUSE_SITES, "integrated_revision", "memory",
+                    _PUBLICATION)
 _SURFACES = {_IMPLEMENTATION, *_REPAIR_SURFACES, *_ROUTE_SURFACES["code"],
              *_ROUTE_SURFACES["documentation"]}
 ROUTES = tuple(_ROUTE_SURFACES)
@@ -95,6 +105,9 @@ _SURFACE_PHASES = PHASES[PHASES.index("review"):]
 # From this phase on every role reads the contracts and restrictions of a changed interface.
 _EXPANDED_PHASES = PHASES[PHASES.index("implementation"):]
 _UNLISTED = "obligation_unlisted"
+UNKNOWN_FINDING = "unknown"  # Reserved value of `after_finding`
+# Between the parts of a heading path, of a contract ID and of the subject of a gap
+_SEPARATOR = " → "
 
 _RECORD_FIELDS = {"schema_version", "kind", "project_id", "task_id", "record_id", "revision",
                   "cutoff", "delivered_revision", "action", "scopes", "features", "author",
@@ -319,7 +332,7 @@ def _location(value: Json) -> None:
     _path(value["path"])
     heading = value["heading"]
     if heading is not None and (not isinstance(heading, str) or not all(
-            _HEADING.fullmatch(part) for part in heading.split(" → "))):
+            _HEADING.fullmatch(part) for part in heading.split(_SEPARATOR))):
         raise ValueError("expected an exact heading path or null")
 
 
@@ -401,6 +414,8 @@ def _validate_party(party: Any) -> None:
     _fields(party, {"party_id", "contract", "obligation_ids"})
     _text(party["party_id"])
     _reference(party["contract"])
+    _require(_SEPARATOR not in party["contract"]["path"],
+             "the path of a contract cannot hold the separator of its ID")
     _unique(_list(party["obligation_ids"], _text))
 
 
@@ -432,6 +447,8 @@ def _validate_change(change: Any) -> None:
     _observation(change[_REUSE_SITES])
     if change[_REUSE_SITES]["value"] is not None:
         _unique(_list(change[_REUSE_SITES]["value"], _text))
+    _require(change["after_finding"] is not None or not change[_REUSE_SITES]["value"],
+             "reuse sites need a finding")
 
 
 def _validate_obligations(value: Any) -> None:
@@ -664,7 +681,7 @@ def _changed_interfaces(record: Json) -> list[Json]:
 
 
 def _contract_id(contract: Json) -> str:
-    return CONTRACT_PREFIX + " → ".join(
+    return CONTRACT_PREFIX + _SEPARATOR.join(
         part for part in (contract["path"], contract["heading"]) if part is not None)
 
 
@@ -712,15 +729,25 @@ def _expanded_claims(record: Json, claims: list[_Claim]) -> list[_Claim]:
     return expanded
 
 
-def _reachable(sources: list[Json], owned: Mapping[tuple[Any, ...], list[Json]]) -> list[Json]:
-    """Return the sources and everything that the owners of their sections depend on."""
+def _holds(outer: Json, inner: Json) -> bool:
+    """Return whether a file or section holds another section or is the same one."""
+    return outer["path"] == inner["path"] and (
+        outer["heading"] in (None, inner["heading"])
+        or (inner["heading"] or "").startswith(outer["heading"] + _SEPARATOR))
+
+
+def _reachable(sources: list[Json], owners: list[tuple[Json, list[Json]]]) -> list[Json]:
+    """Return the sources and everything that the owners of a part of them depend on."""
     found = {_place(source): source for source in sources}
-    waiting = list(found)
+    waiting = list(sources)
     while waiting:
-        for source in owned.get(waiting.pop(), []):
-            if _place(source) not in found:
-                found[_place(source)] = source
-                waiting.append(_place(source))
+        outer = waiting.pop()
+        for owned, depends_on in owners:
+            if _holds(outer, owned):
+                added = {_place(source): source for source in depends_on
+                         if _place(source) not in found}
+                found.update(added)
+                waiting += added.values()
     return list(found.values())
 
 
@@ -728,20 +755,19 @@ def _with_dependencies(changes: list[Json], claims: list[_Claim]) -> list[_Claim
     """Add the sections that a claim depends on because of the recorded changes.
 
     An obligation for a surface depends on the changed file, and every dependency brings
-    those of the obligations that own its section. Without a change nothing is added.
+    those of the obligations that own a part of it. Without a change nothing is added.
     """
     if not changes:
         return claims
     files = {_change_key(change): {"path": change["path"], "heading": None}
              for change in changes}
-    owned: dict[tuple[Any, ...], list[Json]] = defaultdict(list)
-    for claim in claims:
-        owned[_place(claim.source)] += claim.links["depends_on"]
+    owners = [(claim.source, claim.links["depends_on"]) for claim in claims
+              if claim.links["depends_on"]]
 
     def extended(claim: _Claim) -> _Claim:
         changed = [files[_change_key(surface)] for surface in claim.links["surfaces"]
                    if _change_key(surface) in files]
-        depends_on = _reachable([*claim.links["depends_on"], *changed], owned)
+        depends_on = _reachable([*claim.links["depends_on"], *changed], owners)
         return claim._replace(links={**claim.links, "depends_on": depends_on})
 
     return [extended(claim) for claim in claims]
@@ -886,7 +912,7 @@ def _obligation_map(record: Json, claims: list[_Claim], resolve: Resolver) -> Js
                     result["unresolved"].append({**_identity(key), "source": row["source"],
                                                  "reason": reason})
                 continue
-        result["excluded"].append({**row, "waiver": waiver,
+        result["excluded"].append({**row, "surfaces": _links(group)["surfaces"], "waiver": waiver,
                                    "reason": "waived" if waiver else "condition_false"})
     return {name: sorted(rows, key=_order) for name, rows in result.items()}
 
@@ -1315,9 +1341,23 @@ def _refused(change: Json, surface: str, keys: set[Key], exclusions: Mapping[Key
     """Return the items whose exclusion does not excuse an absent publication."""
     if surface != _PUBLICATION:
         return set()
-    required = change["publication_required"]["value"] is True
+    required = change["publication_required"]["value"] is not False
     return {key for key in keys if key in exclusions
             and (required or exclusions[key] != "waived")}
+
+
+def _open_reason(change: Json, surface: str, keys: set[Key], own: set[Key],
+                 usable: set[Key]) -> str | None:
+    """Return why no item can close a surface, or null when a usable one exists."""
+    if surface == _REPRODUCTION and change["after_finding"] == UNKNOWN_FINDING:
+        return "finding_unknown"
+    if surface == _REUSE_SITES and change[_REUSE_SITES]["value"] is None:
+        return "reuse_sites_unknown"
+    if usable:
+        return None
+    if own:
+        return "publication_excluded"
+    return "surface_shared" if keys else "surface_missing"
 
 
 def _surface_row(change: Json, surface: str, site: str | None, keys: set[Key],
@@ -1326,12 +1366,7 @@ def _surface_row(change: Json, surface: str, site: str | None, keys: set[Key],
     exclusions = {_key(row): row["reason"] for row in record["excluded"]}
     own = keys - shared
     usable = own - _refused(change, surface, own, exclusions)
-    reason = None
-    if surface == _REUSE_SITES and change[_REUSE_SITES]["value"] is None:
-        reason = "reuse_sites_unknown"
-    elif not usable:
-        reason = ("publication_excluded" if own else "surface_shared" if keys
-                  else "surface_missing")
+    reason = _open_reason(change, surface, keys, own, usable)
     if reason is None:
         states = {_key(row): name for name in _SETS for row in record[name]}
         state = min((states.get(key, "excluded") for key in usable),
@@ -1392,26 +1427,60 @@ def _interface_rows(record: Json) -> list[Json]:
                                     key=lambda item: item["interface_id"])]
 
 
+def _subject(change: Json, *parts: str | None) -> str:
+    return _SEPARATOR.join(part for part in (*_change_key(change), *parts) if part is not None)
+
+
 def _surface_gaps(route: Json) -> list[Json]:
     """Return a gap for each surface of a route that no item can close."""
-    return [_gap(row["reason"], subject=" → ".join(
-        part for part in (change["change_id"], route["route"], row["surface"], row["site"])
-        if part is not None))
+    return [_gap(row["reason"], subject=_subject({**change, "route": route["route"]},
+                                                 row["surface"], row["site"]))
             for change in route["changes"] for row in change["surfaces"]
             if row["reason"] is not None and row["state"] != "pending"]
 
 
-def _change_gaps(routes: list[Json], interfaces: list[Json], named: Iterable[Json]) -> list[Json]:
-    """Return a gap for each unknown interface, unknown change and open surface.
+def _interface_gaps(changes: list[Json], interfaces: list[Json]) -> list[Json]:
+    """Return a gap for each interface that is unknown or whose changed contract is not named."""
+    named = {name for change in changes for name in change["interfaces"]}
+    unknown = named - {interface["interface_id"] for interface in interfaces}
+    unnamed = {_subject(change, interface["interface_id"])
+               for change in changes for interface in interfaces
+               if interface["interface_id"] not in change["interfaces"]
+               and any((party["contract"]["path"] + "/").startswith(change["path"] + "/")
+                       for party in interface["parties"])}
+    return [*(_gap("interface_unknown", subject=name) for name in sorted(unknown)),
+            *(_gap("interface_unnamed", subject=subject) for subject in sorted(unnamed))]
 
-    `named` holds the surfaces that the obligations name.
+
+def _needs(change: Json, surface: Json) -> bool:
+    """Return whether a change needs a surface, and the site if it names its sites."""
+    required = _required_surfaces(change)
+    sites = change[_REUSE_SITES]["value"]
+    return (surface["surface"] in {name for name, _ in required}
+            and (surface["site"] is None or sites is None or surface["site"] in sites))
+
+
+def _named_gaps(changes: list[Json], named: Iterable[Json]) -> list[Json]:
+    """Return a gap for each surface that an obligation names and no change explains."""
+    recorded = {_change_key(change): change for change in changes}
+    unknown, unexpected = set(), set()
+    for surface in named:
+        change = recorded.get(_change_key(surface))
+        if change is None:
+            unknown.add(_subject(surface))
+        elif not _needs(change, surface):
+            unexpected.add(_subject(surface, surface["surface"], surface["site"]))
+    return [*(_gap("change_unknown", subject=subject) for subject in sorted(unknown)),
+            *(_gap("surface_unexpected", subject=subject) for subject in sorted(unexpected))]
+
+
+def _change_gaps(routes: list[Json], interfaces: list[Json], named: Iterable[Json]) -> list[Json]:
+    """Return every gap of the recorded changes.
+
+    `interfaces` holds the known interfaces and `named` the surfaces of the obligations.
     """
     changes = _recorded_changes(routes)
-    unrecorded = {name for change in changes for name in change["interfaces"]} - {
-        row["interface_id"] for row in interfaces}
-    unknown = set(map(_change_key, named)) - set(map(_change_key, changes))
-    return [*(_gap("interface_unknown", subject=name) for name in sorted(unrecorded)),
-            *(_gap("change_unknown", subject=" → ".join(key)) for key in sorted(unknown)),
+    return [*_interface_gaps(changes, interfaces), *_named_gaps(changes, named),
             *(gap for route in routes for gap in _surface_gaps(route))]
 
 
@@ -1558,8 +1627,8 @@ def _check(record: Json, check: str, reader: SourceReader, evaluate: Evaluator) 
     gaps += [_gap(_CONFLICTING_TRANSFER, subject=transfer_id)
              for transfer_id in sorted(deliveries) if deliveries[transfer_id] is None]
     gaps += [_gap(reason, *_scope_key(action)) for reason in lacking]
-    gaps += _change_gaps(routes, interfaces, [surface for claim in claims
-                                              for surface in claim.links["surfaces"]])
+    gaps += _change_gaps(routes, record["interfaces"], [
+        surface for claim in claims for surface in claim.links["surfaces"]])
     if check == "after":
         gaps += [_gap(_CONFLICTING_EVIDENCE, subject=evidence_id)
                  for evidence_id in disputed]
@@ -1678,8 +1747,9 @@ def _validate_expected(row: Any, check: str) -> None:
 
 
 def _validate_excluded(row: Any) -> None:
-    _fields(row, {*_MAP_ROW_FIELDS, "condition_result", "reason", "waiver"})
+    _fields(row, {*_MAP_ROW_FIELDS, "condition_result", "surfaces", "reason", "waiver"})
     _validate_map_row(row)
+    _validate_surfaces(row["surfaces"])
     _choice(row["condition_result"], _CONDITION_RESULTS.values())
     waived = row["waiver"] is not None
     if waived:
@@ -1823,27 +1893,15 @@ def _validate_route(row: Any) -> None:
 
 
 def _validate_routes(record: Json) -> None:
-    """Check that the route results follow from their changes and the rows of the record.
-
-    An excluded row does not name its surfaces, so a surface is believed there.
-    """
+    """Check that the route results follow from their changes and the rows of the record."""
     routes = _list(record["routes"], _validate_route)
     changes = _recorded_changes(routes)
     _unique(map(_change_key, _list(changes, _validate_change)))
-    expected: dict[Target, set[Key]] = defaultdict(set)
-    for row in record["expected"]:
+    fillers: dict[Target, set[Key]] = defaultdict(set)
+    for row in (*record["expected"], *record["excluded"]):
         if row["proof"] != "reading":
             for surface in row["surfaces"]:
-                expected[_target(surface)].add(_key(row))
-    excluded = {_key(row) for row in record["excluded"] if row["proof"] != "reading"}
-    fillers: dict[Target, set[Key]] = {}
-    for route in routes:
-        for change in route["changes"]:
-            for row in change["surfaces"]:
-                target = change["change_id"], route["route"], row["surface"], row["site"]
-                fillers[target] = set(map(_key, row["obligations"]))
-                _require(fillers[target] - excluded == expected[target],
-                         "a surface names exactly the obligations that cover it")
+                fillers[_target(surface)].add(_key(row))
     _require(routes == _route_rows(changes, fillers, record), "contradictory route results")
 
 
@@ -1884,8 +1942,9 @@ def _validate_decision(record: Json) -> None:
     """Check that no gap which follows from the record is absent from its decision."""
     gaps = _list(record["gaps"], _validate_gap)
     needed = _map_gaps(record, record["action"]) + _pin_gaps(record["scopes"])
-    needed += _change_gaps(record["routes"], record["interfaces"],
-                           [surface for row in record["expected"] for surface in row["surfaces"]])
+    needed += _change_gaps(record["routes"], record["interfaces"], [
+        surface for name in ("expected", "excluded") for row in record[name]
+        for surface in row["surfaces"]])
     _choice(record["independent_list"], _LIST_STATES)
     listed = record["independent_list"]
     _require((record["review_digest"] is None) == (listed == "absent"),
@@ -1906,8 +1965,10 @@ def validate_coverage(record: Any) -> None:
     """Raise ValueError unless the rows of a finished coverage record fit each other.
 
     The sets, the decision, the route results and the gaps that the rows show must follow
-    from the rows. What only the input shows cannot be checked, such as the surfaces of an
-    excluded item, the reason of a missing receipt or a gap about a conflicting transfer.
+    from the rows. What only the input shows cannot be checked, such as the reason of a
+    missing receipt or a gap about a conflicting transfer. The record holds only the
+    interfaces that a change names, so an absent gap `interface_unnamed` about any other
+    interface cannot be noticed.
     The digest shows an accidental change. It does not prove who wrote the record.
     """
     _fields(record, _COVERAGE_FIELDS)
