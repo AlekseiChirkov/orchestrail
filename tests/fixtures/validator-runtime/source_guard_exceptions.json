@@ -3610,7 +3610,7 @@
       "workflows/atomic-execution.md": "fa47ab88855015abe3d98e7ca3af0cc87bf48a11be5b1509db4c2f449326b590",
       "workflows/discovery-select-model.md": "8a8f95f9b83ac9ba671490163c24fe227c8691458b4f108a399ae9fc94e18d51",
       "workflows/execution-execute.md": "36adf11952067aaab5fe283f2696228292de4c4139cd9fbc68cea14e38c32d7c",
-      "workflows/spec-run.md": "186c141641ae015d6a55e896f6ce153dd27f106266ab4859385f744cd9122433"
+      "workflows/spec-run.md": "609f2754e3a489302e39aedd4ceafed5787e38494e64b8329eb8901fbc514d37"
     }
   },
   {
@@ -3632,7 +3632,7 @@
       "workflows/atomic-execution.md": "fa47ab88855015abe3d98e7ca3af0cc87bf48a11be5b1509db4c2f449326b590",
       "workflows/discovery-select-model.md": "8a8f95f9b83ac9ba671490163c24fe227c8691458b4f108a399ae9fc94e18d51",
       "workflows/execution-execute.md": "36adf11952067aaab5fe283f2696228292de4c4139cd9fbc68cea14e38c32d7c",
-      "workflows/spec-run.md": "186c141641ae015d6a55e896f6ce153dd27f106266ab4859385f744cd9122433"
+      "workflows/spec-run.md": "609f2754e3a489302e39aedd4ceafed5787e38494e64b8329eb8901fbc514d37"
     }
   },
   {
@@ -4908,7 +4908,7 @@
       "scripts/golden-eval.py": "0d86c1593061b9822638ed052db7c75832a66a2bc474e1b3f806249251299810",
       "scripts/golden_cases.py": "660674378789fcbcf2395d3835e37006eacae72cd77e874b87dcf3823feb2ea3",
       "scripts/log-step.sh": "76531294c5e1f3368431e7db7419bbd8a337cced5f04220656d630da3fdfab38",
-      "workflows/spec-run.md": "186c141641ae015d6a55e896f6ce153dd27f106266ab4859385f744cd9122433"
+      "workflows/spec-run.md": "609f2754e3a489302e39aedd4ceafed5787e38494e64b8329eb8901fbc514d37"
     },
     "inventory_sha256": "67d10ab39dacca41169b6b3a3bd7c8e3ef0adfdb6a235f34c570f1dd886444ce"
   },
