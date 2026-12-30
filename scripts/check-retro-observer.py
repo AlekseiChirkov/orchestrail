@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 from select import select
+import shlex
 import shutil
 from signal import SIGHUP, SIGINT, SIGKILL, SIGTERM
 import stat
@@ -2548,6 +2549,122 @@ class UnnamedFinishTests(ObserverCase):
         self.assertEqual(self.rows(self.reconcile()), [("verified", [])])
 
 
+class ReopenedCase(ObserverCase):
+    """A reopened task is finished again at the same place, and the cleanup archives each finish."""
+
+    STAMPS = ("20260606T080000Z", "20260607T080000Z")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.policy.update(closures=[], hints=True)
+
+    def finish(self, stamp: str, **changes: Any) -> tuple[bytes, Path]:
+        """Finish the task and return its response and the archive that the cleanup keeps for its specification."""
+        self.project.write_journal(**changes)
+        archive = self.project.archive(stamp)
+        kept = archive.parent.parent / digest(closures.SPEC.encode()) / stamp
+        kept.parent.mkdir(exist_ok=True)
+        return self.project.response.read_bytes(), archive.rename(kept)
+
+
+class ReopenedFinishTests(ReopenedCase):
+    def leave_response(self, answer: bytes) -> None:
+        self.save_named("responses", answer)
+
+    def leave_hint(self, answer: bytes) -> None:
+        self.save_named("responses", answer)
+        self.save_hint(response_digest=digest(answer))
+
+    def leave_receipt(self, answer: bytes) -> None:
+        self.project.delivered()
+        self.save_hint(mode="managed", task_path=None)
+
+    def test_second_finish_is_the_next_generation_after_both_cleanups(self) -> None:
+        for leave, stamps in itertools.product((self.leave_response, self.leave_hint, self.leave_receipt),
+                                               (self.STAMPS, self.STAMPS[::-1])):
+            with self.subTest(leave.__name__, first_archive=stamps[0]):
+                self.setUp()
+                first, first_archive = self.finish(stamps[0])
+                reopened = self.project.correction(decision="reopened")
+                second, second_archive = self.finish(stamps[1], created_at=LATER["CREATED"])
+                leave(second)
+                shutil.rmtree(self.project.root)
+                self.policy["closures"] = [self.project.candidate(
+                    response=str(self.write(self.private / "first.json", first)), corrections=[reopened],
+                    state=str(self.project.second / closures.ARCHIVED_TASK / "state.md"), archives=[str(first_archive)])]
+                aside = second_archive.rename(self.private / "aside")
+                [entry, *found] = self.reconcile("incomplete", "closures_unresolved")["closures"]
+                self.assertEqual((entry["status"], entry["event"]["generation"]), ("verified", 1))
+                self.assertEqual({(row["status"], *row["reasons"]) for row in found}, {("unresolved", "journal_changed")})
+                self.assertEqual(len(self.document()["events"]), 1)
+                aside.rename(second_archive)
+                [entry, row] = self.reconcile()["closures"]
+                self.assertEqual((row["status"], row["finish_revision"], row["event"]["event_id"]),
+                                 ("verified", json.loads(second)["revision"], event_key(2)))
+                self.assertEqual((entry["finish_revision"], entry["event"]["event_id"]),
+                                 (json.loads(first)["revision"], event_key()))
+
+
+class PhysicalCheckoutTests(ObserverCase):
+    """The name of a journal comes from the physical path, so another spelling of a checkout would hide it."""
+
+    REASON = "checkout_not_physical"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.policy.update(closures=[], hints=True)
+        self.link, self.parent = self.private / "link", self.private / "parent"
+        self.link.symlink_to(self.project.root)
+        self.parent.symlink_to(self.project.root.parent)
+
+    def row(self, checkout: Path) -> tuple[Any, ...]:
+        return [{"kind": "journal", "reference": str(checkout)}], None, "unresolved", [self.REASON], None
+
+    def found(self, *checkouts: Path) -> list[tuple[Any, ...]]:
+        self.policy["checkouts"] = list(map(str, checkouts))
+        result = self.reconcile("incomplete", "closures_unresolved")
+        return [(row["sources"], row["task_id"], row["status"], row["reasons"], row["event"] and row["event"]["event_id"])
+                for row in result["closures"]]
+
+    def test_pass_names_a_checkout_whose_path_is_not_physical(self) -> None:
+        for name, checkout in {"link": self.link, "link in a parent": self.parent / "first",
+                               "no journal": self.parent / "second"}.items():
+            with self.subTest(name):
+                self.assertEqual(self.found(checkout), [self.row(checkout)])
+        with self.subTest("physical path beside it"):
+            gap = ([{"kind": "journal", "reference": str(self.project.journal)}], TASK, *JOURNAL_GAP, None)
+            self.assertCountEqual(self.found(self.project.root, self.link), [gap, self.row(self.link)])
+        with self.subTest("registered finish beside it"):
+            self.policy["closures"] = [self.project.candidate()]
+            self.assertCountEqual(self.found(self.link, self.project.root), [
+                ([{"kind": "policy", "reference": "closures/0"}], TASK, "verified", [], event_key()), self.row(self.link)])
+        with self.subTest("removed checkouts"):
+            self.policy["closures"] = []
+            (self.private / "dangling").symlink_to(self.base / "removed")
+            self.policy["checkouts"] = [str(self.private / "dangling"), str(self.parent / "removed")]
+            self.assertEqual(self.reconcile()["closures"], [])
+
+    def test_check_and_pass_name_the_path_of_an_entry_below_a_link(self) -> None:
+        def spelled(path: Path) -> str:
+            return str(self.link / path.relative_to(self.project.root))
+
+        journal, state = spelled(self.project.journal), spelled(self.project.state)
+        for name, changes in {"state": {"state": state}, "journal": {"journal": journal},
+                              "both": {"state": state, "journal": journal}}.items():
+            with self.subTest(name):
+                candidate = self.project.candidate(**changes)
+                path = self.write(self.private / "candidate.json", as_bytes(candidate))
+                answer = self.run_command("check", 1, candidate=path)
+                self.assertEqual((answer["status"], answer["reasons"], answer["proof"]), ("unresolved", [self.REASON], None))
+                self.policy["closures"] = [candidate]
+                self.assertIn(([{"kind": "policy", "reference": "closures/0"}], TASK, "unresolved", [self.REASON], None),
+                              self.found(self.project.root, self.link))
+        with self.subTest("removed checkout"):
+            gone = str(self.parent / "removed" / closures.ARCHIVED_TASK / "state.md")
+            path = self.write(self.private / "candidate.json", as_bytes(self.project.candidate(state=gone)))
+            self.assertEqual(self.run_command("check", 1, candidate=path)["reasons"], ["state_missing"])
+
+
 HINT_SCRIPT = SCRIPTS / "retro_hint.py"
 VARIABLE = "ORCHESTRAIL_OBSERVER_POLICY"
 # The first command stands for the finish. Its exit code is 99 if somebody closed its output early.
@@ -3079,6 +3196,20 @@ class RelayTests(HintCommandCase):
         self.assertLessEqual(imported, sys.stdlib_module_names)
 
 
+class LinkedCheckoutRelayTests(HintCommandCase):
+    def test_relay_is_silent_about_a_linked_checkout_and_the_pass_names_it(self) -> None:
+        link = self.private / "link"
+        link.symlink_to(self.project.root)
+        self.policy["checkouts"] = [str(link)]
+        path = self.write_policy()
+        for code in (0, 3):
+            self.assert_passed_on(self.pipeline(path, code), code)
+        self.assertEqual(self.saved(self.registry), [])
+        [row] = self.reconcile("incomplete", "closures_unresolved")["closures"]
+        self.assertEqual((row["sources"], row["reasons"]),
+                         ([{"kind": "journal", "reference": str(link)}], ["checkout_not_physical"]))
+
+
 class ManagedHintTests(HintCommandCase):
     def test_hint_is_one_pointer_without_a_receipt(self) -> None:
         self.provisional_record()
@@ -3311,6 +3442,112 @@ class GuideTests(ObserverCase):
         for target in re.findall(r"\]\(([^)#]+)[^)]*\)", self.text):
             with self.subTest(target):
                 self.assertTrue((self.path.parent / target).exists())
+
+
+class ReopeningGuideTests(ReopenedCase):
+    """What the guide says about a reopening and a physical path, done as it is written."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.text = (ROOT / "docs/FINALIZATION-EVENTS.md").read_text(encoding="utf-8")
+
+    def test_guide_gives_the_order_of_a_reopening_and_the_end_of_an_entry(self) -> None:
+        text = flat(self.text)
+        for sentence in (
+                "Register a reopening with a pass before the task is finished again.",
+                "Once its finish and its corrections are registered, you can remove an entry from `closures`.",
+                "`recorded_at` is the time of the reopening and not of its registration.",
+                "A lost hint costs nothing if its response is still in `responses`, or if an entry in `closures` names "
+                "the response or the delivery record.",
+                "A pass finds a delivery record only through a hint or an entry."):
+            with self.subTest(sentence[:40]):
+                self.assertIn(sentence, text)
+        self.assertNotIn("costs nothing if the response, the receipt or an entry", text)
+
+    def test_guide_prints_the_physical_path_that_a_checkout_needs(self) -> None:
+        self.assertRegex(self.text, r"(?m)^\| `checkouts` \| [^|]*physical")
+        self.assertIn("`checkout_not_physical`", self.text)
+        [command] = set(re.findall(r"`(cd [^`]*<checkout>[^`]*pwd -P)`", self.text))
+        link = self.private / "link"
+        link.symlink_to(self.project.root)
+        child = subprocess.run(["bash", "-c", command.replace("<checkout>", str(link))], capture_output=True, text=True,
+                               timeout=PROCESS_LIMIT)
+        self.assertEqual((child.returncode, child.stdout), (0, f"{self.project.root}\n"))
+
+    def run_git(self, *arguments: str) -> str:
+        environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **{
+            f"GIT_{who}_{what}": "sample@example.invalid" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")})
+        child = subprocess.run(["git", *arguments], env=environment, capture_output=True, text=True, timeout=PROCESS_LIMIT)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        return child.stdout
+
+    def test_steps_for_a_late_reopening_work_as_written(self) -> None:
+        found = re.search(r"\n### Late reopening\n(.*?)(?=\n##)", self.text, re.S)
+        self.assertIsNotNone(found, "the guide has no steps for a late reopening")
+        steps = found[1] if found else ""
+        self.assertGreaterEqual(len(re.findall(r"^\d\. ", steps, re.M)), 4)
+        [block] = re.findall(r"```bash\n(.*?)```", steps, re.S)
+        show, add = (line.strip() for line in block.strip().splitlines())
+        self.assertRegex(show, r"^git -C <checkout> log .*<completed-task>/state\.md$")
+        self.assertRegex(add, r"^git -C <checkout> worktree add --detach <closure-checkout> <commit>$")
+
+        # Two closures of one task, each with its own state file, and the reopening between them.
+        state = f"{closures.ARCHIVED_TASK}/state.md"
+        repository, checkout = self.private / "repository", self.private / "closure"
+        self.run_git("init", "-q", "-b", "main", str(repository))
+
+        def publish(data: bytes) -> str:
+            (repository / state).parent.mkdir(parents=True, exist_ok=True)
+            (repository / state).write_bytes(data)
+            self.run_git("-C", str(repository), "add", "--", state)
+            self.run_git("-C", str(repository), "commit", "-qm", "docs: close")
+            return self.run_git("-C", str(repository), "rev-parse", "HEAD").strip()
+
+        first, _ = self.finish(self.STAMPS[0])
+        saved = self.registry / self.save_named("responses", first)
+        self.assertEqual(self.rows(self.reconcile()), [("verified", [])])
+        reopened = self.project.correction(decision="reopened")
+        closed = publish(self.project.final_state)
+        original = closures.ORIGINAL_STATE.replace("Retained text.", "Repaired.")
+        final = closures.edit_current_state(original, spec=closures.ARCHIVED_SPEC, phase="complete")
+        publish(final)
+        second, _ = self.finish(self.STAMPS[1], created_at=LATER["CREATED"],
+                                original_state_sha256=closures.digest(closures.normalized_state(original)))
+        for root in (self.project.root, self.project.second):
+            self.project.write(root / state, final)
+        self.save_named("responses", second)
+        entry = self.project.candidate(response=str(saved), corrections=[reopened])
+        self.policy["closures"] = [entry]
+        with self.subTest("too early, while the second finish has its worktree"):
+            result = self.reconcile("incomplete", "closures_unresolved")
+            self.assertCountEqual([row["reasons"] for row in result["closures"]],
+                                  [["journal_changed"], [], ["reopening_unproven"]])
+
+        shutil.rmtree(self.project.root)
+        places = {"<checkout>": str(repository), "<completed-task>": closures.ARCHIVED_TASK, "<commit>": closed,
+                  "<closure-checkout>": str(checkout)}
+
+        def filled(command: str) -> list[str]:
+            for name, value in places.items():
+                command = command.replace(name, value)
+            return shlex.split(command)[1:]
+
+        lines = self.run_git(*filled(show)).splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(closed.startswith(lines[-1].split()[0]), lines)
+        self.run_git(*filled(add))
+        checkouts = list(self.policy["checkouts"])
+        self.policy["checkouts"] = [*checkouts, str(checkout)]
+        owner = self.project.common / "orchestrail-archive" / digest(closures.SPEC.encode())
+        self.policy["closures"] = [{**entry, "state": str(checkout / state),
+                                    "archives": [str(owner / stamp) for stamp in self.STAMPS]}]
+        rows = self.reconcile()["closures"]
+        self.assertEqual({(row["finish_revision"], row["event"]["event_id"]) for row in rows},
+                         {(json.loads(first)["revision"], event_key()), (json.loads(second)["revision"], event_key(2))})
+        self.policy.update(checkouts=checkouts, closures=[])
+        with self.assert_no_write():
+            self.assertEqual(self.rows(self.reconcile()), [("verified", [])] * 2)
 
 
 class ScriptTableTests(unittest.TestCase):

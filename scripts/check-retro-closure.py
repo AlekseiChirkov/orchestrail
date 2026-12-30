@@ -727,6 +727,103 @@ class RelocationTests(ClosureCase):
         self.assert_unresolved(self.project.candidate(archives=[str(archive)]), "journal_changed")
 
 
+class ReopenedFinishTests(ClosureCase):
+    """A reopened task is finished again at the same place, so all its archives list one journal name."""
+
+    TIMES = (CREATED, "2026-06-05T10:00:00.250000+00:00", "2026-06-08T10:00:00.250000+00:00")
+    STAMPS = ("20260609T080000Z", "20260610T080000Z", "20260611T080000Z")
+
+    def finish(self, created: str, stamp: str) -> tuple[Path, Path]:
+        """Finish the task once more and return the saved response and the archive of its cleanup."""
+        self.project.write_journal(created_at=created)
+        response = self.project.write(self.project.base / f"responses/{stamp}.json", self.project.response.read_bytes())
+        return response, self.project.archive(stamp)
+
+    def assert_proven(self, candidate: Json, created: str, *archives: Path) -> None:
+        """Require the proof of one finish from exactly these archives, whatever the order of the candidates is."""
+        proof = self.proof(candidate)
+        self.assertEqual(proof, self.proof({**candidate, "archives": candidate["archives"][::-1]}))
+        name = self.project.journal.relative_to(self.project.root)
+        expected = digest(encoded({**self.project.document, "created_at": created}))
+        self.assertEqual((proof["finish"]["revision"], proof["finish"]["created_at"]),
+                         (expected, created.replace("+00:00", "Z")))
+        places = {role: [item["path"] for item in proof["evidence"] if item["role"] == role]
+                  for role in ("journal", "archive_manifest")}
+        self.assertIn(places["journal"], [[str(archive / name)] for archive in archives])
+        self.assertEqual(places["archive_manifest"], sorted(str(archive / MANIFEST) for archive in archives))
+
+    def test_each_finish_at_one_place_is_proven_from_its_own_archive(self) -> None:
+        for stamps in (self.STAMPS, self.STAMPS[::-1]):
+            self.project.restore()
+            finishes = [self.finish(created, stamp) for created, stamp in zip(self.TIMES, stamps)]
+            candidate = self.project.relocated(*(archive for _, archive in finishes))
+            for number, (created, (response, archive)) in enumerate(zip(self.TIMES, finishes), 1):
+                with self.subTest(finish=number, first_archive=stamps[0]):
+                    self.assert_proven({**candidate, "response": str(response)}, created, archive)
+
+    def test_receipt_of_each_finish_is_proven_from_its_own_archive(self) -> None:
+        for number, created in enumerate(self.TIMES[:2], 1):
+            for stamps in (self.STAMPS[:2], self.STAMPS[1::-1]):
+                with self.subTest(finish=number, first_archive=stamps[0]):
+                    self.project.restore()
+                    archives = {time: self.finish(time, stamp)[1] for time, stamp in zip(self.TIMES, stamps)}
+                    self.project.write_journal(created_at=created)
+                    record = self.project.delivered()
+                    candidate = {**self.project.relocated(*archives.values()), "mode": "managed", "response": None,
+                                 "delivery_record": str(record)}
+                    self.assert_proven(candidate, created, archives[created])
+
+    def test_equal_archives_of_one_finish_are_one_proof_beside_another_finish(self) -> None:
+        for number, (created, other) in enumerate((self.TIMES[:2], self.TIMES[1::-1]), 1):
+            with self.subTest(finish=number):
+                self.project.restore()
+                _, foreign = self.finish(other, self.STAMPS[1])
+                response, first = self.finish(created, self.STAMPS[0])
+                archives = (first, self.project.archive(self.STAMPS[2]))
+                candidate = self.project.relocated(foreign, *archives, response=str(response))
+                self.assert_proven(candidate, created, *archives)
+
+    def test_unusable_archive_proves_nothing_and_hides_no_intact_one(self) -> None:
+        """The unusable archive holds the right journal, so a verifier that is less strict would accept it."""
+        name = self.project.journal.relative_to(self.project.root)
+
+        def change(archive: Path, row: Json | None = None, **changes: Any) -> None:
+            document = json.loads((archive / MANIFEST).read_bytes())
+            document["files"][0].update(row or {})
+            self.project.write(archive / MANIFEST, as_bytes({**document, **changes}))
+
+        def link(path: Path) -> None:
+            path.symlink_to(path.rename(path.with_name("moved")))
+
+        damages: dict[str, Callable[[Path], object]] = {
+            "missing manifest": lambda archive: (archive / MANIFEST).unlink(),
+            "damaged manifest": lambda archive: (archive / MANIFEST).write_bytes(b"{"),
+            "large manifest": lambda archive: (archive / MANIFEST).write_bytes(b" " * (READ_LIMIT + 1)),
+            "linked manifest": lambda archive: link(archive / MANIFEST),
+            "unknown version": lambda archive: change(archive, schema_version=2),
+            "other worktree": lambda archive: change(archive, worktree=str(self.project.second)),
+            "journal of another task": lambda archive: change(archive, {"path": f"{name.parent}-other/{name.name}"}),
+            "other listed digest": lambda archive: change(archive, {"sha256": "8" * 64}),
+            "other listed size": lambda archive: change(archive, {"size": 1}),
+            "missing journal": lambda archive: (archive / name).unlink(),
+            "changed journal": lambda archive: (archive / name).write_bytes(b"{}"),
+            "linked journal": lambda archive: link(archive / name)}
+        for label, damage in damages.items():
+            for unusable, intact in (self.STAMPS[:2], self.STAMPS[1::-1]):
+                with self.subTest(label, first_archive=min(unusable, intact), unusable=unusable):
+                    self.project.restore()
+                    _, other = self.finish(self.TIMES[1], self.STAMPS[2])
+                    response, damaged = self.finish(self.TIMES[0], unusable)
+                    right = self.project.archive(intact)
+                    damage(damaged)
+                    candidate = self.project.relocated(other, damaged, response=str(response))
+                    refused = self.verify(candidate)
+                    self.assertEqual((refused["status"], refused["proof"]), ("unresolved", None))
+                    self.assertEqual(refused, self.verify({**candidate, "archives": candidate["archives"][::-1]}))
+                    self.assert_proven({**candidate, "archives": [str(other), str(damaged), str(right)]},
+                                       self.TIMES[0], right)
+
+
 class ManagedDeliveryTests(ClosureCase):
     def delivery(self, record: Path, **changes: Any) -> str:
         """Return the delivery status and check that only an open or ended delivery has a reason."""
