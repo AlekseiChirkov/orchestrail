@@ -497,6 +497,18 @@ class SimulationTests(PlanningCase):
                 self.assertEqual(self.counts(self.simulate(table, frozen, h=known(h))),
                                  [successes])
 
+    def test_lower_rank_is_exact_at_its_steps(self) -> None:
+        table = ordinary(*[(10, 10 + number % 3) for number in range(8)])
+        size = make_size("8", 8)
+        for draws in (39, 40, 41, 80, 81):
+            with self.subTest(draws):
+                frozen = make_statistics(size, draws=draws, simulations=12)
+                expected = slow_successes(table, frozen, size, Fraction(3), Fraction(3, 2))[0]
+                result = self.simulate(table, frozen, h=known("1.5"))
+
+                self.assertTrue(0 < expected < 12, expected)
+                self.assertEqual(self.counts(result), [expected])
+
     def test_effect_must_lie_above_the_threshold(self) -> None:
         for effect in ("1", "0.5", "0"):
             with self.subTest(effect), self.without_draws():
@@ -585,6 +597,13 @@ class SimulationTests(PlanningCase):
                 self.assertEqual(self.counts(result), [3, None])
                 self.assertEqual([size["size_id"] for size in result["archive"]["sizes"]], ["2"])
                 self.assertEqual(result["gate"], passed())
+
+    def test_costly_size_keeps_its_reason_beside_a_fault(self) -> None:
+        frozen = make_statistics(make_size("2", 2), make_size("4", 4, "99"))
+        result = self.simulate(ordinary((1, 1)), frozen)
+
+        self.assertEqual([row["successes"]["reason"] for row in result["sizes"]],
+                         ["negative_synthetic_cost", "budget_exceeded"])
 
     def test_no_affordable_size_gives_no_simulation(self) -> None:
         with self.without_draws():
@@ -923,6 +942,41 @@ class SelectionTests(PlanningCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 self.select(frozen, value)
 
+    def test_flag_in_place_of_an_index_is_refused_under_the_right_digest(self) -> None:
+        frozen = make_statistics(make_size("2", 2))
+        record = simulated_record(frozen, 9)
+        nested_draws = record["archive"]["sizes"][0]["nested"]
+        nested_draws[0] = [[bool(index) for index in nested_draws[0][0]]]
+
+        with self.assertRaises(ValueError):
+            self.select(frozen, record)
+
+    def test_costly_size_cannot_be_left_out(self) -> None:
+        frozen = make_statistics(make_size("2", 2), make_size("4", 4, "99"))
+        record = self.simulate(ordinary(), frozen)
+
+        with self.assertRaises(ValueError):
+            self.select(frozen, {**record, "sizes": record["sizes"][:1]})
+
+    def test_size_without_a_simulation_is_not_selected_with_a_higher_budget(self) -> None:
+        frozen = make_statistics(make_size("2", 2, "1"), make_size("4", 4, "5"))
+        record = self.simulate(ordinary(), frozen, budget="1")
+        result = self.select(frozen, record, budget="10")
+
+        self.assertEqual(record["gate"], passed())
+        self.assertEqual([row["reasons"] for row in result["sizes"]],
+                         [["power_below_target"], ["budget_exceeded"]])
+        self.assertIs(result["exploratory"], True)
+
+    def test_sizes_need_equal_strata_and_an_ascii_name(self) -> None:
+        for name, sizes in {
+                "strata of a costly size": (
+                    make_size("2", 2), make_size("4", {"c1": 2, "c2": 2}, "99")),
+                "costly size with a name that no draw can have": (
+                    make_size("2", 2), make_size("\u00e9", 4, "99"))}.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.simulate(ordinary(), make_statistics(*sizes))
+
     def test_sizes_must_ascend_and_have_one_name(self) -> None:
         for name, sizes in {
                 "descending": (make_size("4", 4), make_size("2", 2)),
@@ -981,6 +1035,13 @@ class ThresholdTests(PlanningCase):
                 self.assertEqual(result["gate"], failed("threshold_missing"))
                 self.assertEqual((result["h"], result["net"]), (h, net))
 
+    def test_unknown_savings_prevent_a_pass_beside_a_known_lower_bound(self) -> None:
+        result = self.threshold(savings=absent("gone"))
+
+        self.assertEqual(result["gate"], failed("threshold_missing"))
+        self.assertEqual((result["h"], result["net"], result["break_even_volume"]),
+                         (known("1.5"), known("5"), absent("gone")))
+
     def test_first_unknown_value_gives_the_reason(self) -> None:
         result = self.threshold(noise=absent("a"), investment=absent("b"), forecast=absent("c"),
                                 lower=absent("d"), savings=absent("e"))
@@ -1001,6 +1062,9 @@ class ThresholdTests(PlanningCase):
                 if volume > 1:
                     self.assertGreaterEqual(Fraction(15, volume - 1), Fraction(savings))
                 self.assertEqual(result["gate"], failed("threshold_missing"))
+
+    def test_savings_below_one_have_a_break_even_volume(self) -> None:
+        self.assertEqual(self.threshold(savings=known("0.5"))["break_even_volume"], known(31))
 
     def test_break_even_volume_needs_positive_savings(self) -> None:
         for savings, expected in ((known("0"), absent("savings_not_positive")),
@@ -1422,6 +1486,15 @@ class PrecisionTests(PlanningCase):
             with self.subTest(margin):
                 self.assertEqual(self.reasons(observations, make_safeguard(
                     margin=margin, claim="comparative")), reasons)
+
+    def test_negative_compared_limit_has_a_negative_label(self) -> None:
+        row = self.precision(harms(0, 30) + harms(30, 30, "A"),
+                             make_safeguard(claim="comparative"))["safeguards"][0]
+        upper, lower = (slow_limits(events, 30, Fraction(1, 40))[side]
+                        for events, side in ((0, 1), (30, 0)))
+
+        self.assertEqual(Fraction(row["limit"]["value"]), upper - lower)
+        self.assertEqual(row["limit_percent"], known("-76.86"))
 
     def test_limit_equal_to_the_margin_is_within_it(self) -> None:
         def half(margin: str) -> Json:
