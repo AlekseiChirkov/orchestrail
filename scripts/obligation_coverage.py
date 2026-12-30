@@ -1,4 +1,4 @@
-"""Map every expected obligation of one task to one live source, role and phase.
+"""Map every expected obligation of one task and check its reading receipts before an action.
 
 The transform is pure. It opens no file and uses no clock or network: the caller
 supplies the record, a reader for the live sources and a condition evaluator. A
@@ -20,6 +20,7 @@ Json = dict[str, Any]
 Key = tuple[str, str, str]
 Evaluator = Callable[[str, Mapping[str, str]], bool | None]
 Resolver = Callable[[Json, Json], tuple[Json, str | None]]
+Deliveries = dict[str, Json | None]
 
 SCHEMA_VERSION = 1
 PHASES = ("research", "specification", "planning", "tests", "implementation", "review",
@@ -32,26 +33,37 @@ LOAD_PREFIX = "load:"
 _PATH = re.compile(r"(?:root|work|task):(?P<relative>[^\x00-\x1f\x7f]+)")
 _HEADING = re.compile(r"#{1,6} [^\x00-\x1f\x7f]+")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-_TIME = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?Z")
+_TIME = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?Z")
+_AMOUNT = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 _CONDITION_RESULTS = {True: "true", False: "false", None: "unknown"}
 _SECTION_REASONS = {"found": None, "missing": "source_missing", "repeated": "source_repeated",
                     "unavailable": "source_unavailable"}
+_CHANGED_SOURCE = "source_changed"
+_CONFLICTING_TRANSFER = "transfer_conflict"
+# The worst state of its sections decides an item, the best receipt decides a section.
+_WORST_FIRST = ("conflicting", "missing", "stale", "current")
+_BEST_FIRST = ("current", "conflicting", "stale", "missing")
 
 # Only the presence of these fields and the outer shape of these lists are checked here.
-_LATER_LISTS = {"interfaces", "changes", "receipts", "transfers", "evidence"}
+_LATER_LISTS = {"interfaces", "changes", "evidence"}
 _RECORD_FIELDS = {"schema_version", "kind", "project_id", "task_id", "record_id", "revision",
                   "cutoff", "delivered_revision", "action", "scopes", "features", "author",
-                  "review", "transfer_observation", "waivers", "measurements", *_LATER_LISTS}
+                  "review", "receipts", "transfer_observation", "transfers", "waivers",
+                  "measurements", *_LATER_LISTS}
 _ACTION_FIELDS = {"action_id", "boundary", "role", "phase", "purpose", "authority",
                   "remaining_reservation"}
 _SCOPE_FIELDS = {"role", "phase", "attempt_id", "epoch", "actor", "workflow", "harness",
                  "authorized_paths", "pin", "effective"}
-_RELEASE_FIELDS = {"policy", "release", "model"}
+_RELEASE_FIELDS = ("policy", "release", "model")
 _AUTHOR_FIELDS = {"actor", "shared_at", "obligations"}
 _REVIEW_FIELDS = {"actor", "sealed_at", "work_started_at", "assignment_id", "revisions",
                   "digest", "obligations"}
 _OBLIGATION_FIELDS = {"obligation_id", "role", "phase", "source", "condition", "proof",
                       "interfaces", "depends_on", "surfaces"}
+_RECEIPT_FIELDS = {"receipt_id", "role", "phase", "attempt_id", "epoch", "source", "transfer_id",
+                   "observed_at"}
+_TRANSFER_FIELDS = {"transfer_id", "role", "attempt_id", "epoch", "path", "start", "end", "digest",
+                    "observed_at"}
 _WAIVER_FIELDS = {"waiver_id", "role", "phase", "obligation_id", "nonapplicability", "authority"}
 
 
@@ -71,7 +83,12 @@ class SourceReader(Protocol):
         """Return the SHA-256 of a byte range, or null when it cannot be read."""
 
     def loads(self, workflow: str, harness: str, features: Mapping[str, str]) -> list[Json]:
-        """Return `path`, `condition` and the result true, false or null of every load."""
+        """Return one row for each load path that a workflow declares.
+
+        A row has `path`, `condition` and `result`. When the workflow declares a path more
+        than once, the reader merges its conditions into one expression and gives the one
+        result true, false or null of that expression.
+        """
 
 
 class _Claim(NamedTuple):
@@ -84,6 +101,17 @@ class _Claim(NamedTuple):
     proof: str
     origin: str
     links: Json
+
+
+class _Reading(NamedTuple):
+    """The state of one section for one role, with the receipt and reason that decided it."""
+
+    state: str
+    receipt: str | None
+    reason: str | None
+
+
+Read = Callable[[Json, Json], _Reading]
 
 
 # Input validation
@@ -113,11 +141,24 @@ def _digest(value: Any) -> None:
         raise ValueError("expected a lowercase SHA-256 digest")
 
 
-def _time(value: Any) -> None:
+def _time(value: Any) -> tuple[str, str]:
+    """Return a sortable form of a UTC time after checking it."""
     match = _TIME.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         raise ValueError("expected a UTC time such as 2026-01-31T00:00:00Z")
     datetime.fromisoformat(match[1])
+    return match[1], (match[2] or "").rstrip("0")
+
+
+def _condition_answer(value: Any) -> bool | None:
+    if value is not None and type(value) is not bool:
+        raise ValueError("expected the condition result true, false or null")
+    return value
+
+
+def _range(start: Any, end: Any) -> None:
+    if type(start) is not int or type(end) is not int or not 0 <= start <= end:
+        raise ValueError("expected a zero-based half-open byte range")
 
 
 def _list(value: Any, validate: Callable[[Any], None]) -> list[Any]:
@@ -185,6 +226,10 @@ def _validate_action(action: Any) -> None:
     _choice(action["purpose"], PURPOSES)
     if action["authority"] is not None:
         _pinned_reference(action["authority"])
+    remaining = action["remaining_reservation"]
+    if remaining is not None and (not isinstance(remaining, str)
+                                  or not _AMOUNT.fullmatch(remaining)):
+        raise ValueError("expected a decimal text or null as the remaining reservation")
 
 
 def _validate_scope(scope: Any) -> None:
@@ -194,12 +239,12 @@ def _validate_scope(scope: Any) -> None:
         _text(scope[field])
     _positive(scope["epoch"])
     _unique(_list(scope["authorized_paths"], _path))
-    _fields(scope["pin"], _RELEASE_FIELDS | {"sources"})
-    _fields(scope["effective"], _RELEASE_FIELDS | {"revoked"})
+    _fields(scope["pin"], {*_RELEASE_FIELDS, "sources"})
+    _fields(scope["effective"], {*_RELEASE_FIELDS, "revoked"})
     for release in (scope["pin"], scope["effective"]):
         for field in _RELEASE_FIELDS:
             _text(release[field])
-    _list(scope["pin"]["sources"], _pinned_reference)
+    _unique(map(_place, _list(scope["pin"]["sources"], _pinned_reference)))
     _list(scope["effective"]["revoked"], _reference)
 
 
@@ -230,6 +275,41 @@ def _validate_waiver(waiver: Any) -> None:
     _pinned_reference(waiver["authority"])
 
 
+def _validate_receipt(receipt: Any) -> None:
+    _fields(receipt, _RECEIPT_FIELDS)
+    _text(receipt["receipt_id"])
+    _role_and_phase(receipt)
+    _text(receipt["attempt_id"])
+    _positive(receipt["epoch"])
+    _pinned_reference(receipt["source"])
+    if receipt["transfer_id"] is not None:
+        _text(receipt["transfer_id"])
+
+
+def _validate_transfer(transfer: Any) -> None:
+    _fields(transfer, _TRANSFER_FIELDS)
+    for field in ("transfer_id", "role", "attempt_id"):
+        _text(transfer[field])
+    _positive(transfer["epoch"])
+    _path(transfer["path"])
+    _range(transfer["start"], transfer["end"])
+    _digest(transfer["digest"])
+
+
+def _validate_deliveries(record: Json) -> None:
+    """Check receipts and transfers. One transfer may be recorded more than once."""
+    _observation(record["transfer_observation"])
+    observed = record["transfer_observation"]["value"]
+    if observed is not None and observed is not True:
+        raise ValueError("expected true or null as the transfer observation")
+    receipts = _list(record["receipts"], _validate_receipt)
+    _unique(receipt["receipt_id"] for receipt in receipts)
+    cutoff = _time(record["cutoff"])
+    for item in receipts + _list(record["transfers"], _validate_transfer):
+        if _time(item["observed_at"]) > cutoff:
+            raise ValueError("observed after the cutoff")
+
+
 def validate_input(record: Any) -> None:
     """Raise ValueError unless the record is a supported coverage input."""
     _fields(record, _RECORD_FIELDS)
@@ -241,7 +321,7 @@ def validate_input(record: Any) -> None:
     _positive(record["revision"])
     _time(record["cutoff"])
     _observation(record["delivered_revision"])
-    _observation(record["transfer_observation"])
+    _validate_deliveries(record)
     for field in _LATER_LISTS:
         _list(record[field], _object)
 
@@ -292,13 +372,19 @@ def _key(item: Json) -> Key:
     return item["role"], item["phase"], item["obligation_id"]
 
 
+def _place(source: Json) -> tuple[str, bool, str]:
+    """Return a sortable identity of a reference, with the whole file first."""
+    return source["path"], source["heading"] is not None, source["heading"] or ""
+
+
 def _identity(key: Key) -> Json:
     return dict(zip(("role", "phase", "obligation_id"), key))
 
 
 def _listed_claims(record: Json, features: Mapping[str, str], evaluate: Evaluator) -> list[_Claim]:
     return [_Claim(_key(item), item["source"], item["condition"],
-                   True if item["condition"] is None else evaluate(item["condition"], features),
+                   True if item["condition"] is None
+                   else _condition_answer(evaluate(item["condition"], features)),
                    item["proof"], origin,
                    {name: item[name] for name in ("interfaces", "depends_on", "surfaces")})
             for origin in ("author", "review") if record[origin] is not None
@@ -312,6 +398,7 @@ def _derived_claims(scopes: list[Json], features: Mapping[str, str],
         for load in reader.loads(scope["workflow"], scope["harness"], features):
             _fields(load, {"path", "condition", "result"})
             _path(load["path"])
+            _condition_answer(load["result"])
             if load["condition"] is None and load["result"] is not True:
                 raise ValueError("a load without a condition always applies")
             claims.append(_Claim((*_scope_key(scope), LOAD_PREFIX + load["path"]),
@@ -380,10 +467,14 @@ def _resolver(scopes: list[Json], reader: SourceReader) -> Resolver:
         answer = read(source["path"], source["heading"])
         _fields(answer, {"status", *unread})
         _choice(answer["status"], _SECTION_REASONS)
+        section = {name: answer[name] for name in unread}
         if answer["status"] != "found":
+            if section != unread:
+                raise ValueError("a section that was not found has no digest and range")
             return unread, _SECTION_REASONS[answer["status"]]
-        _digest(answer["digest"])
-        return {name: answer[name] for name in unread}, None
+        _digest(section["digest"])
+        _range(section["start"], section["end"])
+        return section, None
 
     return resolve
 
@@ -401,12 +492,16 @@ def build_map(record: Json, reader: SourceReader, evaluate: Evaluator) -> Json:
     """
     validate_input(record)
     record = copy.deepcopy(record)
+    return _obligation_map(record, reader, evaluate, _resolver(record["scopes"], reader))
+
+
+def _obligation_map(record: Json, reader: SourceReader, evaluate: Evaluator,
+                    resolve: Resolver) -> Json:
     features = {name: observation["value"] for name, observation in record["features"].items()
                 if observation["value"] is not None}
     claims = _listed_claims(record, features, evaluate)
     claims += _derived_claims(record["scopes"], features, reader)
     conflicts = _conflicts(claims)
-    resolve = _resolver(record["scopes"], reader)
 
     items: dict[Key, list[_Claim]] = defaultdict(list)
     disputed: dict[tuple[Any, ...], list[_Claim]] = defaultdict(list)
@@ -444,3 +539,305 @@ def build_map(record: Json, reader: SourceReader, evaluate: Evaluator) -> Json:
         result["excluded"].append({**row, "waiver": waiver,
                                    "reason": "waived" if waiver else "condition_false"})
     return {name: sorted(rows, key=_order) for name, rows in result.items()}
+
+
+# Reading receipts
+
+def _deliveries(transfers: list[Json]) -> Deliveries:
+    """Return each transfer once, or null for an ID that names different deliveries."""
+    found: Deliveries = {}
+    for transfer in transfers:
+        delivery = {name: value for name, value in transfer.items() if name != "observed_at"}
+        if found.setdefault(transfer["transfer_id"], delivery) != delivery:
+            found[transfer["transfer_id"]] = None
+    return found
+
+
+def _covers(delivery: Json, receipt: Json, section: Json) -> bool:
+    return (all(delivery[name] == receipt[name] for name in ("role", "attempt_id", "epoch"))
+            and delivery["path"] == receipt["source"]["path"]
+            and delivery["start"] <= section["start"] and section["end"] <= delivery["end"])
+
+
+def _live_digest(reader: SourceReader, delivery: Json) -> str | None:
+    digest = reader.range_digest(delivery["path"], delivery["start"], delivery["end"])
+    if digest is not None:
+        _digest(digest)
+    return digest
+
+
+def _judge(receipt: Json, epoch: int, section: Json, deliveries: Deliveries,
+           reader: SourceReader) -> tuple[str, str | None]:
+    """Return the state that one receipt gives to a live section, and the reason."""
+    if receipt["epoch"] < epoch:
+        return "stale", "epoch_old"
+    if receipt["source"]["digest"] != section["digest"]:
+        return "stale", _CHANGED_SOURCE
+    if receipt["transfer_id"] is None:
+        return "current", None
+    if receipt["transfer_id"] not in deliveries:
+        return "missing", "transfer_missing"
+    delivery = deliveries[receipt["transfer_id"]]
+    if delivery is None:
+        return "conflicting", _CONFLICTING_TRANSFER
+    if not _covers(delivery, receipt, section):
+        return "missing", "transfer_mismatch"
+    if _live_digest(reader, delivery) != delivery["digest"]:
+        return "stale", "transfer_changed"
+    return "current", None
+
+
+def _receipt_lookup(record: Json, reader: SourceReader, resolve: Resolver,
+                    deliveries: Deliveries) -> Read:
+    """Return a lookup that gives the reading of one section for an item's role and phase."""
+    scopes = {_scope_key(scope): scope for scope in record["scopes"]}
+    receipts: dict[tuple[Any, ...], list[Json]] = defaultdict(list)
+    for receipt in sorted(record["receipts"], key=lambda item: item["receipt_id"]):
+        receipts[*_scope_key(receipt), receipt["attempt_id"],
+                 _place(receipt["source"])].append(receipt)
+
+    def read(item: Json, source: Json) -> _Reading:
+        section, reason = resolve(item, source)
+        if reason is not None:
+            return _Reading("missing", None, reason)
+        scope = scopes[_scope_key(item)]
+        readings = []
+        for receipt in receipts[*_scope_key(item), scope["attempt_id"], _place(source)]:
+            if receipt["epoch"] <= scope["epoch"]:
+                state, reason = _judge(receipt, scope["epoch"], section, deliveries, reader)
+                readings.append(_Reading(state, receipt["receipt_id"], reason))
+        return min(readings, key=lambda reading: _BEST_FIRST.index(reading.state),
+                   default=_Reading("missing", None, "receipt_missing"))
+
+    return read
+
+
+def _postponement(item: Json, action: Json) -> str | None:
+    """Return why an action does not require an item, or null when it does."""
+    distance = PHASES.index(item["phase"]) - PHASES.index(action["phase"])
+    if distance > 0:
+        return "phase_later"
+    return "other_role" if distance == 0 and item["role"] != action["role"] else None
+
+
+def _reading_columns(reading: _Reading) -> Json:
+    """Return the reading view of a section. A disputed receipt proves no reading."""
+    state = "missing" if reading.state == "conflicting" else reading.state
+    return {"reading": state, "receipt": reading.receipt, "reason": reading.reason}
+
+
+def _item_reading(item: Json, action: Json, read: Read) -> tuple[_Reading, list[Json]]:
+    """Return the reading of an item and of each section that it depends on."""
+    owner = read(item, item["source"])
+    others = [(source, read(item, source)) for source in item["depends_on"]]
+    worst = min([owner, *(reading for _, reading in others)],
+                key=lambda reading: _WORST_FIRST.index(reading.state))
+    if worst is not owner:
+        worst = _Reading(worst.state, owner.receipt, f"dependency_{worst.state}")
+    postponed = _postponement(item, action)
+    if postponed == "phase_later" or (postponed and worst.state in ("missing", "stale")):
+        worst = _Reading("pending", None, postponed)
+    return worst, [{"source": source, **_reading_columns(reading)} for source, reading in others]
+
+
+def _sections(item: Json) -> list[Json]:
+    return [item["source"], *item["depends_on"]]
+
+
+def _reading_sets(built: Json, action: Json, read: Read,
+                  resolve: Resolver) -> dict[str, list[Json]]:
+    """Return the reading view and put each expected item into exactly one set."""
+    sets: dict[str, list[Json]] = {"expected": [], "current": [], "missing": [], "stale": [],
+                                   "conflicting": list(built["conflicting"]), "pending": []}
+    for item in built["expected"]:
+        reading, dependencies = _item_reading(item, action, read)
+        sets["expected"].append({**item, **_reading_columns(reading),
+                                 "dependencies": dependencies})
+        reasons = [] if reading.reason is None else [reading.reason]
+        if reading.state == "pending":
+            reasons += sorted({reason for source in _sections(item)
+                               if (reason := resolve(item, source)[1]) is not None})
+        sets[reading.state].append({**_identity(_key(item)), "source": item["source"],
+                                    "reasons": reasons})
+    sets["conflicting"].sort(key=_order)
+    sets["covered"] = sets.pop("current")
+    return sets
+
+
+# Task pin
+
+def _difference(reason: str, source: Json | None, pinned: str | None,
+                effective: str | None) -> Json:
+    return {"reason": reason, "source": source, "pinned": pinned, "effective": effective}
+
+
+def _revoked_paths(scope: Json) -> set[str]:
+    """Return the paths of the revoked references. Any part of a file revokes all of it."""
+    return {source["path"] for source in scope["effective"]["revoked"]}
+
+
+def _used_paths(scope: Json, built: Json) -> set[str]:
+    """Return every path that the pin, the items or the waivers of a scope rely on."""
+    sources = list(scope["pin"]["sources"])
+    for item in built["expected"]:
+        if _scope_key(item) == _scope_key(scope):
+            sources += _sections(item)
+    sources += [item["waiver"]["authority"] for item in built["excluded"]
+                if item["waiver"] is not None and _scope_key(item) == _scope_key(scope)]
+    return {source["path"] for source in sources}
+
+
+def _compare_sources(scope: Json, resolve: Resolver) -> tuple[list[Json], list[Json]]:
+    """Return the differences of the pinned sources and those that stay eligible."""
+    differences, eligible = [], []
+    for pinned in sorted(scope["pin"]["sources"], key=_place):
+        section, reason = resolve(scope, pinned)
+        if reason is None and section["digest"] != pinned["digest"]:
+            reason = _CHANGED_SOURCE
+        if reason is not None:
+            differences.append(_difference(
+                reason, {"path": pinned["path"], "heading": pinned["heading"]},
+                pinned["digest"], section["digest"]))
+        elif pinned["path"] not in _revoked_paths(scope):
+            eligible.append(pinned)
+    return differences, eligible
+
+
+def _compare_pin(scope: Json, built: Json, resolve: Resolver) -> Json:
+    """Compare the pin of one scope with what is in effect and live now."""
+    pin, effective = scope["pin"], scope["effective"]
+    differences = [_difference(f"{field}_changed", None, pin[field], effective[field])
+                   for field in _RELEASE_FIELDS if pin[field] != effective[field]]
+    used = _used_paths(scope, built)
+    revoked = {_place(source): source for source in effective["revoked"]
+               if source["path"] in used}
+    differences += [_difference("source_revoked", revoked[place], None, None)
+                    for place in sorted(revoked)]
+    changed, eligible = _compare_sources(scope, resolve)
+    differences += changed
+    places = set(map(_place, pin["sources"]))
+    differences += [_difference("load_unpinned", item["source"], None, item["digest"])
+                    for item in built["expected"]
+                    if _scope_key(item) == _scope_key(scope) and "derived" in item["origins"]
+                    and _place(item["source"]) not in places]
+    return {**{name: scope[name] for name in ("role", "phase", "attempt_id", "epoch")},
+            "pin_state": "changed" if differences else "unchanged", "differences": differences,
+            "eligible_sources": eligible}
+
+
+# Transfers
+
+def _transfer_summary(record: Json, items: list[Json], resolve: Resolver,
+                      deliveries: Deliveries) -> Json:
+    """Return counts and sent bytes of the deliveries, and the size of the needed sections."""
+    reason = record["transfer_observation"]["reason"]
+    if reason is None and None in deliveries.values():
+        reason = _CONFLICTING_TRANSFER
+    known = [delivery for delivery in deliveries.values() if delivery is not None]
+    distinct = {tuple(delivery[name] for name in (
+        "role", "attempt_id", "epoch", "path", "start", "end", "digest")) for delivery in known}
+    values = {"deliveries": len(known), "repeats": len(known) - len(distinct),
+              "transmitted_bytes": sum(item["end"] - item["start"] for item in known)}
+    return {**{name: {"value": value if reason is None else None, "reason": reason}
+               for name, value in values.items()},
+            "static_bytes": _static_size(items, resolve)}
+
+
+def _static_size(items: list[Json], resolve: Resolver) -> Json:
+    """Return the size of all distinct sections that the items need, as an observation."""
+    ranges = set()
+    for item in items:
+        for source in _sections(item):
+            section, reason = resolve(item, source)
+            if reason is not None:
+                return {"value": None, "reason": "source_unresolved"}
+            ranges.add((source["path"], section["start"], section["end"]))
+    return {"value": sum(end - start for _, start, end in ranges), "reason": None}
+
+
+# Decision before an action
+
+def _gap(reason: str, role: str | None = None, phase: str | None = None,
+         subject: str | None = None) -> Json:
+    return {"reason": reason, "role": role, "phase": phase, "subject": subject}
+
+
+def _map_gaps(built: Json, action: Json) -> list[Json]:
+    """Return a gap for an acting role without obligations and for skipped tests."""
+    gaps = []
+    own = _scope_key(action)
+    if not any(_scope_key(item) == own
+               for name in ("expected", "excluded", "conflicting") for item in built[name]):
+        gaps.append(_gap("obligations_missing", *own))
+    implements = action["phase"] == "implementation" or (
+        PHASES.index(action["phase"]) > PHASES.index("implementation")
+        and any(item["phase"] == "implementation" for item in built["expected"]))
+    if implements and not any(item["phase"] == "tests"
+                              for name in ("expected", "excluded") for item in built[name]):
+        gaps.append(_gap("phase_missing", phase="tests"))
+    return gaps
+
+
+def _authority_reason(action: Json, scope: Json, resolve: Resolver) -> str | None:
+    """Return why the action has no current authority document, or null when it has one."""
+    authority = action["authority"]
+    if authority is None:
+        return "authority_missing"
+    if authority["path"] in _revoked_paths(scope):
+        return "authority_revoked"
+    section, reason = resolve(action, authority)
+    if reason is None and section["digest"] != authority["digest"]:
+        return "authority_changed"
+    return reason
+
+
+def _reservation_reason(remaining: str | None) -> str | None:
+    if remaining is None:
+        return "reservation_unknown"
+    return None if remaining.strip("0.") else "reservation_exhausted"
+
+
+def _purpose_reasons(action: Json, scope: Json, resolve: Resolver) -> list[str]:
+    """Return what a research or protective action lacks in addition to its receipts."""
+    if action["purpose"] == "ordinary":
+        return []
+    reasons = [_authority_reason(action, scope, resolve)]
+    if action["purpose"] == "research":
+        reasons.append(_reservation_reason(action["remaining_reservation"]))
+    return [reason for reason in reasons if reason is not None]
+
+
+def check_before(record: Json, reader: SourceReader, evaluate: Evaluator) -> Json:
+    """Decide whether every obligation that an action requires has a current receipt.
+
+    An action requires the items of its own role and phase and of every role in earlier
+    phases. The decision is complete only when none of them is missing, stale or
+    conflicting and no gap remains. A protective action may be allowed by its own
+    authority while the decision still reports the gaps.
+    """
+    validate_input(record)
+    record = copy.deepcopy(record)
+    action = record["action"]
+    resolve = _resolver(record["scopes"], reader)
+    built = _obligation_map(record, reader, evaluate, resolve)
+    deliveries = _deliveries(record["transfers"])
+    read = _receipt_lookup(record, reader, resolve, deliveries)
+    sets = _reading_sets(built, action, read, resolve)
+    scopes = [_compare_pin(scope, built, resolve)
+              for scope in sorted(record["scopes"], key=_scope_key)]
+    acting = next(scope for scope in record["scopes"] if _scope_key(scope) == _scope_key(action))
+    lacking = _purpose_reasons(action, acting, resolve)
+
+    gaps = _map_gaps(built, action)
+    gaps += [_gap("pin_changed", *_scope_key(scope)) for scope in scopes if scope["differences"]]
+    gaps += [_gap(_CONFLICTING_TRANSFER, subject=transfer_id)
+             for transfer_id in sorted(deliveries) if deliveries[transfer_id] is None]
+    gaps += [_gap(reason, *_scope_key(action)) for reason in lacking]
+    blocked = gaps or sets["missing"] or sets["stale"] or sets["conflicting"]
+    return {
+        **{name: record[name] for name in ("schema_version", "project_id", "task_id", "record_id",
+                                           "revision", "cutoff", "delivered_revision", "action")},
+        "kind": "coverage", "check": "before", "decision": "gaps" if blocked else "complete",
+        **sets, "excluded": built["excluded"], "gaps": gaps, "scopes": scopes,
+        "transfers": _transfer_summary(record, built["expected"], resolve, deliveries),
+        "protective_action_allowed": action["purpose"] == "protective" and not lacking}

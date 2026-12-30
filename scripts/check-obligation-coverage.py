@@ -933,6 +933,19 @@ class ReceiptTests(ReadingCase):
         self.assertEqual(self.row(result)["dependencies"][0]["reason"], "source_unauthorized")
         self.assertNotIn(OUTSIDE, {path for path, _ in reader.section_calls})
 
+    def test_every_one_of_several_dependencies_is_required(self) -> None:
+        first, second = reference(STYLE, "## Names"), reference(TESTING, "## Limits")
+        item = obligation(depends_on=[first, second])
+        read = obligation("keep-names", path=STYLE, heading="## Names")
+
+        result = self.before(reading_input(*map(receipt, (PLANNED, TESTED, item, read)),
+                                           obligations=(PLANNED, TESTED, item)))
+
+        self.assertEqual(self.view(result)[::2], ("missing", "dependency_missing"))
+        self.assertEqual([(row["source"], row["reading"])
+                          for row in self.row(result)["dependencies"]],
+                         [(second, "missing"), (first, "current")])
+
 
 class ReceiptTransferTests(ReadingCase):
     def delivered(self, *transfers: Json, reader: MemoryReader | None = None,
@@ -1003,8 +1016,10 @@ class ReceiptTransferTests(ReadingCase):
                          (known(1), known(0)))
 
     def test_different_bytes_under_one_transfer_id_are_a_conflict(self) -> None:
+        same = {name: transfer()[name] for name in ("start", "end", "digest")}
         changes = {"digest": {"digest": "0" * 64}, "range": {"end": live(TESTING)["end"]},
-                   "path": {"path": STYLE}, "role": {"role": "tester"}, "epoch": {"epoch": 2}}
+                   "path": {"path": STYLE, **same}, "role": {"role": "tester"},
+                   "epoch": {"epoch": 2}}
         for name, change in changes.items():
             with self.subTest(name):
                 result = self.delivered(transfer(), transfer(**change))
@@ -1017,6 +1032,33 @@ class ReceiptTransferTests(ReadingCase):
                 self.assertEqual(result["decision"], "gaps")
                 for count in ("deliveries", "repeats", "transmitted_bytes"):
                     self.assertEqual(result["transfers"][count], unknown("transfer_conflict"))
+
+    def test_stale_receipt_is_named_before_one_without_its_transfer(self) -> None:
+        old = receipt(IMPLEMENTED, receipt_id="receipt-z",
+                      source={**IMPLEMENTED["source"], "digest": "0" * 64})
+
+        result = self.before(reading_input(
+            receipt(PLANNED), receipt(TESTED), old,
+            receipt(IMPLEMENTED, receipt_id="receipt-a", transfer_id="transfer-9")))
+
+        self.assertEqual(self.view(result), ("stale", "receipt-z", "source_changed"))
+
+    def test_malformed_range_digest_is_rejected(self) -> None:
+        for answer in ("abc", "", 0, False, b"0" * 64):
+            with self.subTest(repr(answer)):
+                reader = MemoryReader(READING_FILES)
+
+                with (mock.patch.object(reader, "range_digest", return_value=answer),
+                      self.assertRaises(ValueError)):
+                    self.delivered(transfer(), reader=reader)
+
+    def test_unreadable_range_is_stale(self) -> None:
+        reader = MemoryReader(READING_FILES)
+
+        with mock.patch.object(reader, "range_digest", return_value=None):
+            result = self.delivered(transfer(), reader=reader)
+
+        self.assertEqual(self.view(result)[::2], ("stale", "transfer_changed"))
 
 
 class TransferCountTests(ReadingCase):
@@ -1051,8 +1093,9 @@ class TransferCountTests(ReadingCase):
         self.assertEqual((result["deliveries"], result["repeats"]), (known(2), known(1)))
 
     def test_deliveries_repeat_only_within_one_role_attempt_epoch_and_range(self) -> None:
+        same = {name: transfer()[name] for name in ("start", "end", "digest")}
         cases = {"role": {"role": "tester"}, "attempt": {"attempt_id": "attempt-2"},
-                 "epoch": {"epoch": 2}, "path": {"path": STYLE},
+                 "epoch": {"epoch": 2}, "path": {"path": STYLE, **same},
                  "range": {"end": live(TESTING)["end"]}, "digest": {"digest": "0" * 64}}
         for name, changes in cases.items():
             with self.subTest(name):
@@ -1198,6 +1241,17 @@ class PhaseTests(ReadingCase):
                 self.assertEqual([row["reasons"] for row in result["conflicting"]], reasons)
                 self.assertEqual(result["pending"], [])
 
+    def test_disputed_transfer_of_a_later_item_is_a_gap_while_the_item_is_pending(self) -> None:
+        sent = transfer(role="reviewer", attempt_id="reviewer-review-1")
+
+        result = self.before(reading_input(
+            *map(receipt, CHAIN), receipt(REVIEWED, transfer_id="transfer-1"),
+            obligations=(*CHAIN, REVIEWED), transfer_observation=known(True),
+            transfers=[sent, {**sent, "digest": "0" * 64}]))
+
+        self.assertEqual(self.only(result, "pending")["reasons"], ["phase_later"])
+        self.assert_only_gap(result, gap("transfer_conflict", subject="transfer-1"))
+
     def test_unresolved_source_of_a_pending_item_stays_visible_and_does_not_block(self) -> None:
         for role, phase, reason in (("writer", "implementation", "other_role"),
                                     ("reviewer", "review", "phase_later")):
@@ -1262,6 +1316,13 @@ class PhaseTests(ReadingCase):
         result = self.before(complete_input(action=acting("reviewer", "review")))
 
         self.assert_only_gap(result, gap("obligations_missing", "reviewer", "review"))
+
+    def test_acting_role_with_only_a_conflicting_obligation_has_no_second_gap(self) -> None:
+        rival = obligation(path=STYLE, heading="## Names")
+
+        result = self.before(complete_input(obligations=(*CHAIN, rival)))
+
+        self.assertEqual((result["decision"], result["gaps"]), ("gaps", []))
 
     def test_conflicting_owners_block_the_action(self) -> None:
         rival = obligation(path=STYLE, heading="## Names")
@@ -1514,6 +1575,19 @@ class BeforeRecordTests(ReadingCase):
         self.assertEqual(json.dumps(first), json.dumps(second))
         self.assertEqual(json.dumps(first), json.dumps(self.before(record)))
 
+    def test_conflicts_of_both_kinds_are_sorted(self) -> None:
+        rivals = [obligation("keep-verdict", heading=heading) for heading in ("## Limits", None)]
+        disputed = [transfer(name, digest=digest) for name in ("transfer-2", "transfer-1")
+                    for digest in ("0" * 64, "1" * 64)]
+
+        result = self.before(reading_input(
+            receipt(PLANNED), receipt(TESTED), receipt(IMPLEMENTED, transfer_id="transfer-1"),
+            obligations=(*CHAIN, *rivals), transfer_observation=known(True), transfers=disputed))
+
+        self.assertEqual(self.ids(result, "conflicting"),
+                         ["keep-evidence", "keep-verdict", "keep-verdict"])
+        self.assertEqual([row["subject"] for row in result["gaps"]], ["transfer-1", "transfer-2"])
+
     def test_check_opens_no_file_and_leaves_its_input_unchanged(self) -> None:
         record = observed(transfer())
         original = copy.deepcopy(record)
@@ -1577,6 +1651,15 @@ class ReadingInputTests(CoverageCase):
         self.assert_rejected({f"{name}/{time}": changed(name, 0, "observed_at", value=time)
                               for name in ("receipts", "transfers")
                               for time in ("2026-01-03T00:00:00.5Z", "2026-01-04T00:00:00Z")})
+
+    def test_observation_at_the_cutoff_is_accepted_in_any_precision(self) -> None:
+        for cutoff, time in (("2026-01-03T00:00:00Z", "2026-01-03T00:00:00.000Z"),
+                             ("2026-01-03T00:00:00.5Z", "2026-01-03T00:00:00.50Z")):
+            with self.subTest(time):
+                record = {**self.record(), "cutoff": cutoff}
+                record["receipts"][0]["observed_at"] = time
+
+                self.assertIn("keep-evidence", self.ids(self.build(record), "expected"))
 
     def test_transfer_observation_other_than_true_is_rejected(self) -> None:
         self.assert_rejected({repr(value): changed("transfer_observation", value=known(value))
