@@ -1,0 +1,905 @@
+"""Show a resumed coordinator what is open, spent and due, without granting anything.
+
+The module is pure. It opens no file and uses no clock: the caller supplies every document.
+An argument that is no JSON data or has another outer form raises ValueError. A supplied
+document that is missing, damaged or unknown becomes a hold and never counts as nothing open.
+
+What the result cannot show, so that the caller has to know it:
+
+- Obligations of an applied operation stay listed, because no record shows that they were met.
+- The checkpoint and repair documents name no project or task, and the delivery names only its
+  specification. Documents of another task are not detected there.
+- A delivery that is passed as missing stops provider work only. If there was one, its refused
+  records and the used repair slots that only it had saved are lost with it.
+- A leaf whose repair documents are left out is noticed only if a checkpoint names the leaf.
+- Without a request the counters, the purpose and the reservation of an operation are unknown.
+  A shown next action may then be one that these facts would stop. It never permits anything.
+- A saved slot count names no leaf. It is compared with the highest count of all leaves, and
+  not at all for a settled operation once any leaf has a later repair episode. A leaf whose
+  status is unusable, disputed or contradictory explains no used slot.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+import hashlib
+import importlib
+import json
+import math
+import re
+from typing import Any
+
+import recovery_decision as decisions
+
+Json = dict[str, Any]
+
+SCHEMA_VERSION = 1
+MAXIMUM_DEPTH = 100
+NOT_SUPPLIED = "not_supplied"
+SOURCES = ("checkpoint", "delivery", "journal", "coverage", "runtime")
+OPTIONAL = ("coverage", "runtime")
+COVERAGE_FAILURES = ("coverage_invalid", "coverage_unavailable")
+COVERAGE_SETS = ("missing", "stale", "conflicting", "pending")
+SLOTS = ("local", "escalated")
+OPEN_STATES = decisions.OPEN_STATES
+CAUTION = ("uncertain", "prepared", "verified-unapplied", "applied")
+STEPS = ("read_back", "check", "work")
+# These actions start nothing, so no hold may hide them.
+HARMLESS = ("read_back", "obtain_read_back_grant", "obtain_submit_grant", "owner_decision",
+            "record_blocker", "restore_runtime")
+SAME_ROLE = {"validator": "reviewer"}
+CHECKPOINT_PHASES = {"test-boundary": "tests", "red": "tests", "pinned": "tests",
+                     "green": "implementation", "review": "review"}
+# The actions that the checkpoint command gives for each state
+CHECKPOINT_ACTIONS = {
+    "receipted": ("none",), "superseded": ("none",), "manual-route": ("none", "manual"),
+    "dispatched": ("await-or-recreate",), "reported": ("compose",), "received": ("commit",),
+    "commit-found": ("record-commit",), "committed": ("manual-then-render", "render-and-apply"),
+    "proposed": ("render-and-apply",), "partially-applied": ("render-and-apply",),
+    "applied-unreceipted": ("receipt",), "invalid": ("stop",), "conflicted": ("stop",),
+    "receipt-contradicted": ("stop",)}
+UNREPORTED_STATES = ("dispatched", "manual-route", "invalid")
+OFFERS = {"classify": SLOTS, "reserve-local": ("local",), "reserve-escalated": ("escalated",)}
+# The actions that the repair ledger gives after each kind of last line
+LEDGER_ACTIONS = {
+    "opened": ("classify", "close"), "classified": ("reserve-local", "reserve-escalated", "close"),
+    "reserved": ("cancel", "stop"),
+    "dispatched": ("outcome", "red-checkpoint", "recheck", "dispatched-pending"),
+    "cancelled": ("reserve-local", "reserve-escalated", "close"),
+    "outcome": ("classify", "reserve-local", "reserve-escalated", "close"),
+    "closed": ("none", "open", "finalize"), "finalized": ("none", "open")}
+SPENDING_LINES = ("reserved", "dispatched", "outcome")
+RESOLVED_TERMINALS = ("accepted", "resolved-outside")
+RESOLVED_DETAILS = ("recheck-done", "resolved-outside")
+
+_DOCUMENT_FIELDS = {"schema_version", "kind", "project_id", "task_id", "repair", "requests",
+                    *SOURCES}
+_STATUS_FIELDS = {"ok", "subcommand", "schema_version", "kind", "leaf_id", "episode", "detail",
+                  "next_action", "next_attempt_id"}
+_EVENT_FIELDS = {"attempt_id", "event_id", "expected", "state", "next_action", "details"}
+_ATTEMPT = re.compile(r"(T-[0-9]{2,}[a-z]?(?:-fix-[a-z0-9]+(?:-[a-z0-9]+)*)?)"
+                      r"\.(implementer|validator)\.[1-9][0-9]*")
+
+
+class _Refused(Exception):
+    """A supplied document that cannot be used, with the reason of its hold."""
+
+
+def _require(holds: bool, message: str) -> None:
+    if not holds:
+        raise ValueError(message)
+
+
+def _accept(holds: bool, reason: str = "refused") -> None:
+    if not holds:
+        raise _Refused(reason)
+
+
+def _plain(value: Any, depth: int = 0) -> None:
+    """Accept only what JSON can hold without a change."""
+    _require(depth <= MAXIMUM_DEPTH, "the documents are nested too deeply")
+    if type(value) is dict:
+        _require(all(type(name) is str for name in value), "a field name is no text")
+        for name, item in value.items():
+            _plain(name, depth + 1)
+            _plain(item, depth + 1)
+    elif type(value) is list:
+        for item in value:
+            _plain(item, depth + 1)
+    elif type(value) is float:
+        _require(math.isfinite(value), "a number is not finite")
+    else:
+        _require(value is None or type(value) in (str, bool, int), "a value is no JSON data")
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value).encode()).hexdigest()
+
+
+def _copy(value: Any) -> Any:
+    """Return an equal value that shares no part, or raise ValueError."""
+    _plain(value)
+    try:
+        text = _canonical(value)
+        text.encode()
+        return json.loads(text)
+    except ValueError:
+        raise ValueError("the documents cannot be written as JSON") from None
+
+
+def _is_text(value: Any) -> bool:
+    return type(value) is str and bool(value.strip())
+
+
+def _has_fields(value: Any, fields: Iterable[str]) -> bool:
+    return type(value) is dict and value.keys() == set(fields)
+
+
+def _is_version(value: Any, kind: str | None) -> None:
+    _accept(type(value) is dict and type(value.get("schema_version")) is int)
+    _accept(value["schema_version"] == 1, "unsupported_version")
+    _accept(kind is None or value.get("kind") == kind)
+
+
+def _hold(reason: str, source: str, *, role: str | None = None, phase: str | None = None,
+          leaf_id: str | None = None, subject: str | None = None) -> Json:
+    return {"reason": reason, "source": source, "role": role, "phase": phase,
+            "leaf_id": leaf_id, "subject": subject}
+
+
+def _action(step: str, action: str, source: str, subject: str, *, role: str | None = None,
+            phase: str | None = None, leaf_id: str | None = None) -> Json:
+    return {"step": step, "action": action, "source": source, "subject": subject, "role": role,
+            "phase": phase, "leaf_id": leaf_id}
+
+
+# Outer form
+
+def _validate_envelope(value: Any) -> None:
+    _require(_has_fields(value, ("document", "digest", "reason")),
+             "expected a document with its digest and reason")
+    if value["document"] is None:
+        _require(value["digest"] is None and _is_text(value["reason"]),
+                 "a missing document needs a reason and has no digest")
+    else:
+        _require(_is_text(value["digest"]) and value["reason"] is None,
+                 "a supplied document needs its digest and has no reason")
+
+
+def _validate_documents(value: Any) -> None:
+    _require(type(value) is dict and type(value.get("schema_version")) is int,
+             "expected an object with an integer schema version")
+    _require(value["schema_version"] == SCHEMA_VERSION, "unsupported-version")
+    _require(value.get("kind") == "recovery_documents", "expected the kind recovery_documents")
+    _require(_has_fields(value, _DOCUMENT_FIELDS), "the documents have other fields")
+    _require(_is_text(value["project_id"]) and _is_text(value["task_id"]),
+             "the project and the task need a name")
+    _require(type(value["repair"]) is list and type(value["requests"]) is list,
+             "expected a list of repair documents and of requests")
+    for name in SOURCES:
+        _validate_envelope(value[name])
+    for entry in value["repair"]:
+        _require(_has_fields(entry, ("leaf_id", "status", "classification"))
+                 and _is_text(entry["leaf_id"]), "expected the repair documents of one leaf")
+        _validate_envelope(entry["status"])
+        _validate_envelope(entry["classification"])
+
+
+def _without_order(documents: Json) -> Json:
+    """Sort the lists whose order says nothing, together with the digest over them."""
+    result = {**documents, **{name: sorted(documents[name], key=_canonical)
+                              for name in ("repair", "requests")}}
+    for name in ("checkpoint", "journal"):
+        envelope = documents[name]
+        document = envelope["document"]
+        if document is None or envelope["digest"] != _digest(document):
+            continue
+        if name == "journal" and type(document) is list:
+            document = sorted(document, key=_canonical)
+        elif name == "checkpoint" and type(document) is dict and type(document.get("events")) is list:
+            document = {**document, "events": sorted(document["events"], key=_canonical)}
+        result[name] = {"document": document, "digest": _digest(document), "reason": None}
+    return result
+
+
+def _open(envelope: Json, name: str) -> Any:
+    """Return the document of an envelope, or None when an optional one was not supplied."""
+    if envelope["document"] is None:
+        reason = envelope["reason"]
+        if name in OPTIONAL and reason == NOT_SUPPLIED:
+            return None
+        raise _Refused(reason.removeprefix("coverage_")
+                       if name == "coverage" and reason in COVERAGE_FAILURES else "missing")
+    _accept(envelope["digest"] == _digest(envelope["document"]), "damaged")
+    return envelope["document"]
+
+
+def _read(documents: Json, name: str, check: Callable[[Any], None], holds: list[Json],
+          missing_role: str | None = None) -> Any:
+    try:
+        document = _open(documents[name], name)
+        if document is not None:
+            check(document)
+        return document
+    except _Refused as refusal:
+        # A document that is there but cannot be used may hide what concerns every role.
+        holds.append(_hold(f"{name}_{refusal}", name,
+                           role=missing_role if str(refusal) == "missing" else None))
+        return None
+
+
+# Checkpoints
+
+def _check_event(event: Any) -> None:
+    _accept(_has_fields(event, _EVENT_FIELDS))
+    attempt, name = event["attempt_id"], event["event_id"]
+    _accept(type(attempt) is str and _ATTEMPT.fullmatch(attempt) is not None)
+    _accept(event["expected"] in list(CHECKPOINT_PHASES))
+    _accept(name is None or name == f"{attempt}.{event['expected']}")
+    _accept(type(event["state"]) is str
+            and event["next_action"] in list(CHECKPOINT_ACTIONS.get(event["state"], ())))
+    _accept(name is not None or event["state"] in UNREPORTED_STATES)
+    _accept(type(event["details"]) is dict)
+
+
+def _check_reconciliation(document: Any) -> None:
+    _is_version(document, "checkpoint_reconciliation")
+    _accept(_has_fields(document, ("schema_version", "kind", "journal", "events"))
+            and type(document["events"]) is list)
+    for event in document["events"]:
+        _check_event(event)
+    names = [(event["attempt_id"], event["expected"]) for event in document["events"]]
+    _accept(len(set(names)) == len(names))
+    _accept(document["journal"] == "present"
+            or document["journal"] == "absent" and not document["events"])
+
+
+def _checkpoints(document: Json | None, holds: list[Json], actions: list[Json]) -> list[Json]:
+    if document is None:
+        return []
+    if document["journal"] == "absent":
+        holds.append(_hold("checkpoint_absent", "checkpoint"))
+    rows = []
+    receipted = {(*event["attempt_id"].split(".")[:2], event["expected"])
+                 for event in document["events"] if event["state"] == "receipted"}
+    for event in sorted(document["events"], key=lambda row: (row["attempt_id"], row["expected"])):
+        match = _ATTEMPT.fullmatch(event["attempt_id"])
+        assert match is not None
+        place = {"role": match[2], "phase": CHECKPOINT_PHASES[event["expected"]],
+                 "leaf_id": match[1]}
+        subject = event["event_id"] or event["attempt_id"]
+        action = event["next_action"]
+        proven = event["event_id"] is not None or (match[1], match[2], event["expected"]) not in receipted
+        if event["state"] == "dispatched" or event["state"] == "manual-route" and not proven:
+            # The outcome of the worker is unknown, also if only an earlier attempt has its proof.
+            action = "read_back"
+        if action == "stop":
+            holds.append(_hold("checkpoint_" + event["state"].replace("-", "_"), "checkpoint",
+                               subject=subject, **place))
+        elif action != "none":
+            actions.append(_action("read_back" if action == "read_back" else "work", action,
+                                   "checkpoint", subject, **place))
+        rows.append({**event, "next_action": action, **place})
+    return rows
+
+
+# Repair
+
+def _check_status(status: Any, leaf: str) -> None:
+    if type(status) is dict and status.get("ok") is not True:
+        raise _Refused("refused")
+    _is_version(status, "repair_status")
+    _accept(_has_fields(status, _STATUS_FIELDS) and status["subcommand"] == "status")
+    _accept(status["leaf_id"] == leaf, "mismatch")
+    _accept(any(status["next_action"] in list(actions)
+                for actions in LEDGER_ACTIONS.values()))
+    _accept(status["detail"] is None or _is_text(status["detail"]))
+    episode = status["episode"]
+    if episode is None:
+        _accept(status["next_action"] in ("open", "none"))
+        return
+    _accept(_has_fields(episode, ("episode_id", "slots", "last_line")))
+    name, line = episode["episode_id"], episode["last_line"]
+    _accept(type(name) is str and re.fullmatch(re.escape(leaf) + r"\.E[1-9][0-9]*", name) is not None)
+    _accept(type(line) is str and re.match(rf"- {re.escape(name)}(?:\.A[1-9][0-9]*)? \| ", line)
+            is not None)
+    _accept(_has_fields(episode["slots"], SLOTS))
+    for slot in episode["slots"].values():
+        _accept(_has_fields(slot, ("used", "limit"))
+                and all(type(count) is int and count >= 0 for count in slot.values()))
+
+
+def _line_kind(episode: Json) -> str:
+    return re.split(r"[ |]+", episode["last_line"], maxsplit=3)[2]
+
+
+def _terminal(episode: Json | None) -> str | None:
+    """Return how an episode was closed. The ledger offers a new one after every close."""
+    if episode is None:
+        return None
+    if _line_kind(episode) == "finalized":
+        return "accepted"
+    match = re.match(rf"- {re.escape(episode['episode_id'])} \| closed \| ([^|]+) \| ",
+                     episode["last_line"])
+    return match[1] if match else None
+
+
+def _stops(status: Json) -> bool:
+    terminal, action = _terminal(status["episode"]), status["next_action"]
+    if terminal is not None:
+        return terminal not in RESOLVED_TERMINALS
+    return (action in ("stop", "dispatched-pending")
+            or action == "close" and status["detail"] not in RESOLVED_DETAILS)
+
+
+def _is_offered(status: Json) -> bool:
+    slots = status["episode"] and status["episode"]["slots"]
+    offered = OFFERS.get(status["next_action"], ())
+    return any(slots[name]["used"] < slots[name]["limit"] for name in offered)
+
+
+def _contradicts(status: Json) -> bool:
+    if status["episode"] is None:
+        return False
+    slots, kind = status["episode"]["slots"], _line_kind(status["episode"])
+    return (status["next_action"] not in LEDGER_ACTIONS.get(kind, ())
+            or kind in SPENDING_LINES and not any(slot["used"] for slot in slots.values())
+            or status["detail"] == "recheck-done"
+            and " | outcome accepted | " not in status["episode"]["last_line"]
+            or any(slot["used"] > slot["limit"] for slot in slots.values())
+            or status["next_action"] in OFFERS and not _is_offered(status)
+            or status["next_action"] == "reserve-local" and slots["escalated"]["used"] > 0)
+
+
+def _check_classification(record: Any, episode: Json | None) -> None:
+    _is_version(record, "repair_classification")
+    content = {name: value for name, value in record.items() if name != "record_digest"}
+    _accept(record.get("record_digest") == "sha256:" + _digest(content), "damaged")
+    _accept(episode is not None and record.get("episode_id") == episode["episode_id"], "mismatch")
+    assert episode is not None
+    saved = re.search(r" \| classified \| C[0-9]+ record sha256:([0-9a-f]{64}) \| ",
+                      episode["last_line"])
+    whole = hashlib.sha256((_canonical(record) + "\n").encode()).hexdigest()
+    _accept(saved is None or saved[1] == whole, "mismatch")
+    _accept(type(record.get("findings")) is list)
+    for row in record["findings"]:
+        _accept(type(row) is dict and all(_is_text(row.get(name))
+                                          for name in ("finding", "class", "severity")))
+
+
+def _without_classification(status: Json) -> Json:
+    """A failed review that has no classification yet leaves its findings unknown."""
+    if status["next_action"] in ("open", "classify"):
+        return {"value": None, "reason": "not_classified"}
+    return {"value": [], "reason": None}
+
+
+def _findings(entry: Json, status: Json, holds: list[Json]) -> Json:
+    """Return the unresolved findings, or null with a reason while they are not known."""
+    episode, envelope = status["episode"], entry["classification"]
+    if envelope["document"] is None:
+        if (episode is None or _terminal(episode) in RESOLVED_TERMINALS
+                or _line_kind(episode) == "opened"):
+            return _without_classification(status)
+        problem = "missing"
+    else:
+        try:
+            record = _open(envelope, "classification")
+            _check_classification(record, episode)
+            if _terminal(episode) in RESOLVED_TERMINALS:
+                return _without_classification(status)
+            rows = [{name: row[name] for name in ("finding", "class", "severity")}
+                    for row in record["findings"]]
+            return {"value": sorted(rows, key=_canonical), "reason": None}
+        except _Refused as refusal:
+            problem = str(refusal)
+    holds.append(_hold(f"classification_{problem}", "repair", leaf_id=entry["leaf_id"]))
+    return {"value": None, "reason": f"classification_{problem}"}
+
+
+def _repair_row(entry: Json, doubted: set[str], holds: list[Json]) -> Json | None:
+    leaf = entry["leaf_id"]
+    try:
+        status = _open(entry["status"], "repair")
+        _check_status(status, leaf)
+    except _Refused as refusal:
+        holds.append(_hold(f"repair_{refusal}", "repair", leaf_id=leaf))
+        doubted.add(leaf)
+        return None
+    episode = status["episode"]
+    contradicts = _contradicts(status)
+    if contradicts:
+        holds.append(_hold("repair_contradictory", "repair", leaf_id=leaf))
+        doubted.add(leaf)
+    stops = contradicts or _stops(status)
+    return {"leaf_id": leaf, "episode_id": episode and episode["episode_id"],
+            "slots": episode and episode["slots"],
+            "remaining": int(_is_offered(status)),
+            "decision": "stop" if stops else
+                        "none" if status["next_action"] == "none" else "continue",
+            "ledger_action": status["next_action"], "detail": status["detail"],
+            "last_line": episode and episode["last_line"],
+            "unresolved_findings": _findings(entry, status, holds)}
+
+
+def _strictest(one: Json | None, other: Json | None) -> Json | None:
+    """Combine two counts so that no used slot is lost and no limit grows."""
+    if one is None or other is None:
+        return one or other
+    return {name: {"used": max(one[name]["used"], other[name]["used"]),
+                   "limit": min(one[name]["limit"], other[name]["limit"])} for name in SLOTS}
+
+
+def _stopped(row: Json, slots: Json | None) -> Json:
+    return {**row, "slots": _strictest(row["slots"], slots), "remaining": 0, "decision": "stop"}
+
+
+def _joined_findings(one: Json, other: Json) -> Json:
+    """Return all findings of two states. None at all is known only if both of them know it."""
+    findings = _distinct([*(one["value"] or []), *(other["value"] or [])])
+    reason = one["reason"] or other["reason"]
+    if not findings and reason:
+        return {"value": None, "reason": reason}
+    return {"value": findings, "reason": None}
+
+
+def _joined_repair(rows: list[Json], doubted: set[str], holds: list[Json]) -> list[Json]:
+    result: dict[str, Json] = {}
+    for row in sorted(rows, key=_canonical):
+        saved = result.setdefault(row["leaf_id"], row)
+        if saved == row:
+            continue
+        holds.append(_hold("sources_disagree", "repair", leaf_id=row["leaf_id"]))
+        doubted.add(row["leaf_id"])
+        result[row["leaf_id"]] = {**_stopped(saved, row["slots"]), "unresolved_findings":
+                                  _joined_findings(saved["unresolved_findings"],
+                                                   row["unresolved_findings"])}
+    return [result[leaf] for leaf in sorted(result)]
+
+
+def _loses_slot(budget: Json, rows: list[Json], doubted: set[str]) -> bool:
+    """Return whether no leaf that is beyond doubt explains the used slots, or a limit differs."""
+    counts = [(row["leaf_id"], row["slots"]) for row in rows if row["slots"] is not None]
+    return any(budget[name]["used"] > max((slots[name]["used"] for leaf, slots in counts
+                                           if leaf not in doubted), default=0)
+               or any(budget[name]["limit"] != slots[name]["limit"] for _, slots in counts)
+               for name in SLOTS)
+
+
+def _with_budgets(rows: list[Json], doubted: set[str], operations: dict[str, list[Json]],
+                  holds: list[Json]) -> list[Json]:
+    """Compare the ledger with the count that each operation saved."""
+    renewed = any(row["episode_id"] and not row["episode_id"].endswith(".E1")
+                  and row["leaf_id"] not in doubted for row in rows)
+    result = rows
+    for key in sorted(operations):
+        for record in operations[key]:
+            budget = record["repair_budget"]["value"]
+            # A settled operation of an earlier episode may have seen more used slots.
+            if budget is None or renewed and record["state"] not in OPEN_STATES:
+                continue
+            if _loses_slot(budget, rows, doubted):
+                holds.append(_hold("repair_budget_disagrees", "repair", subject=key))
+                result = [_stopped(row, budget) for row in result]
+    return result
+
+
+def _repair(documents: Json, leaves: set[str], operations: dict[str, list[Json]],
+            holds: list[Json], actions: list[Json]) -> list[Json]:
+    entries = documents["repair"]
+    for leaf in sorted(leaves - {entry["leaf_id"] for entry in entries}):
+        holds.append(_hold("repair_missing", "repair", leaf_id=leaf))
+    if not entries and not leaves:
+        holds.append(_hold("repair_missing", "repair"))
+    doubted: set[str] = set()
+    read = [row for row in (_repair_row(entry, doubted, holds) for entry in entries)
+            if row is not None]
+    joined = _joined_repair(read, doubted, holds)
+    joined = [_stopped(row, None) if row["leaf_id"] in doubted else row for row in joined]
+    rows = _with_budgets(joined, doubted, operations, holds)
+    for row in rows:
+        leaf, action = row["leaf_id"], row["ledger_action"]
+        if row["decision"] == "stop":
+            holds.append(_hold("repair_stopped", "repair", leaf_id=leaf, subject=row["episode_id"]))
+            action = "read_back" if action == "dispatched-pending" else "owner_decision"
+        row["next_action"] = action
+        if action != "none":
+            actions.append(_action("read_back" if action == "read_back" else "work", action,
+                                   "repair", row["episode_id"] or leaf, role="implementer",
+                                   phase="repair", leaf_id=leaf))
+    return rows
+
+
+# Operations
+
+def _check_delivery(document: Any) -> None:
+    _is_version(document, None)
+    _accept({"identity", "stage", "intent", "pending_provider_effects"} <= document.keys())
+    _accept(type(document["identity"]) is dict and _is_text(document["stage"]))
+    _accept(document["intent"] is None or type(document["intent"]) is dict)
+    for name in ("pending_provider_effects", "recovery_operations"):
+        _accept(type(document.get(name, {})) is dict)
+
+
+def _check_journal(document: Any) -> None:
+    _accept(type(document) is list)
+
+
+def _provider_key(value: Any) -> str:
+    """Return the key that the delivery record itself uses, which escapes non-ASCII text."""
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _subject(record: Any) -> str:
+    """Name a refused record by its operation if possible, otherwise by its bytes."""
+    try:
+        return decisions.operation_key(record.get("identity") if type(record) is dict else None)
+    except ValueError:
+        return _digest(record)
+
+
+def _record_problem(record: Any, saved_key: str | None, documents: Json,
+                    delivery_key: str | None) -> str | None:
+    try:
+        decisions.validate_record(record)
+    except ValueError as error:
+        known = str(error) == "unsupported-version"
+        return "record_unsupported_version" if known else "record_refused"
+    identity = record["identity"]
+    if saved_key is not None and saved_key != decisions.operation_key(identity):
+        return "record_key_mismatch"
+    if (identity["project_id"], identity["task_id"]) != (documents["project_id"],
+                                                         documents["task_id"]):
+        return "record_mismatch"
+    if delivery_key is not None and identity["assignment_id"] != delivery_key:
+        return "record_mismatch"
+    return None
+
+
+def _operations(documents: Json, delivery: Json | None, journal: list[Any] | None,
+                holds: list[Json]) -> tuple[dict[str, list[Json]], dict[str, set[str]]]:
+    """Return every accepted version of each operation and the sources that hold it."""
+    delivery_key = None if delivery is None else _provider_key(delivery["identity"])
+    saved = [("delivery", key, delivery_key, record)
+             for key, record in (delivery or {}).get("recovery_operations", {}).items()]
+    saved += [("journal", None, None, record) for record in journal or []]
+    versions: dict[str, dict[str, Json]] = {}
+    sources: dict[str, set[str]] = {}
+    for source, key, assignment, record in saved:
+        problem = _record_problem(record, key, documents, assignment)
+        if problem:
+            holds.append(_hold(problem, source, subject=_subject(record)))
+            continue
+        name = decisions.operation_key(record["identity"])
+        provider = {record["operation"]["type"] == "provider",
+                    record["identity"]["role"] == "provider"}
+        if provider != {source == "delivery"}:
+            holds.append(_hold("record_misplaced", source, subject=name))
+        versions.setdefault(name, {})[_canonical(record)] = record
+        sources.setdefault(name, set()).add(source)
+    result = {}
+    for name, found in versions.items():
+        if len(found) > 1:
+            holds.append(_hold("sources_disagree", "operations", subject=name))
+        result[name] = [found[text] for text in sorted(
+            found, key=lambda text: (CAUTION.index(found[text]["state"]), text))]
+    return result, sources
+
+
+def _instant(value: str) -> tuple[str, str]:
+    whole, _, fraction = value.removesuffix("Z").partition(".")
+    return whole, fraction.rstrip("0")
+
+
+def _request_of(record: Json) -> str:
+    """Name what all attempts of one request share."""
+    return _canonical({name: value for name, value in record["identity"].items()
+                       if name != "attempt_id"})
+
+
+class _Judge:
+    """Ask the decision function about each saved operation."""
+
+    def __init__(self, documents: Json, records: dict[str, Json], runtime: Json | None,
+                 holds: list[Json]) -> None:
+        self.documents, self.records, self.runtime = documents, records, runtime
+        self.holds = holds
+        self.attempts: dict[str, list[str]] = {}
+        order = sorted(records, key=lambda key: (_instant(records[key]["prepared_at"]),
+                                                 _instant(records[key]["updated_at"]), key))
+        for key in order:
+            self.attempts.setdefault(_request_of(records[key]), []).append(key)
+        self.requests = self._supplied()
+
+    def _refuse(self, reason: str, subject: str) -> None:
+        self.holds.append(_hold(reason, "requests", subject=subject))
+
+    def _supplied(self) -> dict[str, Json]:
+        found: dict[str, Json] = {}
+        refused = set()
+        for request in self.documents["requests"]:
+            record = request.get("record") if type(request) is dict else None
+            try:
+                decisions.decide(request)
+                _require(record is not None, "a request needs its saved operation")
+            except ValueError:
+                self._refuse("request_refused", _subject(record))
+                continue
+            key = decisions.operation_key(record["identity"])
+            if key not in self.records:
+                self._refuse("request_unmatched", key)
+            elif found.setdefault(key, request) != request or not self._agrees(key, request):
+                self._refuse("request_disagrees", key)
+                refused.add(key)
+        return {key: request for key, request in found.items() if key not in refused}
+
+    def _is_latest(self, key: str, group: list[str]) -> bool:
+        """Return whether no later attempt of the same request replaced this one."""
+        replaced = {self.records[name]["lineage"] for name in group}
+        left = [name for name in group if name not in replaced] or group
+        return key in left and _instant(self.records[key]["prepared_at"]) == _instant(
+            self.records[left[-1]]["prepared_at"])
+
+    def _known_grants(self, key: str) -> list[str]:
+        return sorted({record["grant"]["grant_id"] for name, record in self.records.items()
+                       if name != key and record["grant"] is not None})
+
+    def _count(self, key: str) -> int:
+        return len(self.attempts[_request_of(self.records[key])])
+
+    def _launches(self, key: str) -> int:
+        """Count the attempts of a check that may have started."""
+        return sum(self.records[name]["state"] != "verified-unapplied"
+                   for name in self.attempts[_request_of(self.records[key])])
+
+    def _agrees(self, key: str, request: Json) -> bool:
+        """Compare the facts of the caller with what the sources show."""
+        omitted = self.documents["runtime"]["reason"] == NOT_SUPPLIED
+        check, counters = request["operation"]["type"] == "check", request["counters"]
+        return (request["record"] == self.records[key]
+                and set(self._known_grants(key)) <= set(request["used_grant_ids"])
+                and (counters["launches"] >= self._launches(key) if check
+                     else counters["attempts"] >= self._count(key))
+                and (omitted or request["runtime"] == self.runtime))
+
+    def _strict(self, key: str) -> Json:
+        """Build the request that claims no permission and no evidence."""
+        record = self.records[key]
+        absent = {"value": None, "reason": NOT_SUPPLIED}
+        check = record["operation"]["type"] == "check"
+        return {"schema_version": 1, "kind": "recovery_request",
+                "project_id": self.documents["project_id"], "operation": record["operation"],
+                "record": record, "used_grant_ids": self._known_grants(key),
+                "snapshot": dict.fromkeys(decisions.SNAPSHOT_FIELDS, absent),
+                "policy_generation": absent, "runtime": self.runtime, "receipt": None,
+                "grants": {"submit": None, "read_back": None},
+                "counters": {"launches": self._launches(key) if check else 0, "input_changes": 0,
+                             "attempts": self._count(key)},
+                "purpose": "ordinary", "remaining_reservation": absent, "new_risk": False,
+                "now": record["updated_at"]}
+
+    def verdict(self, key: str) -> tuple[str | None, str | None]:
+        """Return the reason and next action, or nothing for a settled or replaced attempt."""
+        record = self.records[key]
+        group = self.attempts[_request_of(record)]
+        if record["state"] not in OPEN_STATES:
+            if record["state"] == "applied" or not self._is_latest(key, group):
+                return None, None
+            # A check may run again after a finished launch, but no request may.
+            blocking = OPEN_STATES if record["operation"]["type"] == "check" else (
+                *OPEN_STATES, "applied")
+            if any(self.records[name]["state"] in blocking for name in group):
+                self.holds.append(_hold("attempts_disagree", "operations", subject=key,
+                                        role=record["identity"]["role"]))
+        answer = decisions.decide(self.requests.get(key) or self._strict(key))
+        return answer["reason"], answer["next_action"]
+
+
+def _recorded_row(key: str, record: Json, sources: set[str], reason: str | None,
+                  next_action: str | None) -> Json:
+    operation = record["operation"]
+    return {"operation_key": key, "identity": record["identity"], "type": operation["type"],
+            "target": operation["target"], "external_reference": operation["external_reference"],
+            "payload_digest": operation["payload_digest"], "state": record["state"],
+            "revision": record["revision"], "pending": record["state"] in OPEN_STATES,
+            "sources": sorted(sources), "verified_reference": record["artifact"], "effect": None,
+            "reason": reason, "next_action": next_action}
+
+
+def _unrecorded_row(payload: str, effect: Any) -> Json:
+    absent = {"value": None, "reason": "effect_without_record"}
+    return {"operation_key": None, "identity": None, "type": "provider", "target": None,
+            "external_reference": absent, "payload_digest": payload, "state": "unrecorded",
+            "revision": None, "pending": True, "sources": ["delivery"],
+            "verified_reference": absent, "effect": effect, "reason": "effect_without_record",
+            "next_action": "read_back"}
+
+
+def _effects(delivery: Json | None, operations: dict[str, list[Json]],
+             holds: list[Json]) -> list[Json]:
+    """Compare the pending effects of the delivery with its records."""
+    if delivery is None:
+        return []
+    if "abandonment" in delivery:
+        holds.append(_hold("delivery_abandoned", "delivery", role="provider"))
+    effects = delivery.get("pending_provider_effects", {})
+    if len(effects) > 1:
+        holds.append(_hold("effects_ambiguous", "delivery", role="provider"))
+    recorded = set()
+    for key in sorted(operations):
+        record = operations[key][0]
+        if record["operation"]["type"] != "provider":
+            continue
+        payload, pending = record["operation"]["payload_digest"], record["state"] in OPEN_STATES
+        if pending:
+            recorded.add(payload)
+        if pending and payload not in effects:
+            holds.append(_hold("sources_disagree", "delivery", role="provider", subject=key))
+    rows = []
+    for payload in sorted(effects):
+        if type(effects[payload]) is not dict or _provider_key(effects[payload]) != payload:
+            holds.append(_hold("effect_refused", "delivery", role="provider", subject=payload))
+        if payload in recorded:
+            continue
+        rows.append(_unrecorded_row(payload, effects[payload]))
+        if any(versions[0]["operation"]["payload_digest"] == payload
+               and versions[0]["operation"]["type"] == "provider"
+               for versions in operations.values()):
+            holds.append(_hold("sources_disagree", "delivery", role="provider", subject=payload))
+    return rows
+
+
+def _step(row: Json) -> str:
+    if row["type"] == "check":
+        return "check"
+    return "read_back" if row["pending"] else "work"
+
+
+# Coverage and runtime
+
+def _check_runtime(document: Any) -> None:
+    """Let the decision function judge the form of a measurement."""
+    absent = {"value": None, "reason": NOT_SUPPLIED}
+    request = {"schema_version": 1, "kind": "recovery_request", "project_id": "form",
+               "operation": {"type": "check", "target": "form", "payload_digest": "0" * 64,
+                             "external_reference": absent},
+               "record": None, "used_grant_ids": [],
+               "snapshot": dict.fromkeys(decisions.SNAPSHOT_FIELDS, absent),
+               "policy_generation": absent, "runtime": document, "receipt": None,
+               "grants": {"submit": None, "read_back": None},
+               "counters": {"launches": 0, "input_changes": 0, "attempts": 0},
+               "purpose": "ordinary", "remaining_reservation": absent, "new_risk": False,
+               "now": "2000-01-01T00:00:00Z"}
+    try:
+        decisions.decide(request)
+    except ValueError as error:
+        raise _Refused("unsupported_version" if str(error) == "unsupported-version"
+                       else "refused") from None
+
+
+def _runtime(document: Json | None, holds: list[Json]) -> Json | None:
+    if document is None:
+        return None
+    if document["state"] != "unchanged":
+        holds.append(_hold(f"runtime_{document['state']}", "runtime"))
+    return {name: document[name] for name in ("state", "reason", "pin_digest", "release",
+                                              "differences")}
+
+
+def _coverage_check(documents: Json) -> Callable[[Any], None]:
+    def check(document: Any) -> None:
+        try:
+            coverage = importlib.import_module("obligation_coverage")
+        except ImportError:
+            raise _Refused("unavailable") from None
+        try:
+            coverage.validate_coverage(document)
+        except ValueError:
+            raise _Refused("refused") from None
+        _accept((document["project_id"], document["task_id"])
+                == (documents["project_id"], documents["task_id"]), "mismatch")
+    return check
+
+
+def _coverage(document: Json | None, obligations: list[Json], holds: list[Json]) -> Json | None:
+    if document is None:
+        return None
+    for name in COVERAGE_SETS:
+        obligations += [_obligation("coverage", row, phase=row["phase"], found_in=name,
+                                    reasons=sorted(row["reasons"])) for row in document[name]]
+    holds += [_hold(gap["reason"], "coverage", role=gap["role"], phase=gap["phase"],
+                    subject=gap["subject"]) for gap in document["gaps"]]
+    for scope in document["scopes"]:
+        if scope["pin_state"] == "changed":
+            holds.append(_hold("coverage_pin_changed", "coverage", role=scope["role"],
+                               phase=scope["phase"], subject=scope["attempt_id"]))
+    scopes = [{name: scope[name] for name in ("role", "phase", "attempt_id", "epoch", "pin_state",
+                                              "differences")} for scope in document["scopes"]]
+    return {**{name: document[name] for name in ("check", "decision", "input_digest",
+                                                 "record_digest")},
+            "scopes": sorted(scopes, key=_canonical)}
+
+
+def _obligation(source: str, row: Json, *, operation_key: str | None = None,
+                phase: str | None = None, found_in: str | None = None,
+                reasons: Iterable[str] = ()) -> Json:
+    return {"source": source, "operation_key": operation_key, "role": row["role"], "phase": phase,
+            "obligation_id": row["obligation_id"], "set": found_in, "reasons": list(reasons)}
+
+
+# Result
+
+def _stops_action(hold: Json, action: Json) -> bool:
+    """A hold stops the work of its leaf and phase, or of its role where no phase is known."""
+    if None not in (hold["leaf_id"], action["leaf_id"]) and hold["leaf_id"] != action["leaf_id"]:
+        return False
+    if None not in (hold["phase"], action["phase"]):
+        return hold["phase"] == action["phase"]
+    roles = [SAME_ROLE.get(role, role) for role in (hold["role"], action["role"])]
+    return None in roles or roles[0] == roles[1]
+
+
+def _next_actions(actions: list[Json], holds: list[Json]) -> list[Json]:
+    due = [action for action in actions if action["action"] in HARMLESS
+           or not any(_stops_action(hold, action) for hold in holds)]
+    return sorted(due, key=lambda row: (STEPS.index(row["step"]), _canonical(row)))
+
+
+def _distinct(rows: list[Json]) -> list[Json]:
+    found = {_canonical(row): row for row in rows}
+    return [found[text] for text in sorted(found)]
+
+
+def project(documents: Any) -> Json:
+    """Return what the supplied documents show together. The result permits nothing."""
+    documents = _copy(documents)
+    _validate_documents(documents)
+    documents = _without_order(documents)
+    holds: list[Json] = []
+    actions: list[Json] = []
+    obligations: list[Json] = []
+
+    checkpoint = _read(documents, "checkpoint", _check_reconciliation, holds)
+    delivery = _read(documents, "delivery", _check_delivery, holds, missing_role="provider")
+    journal = _read(documents, "journal", _check_journal, holds)
+    measured = _read(documents, "runtime", _check_runtime, holds)
+    covered = _read(documents, "coverage", _coverage_check(documents), holds)
+
+    checkpoints = _checkpoints(checkpoint, holds, actions)
+    operations, sources = _operations(documents, delivery, journal, holds)
+    records = {key: versions[0] for key, versions in operations.items()}
+    judge = _Judge(documents, records, measured, holds)
+    rows = [_recorded_row(key, records[key], sources[key], *judge.verdict(key))
+            for key in sorted(records)]
+    rows += _effects(delivery, operations, holds)
+    for row in rows:
+        if row["next_action"] is not None:
+            actions.append(_action(_step(row), row["next_action"], "operations",
+                                   row["operation_key"] or row["payload_digest"],
+                                   role=row["identity"]["role"] if row["identity"] else "provider"))
+    for key, versions in operations.items():
+        obligations += [_obligation("operation", row, operation_key=key)
+                        for record in versions for row in record["obligations"]]
+    newest = sorted(sorted(records), key=lambda key: _instant(records[key]["updated_at"]), reverse=True)
+    result = {
+        "schema_version": SCHEMA_VERSION, "kind": "recovery_resume",
+        "project_id": documents["project_id"], "task_id": documents["task_id"],
+        "sources": {name: {"digest": documents[name]["digest"], "reason": documents[name]["reason"]}
+                    for name in SOURCES},
+        "operations": rows, "checkpoints": checkpoints,
+        "verified_references": [{"operation_key": key, "role": records[key]["identity"]["role"],
+                                 **records[key]["artifact"]["value"]} for key in newest
+                                if records[key]["artifact"]["value"] is not None],
+        "delivery": delivery and {"stage": delivery["stage"],
+                                  "open_intent": delivery["intent"] is not None},
+        "repair": _repair(documents, {row["leaf_id"] for row in checkpoints}, operations, holds,
+                          actions),
+        "runtime": _runtime(measured, holds), "coverage": _coverage(covered, obligations, holds),
+        "obligations": _distinct(obligations), "input_digest": _digest(documents),
+        "authorizes_retry": False}
+    result.update(holds=_distinct(holds), next_actions=_next_actions(actions, holds))
+    return _copy(result)
