@@ -15,7 +15,11 @@ A proof does not show:
 - that the target branch was where a receipt observed it before or after a merge;
 - in standalone mode, that the state file has the exact bytes of the finish, because only its normalized
   text is bound. In managed mode the receipt holds the exact digest, and only line endings can differ;
-- that the answer repeats every other field of its journal: the proof takes them from the journal;
+- that the answer repeats every other field of its journal: the proof takes them from the journal. The
+  `repositories` of the finish are such a copy and are not compared with the pull requests of the delivery;
+- that a closure holds every file that it should: whether Git tracked an archived file or the finalization
+  record is not recorded, and neither is the text that an owner committed before the finish. A shared
+  file can be missing from a rebuilt closure, because the later base may already hold its text;
 - that a value is genuine which only one place records, such as the time of a merge, the texts of a
   rebuilt closure or an additional field;
 - that the history agrees with itself. Refused requests, superseded plans and the closure attempts before
@@ -24,11 +28,12 @@ A proof does not show:
 - that the testing policy was met: the `testing_*` fields and each `candidate_digest` are not compared;
 - that the reviewer of a rebuilt closure recorded none of its changes.
 
-Three genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
+Four genuine records are `provisional` on purpose. A rebuilt closure is, if the clock of the host was so
 far behind the local one that its merge seems older than its review. A delivery whose draft was revised
 without a recorded write is, because only the first version of the controller accepted that. The first
 closure of a delivery in a workspace is, if it starts after the accepted tip, because an earlier version of
-the controller did not refuse that.
+the controller did not refuse that. And a closure is, if a changed knowledge file has no row in it because
+the finish only undid the line endings that a Git filter wrote into the checkout.
 """
 from __future__ import annotations
 
@@ -657,6 +662,16 @@ def _moves(finish: Json, root: Path) -> Iterator[tuple[str, str, bool]]:
         yield source, target, "spec" not in {kind for kind, _ in relinked}
 
 
+def _linked_files(finish: Json) -> set[str]:
+    """Name the files whose links the finish moved."""
+    return {row["path"] for row in finish.get("archive_intent", {}).get("current_links", [])}
+
+
+def _shared_files(finish: Json, *, rebuilt: bool) -> set[str]:
+    """Name the shared files, which a rebuilt closure renders again on a later base."""
+    return {*OPERATIONS, *LINK_FILES, *_linked_files(finish)} if rebuilt else set()
+
+
 def _delta_values(delta: list[Json], finish: Json, root: Path, *, rebuilt: bool) -> Iterator[tuple[Any, Json]]:
     """Name what the changed files of a closure repeat from the finish and from each other.
 
@@ -672,16 +687,37 @@ def _delta_values(delta: list[Json], finish: Json, root: Path, *, rebuilt: bool)
             yield gone, {"after": None}
             yield added, {"before": None, "after": [mode, text if same else added["after"][1]]}
     if "finalization_record" in finish and _record_name(finish, root) in rows:
-        yield rows.pop(_record_name(finish, root)), {"before": None}
-    links = {row["path"] for row in finish.get("archive_intent", {}).get("current_links", [])}
-    shared = {*OPERATIONS, *LINK_FILES, *links} if rebuilt else set()
-    known = {row["path"] for row in finish.get("knowledge_changes", [])} | links | shared
+        added = rows.pop(_record_name(finish, root))
+        yield added, {"before": None, "after": ["100644", added["after"][1]]}
+    shared = _shared_files(finish, rebuilt=rebuilt)
+    known = {row["path"] for row in finish.get("knowledge_changes", [])} | _linked_files(finish) | shared
     yield {"unknown": sorted(rows.keys() - known)}, {"unknown": []}
     baseline = finish.get("knowledge_baseline", {})
     for path, row in rows.items():
         yield row, {"after": [row["before"][0], row["after"][1]]}
         if path in baseline and path not in shared:
             yield row, {"before": baseline[path]}
+
+
+def _missing_values(delta: list[Json], finish: Json, root: Path, *, rebuilt: bool) -> Iterator[tuple[Any, Json]]:
+    """Name the knowledge files that a closure must change.
+
+    A later base can already hold the new text of a shared file. The controller refuses a base that changed
+    another file of the finish, so a rebuilt closure still changes that one.
+    """
+    index = finish.get("knowledge_indexes", {}).get(str(root), {})
+    # An owner can commit the new texts before the finish. The index then moves, and only Git shows the texts.
+    if any(earlier[str(root)]["head"] != index["head"] for earlier in finish.get("knowledge_index_history", [])):
+        return
+    first: dict[str, str] = {}
+    last: dict[str, str] = {}
+    for row in [*finish.get("knowledge_changes", []), *finish.get("archive_intent", {}).get("current_links", [])]:
+        first.setdefault(row["path"], row["before_sha256"])
+        last[row["path"]] = row["after_sha256"]
+    baseline = finish.get("knowledge_baseline", {})
+    written = {path for path in first if first[path] != last[path] and baseline.get(path) is not None}
+    required = written - _shared_files(finish, rebuilt=rebuilt)
+    yield {"missing": sorted(required - {row["path"] for row in delta})}, {"missing": []}
 
 
 def _plan_values(plan: Json, target: Json) -> Iterator[tuple[Any, Json]]:
@@ -709,6 +745,7 @@ def _attempt_values(record: Json, intent: Json, target: Json) -> Iterator[tuple[
     yield from ((attempt, {"state": "superseded"}) for attempt in earlier)
     yield {"superseded_at": current.get("superseded_at")}, {"superseded_at": None}
     yield from _delta_values(intent["delta"], finish, Path(record["root"]), rebuilt=bool(earlier))
+    yield from _missing_values(intent["delta"], finish, Path(record["root"]), rebuilt=bool(earlier))
     if not earlier:
         # Whoever rebuilds a closure can choose other texts.
         yield {"replacements": current.get("replacements", [])}, {"replacements": replacements}
@@ -735,6 +772,7 @@ def _closure_values(record: Json, delivery: Checkpoints) -> Iterator[tuple[Any, 
     intent, closure = record["receipts"][-1]["intent"], record["receipts"][-1]["evidence"]
     if closure["outcome"] == "verified-no-op":
         yield intent, {"tip": closure["tip"], "delta": []}
+        yield from _missing_values([], record["receipts"][-2]["evidence"], Path(record["root"]), rebuilt=False)
         return
     target = {"repository": delivery.binding.origin, "base": delivery.binding.base}
     yield closure, {**target, "outcome": "published", "state": "merged", "draft": False}
@@ -801,7 +839,7 @@ def _holds(check: Callable[[], bool]) -> bool:
     """Run a check of a record whose parts can be absent or of another type."""
     try:
         return check()
-    except (Blocked, AttributeError, IndexError, KeyError, TypeError, ValueError):
+    except (Blocked, AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError):
         return False
 
 
