@@ -1604,6 +1604,23 @@ class QueryFailureTests(QueryCommandCase):
             with self.subTest(name):
                 self.assert_failed(self.query(request(), meter=self.copied(module)))
 
+    def test_closed_standard_output_gives_code_3_without_a_traceback(self) -> None:
+        path = self.directory / "input.json"
+        path.write_text(json.dumps(request()))
+        command = [sys.executable, "-I", "-B", str(ENGINE), "evidence", "query",
+                   "--input", str(path), *self.bases()]
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        closing = ["sh", "-c", '"$@" >&-', "sh", *command]
+        for name, started, output in (("no reader", command, writer), ("closed", closing, None)):
+            with self.subTest(name):
+                done = subprocess.run(started, stdout=output, stderr=subprocess.PIPE)
+                self.assertEqual(done.returncode, 3, msg=done.stderr)
+                self.assertRegex(done.stderr, rb"\Aio-error: \w+\n\Z")
+        with self.subTest("no reader of either stream"):
+            self.assertEqual(subprocess.run(command, stdout=writer, stderr=writer).returncode, 3)
+
     def test_exception_of_the_live_source(self) -> None:
         for method in ("grant", "resolve", "read", "sections", "source_revision"):
             for error in (ValueError, OSError, KeyError, RuntimeError, RecursionError):
@@ -1721,6 +1738,21 @@ class LiveSourceTests(QueryCommandCase):
         self.assertFalse(external.exists())
         with mock.patch.dict(os.environ, ORCHESTRAIL_LOG_ROOT=str(self.directory / "work/store")):
             self.assertIsNone(self.source().resolve("work:store/runs/a.md"))
+
+    def test_run_log_in_a_spelling_that_folds_to_the_same_name_is_no_source(self) -> None:
+        # Only the path decides, because not every file system takes U+017F for the letter s.
+        for path in ("root:log\u017f/runs/a.md", "root:logs/run\u017f/a.md",
+                     "root:LOG\u017f/RUN\u017f/a.md", "root:logs/runs/a.j\u017fonl"):
+            with self.subTest(ascii(path)):
+                self.assertIsNone(self.source().resolve(path))
+                self.assertEqual(self.source().read(path), ("unavailable", None))
+        self.assertEqual(self.source().resolve("root:log\u017f/a.md"), "root:log\u017f/a.md")
+        self.write("root:log\u017f/runs/a.md", b"# Run\n")
+        self.link("root:docs/record.md", "root:log\u017f/runs/a.md")
+        self.link("root:log\u017f/runs/guide.md", GUIDE)
+        for path in ("root:docs/record.md", "root:log\u017f/runs/guide.md"):
+            with self.subTest("link", path=ascii(path)):
+                self.assertIsNone(self.source().resolve(path))
 
     def test_read_tells_found_missing_and_unavailable_apart(self) -> None:
         self.write("root:empty.md", b"")
@@ -2001,6 +2033,17 @@ class PinnedMeterTests(CommandCase):
 
         self.assertEqual(self.cover(record, phase, self.copied()),
                          (3, b"", "transform-unavailable: FileNotFoundError\n"))
+
+
+class WorkflowTextTests(unittest.TestCase):
+    def test_denial_is_excluded_from_the_direct_read(self) -> None:
+        text = (ROOT / "workflows/context-pack.md").read_text(encoding="utf-8")
+        section = text.split("## Supplemental lookup\n")[1].split("\n## ")[0].rstrip("\n")
+        body, _, last = section.rpartition("\n")
+        self.assertEqual(last, "Without a complete result, read the source directly.")
+        self.assertRegex(" ".join(body.split()),
+                         r"After `denied`[^.]*\bstops\b[^.]*\bcoordinator\b"
+                         r"[^.]*\bnext sentence does not apply\.\Z")
 
 
 if __name__ == "__main__":

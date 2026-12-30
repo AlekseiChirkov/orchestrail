@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 from types import ModuleType
@@ -1182,6 +1183,28 @@ class CommandTests(unittest.TestCase):
             "reasons": [{"reason": error, "label": None}]}), msg=outcome[2])
         self.assertRegex(outcome[2], rf"\Acontext-pack: {error}: [^\n]+\n\Z")
         self.assertNotIn(MARKER, outcome[2])
+
+    def test_closed_standard_output_gives_code_3_without_a_traceback(self) -> None:
+        path = self.directory / "input.json"
+        path.write_bytes(encode(record(*matching(2))))
+        command = [sys.executable, "-I", "-B", str(ROOT / "scripts/context-pack.py"), "reads",
+                   "--input", str(path)]
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        closing = ["sh", "-c", '"$@" >&-', "sh", *command]
+        for name, started, output in (("no reader", command, writer), ("closed", closing, None)):
+            with self.subTest(name):
+                done = subprocess.run(started, stdout=output, stderr=subprocess.PIPE)
+                self.assertEqual(done.returncode, 3, msg=done.stderr)
+                self.assertRegex(done.stderr, rb"\Acontext-pack: io-error: \w+\n\Z")
+        with self.subTest("no reader of either stream"):
+            self.assertEqual(subprocess.run(command, stdout=writer, stderr=writer).returncode, 3)
+        with self.subTest("a refusal without a reader"):
+            path.write_bytes(b"{")
+            done = subprocess.run(command, stdout=writer, stderr=subprocess.PIPE)
+            self.assertEqual(done.returncode, 3)
+            self.assertNotIn(b"Traceback", done.stderr)
 
     def test_three_optional_reads_and_a_continuation_give_two_candidates(self) -> None:
         value = record(*matching(3), read("read-4", 4, necessity=known("resume")))

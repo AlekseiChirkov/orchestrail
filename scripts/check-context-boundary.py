@@ -1810,6 +1810,23 @@ class BoundaryCommandTests(CommandCase):
                     value, lambda path: sha256(FILES[path]) if path in FILES else None)
                 self.assertEqual((printed, code), (direct, expected))
 
+    def test_closed_standard_output_gives_code_3_without_a_traceback(self) -> None:
+        path = self.directory / "input.json"
+        path.write_bytes(encode(record()))
+        command = [sys.executable, "-I", "-B", str(ROOT / "scripts/context-pack.py"), "boundary",
+                   "--input", str(path), *self.options()]
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        closing = ["sh", "-c", '"$@" >&-', "sh", *command]
+        for name, started, output in (("no reader", command, writer), ("closed", closing, None)):
+            with self.subTest(name):
+                done = subprocess.run(started, stdout=output, stderr=subprocess.PIPE)
+                self.assertEqual(done.returncode, 3, msg=done.stderr)
+                self.assertRegex(done.stderr, rb"\Acontext-pack: io-error: \w+\n\Z")
+        with self.subTest("no reader of either stream"):
+            self.assertEqual(subprocess.run(command, stdout=writer, stderr=writer).returncode, 3)
+
     def test_edited_neighbor_rejects_the_receipt_until_it_is_restored(self) -> None:
         first = self.boundary(record())
         self.write(GUIDE, FILES[GUIDE].replace(b"Never publish", b"Always publish"))
@@ -2038,6 +2055,14 @@ class LiveDigestTests(CommandCase):
         base = self.directory / "base"
         base.symlink_to(self.directory / "root")
         self.assertEqual(self.digest_of(root=str(base))(GUIDE), sha256(FILES[GUIDE]))
+
+    def test_file_above_the_size_limit_is_null(self) -> None:
+        with self.file(GUIDE).open("r+b") as stream:
+            stream.truncate(16 * 1024 * 1024)
+        self.assertEqual(self.digest_of()(GUIDE), sha256(self.file(GUIDE).read_bytes()))
+        with self.file(GUIDE).open("r+b") as stream:
+            stream.truncate(16 * 1024 * 1024 + 1)
+        self.assertIsNone(self.digest_of()(GUIDE))
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads every file")
     def test_unreadable_file_is_null(self) -> None:
