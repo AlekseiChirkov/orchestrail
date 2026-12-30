@@ -1,0 +1,23 @@
+.ai/tasks/todo/054-finalization-event-recovery/knowledge-deltas.json
+  s_63be9490b4856b::t_b3246159403b78 4
+.ai/tasks/todo/054-finalization-event-recovery/plan.md
+  s_63be9490b4856b::t_3946de8cc255d2 10
+.ai/tasks/todo/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_21db0caed370b7 515,518-520,523-538,546,548,561,568,570,581,583,605-607,616-634,637,657-659,753-763,784,792
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44f175518f8c203a579af4d690d684d94091d556",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
