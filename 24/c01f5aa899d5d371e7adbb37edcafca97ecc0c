@@ -1,0 +1,19 @@
+scripts/recovery_records.py
+  s_63be9490b4856b::t_8d49d09602afe9 26-32,34-37,67-69,101-115,121,183-193,196,547-554,571-576,595-603,610,619-620,622,844-846,940-959,1051-1079,1100,1136,1141-1142,1148,1187-1188,1196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24c01f5aa899d5d371e7adbb37edcafca97ecc0c",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
