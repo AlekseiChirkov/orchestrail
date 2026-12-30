@@ -933,5 +933,99 @@ class AcceptedFinishComparisonTests(ClosureCase):
                     self.assertEqual(self.verify(candidate)["status"], "verified" if expected else "unresolved")
 
 
+class DamagedContentTests(ClosureCase):
+    """Evidence that parses and agrees in its digests can still have content that no writer produces."""
+
+    def test_journal_with_damaged_observations_is_refused(self) -> None:
+        document = self.project.document
+        without_state = {key: value for key, value in document.items() if key != "original_state_sha256"}
+        # Too deep to encode again, although the parser accepts it.
+        nesting = b'"extra": ' + b"[" * 2000 + b"]" * 2000 + b", "
+        deep = encoded(document).replace(b'"attempt_id"', nesting + b'"attempt_id"')
+        cases = {"attempt is no object": {**document, "command_attempts": [None]},
+                 "attempt without a time": {**document, "command_attempts": [{"attempt_id": "attempt-1"}]},
+                 "attempts are no list": {**document, "command_attempts": 1},
+                 "attestation without an offset": {
+                     **document, "attestations": {"audit": {"observed_at": "2026-06-01T12:00:00"}}},
+                 "no state digest": without_state}
+        for name, data in {"deep nesting": deep, **{name: encoded(row) for name, row in cases.items()}}.items():
+            with self.subTest(name):
+                self.project.write(self.project.journal, data)
+                self.project.write_response(revision=digest(data))
+                self.assert_unresolved(self.project.candidate(), "journal_invalid")
+
+    def test_true_is_required_and_not_only_a_true_value(self) -> None:
+        self.project.write_journal(complete=1)
+        self.project.write_response(complete=True)
+        self.assert_unresolved(self.project.candidate(), "journal_incomplete")
+        self.project.restore()
+        self.project.write_response(schema_version=True)
+        self.assert_unresolved(self.project.candidate(), "record_invalid")
+
+    def test_short_journal_path_has_no_project_root(self) -> None:
+        for path in ("/journal.json", "/context/finalization/id/journal.json", "/", "journal.json", None):
+            with self.subTest(path):
+                self.project.write_response(journal_path=path)
+                self.assert_unresolved(self.project.candidate(journal=None), "identity_mismatch")
+
+    def test_each_receipt_must_name_the_task(self) -> None:
+        other = str(self.project.original_task.with_name("008-other"))
+        for index, part in ((1, "evidence"), (4, "intent")):
+            with self.subTest(part):
+                receipts = self.project.receipts()
+                receipts[index][part]["task"] = other
+                self.assert_unresolved(self.project.managed(self.project.record(receipts)), "identity_mismatch")
+
+    def test_receipts_of_an_unknown_form_are_refused(self) -> None:
+        receipts = self.project.receipts()
+        final = {**receipts[4], "evidence": {**receipts[4]["evidence"], "schema_version": 2}}
+        cases = {"unknown stage": [*receipts, {**receipts[0], "stage": "review"}],
+                 "no stage": [*receipts, {"evidence": {}}],
+                 "unknown version": [*receipts[:4], final, receipts[5]]}
+        for name, rows in cases.items():
+            with self.subTest(name):
+                self.assert_unresolved(self.project.managed(self.project.record(rows)), "record_invalid")
+
+    def test_receipt_of_an_earlier_delivery_needs_no_version(self) -> None:
+        receipts = self.project.receipts()
+        del receipts[4]["evidence"]["schema_version"]
+        self.proof(self.project.managed(self.project.record(receipts)))
+
+    def test_unproven_merge_or_foreign_report_is_never_complete(self) -> None:
+        def with_evidence(index: int, **changes: Any) -> list[Json]:
+            rows = self.project.receipts()
+            rows[index]["evidence"].update(changes)
+            return rows
+
+        receipts = self.project.receipts()
+        cases: dict[str, tuple[list[Json], Json, Json]] = {
+            f"{name} of receipt {index}": (with_evidence(index, **changes), {}, {})
+            for index in (3, 5) for name, changes in {"open state": {"state": "open"},
+                                                      "missing commit": {"merge_commit": None},
+                                                      "invalid commit": {"merge_commit": "main"}}.items()}
+        cases["merged closure without its outcome"] = (with_evidence(5, outcome="pending"), {}, {})
+        cases |= {f"report with another {name}": (receipts, {name: value}, {})
+                  for name, value in {"target": "release", "repository": "other/project", "finalization": "pending",
+                                      "spec_original": ".ai/specs/008-other.md", "integration_tip": "9" * 40}.items()}
+        cases["open operation"] = (receipts, {}, {"intent": {"operation": "publication"}})
+        for name, (rows, report, changes) in cases.items():
+            with self.subTest(name):
+                record = self.project.record(rows, terminal_report=self.project.terminal(rows, **report), **changes)
+                self.assertEqual(self.proof(self.project.managed(record))["delivery"]["status"], "provisional")
+
+    def test_state_with_other_line_endings_has_the_same_content(self) -> None:
+        self.project.write(self.project.state, self.project.final_state.replace(b"\n", b"\r\n"))
+        self.assertTrue(accepted_finish(self.project.root, self.project.answer()))
+        self.proof(self.project.candidate())
+
+    def test_recorded_time_with_an_offset_is_compared_as_an_instant(self) -> None:
+        audit = {"observed_at": "2026-06-02T12:00:00+05:00", "provenance": "independent reviewer"}
+        self.project.write_journal(attestations={"audit": audit})
+        for recorded_at, reason in (("2026-06-02T07:00:00Z", "correction_invalid"), (AFTER_FINISH, None)):
+            with self.subTest(recorded_at):
+                candidate = self.project.candidate(corrections=[self.project.correction(recorded_at=recorded_at)])
+                self.assertEqual(self.verify(candidate)["reasons"], [reason] if reason else [])
+
+
 if __name__ == "__main__":
     unittest.main()
