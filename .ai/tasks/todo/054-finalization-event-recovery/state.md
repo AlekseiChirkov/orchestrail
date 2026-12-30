@@ -555,7 +555,7 @@ T-07-fix-reviewed-audit-record | Reviewed audit record of retained names | atomi
   branch: fix/reviewed-audit-record
   base_branch: fix/reopened-finish-evidence
   base_commit: 44f175518f8c203a579af4d690d684d94091d556
-  commits: 096b18c1e52f7de085da451137aa9087edda1bdb test: accept the reviewed audit rows of the closure observer, 7b21d8b541380afef76c9de8de9f65c9305a8192 chore: update task records, 31637ba8d6f102fe541c153fa187f7b1fa37b379 docs: record verified finalization events and their limits
+  commits: 096b18c1e52f7de085da451137aa9087edda1bdb test: accept the reviewed audit rows of the closure observer, 7b21d8b541380afef76c9de8de9f65c9305a8192 chore: update task records, 31637ba8d6f102fe541c153fa187f7b1fa37b379 docs: record verified finalization events and their limits, 386ab4f1c950a01b2a2653498cd60d2049a8f0ff chore: update task records
   pr: none
 
 ## Execution Report
@@ -567,7 +567,7 @@ T-07-fix-reviewed-audit-record | Reviewed audit record of retained names | atomi
 - T-06-fix-reopened-finish-evidence: reviewed — second finish of a reopened task, visible gap for a checkout path that is not physical, guide for late reopening, one repair, final independent verdict DONE
 - T-07-fix-reviewed-audit-record: reviewed — the migration check accepts the ten reviewed audit rows, independent verdict DONE
 
-Completed 6, blocked 0, deferred 0, not reached 0. No composite.
+Completed 7, blocked 0, deferred 0, not reached 0. No composite.
 spec-run: proposals retained for post-delivery review; no application. Proposals that a repair settled are marked in their sections.
 Deferred to the single final run of the specification: full contract validator, both Python versions of the new suites, and all cleanup, integration, finalization, delivery, instruction, guard, inventory, packet, capture, deployment and test runner suites on the final revision.
 
@@ -826,9 +826,9 @@ verification-record: {"observed_at": "2026-12-30T22:51:09Z", "source_tips": {"."
 - In the same run `check-capture-output.py` (187 tests), `check-context-pack.py` (128), `check-scoped-verification.py` (214) and `check-finalization-record.py` (78) returned 1. Each has exactly one failure: the architecture record names 188 Python files and the tree has 196.
 - Cause: a specification worktree leaves shared records unchanged until Finalization, which applies the pending text of `knowledge-deltas.json`. No code of this task is involved.
 - In the first part of the run, on `44f175518f8c203a579af4d690d684d94091d556`, `check-lint-instructions.py` returned 1 with one failure of 133 tests: its pinned digest of the rule migration audit was older than ten new audit rows. T-07 corrected the check. The complete suite passed on `7b21d8b541380afef76c9de8de9f65c9305a8192`.
-- In the same part `check-delivery-git.py` returned 1 with one failure of 19 tests. A reference `refs/notes/ai` appeared in its disposable repository during the test. No code of this repository writes it, and a background tool of the host is the likely source. The complete suite passed in both repeats.
+- In the same part `check-delivery-git.py` returned 1 with one failure of 19 tests. A reference `refs/notes/ai` appeared in its disposable repository during the test. No code of this repository writes it, and a background tool of the host is the likely source. The complete suite passed when it was repeated on `7b21d8b541380afef76c9de8de9f65c9305a8192`.
 - The contract validator and the four repeated commands ran on `7b21d8b541380afef76c9de8de9f65c9305a8192`, all others on `44f175518f8c203a579af4d690d684d94091d556`. Between them only `scripts/check-lint-instructions.py` and records of this task changed.
-- The four failed tests were repeated in an exported copy of `44f175518f8c203a579af4d690d684d94091d556` with exactly this pending text applied, and all four passed. The rest of these suites was not repeated.
+- The four failed tests were repeated in an exported copy of `386ab4f1c950a01b2a2653498cd60d2049a8f0ff` with exactly this pending text applied, and all four passed. The rest of these suites was not repeated.
 - Required before the integrated branch is published after Finalization: the same four tests pass on the real tree.
 
 ## Spec Sync
