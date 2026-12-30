@@ -881,9 +881,10 @@ class DeliveredDefinitionTest(unittest.TestCase):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
         for unit_id, seconds in (("retro-closure", 40), ("retro-events", 5), ("retro-sweep", 5), ("retro-observer", 45)):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
-        for unit_id in ("economics-protocol", "economics-ledger", "economics-statistics",
-                        "economics-planning", "economics-decision", "economics-report"):
-            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": 5}
+        for unit_id, seconds in (("economics-protocol", 2), ("economics-ledger", 4),
+                                 ("economics-statistics", 2), ("economics-planning", 5),
+                                 ("economics-decision", 11), ("economics-report", 60)):
+            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
         starting_overrides["delivery-cleanup"] = {"memory_mib": 96, "expected_seconds": 240}

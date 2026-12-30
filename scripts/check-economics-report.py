@@ -3993,6 +3993,34 @@ class AuthorityTest(CommandCase):
                     self.assertRefusedWith(answer, "work_stopped")
                     self.assertEqual(json.loads(answer.output)["stops"], [reason])
 
+    def test_shown_failure_is_saved_despite_a_stated_stop_but_never_without_authority(self) -> None:
+        request = self.request()
+        row = row_of(request, CANDIDATE)
+        request["outcomes"]["critical_failures"] = [
+            {"event_id": "event-1", "assignment_id": row["assignment_id"]}]
+        plan = request["plan"]
+        stopped = may_continue(plan, critical_failure=known(True))
+        document = self.base / "authority.json"
+        moments = [NOW]
+        end = datetime(2100, 1, 1, tzinfo=timezone.utc)
+        cases: dict[str, tuple[Json, Callable[[], object], str]] = {
+            "expired": ({"clock": lambda: end}, lambda: None, "authority_expired"),
+            "foreign": ({"authority": authorize(copy.deepcopy(plan), budget="49")}, lambda: None,
+                        "authority_rejected"),
+            "expired before the save": ({"clock": lambda: moments[-1]},
+                                        lambda: moments.append(end), "authority_expired"),
+            "revoked before the save": ({}, document.unlink, "input_unavailable"),
+            "replaced before the save": ({}, lambda: self.write("authority.json", authorize(
+                copy.deepcopy(plan), budget="49")), "authority_rejected")}
+        for name, (options, action, reason) in cases.items():
+            with self.subTest(name), self.after_report(action):
+                self.assertRefusedWith(self.evaluate(request, statement=stopped, **options),
+                                       reason)
+                self.assertEqual(self.saved(), {})
+
+        self.assertEqual(self.evaluate(request, statement=stopped).code, 0)
+        self.assertEqual(self.revision()["report"]["outcome"], "failure")
+
     def test_smaller_budget_of_plan_and_authority_counts(self) -> None:
         plan = make_plan()
         plan["limits"]["budget"] = "40"
@@ -4718,6 +4746,8 @@ class GuideTest(CommandCase):
 
 SUITES = tuple(f"check-economics-{name}" for name in (
     "protocol", "ledger", "statistics", "planning", "decision", "report"))
+# The measured time of each suite, rounded up
+SECONDS = (2, 4, 2, 5, 11, 60)
 
 
 class RegistrationTest(unittest.TestCase):
@@ -4725,7 +4755,7 @@ class RegistrationTest(unittest.TestCase):
         units = json.loads((SCRIPTS / "test-set.json").read_text(encoding="utf-8"))["units"]
         names = [unit["source"] for unit in units]
         first = names.index("scripts/check-retro-observer.py") + 1
-        for number, suite in enumerate(SUITES, first):
+        for number, (suite, seconds) in enumerate(zip(SUITES, SECONDS, strict=True), first):
             source = f"scripts/{suite}.py"
             with self.subTest(suite):
                 self.assertEqual(names.count(source), 1)
@@ -4734,7 +4764,8 @@ class RegistrationTest(unittest.TestCase):
                                  (suite.removeprefix("check-"), "unittest",
                                   ["{python}", "-I", source], []))
                 self.assertEqual((unit["memory_mib"], unit["expected_seconds"], unit["shards"],
-                                  unit["exclusive"], unit["provisional"]), (96, 5, 1, False, True))
+                                  unit["exclusive"], unit["provisional"]),
+                                 (96, seconds, 1, False, True))
 
 
 if __name__ == "__main__":
