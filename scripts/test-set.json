@@ -1795,6 +1795,156 @@
         "home": "inherit"
       },
       "provisional": true
+    },
+    {
+      "id": "economics-protocol",
+      "kind": "unittest",
+      "source": "scripts/check-economics-protocol.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-economics-protocol.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 2,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "economics-ledger",
+      "kind": "unittest",
+      "source": "scripts/check-economics-ledger.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-economics-ledger.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 4,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "economics-statistics",
+      "kind": "unittest",
+      "source": "scripts/check-economics-statistics.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-economics-statistics.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 2,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "economics-planning",
+      "kind": "unittest",
+      "source": "scripts/check-economics-planning.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-economics-planning.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 5,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "economics-decision",
+      "kind": "unittest",
+      "source": "scripts/check-economics-decision.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-economics-decision.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 11,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "economics-report",
+      "kind": "unittest",
+      "source": "scripts/check-economics-report.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-economics-report.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 60,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [

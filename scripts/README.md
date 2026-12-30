@@ -53,6 +53,19 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `check-retro-events.py` | Standalone offline suite for the event registry, its leases and its recovery. |
 | `check-retro-sweep.py` | Standalone offline suite for the assignment sweep in `delivery_closure.py`. |
 | `check-retro-observer.py` | Standalone offline suite for the observer pass, the hints, the optional workflow steps and the guide. Run it with `python3 -I scripts/check-retro-observer.py`. |
+| `workflow-economics.py` | Optional private command for one frozen economic plan. `plan` prints its register, `size` finds the sample size, and `evaluate` prints the savings report and saves linked revisions with `--reports`. It confirms only the authority of the plan and can never confirm a saving. Exit codes: 0 finished record, 2 refused input, 3 unknown effect. See [Workflow economics](../docs/WORKFLOW-ECONOMICS.md). |
+| `economics_protocol.py` | Pure validation of the frozen plan, its register, its digest and later amendments. No command line of its own. |
+| `economics_ledger.py` | Pure expense ledger of a series, with cost states, nonstarts and late charges. No command line of its own. |
+| `economics_statistics.py` | Pure exact estimates of prices and savings, with intervals from draws of whole blocks. No command line of its own. |
+| `economics_planning.py` | Pure calibration, sample size, threshold, safeguard limits and break-even of a series. No command line of its own. |
+| `economics_decision.py` | Pure verdict about a series, its replications and the reasons against further work. No command line of its own. |
+| `economics_view.py` | Pure join of a plan and all its records to one savings report, with a consistency check of finished reports. Loaded by `golden_report.py` only on demand. |
+| `check-economics-protocol.py` | Standalone offline suite for the plan, the register and amendments. |
+| `check-economics-ledger.py` | Standalone offline suite for the expense ledger. |
+| `check-economics-statistics.py` | Standalone offline suite for the estimates and intervals. |
+| `check-economics-planning.py` | Standalone offline suite for calibration, sample size and safeguard limits. |
+| `check-economics-decision.py` | Standalone offline suite for the verdict and the stop reasons. |
+| `check-economics-report.py` | Standalone offline suite for the savings report, the private command, its saved revisions and the guide. Run it with `python3 -I scripts/check-economics-report.py`. |
 | `context-pack.sh` | Launch the optional Python 3.11+ context engine for `check`, `build`, `packet`, `verify`, `basis`, `boundary` and `reads`. |
 | `context-pack.py` | Build verbatim stable packs and immutable role packets, verify content hashes by part, and print design-basis records. The optional commands `boundary` and `reads` load their module only then. See [Context requests](../docs/CONTEXT-REQUESTS.md). Uses the standard library. [Command reference](../docs/USAGE.md#context-packs-and-role-packets) |
 | `context_query.py` | Pure decision about one authorized section or range of captured output, with stateless pages. Loaded by the `evidence query` operation of `measure-context.py`, no command line of its own. |

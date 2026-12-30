@@ -69,6 +69,7 @@ Limits:
   - terms of the plan: minimum of blocks and units, margin, error, delay limit, reserve,
     forecast, effect, cost and budget of a size, target power
   - gaps of the calibration beside its quantiles, and whether its table has all minima
+  - the block of a task, when two tasks have the same assignments, results and costs
   - position and assigned cache of an exposure, and equal mandatory inputs of the arms
   - rates of a cell except the acceptance, and between its cells a rate per seeded defect or
     per start
@@ -1769,6 +1770,33 @@ def _check_tasks(shown: _Shown) -> None:
                      protocol._identity("r-", "result", key)), "an assignment has another task")
     _require(sorted(chain(*(block["task_ids"] for block in report["populations"]["blocks"])))
              == sorted({row["task_id"] for row in tasks}), "the blocks have other tasks")
+    _check_block_tasks(shown)
+
+
+def _joined(rows: list[Json]) -> Json:
+    """Add the sums of several cells to the sums of their block, as `_Amounts.sums` does."""
+    costs = [row["cost"] for row in rows]
+    reasons = [cost["reason"] for cost in costs if cost["value"] is None]
+    total = sum((statistics._amount(cost["value"]) for cost in costs
+                 if cost["value"] is not None), Fraction())
+    return {**{name: sum(row[name] for row in rows) for name in ("assigned", "accepted")},
+            "cost": _withheld(min(reasons)) if reasons
+            else _known(statistics.amount_text(total))}
+
+
+def _check_block_tasks(shown: _Shown) -> None:
+    """Add the assignments of the tasks of a block again and compare every arm with its rows."""
+    arms = {name: row["arm_id"] for name, row in shown.amounts.entries.items()}
+    by_task: dict[str, list[str]] = defaultdict(list)
+    for row in shown.report["populations"]["tasks"]:
+        by_task[row["task_id"]].append(row["assignment_id"])
+    for listed, block in zip(shown.report["populations"]["blocks"], shown.blocks):
+        members = [name for task in listed["task_ids"] for name in by_task[task]]
+        for arm in shown.arms:
+            rows = [row for row in block["rows"] if row["arm_id"] == arm]
+            names = [name for name in members if arms[name] == arm]
+            _require(not (names or rows) or shown.amounts.sums(arm, names) == _joined(rows),
+                     "a block has other tasks")
 
 
 # Relations of the statistics and the planning

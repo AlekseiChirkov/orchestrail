@@ -5043,7 +5043,7 @@
       "scripts/golden_manifest.py": "27e5c06806d7129166557f337560fd8895d33652a5e9afbe11ea5a07f0fbd8d8",
       "scripts/golden_normalize.py": "2b5625ffab6aa33eaa95fc3295e3bde6269d8fe91c8115104d4fab8a26087194",
       "scripts/golden_probe.py": "1326b25b2bffaf0bf8137e778e44fef60c3dbb2bdda3b7dca38a0d902ed2bfe6",
-      "scripts/golden_report.py": "d2e875ca12efcaf974ee622702f3d68524d439027f8c34f682adba2758200365",
+      "scripts/golden_report.py": "a73e28f00663330c7cb2491211a6fa98017e5d88bb08ba9de79906fc48d356a4",
       "scripts/golden_runner.py": "085ab5f52cc1a0773b292eb26237899c48e5adc182b5926a69f65f91e5291309",
       "scripts/golden_semantics.py": "2cbf68afb9359f658de29a930492fe299499d3e4d569ead6b9cd3d6b1d73f01a",
       "scripts/usage_telemetry_outcomes.py": "3dc664fb421d73620fd8ac60c958cad97bdf2bb9b253a00f4302d9f324cf9c10",

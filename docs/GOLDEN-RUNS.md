@@ -541,6 +541,9 @@ diagnostics and experiment metadata. Review any report against the export policy
 before sharing it. Keep raw captures and the family journal within their approved
 access boundary.
 
+The absolute savings view of a frozen economic plan is a separate, optional protocol. See
+[Workflow economics](WORKFLOW-ECONOMICS.md). It changes no golden method or report.
+
 ## Rollback
 
 Stop approving manifests for the affected configuration and stop launching against
