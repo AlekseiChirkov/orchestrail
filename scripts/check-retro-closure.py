@@ -11,6 +11,7 @@ from fnmatch import fnmatchcase
 import hashlib
 import importlib.util
 import inspect
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,8 @@ LAST_OBSERVATION = "2026-06-01T12:00:00Z"
 AFTER_FINISH = "2026-06-02T08:00:00Z"
 STARTING_TIP = "c" * 40
 PINNED_TIP = "d" * 40
+ABSENT = object()  # a field that the written record does not have
+EARLIER = {"testing_policy": ABSENT, "checkout": ABSENT}  # the record of a controller that wrote neither
 EDGES = ("0001-01-01T00:00:00+10:00", "9999-12-31T23:59:59-10:00")  # in UTC no datetime can hold them
 DRAFT_DIGEST, REVIEWED_DIGEST = "3" * 64, "7" * 64
 ORIGINAL_STATE = f"""spec_path: {SPEC}
@@ -295,6 +298,7 @@ class Project:
                     "original_digest": DRAFT_DIGEST, "original_blob": None, "testing_policy": "off",
                     "stage": stage, "intent": None, "receipts": receipts, "pending_provider_effects": {},
                     "provider_retry_deadlines": {}, "checkout": ".", "spec_current": ARCHIVED_SPEC, **changes}
+        document = {name: value for name, value in document.items() if value is not ABSENT}
         key = digest(json.dumps(who, sort_keys=True, separators=(",", ":")).encode())
         return self.write(self.common / "orchestrail-delivery" / (name or f"{key}.json"), as_bytes(document))
 
@@ -436,6 +440,69 @@ class StandaloneFinishTests(ClosureCase):
             with self.subTest(reason=reason, changed=list(changes)):
                 self.project.write_response(**changes)
                 self.assert_unresolved(self.project.candidate(), reason)
+
+
+def copied_answer(project: Project, journal: Json) -> Json:
+    """Return the fields of the helper's answer that are not fixed for one journal file."""
+    current = {"repositories": [], "actions": []}
+    return helper.response("finish", "complete", project.root, project.task, project.root / ARCHIVED_SPEC,
+                           project.journal, current, copy.deepcopy(journal))
+
+
+class CopiedFieldTests(ClosureCase):
+    """The answer of a finish copies fields of its journal. A copy decides nothing, but it must agree."""
+
+    def test_list_of_the_copied_fields_is_the_one_of_the_helper(self) -> None:
+        """Give the helper another value of every name in its code, and see which of them reach the answer."""
+        journal = {**self.project.document, "retroactive_bindings": []}
+        values = {"outcomes": {"recovery": "other"}, "trust_limitations": ["other"], "complete": False,
+                  "retroactive_bindings": [{"composite": "T-1", "decision": "bound", "subject_digest": "1" * 64}]}
+        paths = {"task_original"}  # the answer names it as `resolution`, which has its own check
+        names = set(re.findall(r"'(\w+)'", inspect.getsource(helper.response))) - paths
+        first = copied_answer(self.project, journal)
+        copied = {name for name in names if copied_answer(
+            self.project, {**journal, name: values.get(name, ["other"])}).get(name) != first.get(name)}
+        self.assertEqual(copied - {"id", "complete"}, set(closure.COPIED_FIELDS))
+        self.assertEqual(len(closure.COPIED_FIELDS), len(copied) - 2)
+
+    def test_every_copy_must_agree_with_the_journal(self) -> None:
+        answer = self.project.answer()
+        for name in closure.COPIED_FIELDS:
+            others = [{**answer, name: ["other"]}, {**answer, name: None}]
+            others += [{field: value for field, value in answer.items() if field != name}] if answer.get(name) else []
+            for other in others:
+                with self.subTest(name, value=other.get(name, "absent")):
+                    if name == "recovery_actions" and name not in self.project.document:
+                        continue
+                    if name == "knowledge_rendered_at" and name not in other:
+                        continue  # one version of the helper did not copy it
+                    self.project.write(self.project.response, encoded(other))
+                    self.assert_unresolved(self.project.candidate(), "outcome_mismatch")
+
+    def test_values_that_the_helper_adds_to_its_answer_are_accepted(self) -> None:
+        row = {"composite": "T-1", "decision": "bound", "subject_digest": "1" * 64, "provenance": "owner"}
+        line = helper.PREDATES + "T-1"
+        for name, fields in {"no limitation": {}, "another limitation": {"trust_limitations": ["own"]},
+                             "the same limitation": {"trust_limitations": [line, "own"]},
+                             "the same limitation at the end": {"trust_limitations": ["own", line]}}.items():
+            with self.subTest(name):
+                self.project.write_journal(retroactive_bindings=[row], **fields)
+                self.proof(self.project.candidate())
+                answer = self.project.answer(retroactive_bindings=[row], **fields)
+                own = answer["trust_limitations"]
+                for limits in ([], [*own, line], [*own, "foreign"], ["foreign", line]):
+                    self.project.write(self.project.response, encoded({**answer, "trust_limitations": limits}))
+                    self.assert_unresolved(self.project.candidate(), "outcome_mismatch")
+        document = {name: value for name, value in self.project.document.items() if name != "recovery_actions"}
+        self.project.write(self.project.journal, encoded(document))
+        self.project.write(self.project.response, encoded(copied_answer(self.project, document)))
+        self.proof(self.project.candidate())
+
+    def test_answer_of_an_earlier_helper_can_omit_the_time_of_the_rendering(self) -> None:
+        answer = self.project.answer()
+        del answer["knowledge_rendered_at"]
+        self.project.write(self.project.response, encoded(answer))
+        self.proof(self.project.candidate())
 
 
 class JournalAndStateTests(ClosureCase):
@@ -1325,9 +1392,10 @@ class DeliveryConsistencyTests(ClosureCase):
         """The controller publishes no closure while the pull request of an earlier one is open."""
         final, receipts = pull(3), self.project.receipts()
         last = {"branch": final["branch"], "parent": PINNED_TIP, "tree": "b" * 40, "head": final["head"],
-                "number": 3, "state": "published", "review": passed_review("b" * 40)}
+                "number": 3, "state": "published", "replacements": [], "review": passed_review("b" * 40),
+                "superseded_at": None}
         earlier = {**last, "branch": "docs/earlier", "head": "8" * 40, "number": 4, "state": "superseded",
-                   "review": None}
+                   "review": None, "superseded_at": "2026-06-01T08:40:00Z"}
         self.assertIsNone(self.cause(receipts, closure_attempts=[earlier, last]))
         for attempts in ([earlier, {**last, "parent": "9" * 40}],
                          [earlier, {**last, "tree": "9" * 40, "review": passed_review("9" * 40)}],
@@ -1617,15 +1685,24 @@ class RepeatedValueTests(ClosureCase):
             tip = row["evidence"]["accepted_target"]
         return receipts
 
+    def indexed(self) -> Json:
+        """Return the fields of a journal that read the knowledge at the integrated tip."""
+        root = str(self.project.root)
+        return {"knowledge_indexes": {root: {"head": PINNED_TIP, "entries_sha256": "5" * 64}},
+                "repositories": [{"path": root, "integration": {"tip": PINNED_TIP}}]}
+
+    def finished(self, receipts: list[Json], **fields: Any) -> list[Json]:
+        """Let the journal of the finish and its receipt hold the same other values."""
+        self.project.write_journal(**fields)
+        receipts[4]["evidence"].update(fields, revision=digest(self.project.journal.read_bytes()))
+        return receipts
+
     def with_knowledge(self, receipts: list[Json], path: str, before: Any) -> list[Json]:
         """Let the finish change a shared file, and let the closure start from the given text of it."""
         fields = {"knowledge_files": [{"path": path, "before_sha256": "1" * 64}],
                   "knowledge_changes": [{"path": path, "before_sha256": "1" * 64, "after_sha256": "2" * 64}],
-                  "knowledge_indexes": {str(self.project.root): {"head": PINNED_TIP, "entries_sha256": "5" * 64}},
-                  "repositories": [{"path": str(self.project.root), "integration": {"tip": PINNED_TIP}}]}
-        self.project.write_journal(**fields)
-        receipts[4]["evidence"].update(fields, revision=digest(self.project.journal.read_bytes()),
-                                       knowledge_baseline={path: ["100644", "c" * 40]})
+                  **self.indexed()}
+        self.finished(receipts, **fields)[4]["evidence"].update(knowledge_baseline={path: ["100644", "c" * 40]})
         row = {"path": path, "before": before, "after": [before[0] if before else "100644", "e" * 40]}
         delta = [*receipts[5]["intent"]["delta"], row]
         return changed(receipts, (5, "intent", "delta"), sorted(delta, key=lambda one: one["path"]))
@@ -1665,6 +1742,8 @@ class RepeatedValueTests(ClosureCase):
         plan = {**receipts[3]["intent"], "target_tip": "9" * 40, "expected_tree": "9" * 40}
         early = {name: value for name, value in plan.items() if name != "retarget"}
         self.assertIsNone(self.cause(receipts, superseded_plans=[early, plan]))
+        # The plan of a merge is no publication of a closure.
+        self.assertIsNone(self.cause(self.project.receipts(outcome="verified-no-op"), superseded_plans=[early, plan]))
         for place, value in ((("number",), 1), (("number",), 9), (("head",), "9" * 40), (("original_base",), "main"),
                              (("destination",), "release"), (("retarget", "head"), "9" * 40)):
             with self.subTest(place=place, value=value):
@@ -1758,10 +1837,8 @@ class RepeatedValueTests(ClosureCase):
                   "knowledge_indexes": index, "knowledge_index_history": [earlier],
                   "repositories": [{"path": str(self.project.root), "integration": {"tip": PINNED_TIP}}]}
         self.project.restore()
-        receipts = self.project.receipts(outcome=outcome)
-        self.project.write_journal(**fields)
-        receipts[4]["evidence"].update(fields, revision=digest(self.project.journal.read_bytes()),
-                                       knowledge_baseline={path: baseline})
+        receipts = self.finished(self.project.receipts(outcome=outcome), **fields)
+        receipts[4]["evidence"].update(knowledge_baseline={path: baseline})
         return receipts
 
     def test_closure_holds_every_knowledge_file_that_the_finish_changed(self) -> None:
@@ -1781,7 +1858,8 @@ class RepeatedValueTests(ClosureCase):
             with self.subTest(outcome, finish="of an earlier controller"):
                 receipts = self.known(outcome, one, baseline=file)
                 del receipts[4]["evidence"]["knowledge_baseline"]
-                self.assertIsNone(self.cause(receipts))
+                self.assertIsNone(self.cause(receipts, **EARLIER))
+                self.assertEqual(self.cause(receipts), "receipt_missing")
 
     def test_rebuilt_closure_holds_every_file_that_only_the_finish_may_change(self) -> None:
         """The controller refuses a base that changed such a file. A shared file can already have its text there."""
@@ -1813,19 +1891,25 @@ class RepeatedValueTests(ClosureCase):
 
     def test_first_closure_repeats_the_replacements_of_the_finish(self) -> None:
         texts = [{"id": "done", "after": "text"}]
-        finish = (4, "evidence", "knowledge_delta_replacements")
         attempts = [{**self.rebuilt()[1]["closure_attempts"][1], "review": None}]
+
+        def finish(recorded: list[Json], receipts: list[Json]) -> list[Json]:
+            self.finished(receipts, knowledge_delta_replacements=recorded)
+            return receipts
         for recorded, repeated, accepted in ((texts, texts, True), ([], [], True), (texts, [], False),
                                              ([], texts, False), (texts, [{**texts[0], "after": "other"}], False)):
             with self.subTest(finish=recorded, attempt=repeated):
-                receipts = changed(self.project.receipts(), finish, recorded)
+                self.project.restore()
+                receipts = finish(recorded, self.project.receipts())
                 cause = self.cause(receipts, closure_attempts=changed(attempts, (0, "replacements"), repeated))
                 self.assertEqual(cause, None if accepted else "closure_unconfirmed")
         with self.subTest("the record of an earlier controller lists no attempts"):
-            self.assertIsNone(self.cause(changed(self.project.receipts(), finish, texts)))
+            self.project.restore()
+            self.assertIsNone(self.cause(finish(texts, self.project.receipts())))
         with self.subTest("a rebuilt closure can have other texts"):
+            self.project.restore()
             receipts, fields = self.rebuilt()
-            self.assertIsNone(self.cause(changed(receipts, finish, texts), **fields))
+            self.assertIsNone(self.cause(finish(texts, receipts), **fields))
 
     def test_first_closure_starts_from_the_knowledge_of_the_finish(self) -> None:
         for path, accepted_when_rebuilt in (("AGENTS.md", False), (".ai/memory/state.md", True)):
@@ -1875,17 +1959,117 @@ class RepeatedValueTests(ClosureCase):
                 self.assertEqual(self.cause(changed(receipts, (5, "intent", "delta"), delta)),
                                  None if accepted else "closure_unconfirmed")
 
+    def accepted_closure(self, files: Json, *, moved: bool = False, late: bool = False) -> list[Json]:
+        """Return a delivery whose pull requests changed these files, and whose closure moves only the state file."""
+        receipts = self.project.receipts()
+        accepted = receipts[4]["intent"]["target_tip"]
+        for number, entry in enumerate(receipts[1]["evidence"]["stack"], start=1):
+            entry["changes"] += [[path, file] for part, path, file in files if part == number]
+        if moved:
+            receipts[3]["intent"]["target_tip"] = "7" * 40
+        source = self.project.original_task.relative_to(self.project.root).as_posix()
+        intent = receipts[5]["intent"]
+        intent["delta"] = [{"path": f"{ARCHIVED_TASK}/state.md", "before": None, "after": ["100644", "c" * 40]},
+                           {"path": f"{source}/state.md", "before": ["100644", "a" * 40], "after": None}]
+        if not late:
+            intent["tip"] = intent["publication"]["parent"] = intent["merge"]["tip"] = accepted
+        return receipts
+
+    def with_specification(self, receipts: list[Json], text: str, mode: str = "100644") -> list[Json]:
+        file = [mode, text * 40]
+        rows = [{"path": SPEC, "before": file, "after": None}, {"path": ARCHIVED_SPEC, "before": None, "after": file}]
+        return changed(receipts, (5, "intent", "delta"), [*rows, *receipts[5]["intent"]["delta"]])
+
+    def test_closure_moves_every_file_whose_object_the_receipts_prove(self) -> None:
+        """A pull request names the files of the base until somebody else moves it."""
+        file, other = ["100644", "a" * 40], ["100644", "c" * 40]
+        needed, free, none = ("closure_unconfirmed", None, "closure_unconfirmed"), (None, None, None), (
+            None, "closure_unconfirmed", "closure_unconfirmed")
+        # The causes without the move of the specification, with the known object and with another one.
+        for name, files, options, causes in (
+                ("the first part names it", [(1, SPEC, file)], {}, needed),
+                ("the last part names it", [(2, SPEC, file)], {}, needed),
+                ("the last part names it again", [(1, SPEC, other), (2, SPEC, file)], {}, needed),
+                ("a part removes it", [(1, SPEC, file), (2, SPEC, None)], {}, none),
+                ("the base moved after the first part", [(1, SPEC, file)], {"moved": True}, free),
+                ("the base moved before the last part", [(2, SPEC, file)], {"moved": True}, needed),
+                ("the closure starts at a later base", [(2, SPEC, file)], {"late": True}, free)):
+            with self.subTest(name):
+                receipts = self.accepted_closure(files, **options)
+                self.assertEqual((self.cause(receipts), self.cause(self.with_specification(receipts, "a")),
+                                  self.cause(self.with_specification(receipts, "c"))), causes)
+
+    def test_baseline_of_the_finish_agrees_with_the_pull_requests(self) -> None:
+        """Otherwise a baseline without a file would excuse a closure that leaves it out."""
+        file, other = ["100644", "a" * 40], ["100644", "c" * 40]
+        for late in (False, True):
+            for baseline, texts, agrees in ((file, "12", True), (file, "11", True), (None, "12", False),
+                                            (None, "11", False), (other, "11", False)):
+                with self.subTest(late=late, baseline=baseline, texts=texts):
+                    self.project.restore()
+                    receipts = self.accepted_closure([(2, "AGENTS.md", file)], late=late)
+                    before, after = texts
+                    self.finished(receipts, **self.indexed(), knowledge_files=[
+                        {"path": "AGENTS.md", "before_sha256": "1" * 64}], knowledge_changes=[
+                        {"path": "AGENTS.md", "before_sha256": before * 64, "after_sha256": after * 64}])
+                    receipts[4]["evidence"]["knowledge_baseline"] = {"AGENTS.md": baseline}
+                    if baseline is not None and texts == "12":
+                        row = {"path": "AGENTS.md", "before": baseline, "after": ["100644", "e" * 40]}
+                        receipts[5]["intent"]["delta"].append(row)
+                    self.assertEqual(self.cause(receipts), None if agrees or late else "closure_unconfirmed")
+
+    def test_unchanged_specification_keeps_its_original_object(self) -> None:
+        receipts = self.accepted_closure([])
+        for blob, text, mode, accepted in (("a", "a", "100644", True), ("a", "a", "100755", True),
+                                           ("a", "c", "100644", False), ("a", None, "", False),
+                                           (None, "a", "100644", False), (None, None, "", True)):
+            with self.subTest(blob=blob, text=text, mode=mode):
+                receipts[0]["intent"]["original_blob"] = blob and blob * 40
+                closing = receipts if text is None else self.with_specification(receipts, text, mode)
+                cause = self.cause(closing, original_blob=blob and blob * 40)
+                self.assertEqual(cause, None if accepted else "closure_unconfirmed")
+
+    def test_rebuilt_closure_moves_what_the_first_one_moved(self) -> None:
+        """The first closure decides which files the receipts prove, because its start is recorded."""
+        _, fields = self.rebuilt()
+        for start, cause in ((f"{102:040x}", "closure_unconfirmed"), ("e" * 40, None)):
+            with self.subTest(start=start):
+                receipts = self.accepted_closure([(2, SPEC, ["100644", "a" * 40])], late=True)
+                attempts = changed(fields["closure_attempts"], (0, "parent"), start)
+                self.assertEqual(self.cause(receipts, closure_attempts=attempts), cause)
+                self.assertIsNone(self.cause(self.with_specification(receipts, "a"), closure_attempts=attempts))
+
+    def test_file_that_git_does_not_track_is_no_change_of_a_closure(self) -> None:
+        receipts = self.with_knowledge(self.project.receipts(), "AGENTS.md", ["100644", "c" * 40])
+        self.assertIsNone(self.cause(receipts))
+        receipts[4]["evidence"]["knowledge_baseline"] = {"AGENTS.md": None}
+        self.assertEqual(self.cause(receipts), "closure_unconfirmed")
+
+    def test_changed_file_is_a_file_of_git(self) -> None:
+        delta = (5, "intent", "delta")
+        for before in (["040000", "a" * 40], ["100644", "a" * 39], ["100644"], [], ["100644", "a" * 40, "x"]):
+            with self.subTest(before=before):
+                rows = [{"path": SPEC, "before": before, "after": None},
+                        {"path": ARCHIVED_SPEC, "before": None, "after": before}]
+                self.assertEqual(self.cause(changed(self.project.receipts(), delta, rows)), "closure_unconfirmed")
+        with self.subTest("a file that keeps its text"):
+            receipts = self.with_knowledge(self.project.receipts(), "AGENTS.md", ["100644", "c" * 40])
+            row = next(one for one in receipts[5]["intent"]["delta"] if one["path"] == "AGENTS.md")
+            row["after"] = row["before"]
+            self.assertEqual(self.cause(receipts), "closure_unconfirmed")
+
     def test_closure_can_change_the_links_that_the_finish_moved(self) -> None:
         path, archive = "docs/guide.md", self.project.document["archive_intent"]
         links = [{"path": path, "before_sha256": "1" * 64, "after_sha256": "2" * 64}]
         spec = [{"kind": "spec", "name": "007-sample.md", "before_sha256": "1" * 64, "after_sha256": "2" * 64}]
-        self.project.write_journal(archive_intent={**archive, "current_links": links, "moving_links": spec})
         for rebuilt in (False, True):
             with self.subTest(rebuilt=rebuilt):
+                self.project.restore()
                 receipts, fields = self.rebuilt() if rebuilt else (self.project.receipts(), {})
                 # The base can move a file with links before the closure is rebuilt.
-                receipts[4]["evidence"].update(knowledge_files=[{"path": path, "before_sha256": "1" * 64}],
-                                               knowledge_baseline={path: ["100644", ("d" if rebuilt else "c") * 40]})
+                self.finished(receipts, **self.indexed(), knowledge_files=[{"path": path, "before_sha256": "1" * 64}],
+                              archive_intent={**archive, "current_links": links, "moving_links": spec})
+                receipts[4]["evidence"].update(knowledge_baseline={path: ["100644", ("d" if rebuilt else "c") * 40]})
                 gone, added = receipts[5]["intent"]["delta"]
                 delta = [gone, {**added, "after": ["100644", "c" * 40]},
                          {"path": path, "before": ["100644", "c" * 40], "after": ["100644", "e" * 40]}]
@@ -1939,7 +2123,8 @@ class RepeatedValueTests(ClosureCase):
     def test_finish_of_an_earlier_controller_names_no_knowledge_baseline(self) -> None:
         receipts = self.with_knowledge(self.project.receipts(), "AGENTS.md", ["100644", "d" * 40])
         del receipts[4]["evidence"]["knowledge_baseline"]
-        self.assertIsNone(self.cause(receipts))
+        self.assertIsNone(self.cause(receipts, **EARLIER))
+        self.assertEqual(self.cause(receipts), "receipt_missing")
 
     def test_delivery_that_merges_itself_needs_the_receipt_of_a_new_base(self) -> None:
         receipts = self.project.receipts()
@@ -2208,24 +2393,13 @@ UNCOMPARED = {
         GIT, f"{HELPER}.main", "the closure names the same file by its Git object, which is another digest",
         only=("outside", "rebuilt")),
     **{f"finalization.evidence.{name}": Uncompared(JOURNAL, f"{HELPER}.response", "", only=only) for name, only in {
-        **dict.fromkeys(("actions", "command_attempts.#.*", "failures", "recovery_actions*", "repositories*",
-                         "retroactive_bindings", "snapshot_path"), ()),
-        **dict.fromkeys(("knowledge_files.#.before_sha256", "knowledge_indexes.*"),
-                        ("outside", "rebuilt", "unchanged")),
-        "knowledge_index_history.*": ("unchanged",),
-        # Here no attempt repeats the texts.
-        "knowledge_delta_replacements.#.?*": ("unchanged",)}.items()},
+        **dict.fromkeys(("failures", "recovery_actions*"), ())}.items()},
     # The later closure renders the shared files again, so these places of the finish describe the first one.
     "finalization.evidence.knowledge_baseline..ai/memory/state.md.#": Uncompared(
         HISTORY, "delivery_closure.accepted_finish", "the superseded plan starts from this file", only=("rebuilt",)),
     "finalization.evidence.knowledge_baseline.*.#": Uncompared(
         GIT, "delivery_closure.accepted_finish", "the text that the owner committed before the finish",
         only=("unchanged",)),
-    "finalization.evidence.knowledge_delta_replacements.#.*": Uncompared(
-        HISTORY, f"{HELPER}.response", "the first attempt repeats it", only=("rebuilt",)),
-    "closure.intent.tip": Uncompared(
-        GIT, f"{CONTROLLER}.begin_closure", "without a workspace the base can move before the branch is reserved",
-        (*INTEGRATED, *RESERVED, "integration.evidence.observed_target", "closure.intent.merge.tip"), ("retargeted",)),
     "closure.intent.delta.#.after.#": Uncompared(
         GIT, "delivery_closure.closure_delta", "the object of a file that the finish names by another digest",
         (CHANGES, *PLANNED, "closure.intent.delta.#.before.#"), ("outside", "rebuilt")),
@@ -2291,7 +2465,6 @@ UNCOMPARED = {
 # Here a kind says who else shows that a writer must have recorded it: nobody (`ONCE`), only Git, the report, the
 # journal or a step that decides nothing.
 MISSING = {
-    "pending_provider_effects": Uncompared(ONCE, f"{LEASE}.provider_pending", "no field and no entry both mean none"),
     "draft.evidence.admitted_paths": Uncompared(
         GIT, f"{CONTROLLER}.draft_ready", "the review can return the draft to its committed text"),
     "draft.evidence.admitted_paths.#": Uncompared(
@@ -2304,22 +2477,8 @@ MISSING = {
     "*.intent.merged": Uncompared(
         ONCE, f"{CONTROLLER}.replace_plan", "a merge that was confirmed for the present plan has none",
         only=("advanced",)),
-    "finalization.evidence.schema_version": Uncompared(
-        ONCE, f"{HELPER}.response", "a constant; another version is refused"),
-    "finalization.evidence.command_attempts": Uncompared(JOURNAL, f"{HELPER}.response", ""),
-    "finalization.evidence.command_attempts.#": Uncompared(JOURNAL, f"{HELPER}.response", ""),
-    "finalization.evidence.knowledge_index*": Uncompared(
-        JOURNAL, f"{HELPER}.response", "", only=("outside", "rebuilt")),
-    "finalization.evidence.knowledge_changes": Uncompared(
-        JOURNAL, f"{HELPER}.response", "", only=("retargeted", "advanced")),
-    "finalization.evidence.knowledge_baseline": Uncompared(
-        ONCE, "delivery_closure.accepted_finish", "an earlier controller recorded none"),
-    "finalization.evidence.knowledge_baseline..ai/memory/state.md": Uncompared(
-        HISTORY, "delivery_closure.accepted_finish", "the superseded plan starts from this file", only=("rebuilt",)),
     "finalization.evidence.knowledge_baseline.*": Uncompared(
         GIT, "delivery_closure.accepted_finish", "the text that the owner committed", only=("unchanged",)),
-    "finalization.evidence.knowledge_delta_replacements*": Uncompared(
-        JOURNAL, f"{HELPER}.response", "", only=("rebuilt", "unchanged")),
     # A row of the closure is named by its file, because one that may be missing would hide another.
     "closure.intent.delta..ai/finalization-records/*": Uncompared(
         GIT, "delivery_closure.add_record", "whether the base already holds the record", only=("outside", "rebuilt")),
@@ -2329,14 +2488,9 @@ MISSING = {
     "closure_attempts": Uncompared(ONCE, f"{CONTROLLER}.closure_attempts", "an earlier controller recorded none",
                                    only=("retargeted", "advanced", "outside")),
     "current_attempt.replacements": Uncompared(
-        ONCE, f"{CONTROLLER}.rebuild_closure", "no field and no text both mean none, and a rebuild can have none",
-        only=("retargeted", "advanced", "rebuilt")),
+        ONCE, f"{CONTROLLER}.rebuild_closure", "the caller of a rebuild can give none", only=("rebuilt",)),
     "current_attempt.replacements.#": Uncompared(
         ONCE, f"{CONTROLLER}.rebuild_closure", "the caller of a rebuild gives the texts", only=("rebuilt",)),
-    "current_attempt.review": Uncompared(ONCE, f"{CONTROLLER}.attempt", "no field and no review both mean none",
-                                         only=("retargeted", "advanced", "outside")),
-    "current_attempt.superseded_at": Uncompared(ONCE, f"{CONTROLLER}.attempt", "no field and no time both mean none",
-                                                only=PUBLISHED),
     "earlier_attempts.replacements": Uncompared(HISTORY, f"{CONTROLLER}.attempt", "for the first attempt the finish "
                                                 "repeats it", only=("rebuilt",)),
     "earlier_attempts.replacements.#": Uncompared(HISTORY, f"{CONTROLLER}.attempt", "for the first attempt the finish "
@@ -2646,6 +2800,14 @@ DELIVERIES: dict[str, Callable[[Any], Json]] = {
     "outside": drive_outside, "rebuilt": drive_rebuilt, "unchanged": drive_unchanged}
 
 
+# The files that a closure of the controller holds although the receipts do not prove that it must.
+RECORD_FILE = ".ai/finalization-records/task-change.json"
+FREE: dict[str, set[str]] = {
+    "retargeted": set(), "advanced": set(), "unchanged": set(), "outside": {RECORD_FILE},
+    # The later base can already hold the text of a shared file.
+    "rebuilt": {RECORD_FILE, STATE_FILE}}
+
+
 def leaves(value: Any, place: Place = ()) -> list[tuple[Place, Any]]:
     """Return every value without parts, and its place."""
     if not isinstance(value, (dict, list)) or not value:
@@ -2809,6 +2971,125 @@ class RealDeliveryTests(unittest.TestCase):
             finish = record["receipts"][-2]["evidence"]
             for name in ("knowledge_baseline", "knowledge_delta_replacements", "finalization_record"):
                 self.assertTrue(finish[name], name)
+
+    def journal_of(self, delivery: Json) -> Json:
+        return json.loads(delivery["files"][delivery["paths"][1]])
+
+    def without_rows(self, record: Json, paths: Iterable[str]) -> Json:
+        kept = [row for row in record["receipts"][-1]["intent"]["delta"] if row["path"] not in paths]
+        return changed(record, ("receipts", len(record["receipts"]) - 1, "intent", "delta"), kept)
+
+    def test_derived_files_are_the_files_of_the_controller(self) -> None:
+        """Every needed file is in the closure, every file in it is derived, and only the named ones are free."""
+        for name, delivery in self.deliveries.items():
+            record = delivery["record"]
+            delta = {row["path"]: row for row in record["receipts"][-1]["intent"]["delta"]}
+            rows = closure._closure_rows(record, self.journal_of(delivery), delta)
+            needed = {path for path, row in rows.items() if row.need == "must"}
+            with self.subTest(name):
+                self.assertEqual(delta.keys() - needed, FREE[name])
+                self.assertLessEqual(needed, delta.keys())
+                self.assertLessEqual(delta.keys(), rows.keys())
+                for path in needed:
+                    self.assertEqual(rows[path].before, delta[path]["before"])
+
+    def test_closure_without_any_set_of_its_files_is_refused(self) -> None:
+        """Remove every set of files, so also both halves of a move, all files of one reason and all files."""
+        for name in PUBLISHED:
+            delivery = self.deliveries[name]
+            record = delivery["record"]
+            paths = [row["path"] for row in record["receipts"][-1]["intent"]["delta"]]
+            for size in range(1, len(paths) + 1):
+                for removed in combinations(paths, size):
+                    outcome = self.outcome(delivery, self.renewed(self.without_rows(record, removed)))
+                    with self.subTest(name, removed=removed):
+                        self.assertEqual(outcome == "complete", set(removed) <= FREE[name])
+
+    def test_published_closure_is_not_a_closure_without_changes(self) -> None:
+        for name in PUBLISHED:
+            record = self.deliveries[name]["record"]
+            tip = record["receipts"][-1]["intent"]["tip"]
+            nothing = {"stage": "closure", "intent": {"tip": tip, "delta": []},
+                       "evidence": {"outcome": "verified-no-op", "tip": tip}}
+            for dropped in ((), ("closure_attempts",), ("closure_attempts", "superseded_plans")):
+                with self.subTest(name, dropped=dropped):
+                    other = {field: value for field, value in record.items() if field not in dropped}
+                    other = self.renewed({**other, "receipts": [*record["receipts"][:-1], nothing]})
+                    self.assertEqual(self.outcome(self.deliveries[name], other), "closure_unconfirmed")
+
+    def test_closure_without_changes_has_no_publication(self) -> None:
+        delivery, rebuilt = self.deliveries["unchanged"], self.deliveries["rebuilt"]["record"]
+        for field in ("closure_attempts", "superseded_plans"):
+            with self.subTest(field):
+                record = {**delivery["record"], field: rebuilt[field][:1]}
+                self.assertEqual(self.outcome(delivery, self.renewed(record)), "closure_unconfirmed")
+
+    def test_changed_copy_of_the_journal_never_excuses_a_missing_file(self) -> None:
+        for name, delivery in self.deliveries.items():
+            record = delivery["record"]
+            finish, needed = len(record["receipts"]) - 2, [
+                row["path"] for row in record["receipts"][-1]["intent"]["delta"] if row["path"] not in FREE[name]]
+            for field in (*closure.COPIED_FIELDS, "archive_intent", "spec_original"):
+                if field == "recovery_actions":
+                    continue  # the helper computes it when the journal has none
+                value = record["receipts"][finish]["evidence"].get(field)
+                for other in (other_value(value), empty_value(value) if value else ["x"], [{"x": 1}]):
+                    copies = changed(record, ("receipts", finish, "evidence", field), other)
+                    for removed in ([], needed[:1]):
+                        with self.subTest(name, field=field, value=other, removed=removed):
+                            outcome = self.outcome(delivery, self.renewed(self.without_rows(copies, removed)))
+                            self.assertIn(outcome, ("outcome_mismatch", "identity_mismatch"))
+
+    def test_record_has_the_fields_of_its_version(self) -> None:
+        """A field that a later version introduced proves the fields that this version already wrote."""
+        attempt_fields = ("branch", "parent", "tree", "head", "number", "state", "replacements", "review",
+                          "superseded_at")
+        for name, delivery in self.deliveries.items():
+            record = delivery["record"]
+            evidence = ("receipts", len(record["receipts"]) - 2, "evidence")
+            places: list[Place] = [("pending_provider_effects",), ("provider_retry_deadlines",), ("testing_policy",),
+                                   (*evidence, "schema_version"), (*evidence, "knowledge_baseline")]
+            places += [("closure_attempts", number, field) for field in attempt_fields
+                       for number in range(len(record.get("closure_attempts", [])))]
+            places += [("checkout",)] if "workspace" in record else []
+            for place in places:
+                with self.subTest(name, place=place):
+                    self.assertNotEqual(self.outcome(delivery, self.renewed(without(record, place))), "complete")
+
+    def test_each_later_field_proves_the_knowledge_baseline(self) -> None:
+        """A record of the first version has none of these fields, and it stays accepted."""
+        delivery = self.deliveries["outside"]
+        later = ("workspace", "checkout", "testing_policy", "closure_attempts")
+        finish = ("knowledge_delta_replacements", "finalization_record", "untracked_files")
+        full = delivery["record"]
+        number, journal = len(full["receipts"]) - 2, self.journal_of(delivery)
+        del journal["knowledge_delta_replacements"]
+        files = {**delivery["files"], delivery["paths"][1]: encoded(journal)}
+        first = {name: value for name, value in full.items() if name not in later}
+        evidence = {name: value for name, value in full["receipts"][number]["evidence"].items()
+                    if name not in (*finish, "knowledge_baseline")}
+        evidence["revision"] = digest(encoded(journal))
+        first = changed(first, ("receipts", number, "evidence"), evidence)
+        record_file = {row["path"] for row in full["receipts"][-1]["intent"]["delta"]
+                       if row["path"].startswith(".ai/finalization-records/")}
+        first = self.without_rows(first, record_file)
+        older = {**delivery, "files": files}
+        self.assertEqual(self.outcome(older, self.renewed(first)), "complete")
+        attempts = changed(full["closure_attempts"], (0, "replacements"), [])
+        for fields, reason in (({"testing_policy": "off"}, "receipt_missing"),
+                               ({"testing_policy": "off", "checkout": "."}, "receipt_missing"),
+                               ({"closure_attempts": attempts}, "receipt_missing")):
+            with self.subTest(fields=list(fields)):
+                self.assertEqual(self.outcome(older, self.renewed({**first, **fields})), reason)
+        with self.subTest("a finish that names its record"):
+            names = {name: full["receipts"][number]["evidence"][name] for name in finish[1:]}
+            other = changed(first, ("receipts", number, "evidence"), {**evidence, **names})
+            self.assertEqual(self.outcome(older, self.renewed(other)), "receipt_missing")
+        with self.subTest("a finish that repeats its texts"):
+            told = {**evidence, "revision": full["receipts"][number]["evidence"]["revision"],
+                    finish[0]: full["receipts"][number]["evidence"][finish[0]]}
+            other = changed(first, ("receipts", number, "evidence"), told)
+            self.assertEqual(self.outcome(delivery, self.renewed(other)), "receipt_missing")
 
     def test_every_value_is_compared_or_named(self) -> None:
         for name, delivery in self.deliveries.items():
