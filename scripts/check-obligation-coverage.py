@@ -3539,7 +3539,7 @@ class SurfaceTests(ChangeCase):
 
                 self.assert_only_gap(absent, gap("surface_missing", subject=subject))
                 self.assert_only_gap(false, gap("publication_excluded", subject=subject))
-                if required["value"] is True:
+                if required["value"] is not False:
                     self.assert_only_gap(waived, gap("publication_excluded", subject=subject))
                 else:
                     self.assert_complete(waived)
@@ -3779,6 +3779,384 @@ class RepairTests(ChangeCase):
         self.assert_open(short, "missing", "inputs_incomplete", item=last)
         self.assertEqual(self.states(stale, last),
                          ("stale", "stale", "not_required", "input_changed"))
+
+
+class VagueChangeTests(ChangeCase):
+    """A change, an interface or a surface that is described more vaguely never closes a gap."""
+
+    FINDING = RepairTests.FINDING
+    LEFT_OUT = object()
+    VAGUE = {"left out": LEFT_OUT, "null": None, "unknown": "unknown", "unknown value": unknown(),
+             "empty list": [], "known empty list": known([])}
+    LESS_SPECIFIC = {("change", "path"): "root:rules", ("change", "interfaces"): ["report-format"],
+                     ("change", "reuse_sites"): known(["site-a"]),
+                     ("party", "contract"): reference(CONTRACTS)}
+    # Each value is a definite statement that nothing else in its record contradicts.
+    ACCEPTED = {
+        "the change follows no finding, and neither a site nor an item speaks of one": {
+            ("short list, finding", "change", "after_finding", "null")},
+        "the change affects no interface, or fewer, and touches no contract file": {
+            ("short list, restriction", "change", "interfaces", "empty list"),
+            ("short list, other restriction", "change", "interfaces", "empty list"),
+            ("short list, other restriction", "change", "interfaces", "less specific"),
+            ("short list, contract", "change", "interfaces", "empty list")},
+        "there are fewer or no other sites, and no item speaks of the omitted one": {
+            ("short list, sites", "change", "reuse_sites", "known empty list"),
+            ("short list, one site", "change", "reuse_sites", "less specific"),
+            ("without change-1-code-reuse_sites-site-b", "change", "reuse_sites",
+             "less specific")},
+        "the interface carries no restriction, and its contract is still read": {
+            (name, "party", "obligation_ids", "empty list")
+            for name in ("restriction", "short list, restriction",
+                         "short list, other restriction", "short list, touched contract")},
+        "the whole contract file was read instead of one section": {
+            ("short list, contract", "party", "contract", "less specific")}}
+
+    def input(self, *items: Json, unread: Iterable[Json] = (), waived: Iterable[Json] = (),
+              **fields: Any) -> Json:
+        """Build an input for the last phase in which every section is known to all evidence."""
+        record = change_input(
+            *items, obligation("keep-memory", role="keeper", phase="memory",
+                               heading="## Limits"),
+            waivers=list(map(surface_waiver, waived)), action=acting("keeper", "memory"), **fields)
+        for item in record["evidence"]:
+            item["inputs"] = [pinned_source(**source)
+                              for source in (*SECTIONS, reference(CONTRACTS))]
+        record["receipts"] += [
+            {**item, "receipt_id": f"{item['receipt_id']}-contracts",
+             "source": pinned_source(CONTRACTS)}
+            for item in record["receipts"] if item["source"]["path"] == PAGE]
+        return without_receipt(record, *unread)
+
+    def open_records(self) -> dict[str, Json]:
+        """Return records with one gap each, with long and with short obligation lists."""
+        code = {**self.FINDING, "path": CONTRACTS, "interfaces": ["report-format"],
+                "publication_required": known(True)}
+        page = change(route="documentation", promises_behavior=known(True))
+        items = [*surface_items(code), *surface_items(page), surface_item("implementation", page),
+                 *(surface_item(name, code) for name in SURFACES["repair"]
+                   if name != "reuse_sites"),
+                 *(surface_item("reuse_sites", code, site) for site in ("site-a", "site-b"))]
+        both = {"changes": [code, page], "interfaces": [interface()]}
+        # One surface stands for each way in which a change comes to need a surface.
+        dropped = [item for item in items if item["surfaces"][0]["site"] == "site-b"
+                   or (item["surfaces"][0]["surface"], item["surfaces"][0]["route"]) in (
+                       ("tests", "code"), ("implementation", "documentation"),
+                       ("publication", "code"))]
+        records = {f"without {item['obligation_id']}": self.input(
+            *(other for other in items if other is not item), **both) for item in dropped}
+        self.assertEqual(len(records), 4)
+        for of in (code, {**code, "publication_required": unknown()}):
+            records[f"waived {of['publication_required']}"] = self.input(
+                *items, changes=[of, page], interfaces=[interface()],
+                waived=[surface_item("publication", of)])
+        restricted = [interface("no-new-column"), interface(interface_id="help-format")]
+        records["restriction"] = self.input(*items, changes=[code, page],
+                                            interfaces=restricted[:1])
+        self.assert_complete(self.after(self.input(*items, **both)))
+
+        plain = change(interfaces=["help-format", "report-format"])
+        short = {"changes": [plain], "interfaces": restricted}
+        records["short list, restriction"] = self.input(*surface_items(plain), **short)
+        restricted = [interface(), interface("no-new-column", interface_id="help-format")]
+        records["short list, other restriction"] = self.input(
+            *surface_items(plain), changes=[plain], interfaces=restricted)
+        records["short list, contract"] = self.input(
+            *surface_items(plain), changes=[{**plain, "interfaces": ["report-format"]}],
+            interfaces=[interface()], unread=[REPORT_CONTRACT])
+        touched = change(path=CONTRACTS, interfaces=["report-format"])
+        records["short list, touched contract"] = self.input(
+            *surface_items(touched), changes=[touched], interfaces=[interface("no-new-column")])
+        records["short list, unrepaired sites"] = self.input(
+            *surface_items(self.FINDING), changes=[self.FINDING])
+        found = change(after_finding="finding-1")
+        records["short list, no site item"] = self.input(
+            *surface_items(found), *(surface_item(name, found) for name in SURFACES["repair"]
+                                     if name != "reuse_sites"), changes=[found])
+        records["short list, finding"] = self.input(*surface_items(found), changes=[found])
+        repaired = [*surface_items(self.FINDING), *(surface_item(name, self.FINDING)
+                                                   for name in SURFACES["repair"])]
+        records["short list, sites"] = self.input(*repaired, changes=[self.FINDING])
+        records["short list, one site"] = self.input(
+            *repaired, surface_item("reuse_sites", self.FINDING, "site-a"),
+            changes=[self.FINDING])
+        return records
+
+    def places(self, record: Json) -> Iterable[tuple[str, tuple[Any, ...]]]:
+        """Return the kind and place of each change, interface, party and kind of surface."""
+        yield from (("change", ("changes", number)) for number in range(len(record["changes"])))
+        for number, row in enumerate(record["interfaces"]):
+            yield "interface", ("interfaces", number)
+            yield from (("party", ("interfaces", number, "parties", index))
+                        for index, party in enumerate(row["parties"])
+                        if party["party_id"] == "report")
+        seen = set()
+        for number, item in enumerate(record["author"]["obligations"]):
+            for index, surface in enumerate(item["surfaces"]):
+                kind = (surface["route"], surface["site"] is None)
+                if kind not in seen:
+                    seen.add(kind)
+                    yield "surface", ("author", "obligations", number, "surfaces", index)
+
+    def vaguer(self, record: Json, place: tuple[Any, ...], field: str, value: Any) -> Json:
+        """Return the record with one replaced field and a review list that is sealed again."""
+        result = json.loads(json.dumps(record))
+        target: Any = result
+        for name in place:
+            target = target[name]
+        if value is self.LEFT_OUT:
+            del target[field]
+        else:
+            target[field] = copy.deepcopy(value)
+        result["review"] = review(*result["author"]["obligations"])
+        return result
+
+    def test_no_vaguer_value_of_any_field_turns_a_gap_into_complete(self) -> None:
+        accepted, fields = set(), set()
+        refused: set[Any] = set()  # A malformed object is refused in every record.
+        for name, record in self.open_records().items():
+            self.assertEqual(self.after(record)["decision"], "gaps", msg=name)
+            for kind, place in self.places(record):
+                target: Any = record
+                for step in place:
+                    target = target[step]
+                for field in target:
+                    fields.add((kind, field))
+                    values = dict(self.VAGUE)
+                    if (kind, field) in self.LESS_SPECIFIC:
+                        values["less specific"] = self.LESS_SPECIFIC[kind, field]
+                    for label, value in values.items():
+                        attempt = json.dumps(target, sort_keys=True), field, label
+                        if target[field] == value or attempt in refused:
+                            continue
+                        try:
+                            result = coverage.check_after(
+                                self.vaguer(record, place, field, value),
+                                MemoryReader(READING_FILES), engine.evaluate_condition)
+                        except ValueError:
+                            refused.add(attempt)
+                            continue
+                        if result["decision"] == "complete":
+                            accepted.add((name, kind, field, label))
+
+        self.assertEqual(accepted, set().union(*self.ACCEPTED.values()))
+        self.assertEqual(fields, {(kind, field) for kind, example in (
+            ("change", change()), ("interface", interface()),
+            ("party", interface()["parties"][0]), ("surface", on_surface("tests", change())))
+            for field in example})
+
+    def test_waiver_does_not_close_a_publication_that_may_be_required(self) -> None:
+        for of in (change(route="documentation", publication_required=unknown()),
+                   {**self.FINDING, "publication_required": unknown()}):
+            with self.subTest(of["route"]):
+                items = RepairTests.items(self, of) if of["after_finding"] else surface_items(of)
+                waived = next(item for item in items
+                              if item["surfaces"][0]["surface"] == "publication")
+
+                result = self.after(self.input(*items, waived=[waived], changes=[of]))
+
+                self.assert_only_gap(result, gap(
+                    "publication_excluded", subject=f"change-1 → {of['route']} → publication"))
+
+    def test_reuse_sites_without_a_finding_are_refused(self) -> None:
+        record = self.input(changes=[{**self.FINDING, "after_finding": None}])
+
+        for check in (self.before, self.after):
+            self.assertRaises(ValueError, check, record)
+
+    def test_unknown_finding_needs_every_repair_surface_and_stays_a_gap(self) -> None:
+        for sites in (known([]), known(["site-a"])):
+            unsure = {**self.FINDING, "after_finding": "unknown", "reuse_sites": sites}
+            items = RepairTests.items(self, unsure)
+            with self.subTest(repr(sites)):
+                closed = self.after(self.input(*items, changes=[unsure]))
+                bare = self.after(self.input(*surface_items(unsure), changes=[unsure]))
+                early = self.implementing(self.input(changes=[unsure]))
+
+                self.assert_only_gap(closed, gap(
+                    "finding_unknown", subject="change-1 → code → reproduction"))
+                self.assertEqual(self.route(closed)["decision"], "gaps")
+                self.assertEqual(len(self.subjects(bare, "surface_missing")), 4)
+                self.assertEqual(len(self.subjects(bare, "finding_unknown")), 1)
+                self.assert_complete(early)
+                self.assertEqual(self.surfaces(early)["reproduction"],
+                                 ("pending", "finding_unknown"))
+
+    def test_change_of_a_contract_file_must_name_every_interface_of_it(self) -> None:
+        both = [interface(), interface("no-new-column", interface_id="help-format")]
+        for path in (CONTRACTS, "root:rules"):
+            for route in ("code", "documentation"):
+                for named in ([], ["report-format"]):
+                    record = change_input(changes=[change(route=route, path=path,
+                                                          interfaces=named)], interfaces=both)
+                    unnamed = [name for name in ("help-format", "report-format")
+                               if name not in named]
+                    with self.subTest(path, route=route, named=named):
+                        for role, phase in (("planner", "planning"),
+                                            ("implementer", "implementation")):
+                            result = self.before({**record, "action": acting(role, phase)})
+
+                            self.assert_only_gap(result, *(
+                                gap("interface_unnamed", subject=f"change-1 → {route} → {name}")
+                                for name in unnamed))
+
+    def test_change_that_names_the_interface_of_its_contract_file_expands_it(self) -> None:
+        named = change(path=CONTRACTS, interfaces=["report-format"])
+
+        expanded = self.implementing(change_input(changes=[named], interfaces=[interface()]))
+
+        self.assert_complete(expanded)
+        self.assertIn(contract_id(REPORT_CONTRACT), self.ids(expanded, "covered"))
+        for path in ("root:rules/contracts.md.txt", "root:rules/contracts", "work:rules/other.md"):
+            with self.subTest(path):
+                beside = change_input(changes=[change(path=path)], interfaces=[interface()])
+
+                self.assert_complete(self.implementing(beside))
+
+    def test_interface_that_another_change_names_is_still_unnamed(self) -> None:
+        changes = [change(interfaces=["report-format"]), change("change-2", path=CONTRACTS)]
+
+        result = self.implementing(change_input(changes=changes, interfaces=[interface()]))
+
+        self.assert_only_gap(result, gap("interface_unnamed",
+                                         subject="change-2 → code → report-format"))
+        self.assertIn(contract_id(REPORT_CONTRACT), self.ids(result, "covered"))
+
+    def test_obligation_for_a_surface_that_its_change_does_not_need_is_a_gap(self) -> None:
+        plain, page = change(), change(route="documentation")
+        listed = {**self.FINDING, "reuse_sites": known(["site-a"])}
+        cases = {
+            "no finding": (plain, surface_items(plain), surface_item("reproduction", plain)),
+            "site without a finding": ({**plain, "reuse_sites": unknown()}, surface_items(plain),
+                                       surface_item("reuse_sites", plain, "site-a")),
+            "unlisted site": (listed, RepairTests.items(self, listed),
+                              surface_item("reuse_sites", listed, "site-c")),
+            "no new behavior": (page, surface_items(page), surface_item("implementation", page)),
+            "other route": (page, surface_items(page), surface_item("integration", page))}
+        for name, (of, items, extra) in cases.items():
+            with self.subTest(name):
+                surface = extra["surfaces"][0]
+
+                result = self.after(self.input(*items, extra, changes=[of]))
+                early = self.implementing(self.input(*items, extra, changes=[of]))
+
+                expected = gap("surface_unexpected", subject=" → ".join(filter(None, (
+                    "change-1", of["route"], surface["surface"], surface["site"]))))
+                self.assert_only_gap(result, expected)
+                self.assert_only_gap(early, expected)
+                self.assert_complete(self.after(self.input(*items, changes=[of])))
+
+
+class ReferenceTests(ChangeCase):
+    def dependent(self, *owned: tuple[Json, Json], depends_on: Json,
+                  changes: Iterable[Json] = (change(),)) -> list[Json]:
+        """Return what an item depends on next to owners with one dependency each."""
+        owners = [obligation(f"owner-{number}", role="planner", phase="planning",
+                             proof="reading", depends_on=[needed], **source)
+                  for number, (source, needed) in enumerate(owned)]
+        item = obligation("keep-names", heading="## Evidence", depends_on=[depends_on])
+
+        result = self.build(change_input(*owners, item, changes=changes),
+                            MemoryReader(READING_FILES))
+
+        return self.row(result, "keep-names")["depends_on"]
+
+    def test_dependency_on_a_file_or_section_reaches_the_owners_inside_it(self) -> None:
+        names, limits = reference(STYLE, "## Names"), reference(TESTING, "## Limits")
+        inner = reference(TESTING, "## Limits → ### Scope")
+
+        for owner, needed, depends_on in ((names, limits, reference(STYLE)),
+                                          (inner, names, limits)):
+            with self.subTest(repr(depends_on)):
+                self.assertCountEqual(self.dependent((owner, needed), depends_on=depends_on),
+                                      [depends_on, needed])
+                self.assertEqual(self.dependent((owner, needed), depends_on=depends_on,
+                                                changes=()), [depends_on])
+
+    def test_dependency_does_not_reach_the_owner_of_another_section(self) -> None:
+        limits, needed = reference(TESTING, "## Limits"), reference(STYLE, "## Names")
+
+        for owner in (reference(TESTING, "## Review"), reference(TESTING, "## Limits and more"),
+                      reference(CONTRACTS, "## Meter")):
+            with self.subTest(repr(owner)):
+                self.assertEqual(self.dependent((owner, needed), depends_on=limits), [limits])
+
+    def test_changed_section_makes_what_depends_on_the_whole_file_stale(self) -> None:
+        item = obligation("keep-names", depends_on=[reference(STYLE)])
+        edited = MemoryReader({**READING_FILES, STYLE: READING_FILES[STYLE].replace(
+            b"Use whole words.", b"Use short words.")})
+
+        result = self.after(change_input(item, changes=[change()]), edited)
+
+        self.assertEqual(self.states(result, item),
+                         ("stale", "stale", "not_required", "input_changed"))
+
+    def test_contract_path_that_holds_the_separator_of_an_id_is_refused(self) -> None:
+        record = change_input(interfaces=[interface()])
+        record["interfaces"][0]["parties"][0]["contract"] = reference(
+            f"{CONTRACTS} → ## Report")
+
+        self.assertRaises(ValueError, self.after, record)
+
+    def test_read_copy_of_a_restriction_names_no_surface(self) -> None:
+        code = change(interfaces=["report-format"])
+        items = surface_items(code)
+        restriction = items[1]["obligation_id"]
+
+        result = self.after(change_input(*items, changes=[code],
+                                         interfaces=[interface(restriction)]))
+
+        self.assertEqual(self.row(result, restriction, "reviewer")["surfaces"],
+                         [on_surface("tests", code)])
+        for role in ("implementer", "keeper"):
+            self.assertEqual(self.row(result, restriction, role)["surfaces"], [])
+
+
+class ExcludedSurfaceTests(ChangeCase):
+    def record(self) -> Json:
+        """Build a result with a waived surface and a waived obligation without a surface."""
+        code = change()
+        items = surface_items(code)
+        return self.after(change_input(
+            *items, changes=[code], waivers=[surface_waiver(items[0]),
+                                             surface_waiver(IMPLEMENTED)]))
+
+    def test_excluded_row_names_its_surfaces(self) -> None:
+        result = self.record()
+
+        self.assert_complete(result)
+        self.assertEqual({row["obligation_id"]: row["surfaces"] for row in result["excluded"]}, {
+            "keep-evidence": [],
+            "change-1-code-interface_consumers": [on_surface("interface_consumers", change())]})
+
+    def test_surface_excluded_by_an_obligation_that_does_not_name_it_is_rejected(self) -> None:
+        def surface(record: Json) -> Json:
+            return record["routes"][0]["changes"][0]["surfaces"][0]
+
+        def replace(record: Json) -> None:
+            surface(record)["obligations"] = [key(IMPLEMENTED)]
+
+        def add(record: Json) -> None:
+            surface(record)["obligations"].append(key(IMPLEMENTED))
+
+        def rename(record: Json) -> None:
+            for row in record["excluded"]:
+                row["surfaces"] = []
+
+        def stray(record: Json) -> None:
+            for row in record["excluded"]:
+                if row["obligation_id"] == "keep-evidence":
+                    row["surfaces"] = [on_surface("tests", change("change-9"))]
+
+        def malform(record: Json) -> None:
+            record["excluded"][0]["surfaces"] = ["tests"]
+
+        for mutate in (replace, add, rename, stray, malform):
+            with self.subTest(mutate.__name__):
+                record = self.record()
+                mutate(record)
+
+                self.assertRaises(ValueError, coverage.validate_coverage, sealed(record))
 
 
 class ChangeRecordTests(ChangeCase):
