@@ -6,7 +6,7 @@
 | T-02 | Cost and acceptance ledger | validate input → deduplicate and allocate expenses → separate purposes and bases → settle acceptance → left-join assignments → read delivery reports | — | reviewed | @session-default |
 | T-03 | Weighted prices and block resampling | validate the block table → fix the price formula → generate draw indices → compute savings and interval → report undefined draws → leave one block out | — | reviewed | @session-default |
 | T-04 | Noise, sample size, threshold and precision | calibrate ordinary pairs → simulate affordable sizes → select a size → compute the threshold → recompute adverse cases → bound safeguard precision → compute realized net | T-03 | not-started | @session-default |
-| T-05 | Safeguards, stop rules and ordered verdict | validate facts → compare safeguards → check continuation → judge replication and channel → apply the ordered verdict → decide export → report feedback value | — | in-progress | @session-default |
+| T-05 | Safeguards, stop rules and ordered verdict | validate facts → compare safeguards → check continuation → judge replication and channel → apply the ordered verdict → decide export → report feedback value | — | reviewed | @session-default |
 | T-06 | Absolute savings view and end-to-end evaluation | pin existing outputs → validate the request → project the register onto ledger and table → run calibration, threshold and safeguards → decide → verify the report | T-01, T-02, T-04, T-05 | not-started | @session-default |
 | T-07 | Private command, guidance and registration | reject arguments first → read private input → check authority → build and validate the view → save linked revisions → document, register and refresh pinned digests | T-06 | not-started | @session-default |
 
