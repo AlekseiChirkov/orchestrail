@@ -127,10 +127,16 @@ and only a loss that its evidence states is reported, as a warning.
 ## Step 5 — Conclude and hand over
 
 1. Run `conclude` for every finding, or for the finding `event` if there is none.
-2. Run `status`. Rows of `undecided` or `undecided_results` for this event are open gaps.
-3. If the event is claimed, save the decisions in a private file. Run `save-result` of the
-   observer with it and then `acknowledge` with the digest of this result.
-4. Run `summarize` only after every task of its scope is closed and reviewed.
+2. Run `status`. Rows of `undecided` or `undecided_results` for this event are open gaps. So is a
+   trial of this event that is `reserved`, `started`, `unresolved` or `conflicted` in `trials`, and
+   an effect of this event that is not settled.
+3. If the event is claimed and such a gap is open, the review is not finished. Save no result and
+   go through "End early with a claimed event".
+4. If the event is claimed and no such gap is open, save the decisions in a private file. Run
+   `save-result` of the observer with it and then `acknowledge` with the digest of this result. The
+   observer accepts a result also beside an open effect, so check this yourself. A gap that a
+   decision names, for example `trial_missing`, belongs to the result and does not hold the event.
+5. Run `summarize` only after every task of its scope is closed and reviewed.
 
 ## End early with a claimed event
 

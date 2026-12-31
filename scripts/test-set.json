@@ -2288,7 +2288,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 11,
+      "expected_seconds": 14,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {

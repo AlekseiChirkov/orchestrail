@@ -11,9 +11,11 @@ opens no connection, and it has no verifier of economic evidence, so it confirms
 The last line of the output is the answer of the operation as one canonical JSON record. Each
 escalation is a line of its own before it, and a short warning on the error stream. For this the
 operation first runs up to its first record. If it wants to save, it runs again, and before each
-record one more run looks for escalations of the present policy and journal. A record is saved
-only after these are printed. If that fails, it is not saved. An answer that saves nothing comes
-from the first run.
+record one more run looks for escalations of the present policy, journal and registry. A record is
+saved only if this look also got as far as a record, and if all its escalations are printed. A look
+that ends earlier, for example because the journal did not answer, saves nothing and gives the
+answer of the call. An earlier record of the same call stays. If the first run does not want to
+save, its answer is the answer of the call.
 
 Exit codes. The first line that applies counts:
 
@@ -200,26 +202,32 @@ def _operate(options: argparse.Namespace, parts: Json, now: str, warnings: _Warn
     not write ends there. The suite counts the runs and records of every operation to notice a
     change.
 
-    A run that may write answers such a question only after one more run that may not. That run
-    shows every escalation of the present policy and journal. A record follows only the head that
-    was read before it. So if another caller saves something in between, the operation reads
-    the journal and asks again.
+    A run that may write answers such a question only after a look, which is one more run that may
+    not. The look has to reach its own first record and to show all its escalations. If it ends
+    earlier, for whatever reason, it has not seen everything, so this run ends too and gives the
+    answer of the look. A record follows only the head that was read before it. So if another caller
+    saves something in between, the operation reads the journal and asks again.
     """
     asked = 0
+    ended: Json | None = None
     failure: Exception | None = None
 
     def read_policy() -> Any:
-        nonlocal asked, failure
+        nonlocal asked, ended, failure
         asked += 1
         if asked > 1 and not may_write:
             raise OSError("no record is permitted yet")
         present = policy()
         if asked > 1:
             try:
-                _operate(options, parts, now, warnings, may_write=False, policy=lambda: present)
+                look = _operate(options, parts, now, warnings, may_write=False,
+                                policy=lambda: present)
             except Exception as error:  # The operation hides it, but then saves no record.
                 failure = error
                 raise
+            if not look.wants_record:
+                ended = look.answer
+                raise OSError("the look has not reached a record")
         return present
 
     head = {} if options.expected_head is None else {
@@ -228,6 +236,10 @@ def _operate(options: argparse.Namespace, parts: Json, now: str, warnings: _Warn
     if failure is not None:
         raise failure
     warnings.show(answer["escalations"])
+    if ended is not None:
+        # A look that was refused for its policy has read no journal, but this run has.
+        answer = ended if ended["head"]["reason"] != "not_read" else {
+            **answer, "status": ended["status"], "reasons": ended["reasons"]}
     return _Run(answer, asked > 1)
 
 

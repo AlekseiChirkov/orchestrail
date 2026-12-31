@@ -27,9 +27,14 @@ Each escalation is also a line of its own before the answer, and one short warni
 stream.
 
 The command first runs the operation up to its first record and prints the escalations. Then it runs
-the operation again to save. Right before each record it looks once more for escalations of the present
-policy and journal, and prints new ones. If this fails, the record is not saved. An earlier record
-of the same call stays.
+the operation again to save. Right before each record it looks once more: another run up to its first
+record prints new escalations of the present policy, journal and registry. The record is saved
+only if this look also got as far as a record, and if all its escalations are printed.
+
+If the look ends earlier, nothing more is saved, and the answer of the look is the answer of the call.
+For example the journal did not answer, or another caller has saved the same record and the answer is
+`unchanged`. An earlier record of the same call stays. If a call has saved a record and does not finish,
+its code is 3, or 1 after a conflict.
 
 | Exit | Meaning |
 |---|---|
@@ -359,7 +364,8 @@ signals over the audited cases, or no rate with a reason. Only depths 1 and 2 ca
 
 An answer is withdrawn with `withdrawn` and the confirmation of the owner or the coordinator. Always
 repeat a withdrawal with its expected head. If the same answer was given again meanwhile, a late
-repeat without the head counts as a new withdrawal and withdraws it again.
+repeat without the head counts as a new withdrawal and withdraws it again. After exit code 3 take
+[the steps for a withdrawal](#after-exit-code-3).
 
 ## Journal and expected head
 
@@ -382,7 +388,8 @@ Pass `empty` only after an answer whose head has the reason `journal_empty`.
 
 ### After exit code 3
 
-The record can already be saved, for example after `journal_unavailable`.
+The record can already be saved, for example after `journal_unavailable`. For the withdrawal of an audit
+answer do not take these steps, but the ones below them.
 
 1. Repeat the same call with the last known head. Never pass `empty` for a journal that had records: if
    its directory was replaced by an empty one, the call would start a second journal there, while the
@@ -391,6 +398,15 @@ The record can already be saved, for example after `journal_unavailable`.
    If `records` is lower there than before, stop and tell the owner.
 3. Otherwise repeat the same call with the head of `status`. `unchanged` means that the first call had
    saved it. `done` means that it is saved now.
+
+After the withdrawal of an audit answer the same answer can be given again, and a repeat would withdraw it
+too. Run `audit-report` first:
+
+- `withdrawn` has a row with the `answer_digest` of this answer, and its `recorded_at` is not earlier than
+  your call: the withdrawal is saved. Do not repeat it.
+- There is no such row: your call withdrew nothing. If `records` of `status` is not lower than before,
+  repeat the call with the head of this `audit-report`.
+- `audit-report` does not finish: wait with the repeat until it does.
 
 `start-trial` is special. Only `done` permits the work. After `unchanged` nobody begins, also if
 the answer `done` was lost. Settle the trial with `nothing_ran` if you can prove that no work began, and
@@ -411,8 +427,14 @@ part can be private. Compare the file with its example here.
 
 | Value | Where it comes from |
 |---|---|
-| Amount, for example `"5"` | A decimal number as text, with its `basis` and `unit`. Within a review use one pair of these |
-| `{"value": …, "reason": …}` | One of the two is null: a known value, or why there is none |
+| Amount, for example `"5"` or `"5.5"` | A decimal number as text, with its `basis` and `unit`. It has no sign, no exponent and no needless zero, so `"5.0"`, `"5.50"`, `"05"` and `".5"` are refused. Within a review use one pair of basis and unit |
+| Names: IDs that are no digest, `metric`, `unit`, `basis`, `factor`, `operator`, `safeguards`, names of settings and of conditions | 1 to 256 characters without a space, a slash, a backslash or a control character |
+| Digests | SHA-256 as 64 characters from 0 to 9 and from a to f, in lower case |
+| Times | UTC as in `2026-01-01T00:00:00Z`. No other time zone |
+| `revision`, `input_revision` and counts | These are whole numbers, not text. A revision starts at 1 |
+| Texts | Not empty and not only spaces. The values in `settings` are texts too, so write `"3"` and not `3` |
+| Lists of names or digests | No entry twice. Only `inputs` of an observation can repeat one |
+| `{"value": …, "reason": …}` | One of the two is null: a known value, or why there is none. The reason is a name, for example `not_run` |
 | `evidence_digest`, `proof_digest`, `source_digest` and other digests of evidence | The SHA-256 of evidence that you keep. The command never reads this evidence |
 | `cohort_digest`, `packet_digest`, `seal_digest`, `hypothesis_digest` | The answers of `record-cohort`, `intake`, `seal` and `propose` |
 | `worker_id`, `session_digest` | A name for the worker, and the SHA-256 of any fixed name of the session. The coordinator chooses both, also those of the critic, and keeps them the same in the policy and in all records |
@@ -423,8 +445,12 @@ part can be private. Compare the file with its example here.
 |---|---|
 | `nature` of an observation | `saving`, `success`, `problem`, `claim` |
 | `critical`, `broad`, `mechanism`, `uncertainty` | `yes`, `no`, `unknown` |
-| `depends_on` of an observation | Names of safeguards from the coverage record, or an empty list |
+| `finding_id` of an observation | A name, but not `event`, and it does not start with `safeguard:` |
+| `depends_on` of an observation | Obligations of the coverage record, or an empty list. Write each one as `role:phase:obligation_id`, for example `reviewer:review:give-verdict`. If one of the three has a colon, or if `safeguard:` and the whole are no usable name together, write `obligation-` and the `content_id` of the list of the three |
+| `forecast_link` | The `decision_digest` of a decision that this journal has. With it the event of a later implementation names the decision whose forecast it tests. Another digest is refused with `forecast_unknown` |
 | `direction` of a cohort | `lower` or `higher` is better |
+| `reference`, `range`, `noise` of a cohort | `range` has two amounts. The lower amount comes first. The range contains `reference`, and no end is further from it than `noise` |
+| `frozen_at` of a cohort | Not in the future. The cohort is saved before the first input of the event |
 | `sources` | The four names of the first example, each with a record or null. `envelope` and `report` are the two records of a [delivery report](USAGE-TELEMETRY.md#delivery-reports), and `coverage` is the [result](OBLIGATION-COVERAGE.md#result) of an obligation check after the action. `interrupted` holds the lists `signals`, `assignments`, `inventory`, `watermarks`, `captures` and `expenses` of unfinished work for `project_signals` in [this module](../scripts/usage_telemetry_outcomes.py). `inventory` can be null |
 | `cost` and `quality` of a judgment | `confirmed`, `doubtful`, `unknown` |
 | `exposure` of a seal | Names of everything about the case that the critic knew besides the packet. A list with entries is refused with `exposure_declared` |
@@ -468,10 +494,10 @@ Save this as `hypothesis.json` for `propose`:
 | Field | Allowed values |
 |---|---|
 | `checks` | For the nature `problem`: `symptom` and `earliest_cause`, each `reproduced`, `suspected` or `unknown`. For every other nature: `cache`, `model`, `workload` and `omitted_duties`, each `excluded`, `possible` or `unknown`. A missing or unknown one is refused |
-| `predictions` | `lower`, `higher` or `unchanged` for each condition. Author and rival name the same conditions and differ in at least one. With `cache` as `possible` they differ for `warm` or `cold` |
-| `cap` | At least the cost of one such test |
+| `predictions` | `lower`, `higher` or `unchanged` for each condition. Author and rival name the same conditions and differ in at least one. With `cache` as `possible` both name both `warm` and `cold` and differ in one of these. Only `cold` alone is refused with `no_distinguishing_test` |
+| `cap` | At least the cost of one such test, which also has to fit into the rest of the trial budget |
 | `safeguards` | At least one name |
-| `revision` | 1, then one more for each new hypothesis of the finding |
+| `revision` | 1, then one more for each new hypothesis of the finding under the same input. With a later input it starts at 1 again |
 
 ### Trial plan and grant
 
@@ -513,7 +539,10 @@ Save this as `trial.json` for `reserve-trial`:
 | `rejection_condition`, `stop_rule`, `factor` | The same as in the hypothesis. The cap is not higher than there |
 | `frozen_digest` | The field with this name in the report of the [economics command](WORKFLOW-ECONOMICS.md#example) for the plan of the trial |
 | `operator` | The worker who runs the trial. Not the critic, the coordinator or the author |
+| `grant` | It has the `trial_id`, `plan_digest` and `cap` of the plan. `expires_at` is still to come at the reservation and at the start. `safe_case` is null or a digest |
 | `role` beside `plan` | `original`, which is the default, or `replication` |
+| `project_id` beside `plan` | The project of the task that the trial uses. It is the `project_id` in the plan of the economics request, otherwise the decision has the gap `project_differs`. The default is the project of the review |
+| `authorization_digest` beside `plan` | The `authority.digest` in the plan of the economics request. That is the digest of the [authority document](WORKFLOW-ECONOMICS.md#inputs) of the trial. Without it the decision has the gap `authorization_missing`, and with another one `authorization_differs`. A trial of another project then does not count |
 
 `start-trial` needs `trial_id` and the same `grant`. This prints the two digests of the grant:
 
@@ -588,6 +617,20 @@ Save this as `release.json` for `release-trial` of a reserved trial:
  "reason": "The start was refused."}
 ```
 
+### Accepted debt
+
+`status` lists a trial that cost more than its cap in `debts`. To accept the debt, raise the `revision` of
+the budget and of the policy, and add an entry with `trial_id`, `debt` and `evidence_digest`:
+
+```text
+"accepted_debts": [{"trial_id": "64cbd0f8fbf069772b646a0d8eaabb05fd1b5cb03d2bf3b410adf8d9b23bdb83",
+  "debt": {"amount": "2", "basis": "billed", "unit": "USD"},
+  "evidence_digest": "0c7eb07aca27b584cc96ce3b49b9e9413f87a33bbd919d7b6a7aedb3e8a599c0"}]
+```
+
+`debt` is exactly the `debt` of `status`, and `evidence_digest` belongs to the approval of the owner. With null
+as its digest, or with another amount, the debt is not accepted. `accepted` in `debts` shows the result.
+
 ### Notice
 
 Save this as `notices.json` for `route`:
@@ -608,7 +651,7 @@ evidence.
 
 `cause` of `conclude` is `reproduced`, `suspected` or `unknown`, which is the default. `remedy`,
 `across_projects` and `without_critic` are true or false. `used_inputs` are digests of inputs that were
-used before, and `duration_ms` is a whole number.
+used before. `duration_ms` is the time that the review took. A whole number or null is allowed.
 
 Save this as `scope.json` for `summarize`:
 
@@ -623,7 +666,8 @@ Save this as `scope.json` for `summarize`:
 ```
 
 `state` of the acceptance is `accepted`, `open` or `unknown`, and that of a receipt is `terminal`, `open`
-or `unknown`. With `managed` as false `receipts` is an empty list.
+or `unknown`. `accepted` and `terminal` need an evidence digest, and the other states can have null. With
+`managed` as false `receipts` is an empty list.
 
 ### Audit plan and answer
 
@@ -636,7 +680,8 @@ Save this as `audit.json` for `freeze-audit`:
   "frozen_at": "2026-01-02T00:00:00Z"}}
 ```
 
-`depths` is always `[1, 2]`. `frozen_at` is not in the future, and `start` is.
+`depths` is always `[1, 2]`. `frozen_at` is not in the future, and `start` is. `end` is after `start`.
+`audit_id` has only ASCII characters. `seed` is a whole number, and `sample_size` is at least 1.
 
 Save this as `answer.json` for `record-audit`:
 
@@ -651,14 +696,15 @@ Save this as `answer.json` for `record-audit`:
 ```
 
 `case` is the number of the packet in the answer of `draw-audit`. `packet_digest` is the `content_id` of
-its `packet`, built with the function that is imported above. An entry of `expenses` has the fields of a
+its `packet`, built with the function that is imported above. The value of `depth` is from 1 to 5. An entry of `expenses` has the fields of a
 trial expense and also `case`. `confirmation_digest` can be null. With a digest `confirmed_by` is the
 owner or the coordinator. A withdrawal has `audit_id`, `withdrawn` with the digest of the answer, and
 `confirmed_by`.
 
 ### Reconciliation
 
-`status` lists open conflicts with `record_kind`, `key` and `offered_digest` for `reconcile`. The
+`status` lists open conflicts with `record_kind`, `key` and `offered_digest` for `reconcile`. Only the owner
+is accepted in `reconciled_by`, and `evidence_digest` belongs to the reason of this ruling. The
 answer of `import-trials` lists the copies of its trials with the `row_digest` for `reconcile-trial`.
 
 ## Limits of a local record
@@ -673,9 +719,9 @@ answer of `import-trials` lists the copies of its trials with the `row_digest` f
 - Without a readable policy nothing is read, so no loss is warned either. Under a disabled policy only
   `status` still warns about a loss that no decision names.
 - The command warns on this host only. It sends nothing.
-- The look before a record covers the policy and the journal. If the registry changes twice while a call
+- The look before a record reads the registry again. If the registry changes twice while a call of `intake`
   runs, the closing answer can have an escalation with a reason that was not printed before the record,
-  for example `critical_before_closure` instead of `critical_risk`.
+  for example `critical_before_closure` instead of `critical_risk`. The finding itself was printed.
 - A file with a second name (a hard link) outside of a log store is read, also if its first name is in the
   store. The command cannot know the other name.
 
