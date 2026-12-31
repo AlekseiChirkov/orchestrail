@@ -557,6 +557,11 @@ class Records:
             for name in sorted(found)}
         return [(found[name], gap) for name, gap in gaps.items() if gap]
 
+    def opened(self, event_id: str) -> set[str]:
+        """Return the findings of an event that a trial has opened again."""
+        return {row.body["finding_id"] for row, _ in self.undecided_trials()
+                if row.body["event_id"] == event_id}
+
     def can_follow(self, event_id: str, revision: int, finding_id: str | None = None, *,
                    is_new: bool = False) -> bool:
         """Tell whether an earlier input still decides a finding that later ones do not name.
@@ -569,8 +574,7 @@ class Records:
             return False
         named = {item["finding_id"]: number for number, saved in enumerate(inputs, 1)
                  for item in saved.body["triage"]["findings"]}
-        found = {row.body["finding_id"] for row, _ in self.undecided_trials()
-                 if row.body["event_id"] == event_id}
+        found = self.opened(event_id)
         if not is_new:
             found |= {name for (event, name), row in self.last_decisions().items()
                       if event == event_id and row.number > inputs[-1].number}

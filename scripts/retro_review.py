@@ -30,13 +30,19 @@ decision holds as long as every trial that it has seen is unchanged. Any other c
 start of a reserved trial opens the finding again and is listed there as `trial_conflicted`,
 `result_replaced`, `result_not_decided` or `trial_changed`. If a conflict ends with the row that
 the decision has seen, the decision holds again. An open conflict, a replaced result and a stated
-loss hold back a summary while the last decision of their finding is a success.
+loss hold back a summary while the last decision of their finding is a success. A success of an
+earlier input does the same with `input_not_decided` until the latest input has a decision.
 
 Only the latest input of an event is decided, with one exception. If a trial opens a finding
 again that the latest input does not name, `seal`, `disclose`, `propose` and `conclude` accept the
-last input that names it. A finding that is decided there already first needs its last hypothesis
-once more, as the next revision. The latest input still has to be current. A summary does not count
-such a decision after a later input was decided. It names the finding as `finding_not_repeated`.
+last input that names it. The latest input still has to be current. A summary does not count such
+a decision after a later input was decided. It names the finding as `finding_not_repeated`.
+
+If an opened finding is decided already with this input and hypothesis revision, it first needs a
+further revision. Its last hypothesis is accepted once more without a look at the budget, also with
+a later input if it names the seal there. Only the revision and the seal may differ. This gives no
+right to a trial. Any other hypothesis needs a test within the budget, and it is refused as
+`hypothesis_not_repeated` if the latest input does not name the finding.
 
 Limits, because the records cannot show it:
 
@@ -92,6 +98,8 @@ CONFLICT_UNKNOWN = "conflict_unknown"
 CRITICAL_ANSWER = "critical_audit_answer"
 RECORD_CONFLICT = "record_conflict"
 SIGNAL_VANISHED = "signal_vanished"
+HYPOTHESIS_NOT_REPEATED = "hypothesis_not_repeated"
+INPUT_NOT_DECIDED = "input_not_decided"
 
 # Codes of malformed input that tell the caller what to change
 _INPUT_CODES = {"cohort_mismatch", "recursive_subject", "reserved_finding_id", "origin_reserved",
@@ -451,13 +459,29 @@ def _remaining(call: Call) -> Json:
                          (budget["basis"], budget["unit"]))
 
 
+def _is_repeated(call: Call, event_id: str, finding_id: str, hypothesis: Json) -> bool:
+    """Tell whether an opened finding gets its last hypothesis again, maybe with a later input.
+
+    The seal may differ here, because a hypothesis has to name the seal of its own input.
+    """
+    def content(item: Json) -> Json:
+        return {name: value for name, value in item.items()
+                if name not in ("revision", "seal_digest")}
+
+    saved = [row.body["hypothesis"] for row in call.records.of("review_hypothesis")
+             if (row.body["event_id"], row.body["finding_id"]) == (event_id, finding_id)]
+    return finding_id in call.records.opened(event_id) and content(hypothesis) == content(saved[-1])
+
+
 @_operation("review_hypothesis")
 def _propose(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
              hypothesis: Any) -> Json:
     """Save the next revision of the hypothesis of one finding.
 
-    No trial can follow for a finding that the latest input does not name. So such a hypothesis
-    needs no budget. It only gives the next decision about the earlier trials its own key.
+    If a trial has opened the finding again, its last hypothesis is accepted once more without a
+    look at the budget. This only gives the next decision about the earlier trials its own key.
+    No trial can follow for a finding that the latest input does not name, so no other
+    hypothesis is accepted there.
     """
     contract._identifier(finding_id)
     body, seal = _require_disclosure(call, event_id, input_revision, finding_id)
@@ -468,11 +492,13 @@ def _propose(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
                                 request):
         return saved
     call.require_decidable_input(event_id, input_revision, finding_id, is_new=True)
-    is_followed = call.records.can_follow(event_id, input_revision, finding_id)
+    is_repeated = _is_repeated(call, event_id, finding_id, hypothesis)
+    refuse(not is_repeated and call.records.can_follow(event_id, input_revision, finding_id),
+           HYPOTHESIS_NOT_REPEATED)
     answer = assessment.check_hypothesis(
         hypothesis, nature=results.nature(body, finding_id), seal=seal, roles=call.policy["roles"],
         packet_digest=body["packet_digest"],
-        remaining=hypothesis["cap"] if is_followed else _remaining(call))
+        remaining=hypothesis["cap"] if is_repeated else _remaining(call))
     refuse(not answer["accepted"], *answer["reasons"])
     return _append(call, "review_hypothesis", name, request=request, event_id=event_id,
                    input_revision=input_revision, finding_id=finding_id, hypothesis=hypothesis,
@@ -808,7 +834,8 @@ def _scope_closures(call: Call, inventory: list[str]) -> list[Json]:
 def _disputed(call: Call, scope: Json, events: set[str], late: list[Json]) -> list[Json]:
     """Name every event with an open conflict, and every success that does not hold for now.
 
-    That is one with a later stated loss, or one whose trial is in conflict or was replaced.
+    That is one with a later stated loss, one whose trial is in conflict or was replaced, or one
+    of an earlier input while the latest input of its event has no decision.
     """
     last = call.records.last_decisions()
     tasks = {**{key[0]: row.body["decision"]["subject"]["task_id"] for key, row in last.items()},
@@ -817,6 +844,10 @@ def _disputed(call: Call, scope: Json, events: set[str], late: list[Json]) -> li
     inputs = {row.key: row.body for row in call.records.of("review_input")}
     found = {("key_conflicted", event) for event in events if not closed.isdisjoint(
         call.records.scopes(inputs[event]) if event in inputs else (event,))}
+    decided = {records.decided_key(row)[:2] for row in call.records.decisions()}
+    found |= {(INPUT_NOT_DECIDED, event) for (event, _), row in last.items()
+              if event in events and results.is_positive(row.body["decision"])
+              and (event, len(call.records.of("review_input", event))) not in decided}
     for row in late:
         decision = last.get((row["event_id"], row["finding_id"]))
         is_disputed = row["gap"] in (records.TRIAL_CONFLICTED, records.RESULT_REPLACED)
@@ -836,7 +867,8 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
     the scope, also of a finding whose earlier decision a new hypothesis revision has reopened.
     `undecided_results` are the trials of the scope that no decision settles, each with its gap.
     A loss in one of them, an open conflict and a replaced result each hold back a summary while
-    the last decision of their finding is a success.
+    the last decision of their finding is a success. So does a success of an earlier input as long
+    as the latest input of its event has no decision.
     """
     contract._identifier(scope_id)
     triage._identifiers(inventory)
