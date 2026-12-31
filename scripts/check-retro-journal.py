@@ -427,6 +427,35 @@ class DamageTests(JournalFixture):
                                lambda *arguments: [*real(*arguments), STAGING_NAME]):
             self.assertEqual(self.open().head(), {"status": "unchanged", "head": head})
 
+    def test_a_staging_file_that_is_unlinked_while_it_is_described_is_no_damage(self) -> None:
+        real = os.stat
+        for name, mode, links, is_damage in (
+                ("gone", 0o600, 0, False), ("gone and not private", 0o644, 0, True),
+                ("one name", 0o600, 1, True), ("two names", 0o600, 2, True)):
+            with self.subTest(name):
+                self.fresh(f"unlinked {name}")
+                head = self.fill(1)[-1]
+                path = self.directory / STAGING_NAME
+                self.write(STAGING_NAME, b"{}", mode)
+                if links == 2:
+                    os.link(path, self.base / "second")
+                with path.open("rb") as staging:
+
+                    def describe(target: Any, **options: Any) -> os.stat_result:
+                        if target != STAGING_NAME:
+                            return real(target, **options)
+                        if links == 0:
+                            path.unlink(missing_ok=True)
+                        found = os.fstat(staging.fileno())
+                        self.assertEqual((found.st_nlink, found.st_size), (links, 2))
+                        return found
+
+                    with mock.patch.object(os, "stat", describe):
+                        answer = self.open().head()
+                self.assertEqual(answer, {
+                    "status": "journal_damaged", "reasons": ["foreign_entry"]} if is_damage else {
+                    "status": "unchanged", "head": head})
+
     def test_a_record_must_be_a_private_regular_file_with_one_name(self) -> None:
         def replace(action: Callable[[Path], Any]) -> None:
             kept = self.base / f"kept-{self.directory.name}"
