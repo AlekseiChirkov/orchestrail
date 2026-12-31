@@ -568,6 +568,14 @@ class CohortBudgetTests(TrialCase):
         self.assertEqual(self.reasons([], 5), [])
         self.assertEqual(self.reasons([], 0), ["cohort_budget_exhausted"])
 
+    def test_known_trials_are_compared_without_a_new_cap(self) -> None:
+        rows = [make_row("held", "reserved", 5), make_row("spent", "settled", 5, 9)]
+        self.assertEqual(trials.cohort_reasons(rows, budget=money(14)), [])
+        self.assertEqual(trials.cohort_reasons(rows, budget=money(13)),
+                         ["cohort_budget_exhausted"])
+        self.assertEqual(trials.cohort_reasons(rows, budget={**money(14), "unit": "EUR"}),
+                         ["basis_mismatch"])
+
     def test_overrun_and_conflict_count_in_full(self) -> None:
         for row in (make_row("over", "settled", 5, 8),
                     make_row("two", "conflicted", 5, 3, held=money(5))):

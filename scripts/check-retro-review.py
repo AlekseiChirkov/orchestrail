@@ -4628,6 +4628,44 @@ class LaterFactTests(DisputeTests, RivalTests):
                 self.assertEqual(self.notices(), [(notice, ["finding-1"])]
                                  if tasks == ("task-2",) else [])
 
+    def test_event_without_a_single_task_is_named_beside_every_summary(self) -> None:
+        both = ("task-1", "task-2")
+        for first, then, is_decided in (
+                ((), (), False), ((), both, False), (both, both, False), (both, (), True),
+                (("task-2",), both, False), (("task-2",), (), False)):
+            with self.subTest(first=first, then=then, is_decided=is_decided):
+                self.at_stage("cohort")
+                self.judge(self.take(observation(**self.ORDINARY)))
+                notice = self.signal()
+                self.link(*first)
+                self.take(observation(critical="yes"), event_id=notice, cohort_digest=None,
+                          sources=self.interrupted())
+                if is_decided:
+                    self.conclude(event_id=notice, without_critic=True)
+                self.link(*then)
+                self.assertEqual(self.done("summarize", **self.scope())["unassigned"], [notice])
+
+    def test_event_with_a_task_is_not_unassigned(self) -> None:
+        self.at_stage("cohort")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        notice = self.signal()
+        self.link("task-2")
+        self.take_notice(notice, is_decided=False)
+        self.assertEqual(self.done("summarize", **self.scope())["unassigned"], [])
+        self.conclude(event_id=notice, without_critic=True)
+        self.link("task-1", "task-2")
+        self.assertEqual(self.done("summarize", **self.scope(scope_id="scope-2"))[
+            "unassigned"], [])
+
+    def test_summary_without_a_readable_registry_is_inconclusive(self) -> None:
+        self.at_stage("cohort")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        path = self.base / "registry/registry.json"
+        path.write_text("{")
+        self.silent("summarize", "inconclusive", "registry_damaged", **self.scope())
+        with mock.patch.object(retro_events.Registry, "snapshot", side_effect=OSError):
+            self.silent("summarize", "inconclusive", "registry_unavailable", **self.scope())
+
     def test_notice_without_a_review_is_new_work_and_holds_back_nothing(self) -> None:
         self.at_stage("cohort")
         self.judge(self.take(observation(**self.ORDINARY)))
@@ -4699,7 +4737,9 @@ class LaterFactTests(DisputeTests, RivalTests):
         self.settle()
         seal, key = make_seal(packet, critic=worker("critic-2")), self.key(revision=2)
         self.done("seal", **key, seal=seal)
-        self.refused("conclude", "decision_exists", **key, finding_id="finding-1")
+        for flag in (False, True):
+            self.refused("conclude", "decision_exists", **key, finding_id="finding-1",
+                         without_critic=flag)
         self.done("disclose", **key, draft=DRAFT)
         self.done("propose", **key, finding_id="finding-1", hypothesis=make_hypothesis(seal))
         self.assertEqual(self.conclude(input_revision=2)["decision"]["status"], "refuted")
@@ -4735,6 +4775,26 @@ class LaterFactTests(DisputeTests, RivalTests):
                         **self.key("finding-1"))
         answer = self.do("conclude", **self.key("finding-1"), remedy=True, duration_ms=7)
         self.assertEqual((answer["status"], self.conflicts()), ("conflict", 1))
+
+    def test_flag_without_a_critic_changes_nothing_beside_a_seal(self) -> None:
+        for first in (False, True):
+            with self.subTest(first=first):
+                self.at_stage("disclosed")
+                saved = self.conclude(without_critic=first)
+                for flag in (first, not first):
+                    self.assertEqual(self.unchanged("conclude", **self.key("finding-1"),
+                                                    without_critic=flag), saved)
+                answer = self.do("conclude", **self.key("finding-1"), remedy=True,
+                                 without_critic=not first)
+                self.assertEqual((answer["status"], self.conflicts()), ("conflict", 1))
+
+    def test_decision_without_a_critic_is_not_repeated_as_a_sealed_one(self) -> None:
+        self.at_stage("taken")
+        saved = self.conclude(without_critic=True)
+        self.refused("conclude", "decision_exists", **self.key("finding-1"))
+        self.assertEqual(self.unchanged("conclude", **self.key("finding-1"),
+                                        without_critic=True), saved)
+        self.assertEqual(self.done("status")["conflicts"], [])
 
     # Limits of a cohort and of a hypothesis
 
@@ -4783,6 +4843,48 @@ class LaterFactTests(DisputeTests, RivalTests):
                   reason="It never started.")
         self.done("reserve_trial", **self.limited(1))
 
+    def test_start_needs_the_budget_of_its_cohort_after_an_overrun(self) -> None:
+        self.with_limits(money(10))
+        first, second, third = self.limited(0), self.limited(1), self.limited(2, 1)
+        self.done("reserve_trial", **first)
+        self.done("reserve_trial", **second)
+        self.done("start_trial", **self.start_parts(first))
+        self.unchanged("start_trial", **self.start_parts(first))
+        self.done("settle_trial", **self.settlement_parts(first, amount=9))
+        [debt] = self.done("status")["debts"]
+        self.policy["trial_budget"] = make_budget(100, revision=2, accepted_debts=[
+            {"trial_id": debt["trial_id"], "debt": debt["debt"],
+             "evidence_digest": sha("ruling")}])
+        self.refused("start_trial", "cohort_budget_exhausted", **self.start_parts(second))
+        self.done("release_trial", trial_id=trial_name(second["plan"]),
+                  proof_digest=sha("proof"), reason="It never started.")
+        self.done("reserve_trial", **third)
+        self.done("start_trial", **self.start_parts(third))
+
+    def test_later_input_can_take_another_cohort_that_was_frozen_before_the_event(self) -> None:
+        """The budget belongs to the cohort, also if two of them have the same content."""
+        self.with_limits(money(5))
+        self.at_stage("empty")
+        cohorts = [make_cohort(cohort_id=f"cohort-{number}", budget=money(5))
+                   for number in (1, 2, 3)]
+        for cohort in cohorts[:2]:
+            self.done("record_cohort", cohort=cohort)
+        for revision, cohort in enumerate(cohorts[:2], 1):
+            self.kept["cohort"] = cohort
+            packet = self.take(revision=revision, cohort_digest=content_id(cohort))
+            seal = make_seal(packet, critic=worker(f"critic-{revision}"))
+            key = self.key("finding-1", revision=revision)
+            self.done("seal", **self.key(revision=revision), seal=seal)
+            self.kept["hypothesis"] = make_hypothesis(seal)
+            self.done("propose", **key, hypothesis=self.kept["hypothesis"])
+            self.done("reserve_trial", **{**self.limited(revision), **key})
+            self.refused("reserve_trial", "cohort_budget_exhausted",
+                         **{**self.limited(revision + 2, 1), **key})
+        self.done("record_cohort", cohort=cohorts[2])
+        self.refused("intake", "cohort_not_frozen", **{
+            **self.intake_parts(draft_digest=None, cohort_digest=content_id(cohorts[2])),
+            "input_revision": 3})
+
     def test_budget_of_a_cohort_that_cannot_be_compared_refuses(self) -> None:
         for change in ({"unit": "EUR"}, {"basis": "list-price"}):
             with self.subTest(change):
@@ -4822,14 +4924,39 @@ class LaterFactTests(DisputeTests, RivalTests):
         self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(1, **other))
         self.done("reserve_trial", **self.limited(1))
 
-    def test_hypothesis_without_a_remaining_trial_needs_a_new_statement(self) -> None:
+    def test_hypothesis_without_a_remaining_trial_needs_a_changed_one(self) -> None:
         self.with_limits(remaining=0)
         self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(0))
-        self.propose_again(2, 0)
-        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(0))
-        self.propose_again(3, 1)
+        for revision, remaining in ((2, 0), (3, 1), (4, 10)):
+            self.propose_again(revision, remaining)
+            self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(0))
+        self.propose_again(5, 1, forecast="The cost halves.")
         self.done("reserve_trial", **self.limited(0))
         self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(1))
+
+    def test_no_order_of_statements_permits_more_than_the_smallest_open_one(self) -> None:
+        for numbers, permitted in (
+                ((1, 1, 2, 1, 1, 2, 1, 2), (1, 0, 0, 0, 0, 0, 0, 0)),
+                ((3, 1, 3), (3, 0, 0)), ((3, 9, 3), (3, 0, 0))):
+            with self.subTest(numbers=numbers):
+                self.with_limits(remaining=numbers[0])
+                number, found = 0, []
+                for revision, remaining in enumerate(numbers, 1):
+                    if revision > 1:
+                        self.propose_again(revision, remaining)
+                    before = number
+                    while self.do("reserve_trial", **self.limited(number))["status"] == "done":
+                        number += 1
+                    found.append(number - before)
+                self.assertEqual(tuple(found), permitted)
+
+    def test_lower_statement_counts_from_its_own_record(self) -> None:
+        self.with_limits(remaining=4)
+        self.done("reserve_trial", **self.limited(0))
+        self.propose_again(2, 1)
+        self.propose_again(3, 8)
+        self.done("reserve_trial", **self.limited(1))
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(2))
 
     def propose_again(self, revision: int, remaining: int, **changes: Any) -> None:
         self.kept["hypothesis"] = {**self.kept["hypothesis"], "revision": revision,
@@ -4837,7 +4964,7 @@ class LaterFactTests(DisputeTests, RivalTests):
         self.done("propose", **self.key("finding-1"), hypothesis=self.kept["hypothesis"])
 
     def test_repeated_statement_renews_no_trial(self) -> None:
-        """Only another number is a new statement about the trials that are left."""
+        """Neither an equal number nor another one gives back a trial that was used."""
         self.with_limits(remaining=2)
         self.done("reserve_trial", **self.limited(0))
         self.propose_again(2, 2, evidence_digests=[sha("later evidence")])
@@ -4848,8 +4975,7 @@ class LaterFactTests(DisputeTests, RivalTests):
         self.propose_again(4, 2, forecast=old)
         self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(3))
         self.propose_again(5, 1)
-        self.done("reserve_trial", **self.limited(3))
-        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(4))
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(3))
 
     def test_accepted_trial_needs_no_limit_but_counts_for_the_next_one(self) -> None:
         self.with_limits(money(1), remaining=0)
@@ -4862,7 +4988,7 @@ class LaterFactTests(DisputeTests, RivalTests):
         self.done("import_trials", rows=[row], origin="register-b")
         self.done("reserve_trial", **trial)
         self.unchanged("reserve_trial", **trial)
-        self.propose_again(2, 1)
+        self.propose_again(2, 1, forecast="The cost halves.")
         self.refused("reserve_trial", "cohort_budget_exhausted", **self.limited(1, 1))
         self.with_limits(remaining=1)
         self.done("import_trials", rows=[row], origin="register-b")
@@ -5084,18 +5210,49 @@ class AuditMissTests(AuditTests, LaterFactTests):
         self.waits("audit_miss_confirmed", event_name())
         self.assertEqual(self.records("review_summary")[0]["body"]["summary"], first)
 
-    def test_miss_of_an_input_that_was_reviewed_again_opens_nothing(self) -> None:
+    def reviewed_twice(self, depth: int, name: str = "event", **changes: Any) -> Json:
+        """Decide a second input before an audit of the first one is confirmed."""
         self.at_stage("cohort")
         self.done("freeze_audit", plan=make_audit_plan())
         self.minute = 20
         self.judge(self.take(observation(**self.ORDINARY)))
         self.minute = 1500
-        self.judge(self.take(observation(value="12"), revision=2), "finding-1", 2)
+        self.judge(self.take(observation(**{**self.ORDINARY, **changes}), revision=2), name, 2)
         self.minute = 2000
         drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
-        self.confirm_answer(self.answer(drawn, 0, 5))
-        self.assertEqual(self.done("status").get("audit_misses"), [])
+        self.confirm_answer(self.answer(drawn, 0, depth))
+        return self.answer(drawn, 0, depth)
+
+    def test_miss_opens_its_event_although_a_later_input_was_decided_before(self) -> None:
+        self.reviewed_twice(5)
+        self.assertEqual(self.misses(), [5])
+        self.waits("audit_miss_confirmed", event_name())
+        self.judge(self.take(observation(**self.ORDINARY), revision=3), "event", 3)
+        self.assertEqual(self.misses(), [])
         self.summary()
+
+    def test_later_input_that_was_deep_enough_before_closes_a_miss(self) -> None:
+        for depth, is_open in ((4, False), (5, False)):
+            with self.subTest(depth=depth):
+                self.reviewed_twice(depth, "finding-1", critical="yes")
+                self.assertEqual(bool(self.done("status")["audit_misses"]), is_open)
+                self.summary()
+        self.reviewed_twice(5, "finding-1", value="12")
+        judged = self.records("review_decision")[-1]["body"]["decision"]["depth"]
+        self.assertLess(judged, 5)
+        self.assertEqual(len(self.done("status")["audit_misses"]), 1)
+        self.reviewed_twice(judged, "finding-1", value="12")
+        self.assertEqual(self.done("status")["audit_misses"], [])
+
+    def test_miss_that_is_given_again_needs_a_decision_after_it(self) -> None:
+        self.audited()
+        self.withdraw(self.given)
+        self.judge(self.take(observation(**self.ORDINARY), revision=2), "event", 2)
+        self.assertEqual(self.misses(), [])
+        self.confirm_answer(self.given)
+        self.assertEqual(self.misses(), [5])
+        self.judge(self.take(observation(**self.ORDINARY), revision=3), "event", 3)
+        self.assertEqual(self.misses(), [])
 
     def test_later_hypothesis_of_the_same_input_leaves_the_miss_open(self) -> None:
         self.at_stage("cohort")
@@ -5118,6 +5275,16 @@ class AuditMissTests(AuditTests, LaterFactTests):
         self.policy["roles"]["author"] = worker("auditor")
         self.assertEqual(self.misses(), [5])
         self.waits("audit_miss_confirmed", event_name())
+
+    def test_later_input_of_another_event_closes_no_miss(self) -> None:
+        self.audited()
+        self.register(proof("task-3"))
+        for revision in (1, 2):
+            self.take(observation(critical="yes"), sources=make_sources("task-3"),
+                      event_id=event_name("task-3"), revision=revision)
+            self.conclude(event_id=event_name("task-3"), input_revision=revision,
+                          without_critic=True)
+        self.assertEqual([row["depth"] for row in self.done("status")["audit_misses"]], [5])
 
     def test_miss_of_another_task_holds_back_nothing(self) -> None:
         self.audited()
@@ -5160,6 +5327,217 @@ class AuditMissTests(AuditTests, LaterFactTests):
             "record_audit", {"audit_id": "audit-1", "answer": miss, "confirmed_by": "owner-1"}),
             at=3000), "audit_miss_confirmed")
         self.assertEqual(self.records("review_summary"), [])
+
+
+class EventTaskTests(AuditMissTests):
+    """An event keeps the first task that a decision has named, wherever its result is linked."""
+
+    # The tests of the base classes run once.
+    locals().update({name: None for name in dir(AuditMissTests) if name.startswith("test_")})
+
+    LINKS = ((), ("task-1",), ("task-3",), ("task-1", "task-3"))
+
+    def two_tasks(self) -> str:
+        """Review the closures of two tasks and return the notice of an open result."""
+        self.at_stage("cohort")
+        self.register(proof("task-3"))
+        for task in ("task-1", "task-3"):
+            packet = self.take(observation(**self.ORDINARY), sources=make_sources(task),
+                               event_id=event_name(task))
+            self.done("seal", **self.key(task=task), seal=make_seal(packet))
+            self.conclude("event", **self.key(task=task))
+        return self.signal()
+
+    def named(self, notice: str) -> list[str | None]:
+        """Return the task of every decision about a notice."""
+        return [row["body"]["decision"]["subject"]["task_id"]
+                for row in self.records("review_decision")
+                if row["body"]["decision"]["event_id"] == notice]
+
+    def moved(self, notice: str) -> list[tuple[str, list[str]]]:
+        rows = self.done("scan").get("moved_tasks")
+        self.assertIsNotNone(rows, "the scan names no event with another task")
+        self.assertTrue(all(row["event_id"] == notice for row in rows))
+        return [(row["task_id"], row["registry_tasks"]) for row in rows]
+
+    def finish(self, notice: str) -> None:
+        """Take and decide a listed notice again, and require a summary of every scope."""
+        revision = len([row for row in self.records("review_input") if row["key"] == notice])
+        while notice in dict(self.notices()):
+            revision += 1
+            self.assertLess(revision, 9, "the review of the notice does not end")
+            self.take_notice(notice, revision)
+        names = set(self.named(notice)) - {None}
+        self.assertLessEqual(len(names), 1)
+        for number, inventory in enumerate((["task-1"], ["task-3"], ["task-1", "task-3"]), 1):
+            answer = self.do("summarize", **self.scope(
+                scope_id=f"scope-{number}", inventory=inventory))
+            self.assertIn(answer["status"], ("done", "unchanged"), answer["reasons"])
+            found = answer["result"]
+            costs = {row["unit"]: row["value"] for row in found["summary"]["totals"]}
+            self.assertEqual(costs.get("USD"), "4" if names.intersection(inventory) else None)
+            self.assertEqual(found["unassigned"], [] if names else [notice])
+
+    def test_every_change_of_a_link_ends_in_the_summaries_of_both_tasks(self) -> None:
+        notice = self.two_tasks()
+        begun = read_tree(self.base)
+        for first in self.LINKS:
+            for is_decided in (True, False):
+                for then in self.LINKS:
+                    with self.subTest(first=first, is_decided=is_decided, then=then):
+                        write_tree(self.base, begun)
+                        self.link(*first)
+                        self.take_notice(notice, is_decided=is_decided)
+                        self.link(*then)
+                        self.finish(notice)
+
+    def test_later_input_keeps_the_first_task_through_every_move(self) -> None:
+        notice = self.two_tasks()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.assertEqual(self.moved(notice), [])
+        for revision, tasks in enumerate((("task-3",), ("task-1", "task-3"), (), ("task-1",),
+                                          ("task-3",)), 2):
+            with self.subTest(tasks=tasks):
+                self.link(*tasks)
+                row = {"event_id": notice, "task_id": "task-1", "registry_tasks": list(tasks)}
+                rows = [] if tasks == ("task-1",) else [row]
+                parts = {**self.intake_parts(draft_digest=None), "event_id": notice,
+                         "input_revision": revision, "cohort_digest": None,
+                         "sources": self.interrupted()}
+                answer = self.done("intake", **parts)
+                self.assertEqual(answer["input"]["subject"]["task_id"], "task-1")
+                self.assertEqual(answer["moved_tasks"], rows)
+                self.assertEqual(self.unchanged("intake", **parts), answer)
+                self.assertEqual(self.moved(notice), [
+                    ("task-1", list(tasks))] if rows else [])
+                self.conclude(event_id=notice, input_revision=revision, without_critic=True)
+                self.finish(notice)
+        self.assertEqual(set(self.named(notice)), {"task-1"})
+
+    def test_summary_names_a_moved_event_of_either_task(self) -> None:
+        notice = self.two_tasks()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.link("task-3")
+        self.register(proof("task-4"))
+        for number, (tasks, is_named) in enumerate((
+                (["task-1"], True), (["task-3"], True), (["task-1", "task-3"], True)), 1):
+            found = self.done("summarize", **self.scope(
+                scope_id=f"scope-{number}", inventory=tasks))
+            self.assertEqual(found.get("moved_tasks"), [
+                {"event_id": notice, "task_id": "task-1", "registry_tasks": ["task-3"]}])
+        answer = self.do("summarize", **self.scope(scope_id="scope-4", inventory=["task-4"]))
+        self.assertEqual(answer["result"]["moved_tasks"], [])
+
+    def test_input_names_only_its_own_move_and_only_tasks_with_a_name(self) -> None:
+        self.at_stage("cohort")
+        self.register(proof("task 5"))
+        self.register(proof("task-3"))
+        first, second = self.signal(), self.signal("result-2")
+        self.link("task-1")
+        links = self.registry()["links"]
+        self.edit_registry(links=[*links, {**links[0], "result_id": "result-2"}])
+        for notice in (first, second):
+            self.take(observation(), event_id=notice, cohort_digest=None,
+                      sources=self.NO_SOURCES)
+            self.conclude(event_id=notice, without_critic=True)
+        self.link("task-3", "task 5")
+        links = self.registry()["links"]
+        self.edit_registry(links=[*links, *({**row, "result_id": "result-2"} for row in links)])
+        rows = {notice: {"event_id": notice, "task_id": "task-1", "registry_tasks": ["task-3"]}
+                for notice in (first, second)}
+        self.assertCountEqual(self.done("scan")["moved_tasks"], rows.values())
+        parts = {**self.intake_parts(draft_digest=None, sources=self.NO_SOURCES),
+                 "event_id": second, "input_revision": 2, "cohort_digest": None}
+        self.assertEqual(self.done("intake", **parts)["moved_tasks"], [rows[second]])
+
+    def test_decided_input_stays_current_when_its_link_moves(self) -> None:
+        """A second finding of the same input is decided for the task of the first one."""
+        notice = self.two_tasks()
+        self.link("task-1")
+        self.take(observation("finding-0"), observation(), event_id=notice, cohort_digest=None,
+                  sources=self.interrupted())
+        self.conclude("finding-0", event_id=notice, without_critic=True)
+        self.link("task-3")
+        self.conclude("finding-1", event_id=notice, without_critic=True)
+        self.assertEqual(self.named(notice), ["task-1", "task-1"])
+        self.finish(notice)
+
+    def test_miss_of_a_moved_event_is_closed_by_a_further_input(self) -> None:
+        self.at_stage("empty")
+        self.register(proof("task-3"))
+        self.done("record_cohort", cohort=make_cohort())
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        notice = self.signal()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.confirm_answer(self.answer(drawn, 0, 5))
+        for task in ("task-1", "task-3"):
+            packet = self.take(observation(**self.ORDINARY), sources=make_sources(task),
+                               event_id=event_name(task))
+            self.done("seal", **self.key(task=task), seal=make_seal(packet))
+            self.conclude("event", **self.key(task=task))
+        self.link("task-3")
+        self.waits("audit_miss_confirmed", notice)
+        self.finish(notice)
+        self.assertEqual(self.done("status")["audit_misses"], [])
+
+    def test_no_trial_runs_for_an_event_whose_task_can_change(self) -> None:
+        """Only a finished task permits a trial, and the task of a finish never changes."""
+        notice = self.two_tasks()
+        self.link("task-1")
+        key = {**self.key(), "event_id": notice}
+        for revision, critical in ((1, "no"), (2, "yes")):
+            key["input_revision"] = revision
+            packet = self.take(observation(critical=critical), event_id=notice,
+                               revision=revision, sources=self.NO_SOURCES)
+            seal = make_seal(packet, critic=worker(f"critic-{revision}"))
+            self.done("seal", **key, seal=seal)
+            hypothesis = make_hypothesis(seal)
+            self.done("propose", **key, finding_id="finding-1", hypothesis=hypothesis)
+            trial = {**self.trial_parts(hypothesis=hypothesis), **key, "finding_id": "finding-1"}
+            trial["grant"] = make_grant(trial["plan"], safe_case=sha("safe case"))
+            self.refused("reserve_trial", "not_eligible", **trial)
+
+    def old_journal(self, *, is_decided: bool) -> str:
+        """Take a second input for another task, as a journal could hold it before this rule."""
+        notice = self.two_tasks()
+        with mock.patch.object(review.records.Records, "kept_tasks", lambda self: {},
+                               create=True):
+            self.link("task-1")
+            self.take_notice(notice)
+            self.link("task-3")
+            self.take_notice(notice, 2, is_decided=is_decided)
+        return notice
+
+    def test_older_input_for_another_task_has_a_way_on(self) -> None:
+        notice = self.old_journal(is_decided=False)
+        self.silent("conclude", "inconclusive", "inputs_changed", **{
+            **self.key("finding-1"), "event_id": notice, "input_revision": 2},
+            without_critic=True)
+        self.waits("input_not_decided", notice)
+        self.summary(scope_id="scope-9", inventory=["task-3"])
+        self.finish(notice)
+        self.assertEqual(self.named(notice), ["task-1", "task-1"])
+
+    def test_older_journal_with_two_names_stays_in_conflict_and_is_listed(self) -> None:
+        notice = self.old_journal(is_decided=True)
+        self.assertEqual(self.moved(notice), [("task-1", ["task-3"])])
+        for inventory, reason in ((["task-1"], "task_unlisted"), (["task-3"], "task_unlisted"),
+                                  (["task-1", "task-3"], "conflict_open")):
+            self.refused("summarize", reason, **self.scope(inventory=inventory))
+        self.take_notice(notice, 3)
+        self.assertEqual(self.named(notice), ["task-1", "task-3", "task-1"])
+        self.register(proof("task-4"))
+        packet = self.take(observation(**self.ORDINARY), sources=make_sources("task-4"),
+                           event_id=event_name("task-4"))
+        self.done("seal", **self.key(task="task-4"), seal=make_seal(packet))
+        self.conclude("event", **self.key(task="task-4"))
+        self.summary(scope_id="scope-4", inventory=["task-4"])
 
 
 class TakeoverTests(DisputeTests, RivalTests):
