@@ -1591,8 +1591,10 @@ class JudgedClosureTest(Suite):
             scope = self.two_versions(closure=state, evidence_digest=evidence)
             with self.subTest(state=state):
                 self.assert_withheld(expected, scope, self.judged())
-                self.assert_withheld(expected, scope, self.judged(
-                    closure="unverified", delivery="unknown", evidence_digest=None))
+                provisional = self.judged(closure="unverified", delivery="unknown",
+                                          evidence_digest=None)
+                self.assertEqual(self.issue(scope, provisional)["observations"][0]["history"],
+                                 [digest(provisional[0])])
                 # The version itself does no harm when nobody judged it.
                 self.issue(scope, [make_decision(subject=make_subject(
                     1, version=2, evidence_digest=sha("version 2")))])
@@ -1705,6 +1707,113 @@ class RepairedRuleTest(Suite):
         before = {**last, "revision": last["revision"] - 1}
         self.assertEqual(self.issue(make_scope(1), make_decisions(1), [
             make_expense(), make_expense("expense-2")], before)["revision"], last["revision"])
+
+
+class LateEvidenceTest(Suite):
+    """A judgment may say itself that its closure was not verified yet."""
+
+    UNVERIFIED = [reason("closure_unverified", "task-1", "event-1")]
+
+    @staticmethod
+    def provisional(state: str = "unverified", finding_id: str = "finding-1",
+                    **changes: Any) -> Json:
+        subject = make_subject(1, closure=state, delivery="provisional", evidence_digest=None)
+        return make_decision(1, finding_id, "local_problem", subject, **changes)
+
+    @staticmethod
+    def scope(state: str = "unverified", *later: Json) -> Json:
+        return make_scope(1, closures=[
+            make_closure(1, closure=state, evidence_digest=None),
+            *(later or [make_closure(1, version=2, evidence_digest=sha("version 2"))])])
+
+    @staticmethod
+    def review(finding_id: str = "finding-1", earlier: Json | None = None,
+               **subject: Any) -> Json:
+        """Return the verified review of the second version, or of the given subject."""
+        return make_decision(1, finding_id, "refuted", make_subject(1, **(subject or {
+            "version": 2, "evidence_digest": sha("version 2")})), input_revision=2,
+            predecessor=None if earlier is None else digest(earlier))
+
+    def test_late_evidence_ends_the_provisional_state(self) -> None:
+        for listed, stated in itertools.product(("unverified", "unknown"), repeat=2):
+            early = self.provisional(stated)
+            result = self.issue(self.scope(listed), [early, self.review(earlier=early)])
+            with self.subTest(listed=listed, stated=stated):
+                self.assertEqual(result["conclusions"], counts(refuted=1))
+                self.assertEqual((result["accepted"], result["gaps"]), (["task-1"], []))
+                self.assertEqual(result["observations"][0]["history"], [digest(early)])
+
+    def test_a_provisional_finding_that_is_not_repeated_stays_visible(self) -> None:
+        early = self.provisional(expense_ids=["expense-9"])
+        result = self.issue(self.scope(), [early, self.review("finding-2")])
+
+        self.assertEqual(result["conclusions"], counts(refuted=1))
+        self.assertEqual([row["decision_digest"] for row in result["tasks"][0]["replaced"]],
+                         [digest(early)])
+        self.assertEqual(result["gaps"], [gap("expense_unpriced", None, "expense-9"),
+                                          gap("finding_not_repeated", "task-1", "finding-1")])
+
+    def test_a_new_generation_ends_the_provisional_state_too(self) -> None:
+        early = self.provisional()
+        scope = self.scope("unknown", make_closure(1, event_id="event-1b", generation=2))
+        for finding_id, gaps in (("finding-1", []), ("finding-2", [
+                gap("finding_not_repeated", "task-1", "finding-1")])):
+            with self.subTest(finding_id=finding_id):
+                result = self.issue(scope, [early, self.review(finding_id, event_id="event-1b")])
+                self.assertEqual(result["conclusions"], counts(refuted=1))
+                self.assertEqual((result["accepted"], result["gaps"]), (["task-1"], gaps))
+
+    def test_a_saved_summary_is_corrected_after_late_evidence(self) -> None:
+        first_review = make_decision(1, "finding-1", "refuted")
+        first = self.issue(make_scope(1), [first_review])
+        early = self.provisional(input_revision=2, predecessor=digest(first_review))
+        early["subject"]["version"] = 2
+        scope = make_scope(1)
+        scope["closures"].append(make_closure(1, version=2, closure="unverified",
+                                              evidence_digest=None))
+        self.assert_withheld(self.UNVERIFIED, scope, [first_review, early], previous=first)
+        scope["closures"].append(make_closure(1, version=3, evidence_digest=sha("version 3")))
+        self.assert_withheld([reason("review_missing", "task-1", "event-1")], scope,
+                             [first_review, early], previous=first)
+        late = make_decision(1, "finding-1", "refuted", make_subject(
+            1, version=3, evidence_digest=sha("version 3")), input_revision=3,
+            predecessor=digest(early))
+        second = self.issue(scope, [first_review, early, late], previous=first)
+
+        self.assertEqual((second["revision"], second["accepted"]), (2, ["task-1"]))
+        self.assertEqual(second["conclusions"], counts(refuted=1))
+        self.assertEqual(second["observations"][0]["history"],
+                         [digest(first_review), digest(early)])
+        self.assertEqual(self.issue(scope, [first_review, early, late], previous=second), second)
+
+    def test_a_provisional_judgment_alone_is_never_enough(self) -> None:
+        early = self.provisional()
+        only = make_scope(1, closures=[make_closure(1, closure="unverified",
+                                                    evidence_digest=None)])
+        self.assert_withheld(self.UNVERIFIED, only, [early])
+        missing = [reason("review_missing", "task-1", "event-1")]
+        self.assert_withheld(missing, self.scope(), [early])
+        self.assert_withheld(missing, self.scope(), [
+            early, {**self.review(earlier=early), "verification": "unverified"}])
+
+    def test_a_claim_of_a_verified_closure_still_withholds(self) -> None:
+        for changes in ({}, {"delivery": "provisional"}, {"parent": "open"}):
+            claim = make_decision(1, "finding-1", "missing_data", make_subject(1, **changes))
+            for scope, review in (
+                    (self.scope(), self.review(earlier=claim)),
+                    (self.scope("unknown", make_closure(1, event_id="event-1b", generation=2)),
+                     self.review(event_id="event-1b"))):
+                with self.subTest(changes=changes, event=review["event_id"]):
+                    self.assert_withheld(self.UNVERIFIED, scope, [claim, review])
+
+    def test_a_provisional_judgment_with_other_evidence_is_still_a_conflict(self) -> None:
+        early = self.provisional()
+        early["subject"]["evidence_digest"] = sha("other")
+        scope = self.scope()
+        scope["closures"][0]["evidence_digest"] = sha("closure 1")
+
+        self.assert_withheld([reason("conflict_open", "task-1", "event-1")], scope,
+                             [early, self.review(earlier=early)])
 
 
 if __name__ == "__main__":
