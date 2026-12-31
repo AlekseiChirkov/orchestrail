@@ -1,0 +1,23 @@
+docs/WORKFLOW-ECONOMICS.md
+  s_63be9490b4856b::t_cf127e75e83768 599-601
+scripts/economics_ledger.py
+  s_63be9490b4856b::t_bdada14dbedb8f 782-784,792
+scripts/economics_view.py
+  s_63be9490b4856b::t_e45693f95679ad 134-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f612b8078d092c5aea51ccf3323961e84225531",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
