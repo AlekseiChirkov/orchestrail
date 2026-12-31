@@ -1,0 +1,19 @@
+scripts/check-retro-review.py
+  s_63be9490b4856b::t_cdf1d567edce9e 11,15,19,88-90,178,180-181,187-190,349-366,392-393,404-407,501-517,524-531,1311,1336,1616,1619-1624,1627-1628,1645-1646,1656,1663-1665,1670,1674,1687,2366-3494
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6dc7d98a75352d8ef6cd362ff5e7eb450b137119",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
