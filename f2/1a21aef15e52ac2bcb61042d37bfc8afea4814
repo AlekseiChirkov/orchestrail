@@ -1,0 +1,19 @@
+scripts/retro_triage.py
+  s_63be9490b4856b::t_3e3531062c0ee7 14-17,19,27,46,53-69,114-117,251,305-306,309,311,313,315,317,333-336,344-346,362-366,370-372,374-379,391,432-433,452-463,467-468,476,478-479,482-511,517-522,528-530,533,535-537,586-590,592-594,602-607,624-628,631-634,636-655,660-662,676,683-685,688,692
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f21a21aef15e52ac2bcb61042d37bfc8afea4814",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
