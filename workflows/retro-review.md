@@ -126,10 +126,17 @@ The command has no verifier of economic evidence. A settled trial therefore stay
 and only a loss that its evidence states is reported, as a warning.
 
 If another register has taken over, follow [the order in the
-guide](../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register) instead of items 3 to 5. Never run
-`start-trial` or `release-trial` here for a trial of the later register. If the event is claimed, run
-`start-effect` after `reserve-trial` and before that register starts the trial. After any other exit
-code than 0 that register must not start the trial and has to release it. Item 6 applies as before.
+guide](../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register) instead of items 3 to 5. Only that
+register starts, releases and settles every trial, also one that was reserved here before the handover.
+Never run `start-trial` or `release-trial` here, and `settle-trial` only for the equal settlement that
+the guide names.
+
+- Go on only after `reserve-trial` has answered `done` or `unchanged`. After any other answer run no
+  `start-effect`.
+- If the event is claimed, run `start-effect` next, before that register starts the trial. Only its
+  exit code 0 permits the start. Without a claim the accepted trial can start at once.
+- In every other case that register must not start the trial and has to release it.
+- Item 6 applies after the trial has ended there.
 
 ## Step 5 — Conclude and hand over
 
@@ -148,8 +155,10 @@ code than 0 that register must not start the trial and has to release it. Item 6
 ## End early with a claimed event
 
 1. Release a reserved trial that did not start, and settle a started one as in Step 4. If another
-   register reserved it, leave it to that register, and import the row when it has ended. Then settle its
-   effect. If the review journal does not answer, leave the trial and the effect as they are.
+   register has taken over, leave every trial to it, also one that was reserved here before. Release
+   nothing here, and settle nothing except for the equal settlement. Import the row after the trial has
+   ended there. Settle the effect only after the trial has ended. If the review journal does not answer,
+   leave the trial and the effect as they are.
 2. Do not save a result for a review that is not finished. After the lease a stored result closes the
    event as done.
 3. Wait until the lease has ended and run `reconcile` of the observer. Without an open effect and
