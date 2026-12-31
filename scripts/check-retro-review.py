@@ -79,7 +79,7 @@ OPERATIONS = {
     "record_cohort", "scan", "intake", "route", "seal", "disclose", "propose", "rebut",
     "reserve_trial", "start_trial", "release_trial", "settle_trial", "reconcile_trial",
     "import_trials", "export_trials", "conclude", "summarize", "freeze_audit", "draw_audit",
-    "record_audit", "audit_report", "reconcile", "status"}
+    "record_audit", "audit_report", "reconcile", "status", "decision"}
 
 
 # Builders
@@ -2274,7 +2274,8 @@ class InputTests(ReviewCase):
             "reconcile": ("empty", lambda: {
                 "record_kind": "review_input", "key": "event-1", "offered_digest": sha("x"),
                 "evidence_digest": sha("ruling"), "reconciled_by": "owner-1"}),
-            "freeze_audit": ("empty", lambda: {"plan": make_audit_plan()})}
+            "freeze_audit": ("empty", lambda: {"plan": make_audit_plan()}),
+            "decision": ("settled", self.key)}
 
     def test_malformed_parts_are_answered_and_never_written_or_repeated(self) -> None:
         for operation, (stage, parts) in self.every_call().items():
@@ -5953,6 +5954,355 @@ class VerdictTableTests(ReviewCase):
                 with mock.patch.object(view, "absolute_savings_view", return_value=report):
                     found = review.recompute(request, accept)
                 self.assertEqual((found["verdict"], found["broad"]), (verdict, broad))
+
+
+class DecisionReaderTests(EventTaskTests):
+    """A program that never opens the journal reads a decision and whether it still holds."""
+
+    # The tests of the base classes run once.
+    locals().update({name: None for name in dir(EventTaskTests) if name.startswith("test_")})
+
+    def read(self, **parts: Any) -> Json:
+        """Read the decisions of the first event without a record, twice with equal bytes."""
+        parts = {"event_id": event_name(), **parts}
+        self.assertTrue(hasattr(self.desk, "decision"), "no operation returns a decision")
+        before = read_tree(self.base)
+        found = self.done("decision", **parts)
+        self.assertEqual(series.canonical(self.done("decision", **parts)),
+                         series.canonical(found))
+        self.assertEqual(read_tree(self.base), before)
+        return found
+
+    def holds(self, **parts: Any) -> tuple[bool | None, list[str]]:
+        """Return whether the only decision that is found is the present one, and why not."""
+        [row] = self.read(**parts)["decisions"]
+        return row["is_present"], row["reasons"]
+
+    def decided(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+
+    def test_event_alone_gives_its_saved_decision(self) -> None:
+        self.decided()
+        digest = self.head()
+        [saved] = self.records("review_decision")
+        found = self.read()
+        self.assertEqual(found, {
+            "event_id": event_name(), "task_id": "task-1", "undecided": [],
+            "undecided_results": [], "audit_misses": [], "moved_tasks": [], "decisions": [{
+                "finding_id": "finding-1", "input_revision": 1, "hypothesis_revision": 1,
+                "is_present": True, "reasons": [], "record_digest": digest,
+                "recorded_at": saved["recorded_at"], "record": saved["body"]}]})
+        self.assertEqual(content_id(found["decisions"][0]["record"]["decision"]),
+                         saved["body"]["decision_digest"])
+
+    def test_every_single_cause_has_its_own_reason(self) -> None:
+        def newer_input() -> None:
+            self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+
+        def changed_policy() -> None:
+            self.policy = make_policy(self.base, revision=2)
+
+        causes: dict[str, Callable[[], Any]] = {
+            "input_replaced": newer_input,
+            "hypothesis_replaced": lambda: self.done(
+                "propose", **self.key("finding-1"),
+                hypothesis={**self.kept["hypothesis"], "revision": 2}),
+            "finding_reopened": self.dispute,
+            "subject_changed": lambda: self.register(
+                proof(corrections=(closures.correction("reopened"),))),
+            "policy_changed": changed_policy,
+            "key_conflicted": lambda: self.do(
+                "intake", **{**self.kept["intake"], "observations": [observation(value="5")]})}
+        for reason, cause in causes.items():
+            with self.subTest(reason):
+                self.policy = make_policy(self.base)
+                self.decided()
+                self.assertEqual(self.holds(), (True, []))
+                cause()
+                self.assertEqual(self.holds(), (False, [reason]))
+        self.policy = make_policy(self.base)
+        self.audited()
+        self.assertEqual(self.holds(), (False, ["audit_miss_confirmed"]))
+        self.assertEqual([row["depth"] for row in self.read()["audit_misses"]], [5])
+        self.withdraw(self.given)
+        self.assertEqual(self.holds(), (True, []))
+
+    def test_all_causes_are_named_together(self) -> None:
+        self.decided()
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        self.dispute()
+        self.register(proof(corrections=(closures.correction("reopened"),)))
+        self.policy = make_policy(self.base, revision=2)
+        self.assertEqual(self.holds(), (False, [
+            "finding_reopened", "hypothesis_replaced", "input_replaced", "policy_changed",
+            "subject_changed"]))
+
+    def test_first_hypothesis_after_a_decision_replaces_it(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        self.assertIsNone(self.read()["decisions"][0]["hypothesis_revision"])
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis=make_hypothesis(self.kept["seal"]))
+        self.assertEqual(self.holds(), (False, ["hypothesis_replaced"]))
+
+    def test_unreadable_registry_never_gives_a_present_decision(self) -> None:
+        self.decided()
+        path = self.base / "registry/registry.json"
+        path.write_text("{")
+        self.assertEqual(self.holds(), (None, ["registry_damaged"]))
+        self.assertIsNone(self.read()["moved_tasks"])
+        self.policy = make_policy(self.base, revision=2)
+        self.assertEqual(self.holds(), (False, ["policy_changed", "registry_damaged"]))
+
+    def test_event_that_the_registry_has_lost_is_never_present(self) -> None:
+        self.decided()
+        self.edit_registry(events=[])
+        self.assertEqual(self.holds(), (False, ["subject_changed", "subject_unknown"]))
+
+    def test_every_finding_of_the_event_has_its_last_decision(self) -> None:
+        self.at_stage("cohort")
+        problems = [observation(name, nature="problem") for name in ("finding-1", "finding-2")]
+        packet = self.take(*reversed(problems))
+        self.judge(packet, "finding-2")
+        self.assertEqual(self.read()["undecided"], ["finding-1"])
+        self.conclude("finding-1")
+        self.assertEqual([(row["finding_id"], row["is_present"])
+                          for row in self.read()["decisions"]],
+                         [("finding-1", True), ("finding-2", True)])
+        self.judge(self.take(problems[1], revision=2), "finding-2", 2)
+        found = self.read()
+        self.assertEqual([(row["finding_id"], row["input_revision"], row["reasons"])
+                          for row in found["decisions"]],
+                         [("finding-1", 1, ["input_replaced"]), ("finding-2", 2, [])])
+        self.assertEqual([row["finding_id"] for row in self.read(input_revision=1)["decisions"]],
+                         ["finding-1", "finding-2"])
+        self.assertEqual(self.holds(finding_id="finding-2"), (True, []))
+        self.assertEqual(self.holds(finding_id="finding-2", input_revision=1),
+                         (False, ["input_replaced"]))
+
+    def test_each_part_of_the_key_selects(self) -> None:
+        self.decided()
+        self.decide(2)
+        for revision, reasons in ((1, ["hypothesis_replaced"]), (2, []), (None, [])):
+            with self.subTest(revision=revision):
+                [row] = self.read(finding_id="finding-1", input_revision=1,
+                                  hypothesis_revision=revision)["decisions"]
+                self.assertEqual((row["hypothesis_revision"], row["reasons"]),
+                                 (revision or 2, reasons))
+                self.assertEqual(row["record"]["decision"]["hypothesis_revision"], revision or 2)
+        for parts in ({"finding_id": "finding-2"}, {"input_revision": 2},
+                      {"hypothesis_revision": 3}):
+            with self.subTest(parts):
+                self.refused("decision", "input_missing" if "input_revision" in parts
+                             else "decision_missing", event_id=event_name(), **parts)
+
+    def test_ordinary_event_is_read_by_its_own_finding(self) -> None:
+        self.at_stage("cohort")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        [row] = self.read()["decisions"]
+        self.assertEqual((row["finding_id"], row["is_present"]), ("event", True))
+        self.assertEqual(self.holds(finding_id="event"), (True, []))
+
+    def test_event_without_an_input_or_a_decision_is_refused(self) -> None:
+        self.at_stage("cohort")
+        self.refused("decision", "input_missing", event_id=event_name())
+        self.refused("decision", "input_missing", event_id="event-9")
+        self.take(observation())
+        self.refused("decision", "decision_missing", event_id=event_name())
+
+    def test_malformed_parts_are_invalid(self) -> None:
+        self.decided()
+        for name, values in (("event_id", JUNK), ("finding_id", JUNK[1:]),
+                             ("input_revision", JUNK[1:]), ("hypothesis_revision", JUNK[1:])):
+            for value in values:
+                with self.subTest(name=name, value=repr(value)[:30]):
+                    answer = self.silent("decision", "invalid", "input_invalid",
+                                         **{"event_id": event_name(), name: value})
+                    self.assertNotIn(MARK, repr(answer))
+
+    def test_disabled_policy_still_shows_the_decision(self) -> None:
+        self.decided()
+        for change in ({"enabled": False},
+                       {"retention": {"confirmed": False, "evidence_digest": None}}):
+            with self.subTest(change):
+                self.policy = make_policy(self.base, **change)
+                self.assertEqual(self.holds(), (False, ["policy_changed"]))
+                answer = self.do("decision", event_id=event_name(), expected_head=sha("other"))
+                self.assertEqual(answer["status"], "done")
+        self.policy = None
+        self.refused("decision", "policy_missing", event_id=event_name())
+
+    def test_damaged_journal_gives_no_decision(self) -> None:
+        self.decided()
+        path = max((self.base / "journal").rglob("*"), key=lambda item: item.stat().st_size)
+        path.write_bytes(path.read_bytes()[:-20] + b"x" * 20)
+        answer = self.do("decision", event_id=event_name())
+        self.assertEqual((answer["status"], answer["result"]), ("inconclusive", None))
+        self.assertIn("journal_damaged", answer["reasons"])
+
+    def test_late_loss_is_warned_and_opens_the_decision(self) -> None:
+        self.at_stage("started")
+        self.conclude()
+        self.settle()
+        answer = self.do("decision", event_id=event_name())
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        [row] = answer["result"]["undecided_results"]
+        self.assertEqual((row["gap"], row["losses"] != []), ("result_not_decided", True))
+        self.assertEqual(self.holds(), (False, ["finding_reopened"]))
+
+    def test_only_rows_of_the_event_are_shown(self) -> None:
+        self.at_stage("started")
+        self.conclude()
+        self.settle()
+        packet = self.take(observation(**self.ORDINARY), sources=make_sources("task-2"),
+                           event_id=event_name("task-2"))
+        self.done("seal", **self.key(task="task-2"), seal=make_seal(packet))
+        self.conclude("event", **self.key(task="task-2"))
+        found = self.read(event_id=event_name("task-2"))
+        self.assertEqual((found["task_id"], found["undecided"], found["undecided_results"]),
+                         ("task-2", [], []))
+        self.assertEqual(found["decisions"][0]["is_present"], True)
+        self.audited()
+        self.policy = make_policy(self.base)
+        self.done("intake", **self.intake_parts(
+            observation(**self.ORDINARY), task="task-2", draft_digest=None))
+        self.conclude("event", **self.key(task="task-2"), without_critic=True)
+        found = self.read(event_id=event_name("task-2"))
+        self.assertEqual((found["audit_misses"], found["decisions"][0]["reasons"]), ([], []))
+
+    def test_trial_of_a_later_register_is_part_of_the_decision(self) -> None:
+        self.at_stage("proposed")
+        trial = self.trial_parts()
+        roles = {name: name for name in ("critic", "coordinator", "author")}
+        row = trials.admit_trial(
+            [], budget=make_budget(), plan=trial["plan"], grant=trial["grant"], roles=roles,
+            signal={"trial": "eligible", "current": True, "evidence_digest": sha("signal")},
+            now=later(50))["row"]
+        self.done("import_trials", rows=[row], origin="register-b")
+        self.done("reserve_trial", **trial)
+        self.conclude()
+        self.assertEqual(self.holds(), (True, []))
+        self.assertEqual(self.read()["decisions"][0]["record"]["decision"]["trial_ids"],
+                         [row["trial_id"]])
+        self.done("import_trials", rows=[{**row, "state": "started"}], origin="register-b")
+        self.assertEqual(self.holds(), (False, ["finding_reopened"]))
+
+    def test_only_a_conflict_of_the_event_or_its_cohort_weakens_the_decision(self) -> None:
+        self.decided()
+        for name in ("cohort-2", make_cohort()["cohort_id"]):
+            cohort = make_cohort(cohort_id=name)
+            self.do("record_cohort", cohort=cohort)
+            changed = {**cohort, "stop_rule": "Stop after the next trial."}
+            self.assertEqual(self.do("record_cohort", cohort=changed)["status"], "conflict")
+            with self.subTest(name):
+                self.assertEqual(self.holds(), (True, []) if name == "cohort-2"
+                                 else (False, ["key_conflicted"]))
+
+    def test_opened_finding_leaves_the_other_decisions_of_the_event(self) -> None:
+        self.at_stage("cohort")
+        self.kept["intake"] = self.intake_parts(observation(), observation("finding-2"))
+        self.kept["packet_digest"] = self.done("intake", **self.kept["intake"])["packet_digest"]
+        for stage in ("sealed", "disclosed", "proposed", "reserved", "started"):
+            getattr(self, f"reach_{stage}")()
+        self.conclude()
+        self.conclude("finding-2")
+        self.reach_settled()
+        self.assertEqual([(row["finding_id"], row["is_present"], row["reasons"])
+                          for row in self.read()["decisions"]],
+                         [("finding-1", False, ["finding_reopened"]), ("finding-2", True, [])])
+
+    def test_moved_event_shows_the_task_that_it_keeps(self) -> None:
+        notice = self.two_tasks()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.link("task-3")
+        found = self.read(event_id=notice)
+        self.assertEqual(found["task_id"], "task-1")
+        self.assertEqual(found["moved_tasks"], [
+            {"event_id": notice, "task_id": "task-1", "registry_tasks": ["task-3"]}])
+        self.assertEqual(found["decisions"][0]["is_present"], True)
+
+    def test_notice_that_is_linked_after_its_decision_is_a_changed_subject(self) -> None:
+        notice = self.two_tasks()
+        self.take_notice(notice)
+        self.assertIsNone(self.read(event_id=notice)["task_id"])
+        self.link("task-1")
+        self.assertEqual(self.holds(event_id=notice), (False, ["subject_changed"]))
+
+    def test_change_of_an_answer_changes_no_later_answer(self) -> None:
+        self.decided()
+        first = self.read()
+        first["decisions"][0]["record"]["decision"]["status"] = "changed"
+        self.assertNotEqual(self.read(), first)
+
+    # Rows of the status
+
+    def test_status_shows_what_limits_a_decision(self) -> None:
+        old = {"event_id", "input_revision", "finding_id", "hypothesis_revision", "status",
+               "verification", "decision_digest"}
+        self.decided()
+        self.done("intake", **self.intake_parts(
+            task="task-2", sources=make_sources("task-2", coverage=None), draft_digest=None))
+        self.conclude(event_id=event_name("task-2"), without_critic=True)
+        rows = self.done("status")["decisions"]
+        self.assertEqual(len(rows), 2)
+        for row, saved in zip(rows, self.records("review_decision")):
+            decision = saved["body"]["decision"]
+            self.assertEqual(row, {
+                **{name: decision[name] for name in old - {"decision_digest"}},
+                "decision_digest": content_id(decision),
+                "task_id": decision["subject"]["task_id"],
+                "version": decision["subject"]["version"],
+                **{name: decision[name] for name in ("provisional", "positive_allowed", "gaps")}})
+        self.assertEqual([(row["task_id"], row["version"], row["provisional"],
+                           row["positive_allowed"]) for row in rows],
+                         [("task-1", 1, False, True), ("task-2", 1, True, False)])
+        self.assertIn("coverage_missing", rows[1]["gaps"])
+
+
+class WayOnTests(LossTests):
+    """What the guide names as the way on after a refusal really goes on."""
+
+    locals().update({name: None for name in dir(LossTests) if name.startswith("test_")})
+
+    def test_equal_trial_never_comes_back_and_a_changed_hypothesis_or_input_goes_on(self) -> None:
+        self.at_stage("proposed")
+        trial = self.trial_parts()
+        self.done("reserve_trial", **trial)
+        self.done("release_trial", trial_id=trial_name(trial["plan"]), proof_digest=sha("proof"),
+                  reason="It never started.")
+        self.refused("reserve_trial", "duplicate_trial", **trial)
+        other = self.trial_parts(task="another task input")
+        self.done("reserve_trial", **other)
+        self.done("release_trial", trial_id=trial_name(other["plan"]), proof_digest=sha("proof"),
+                  reason="It never started.")
+        changed = {**self.kept["hypothesis"], "revision": 2, "mechanism": "The cache is warm."}
+        self.done("propose", **self.key("finding-1"), hypothesis=changed)
+        self.done("reserve_trial", **self.trial_parts(hypothesis=changed))
+
+    def test_record_from_the_future_blocks_every_write_until_its_time(self) -> None:
+        self.at_stage("started")
+        self.done("freeze_audit", now=later(100), plan=make_audit_plan(
+            start=later(200), frozen_at=later(100)))
+        settlement = self.settlement_parts(self.kept["trial"], request=self.harmed())
+        answer = self.refused("settle_trial", "clock_earlier", now=later(60), **settlement)
+        self.assertEqual({row["reason"] for row in answer["escalations"]},
+                         {"candidate_loss_stated"})
+        self.refused("conclude", "clock_earlier", now=later(61), **self.key("finding-1"))
+        self.assertEqual(self.do("status", now=later(62))["status"], "done")
+        self.assertEqual(self.do("settle_trial", now=later(100), **settlement)["status"], "done")
+
+    def test_decision_without_a_critic_is_followed_by_one_with_a_critic(self) -> None:
+        self.at_stage("taken")
+        self.conclude(without_critic=True)
+        self.refused("seal", "decision_exists", **self.key(),
+                     seal=make_seal(self.kept["packet_digest"]))
+        self.next_input()
+        decision = self.conclude(input_revision=2)["decision"]
+        self.assertEqual(decision["verification"], "verified")
 
 
 if __name__ == "__main__":

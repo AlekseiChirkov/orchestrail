@@ -8,7 +8,8 @@ output, a missing module and the examples of the guide.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+import ast
+from collections.abc import Callable, Iterable
 import copy
 import importlib.util
 import io
@@ -56,6 +57,7 @@ import retro_assessment as assessment  # noqa: E402
 import retro_events  # noqa: E402
 import retro_journal  # noqa: E402
 import retro_observer  # noqa: E402
+import retro_summary as summary  # noqa: E402
 import retro_triage as triage  # noqa: E402
 import retro_trials as trials  # noqa: E402
 from usage_telemetry_contract import canonical_bytes, content_id  # noqa: E402
@@ -251,6 +253,8 @@ class OperationTests(CommandCase):
         step("settle_trial", **self.settlement_parts(trial))
         step("conclude", **self.key("finding-1"))
         step("status")
+        self.assertTrue(step("decision", event_id=project.event_name())["decisions"][0][
+            "is_present"])
         row = {**step("export_trials")["rows"][0], "cap": project.money(6)}
         copies = step("import_trials", rows=[row], origin="register-b")["copies"]
         step("reconcile_trial", trial_id=row["trial_id"], row_digest=copies[0]["row_digest"],
@@ -997,12 +1001,14 @@ class ArgumentTests(CommandCase):
     def test_operations_that_do_not_compare_the_head(self) -> None:
         self.at_stage("settled")
         self.done("freeze_audit", now=project.later(9), plan=project.make_audit_plan())
+        self.conclude()
         row = project.foreign_row("a", spent=1)
         self.done("import_trials", rows=[row], origin="register-a")
         self.done("route", notices=[project.make_notice()])
         for operation, parts in (
                 ("scan", {}), ("status", {}), ("export_trials", {}),
                 ("audit_report", {"audit_id": "audit-1"}),
+                ("decision", {"event_id": project.event_name()}),
                 ("route", {"notices": [project.make_notice()]}),
                 ("import_trials", {"rows": [row], "origin": "register-a"})):
             with self.subTest(operation):
@@ -2059,6 +2065,19 @@ class WorkflowTests(TextCase):
             self.assertNotIn(name, self.text)
         self.assert_links()
 
+    def test_every_dead_end_has_its_way_on(self) -> None:
+        self.assert_named(section(self.text, "## Guard"),
+                          "(../docs/RETROSPECTIVE-REVIEW.md#reason-codes)", "`clock_earlier`")
+        self.assert_named(section(self.text, "## Roles"), "`decision_exists`",
+                          "take the next input revision")
+        self.assert_named(section(self.text, "## Step 4 — Test one hypothesis"),
+                          "`duplicate_trial`", "a changed hypothesis",
+                          "`cohort_budget_exhausted`", "`hypothesis_trials_exhausted`")
+        self.assert_named(section(self.text, "## Step 5 — Conclude and hand over"),
+                          "`trial_ids`", "`decision`", "`is_present`", "`audit_misses`")
+        self.assert_named(section(self.text, "## End early with a claimed event"),
+                          "`reconcile-trial`")
+
     def test_workflow_is_listed_for_its_readers(self) -> None:
         usage = (ROOT / "docs/USAGE.md").read_text(encoding="utf-8")
         self.assertIn("/retro-review", section(usage, "## 7. Slash Commands Reference"))
@@ -2081,7 +2100,8 @@ class GuideTests(TextCase):
         blocks = re.findall(r"^```bash\n(.*?)^```$", self.text, re.DOTALL | re.MULTILINE)
         self.assertEqual(self.text.count("```json"), len(files))
         self.assertEqual({name for name, _ in files}, {
-            "cohort.json", "intake.json", "seal.json", "draft.json", "conclude.json", "rows.json",
+            "cohort.json", "intake.json", "seal.json", "draft.json", "conclude.json", "event.json",
+            "rows.json",
             *(f"{name}.json" for name in SHAPES)})
         with TemporaryDirectory() as folder:
             work, programs = Path(folder).resolve() / "work", Path(folder).resolve() / "bin"
@@ -2098,13 +2118,16 @@ class GuideTests(TextCase):
         *answers, digests = [json.loads(line) for line in done.stdout.splitlines()]
         grant = json.loads(dict(files)["trial.json"])["grant"]
         self.assertEqual(digests, {name: grant[name] for name in ("plan_digest", "trial_id")})
-        self.assertEqual([(row["status"], row["reasons"]) for row in answers], [("done", [])] * 9)
+        self.assertEqual([(row["status"], row["reasons"]) for row in answers], [("done", [])] * 10)
         [event] = answers[1]["result"]["closures"]
         self.assertEqual(event["event_id"], json.loads(dict(files)["intake.json"])["event_id"])
         self.assertEqual(answers[6]["result"]["decision"]["status"], "missing_data")
         self.assertEqual(answers[6]["result"]["conclusion"]["reasons"],
                          ["evidence_incomplete", "positive_not_allowed", "trial_missing"])
-        self.assertTrue(answers[8]["result"]["is_final"])
+        [read] = answers[7]["result"]["decisions"]
+        self.assertEqual((read["is_present"], read["reasons"]), (True, []))
+        self.assertEqual(read["record"]["decision"], answers[6]["result"]["decision"])
+        self.assertTrue(answers[9]["result"]["is_final"])
 
     def test_the_reasons_of_the_first_example_are_the_ones_of_the_guide(self) -> None:
         example = section(self.text, "## Example")
@@ -2168,7 +2191,8 @@ class GuideTests(TextCase):
         self.assert_named(section(self.text, "## Audit of low depths"),
                           "repeat a withdrawal with its expected head", "withdraws it again")
         self.assert_named(section(self.text, "## Journal and expected head"),
-                          "`scan`, `status`, `export-trials` and `audit-report` do not check the head",
+                          "`scan`, `status`, `decision`, `export-trials` and `audit-report` do not "
+                          "check the head",
                           "`route` and `import-trials` do not check it if they have nothing new",
                           "Repeat the same call with the last known head", "Never pass `empty`",
                           "`journal_unavailable`", "The registry is no part of the journal")
@@ -2176,6 +2200,41 @@ class GuideTests(TextCase):
                           "The command has no verifier of economic evidence", "`missing_data`")
         self.assert_named(section(self.text, "## Roles"), "`critic_not_independent`",
                           "until the roles are restored", "a new input with another critic")
+
+    def test_reader_of_a_decision_is_described(self) -> None:
+        part = section(self.text, "## Read a decision")
+        suite = project.DecisionReaderTests()
+        suite.setUp()
+        suite.decided()
+        answer = suite.read()
+        self.assertEqual(set(re.findall(r"(?m)^\| `([a-z_]+)`", part)),
+                         {*answer, *answer["decisions"][0]})
+        self.assert_named(part, "`verified`", "`provisional`", "`critic_doubt`",
+                          "is never the answer true", "disabled policy", "writes nothing",
+                          "`task_id`, `version`, `provisional`, `positive_allowed` and `gaps`")
+
+    def test_ways_on_and_limits_are_stated(self) -> None:
+        self.assert_named(section(self.text, "## Trials and budget"),
+                          "`duplicate_trial`", "a changed hypothesis", "`remaining_trials`",
+                          "can only lower", "the budget of the cohort", "holds or has spent",
+                          "each register needs the accepted debt in its own budget")
+        self.assert_named(section(self.text, "## Roles"), "`decision_exists`",
+                          "next input revision", "auditor")
+        self.assert_named(section(self.text, "## Audit of low depths"),
+                          "`audit_miss_confirmed`", "`not_counted`", "`policy_changed`")
+        self.assert_named(section(self.text, "### Clock"), "`clock_earlier`", "Repeat the call",
+                          "far ahead", "settlement of a started trial", "still printed",
+                          "never edit the journal", "Correct the clock")
+        self.assert_named(section(self.text, "### Tasks and totals of a summary"),
+                          "`unassigned`", "`moved_tasks`",
+                          "`accepted`", "says nothing about the conclusions",
+                          "keeps the first task")
+        self.assert_named(section(self.text, "## Limits of a local record"), "`depends_on`",
+                          "is judged without it", "decisions of one event for two tasks",
+                          "another cohort", "wrong unit")
+        self.assert_named(section(self.text, "### Input, seal and rebuttal"),
+                          "arm label", "states no unit", "`gap`")
+        self.assert_named(section(self.text, "## Shapes of the inputs"), "fraction of a second")
 
     def test_look_before_a_record_is_stated(self) -> None:
         self.assert_named(section(self.text, "## Command"), "policy, journal and registry",
@@ -2236,6 +2295,187 @@ class GuideTests(TextCase):
                  "retro-review.py", *(f"check-retro-{part}.py" for part in (
                      *parts, "review-command"))]
         self.assertEqual([name for name in names if f"| `{name}` |" not in text], [])
+
+
+CODE = re.compile(r"[a-z]+(?:_[a-z0-9]+)+")
+PARTS = ("review", "review_records", "review_results", "triage", "assessment", "trials", "audit",
+         "summary", "journal")
+# Every other literal of these modules that looks like a code. A new literal that is neither here
+# nor in the guide fails, so nobody can add a code without its meaning and its way on.
+NO_CODES = {
+    # Fields of a record or an answer that no line reads by this name
+    "accepted_count", "audit_misses", "closure_id", "cost_status", "critical_failures",
+    "earliest_cause", "finding_ids", "follow_up_by", "hard_losses", "is_final", "is_present",
+    "judged_depth", "ledger_input", "missing_attempt_ids", "moved_tasks", "not_counted",
+    "observed_at", "omitted_duties", "outcome_digests", "release_digest", "result_ids",
+    "saved_digest", "trial_ids",
+    # Kinds of records that are no record of the journal
+    "audit_packet", "audit_reassessment", "audit_report", "conclusion_facts", "experiment_result",
+    "facts_packet", "journal_record", "review_conclusion", "review_notice", "review_policy",
+    "review_scope", "review_triage", "trial_grant", "trial_plan",
+    # Values that are no reason: positions, trials, routes and outcomes of an economic report
+    "eligible_for_owner_review", "in_range", "local_only", "local_warning", "not_applicable",
+    "not_managed", "provisional_job", "required_duty", "safe_only", "within_noise",
+    # What the caller states about an experiment without a result
+    "nothing_ran", "result_lost",
+    # Malformed values that the operations calculate themselves, so nobody can see them
+    "cohort_mismatch", "inventory_mismatch"}
+
+
+def syntax(name: str) -> ast.Module:
+    return ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+
+
+def called(node: ast.Call) -> str:
+    return node.func.attr if isinstance(node.func, ast.Attribute) else getattr(
+        node.func, "id", "")
+
+
+def texts(nodes: Iterable[ast.AST]) -> list[ast.Constant]:
+    return [node for node in nodes if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)]
+
+
+def template(node: ast.JoinedStr) -> str:
+    return "".join(part.value if isinstance(part, ast.Constant) else "{}" for part in node.values)
+
+
+def own_codes(*trees: ast.Module) -> set[str]:
+    """Return every literal of the modules that looks like a code and is no field that they read.
+
+    The message of a malformed value never reaches the caller, except for the few codes that the
+    operations name. A single word looks like no code, so it is found by its place only.
+    """
+    nodes = [node for tree in trees for node in ast.walk(tree)]
+    calls = [node for node in nodes if isinstance(node, ast.Call)]
+    fields = {node.slice.value for node in nodes if isinstance(node, ast.Subscript)
+              and isinstance(node.ctx, ast.Load) and isinstance(node.slice, ast.Constant)}
+    hidden = {id(text) for call in calls if called(call) == "_refuse" for text in texts(call.args)}
+    found = {text.value for text in texts(nodes)
+             if CODE.fullmatch(text.value) and id(text) not in hidden}
+    placed = [key for call in calls if called(call) == "_applying" for part in call.args
+              if isinstance(part, ast.Dict) for key in part.keys if key is not None]
+    placed += [part for call in calls for part in (
+        call.args if called(call) in ("refuse", "unknown", "warn", "_Damaged")
+        else call.args[1:] if called(call) == "Stop" else [])]
+    return (found - fields) | {text.value for text in texts(placed)}
+
+
+def built_codes(tree: ast.Module) -> set[str]:
+    """Return the templates of all codes that a module puts together."""
+    return {name for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)
+            if re.fullmatch(r"(?=.*[a-z])(?=.*_)[a-z_{}]+", name := template(node))}
+
+
+def coverage_codes() -> set[str]:
+    """Return the reasons of all gaps that a check of the obligations can record."""
+    import obligation_coverage as coverage
+    tree = syntax("obligation_coverage.py")
+    functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+    giving = [node for node in functions if node.name in (
+        "resolve", "_authority_reason", "_reservation_reason", "_open_reason") or any(
+        isinstance(part, ast.Call) and called(part) == "_gap" for part in ast.walk(node))]
+    places = [part for node in giving for item in ast.walk(node) for part in (
+        [item.value] if isinstance(item, ast.Return) and item.value
+        else item.args[:1] if isinstance(item, ast.Call) and called(item) == "_gap" else [])]
+    parts = [part for place in places for part in (
+        place.elts if isinstance(place, ast.Tuple) else (place.body, place.orelse)
+        if isinstance(place, ast.IfExp) else (place,))]
+    parts = [part for part in parts for part in ((part.body, part.orelse) if isinstance(
+        part, ast.IfExp) else (part,))]
+    names = {getattr(coverage, part.id, None) for part in parts if isinstance(part, ast.Name)}
+    return {name for name in {*names, *(text.value for text in texts(parts)),
+                              *coverage._SECTION_REASONS.values()}
+            if isinstance(name, str)} | {
+        f"review_{state}" for state in coverage._LIST_STATES if state != "independent"}
+
+
+def passed_codes() -> dict[str, set[str]]:
+    """Return the codes that the readers take over from each module of another part."""
+    import economics_ledger
+    import economics_view  # noqa: F401
+    import economics_decision
+    import retro_delivery
+    import usage_telemetry_outcomes
+    return {
+        "retro_events": {text.value for node in ast.walk(syntax("retro_events.py"))
+                         if isinstance(node, ast.FunctionDef) and node.name in (
+                             "snapshot", "_load", "_check_references", "_load_proof",
+                             "_read_named", "_read") for call in ast.walk(node)
+                         if isinstance(call, ast.Call) and called(call) == "_Refusal"
+                         for text in texts(call.args[:1])},
+        "retro_delivery": {*retro_delivery._INPUT_GAPS, *retro_delivery._REPORT_GAPS},
+        "economics_ledger": set(economics_ledger.FLAG_KINDS),
+        "usage_telemetry_outcomes": set(usage_telemetry_outcomes.GAP_STATES),
+        "obligation_coverage": coverage_codes(),
+        "golden_report": set(economics_decision.VERDICT_REASONS)}
+
+
+def every_code() -> set[str]:
+    """Return every reason that an operation or the command can give, from the source."""
+    trees = [syntax(f"retro_{part}.py") for part in PARTS]
+    built = {"{}_missing": {"report_missing", "coverage_missing"},
+             "trial_{}": {f"trial_{state}" for state in assessment.OPEN_STATES}}
+    kinds = {kind for kinds in review.OPERATIONS.values() for kind in kinds}
+    shell = {text.value for node in ast.walk(syntax("retro-review.py"))
+             if isinstance(node, ast.Call) and called(node) in ("Stop", "_note")
+             for text in texts(node.args)}
+    found = own_codes(*trees) - NO_CODES - kinds - {
+        *summary.STATUSES, *triage.ACTIONS.values()}
+    return found.union(shell, *passed_codes().values(), *(
+        built[name] for tree in trees for name in built_codes(tree)))
+
+
+class ReasonTests(TextCase):
+    """The guide explains every reason code that somebody can see, and no other one."""
+
+    path = GUIDE
+    HEADING = "## Reason codes"
+
+    def rows(self) -> list[tuple[list[str], str, str]]:
+        """Return the codes, the meaning and the way on of every row."""
+        found = []
+        for line in re.findall(r"(?m)^\| `[a-z_]+`.*\|$", section(self.text, self.HEADING)):
+            names, meaning, way = [cell.strip() for cell in line.split("|")[1:-1]]
+            self.assertRegex(names, r"\A`[a-z_]+`(, `[a-z_]+`)*\Z")
+            found.append((re.findall(r"`([a-z_]+)`", names), meaning, way))
+        return found
+
+    def test_every_code_has_exactly_one_row(self) -> None:
+        listed = [name for names, *_ in self.rows() for name in names]
+        self.assertEqual(sorted(name for name in set(listed) if listed.count(name) > 1), [])
+        self.assertEqual(sorted(every_code() - set(listed)), [], "without a row")
+        self.assertEqual(sorted(set(listed) - every_code()), [], "nothing gives them")
+
+    def test_every_row_has_a_meaning_and_a_way_on(self) -> None:
+        rows = self.rows()
+        self.assertGreater(len(rows), 100)
+        for names, meaning, way in rows:
+            with self.subTest(names[0]):
+                self.assertGreater(len(meaning.split()), 2)
+                self.assertRegex(way, r"[A-Za-z]{2,}")
+
+    def test_every_module_that_passes_codes_on_is_known(self) -> None:
+        """A reader imports the module of another part inside its function."""
+        found = {alias.name for part in ("review_records", "review_results")
+                 for node in ast.walk(syntax(f"retro_{part}.py"))
+                 if isinstance(node, ast.FunctionDef)
+                 for item in ast.walk(node) if isinstance(item, ast.Import)
+                 for alias in item.names}
+        # The delivery report is imported at the top, and the view only prepares the report.
+        self.assertEqual(found - {"economics_view"}, passed_codes().keys() - {"retro_delivery"})
+
+    def test_new_code_is_found_wherever_it_stands(self) -> None:
+        for text in ('refuse(True, "new_code")', 'NEW = "new_code"', 'checks["new_code"] = True',
+                     'found = _applying({"new_code": True})', 'x = {"a": "new_code"}',
+                     'gaps.add("new_code")', 'raise Stop("refused", "new_code")',
+                     'names = [("new_code", 1)]'):
+            with self.subTest(text):
+                self.assertEqual(own_codes(ast.parse(text)), {"new_code"})
+        self.assertEqual(own_codes(ast.parse('_applying({"new": True})\nrefuse(x, "late")')),
+                         {"new", "late"})
+        self.assertEqual(own_codes(ast.parse('_refuse(x, "new_code")\nrow["new_field"]')), set())
+        self.assertEqual(built_codes(ast.parse('f"{x}_late"\nf"{x} late"')), {"{}_late"})
 
 
 del TextCase, CommandCase  # The loader would run the bases once more.
