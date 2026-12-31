@@ -93,6 +93,8 @@ Verified on 2026-12-31 with synthetic data, real processes and a fake receiver i
 
 Not verified: Linux, a power loss, a real provider and live grants. The closure proof of the finalization events does not read the saved attempts yet, so a damaged delivery record with an open attempt can still count as a proven finish.
 
+Update of 2026-12-31: the closure proof now reads the saved attempts. An open attempt or a table that the controller cannot read prevents a proven finish. The decision above is unchanged.
+
 ## References
 
 - Task: 053-verified-resume-and-reuse

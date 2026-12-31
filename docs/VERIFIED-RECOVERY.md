@@ -358,9 +358,6 @@ can forge them. Live use needs a host that the owner controls.
   right directory.
 - A hard link to a specification is another file for `resume`. If `spec_path` names it, the result is
   `delivery_missing` although the delivery exists. Name the path that the delivery uses.
-- The closure proof of the [finalization events](FINALIZATION-EVENTS.md) does not read the guarded
-  attempts. A damaged or edited delivery record with an open attempt can therefore still count as a
-  proven finish. Deliveries that the controller completed are judged correctly.
 
 ## Private data
 
