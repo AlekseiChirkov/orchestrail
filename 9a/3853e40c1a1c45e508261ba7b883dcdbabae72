@@ -1,0 +1,25 @@
+scripts/check-lint-instructions.py
+  s_63be9490b4856b::t_1c3d2a1e750b7c 2299-2306,2310-2311,2450
+scripts/check-retro-review-command.py
+  s_63be9490b4856b::t_e054b09f5ff225 1-1031
+scripts/check-retro-review.py
+  s_63be9490b4856b::t_c35e09d0beed28 3906-3936
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_4123c7f9716a73 240-247,902-905
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a3853e40c1a1c45e508261ba7b883dcdbabae72",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
